@@ -18,7 +18,7 @@
     "om:dev": "pnpm om:serve",
     "om:package": "node development/scripts/package-desktop.mjs",
     "om:build-plugins": "node development/scripts/build-agent-plugins.mjs",
-    "desktop": "pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build && pnpm om:build-plugins && OM_NODE_EXECUTABLE=\"$(command -v node)\" OM_SERVER_ENTRY=\"$PWD/apps/server/dist/composition/serve.js\" OM_STATE_ROOT=\"${OM_STATE_ROOT:-$HOME/.open-marketing}\" pnpm --filter @open-marketing/desktop start",
+    "desktop": "node development/scripts/desktop.mjs",
     "om:serve": "pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... build && pnpm om:build-plugins && node apps/server/dist/composition/serve.js"
   },
   "devDependencies": {
