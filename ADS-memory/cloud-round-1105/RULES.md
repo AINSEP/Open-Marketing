@@ -1,6 +1,6 @@
 # Rules for every Codex Cloud job in this round
 
-Read development/COMMON.md (incl. §13) and follow it. Use the environment's start skill for tools. The command sandbox blocks network, Chromium and some builds: use the supported escalation mechanism for git, install, builds, tests and the browser.
+Read development/COMMON.md (incl. §13) and follow it. Tools (there may be no skill by that name; just run this): `export PATH=/workspace/.setup/tools/node-v24.2.0-linux-x64/bin:$PATH COREPACK_HOME=/workspace/.setup/cache/corepack XDG_CACHE_HOME=/workspace/.setup/cache electron_config_cache=/workspace/.setup/cache/electron ELECTRON_GET_USE_PROXY=1`. The command sandbox blocks network, Chromium and some builds: escalate for git, install, builds, tests and the browser. If something isn't available, work around it and report it; don't stop for a missing skill.
 
 Start: `git fetch origin om/cleanup-1025 && git checkout -b <your branch> origin/om/cleanup-1025` (your brief names the branch).
 Owner's rules: "let AI do everything" is the product rule. No hard-coded vendors in core. Prefer skills and plugins; slices only for durable state and policy. ONE approval rule, exact card for every spend, agents never answer approvals or touch secrets. OM stores nothing about a visitor before consent. Nobody has to log in locally. Reusable gaps are Jini requests, listed in your report; never edit Jini or Tovu. Codex over-engineers: reuse before writing, no abstractions for one use, name what you reused, report net lines.
