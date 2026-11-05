@@ -88,6 +88,8 @@ body:has(.om-jini-chat) .jini-runtime-dropup {
   --jini-chat-muted:var(--jini-muted); --jini-chat-faint:var(--jini-text-faint);
   --jini-chat-border:var(--jini-panel-border); --jini-chat-border-soft:var(--jini-border);
 }
+/* Keep room for the file name and size beside the remove button. */
+body:has(.om-jini-chat) .jini-attachment-tray .jini-attachment-chip { min-width:min(100%,160px); max-width:100%; }
 /* Long runtime status truncates instead of overlapping the agent name. */
 body:has(.om-jini-chat) .jini-runtime-agent__copy { flex:0 0 auto; }
 body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; padding-inline-start:var(--jini-space-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:end; }
