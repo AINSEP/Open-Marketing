@@ -71,7 +71,7 @@ const edgeRules = [
  ['sibling-source', ({ to }) => to.startsWith('../') || /(^|\/)(Tovu|Jini)(\/|$)/.test(to)],
  ['core-to-driver', ({ from, source, specifier }) => source?.om?.kind === 'feature' && !/\/(adapters|tests)\//.test(from) && /^(node:(fs|child_process|http|https|net|tls|process)|pg$|@electric-sql|@modelcontextprotocol\/sdk|react$|electron$)/.test(specifier)],
  ['vendor-outside-plugin', ({ from, specifier }) => !from.startsWith('content/agent-plugins/') && /^(google-ads-api|@googleads|facebook-nodejs-business-sdk|@higgsfield)/.test(specifier)],
- ['server-agent-runtime', ({ from, specifier }) => from.startsWith('apps/server/') && /^@jini-ai\/(agent-runtime|daemon)/.test(specifier)],
+ ['server-agent-runtime', ({ from, specifier }) => from.startsWith('apps/server/') && /^@jini-ai\/(agent-runtime|daemon)/.test(specifier) && specifier !== '@jini-ai/daemon/surface-exchanges'],
 ];
 /** Typed and runtime import edges have identical rules. Each decision remains independently fixture-testable. */
 export function edgeViolations({ from, to, specifier, kind = 'static', names = ['spendability'], packages }) {
