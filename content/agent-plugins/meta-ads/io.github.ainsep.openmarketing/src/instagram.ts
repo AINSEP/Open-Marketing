@@ -3,7 +3,8 @@ import { z } from "zod";
 import { callContextSchema, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, idSchema } from "@open-marketing/contracts";
 import type { CallOptions, ClockPort, EffectEnvelope, ObserverPort, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolsFactory } from "@open-marketing/contracts";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
-import { bindDispatch, organicGraphVersion } from "./instagram-fetch.js";
+import { bindDispatch, adsGraphVersion, organicGraphVersion } from "./instagram-fetch.js";
+import { accountDiscoveryInput, discoverAccounts, type AccountDiscoveryResult } from "./account-discovery.js";
 import { vendorIdSchema } from "./commands.js";
 import { decodeInstagramResponse, publishInstagramPost, readInstagramQuota, readInstagramStatus } from "./instagram-publish.js";
 import { localMediaMessage, metaInstagramPostSchema } from "./instagram-post.js";
@@ -17,6 +18,7 @@ const accountsInput = z.strictObject({});
 const statusInput = z.strictObject({ igUserId: vendorIdSchema, containerId: vendorIdSchema });
 const insightsInput = z.strictObject({ mediaId: vendorIdSchema });
 export const metaInstagramCommandSchema = z.discriminatedUnion("kind", [
+  accountDiscoveryInput.extend({ kind: z.literal("accounts_discover") }),
   accountsInput.extend({ kind: z.literal("instagram_accounts") }),
   z.strictObject({ kind: z.literal("instagram_publish_post"), post: metaInstagramPostSchema }),
   statusInput.extend({ kind: z.literal("instagram_post_status") }),
@@ -31,6 +33,7 @@ export type { MetaInstagramGraphRequest, MetaInstagramDispatch } from "./ports.j
 const accountsSchema = z.object({ data: z.array(z.object({ id: vendorIdSchema, name: z.string().max(256), instagram_business_account: z.object({ id: vendorIdSchema, username: z.string().max(256).optional() }).nullish() })).max(100), paging: z.object({ next: z.string().max(8192).optional() }).optional() });
 const insightsSchema = z.object({ data: z.array(z.object({ name: z.enum(["reach", "views", "total_interactions"]), period: z.string().max(64), values: z.array(z.object({ value: z.number().finite().nonnegative(), end_time: z.string().max(64).optional() })).max(100) })).max(3) });
 export type MetaInstagramResult = MetaInstagramPublishResult
+  | AccountDiscoveryResult
   | { accounts: readonly { pageId: string; pageName: string; igUserId: string; username?: string }[]; hasMore: boolean }
   | { container: { status_code: "EXPIRED" | "ERROR" | "FINISHED" | "IN_PROGRESS" | "PUBLISHED" }; quota: { quota_usage: number; config: { quota_total: number; quota_duration: number } } }
   | { insights: z.infer<typeof insightsSchema>["data"] };
@@ -39,13 +42,14 @@ export type MetaInstagramResult = MetaInstagramPublishResult
  * are the tool arguments (publish takes the post directly); the host adds context/connection/operation.
  */
 const declarations = [
+  { name: "accounts_discover", description: "Discover advertising accounts, or read an explicit numeric accountId including a sandbox account.", inputSchema: accountDiscoveryInput, effects: ["read"] },
   { name: "instagram_accounts", description: "Discover Instagram professional accounts connected to Facebook Pages.", inputSchema: accountsInput, effects: ["read"] },
   { name: "instagram_publish_post", description: "Publish an image, ordered carousel or Reel with a caption; resume a known post container. No scheduling.", inputSchema: metaInstagramPostSchema, effects: ["write"] },
   { name: "instagram_post_status", description: "Read a container's processing status and the account's publishing quota.", inputSchema: statusInput, effects: ["read"] },
   { name: "instagram_media_insights", description: "Read reach, views and total interactions for Instagram media.", inputSchema: insightsInput, effects: ["read"] },
 ] satisfies Parameters<typeof definePluginTools>[0]["tools"];
 
-export const { tools, parseTool } = definePluginTools({ tools: declarations.map(tool => tool.name === "instagram_accounts" ? { ...tool, connectionOnly: true } : tool) });
+export const { tools, parseTool } = definePluginTools({ tools: declarations.map(tool => ["instagram_accounts", "accounts_discover"].includes(tool.name) ? { ...tool, connectionOnly: true } : tool) });
 
 /** Bind tools per invocation before credential access; only connectionOnly tools accept null accounts.
  * Returns typed validation/binding failures. O(b), bounded by each existing tool schema.
@@ -90,7 +94,8 @@ export async function invokeMetaInstagram(required: Dependencies, optional?: Cal
     const message = parsed.error.issues.some(issue => issue.message === localMediaMessage) ? localMediaMessage : "Invalid Instagram input; scheduling is unsupported";
     return failure({ code: "invalid_input", message });
   }
-  const dependencies = { ...required, request: parsed.data, configuration: configuration.value };
+  const dependencies = { ...required, request: parsed.data, configuration: { ...configuration.value,
+    apiVersion: parsed.data.command.kind === "accounts_discover" ? adsGraphVersion : configuration.value.apiVersion } };
   const call: InstagramGraphCall = graph => dispatchGraph({ dependencies, graph }, optional);
   return invokeCommand({ dependencies, call }, optional);
 }
@@ -119,6 +124,7 @@ async function invokeCommand(required: { dependencies: Dependencies; call: Insta
   const { dependencies, call } = required;
   const command = dependencies.request.command;
   switch (command.kind) {
+    case "accounts_discover": return discoverAccounts({ call, command });
     case "instagram_publish_post": return publishInstagramPost({ post: command.post, call, clock: dependencies.clock, wait: dependencies.wait }, optional);
     case "instagram_accounts": return readAccounts({ call });
     case "instagram_post_status": return readPostStatus({ call, command });

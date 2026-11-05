@@ -1,5 +1,6 @@
 import { digestArguments } from '@open-marketing/safety';
 import { bindSandboxCreative } from './creative.js';
+import { bindAccountTool } from './account-binding.js';
 import { createNoopTracker, type Tracker } from '@jini-ai/diagnostics/observability';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment } from './campaigns.js';
@@ -411,7 +412,7 @@ export async function bootServer(required: {
                     chartProviders: resources.addons?.listChartProviders,
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer } : undefined });
                 if (!base.ok) return base;
-                const value = [...base.value];
+                const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 for (const source of [pluginBackends, resources.addons?.federation]) {
                     const extra = await source?.definitions(input);
                     if (extra && !extra.ok) return extra;

@@ -38,7 +38,7 @@ const capabilities = [
     ['Mail provider selection', 'om_mail_provider_set', 'write', 'write', 'FEATURE_COMPOSITION', 'Inject provider-settings readers in server composition'],
     ['Account binding lookup', 'om_account_binding_get', 'read', 'read', 'FEATURE_COMPOSITION', 'Inject the existing AccountBindingLookupPort in server composition'],
     ['Workspace list', 'om_workspaces_list', 'read', 'read', 'FEATURE_COMPOSITION', 'Inject the public scoped workspace listing'],
-    ['Account binding', null, 'write', 'write', 'WORKSPACE_SESSION_BINDING', 'WorkspaceService requires its freshly resolved session context; composition must supply authenticated session resolution'],
+    ['Account binding', 'om_account_bind', 'write', 'write', 'FEATURE_COMPOSITION', 'Owner-approved binding after plugin account discovery and local workspace context resolution'],
     ['Policy snapshot', null, 'read', 'read', 'POLICY_COMPOSITION', 'Policy snapshot services are not supplied to this catalog'],
     ['Policy evidence append', null, 'write', 'write', 'POLICY_EVIDENCE_PROVENANCE', 'Evidence requires verified caller provenance; no owner workflow is bound'],
     ['Audit list', 'om_audit_list', 'read', 'read', 'FEATURE_COMPOSITION', 'Inject the existing AuditService in server composition'],

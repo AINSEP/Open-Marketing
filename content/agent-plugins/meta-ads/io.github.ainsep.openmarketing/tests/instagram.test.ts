@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { invokeMetaInstagram, tools } from "../src/index.js";
 import type { MetaInstagramDispatch, MetaInstagramPost } from "../src/index.js";
 import { failure } from "../src/boundary.js";
+import { createMetaInstagramFetchDispatch } from "../src/instagram-fetch.js";
 import { context, now } from "./fixtures.js";
 import { configuration, image, instagramFixture, instagramRequest, invokeInstagramFixture, resume } from "./instagram-fixtures.js";
 
@@ -167,8 +168,41 @@ describe("organic Instagram tools", () => {
     expect(await invokeInstagramFixture({ fixture }, { signal: controller.signal })).toMatchObject({ ok: false, error: { code: "cancelled" } });
     expect(fixture.calls).toHaveLength(callsBefore);
   });
-  it("exports exactly four definitions with one ordinary write tool", () => {
-    expect(tools.map(tool => [tool.name, tool.effects])).toEqual([["instagram_accounts", ["read"]], ["instagram_publish_post", ["write"]], ["instagram_post_status", ["read"]], ["instagram_media_insights", ["read"]]]);
+  it("exports five definitions with separate advertising and Instagram discovery", () => {
+    expect(tools.map(tool => [tool.name, tool.effects])).toEqual([["accounts_discover", ["read"]], ["instagram_accounts", ["read"]], ["instagram_publish_post", ["write"]], ["instagram_post_status", ["read"]], ["instagram_media_insights", ["read"]]]);
+    expect(tools.find(tool => tool.name === "accounts_discover")).toHaveProperty("connectionOnly", true);
     expect(tools.find(tool => tool.name === "instagram_accounts")).toHaveProperty("connectionOnly", true);
+  });
+});
+
+describe("advertising account discovery", () => {
+  const account = { account_id: "123", name: "Sandbox", currency: "USD", timezone_name: "America/Los_Angeles", access_token: "never-export" };
+  it.each([undefined, "123"])("reads %s through the bounded credentialed transport without binding", async accountId => {
+    const fixture = instagramFixture();
+    const urls: string[] = [];
+    fixture.dispatch = createMetaInstagramFetchDispatch({ credentials: { async access(input) {
+      expect(input.accountId).toBeNull(); return { ok: true, value: { accessToken: "fixture-token" } };
+    } }, fetch: async (url, options) => {
+      urls.push(String(url)); expect(options?.method).toBe("GET");
+      return new Response(JSON.stringify(accountId ? account : { data: [account], paging: { next: "https://graph.facebook.com/?access_token=never-export" } }));
+    } });
+    const command = { kind: "accounts_discover" as const, ...(accountId ? { accountId } : {}) };
+    expect(await invokeInstagramFixture({ fixture, request: instagramRequest({ command }) })).toEqual({ ok: true, value: {
+      accounts: [{ accountId: "123", label: "Sandbox", currency: "USD", timezone: "America/Los_Angeles" }], hasMore: !accountId,
+    } });
+    const url = new URL(urls[0]);
+    expect(url.pathname).toBe("/v26.0/" + (accountId ? "act_123" : "me/adaccounts"));
+    expect(url.searchParams.get("fields")).toBe("account_id,name,currency,timezone_name");
+    expect(url.searchParams.get("limit")).toBe("100"); expect(url.searchParams.has("access_token")).toBe(false);
+  });
+  it.each([{ data: [{ ...account, currency: undefined }] }, { data: Array.from({ length: 101 }, () => account) }, { error: { message: "never-export" } }])("refuses malformed or oversized discovery without exposing provider content", async response => {
+    const fixture = instagramFixture({ handler: () => ({ ok: true, value: response }) });
+    const result = await invokeInstagramFixture({ fixture, request: instagramRequest({ command: { kind: "accounts_discover" } }) });
+    expect(result.ok).toBe(false); expect(JSON.stringify(result)).not.toContain("never-export"); expect(fixture.calls).toHaveLength(1);
+  });
+  it("refuses a nonnumeric account ID before credential access or dispatch", async () => {
+    const fixture = instagramFixture();
+    expect(await invokeInstagramFixture({ fixture, request: instagramRequest({ command: { kind: "accounts_discover", accountId: "act_123" } }) })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(fixture.calls).toEqual([]);
   });
 });
