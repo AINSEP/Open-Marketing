@@ -585,3 +585,208 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   --om-radius-sm:var(--jini-radius-sm);
   --om-shadow-card:var(--jini-panel-shadow);
 }
+
+/* Measure opts into these form and evidence patterns; other pages keep their layout. */
+.measure-panel {
+  padding:var(--jini-space-6);
+  font-size:var(--jini-font-size-sm);
+  line-height:var(--jini-line-normal)
+}
+.measure-panel h3 {
+  font-size:var(--jini-font-size-base);
+  font-weight:var(--jini-font-weight-heading);
+  line-height:var(--jini-line-tight)
+}
+.measure-panel form { margin:var(--jini-space-5) 0 0; gap:var(--jini-space-4) }
+.measure-panel .measure-fields {
+  display:grid;
+  gap:var(--jini-space-4);
+  border:0;
+  margin:0;
+  padding:0;
+  min-width:0
+}
+.measure-panel .measure-filters { margin-top:var(--jini-space-5) }
+.measure-panel label { gap:var(--jini-space-2); color:var(--jini-panel-text) }
+.measure-panel input,.measure-panel textarea,.measure-panel select {
+  width:100%;
+  min-width:0;
+  min-height:calc(var(--jini-space-5) * 2);
+  padding:var(--jini-space-2) var(--jini-space-3);
+  font-size:var(--jini-font-size-sm)
+}
+.measure-panel input::placeholder { color:var(--jini-panel-muted); opacity:1 }
+.measure-panel input:disabled,.measure-panel select:disabled {
+  color:var(--jini-panel-muted);
+  background:var(--jini-surface);
+  cursor:not-allowed
+}
+.measure-panel button {
+  min-height:calc(var(--jini-space-5) * 2);
+  padding:var(--jini-space-2) var(--jini-space-4);
+  font-size:var(--jini-font-size-sm);
+  border-radius:var(--jini-radius-sm)
+}
+.measure-panel .measure-checkbox {
+  display:flex;
+  align-items:flex-start;
+  gap:var(--jini-space-3);
+  padding-block:var(--jini-space-2);
+  cursor:pointer
+}
+.measure-panel .measure-checkbox input {
+  flex:0 0 var(--jini-space-4);
+  width:var(--jini-space-4);
+  height:var(--jini-space-4);
+  min-height:0;
+  padding:0;
+  margin:var(--jini-space-1) 0 0;
+  box-shadow:none
+}
+.measure-panel .measure-checkbox span { min-width:0 }
+.measure-panel .measure-help {
+  margin:0;
+  color:var(--jini-panel-muted);
+  font-size:var(--jini-font-size-sm)
+}
+.measure-panel .measure-fields>label+.measure-help { margin-top:calc(-1 * var(--jini-space-2)) }
+.measure-panel .measure-form-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:var(--jini-space-4)
+}
+.measure-panel .measure-inline-fields {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:flex-end;
+  gap:var(--jini-space-3)
+}
+.measure-panel .measure-inline-fields label { flex:1 1 calc(var(--jini-space-8) * 5) }
+.measure-panel .measure-actions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:var(--jini-space-3)
+}
+.measure-panel .measure-actions p { margin:0 }
+.measure-panel .measure-subsection {
+  border-top:var(--jini-border-width) solid var(--jini-panel-border);
+  padding-top:var(--jini-space-5);
+  margin-top:var(--jini-space-5)
+}
+.measure-panel .measure-fields .measure-subsection { margin-top:var(--jini-space-2) }
+.measure-panel .measure-subsection>h3+.measure-help { margin-top:var(--jini-space-2) }
+.measure-panel .measure-inline-fields { margin-block:var(--jini-space-4) var(--jini-space-2) }
+.measure-panel .measure-stack { display:grid; gap:var(--jini-space-4); min-width:0 }
+.measure-panel .measure-stack>p { margin:0 }
+.measure-panel .measure-disclosure { margin-top:var(--jini-space-3); min-width:0 }
+.measure-panel .measure-fields>.measure-disclosure,.measure-panel .measure-stack>.measure-disclosure { margin:0 }
+.measure-panel .measure-disclosure summary {
+  min-height:calc(var(--jini-space-5) * 2);
+  padding-block:var(--jini-space-2);
+  font-weight:var(--jini-font-weight-medium);
+  color:var(--jini-panel-text)
+}
+.measure-panel .measure-campaign-row {
+  border:0;
+  padding:0;
+  margin:var(--jini-space-4) 0 0;
+  min-width:0
+}
+.measure-panel .measure-campaign-row legend { padding:0 0 var(--jini-space-3); font-weight:var(--jini-font-weight-semibold) }
+.measure-panel .measure-campaign-row .measure-form-grid { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.measure-panel .measure-code {
+  font-family:var(--jini-font-mono);
+  font-size:var(--jini-font-size-sm);
+  line-height:var(--jini-line-normal);
+  resize:vertical
+}
+.measure-panel code { overflow-wrap:anywhere }
+.measure-panel .measure-templates { margin:0 }
+.measure-panel .measure-templates li { padding:var(--jini-space-4) 0 }
+.measure-panel .measure-templates pre {
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  margin:var(--jini-space-3) 0 0;
+  padding:var(--jini-space-3);
+  border:var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius:var(--jini-radius-sm);
+  background:var(--jini-control-bg);
+  color:var(--jini-panel-text);
+  font-size:var(--jini-font-size-sm)
+}
+.measure-panel .measure-notice,.measure-panel .error-notice {
+  margin:var(--jini-space-4) 0 0;
+  padding:var(--jini-space-4);
+  border:var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius:var(--jini-radius-sm);
+  background:var(--jini-surface);
+  color:var(--jini-panel-text)
+}
+.measure-panel .measure-stack>.measure-notice { margin:0 }
+.measure-panel .error-notice { border-color:var(--jini-danger); background:var(--jini-danger-bg); color:var(--jini-danger) }
+.measure-panel .measure-warning { border-color:var(--jini-warning); background:var(--jini-warning-bg); color:var(--jini-warning) }
+.measure-panel a { color:var(--jini-link); text-decoration:underline; text-underline-offset:var(--jini-space-1) }
+.measure-panel .measure-coverage {
+  padding:var(--jini-space-3) var(--jini-space-4);
+  background:var(--jini-surface);
+  border-radius:var(--jini-radius-sm)
+}
+.measure-panel .measure-table-hint { display:none }
+.measure-panel .measure-table-scroll {
+  max-width:100%;
+  overflow-x:auto;
+  border:var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius:var(--jini-radius-sm)
+}
+.measure-panel .measure-table {
+  width:100%;
+  min-width:calc(var(--jini-space-8) * 22);
+  border-collapse:collapse;
+  text-align:right;
+  font-variant-numeric:tabular-nums;
+  font-size:var(--jini-font-size-sm)
+}
+.measure-panel .measure-table th,.measure-panel .measure-table td {
+  padding:var(--jini-space-4) var(--jini-space-3);
+  border-bottom:var(--jini-border-width) solid var(--jini-panel-border);
+  vertical-align:top
+}
+.measure-panel .measure-table thead th {
+  background:var(--jini-surface);
+  font-weight:var(--jini-font-weight-semibold);
+  line-height:var(--jini-line-normal);
+  white-space:nowrap;
+  overflow-wrap:normal
+}
+.measure-panel .measure-table thead span { display:block; white-space:normal; overflow-wrap:normal; font-weight:var(--jini-font-weight-normal); color:var(--jini-panel-muted) }
+.measure-panel .measure-table th:first-child {
+  width:28%;
+  min-width:calc(var(--jini-space-8) * 6);
+  max-width:calc(var(--jini-space-8) * 7);
+  text-align:left;
+  overflow-wrap:anywhere
+}
+.measure-panel .measure-table tbody th { font-weight:var(--jini-font-weight-medium) }
+.measure-panel .measure-table td { white-space:nowrap }
+.measure-panel .measure-table tbody tr:last-child>* { border-bottom:0 }
+.measure-panel .measure-table .measure-empty { text-align:center; white-space:normal; padding:var(--jini-space-7); color:var(--jini-panel-muted) }
+.measure-panel .measure-evidence { padding-top:var(--jini-space-3) }
+.measure-panel .measure-evidence h3 { margin-bottom:var(--jini-space-2) }
+.measure-panel .measure-observations { margin:0 }
+.measure-panel .measure-observations li {
+  padding:var(--jini-space-3) 0;
+  font-size:var(--jini-font-size-sm);
+  color:var(--jini-panel-muted)
+}
+@media(max-width:900px) {
+  .measure-panel .measure-campaign-row .measure-form-grid { grid-template-columns:1fr }
+  .measure-panel .measure-table-hint { display:block }
+}
+@media(max-width:650px) {
+  .measure-panel { padding:var(--jini-space-4) }
+  .measure-panel .measure-form-grid { grid-template-columns:1fr }
+  .measure-panel button,.measure-panel input,.measure-panel select { min-height:var(--jini-space-gutter) }
+  .measure-panel .measure-checkbox { min-height:var(--jini-space-gutter) }
+  .measure-panel .measure-checkbox input { min-height:0 }
+}

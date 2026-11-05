@@ -49,7 +49,7 @@ it("keeps literal grouped destinations, distinct icons, and SOON preview targets
   expect(targets).toEqual(["workspaces", "creative", "media-library", "campaigns", "measure", "activity",
     "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/addons/integrations", "connections", "settings"]);
   expect(new Set(targets).size).toBe(12);
-  expect(targets.filter(target => ROUTES[target].soon)).toEqual(["creative", "measure"]);
+  expect(targets.filter(target => ROUTES[target].soon)).toEqual(["creative"]);
   expect(new Set(targets.map(target => ROUTES[target].icon)).size).toBe(12);
   expect(NAV_ICONS.assistant).toContain('<path d="M12 8V4H8" />');
   expect(NAV_ICONS.assistant).toContain('<rect width="16" height="12" x="4" y="8" rx="2" />');
