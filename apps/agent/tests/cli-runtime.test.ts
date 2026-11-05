@@ -287,3 +287,27 @@ it('removes staged images when bridge setup fails before any CLI launch', async 
   expect(f.launches).toEqual([]);
  } finally { await f.close(); }
 });
+
+for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' contains late completion after runtime disposal and run eviction', async () => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId });
+ try { await f.runtime.startRun(f.request); await f.entered; }
+ finally { await f.close(); }
+ await vi.waitFor(async () => expect(await f.lifecycle.get({ runId: f.request.runId })).toBeUndefined());
+ const before = [...f.publications];
+ const finish = vi.spyOn(f.lifecycle, 'finish');
+ try {
+  await f.finish();
+  await vi.waitFor(() => expect(finish).toHaveBeenCalled());
+  await expect(finish.mock.results[0].value).rejects.toThrow('unknown run');
+  expect(f.publications).toEqual(before);
+ } finally { finish.mockRestore(); }
+});
+for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' contains an unknown-run completion failure without late success', async () => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId });
+ const finish = vi.spyOn(f.lifecycle, 'finish').mockRejectedValueOnce(new Error('RunLifecycle: unknown run "run"'));
+ try {
+  await f.runtime.startRun(f.request); await f.entered; await f.emitText({ text: 'Before eviction' }); await f.finish();
+  await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'cli_failed' } }));
+  expect(f.publications.some(event => event.kind === 'ended')).toBe(false);
+ } finally { finish.mockRestore(); await f.close(); }
+});

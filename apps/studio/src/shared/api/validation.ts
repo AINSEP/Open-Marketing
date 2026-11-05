@@ -113,7 +113,7 @@ export function parseStudioEvent(required: { input: unknown }): Outcome<{ event:
 /** Adapt the real agent's text/terminal envelopes; sample display payloads remain compatible. */
 function normalizePayload(required: { event: RunEvent }): unknown {
  const { event } = required;
- if (typeof event.payload === 'object' && event.payload !== null && !Array.isArray(event.payload) && typeof event.payload.type === 'string') return event.payload;
+ if (hasPayloadType({ payload: event.payload })) return event.payload;
  if (event.kind === 'delta') {
   const text = z.strictObject({ text: z.string().max(65536) }).safeParse(event.payload);
   return text.success ? { type: 'text_delta', text: text.data.text } : event.payload;
@@ -132,3 +132,9 @@ export const oauthChallengeSchema = sharedOAuthChallengeSchema.extend({ authoriz
   const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password;
 }), expiresAt: sharedOAuthChallengeSchema.shape.expiresAt.max(8640000000000000) });
 export type OAuthPlugin = z.infer<typeof oauthPluginSchema>;
+
+/** Typed display payloads already identify their envelope; later schema parsing validates the value. */
+function hasPayloadType(required: { payload: RunEvent['payload'] }): boolean {
+ const { payload } = required;
+ return typeof payload === 'object' && payload !== null && !Array.isArray(payload) && typeof payload.type === 'string';
+}

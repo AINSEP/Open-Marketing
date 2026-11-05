@@ -11,14 +11,10 @@ export async function handleControl(required: { request: HttpRequest; auth: Cont
 }
 /** Closed route dispatch; event subscriptions are bounded and ordered by the runtime port. */
 async function routeControl(required: { request: HttpRequest; runtime: JiniRuntimePort; runtimeAvailable?: boolean }): Promise<HttpResponse> {
- const { request, runtime } = required;
+ const { request } = required;
  if (request.method === "GET" && request.path === "/internal/v1/health") return healthResponse(required);
  if (request.method === 'GET' && request.path === '/internal/v1/cli-runtimes') return inventoryControl(required);
- if (request.method === "POST" && request.path === "/internal/v1/runs") {
-  const parsed = parseBoundary({ schema: startRunSchema, input: request.body });
-  if (!parsed.ok) return { status: 400, body: parsed };
-  return runtimeResponse({ outcome: await runtime.startRun(parsed.value) });
- }
+ if (request.method === "POST" && request.path === "/internal/v1/runs") return startControl(required);
  if (request.method === "POST" && /^\/internal\/v1\/runs\/[^/]+\/cancel$/.test(request.path)) return cancelControl(required);
  if (request.method === "GET" && /^\/internal\/v1\/runs\/[^/]+\/events$/.test(request.path)) return eventControl(required);
 
@@ -66,4 +62,11 @@ async function inventoryControl(required: { request: HttpRequest; runtime: JiniR
  const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional() }), input: required.request.query ?? {} });
  if (!query.ok) return { status: 400, body: query };
  return runtimeResponse({ outcome: await required.runtime.inventory?.({ refresh: query.value.refresh === 'true' }) ?? notImplemented({ operation: 'agent.cli.inventory' }) });
+}
+
+/** Validate start payloads at the control boundary before runtime admission. */
+async function startControl(required: { request: HttpRequest; runtime: JiniRuntimePort }): Promise<HttpResponse> {
+ const parsed = parseBoundary({ schema: startRunSchema, input: required.request.body });
+ if (!parsed.ok) return { status: 400, body: parsed };
+ return runtimeResponse({ outcome: await required.runtime.startRun(parsed.value) });
 }

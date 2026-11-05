@@ -85,7 +85,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   executeTool: async () => ({ ok: true, value: { status: 'completed', output: { from: 'OM' } } }),
  };
  const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id-' + ++id }, client, cli });
- return { runtime, cli, client, native, detection, request, context, child, root, home, launches, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
+ return { runtime, cli, client, native, lifecycle, detection, request, context, child, root, home, launches, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
   entered: entered.promise, ended: ended.promise, deadlineController,
   emitNative(input: Parameters<typeof lifecycle.emit>[0]['input']) { return lifecycle.emit({ runId: request.runId, input }); },
   async emitText({ text }: { text: string }) {

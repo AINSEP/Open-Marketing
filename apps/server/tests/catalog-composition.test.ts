@@ -1,9 +1,10 @@
+import { removeStateRoot } from './state-root.js';
 import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from '../src/composition/subject-lane.js';
 /** Written-only A4b regressions: real in-memory SQLite and public feature services, no vendor I/O. */
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -105,7 +106,7 @@ async function fixture() {
         reopenMedia: () => bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects }),
         readMediaBlob: (input: { storageKey: string }) => createCatalogMediaEffects({ stateRoot, clock }).blobStore.get(input),
         async tick() { const done = new Promise<void>(resolve => { settled = resolve; }); scheduled!(); await done; },
-        async close() { tools.dispose({}); await workers.stop({}); privacy.participants.dispose({}); native.close(); await rm(stateRoot, { recursive: true, force: true }); } };
+        async close() { tools.dispose({}); await workers.stop({}); privacy.participants.dispose({}); native.close(); await removeStateRoot({ path: stateRoot }); } };
 }
 
 /** Synthetic persisted provider observation; no tools/list or vendor acceptance is implied. */
@@ -155,7 +156,7 @@ describe('shared generation completion', () => {
             server = value({ result: booted });
             expect(events).toContainEqual(expect.objectContaining({ operation: 'server.boot', outcome: 'ready' }));
             expect(events).toContainEqual(expect.objectContaining({ operation: 'server.boot.creative', outcome: 'unavailable' }));
-        } finally { spy.mockRestore(); await server?.stop({}); await rm(directory, { recursive: true, force: true }); }
+        } finally { spy.mockRestore(); await server?.stop({}); await removeStateRoot({ path: directory }); }
     });
     for (const authority of ['revoked', 'expired'] as const) it('does not fetch a verified URL again when authority is ' + authority, async () => {
         const f = await fixture();
@@ -308,7 +309,7 @@ describe('real feature catalog composition', () => {
             expect(rows.filter(row => row.status === 'NEEDS' && ['FEATURE_COMPOSITION', 'CREATIVE_DEPENDENCY_I2'].includes(row.needs ?? '')).map(row => row.capability)).toEqual([
                 'Owner route: addons', 'Owner route: addonInstall', 'Owner route: addonSetEnabled', 'Owner route: addonUninstall', 'Owner route: integrations',
                 'Owner route: integrationConversionSettings', 'Owner route: setIntegrationConversionSettings', 'Owner route: integrationPluginSecretStatus', 'Owner route: integrationDisconnect',
-                'Owner route: integrationOAuthStart', 'Owner route: integrationOAuthStatus', 'Conversion settings', 'Conversion settings',
+                'Owner route: integrationOAuthStart', 'Owner route: integrationOAuthStatus', 'Conversion settings', 'Conversion settings', 'Account binding',
             ]);
             for (const name of ['om_contacts_resolve', 'om_forms_publish', 'om_jobs_get', 'om_jobs_list', 'om_jobs_cancel', 'om_workspaces_list', 'om_audit_list', 'om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_measure_report_cac', 'om_paid_sending_allowance_set']) {
                 expect(definitions.some(tool => tool.name === name)).toBe(true);
@@ -530,7 +531,7 @@ it('real boot injects direct chart inventory into the catalog as providers enabl
         expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
             body: JSON.stringify({ kind: 'plugin', id: 'charts-recharts', enabled: false }) })).status).toBe(200);
         expect(await inventory()).toEqual({ providers: [] });
-    } finally { await server?.stop({}); await rm(directory, { recursive: true, force: true }); }
+    } finally { await server?.stop({}); await removeStateRoot({ path: directory }); }
 });
 
 it('privacy purges a lead through the registered participant and prevents later stage changes', async () => {

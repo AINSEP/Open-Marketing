@@ -1744,7 +1744,7 @@ it('refuses production conversion delivery for an admitted plugin with an unadmi
     } finally { f.close(); }
 });
 
-it('opens only Meta account discovery and refuses every other declared capability', async () => {
+it('opens declared Meta discovery, status and paused deployment while refusing unadmitted capabilities', async () => {
     const f = await fixture({ admitted: true, only: 'meta-ads' });
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
     f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
@@ -1752,13 +1752,15 @@ it('opens only Meta account discovery and refuses every other declared capabilit
     try {
         const definitions = value({ result: await binding.definitions({ context }) });
         const vendor = definitions.filter(tool => tool.name.startsWith('vendor_meta_ads_'));
-        expect(vendor.filter(tool => !tool.unavailableReason).map(tool => tool.name)).toEqual(['vendor_meta_ads_instagram_accounts']);
-        for (const tool of vendor.filter(tool => tool.name !== 'vendor_meta_ads_instagram_accounts')) {
+        const available = ['vendor_meta_ads_accounts_discover', 'vendor_meta_ads_instagram_accounts', 'vendor_meta_ads_campaign_status_v1', 'vendor_meta_ads_campaign_deploy_paused'];
+        expect(vendor.filter(tool => !tool.unavailableReason).map(tool => tool.name).sort()).toEqual(available.sort());
+        expect(manifest.extensions['io.github.ainsep.openmarketing'].capabilities.filter((row: { admitted: boolean }) => row.admitted).map((row: { capabilityId: string }) => row.capabilityId)).toEqual(['campaign.create-paused.v1', 'accounts.discover.v1', 'instagram.accounts.v1', 'campaign.status.v1']);
+        for (const tool of vendor.filter(tool => !available.includes(tool.name))) {
             expect(tool.unavailableReason).toBeTruthy();
             expect(await tool.invoke({ context, input: { operationId: 'refused', connectionId: 'connection', accountId: '123', arguments: {} } })).toMatchObject({ ok: false });
         }
         for (const row of manifest.extensions['io.github.ainsep.openmarketing'].capabilities) {
-            if (row.capabilityId === 'instagram.accounts.v1') continue;
+            if (row.admitted) continue;
             expect(row.admitted).toBe(false);
             expect(await binding.invokeCapability({ context, pluginId: 'meta-ads', capabilityId: row.capabilityId, connection: { connectionId: 'connection', accountId: '123' }, input: {} })).toMatchObject({ ok: false });
         }

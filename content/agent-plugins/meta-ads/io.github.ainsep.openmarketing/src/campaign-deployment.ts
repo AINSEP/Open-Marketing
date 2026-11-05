@@ -157,7 +157,7 @@ function creationBody(required: { input: Checked; step: keyof References; refere
   const { age_min, age_max, ...geo_locations } = command.targeting;
   return { name: marker + "-adset", campaign_id: references.campaign, status: "PAUSED", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
     daily_budget: String(command.dailyBudgetMinor), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
-    targeting: { geo_locations, age_min, age_max, targeting_automation: { advantage_audience: 0 } } };
+    targeting: { geo_locations, age_min, age_max, ...(command.targeting.zips ? {} : { targeting_automation: { advantage_audience: 0 } }) } };
 }
 /** Redact thrown journal faults; an append failure always stops creation. O(1) I/O. */
 async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: string; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {

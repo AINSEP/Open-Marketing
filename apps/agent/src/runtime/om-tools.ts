@@ -2,7 +2,7 @@
 import { confirmationCardSchema, operationPollSchema, parseBoundary, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
 import type { ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
-import type { ModelClient } from './model.js';
+import type { ModelClient } from '../ports.js';
 interface ToolState { request: StartRunRequest; signal: AbortSignal; tools: readonly ToolDescriptor[] }
 interface ToolDependencies { client: ModelClient; clock: ClockPort; ids: IdPort }
 interface ToolExecution {

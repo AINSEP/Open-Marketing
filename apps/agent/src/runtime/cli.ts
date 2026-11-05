@@ -135,7 +135,7 @@ async function executeNative(required: { deps: Dependencies; input: CliInput; la
  let observedOutput = false;
  const bridgeLifetime = new AbortController();
  const cancel = () => { void deps.lifecycle.cancel({ runId: input.run.runId, reason: 'OM run interrupted' }).catch(() => {}); };
- const failed = (reason: { category: string }) => { failure = { code: 'unavailable', category: reason.category }; cancel(); };
+ const failed = (reason: { category: string }) => { failure ??= { code: 'unavailable', category: reason.category }; bridgeLifetime.abort(); cancel(); };
  input.signal.addEventListener('abort', cancel, { once: true });
  try {
   attachments = await prepareCliImages({ deps, input });
@@ -148,15 +148,15 @@ async function executeNative(required: { deps: Dependencies; input: CliInput; la
   } });
   if (subscription.kind !== 'ok') throw { code: 'unavailable', category: 'cli_failed' };
   unsubscribe = subscription.unsubscribe;
-  const executor = nativeExecutor({ ...required, bridge, failed });
+  const executor = await nativeExecutor({ ...required, bridge, failed });
   await launchNative({ deps, executor, input, attachments });
-  const terminal = await deps.lifecycle.waitForTerminal({ runId: input.run.runId });
+  const terminal = await deps.lifecycle.waitForTerminal({ runId: input.run.runId }, { signal: AbortSignal.any([input.signal, bridgeLifetime.signal]) });
   if (failure) throw failure;
   if (input.signal.aborted) throw { code: 'unavailable', category: 'timeout' };
   if (terminal.state !== 'succeeded' || !observedOutput) throw { code: 'unavailable', category: 'cli_failed' };
  } catch (error) {
-  await deps.lifecycle.cancel({ runId: input.run.runId, reason: 'OM run failed' });
-  await deps.lifecycle.finish({ runId: input.run.runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false });
+  await deps.lifecycle.cancel({ runId: input.run.runId, reason: 'OM run failed' }).catch(() => {});
+  await deps.lifecycle.finish({ runId: input.run.runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false }).catch(() => {});
   throw failure ?? error;
  } finally {
   bridgeLifetime.abort(); input.signal.removeEventListener('abort', cancel); unsubscribe();
@@ -170,9 +170,16 @@ async function prepareCliImages(required: { deps: Dependencies; input: CliInput 
  return stageCliImages({ fs: required.deps.attachmentFiles, root: required.deps.cwd, run: required.input.run, images: required.input.context.images });
 }
 /** Same host registry, environment, launch resolver and capability cache as discovery. */
-function nativeExecutor(required: { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[]; bridge: CliBridge; failed(required: { category: string }): void }): AgentExecutor {
+async function nativeExecutor(required: { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[]; bridge: CliBridge; failed(required: { category: string }): void }): Promise<AgentExecutor> {
  const { deps, input, bridge } = required;
- return deps.createExecutor({ lifecycle: deps.lifecycle }, {
+ const started = await deps.lifecycle.get({ runId: input.run.runId });
+ if (!started) throw { code: 'unavailable', category: 'cli_failed' };
+ // Jini 0.6.23 detaches its close callback without a rejection handler. Remove when upstream guards finish.
+ const lifecycle: RunLifecycle = { ...deps.lifecycle, async finish(args, options) {
+  try { return await deps.lifecycle.finish(args, options); }
+  catch { required.failed({ category: 'cli_failed' }); return { ...started, state: 'failed' }; }
+ } };
+ return deps.createExecutor({ lifecycle }, {
   getAgentDef: deps.native.getAgentDef, resolveAgentLaunch: deps.native.resolveAgentLaunch,
   resolveModelForLaunch: async args => {
    const selection = await deps.resolveModel(args, { signal: input.signal });

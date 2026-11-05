@@ -10,9 +10,10 @@ export function runtimeSettings(required: { status: AssistantSettingsStatus; pro
   if (!model && !(runtime.mode === 'cli' && !runtime.available && required.model === 'unavailable')) return null;
   const efforts = model?.reasoning ?? runtime.reasoningOptions;
   if (required.effort && !efforts.some(item => item.id === required.effort)) return null;
+  const effort = required.effort ? { effort: required.effort } : {};
   if (runtime.mode === 'cli') return { mode: 'cli', runtimeId: runtime.runtimeId, provider: runtime.provider, model: model?.id ?? 'unavailable',
-    connectionId: null, ...(required.effort ? { effort: required.effort } : {}) };
+    connectionId: null, ...effort };
   return { mode: 'model', provider: required.provider, model: model!.id,
     connectionId: required.provider === required.status.settings.provider ? required.status.settings.connectionId : null,
-    ...(required.effort ? { effort: required.effort } : {}) };
+    ...effort };
 }
