@@ -5,8 +5,8 @@ import { createDomPageDriver } from '@jini-ai/agentic/dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
 import { PAGE_CAPABILITIES, resolveHandleSelector } from '@jini-ai/agentic';
 import type { PageDriver } from '@jini-ai/agentic';
-import { createBrowserPageActions } from '@jini-ai/chat/browser/page-actions';
-import type { BrowserPageActionsArgs } from '@jini-ai/chat/browser/page-actions';
+import { createPageEffects } from './page-effects.js';
+import type { PageEffectsRequired } from './page-effects.js';
 import { createFrontendSessionBridge } from '@jini-ai/chat/react';
 import type { FrontendSessionBridge, FrontendSessionBridgeArgs } from '@jini-ai/chat/react';
 import type { StudioRuntime } from '../../../shared/api/index.js';
@@ -17,12 +17,18 @@ import type { StudioRuntime } from '../../../shared/api/index.js';
  * @complexity O(tagged controls), Jini owns bounds; handles are resolved, never caller selectors.
  */
 export function createStudioPageDriver(required: {
-    dom: DomPageDriverRequired; browser: BrowserPageActionsArgs; runtime: StudioRuntime;
+    dom: DomPageDriverRequired; browser: PageEffectsRequired & Partial<{
+        // Accept existing composition inputs without retaining navigation/directive machinery.
+        root: Pick<ParentNode, 'querySelectorAll'>;
+        selection: { candidateSelector: string; excludedAncestorSelector: string };
+        allowPath: (input: { path: string }) => boolean;
+        navigate: (input: { path: string }) => void;
+    }>; runtime: StudioRuntime;
     currentRun(): { runId: string; expiresAt: number } | null;
     localWriteHandles: ReadonlySet<string>;
 }): { driver: PageDriver; dispose(): void } {
     const driver = createDomPageDriver(required.dom);
-    const actions = createBrowserPageActions(required.browser);
+    const actions = createPageEffects(required.browser);
     let disposed = false;
     function admitted(input: { handle?: string; write?: true }): void {
         const run = required.currentRun();
