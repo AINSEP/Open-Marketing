@@ -1,0 +1,11 @@
+# BUILD: fix regressions from the 09bb7bb1 verification. Branch om/cloud-fix-verify. Read RULES.md first.
+Baseline: server 1159 pass / 49 fail. Since then Meta's OAuth cards were restored beside the token card (a401e6f0 has them), so re-run before fixing.
+Real product bugs first:
+1. Media persistence: the duplicate strict schema at apps/server/src/composition/catalog.ts:100 rejects source contentType and provenance from CMS 0.6.19. Reuse the validated schema from features/media-library rather than keeping a second copy, if you can do it without a cycle. Fixes catalog-composition.test.ts:188,:226 and om-tools.test.ts:364.
+2. Enabled skills break the plugin scan: content/agent-plugins/{seo,email-lifecycle} (and om-playbook if needed) have no capabilities.json, which aborts the enabled-plugin scan and makes mail settings return 503 (boot.test.ts:456). Decide whether instruction-only packages should need that file at all; prefer the scan tolerating a package with no capabilities over adding empty files if it stays fail-closed. Explain your choice.
+Test fixtures for the stricter capability gates (never loosen the gates):
+3. apps/server/tests/agent-plugin-jobs.test.ts:71 shared fixture: add admitted conversion, halt-stop and ordinary-write envelopes, keeping refusal cases (27 failures). agent-plugin-backends.test.ts:389,:1468,:1617: add envelopes. :1723: valid contact fixture.
+4. boot.test.ts:424, messaging-webhooks.test.ts:126, om-tools.test.ts:659, owner-api.test.ts:330: check each. Fix code if behaviour is wrong; otherwise update to the deliberate new behaviour and say why.
+5. apps/studio/tests/domain-pages.test.ts:149: assert the new empty copy, keep no-authority assertions. content/agent-plugins/meta-ads/.../tests/connection-card.test.ts:22 lint finding.
+Not yours: apps/agent/**, apps/studio/src/widgets/om-chat, chat-run, composition, chat-parity.test.ts, chat.test.ts, validation.ts, runtime-selection.ts: a local job owns them. 7 cleanup failures on 0555 directories: leave, another plan covers them.
+Run: typecheck, om:lint, apps/server and apps/studio tests, media-library and meta-ads tests. Final message: per-item outcome, counts before and after, net lines, what remains.
