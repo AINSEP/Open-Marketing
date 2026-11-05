@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Start the desktop app, rebuilding only when tracked or untracked source changed since the last build.
- * Flags: --build forces a rebuild; --dry-run only reports what would happen. */
+ * Flags: --build forces a rebuild; --build-only rebuilds without starting; --dry-run only reports. */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,8 @@ function sourceState() {
 
 const state = sourceState();
 const current = existsSync(stampFile) && readFileSync(stampFile, 'utf8') === state;
-const needsBuild = process.argv.includes('--build') || !current;
+const buildOnly = process.argv.includes('--build-only');
+const needsBuild = buildOnly || process.argv.includes('--build') || !current;
 if (process.argv.includes('--dry-run')) {
     console.log(needsBuild ? 'Would rebuild, then start' : 'Up to date: would start without building');
     process.exit(0);
@@ -34,6 +35,7 @@ if (needsBuild) {
     mkdirSync(dirname(stampFile), { recursive: true });
     writeFileSync(stampFile, state);
 }
+if (buildOnly) process.exit(0);
 process.exit(run('pnpm', ['--filter', '@open-marketing/desktop', 'start'], { env: { ...process.env,
     OM_NODE_EXECUTABLE: process.execPath,
     OM_SERVER_ENTRY: join(root, 'apps/server/dist/composition/serve.js'),
