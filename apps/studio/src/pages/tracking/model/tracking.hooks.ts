@@ -13,13 +13,12 @@ const setupOutputSchema = z.strictObject({ source: z.string().max(64512), campai
 const readinessSchema = z.strictObject({ status: z.enum(['missing', 'stale', 'ready']), heartbeatAt: epochSchema.nullable(), fallbackUrl: z.url({ protocol: /^https$/ }).nullable() });
 export type TrackingTemplate = z.infer<typeof setupOutputSchema>['campaignUrlTemplates'][number];
 export type TrackingProps = { api: StudioApiPort; runtime: StudioRuntime };
+export type TrackingCampaignKey = z.infer<typeof campaignKeySchema>;
 
-/** JSON is only an optional bounded CampaignKey input, never a connection or executable code. */
-function setupInput(required: { destinationUrl: string; campaignKeys: string; consentBanner: boolean }) {
-  try {
-    return parseBoundary({ schema: z.strictObject({ destinationUrl: destinationSchema, campaignKeys: campaignKeysSchema, consentBanner: z.boolean() }),
-      input: { destinationUrl: required.destinationUrl, campaignKeys: JSON.parse(required.campaignKeys || '[]'), consentBanner: required.consentBanner } });
-  } catch { return unavailable({ message: 'Enter a destination and up to two campaign keys as JSON.' }); }
+/** Blank optional rows are omitted; populated rows keep the existing CampaignKey payload. */
+function setupInput(required: { destinationUrl: string; campaignKeys: TrackingCampaignKey[]; consentBanner: boolean }) {
+  return parseBoundary({ schema: z.strictObject({ destinationUrl: destinationSchema, campaignKeys: campaignKeysSchema, consentBanner: z.boolean() }),
+    input: { ...required, campaignKeys: required.campaignKeys.filter(key => Object.values(key).some(Boolean)) } });
 }
 function unavailable(required: { message: string }): Outcome<never> {
   return { ok: false, error: { code: 'unavailable', message: required.message, retryable: false } };
@@ -43,7 +42,9 @@ async function trackingCall(required: TrackingProps & { name: string; input: Too
  */
 export function useTracking(required: TrackingProps) {
   const [destinationUrl, setDestination] = useState('');
-  const [campaignKeys, setCampaignKeys] = useState('');
+  const [campaignKeys, setCampaignKeys] = useState<TrackingCampaignKey[]>([
+    { pluginId: '', accountId: '', vendorCampaignId: '' }, { pluginId: '', accountId: '', vendorCampaignId: '' },
+  ]);
   const [fallbackSlug, setFallback] = useState('');
   const [consentBanner, setConsentBanner] = useState(true);
   const [setup, setSetup] = useState<z.infer<typeof setupOutputSchema> | null>(null);
@@ -67,7 +68,7 @@ export function useTracking(required: TrackingProps) {
   const generate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSetup(null);
     const input = setupInput({ destinationUrl, campaignKeys, consentBanner });
-    if (!input.ok) { setError('Enter an HTTPS destination and up to two valid campaign keys.'); return; }
+    if (!input.ok) { setError('Enter an HTTPS destination. For each campaign, enter all three IDs or leave the row blank.'); return; }
     const result = await request({ name: 'om_web_events_snippet', input: input.value });
     const parsed = result.ok ? setupOutputSchema.safeParse(result.value) : null;
     if (!parsed?.success) { setError('Could not generate tracking setup. Check the destination and connected accounts.'); return; }
@@ -83,7 +84,12 @@ export function useTracking(required: TrackingProps) {
     setReadiness(parsed.data);
   };
   const changeDestination = (event: ChangeEvent<HTMLInputElement>) => { setDestination(event.target.value); setSetup(null); setReadiness(null); };
-  const changeKeys = (event: ChangeEvent<HTMLTextAreaElement>) => { setCampaignKeys(event.target.value); setSetup(null); };
+  const changeKeys = (event: ChangeEvent<HTMLInputElement>) => {
+    const field = campaignKeySchema.keyof().parse(event.target.name);
+    const index = Number(event.target.dataset.row), value = event.target.value;
+    setCampaignKeys(current => current.map((key, row) => row === index ? { ...key, [field]: value } : key));
+    setSetup(null);
+  };
   const changeConsentBanner = (event: ChangeEvent<HTMLInputElement>) => { setConsentBanner(event.target.checked); setSetup(null); };
   const changeFallback = (event: ChangeEvent<HTMLInputElement>) => { setFallback(event.target.value); setReadiness(null); };
   const selectSource = () => { sourceRef.current?.focus(); sourceRef.current?.select(); };

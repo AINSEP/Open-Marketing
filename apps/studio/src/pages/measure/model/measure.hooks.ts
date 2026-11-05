@@ -35,7 +35,8 @@ async function reportingCall(required: MeasureProps & { action: 'load' | 'refres
 
 /** Exact count or explicit failure; unavailable never becomes a numeric zero. */
 function leadText(required: { value: z.infer<typeof leadSchema> }): string {
-  return required.value.status === 'available' ? String(required.value.count) : `Unavailable (${required.value.reason})`;
+  if (required.value.status === 'available') return String(required.value.count);
+  return required.value.reason === 'unavailable' ? 'Unavailable' : `Unavailable (${required.value.reason})`;
 }
 /** Reuse exact integer formatters; O(campaigns + days), bounded by display schemas. */
 function resultsDisplay(required: { report: z.infer<typeof resultsSchema> }) {
@@ -106,7 +107,7 @@ export function useMeasure(required: MeasureProps) {
   const onStart = (event: ChangeEvent<HTMLInputElement>) => update({ start: event.target.value });
   const onEnd = (event: ChangeEvent<HTMLInputElement>) => update({ end: event.target.value });
   const load = () => { void act({ action: 'load' }); }, refresh = () => { void act({ action: 'refresh' }); };
-  return { form, connections, busy, error, status, reconnect: selected?.status === 'reconnect_required',
+  return { form, connections, busy, error, status, emptyConnections: !busy && !error && connections.length === 0, reconnect: selected?.status === 'reconnect_required',
     disconnected: selected?.status === 'disconnected', display: report ? resultsDisplay({ report }) : null,
     onConnection, onAccount, onStart, onEnd, load, refresh };
 }
