@@ -2,12 +2,12 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "seo",
   "version": "0.1.0",
-  "description": "Optional SEO reviews and content planning from supplied evidence. Skills only; disabled by default.",
+  "description": "Optional SEO reviews and content planning from supplied evidence. Skills only; enabled by default.",
   "license": "MIT",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "version": 1,
-      "enabled": false,
+      "enabled": true,
       "admitted": false,
       "capabilities": []
     }

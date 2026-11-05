@@ -7,7 +7,7 @@ type Entry = { readonly path: string; readonly kind: "file" | "directory" | "sym
 /** Composition injects @open-marketing/plugins.inspectPluginPackage through its PUBLIC entry.
  * This suite deliberately reuses the host validator rather than duplicating portable validation here.
  */
-export interface PortableInspector { inspect(required: { package: { entries: readonly Entry[] }; digest: string }): Outcome<{ pluginId: string; extension: { namespace: string; capabilities: readonly { admitted: boolean }[] }; servers: Readonly<Record<string, unknown>>; diagnostics: readonly { code: string; path: string }[] }> }
+export interface PortableInspector { inspect(required: { package: { entries: readonly Entry[] }; digest: string }): Outcome<{ pluginId: string; extension: { namespace: string; capabilities: readonly { capabilityId: string; admitted: boolean }[] }; servers: Readonly<Record<string, unknown>>; diagnostics: readonly { code: string; path: string }[] }> }
 
 /** Integrator suite entry; run in j09's harness with the actual public validator once host integration lands.
  * @example portableValidationSuite({ inspector: { inspect: inspectPluginPackage } })
@@ -19,10 +19,10 @@ export function portableValidationSuite(required: { inspector: PortableInspector
     const mcp = readFileSync(new URL("mcp.json", root), "utf8");
     const skill = readFileSync(new URL("skills/meta-ads/SKILL.md", root), "utf8");
     const entries: Entry[] = [{ path: "plugin.json", kind: "file", content: plugin }, { path: "mcp.json", kind: "file", content: mcp }, { path: "skills/meta-ads/SKILL.md", kind: "file", content: skill }];
-    it("validates v1.1 and the exact OM namespace without granting admission", () => {
+    it("validates v1.1 and the exact OM namespace with only account discovery admitted", () => {
       const result = required.inspector.inspect({ package: { entries }, digest: pluginDigest });
       expect(result).toMatchObject({ ok: true, value: { pluginId: "meta-ads", extension: { namespace: "io.github.ainsep.openmarketing" }, servers: {}, diagnostics: [] } });
-      if (result.ok) expect(result.value.extension.capabilities.every(capability => !capability.admitted)).toBe(true);
+      if (result.ok) expect(result.value.extension.capabilities.every(capability => capability.admitted === (capability.capabilityId === "instagram.accounts.v1"))).toBe(true);
     });
     it("isolates unknown OM transport fields as an invalid server entry", () => {
       const unsafe = { $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { meta: { type: "streamable-http", url: "https://mcp.facebook.com/ads", authMode: "oauth", riskHints: ["read"] } } };

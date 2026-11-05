@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "admitted": false,
+  "admitted": true,
   "capabilities": [
     {
       "capabilityId": "campaign.create-paused.v1",
@@ -66,8 +66,8 @@
       "capabilityId": "instagram.accounts.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "5bbdd09ac7bff6c310bb5ce2b66530f8abf5513728039d32d081d56c75a03cf6",
-      "admitted": false,
+      "schemaFingerprint": "4029668f5d77463bb9a55176a346b894e7a438bec824181d1af79fdbd7395bd8",
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -76,7 +76,7 @@
       "capabilityId": "instagram.publish-post.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "5bbdd09ac7bff6c310bb5ce2b66530f8abf5513728039d32d081d56c75a03cf6",
+      "schemaFingerprint": "4029668f5d77463bb9a55176a346b894e7a438bec824181d1af79fdbd7395bd8",
       "admitted": false,
       "effects": [
         "write"
@@ -86,7 +86,7 @@
       "capabilityId": "instagram.post-status.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "5bbdd09ac7bff6c310bb5ce2b66530f8abf5513728039d32d081d56c75a03cf6",
+      "schemaFingerprint": "4029668f5d77463bb9a55176a346b894e7a438bec824181d1af79fdbd7395bd8",
       "admitted": false,
       "effects": [
         "read"
@@ -96,7 +96,7 @@
       "capabilityId": "instagram.media-insights.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "5bbdd09ac7bff6c310bb5ce2b66530f8abf5513728039d32d081d56c75a03cf6",
+      "schemaFingerprint": "4029668f5d77463bb9a55176a346b894e7a438bec824181d1af79fdbd7395bd8",
       "admitted": false,
       "effects": [
         "read"

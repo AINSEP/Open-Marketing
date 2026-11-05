@@ -28,6 +28,9 @@ import { migrationManifest } from '../src/composition/migrations.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { generateOmToolCoverage } from '../src/om-tool-coverage.js';
 import { createOmTools, toolPolicy } from '../src/om-tools.js';
+import { createMemoryConversionDeliveryState, createMemoryConversionVerification, createMemoryMeasurementGrant } from '@open-marketing/measure';
+import { createSqlJobRepo } from '@open-marketing/jobs';
+import { formRetryPolicy } from '../src/composition/forms.js';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
 import { bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
@@ -63,6 +66,14 @@ function loadFixtureModule(required: { moduleUrl: string }): object {
     }
 }
 
+/** Synthetic admission is explicit, including the legacy tools exercised by this suite. */
+function fixtureDeclaredCapabilities(required: { pluginId: string; admitted: boolean }) {
+    const moduleUrl = pathToFileURL(join(fileURLToPath(new URL('../../../', import.meta.url)), 'content/agent-plugins', required.pluginId, 'io.github.ainsep.openmarketing/dist/index.mjs')).href;
+    const module = loadFixtureModule({ moduleUrl }) as { tools?: readonly { name: string; effects: readonly string[] }[] };
+    return [...(module.tools ?? []).map(tool => capabilityRow({ pluginId: required.pluginId, capabilityId: tool.name + '.v1', effects: tool.effects, admitted: required.admitted })),
+        capabilityRow({ pluginId: required.pluginId, capabilityId: 'campaign.create-paused.v1', effects: ['write'], admitted: required.admitted })];
+}
+
 async function fixture(required: { admitted?: boolean; only?: string; safety?: SafetyService; confirmations?: ConfirmationExchangePort; fetch?: typeof fetch } = {}) {
     const native = new Database(':memory:');
     native.pragma('foreign_keys = ON');
@@ -74,9 +85,12 @@ async function fixture(required: { admitted?: boolean; only?: string; safety?: S
     const states = new Map<string, AgentPluginState>();
     for (const pluginId of pluginIds) {
         const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/' + pluginId + '/plugin.json', import.meta.url), 'utf8'));
+        const entryUrl = pathToFileURL(join(fileURLToPath(new URL('../../../', import.meta.url)), 'content/agent-plugins', pluginId, 'io.github.ainsep.openmarketing/dist/index.mjs')).href;
+        const capabilities = fixtureDeclaredCapabilities({ pluginId, admitted: required.admitted ?? false });
         states.set(pluginId, { enabled: !required.only || required.only === pluginId, bundled: true, admitted: required.admitted ?? manifest.extensions['io.github.ainsep.openmarketing'].admitted === true,
-            entryUrl: pathToFileURL(join(fileURLToPath(new URL('../../../', import.meta.url)), 'content/agent-plugins', pluginId, 'io.github.ainsep.openmarketing/dist/index.mjs')).href,
-            revision: 'a'.repeat(64), metadata: manifest.extensions['io.github.ainsep.openmarketing'] });
+            entryUrl,
+            revision: 'a'.repeat(64), metadata: manifest.extensions['io.github.ainsep.openmarketing'],
+            capabilities });
     }
     const calls: { url: string; options?: RequestInit }[] = [];
     const accesses: { context: CallContext; pluginId: string; connectionId: string }[] = [];
@@ -474,7 +488,7 @@ it('uses one exact spend card for each single-entity activation and never a gate
             async verifyGenerationQuote() { throw new Error('Not a generation fixture'); }, async verifyHaltStop() { throw new Error('Not a stop fixture'); } },
         accountLocks: createMemoryAccountDispatchLock({ ids }), audit: createMemorySafetyAudit({}),
         platformLimits: createMemoryPlatformLimitEvidence({ evidence: [{ scope: context.scope, evidence: { evidenceId: 'cap', accountId: '123', amount: { currency: 'USD', minorUnits: 1000 },
-            window: { start: 0, end: 100000 }, observedAt: 1000, semantics: 'hard_limit', pluginDigest: createHash('sha256').update(JSON.stringify(['a'.repeat(64), 'd'.repeat(64), pathToFileURL(join(fileURLToPath(new URL('../../../', import.meta.url)), 'content/agent-plugins/linkedin-ads/io.github.ainsep.openmarketing/dist/index.mjs')).href, null])).digest('hex') } }] }) });
+            window: { start: 0, end: 100000 }, observedAt: 1000, semantics: 'hard_limit', pluginDigest: createHash('sha256').update(JSON.stringify(['a'.repeat(64), 'd'.repeat(64), pathToFileURL(join(fileURLToPath(new URL('../../../', import.meta.url)), 'content/agent-plugins/linkedin-ads/io.github.ainsep.openmarketing/dist/index.mjs')).href, fixtureDeclaredCapabilities({ pluginId: 'linkedin-ads', admitted: true })])).digest('hex') } }] }) });
     const f = await fixture({ admitted: true, only: 'linkedin-ads', safety });
     try {
         const definition = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'vendor_linkedin_ads_activate')!;
@@ -676,7 +690,7 @@ async function deploymentFixture(required: Parameters<typeof socialVendor>[0] = 
     const campaign = required.includeTikTok ? { ...socialCampaign, targets: [...socialCampaign.targets, { ...socialCampaign.targets[0], pluginId: 'tiktok-ads' }] } : socialCampaign;
     const vendor = socialVendor(required); const f = await fixture({ admitted: true, fetch: vendor.fetch });
     usePreparedSocialPlans({ ports: f.ports });
-    for (const [pluginId, state] of f.states) { state.enabled = ['meta-ads', 'linkedin-ads'].includes(pluginId) || (pluginId === 'tiktok-ads' && required.includeTikTok === true); state.metadata = { ...state.metadata, campaignFixture: socialMetadata({ pluginId }) }; }
+    for (const [pluginId, state] of f.states) { state.capabilities = [capabilityRow({ pluginId, capabilityId: 'campaign.create-paused.v1', effects: ['write'] })]; state.enabled = ['meta-ads', 'linkedin-ads'].includes(pluginId) || (pluginId === 'tiktok-ads' && required.includeTikTok === true); state.metadata = { ...state.metadata, campaignFixture: socialMetadata({ pluginId }) }; }
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
     const prepared = value({ result: await f.binding.prepareCampaign({ context, campaign, operationId: 'social-launch' }) });
     expect(prepared.validation.map(item => item.status)).toEqual(campaign.targets.map(() => 'unsupported'));
@@ -878,7 +892,7 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
     } });
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
     const state = f.states.get('google-ads')!; state.metadata.loginCustomerId = '9999999999';
-    state.capabilities = [{ capabilityId: 'campaign.validate.v1', version: 1, pluginId: 'google-ads', schemaFingerprint: 'b'.repeat(64), effects: [...effects], admitted: validatorAdmitted }];
+    state.capabilities = [capabilityRow({ pluginId: 'google-ads', capabilityId: 'campaign.create-paused.v1', effects: ['write'] }), { capabilityId: 'campaign.validate.v1', version: 1, pluginId: 'google-ads', schemaFingerprint: 'b'.repeat(64), effects: [...effects], admitted: validatorAdmitted }];
     // Reuse the capability fixture's cancellable pending deadline rather than an immediate expiry.
     f.ports.wait = (_input, options) => new Promise(resolve => { options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true }); });
     const campaign = { ...socialCampaign, audience: { countries: ['US'], searchTerms: ['marketing tools'] }, targets: [{ ...socialCampaign.targets[0], pluginId: 'google-ads', accountId: '1234567890' }] };
@@ -925,10 +939,11 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
     } finally { f.close(); }
 });
 it('unadmitted preparation/dispatch and unresolved or incompatible metadata perform no credential access', async () => {
-    const f = await fixture({ only: 'meta-ads' });
+    const f = await fixture({ admitted: false, only: 'meta-ads' });
     try {
         expect(await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'unadmitted' })).toMatchObject({ ok: false });
         f.states.get('meta-ads')!.admitted = true;
+        f.states.get('meta-ads')!.capabilities = [capabilityRow({ pluginId: 'meta-ads', capabilityId: 'campaign.create-paused.v1', effects: ['write'] })];
         expect(await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'missing' })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
         f.states.get('meta-ads')!.metadata.campaignFixture = socialMetadata({ pluginId: 'meta-ads' });
         const loadModule = f.ports.loadModule;
@@ -1007,7 +1022,7 @@ function capabilityRow(required: Record<string, unknown>) {
 async function capabilityFixture(required: { capabilities?: unknown; output?: unknown; module?: object } = {}) {
     const f = await fixture({ admitted: true, only: 'fixture-sixth' });
     const pluginId = 'fixture-sixth';
-    const capabilities = required.capabilities ?? [capabilityRow({ effects: [] })];
+    const capabilities = required.capabilities ?? [capabilityRow({ effects: [] }), ...('tools' in (required.module ?? {}) ? fixtureToolDeclarations.tools.map(tool => capabilityRow({ capabilityId: tool.name + '.v1', effects: tool.effects })) : [])];
     f.states.set(pluginId, { enabled: true, bundled: false, admitted: true, revision: 'a'.repeat(64), metadata: {},
         entryUrl: 'file:///installed/fixture-sixth/io.github.ainsep.openmarketing/dist/index.mjs', capabilities });
     let factories = 0;
@@ -1113,6 +1128,7 @@ it.each([
         } };
     };
     const f = await capabilityFixture({ module: { createCapabilities } });
+    (f.states.get('fixture-sixth')!.capabilities as unknown[]).push(capabilityRow({ capabilityId: 'campaign.stop-only.v1', effects: ['halt_stop'] }));
     f.ports.clock = { now: () => now };
     const revision = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_campaign_status_v1')!.revision!;
     const args = { adAccountId: '123', entityIds: ['456'], action: 'pause' as const };
@@ -1642,6 +1658,7 @@ it.each(['draft', 'paused'] as const)('uses generic deployment exports, saved ev
         },
     };
     const f = await capabilityFixture({ module });
+    (f.states.get('fixture-sixth')!.capabilities as unknown[]).push(capabilityRow({ capabilityId: 'campaign.create-paused.v1', effects: ['write'] }));
     f.states.get('fixture-sixth')!.metadata = { installOption: 'kept', campaignFixture: { scope: context.scope, connectionId: 'connection', resolved: {} } };
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
     const binding = bindAgentPluginBackends({ ...f.ports, confirmations });
@@ -1676,6 +1693,91 @@ it.each(['draft', 'paused'] as const)('uses generic deployment exports, saved ev
         expect(received).toEqual([{ method: 'deploy', saved: { references: {}, record: null } },
             { method: 'read', saved: { references: { campaign: 'entity' }, record: { version: 2 } } }]);
         expect(f.native.prepare('SELECT id FROM job').all()).toHaveLength(1);
+        expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
+it('refuses an admitted Meta campaign when its capability is unadmitted, before execution', async () => {
+    const f = await deploymentFixture();
+    try {
+        const calls = value({ result: await f.binding.prepareCampaign({ context, campaign: socialCampaign, operationId: 'blocked-launch' }) }).calls;
+        const call = calls[0];
+        f.states.get('meta-ads')!.capabilities = [capabilityRow({ pluginId: 'meta-ads', capabilityId: 'campaign.create-paused.v1', admitted: false, effects: ['write'] })];
+        expect(f.states.get('meta-ads')!.admitted).toBe(true);
+        expect(await f.binding.executeCampaign({ context, call, authorization: { ...call, approvalId: 'approval', policyRevision: 0,
+            campaignApproval: { operationId: 'blocked-launch', argumentsDigest: call.envelope.argumentsDigest, index: 0 } },
+            permit: { operationId: call.envelope.operationId, argumentsDigest: call.envelope.argumentsDigest, approvalId: 'approval', reservationId: 'reservation', expiresAt: 2000 }, checkpoint: async () => ({ ok: true, value: undefined }) })).toMatchObject({ ok: false });
+        expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
+    } finally { await f.closeAll(); }
+});
+
+it('refuses production conversion delivery for an admitted plugin with an unadmitted capability', async () => {
+    const f = await fixture({ admitted: true, only: 'meta-ads' });
+    const event = { eventId: 'event', definitionId: 'signup', subjectId: 'subject', occurredAt: 1000, destination: 'meta-ads', purpose: 'measurement', identifierDigests: { email: 'a'.repeat(64) } };
+    const grant = { kind: 'measurement' as const, grantId: 'grant', scope: context.scope, connectionId: 'connection', accountId: '123', definitionIds: ['signup'], destination: 'meta-ads', purpose: 'measurement', payloadSchema: 'om.conversion', payloadVersion: 1 as const, expiresAt: 100000, revoked: false };
+    const audit = { async record() { return { ok: true as const, value: undefined }; } };
+    const grants = createMemoryMeasurementGrant({ grants: [grant] });
+    const authority = () => ({ grants, audit, async loadEvidence(): Promise<never> { throw new Error('Unadmitted conversion must not reach egress admission'); } });
+    try {
+        f.states.get('meta-ads')!.capabilities = [capabilityRow({ pluginId: 'meta-ads', capabilityId: 'conversion.signup-trial.v1', admitted: false, effects: ['conversion'] })];
+        value({ result: await createSqlContactRepo({ uow: f.unit }).upsert({ context, subject: { scope: context.scope, subjectId: 'subject', createdAt: 1000, creationOrder: 0, mergedInto: null, lineage: [] }, identifiers: [] }) });
+        const repo = createSqlJobRepo({ database: f.unit, clock, ids: f.ids, retryPolicy: formRetryPolicy });
+        const queued = value({ result: await repo.enqueue({ context, job: { handler: 'measure.conversion', operationId: 'delivery', idempotencyKey: 'conversion:delivery', argumentsDigest: 'c'.repeat(64), payload: { subjectId: 'subject', eventId: 'event', deliveryId: 'delivery' } } }) });
+        const leased = value({ result: await repo.claim({ worker: { workerId: 'measure-worker' } }) });
+        if (!leased) throw new Error('Missing fixture claim');
+        const backend = bindAgentPluginBackends({ ...f.ports, mode: 'production', unit: f.unit, policyForTransaction() { throw new Error('Unexpected egress'); } });
+        const dispatcher = backend.conversions({ clock, runtimeMode: 'production-server', payloadSchema: 'om.conversion', grants, audit, authority,
+            policy: { async assess() { return { ok: true, value: { allowed: true } }; } },
+            identifiers: { async identifiersFor() { return { ok: true, value: { subjectId: 'subject', identifiers: { email: 'b'.repeat(64) }, identifierDigests: event.identifierDigests } }; } },
+            verification: createMemoryConversionVerification({ events: [{ scope: context.scope, event }] }), ledger: createMemoryConversionDeliveryState({}) });
+        expect(await dispatcher.dispatch({ context: { scope: context.scope, serviceId: 'measure-worker', correlationId: 'conversion', traceId: 'conversion' }, event, grant, deliveryId: 'delivery', claim: { jobId: queued.jobId, leaseToken: leased.lease.leaseToken! } }))
+            .toEqual({ ok: true, value: { status: 'not_sent', reason: 'forbidden' } });
+        expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]); expect(f.loads).toEqual([]);
+    } finally { f.close(); }
+});
+
+it('opens only Meta account discovery and refuses every other declared capability', async () => {
+    const f = await fixture({ admitted: true, only: 'meta-ads' });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    try {
+        const definitions = value({ result: await binding.definitions({ context }) });
+        const vendor = definitions.filter(tool => tool.name.startsWith('vendor_meta_ads_'));
+        expect(vendor.filter(tool => !tool.unavailableReason).map(tool => tool.name)).toEqual(['vendor_meta_ads_instagram_accounts']);
+        for (const tool of vendor.filter(tool => tool.name !== 'vendor_meta_ads_instagram_accounts')) {
+            expect(tool.unavailableReason).toBeTruthy();
+            expect(await tool.invoke({ context, input: { operationId: 'refused', connectionId: 'connection', accountId: '123', arguments: {} } })).toMatchObject({ ok: false });
+        }
+        for (const row of manifest.extensions['io.github.ainsep.openmarketing'].capabilities) {
+            if (row.capabilityId === 'instagram.accounts.v1') continue;
+            expect(row.admitted).toBe(false);
+            expect(await binding.invokeCapability({ context, pluginId: 'meta-ads', capabilityId: row.capabilityId, connection: { connectionId: 'connection', accountId: '123' }, input: {} })).toMatchObject({ ok: false });
+        }
+        expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
+
+it('refuses legacy Meta tools when the admitted plugin has no capability envelopes', async () => {
+    const f = await fixture({ admitted: true, only: 'meta-ads' });
+    f.states.get('meta-ads')!.capabilities = [];
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    try {
+        const definitions = value({ result: await binding.definitions({ context }) });
+        const account = definitions.find(tool => tool.name === 'vendor_meta_ads_instagram_accounts')!;
+        expect(account.unavailableReason).toBe('Capability unadmitted');
+        expect(await account.invoke({ context, input: { operationId: 'missing-envelope', connectionId: 'connection', accountId: null, arguments: {} } })).toMatchObject({ ok: false });
+        expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
+
+it('does not access Meta credentials for an undeclared webhook backend', async () => {
+    const f = await fixture({ admitted: true, only: 'meta-ads' });
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    try {
+        expect(await binding.ingestWebhook({ context, pluginId: 'meta-ads', connection: { connectionId: 'connection', accountId: '123' }, rawBody: new Uint8Array(), headers: {}, path: '/' })).toMatchObject({ ok: false });
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
     } finally { f.close(); }
 });

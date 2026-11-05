@@ -28,7 +28,7 @@ export type ReportView = Report & { readonly sourceText: string; readonly cacTex
 export interface CreativeMediaModel { readonly generations: readonly GenerationView[]; readonly assets: readonly AssetView[] }
 export interface CampaignSafetyModel { readonly drafts: readonly DraftView[]; readonly halts: Pages["campaigns"]["halts"]; readonly allowances: readonly AllowanceView[] }
 export interface OperationsModel extends Omit<Pages["operations"], "reports"> { readonly reports: readonly ReportView[] }
-/** Page copy and destinations for the three first-use canvas states. */
+/** Page copy and destinations when optional canvas evidence is absent. */
 export interface CanvasEmptyStateModel { readonly message: string; readonly linkLabel: string; readonly href: string; readonly assistantLabel: string }
 export interface WorkspaceCanvasModel {
   readonly rows: readonly StudioRow[]; readonly metrics: readonly StudioMetric[];
@@ -36,6 +36,11 @@ export interface WorkspaceCanvasModel {
   readonly emptyState: CanvasEmptyStateModel | null; readonly launches: readonly CampaignLaunchReviewProps[];
 }
 const emptyStates = {
+  creative: { message: "Your creative generation requests will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
+  measure: { message: "No measurement details were supplied for this workspace.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about measurement setup" },
+  connections: { message: "No connection summaries were supplied for this workspace.", linkLabel: "Manage connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to connect an account" },
+  plugins: { message: "No plugin capability summaries were supplied for this workspace.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about available plugins" },
+  settings: { message: "No allowance settings were supplied for this workspace.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about allowance settings" },
   campaigns: { message: "Your campaigns and draft reviews will appear here.", linkLabel: "Connect an ad account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to draft one" },
   "media-library": { message: "Your images, videos, and creative assets will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
   activity: { message: "Your jobs, approvals, and outcomes will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to help you get started" },
@@ -90,6 +95,11 @@ function retainDeployments(required: { current: readonly ConfirmationCard[]; ret
 function canvasEmptyState(required: { target: NavigationTarget; pages: StudioSnapshot["pages"] }): CanvasEmptyStateModel | null {
   const pages = required.pages;
   switch (required.target) {
+    case "creative":
+    case "measure":
+    case "connections":
+    case "plugins":
+    case "settings": return !pages ? emptyStates[required.target] : null;
     case "campaigns": return !pages || (pages.campaigns.drafts.length === 0 && pages.campaigns.halts.length === 0) ? emptyStates.campaigns : null;
     case "media-library": return !pages || pages.creative.assets.length === 0 ? emptyStates["media-library"] : null;
     case "activity": return !pages || pages.operations.activity.length === 0 ? emptyStates.activity : null;
