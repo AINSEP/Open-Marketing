@@ -50,6 +50,10 @@ function checkLocalPort(): Promise<Outcome<void>> {
  });
 }
 
+/** Local CLIs read the owner's own sign-in through these keys; Claude Code reports signed out without USER and PATH. */
+const hostLoginKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"] as const;
+const hostLoginEnvironment = () => Object.fromEntries(hostLoginKeys.flatMap(key => process.env[key] ? [[key, process.env[key]]] : []));
+
 /** Development builds may forward the one explicit paused-campaign flag; packaged apps never do. */
 const pausedCampaignWrites = () => !app.isPackaged && process.env.OM_CAMPAIGN_WRITES === "paused" ? { OM_CAMPAIGN_WRITES: "paused" } : {};
 
@@ -64,7 +68,7 @@ async function start(): Promise<void> {
   showError,
   server: {
    platform: process.platform,
-   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...required.env, OM_PORT: String(localServerPort), ...pausedCampaignWrites() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] }),
+   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...pausedCampaignWrites() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] }),
    signalGroup: required => { process.kill(-required.pid, required.signal); },
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
