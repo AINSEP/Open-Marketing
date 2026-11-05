@@ -1,6 +1,6 @@
 /** Browser binding only: Jini owns execution, frontend attachment and invocation deduplication. */
 import { z } from 'zod';
-import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
+import { mcpUiSurfaceFrameSchema, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
 import { createDomPageDriver } from '@jini-ai/agentic/dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
 import { PAGE_CAPABILITIES, resolveHandleSelector } from '@jini-ai/agentic';
@@ -97,6 +97,7 @@ export function bindPageActions(required: {
                 if (accepted.type === 'bound') required.onBound(accepted.binding);
                 if (accepted.type === 'voided') required.onVoided(accepted.binding);
                 if (accepted.type === 'surface') required.onSurface({ input: frame });
+                if (mcpUiSurfaceFrameSchema.safeParse(frame).success) event.stopImmediatePropagation();
             } catch { event.stopImmediatePropagation(); required.onError({ error: new Error('Invalid frontend frame') }); }
         });
         source.addEventListener('error', () => { if (currentSource === source) sessionId = undefined; });
@@ -124,7 +125,7 @@ export function bindPageActions(required: {
 export function checkedFrontendFrame(required: { input: unknown; sessionId?: string; run: { runId: string; frontendSessionId?: string } | null }): FrontendFrame {
     const control = frontendControlSchema.safeParse(required.input);
     if (control.success) return checkedFrontendControl({ control: control.data, sessionId: required.sessionId });
-    const surface = a2uiSurfacePayloadSchema.safeParse(required.input);
+    const surface = z.union([a2uiSurfacePayloadSchema, mcpUiSurfaceFrameSchema]).safeParse(required.input);
     const invocation = z.strictObject({ type: z.literal('invocation'), invocationId: idSchema, capabilityId: idSchema, runId: idSchema, frontendSessionId: idSchema, input: boundedJsonSchema }).safeParse(required.input);
     const parsed = surface.success ? surface.data : invocation.success ? invocation.data : null;
     if (!matchesFrontendRun({ frame: parsed, sessionId: required.sessionId, run: required.run }))

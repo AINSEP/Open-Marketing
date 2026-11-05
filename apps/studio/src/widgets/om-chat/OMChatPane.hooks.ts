@@ -18,6 +18,8 @@ import { useStudioChartProviders } from '../../features/chart-providers/index.js
 import type { StudioChartHost, ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
 import { useHeaderActionsMenu } from '@jini-ai/ui';
+import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/chat/react';
+import { buildSandboxProxyDataUrl } from '@jini-ai/ui/mcp-ui';
 
 export interface OMChatPaneProps { readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 export interface OMChatPaneModel {
@@ -152,7 +154,7 @@ export function savedMessages(required: { state: ChatState; sample?: boolean }):
   const messages = required.state.messages.map<JiniMessage>(message => ({ id: message.id, role: message.role, content: message.text,
     createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
     events: required.sample ? sampleUsage({ sample: true, message }) : message.usage ? [{ kind: 'text', text: message.text }, ...usageEvents({ usage: message.usage })] : undefined }));
-  const slots: AgentEvent[] = [...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
+  const slots: AgentEvent[] = [...(required.state.mcpSurfaces ?? []).map(surface => ({ kind: 'ext' as const, name: 'mcp-ui', data: surface.resource })),...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
     ...required.state.surfaces.map(surface => ({ kind: 'ext' as const, name: 'om.surface', data: { id: surface.runId + ':' + surface.surfaceId } }))];
   if (!slots.length) return messages;
   const last = messages.findLast(message => message.role === 'assistant');
@@ -193,7 +195,10 @@ function navigationText(required: { state: ChatState }): string {
  * setup replaces these entries and owns cleanup, including React StrictMode effect replay.
  */
 function registerRenderers(required: { registry: ExtEventRendererRegistry; host: OMChatPaneProps; providers?: ChartProviderRegistry }): () => void {
-  const dispose = [required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }, { slotKey: slotIdentity }),
+  const dispose = [registerMcpUiSurfaceRenderer({ registry: required.registry,
+    sandboxProxyUrl: new URL(buildSandboxProxyDataUrl(window.location.origin)),
+    onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: (input, init) => window.fetch(input, init) }, { path: '/api/frontend-sessions/mcp-ui/tool-calls' }),
+  }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }, { slotKey: slotIdentity }),
     required.registry.register({ name: 'om.usage-evidence', renderer: () => createElement('small', { className: 'om-usage-evidence' }, 'Estimated cost / incomplete usage; totals include reported amounts only.') }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement('small', { className: 'om-usage-evidence' }, 'Sample timing and cost · no vendor call') }),
     required.registry.register({ name: 'om.surface', renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];

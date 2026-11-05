@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { redactUserText } from "@jini-ai/chat";
+import { mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
+import type { McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
 import { cliFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentSchema, conversationListSchema, conversationSchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
@@ -14,6 +17,7 @@ export interface ChatState {
   /** Changes only on history/reset/hydration, never on run acceptance or stream updates. */
   readonly transcriptVersion: number;
   readonly surfaces: readonly A2uiSurfacePayload[];
+  readonly mcpSurfaces?: readonly McpUiSurfaceFrame[];
   readonly messages: readonly ChatMessage[];
   readonly cards: readonly ConfirmationCard[];
   readonly status: "idle" | "starting" | "running" | "cancelling" | "cancelled" | "expired" | "complete" | "unavailable";
@@ -61,7 +65,7 @@ function mergeMessage(required: { messages: readonly ChatMessage[]; message: Cha
  * @complexity O(messages + cards) per update, bounded to 200/50; 8,192 unique events/2 MiB per run.
  */
 export function createChatSession(required: Dependencies): ChatSession {
-  let state: ChatState = { transcriptVersion: 0, surfaces: [], messages: [], cards: [], status: "idle", notice: "Agent runtime is not connected.", navigation: null, conversationId: null, conversations: [], settings: null, settingsPending: false, mode: null, tools: [] };
+  let state: ChatState = { transcriptVersion: 0, mcpSurfaces: [], surfaces: [], messages: [], cards: [], status: "idle", notice: "Agent runtime is not connected.", navigation: null, conversationId: null, conversations: [], settings: null, settingsPending: false, mode: null, tools: [] };
   let active: ActiveRun | null = null;
   let lastRun: ActiveRun | null = null;
   let displayEvents: AgentEvent[] = [];
@@ -74,7 +78,14 @@ export function createChatSession(required: Dependencies): ChatSession {
   };
   // Frontend-session deliveries use the same slots as run events, once per identity.
   const extensionIds = new Set<string>();
+  const mcpDocuments = new Map<string, unknown>();
   const extensions = (): void => {
+    for (const surface of state.mcpSurfaces ?? []) {
+      const uri = surface.resource.resource.uri;
+      if (mcpDocuments.get(uri) === surface.resource) continue;
+      mcpDocuments.set(uri, surface.resource);
+      emit({ kind: 'ext', name: 'mcp-ui', data: surface.resource });
+    }
     const slots = [...state.cards.map(card => ({ name: 'om.approval', id: card.cardId })),
       ...state.surfaces.map(surface => ({ name: 'om.surface', id: surface.runId + ':' + surface.surfaceId }))];
     for (const slot of slots) {
@@ -119,13 +130,13 @@ export function createChatSession(required: Dependencies): ChatSession {
   /** Remove owned cards before clearing their tracking; cancel local observation without a server call.
    * @complexity O(cards + tools) time/output space, bounded to 50 cards and 100 tools.
    */
-  const clearLocalRun = (): Pick<ChatState, 'cards' | 'tools'> => {
+  const clearLocalRun = (): Pick<ChatState, 'cards' | 'tools' | 'mcpSurfaces'> => {
     clearPending();
     const cards = state.cards.filter(card => !lastRun?.cardIds.has(card.cardId) && !frontendCardIds.has(card.cardId));
     frontendRun = null;
     frontendCardIds.clear();
     clearRun();
-    return { cards, tools: state.tools.map(tool => tool.status === 'running' || tool.status === 'pending' ? { ...tool, status: 'cancelled' } : tool) };
+    return { cards, mcpSurfaces: [], tools: state.tools.map(tool => tool.status === 'running' || tool.status === 'pending' ? { ...tool, status: 'cancelled' } : tool) };
   };
   const stop = async (input: { reason: "owner" | "expired" }): Promise<void> => {
     const runId = active?.receipt.runId ?? frontendRun?.runId ?? lastRun?.receipt.runId;
@@ -231,12 +242,12 @@ export function createChatSession(required: Dependencies): ChatSession {
   /** Acceptance ends at the receipt; the existing consumer owns the sole subscription. */
   async function start(input: { text: string; attachments?: ChatAttachmentRef[] }): Promise<ActiveRun | null> {
       if (disposed || state.settingsPending || isActive({ status: state.status })) return null;
-      const message = prepareMessage({ text: input.text, id: required.runtime.ids.next({}) });
+      const message = prepareMessage({ text: redactUserText({ text: input.text }).text, id: required.runtime.ids.next({}) });
       if (!message.ok) { update({ notice: message.error.message }); return null; }
-      display?.release(); extensionIds.clear(); extensions(); displayEvents = []; lastRun = null;
+      display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
       historyController?.abort(); frontendRun = null;
       frontendCardIds.clear();
-      update({ messages: mergeMessage({ messages: state.messages, message: message.value }), tools: [], status: "starting", notice: "Requesting a run…" });
+      update({ messages: mergeMessage({ messages: state.messages, message: message.value }), mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…" });
       const controller = required.runtime.abort(); pendingController = controller;
       const startDeadline = required.runtime.timers.schedule({ delayMs: 15000, callback: () => {
         if (pendingController !== controller) return;
@@ -333,6 +344,13 @@ export function createChatSession(required: Dependencies): ChatSession {
       finishDisplay();
     },
     receiveSurface(input) {
+      const mcp = mcpUiSurfaceFrameSchema.safeParse(input.input);
+      if (mcp.success) {
+        const run = active ? { runId: active.receipt.runId, frontendSessionId: active.frontendSessionId } : frontendRun;
+        if (!run || !['starting', 'running'].includes(state.status) || run.runId !== mcp.data.runId || run.frontendSessionId !== mcp.data.frontendSessionId) return;
+        update({ mcpSurfaces: [...(state.mcpSurfaces ?? []).filter(surface => surface.resource.resource.uri !== mcp.data.resource.resource.uri), mcp.data].slice(-20) });
+        return;
+      }
       const parsed = a2uiSurfacePayloadSchema.safeParse(input.input);
       const runId = active?.receipt.runId ?? (state.status === 'starting' ? frontendRun?.runId : undefined);
       const frontendSessionId = active?.frontendSessionId ?? frontendRun?.frontendSessionId;
@@ -355,13 +373,13 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (controller.signal.aborted || disposed) return;
       const parsed = result.ok ? parseBoundary({ schema: conversationSchema, input: result.value }) : result;
       if (!parsed.ok || !isSafeUiValue({ value: parsed.ok ? parsed.value : null, maxCharacters: 262144 }) || parsed.value.conversation.conversationId !== input.conversationId) { update({ notice: 'Conversation could not be safely loaded.' }); return; }
-      update({ transcriptVersion: state.transcriptVersion + 1, conversationId: input.conversationId, surfaces: [], messages: parsed.value.messages, cards: [], tools: [], status: 'idle', mode: null,
+      update({ transcriptVersion: state.transcriptVersion + 1, conversationId: input.conversationId, mcpSurfaces: [], surfaces: [], messages: parsed.value.messages, cards: [], tools: [], status: 'idle', mode: null,
         notice: parsed.value.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
     },
     async newConversation() {
       if (disposed || isActive({ status: state.status })) return;
       historyController?.abort();
-      update({ transcriptVersion: state.transcriptVersion + 1, conversationId: null, surfaces: [], messages: [], cards: [], tools: [], status: 'idle', mode: null, notice: 'New conversation.' });
+      update({ transcriptVersion: state.transcriptVersion + 1, conversationId: null, mcpSurfaces: [], surfaces: [], messages: [], cards: [], tools: [], status: 'idle', mode: null, notice: 'New conversation.' });
     },
     /** Save only advertised selections; pending writes block another selection and run acceptance. */
     async selectRuntime(input) {
