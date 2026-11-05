@@ -363,9 +363,9 @@ it('binds durable canonical media, crop cache and evidence through all four cata
         expect(generateOmToolCoverage({ definitions }).filter(row => row.needs === 'MEDIA_DEPENDENCY_COMPOSITION')).toEqual([]);
         expect(await f.approve({ name: 'om_media_import', input: { request: f.request } })).toMatchObject({ status: 'completed', output: { provenance: f.request.provenance } });
         const asset = value({ result: await f.services.media.list({ context: owner, query: { limit: 5 } }) }).items[0];
-        expect(asset.record).toMatchObject({ kind: 'media', originalFilename: null });
+        expect(asset.record).toMatchObject({ kind: 'media', originalFilename: 'image.png' });
         expect(JSON.parse((f.native.prepare("SELECT payload FROM server_media_record WHERE kind='media'").get() as { payload: string }).payload))
-            .toMatchObject({ kind: 'media', originalFilename: null });
+            .toMatchObject({ kind: 'media', originalFilename: 'image.png' });
         const request = { assetId: asset.record.id, placement: 'ad-square', presetVersion: 1 };
         expect(await f.approve({ name: 'om_media_crop', input: { request } })).toMatchObject({ status: 'completed', output: { assetId: asset.record.id } });
         expect(transform).toHaveBeenCalledWith({ bytes: expect.any(Uint8Array), params: { width: 1080, height: 1080, fit: 'cover', format: 'webp' } });

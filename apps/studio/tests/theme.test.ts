@@ -116,7 +116,11 @@ it("uses only Jini tokens outside the one chart compatibility block", () => {
     expect(readFileSync(join(root, path), "utf8")).not.toContain("--om-");
   }
   for (const declaration of styles.matchAll(/(?:box-shadow|text-shadow)\s*:\s*([^;{}\n]+)/g)) {
-    expect(declaration[1]).toMatch(/^var\(--jini-/);
+    if (declaration[1] === 'none') {
+      const opening = styles.lastIndexOf('{', declaration.index);
+      const selector = styles.slice(styles.lastIndexOf('}', opening) + 1, opening).trim();
+      expect(selector).toBe('.settings-card input[type=radio],.settings-card input[type=checkbox]');
+    } else expect(declaration[1]).toMatch(/^var\(--jini-/);
   }
 });
 

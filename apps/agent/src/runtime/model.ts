@@ -2,26 +2,11 @@
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { cliFailureSchema, assistantContextSchema, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
-import type { AppError, AssistantContext, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
+import type { AppError, AssistantContext, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResult } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
-import type { JiniRuntimePort } from '../ports.js';
+import type { JiniRuntimePort, ModelClient } from '../ports.js';
 
-/** Caller-owned OM transport. No provider key or direct vendor tool belongs here.
- * Injected adapters carry transport effects; the client supplies cancellable run deadlines.
- */
-export interface ModelClient {
-    readonly brokerBaseUrl: string;
-    readonly system: string;
-    readonly tools: readonly ToolDescriptor[];
-    load(required: { run: StartRunRequest; signal: AbortSignal }): Promise<Outcome<AssistantContext>>;
-    publish(required: { run: StartRunRequest; event: RunEvent; signal: AbortSignal }): Promise<Outcome<void>>;
-    executeTool(required: { run: StartRunRequest; call: ToolCall; signal: AbortSignal }): Promise<Outcome<ToolResult>>;
-    loadTools?(required: { run: StartRunRequest; signal: AbortSignal }): Promise<Outcome<readonly ToolDescriptor[]>>;
-    operation?(required: { run: StartRunRequest; operationId: string; signal: AbortSignal }): Promise<Outcome<ToolOperation>>;
-    readCard?(required: { run: StartRunRequest; operationId: string; signal: AbortSignal }): Promise<Outcome<ConfirmationCard | null>>;
-    wait?(required: { signal: AbortSignal; intervalMs: number }): Promise<void>;
-    deadline(required: { timeoutMs: number }): { signal: AbortSignal; dispose(): void };
-}
+export type { ModelClient } from '../ports.js';
 
 interface ModelRun {
     request: StartRunRequest; events: RunEvent[]; controller: AbortController; signal: AbortSignal;

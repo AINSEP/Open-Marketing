@@ -1,12 +1,10 @@
 import type { CallContext, CallOptions, EffectEnvelope, ObserverPort, Outcome, Scope } from "@open-marketing/contracts";
-import type { ResendCommand, ResendDomain } from "./commands.js";
+import type { ResendCommand, ResendDomain, ResendEmailRequest } from "./commands.js";
 
 /** Server binding only; never assistant arguments or a credential-bearing config. */
 export interface ResendEmailConfiguration { readonly scope: Scope; readonly connectionId: string; readonly pluginDigest: string; readonly bindingId: string }
 /** Server broker enforces scope, active connection and Full-access key custody. */
 export interface ResendEmailCredentialPort { access(required: { connectionId: string }, optional?: CallOptions): Promise<Outcome<{ accessToken: string }>> }
-/** Read-only request excludes Authorization; the digest binds the exact domain path. */
-export interface ResendEmailRequest { readonly method: "GET"; readonly path: string }
 /** Validated provider observations only; domain data never grants sending authority. */
 export interface ResendEmailResult { readonly operationId: string; readonly status: "succeeded"; readonly domains: readonly ResendDomain[]; readonly nextCursor: string | null }
 /** After credential lookup, hold the server dispatch barrier through execute: recheck current
@@ -29,3 +27,5 @@ export interface ResendEmailDependencies { readonly configuration: ResendEmailCo
   /** Host-owned timing: return a signal that aborts after timeoutMs, covering fetch and its body.
    * @example deadline: ({ timeoutMs }) => hostDeadline({ timeoutMs }) */
   readonly deadline: (required: { timeoutMs: number }) => AbortSignal }
+
+export type { ResendEmailRequest } from './commands.js';

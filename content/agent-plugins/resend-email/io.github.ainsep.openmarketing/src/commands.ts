@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { callContextSchema, idSchema } from "@open-marketing/contracts";
-import type { ResendEmailRequest } from "./ports.js";
+/** Read-only request excludes Authorization; the digest binds the exact domain path. */
+export interface ResendEmailRequest { readonly method: "GET"; readonly path: string }
 
 const vendorId = z.uuid();
 /** A single bounded page or domain detail. Lists never establish sending readiness. */

@@ -13,13 +13,13 @@ const stampFile = join(root, '.tmp/desktop-build-stamp');
 const paths = ['apps', 'features', 'packages', 'content', 'development/scripts/build.mjs', 'development/scripts/build-agent-plugins.mjs', 'package.json', 'pnpm-lock.yaml', '.pnpmfile.cjs'];
 const packages = ['server', 'studio', 'agent', 'desktop'].flatMap(name => ['--filter', `@open-marketing/${name}...`]);
 
-const git = args => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout;
-const run = (command, args, options) => spawnSync(command, args, { cwd: root, stdio: 'inherit', ...options }).status ?? 1;
+const git = ({ args }) => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout;
+const run = ({ command, args }, options = {}) => spawnSync(command, args, { cwd: root, stdio: 'inherit', ...options }).status ?? 1;
 
 function sourceState() {
-    const untracked = git(['ls-files', '-o', '--exclude-standard', '--', ...paths]).split('\n').filter(Boolean);
+    const untracked = git({ args: ['ls-files', '-o', '--exclude-standard', '--', ...paths] }).split('\n').filter(Boolean);
     const times = untracked.map(file => `${file}:${statSync(join(root, file)).mtimeMs}`);
-    return createHash('sha256').update(git(['ls-tree', 'HEAD', '--', ...paths])).update(git(['diff', 'HEAD', '--', ...paths])).update(times.join('\n')).digest('hex');
+    return createHash('sha256').update(git({ args: ['ls-tree', 'HEAD', '--', ...paths] })).update(git({ args: ['diff', 'HEAD', '--', ...paths] })).update(times.join('\n')).digest('hex');
 }
 
 const state = sourceState();
@@ -31,13 +31,13 @@ if (process.argv.includes('--dry-run')) {
     process.exit(0);
 }
 if (needsBuild) {
-    const failed = run('pnpm', [...packages, 'build']) || run('pnpm', ['om:build-plugins']);
+    const failed = run({ command: 'pnpm', args: [...packages, 'build'] }) || run({ command: 'pnpm', args: ['om:build-plugins'] });
     if (failed) process.exit(failed);
     mkdirSync(dirname(stampFile), { recursive: true });
     writeFileSync(stampFile, state);
 }
 if (buildOnly) process.exit(0);
-process.exit(run('pnpm', ['--filter', '@open-marketing/desktop', 'start'], { env: { ...process.env,
+process.exit(run({ command: 'pnpm', args: ['--filter', '@open-marketing/desktop', 'start'] }, { env: { ...process.env,
     OM_CAMPAIGN_WRITES: process.env.OM_CAMPAIGN_WRITES ?? 'paused',
     OM_NODE_EXECUTABLE: process.execPath,
     OM_SERVER_ENTRY: join(root, 'apps/server/dist/composition/serve.js'),

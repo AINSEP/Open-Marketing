@@ -116,19 +116,19 @@ async function liveMetadata(required: CampaignTranslationInput, optional?: CallO
   const configured = createConfiguredDispatch(required.dependencies);
   if (!configured.ok) return configured;
   const { configuration, dispatch } = configured.value;
-  const context = boundContext({ binding: configuration, call: { context: required.context, connection: required.target } });
+  const context = boundContext({ binding: { scope: configuration.scope, connectionId: configuration.connectionId, accountId: configuration.accountId }, call: { context: required.context, connection: { connectionId: required.target.connectionId, accountId: required.target.accountId } } });
   if (!context.ok) return context;
-  const read = (path: string, fields: string) => dispatch({ context: context.value, connectionId: configuration.connectionId, operationId: required.campaign.operationId,
+  const read = ({ path, fields }: { path: string; fields: string }) => dispatch({ context: context.value, connectionId: configuration.connectionId, operationId: required.campaign.operationId,
     effect: { operationId: required.campaign.operationId, connectionId: configuration.connectionId, accountId: configuration.accountId, effects: ["read"], argumentsDigest: digest({ value: required.campaign }), moneyExposure: null, requiredLimit: null },
     request: { method: "GET", endpoint: `https://graph.facebook.com/${adsGraphVersion}/${path}`, parameters: { fields, limit: "100" } }, timeoutMs: 15000 }, optional);
-  const account = await read(`act_${configuration.accountId}`, "account_id,currency,timezone_name");
+  const account = await read({ path: `act_${configuration.accountId}`, fields: "account_id,currency,timezone_name" });
   if (!account.ok) return account;
   const facts = parse({ schema: z.object({ account_id: vendorIdSchema, currency: z.literal("USD"), timezone_name: idSchema }), input: account.value });
-  if (!facts.ok) return facts;
-  const pages = await read("me/accounts", "id,name");
+  if (!facts.ok) return failure({ code: "invalid_input", message: "Meta account must provide a valid account ID, USD currency and timezone" });
+  const pages = await read({ path: "me/accounts", fields: "id,name" });
   if (!pages.ok) return pages;
   const rows = parse({ schema: z.object({ data: z.array(z.object({ id: vendorIdSchema, name: z.string().max(200) })).max(100), paging: z.object({ next: z.string().optional() }).optional() }), input: pages.value });
-  if (!rows.ok) return rows;
+  if (!rows.ok) return failure({ code: "invalid_input", message: "Meta Page list must contain valid Page IDs and names" });
   if (rows.value.paging?.next) return failure({ code: "conflict", message: "Meta Pages truncated; select a connection with a complete Page list" });
   const matches = rows.value.data.filter(page => !required.target.options?.pageId || page.id === required.target.options.pageId);
   if (matches.length !== 1) return failure({ code: "conflict", message: ("Select options.pageId from Meta Pages: " + rows.value.data.map(page => page.id).join(", ")).slice(0, 1000) });

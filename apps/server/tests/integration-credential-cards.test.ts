@@ -1,3 +1,4 @@
+import { removeStateRoot } from './state-root.js';
 /** Written-only VC1 fixtures. No vendor calls; installed and memory readers share assertions. */
 import { expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
@@ -127,7 +128,7 @@ async function readerFixture(required: { mode: string; icon: typeof icons[number
         value(await binding.start());
     } else value(await binding.addons.install({ context, request: { kind: 'agent-plugin', upload: { kind: 'files',
         files: [...files].map(([name, bytes]) => ({ path: name, base64: Buffer.from(bytes).toString('base64') })) } } }));
-    return { ...binding, async dispose() { await binding.dispose(); native.close(); await fs.rm(root, { recursive: true, force: true }); } };
+    return { ...binding, async dispose() { await binding.dispose(); native.close(); await removeStateRoot({ path: root }); } };
 }
 it.each(['memory', 'uploaded', 'bundled'].flatMap(mode => icons.map(icon => ({ mode, icon }))))('$mode readers preserve and deliver exact $icon.contentType/specimen/evidence bytes', async ({ mode, icon }) => {
     const f = await readerFixture({ mode, icon });
