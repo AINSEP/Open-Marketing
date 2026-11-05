@@ -172,9 +172,11 @@ class FixtureSource extends EventTarget {
     frame(required: { input: unknown }) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(required.input) })); }
 }
 it('deduplicates invocations and refreshes frontend identity after reconnect', async () => {
-    const f = pageFixture(); const source = new FixtureSource(); const sent: unknown[] = []; const errors: unknown[] = [];
+    const f = pageFixture(); const source = new FixtureSource(); const replacement = new FixtureSource();
+    const openStream = vi.fn().mockReturnValueOnce(source).mockReturnValueOnce(replacement);
+    const sent: unknown[] = []; const errors: unknown[] = [];
     const bridge = bindPageActions({ driver: f.driver, currentRun: () => ({ runId: 'run', expiresAt: 301000, frontendSessionId: 'frontend-1' }), onBound() {}, onVoided() {}, onSurface() {}, onError: input => errors.push(input.error), transport: { baseUrl: '',
-        openStream: () => source as unknown as EventSource,
+        openStream,
         request: async input => { sent.push(JSON.parse(String(input.init.body))); return new Response('{}', { status: 200 }); } } });
     source.frame({ input: { type: 'attached', sessionId: 'frontend-1', bindToken: 'fixture-token-1' } });
     await bridge.ready; expect(bridge.sessionId()).toBe('frontend-1');
@@ -184,9 +186,21 @@ it('deduplicates invocations and refreshes frontend identity after reconnect', a
     source.frame({ input: invocation }); await waitFor(() => expect(sent).toHaveLength(2));
     expect(clicked).toHaveBeenCalledTimes(1);
     source.dispatchEvent(new Event('error')); expect(bridge.sessionId()).toBeUndefined();
-    source.frame({ input: { type: 'attached', sessionId: 'frontend-2', bindToken: 'fixture-token-2' } });
+    expect(source.closed).toBe(true); expect(openStream).toHaveBeenCalledTimes(2);
+    expect(bridge.bindToken()).toBeUndefined();
+    const rebound = bridge.rebind({});
+    source.frame({ input: { type: 'attached', sessionId: 'stale', bindToken: 'stale-token' } });
+    expect(bridge.sessionId()).toBeUndefined(); expect(bridge.bindToken()).toBeUndefined();
+    replacement.frame({ input: { type: 'attached', sessionId: 'frontend-2', bindToken: 'fixture-token-2' } });
+    await expect(rebound).resolves.toEqual({ sessionId: 'frontend-2', bindToken: 'fixture-token-2' });
     expect(bridge.sessionId()).toBe('frontend-2'); expect(errors).toHaveLength(1);
-    bridge.close(); expect(source.closed).toBe(true); expect(bridge.sessionId()).toBeUndefined(); f.cleanup();
+    expect(bridge.bindToken()).toBe('fixture-token-2'); expect(openStream).toHaveBeenCalledTimes(2);
+    source.dispatchEvent(new Event('error')); expect(bridge.sessionId()).toBe('frontend-2');
+    replacement.frame({ input: invocation });
+    expect(clicked).toHaveBeenCalledTimes(1); expect(errors).toHaveLength(2);
+    bridge.close(); expect(replacement.closed).toBe(true); expect(bridge.sessionId()).toBeUndefined();
+    replacement.frame({ input: { type: 'attached', sessionId: 'closed', bindToken: 'closed-token' } });
+    expect(bridge.sessionId()).toBeUndefined(); expect(bridge.bindToken()).toBeUndefined(); f.cleanup();
 });
 it('carries frontend session identity into run-start and rejects surfaces for another browser', async () => {
     const f = browserFixture(); const requests: unknown[] = [];

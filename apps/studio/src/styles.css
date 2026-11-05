@@ -641,7 +641,7 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   min-height:0;
   padding:0;
   margin:var(--jini-space-1) 0 0;
-  box-shadow:none
+  box-shadow:var(--jini-panel-shadow-flat)
 }
 .measure-panel .measure-checkbox span { min-width:0 }
 .measure-panel .measure-help {
