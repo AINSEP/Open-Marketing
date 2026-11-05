@@ -67,6 +67,7 @@ export function pickerSelection(required: { settings: AssistantSettingsStatus | 
  * Runtime warnings live in the picker's tooltip; the footer only says why sending is blocked. */
 export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice> }) {
   if (required.sample) return { ready: true, notice: 'Sample · no vendor calls' };
+  if (required.selected?.discoveryPending) return { ready: false, notice: 'Checking ' + required.selected.name + '…' };
   if (!required.selected?.available || !required.status?.ready) return { ready: false,
     notice: required.selected ? required.selected.name + " can't run in chat yet. Choose another runtime." : 'Select an available runtime before sending.' };
   const configured = required.status.settings;

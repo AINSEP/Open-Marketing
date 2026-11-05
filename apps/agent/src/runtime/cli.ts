@@ -181,7 +181,7 @@ function nativeExecutor(required: { deps: Dependencies; input: CliInput; launche
   },
   runtimeState: deps.native.state, hostEnv: deps.native.hostEnv, codexDisablePlugins: deps.native.codexDisablePlugins,
   claudeConfigDirIsolationEnabled: false, bufferedStdoutMaxBytes: 2097152,
-  mcpJsonInjection: { command: '', daemonUrl: 'http://127.0.0.1', prepareHttp: async () => bridge, probeOnFailure: false },
+  mcpJsonInjection: { command: '', daemonUrl: 'http://127.0.0.1', prepareHttp: async () => bridge, probeOnFailure: false, toolApprovalOwner: 'host' },
   spawn: ((command: string, argv: readonly string[], options: SpawnOptions) => {
    if (input.signal.aborted) throw new Error('OM run interrupted');
    if (!frozenCliArgv({ argv, settings: input.context.settings, launch: cliLaunchSchema.parse(input.context.cliLaunch) })) {
