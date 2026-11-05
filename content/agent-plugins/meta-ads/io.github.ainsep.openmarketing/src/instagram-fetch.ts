@@ -77,7 +77,8 @@ function encodeRequest(required: { input: Parameters<MetaInstagramDispatch>[0] }
   const targetingSearch = input.request.method === 'GET' && adsPath === '/search' && input.effect.effects.length === 1 && input.effect.effects[0] === 'read';
   const audience = input.request.method === 'POST' && /^\/[1-9][0-9]{0,31}\/users$/.test(adsPath) && input.effect.effects.length === 1 && input.effect.effects[0] === 'write';
   const conversion = input.request.method === 'POST' && /^\/[1-9][0-9]{0,31}\/events$/.test(adsPath) && input.effect.effects.length === 1 && input.effect.effects[0] === 'conversion';
-  if (!advertising && !reporting && !targetingSearch && !audience && !conversion && !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}\/(?:me\/accounts|[1-9][0-9]*(?:\/(?:media|media_publish|content_publishing_limit|insights))?)$/.test(input.request.endpoint))
+  const discovery = input.request.method === 'GET' && input.effect.accountId === null && input.effect.effects.join() === 'read' && /^\/(?:me\/adaccounts|act_[1-9][0-9]{0,31})$/.test(adsPath);
+  if (!advertising && !reporting && !targetingSearch && !audience && !conversion && !discovery && !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}\/(?:me\/accounts|[1-9][0-9]*(?:\/(?:media|media_publish|content_publishing_limit|insights))?)$/.test(input.request.endpoint))
     return failure({ code: 'forbidden', message: 'Instagram destination outside plugin scope' });
   const parameters = new URLSearchParams(Object.entries(input.request.parameters).map(([key, value]) => [key, String(value)]));
   if (parameters.has('access_token') || parameters.toString().length > 65536) return failure({ code: 'invalid_input', message: 'Instagram parameters invalid or oversized' });

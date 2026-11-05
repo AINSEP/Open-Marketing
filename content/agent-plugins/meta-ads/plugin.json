@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "meta-ads",
   "version": "0.1.0",
-  "description": "Meta campaign codecs and server-only CAPI; only Instagram account discovery is admitted.",
+  "description": "Meta campaign codecs and server-only CAPI; only advertising and Instagram account discovery are admitted.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
@@ -84,8 +84,9 @@
           "title": "Connect Meta",
           "label": "Meta user token",
           "category": "Advertising",
-          "intro": "Paste a Meta user access token to discover Instagram professional accounts connected to your Facebook Pages.",
+          "intro": "Paste a Meta user access token to discover advertising accounts (including a sandbox account by ID) and Instagram professional accounts connected to your Facebook Pages.",
           "usedFor": [
+            "Discover advertising accounts and their currency/timezone",
             "Discover Instagram professional accounts connected to Facebook Pages"
           ],
           "helpUrl": "https://developers.facebook.com/docs/facebook-login/guides/access-tokens/",
@@ -173,10 +174,20 @@
           ]
         },
         {
+          "capabilityId": "accounts.discover.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "51f5af5ad283f782763b0cd8c484f6d541475f41e83873658cfce1e6630e4874",
+          "admitted": true,
+          "effects": [
+            "read"
+          ]
+        },
+        {
           "capabilityId": "instagram.accounts.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "4029668f5d77463bb9a55176a346b894e7a438bec824181d1af79fdbd7395bd8",
+          "schemaFingerprint": "02ddbc9df4b434c260fde205aefa96560d2d09a9ef0a06a606046019cb26ccee",
           "admitted": true,
           "effects": [
             "read"
@@ -186,7 +197,7 @@
           "capabilityId": "instagram.publish-post.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "4029668f5d77463bb9a55176a346b894e7a438bec824181d1af79fdbd7395bd8",
+          "schemaFingerprint": "02ddbc9df4b434c260fde205aefa96560d2d09a9ef0a06a606046019cb26ccee",
           "admitted": false,
           "effects": [
             "write"
@@ -196,7 +207,7 @@
           "capabilityId": "instagram.post-status.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "4029668f5d77463bb9a55176a346b894e7a438bec824181d1af79fdbd7395bd8",
+          "schemaFingerprint": "02ddbc9df4b434c260fde205aefa96560d2d09a9ef0a06a606046019cb26ccee",
           "admitted": false,
           "effects": [
             "read"
@@ -206,7 +217,7 @@
           "capabilityId": "instagram.media-insights.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "4029668f5d77463bb9a55176a346b894e7a438bec824181d1af79fdbd7395bd8",
+          "schemaFingerprint": "02ddbc9df4b434c260fde205aefa96560d2d09a9ef0a06a606046019cb26ccee",
           "admitted": false,
           "effects": [
             "read"
