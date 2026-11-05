@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { it, expect, vi } from 'vitest';
 import { MediaImportValidationError } from '@jini-ai/cms/media/import';
 import { createImageInspectionAdapter, createJiniGuardedAssetImport, createJiniMediaAdapter, createMemoryImageInspection, createMemoryGuardedAssetImport, createMediaLibrary } from '../index.js';
@@ -127,7 +128,7 @@ it('direct image uploads reject ZIP, GIF, oversize and unsafe names before stora
   for (const input of [
     { bytes: new Uint8Array([80, 75, 3, 4]), filename: 'archive.zip' },
     { bytes: new TextEncoder().encode('GIF89a'), filename: 'image.gif' },
-    { bytes: new Uint8Array(1048577), filename: 'large.png' },
+    { bytes: new Uint8Array(25_000_001), filename: 'large.png' },
     { bytes, filename: 'bad\0name.png' },
   ]) expect((await fixture.port.upload({ context, contentTypes: chatTypes, ...input })).ok).toBe(false);
   expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: 'workspace' })).toEqual([]);
@@ -148,4 +149,13 @@ it.each(['adapter', 'memory'] as const)('direct image admission rejects animatio
   expect(assets[0].record.id).toBe(assets[1].record.id);
   expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: 'workspace' })).toHaveLength(1);
   expect(fixture.requests).toEqual([]);
+});
+
+it('stores screenshot-sized uploads as canonical searchable assets with a digest', async () => {
+ const fixture = importFixture(); const screenshot = new Uint8Array(2_000_000); screenshot.set(bytes);
+ const inspection = createMemoryImageInspection({ scope: context.scope, fixtures: [{ bytes: screenshot, contentType: 'image/png', image: { width: 1920, height: 1080, frames: 1 } }] });
+ const port = createJiniGuardedAssetImport({ ...fixture.config, inspection });
+ const asset = value({ outcome: await port.upload({ context, bytes: screenshot, filename: 'screen.png', contentTypes: chatTypes }) });
+ expect(asset.blob.sha256).toBe(createHash('sha256').update(screenshot).digest('hex'));
+ expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: context.scope.workspaceId })).toEqual([expect.objectContaining({ id: asset.record.id })]);
 });

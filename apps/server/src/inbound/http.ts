@@ -50,7 +50,7 @@ function allowedMethod(required: { method: string | undefined; url: string | und
 
 /** Raw image uploads and image-bearing model requests have explicit bounds; ordinary JSON stays at 128 KiB. */
 function bodyLimit(required: { path: string }): number {
-    if (required.path === '/api/attachments') return 1048576;
+    if (required.path === '/api/attachments') return 25_000_000;
     if (required.path === '/api/dev/events') return 2048;
     if (required.path === '/api/addons/v1/install') return 50331648;
     return required.path.startsWith('/api/agent/v1/model/') ? 8388608 : 131072;

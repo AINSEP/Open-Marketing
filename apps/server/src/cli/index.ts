@@ -235,7 +235,7 @@ async function uploadAttachments(required: { session: HttpSession; runtime: CliR
   for (const path of required.paths) {
     const name = chatAttachmentSchema.shape.name.safeParse(basename(path));
     if (!name.success) return failure({ code: 'invalid_input', message: 'Invalid attachment file name' });
-    const bytes = await readBytes({ runtime: required.runtime, path, maxBytes: 1048576 });
+    const bytes = await readBytes({ runtime: required.runtime, path, maxBytes: 25_000_000 });
     if (!bytes.ok) return bytes;
     const uploaded = await requestOm({ session: required.session, route: routes.uploadAttachment, query: { name: name.data }, rawBody: bytes.value, signal: required.runtime.signal });
     if (!uploaded.ok) return uploaded;

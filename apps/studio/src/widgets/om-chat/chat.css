@@ -98,3 +98,5 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 }
 
 .om-chat-effort { display:flex; align-items:center; gap:var(--jini-space-2); padding:var(--jini-space-1) 0; font-size:var(--jini-font-size-xs); color:var(--jini-muted); }
+.om-chat-attachments { position: relative; }
+.om-jini-chat:has(.om-chat-attachments) .jini-composer-attachment-picker .jini-composer-attach { display: none; }

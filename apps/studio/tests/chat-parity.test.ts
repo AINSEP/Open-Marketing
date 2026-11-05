@@ -2,7 +2,7 @@
 /** Written-only parity regressions: published Jini controls + fixture server boundaries. */
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { act, cleanup, render, renderHook, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage } from '@open-marketing/contracts';
 import { useOMChatPane, savedMessages } from '../src/widgets/om-chat/OMChatPane.hooks.js';
@@ -408,5 +408,44 @@ it('the only full-access-only runtime stays OFF when Jini normalizes an empty se
   await host.props.session.refresh(); render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
   await act(async () => {}); expect(writes).toEqual([]);
   expect(host.props.session.getSnapshot().settings?.settings.mode).toBe('sandbox');
+ } finally { host.dispose(); }
+});
+
+for (const mode of ['model', 'cli'] as const) it(mode + ' wires Jini uploads and rejects unsupported files before upload', async () => {
+ const host = testStudio(); const config = status();
+ config.settings = { ...config.settings, mode };
+ const upload = vi.fn(async ({ file }: { file: File }) => ({ ok: true as const, value: { path: 'asset', name: file.name, kind: 'image' as const, size: file.size } }));
+ host.props.api.attachments = { upload };
+ host.props.api.settings = async () => ({ ok: true, value: config });
+ try {
+  await host.props.session.refresh();
+  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  const uploader = view.result.current.pane.uploadAttachments!;
+  const screenshot = new File([new Uint8Array(2_000_000)], 'shot.png', { type: 'image/png' });
+  expect(await uploader([screenshot])).toEqual([{ path: 'asset', name: 'shot.png', kind: 'image', size: 2_000_000 }]);
+  upload.mockClear();
+  await expect(uploader([screenshot, new File(['text'], 'notes.txt', { type: 'text/plain' })])).rejects.toThrow('Other files are not supported yet');
+  await expect(uploader([new File([new Uint8Array(25_000_001)], 'huge.png', { type: 'image/png' })])).rejects.toThrow('25 MB');
+  expect(upload).not.toHaveBeenCalled(); view.unmount();
+ } finally { host.dispose(); }
+});
+for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages a removable Jini preview through the attachment dropdown', async () => {
+ const host = testStudio(); const user = userEvent.setup();
+ host.props.api.settings = async () => ({ ok: true, value: status() });
+ host.props.api.addons!.list = async () => ({ ok: true, value: { items: [], cursor: null } });
+ host.props.api.attachments = { upload: async ({ file }) => ({ ok: true, value: { path: 'asset', name: file.name, kind: 'image', size: file.size } }) };
+ try {
+  await host.props.session.refresh();
+  render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  await user.click(await screen.findByRole('button', { name: 'Add attachments' }));
+  expect(screen.getByRole('menuitem', { name: 'Attach images' }).getAttribute('data-agent-element')).toBe('chat-attachments-pick');
+  await user.click(screen.getByRole('menuitem', { name: 'Attach images' }));
+  const file = new File(['image'], 'shot.png', { type: 'image/png' });
+  const transfer = { files: [file], types: ['Files'], items: [{ kind: 'file', type: file.type, getAsFile: () => file }] };
+  if (intake === 'picker') await user.upload(screen.getByTestId('composer-attachment-input'), file);
+  if (intake === 'paste') fireEvent.paste(screen.getByRole('textbox'), { clipboardData: transfer });
+  if (intake === 'drop') fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), { dataTransfer: transfer });
+  await user.click(await screen.findByRole('button', { name: 'Remove shot.png' }));
+  expect(screen.queryByTestId('composer-attachment-tray')).toBeNull();
  } finally { host.dispose(); }
 });

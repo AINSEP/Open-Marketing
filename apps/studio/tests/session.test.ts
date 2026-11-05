@@ -88,7 +88,7 @@ it('invalid image refs and partial-invalid batches fail before a send or local t
   const { session } = setup({ override: { start } });
   const ref = { path: 'asset', name: 'image.png', kind: 'image' as const, size: 20 };
   try {
-    for (const attachments of [[{ ...ref, name: 'bad/filename' }], [{ ...ref, size: 1048577 }], [ref, { ...ref, kind: 'file' as const }], Array(5).fill(ref)]) {
+    for (const attachments of [[{ ...ref, name: 'bad/filename' }], [{ ...ref, size: 25_000_001 }], [ref, { ...ref, kind: 'file' as const }], Array(5).fill(ref)]) {
       await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments, signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} })).rejects.toThrow('Invalid attachment.');
     }
     expect(start).not.toHaveBeenCalled(); expect(session.getSnapshot().messages).toEqual([]);

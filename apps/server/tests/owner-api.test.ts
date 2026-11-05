@@ -253,7 +253,7 @@ it.each([false, true])('answers once and rejects repeated answers on catalog=%s 
 
 const attachmentBytes = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64'));
 
-it('authenticates image uploads before body reads and enforces the raw 1 MiB cap', async () => {
+it('authenticates image uploads before body reads and enforces the raw 25 MB cap', async () => {
     const f = await ownerFixture({});
     const upload = vi.fn().mockResolvedValue({ ok: true, value: { record: { id: 'asset' } } });
     f.services.media = { uploadImage: upload };
@@ -262,7 +262,7 @@ it('authenticates image uploads before body reads and enforces the raw 1 MiB cap
         expect((await fetch(url, { method: 'POST', body: attachmentBytes })).status).toBe(401);
         expect(f.reads()).toBe(0); expect(upload).not.toHaveBeenCalled();
         const headers = { authorization: 'Bearer ' + f.token, 'content-type': 'application/zip' };
-        expect((await fetch(url, { method: 'POST', headers, body: new Uint8Array(1048577) })).status).toBe(413);
+        expect((await fetch(url, { method: 'POST', headers, body: new Uint8Array(25_000_001) })).status).toBe(413);
         expect(upload).not.toHaveBeenCalled();
         const accepted = await fetch(url, { method: 'POST', headers, body: attachmentBytes });
         expect(await accepted.json()).toEqual({ ok: true, value: { path: 'asset', name: 'private-name.png', kind: 'image', size: attachmentBytes.length } });
@@ -311,6 +311,7 @@ async function attachmentRunFixture() {
     const launch = vi.fn<Parameters<typeof runs.start>[0]['launch']>(async input => ({ ok: true, value: { runId: input.runId, status: 'pending', conversationId: input.conversationId } }));
     return { ...f, runs, launch, conversations, deps, asset: asset.media, foreign: foreign.media,
         ref: { path: asset.media.id, name: 'caller-name.png', kind: 'image' as const, size: 1 },
+        cli() { modelContext = { settings: { mode: 'cli', model: 'fixture-model', runtimeId: 'fixture-cli', provider: 'fixture-plugin', connectionId: null }, messages: [] }; },
         sandbox() { modelContext = { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, messages: [] }; } };
 }
 it('rejects missing/foreign attachments and partial-invalid batches before acceptance or launch', async () => {
@@ -327,7 +328,7 @@ it('rejects missing/foreign attachments and partial-invalid batches before accep
 it('rejects Sandbox images explicitly without launching', async () => {
     const f = await attachmentRunFixture(); f.sandbox();
     try {
-        expect(await f.runs.start({ context: f.context, prompt: 'Look', attachments: [f.ref], launch: f.launch })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'Image attachments require a server-model connection; CLI attachments are deferred.' } });
+        expect(await f.runs.start({ context: f.context, prompt: 'Look', attachments: [f.ref], launch: f.launch })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'Choose a local CLI or model connection to send images.' } });
         expect(f.launch).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });
@@ -352,4 +353,14 @@ it('freezes canonical refs and resolves only the current run images; trashed ass
         expect(await f.runs.context({ grant })).toMatchObject({ ok: false, error: { message: 'Run context unavailable' } });
         expect(JSON.stringify(f.events)).not.toContain('canonical.png');
     } finally { await f.close(); }
+});
+
+it('accepts CLI image refs and retains them in scoped conversation history', async () => {
+ const f = await attachmentRunFixture(); f.cli();
+ try {
+  const receipt = value({ result: await f.runs.start({ context: f.context, prompt: 'Look', attachments: [f.ref], launch: f.launch }) });
+  expect(f.launch.mock.calls[0][0].mode).toBe('cli');
+  const history = value({ result: await f.conversations.read({ context: f.context, conversationId: receipt.conversationId!, query: { limit: 100 } }) });
+  expect(history.messages.find(message => message.role === 'user')?.attachments).toEqual([{ ...f.ref, name: 'canonical.png', size: attachmentBytes.length }]);
+ } finally { await f.close(); }
 });

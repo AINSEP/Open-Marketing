@@ -6,9 +6,9 @@ const settings = { mode: 'model', model: 'fixture-model', connectionId: 'connect
 
 it('keeps text-only requests compatible and bounds attachment counts and sizes', () => {
  expect(assistantRunRequestSchema.parse({ prompt: 'Hello' })).toEqual({ prompt: 'Hello' });
- expect(assistantRunRequestSchema.safeParse({ prompt: 'Look', attachments: Array(4).fill(ref) }).success).toBe(true);
+ expect(assistantRunRequestSchema.safeParse({ prompt: 'Look', attachments: Array(4).fill({ ...ref, size: 25_000_000 }) }).success).toBe(true);
  expect(assistantRunRequestSchema.safeParse({ prompt: 'Look', attachments: Array(5).fill(ref) }).success).toBe(false);
- for (const size of [0, -1, 1.5, 1048577]) expect(chatAttachmentSchema.safeParse({ ...ref, size }).success).toBe(false);
+ for (const size of [0, -1, 1.5, 25_000_001]) expect(chatAttachmentSchema.safeParse({ ...ref, size }).success).toBe(false);
 });
 it('rejects unsafe names and non-image references', () => {
  for (const name of ['', 'x'.repeat(256), 'a/b', 'a\\b', 'a\0b', 'a\nb', 'a\x7fb']) {
@@ -20,7 +20,7 @@ it('rejects unsafe names and non-image references', () => {
 it('allows bounded current-turn image data while preserving the text context limit', () => {
  const image = { mimeType: 'image/png', data: 'AAAA'.repeat(349526) };
  expect(assistantContextSchema.safeParse({ settings, messages: [], attachments: [ref], images: Array(4).fill(image) }).success).toBe(true);
- for (const images of [[{ ...image, data: image.data + 'AAAA' }], Array(5).fill(image), [{ ...image, data: '!!!!' }], [{ ...image, mimeType: 'image/gif' }]]) {
+ for (const images of [[{ ...image, data: 'AAAA'.repeat(8_333_335) }], Array(5).fill(image), [{ ...image, data: '!!!!' }], [{ ...image, mimeType: 'image/gif' }]]) {
   expect(assistantContextSchema.safeParse({ settings, messages: [], images }).success).toBe(false);
  }
  expect(assistantContextSchema.safeParse({ settings, messages: Array(3).fill({ id: 'm', role: 'user', text: 'x'.repeat(65536) }) }).success).toBe(false);

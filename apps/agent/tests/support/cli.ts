@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import type { ChildProcess, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNativeAgentRuntime } from '@jini-ai/agent-runtime';
@@ -56,7 +56,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const bridge = { url: 'http://127.0.0.1:39999/mcp', token: 'offline-endpoint-only', async close() { bridgeClosed++; } };
  const catalog = { models: [{ id: model, label: model, identityKind: 'concrete' as const }], source: 'offline-fallback' as const,
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
- const cli = createCliRuntime({ native, lifecycle, cwd: root, system: 'Use OM tools.', spawn: spawnDouble,
+ const cli = createCliRuntime({ native, lifecycle, attachmentFiles: { mkdtemp, writeFile, rm }, cwd: root, system: 'Use OM tools.', spawn: spawnDouble,
   resolveModel: async () => ({ model, catalog, resolution: { status: 'resolved', id: model, source: 'offline-fallback', resolvedAt: catalog.fetchedAt, launchFingerprint: 'offline' } }),
   async prepareBridge() { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return bridge; },
   createExecutor(input, options) {

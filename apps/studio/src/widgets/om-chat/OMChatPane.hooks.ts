@@ -20,6 +20,7 @@ import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
 import { useHeaderActionsMenu } from '@jini-ai/ui';
 import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/chat/react';
 import { buildSandboxProxyDataUrl } from '@jini-ai/ui/mcp-ui';
+import { ChatAttachments } from './ChatAttachments.js';
 
 export interface OMChatPaneProps { readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 export interface OMChatPaneModel {
@@ -100,8 +101,10 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     disabled: !required.available || !runtime.ready || state.settingsPending,
     placeholder: 'Ask the assistant to do something…', toolCallDisplay, showUsageLine: true, showThinking: false,
     runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
-    composerSlots: { discoveryGroups, onDiscoverySelect },
-    ...(required.api.attachments && runtime.executionMode === 'api' ? {
+    composerSlots: { discoveryGroups, onDiscoverySelect, ...(required.api.attachments && !required.sample && !addons.length ? {
+      footerLeadingAccessory: createElement(ChatAttachments, { panelRef, disabled: !required.available || !runtime.ready || busy }),
+    } : {}) },
+    ...(required.api.attachments && !required.sample ? {
       uploadAttachments: (files, options) => uploadImages({ api: required.api.attachments!, files, signal: options?.signal ?? required.runtime.abort().signal }),
       attachmentAccept: 'image/png,image/jpeg,image/webp',
     } : {}),
@@ -113,21 +116,29 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
 
 /** Sequential durable image uploads use the existing Studio transport and Jini draft lifecycle.
  * Fixed failures preserve the composer's unsent draft; cancellation stops before the next upload.
- * @complexity <=4 uploads, <=1 MiB each. Earlier successful uploads remain media-library assets.
+ * @complexity <=4 uploads, <=25 MB each. Earlier successful uploads remain media-library assets.
  */
 async function uploadImages(required: { api: NonNullable<StudioApiPort['attachments']>; files: File[]; signal: AbortSignal }) {
-  if (required.files.length > 4) throw new Error('Attach at most four images.');
+  validateImageFiles(required);
   const attachments = [];
   for (const file of required.files) {
     if (required.signal.aborted) throw new Error('Image upload cancelled.');
     const result = await required.api.upload({ file, signal: required.signal });
     if (required.signal.aborted) throw new Error('Image upload cancelled.');
-    if (!result.ok) throw new Error('Image upload unavailable.');
+    if (!result.ok) throw new Error(result.error.message);
     const ref = chatAttachmentSchema.safeParse(result.value);
     if (!ref.success) throw new Error('Invalid attachment.');
     attachments.push(ref.data);
   }
   return attachments;
+}
+/** Validate the entire batch before the first upload, including a later unsupported file. O(files). */
+function validateImageFiles(required: { files: File[] }): void {
+  if (required.files.length > 4) throw new Error('Attach at most four images.');
+  for (const file of required.files) {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Attach PNG, JPEG or WebP images. Other files are not supported yet.');
+    if (!file.size || file.size > 25_000_000) throw new Error('Each image must be between 1 byte and 25 MB.');
+  }
 }
 
 /** Adapt existing session actions to Jini's menu lifecycle; unsupported rename/delete are omitted. */
@@ -151,7 +162,7 @@ export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNul
  * @complexity O(messages + cards + surfaces) time/space, bounded to 200/50/20 retained items.
  */
 export function savedMessages(required: { state: ChatState; sample?: boolean }): JiniMessage[] {
-  const messages = required.state.messages.map<JiniMessage>(message => ({ id: message.id, role: message.role, content: message.text,
+  const messages = required.state.messages.map<JiniMessage>(message => ({ id: message.id, role: message.role, content: message.text, attachments: message.attachments,
     createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
     events: required.sample ? sampleUsage({ sample: true, message }) : message.usage ? [{ kind: 'text', text: message.text }, ...usageEvents({ usage: message.usage })] : undefined }));
   const slots: AgentEvent[] = [...(required.state.mcpSurfaces ?? []).map(surface => ({ kind: 'ext' as const, name: 'mcp-ui', data: surface.resource })),...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
