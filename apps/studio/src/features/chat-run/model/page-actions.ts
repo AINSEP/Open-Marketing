@@ -10,6 +10,7 @@ import type { PageEffectsRequired } from './page-effects.js';
 import { createFrontendSessionBridge } from '@jini-ai/chat/react';
 import type { FrontendSessionBridge, FrontendSessionBridgeArgs } from '@jini-ai/chat/react';
 import type { StudioRuntime } from '../../../shared/api/index.js';
+import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 
 /** Only host-declared local controls may write through DOM. Business operations use the OM
  * catalog; approval cards, credentials and generated/user content are outside this root.
@@ -67,6 +68,7 @@ function elementFor(required: { root: DomPageDriverRequired['root']; handle: str
  * Read the current session ID at run-start; reconnects replace it. No local executor is added.
  */
 export function bindPageActions(required: {
+    runtime: Pick<StudioRuntime, 'abort' | 'timers'>;
     driver: PageDriver; transport: FrontendSessionBridgeArgs;
     currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
     onBound(required: { runId: string; expiresAt: number; frontendSessionId: string }): void;
@@ -76,6 +78,8 @@ export function bindPageActions(required: {
 }): FrontendSessionBridge & { sessionId(): string | undefined } {
     let sessionId: string | undefined;
     let currentSource: ReturnType<FrontendSessionBridgeArgs['openStream']> | undefined;
+    const recovery = required.runtime.abort();
+    let reconnecting: Promise<unknown> | undefined;
     const transport = { ...required.transport, openStream: (input: { url: string }) => {
         // Jini uses repeated capability fields; OM's HTTP boundary accepts unique fields only.
         const url = new URL(input.url, 'http://om.invalid');
@@ -101,12 +105,17 @@ export function bindPageActions(required: {
     const bridge = createFrontendSessionBridge(transport, { pageDriver: required.driver,
         onError: error => {
             required.onError({ error });
-            // Jini closes failed streams; its public rebind opens one replacement attachment.
-            void bridge.rebind({}).catch(error => required.onError({ error }));
+            if (recovery.signal.aborted || reconnecting) return;
+            // One bounded Jini retry schedule per outage; repeated errors share the same recovery.
+            reconnecting = retryWhileUnreachable({ load: () => bridge.rebind({ signal: recovery.signal }), signal: recovery.signal,
+                isUnreachable: () => !recovery.signal.aborted }, {
+                wait: ({ ms, signal }) => required.runtime.timers.wait({ delayMs: ms, signal }),
+            }).catch(error => { if (!recovery.signal.aborted) required.onError({ error }); })
+                .finally(() => { reconnecting = undefined; });
         } });
     void bridge.ready.catch(error => required.onError({ error }));
     return { ...bridge, sessionId: () => bridge.bindToken() ? sessionId : undefined,
-        close() { currentSource = undefined; sessionId = undefined; bridge.close(); } };
+        close() { recovery.abort(); currentSource = undefined; sessionId = undefined; bridge.close(); } };
 }
 
 /** Parse frames before Jini executes them. Reconnect and foreign run/session frames cannot drive UI.

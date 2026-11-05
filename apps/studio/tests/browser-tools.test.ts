@@ -171,11 +171,50 @@ class FixtureSource extends EventTarget {
     close() { this.closed = true; }
     frame(required: { input: unknown }) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(required.input) })); }
 }
+/** EventTarget dispatches the same events; adapt only EventSource's overloaded listener ABI. */
+function streamSource(required: { source: FixtureSource }): Pick<EventSource, 'addEventListener' | 'close'> {
+    return { addEventListener: required.source.addEventListener.bind(required.source) as EventSource['addEventListener'], close: () => required.source.close() };
+}
+it('backs off repeated frontend failures with Jini’s finite retry schedule and stops on close', async () => {
+    const f = pageFixture(); const sources: FixtureSource[] = [];
+    const openStream = vi.fn(() => { const source = new FixtureSource(); sources.push(source); return streamSource({ source }); });
+    const bridge = bindPageActions({ runtime: f.host.runtime, driver: f.driver, currentRun: () => null,
+        onBound() {}, onVoided() {}, onSurface() {}, onError() {}, transport: { baseUrl: '', openStream } });
+    try {
+        sources[0].frame({ input: { type: 'attached', sessionId: 'frontend', bindToken: 'fixture-token' } });
+        await bridge.ready;
+        sources[0].dispatchEvent(new Event('error')); expect(sources).toHaveLength(2);
+        for (const [index, delay] of [1000, 2000, 4000, 8000, 15000, 30000].entries()) {
+            sources.at(-1)!.dispatchEvent(new Event('error'));
+            await waitFor(() => expect(f.host.pending()).toBe(1));
+            f.host.advance({ ms: delay - 1 }); expect(sources).toHaveLength(index + 2);
+            f.host.advance({ ms: 1 }); await waitFor(() => expect(sources).toHaveLength(index + 3));
+        }
+        sources.at(-1)!.dispatchEvent(new Event('error'));
+        await waitFor(() => expect(f.host.pending()).toBe(0));
+        f.host.advance({ ms: 60000 }); expect(sources).toHaveLength(8);
+        expect(bridge.bindToken()).toBeUndefined();
+    } finally { bridge.close(); f.cleanup(); }
+});
+it('cancels a pending reconnect timer when the frontend bridge closes', async () => {
+    const f = pageFixture(); const sources: FixtureSource[] = [];
+    const bridge = bindPageActions({ runtime: f.host.runtime, driver: f.driver, currentRun: () => null,
+        onBound() {}, onVoided() {}, onSurface() {}, onError() {}, transport: { baseUrl: '',
+            openStream() { const source = new FixtureSource(); sources.push(source); return streamSource({ source }); } } });
+    try {
+        sources[0].frame({ input: { type: 'attached', sessionId: 'frontend', bindToken: 'fixture-token' } });
+        await bridge.ready; sources[0].dispatchEvent(new Event('error')); sources[1].dispatchEvent(new Event('error'));
+        await waitFor(() => expect(f.host.pending()).toBe(1));
+        bridge.close(); expect(f.host.pending()).toBe(0);
+        f.host.advance({ ms: 60000 }); await Promise.resolve(); expect(sources).toHaveLength(2);
+        expect(sources.every(source => source.closed)).toBe(true);
+    } finally { bridge.close(); f.cleanup(); }
+});
 it('deduplicates invocations and refreshes frontend identity after reconnect', async () => {
     const f = pageFixture(); const source = new FixtureSource(); const replacement = new FixtureSource();
     const openStream = vi.fn().mockReturnValueOnce(source).mockReturnValueOnce(replacement);
     const sent: unknown[] = []; const errors: unknown[] = [];
-    const bridge = bindPageActions({ driver: f.driver, currentRun: () => ({ runId: 'run', expiresAt: 301000, frontendSessionId: 'frontend-1' }), onBound() {}, onVoided() {}, onSurface() {}, onError: input => errors.push(input.error), transport: { baseUrl: '',
+    const bridge = bindPageActions({ runtime: f.host.runtime, driver: f.driver, currentRun: () => ({ runId: 'run', expiresAt: 301000, frontendSessionId: 'frontend-1' }), onBound() {}, onVoided() {}, onSurface() {}, onError: input => errors.push(input.error), transport: { baseUrl: '',
         openStream,
         request: async input => { sent.push(JSON.parse(String(input.init.body))); return new Response('{}', { status: 200 }); } } });
     source.frame({ input: { type: 'attached', sessionId: 'frontend-1', bindToken: 'fixture-token-1' } });

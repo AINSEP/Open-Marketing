@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChatPaneRuntimeInventory } from '@jini-ai/chat/react/chat-pane';
-import type { ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
+import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState, ChatSession } from '../../features/chat-run/index.js';
 import { pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
 
@@ -9,6 +9,16 @@ import { pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtime
  */
 export function useOMChatRuntime(required: { sample: boolean; state: ChatState; session: ChatSession; busy: boolean; available: boolean }) {
   const runtimes = runtimeInventory({ sample: required.sample, settings: required.state.settings });
+  const initialized = useRef(false);
+  useEffect(() => {
+    if (initialized.current || required.sample || required.busy || required.state.settings?.settings.mode !== 'sandbox') return;
+    const target = runtimes.find(item => item.mode === 'cli' && item.available && !item.fullAccessOnly);
+    if (!target) return;
+    const choice = runtimeChoice({ selection: pickerSelection({ settings: null, runtimes: [target] }), runtimes: [target] });
+    if (!choice) return;
+    initialized.current = true;
+    void required.session.selectRuntime(choice);
+  }, [required.sample, required.busy, required.state.settings, required.session, runtimes]);
   const [previewSelection, setPreviewSelection] = useState<ChatPaneAgentSelection>(() => pickerSelection({ settings: null, runtimes }));
   const selection = required.sample ? previewSelection : pickerSelection({ settings: required.state.settings, runtimes });
   const change = (next: ChatPaneAgentSelection): void => {
@@ -23,12 +33,12 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const executionMode = !required.sample && required.state.settings?.settings.mode === 'model' ? 'api' as const : 'local' as const;
   const choices = serverModelChoices({ runtimes });
   const byok = choices.find(item => item.provider === choice?.provider && item.model === choice?.model) ?? choices[0];
-  const byokChange = (id: string): void => {
+  const byokChange: NonNullable<ChatPaneProps['onByokModelChange']> = id => {
     if (required.busy) return;
     const next = choices.find(item => item.id === id);
     if (next) void required.session.selectRuntime({ provider: next.provider, model: next.model });
   };
-  const changeMode = (mode: 'local' | 'api'): void => {
+  const changeMode: NonNullable<ChatPaneProps['onExecutionModeChange']> = mode => {
     if (required.busy || mode === executionMode) return;
     if (mode === 'api' && byok) { byokChange(byok.id); return; }
     const target = runtimes.find(item => item.mode === 'cli' && !item.fullAccessOnly);
@@ -49,7 +59,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     return { listAgents: () => list({ rescan: false }), rescanAgents: () => list({ rescan: true }), daemonOnline: async () => required.available };
   }, [required.session, required.available]);
   const inventory = useChatPaneRuntimeInventory({ access: required.sample ? undefined : runtimeAccess });
-  return { agents: pickerAgents({ runtimes, selection }), selection, change,
+  return { agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? 'Server models' : selected?.name, model: byok?.id, models: choices },
     effortOptions, effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents, daemonOnline: required.available,

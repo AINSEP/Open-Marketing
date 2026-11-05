@@ -45,7 +45,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const panelRef = useRef<HTMLElement>(null), buttonRef = useRef<HTMLButtonElement>(null), wasOpen = useRef(false);
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
-  const [toolCallDisplay, setToolCallDisplay] = useState<'show' | 'collapsed' | 'hidden'>('show');
+  const [toolCallDisplay, setToolCallDisplay] = useState<'show' | 'collapsed' | 'hidden'>('collapsed');
   const dialog = useChatSettingsDialog({});
   const settings = { ...dialog, show: () => dialog.show({}) };
   const registry = useMemo(() => {
@@ -96,7 +96,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
     workingDirectoryControlPlacement: 'none', agentPluginsMode: 'off',
     disabled: !required.available || !runtime.ready || state.settingsPending,
-    placeholder: 'Ask the assistant to do something…', toolCallDisplay, showUsageLine: true,
+    placeholder: 'Ask the assistant to do something…', toolCallDisplay, showUsageLine: true, showThinking: false,
     runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
     composerSlots: { discoveryGroups, onDiscoverySelect },
     ...(required.api.attachments && runtime.executionMode === 'api' ? {
@@ -105,7 +105,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     } : {}),
   };
   return { state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections, selectedPlugins,
-    title: state.conversations.find(item => item.conversationId === state.conversationId)?.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'New chat',
+    title: state.conversations.find(item => item.conversationId === state.conversationId && item.title !== 'New chat')?.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
     navigationText: navigationText({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
 }
 

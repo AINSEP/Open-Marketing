@@ -330,6 +330,30 @@ function cliStatus(): AssistantSettingsStatus {
    models: [], reasoningOptions: [], fullAccessOnly: true, notice, diagnostic: 'Execution deferred: persistent bridge registration and stdio callback host required.' },
  ] };
 }
+it('passes native registry IDs to Jini for its icons and compact model labels', () => {
+ const config = cliStatus();
+ config.settings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-model', effort: 'high', connectionId: null };
+ const selection = pickerSelection({ settings: config, runtimes: config.runtimes! });
+ expect(selection).toEqual({ agentId: 'codex', model: 'offline-model', reasoning: 'high' });
+ expect(pickerAgents({ runtimes: config.runtimes!, selection }).find(agent => agent.name === 'Codex CLI')?.id).toBe('codex');
+ expect(runtimeChoice({ runtimes: config.runtimes!, selection })).toEqual({ provider: 'cli:codex', model: 'offline-model', effort: 'high' });
+});
+it('starts an empty dock on an available CLI once without inference or API credentials', async () => {
+ const host = testStudio(); const config = cliStatus(); const writes: AssistantSettings[] = [];
+ host.props.api.settings = async () => ({ ok: true, value: config });
+ host.props.api.setSettings = async input => { writes.push(input.settings); config.settings = input.settings; config.ready = true; return { ok: true, value: config }; };
+ const start = vi.spyOn(host.props.api, 'start');
+ try {
+  await host.props.session.refresh();
+  const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  expect(screen.getByText('Hello! Ask me to help with your marketing.')).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Open Marketing assistant' })).toBeDefined();
+  await act(async () => {});
+  expect(writes).toEqual([{ mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-model', effort: 'high', connectionId: null }]);
+  view.rerender(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: false, toggle() {} }));
+  expect(writes).toHaveLength(1); expect(start).not.toHaveBeenCalled();
+ } finally { start.mockRestore(); host.dispose(); }
+});
 it('persists CLI identity without a server credential and keeps Antigravity OFF until explicitly picked', async () => {
  const host = testStudio(); const config = cliStatus(); const writes: AssistantSettings[] = [];
  host.props.api.settings = async () => ({ ok: true, value: config });

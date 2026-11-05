@@ -25,6 +25,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown}>
       <JiniChatProvider transport={props.session.transport} extEventRendererRegistry={chat.registry}>
         <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
+          emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
           header={<ChatHeader props={props} chat={chat} />}
           leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
           footer={<div className="om-chat-status" role="status">{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.state.status === 'unavailable' && <p>{chat.state.notice}</p>}</div>} />

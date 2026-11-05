@@ -11,7 +11,7 @@ const descriptor: ToolDescriptor = { name: 'execute_tool', description: 'Execute
  type: 'object', properties: { name: { type: 'string' }, operationId: { type: 'string' }, input: { type: 'object' } }, required: ['name', 'operationId', 'input'], additionalProperties: false,
 } };
 /** Structural transport calls Jini's declared handler; the real adapter exercises the SDK over loopback. */
-async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending?: boolean }) {
+async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending?: boolean; cancelled?: boolean }) {
  const controller = new AbortController(); const answer = Promise.withResolvers<void>(); const waiting = Promise.withResolvers<void>();
  const calls: unknown[] = []; const events: { kind: string; payload: unknown }[] = []; const request = cliRequest();
  let id = 0;
@@ -22,7 +22,7 @@ async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending
   async executeTool({ call }) { calls.push(call); return { ok: true, value: required.pending ? { status: 'pending', operationId: call.operationId } : { status: 'completed', output: card.arguments } }; },
   readCard: async () => ({ ok: true, value: card }),
   async wait(input) { waiting.resolve(); await Promise.race([answer.promise, new Promise<void>(resolve => input.signal.addEventListener('abort', () => resolve(), { once: true }))]); },
-  operation: async () => ({ ok: true, value: { status: 'completed', operationId: card.operationId, output: { receipt: 'authoritative-OM' } } }),
+  operation: async () => ({ ok: true, value: required.cancelled ? { status: 'cancelled', operationId: card.operationId } : { status: 'completed', operationId: card.operationId, output: { receipt: 'authoritative-OM' } } }),
  };
  let table: Parameters<typeof startMcpHttpToolServer>[0]['tools'] = [];
  let closed = 0; let session: string | undefined; let rpcId = 0;
@@ -88,6 +88,18 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
    const work = f.invoke({ name: 'business-spend', operationId: 'cli-approved', input: f.card.arguments }).catch(() => null);
    await f.waiting; f.controller.abort(); f.answer.resolve(); await work;
    expect(JSON.stringify(f.events)).not.toContain('authoritative-OM');
+  } finally { await f.close(); }
+ });
+ it('reports a cancelled approval clearly without a success receipt or an invitation to retry', async () => {
+  const f = await bridgeFixture({ adapter, pending: true, cancelled: true });
+  try {
+   const work = f.invoke({ name: 'business-write', operationId: 'cli-proposed', input: f.card.arguments })
+    .catch(error => ({ isError: true, content: [{ type: 'text', text: error.message }] }));
+   await f.waiting; f.answer.resolve(); const result = await work;
+   expect(result.isError).toBe(true);
+   expect(JSON.stringify(result)).toContain('Open Marketing cancelled this approval request. Do not retry unless the user asks.');
+   expect(JSON.stringify(result)).not.toContain('authoritative-OM');
+   expect(f.events).toContainEqual({ kind: 'tool_result', payload: { type: 'confirmation_resolved', cardId: f.card.cardId, operationId: f.card.operationId, status: 'cancelled' } });
   } finally { await f.close(); }
  });
 });
