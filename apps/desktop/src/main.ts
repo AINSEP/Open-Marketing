@@ -50,6 +50,9 @@ function checkLocalPort(): Promise<Outcome<void>> {
  });
 }
 
+/** Development builds may forward the one explicit paused-campaign flag; packaged apps never do. */
+const pausedCampaignWrites = () => !app.isPackaged && process.env.OM_CAMPAIGN_WRITES === "paused" ? { OM_CAMPAIGN_WRITES: "paused" } : {};
+
 /** Resolve configured paths/environment after Electron readiness; no inherited server env. */
 async function start(): Promise<void> {
  await app.whenReady();
@@ -61,7 +64,7 @@ async function start(): Promise<void> {
   showError,
   server: {
    platform: process.platform,
-   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...required.env, OM_PORT: String(localServerPort) }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] }),
+   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...required.env, OM_PORT: String(localServerPort), ...pausedCampaignWrites() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] }),
    signalGroup: required => { process.kill(-required.pid, required.signal); },
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
