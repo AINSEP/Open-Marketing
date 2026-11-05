@@ -8,15 +8,17 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { CallContext, ClockPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { startRunSchema, parseBoundary } from '@open-marketing/contracts';
-import { createLocalAgent, createNodeAgentEffects, type AgentEffects } from '../src/composition/agent.js';
+import { createLocalAgent, createNodeAgentEffects, agentHostEnvironment, type AgentEffects } from '../src/composition/agent.js';
 import { bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
 import { loadCliEnvironment } from '../src/composition/cli.js';
+import { handleModelRequest } from '../src/inbound/model.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { routes, type HttpRuntime } from '../src/cli/http.js';
+import type { AssistantRuns } from '../src/runs.js';
 
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const sandboxText = 'Sandbox response: OM agent subprocess is connected. No model or business action was executed.';
@@ -245,4 +247,71 @@ it('boot wires a real child, HTTP owner routes and om ask prompt-file polling; J
         expect((await fetch(origin + '/api/runs/' + receipt.value.runId + '/navigation', { method: 'POST', headers, body: '{}' })).status).toBe(403);
         expect((await fetch(origin + '/api/agent/v1/mcp', { method: 'POST', headers, body: '{}' })).status).toBe(401);
     } finally { if (result.ok) await result.value.stop({}); await removeStateRoot({ path: directory }); }
+});
+
+it('projects injected host PATH/HOME/USER and real login directories while stripping every OM/vendor secret', () => {
+ const env = { PATH: '/owner/bin:/usr/bin', HOME: '/owner/home', USER: 'owner', CLAUDE_CONFIG_DIR: '/owner/login-identity', CODEX_HOME: '/owner/codex-login',
+  OM_OWNER_TOKEN: 'owner-secret', OM_AGENT_CONTROL_TOKEN: 'control-secret', OM_AGENT_GRANT_KEY: 'grant-secret', OM_CREDENTIAL_KEY: 'vault-secret',
+  OPENAI_API_KEY: 'server-openai', ANTHROPIC_API_KEY: 'server-anthropic', GOOGLE_API_KEY: 'server-google', DATABASE_URL: 'private-db', NODE_OPTIONS: '--require unsafe', CODEX_SANDBOX_MODE: 'danger-full-access' };
+ expect(agentHostEnvironment({ env })).toEqual({ PATH: env.PATH, HOME: env.HOME, USER: env.USER, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, CODEX_HOME: env.CODEX_HOME });
+ expect(() => agentHostEnvironment({ env: { ...env, PATH: '/bin\nunsafe' } })).toThrow();
+});
+
+it('om ask labels a saved CLI run and streams it through the existing receipt/event path', async () => {
+ const output: string[] = [];
+ const events: RunEvent[] = [
+  { protocolVersion: 1, runId: 'run', eventId: 'start', sequence: 1, kind: 'started', payload: {}, correlationId: 'trace', traceId: 'trace' },
+  { protocolVersion: 1, runId: 'run', eventId: 'text', sequence: 2, kind: 'delta', payload: { text: 'Offline CLI reply' }, correlationId: 'trace', traceId: 'trace' },
+  { protocolVersion: 1, runId: 'run', eventId: 'end', sequence: 3, kind: 'ended', payload: {}, correlationId: 'trace', traceId: 'trace' },
+ ];
+ const runtime: CliRuntime = { env: { OM_SERVER_URL: 'http://127.0.0.1:31000', OM_OWNER_TOKEN: 'fixture-owner' }, ids: { next: () => 'trace' }, clock: { now: () => 1000 },
+  deadline: { create: deadline }, confirm: async () => false, readPrompt: async function* () {}, stdout: { write: ({ text }) => output.push(text) }, stderr: { write() {} },
+  async fetch(url) { return Response.json({ ok: true, value: new URL(String(url)).pathname === '/api/runs' ? { runId: 'run', status: 'pending', mode: 'cli' } : { runId: 'run', status: 'completed', events } }); },
+ };
+ expect(await runOmCli({ argv: ['ask', 'offline prompt'], runtime })).toMatchObject({ ok: true });
+ expect(output.join('')).toContain('[CLI run run]'); expect(output.join('')).toContain('Offline CLI reply');
+});
+it('a CLI run has no model-broker authority and cannot read the body or resolve a server-held vendor key', async () => {
+ let reads = 0; let credentials = 0; let upstream = 0;
+ const scope = { ownerId: 'owner', workspaceId: 'workspace' };
+ const response = await handleModelRequest({ clock: { now: () => 1000 }, observer: { observe() {} },
+  grants: { verify: async () => ({ ok: true, value: { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', scope, runId: 'run', conversationId: 'chat', capabilities: ['context', 'events', 'tools', 'cli'], expiresAt: 301000, revoked: false, authenticationEpoch: 1000 } }) },
+  request: { method: 'POST', path: '/api/agent/v1/model/openai/v1/responses', authorization: 'Bearer run-only', async readBody() { reads++; throw new Error('Must not read'); } },
+  credentials: { async resolveProviderKey() { credentials++; throw new Error('Must not resolve'); } },
+  upstream: { deadline: () => ({ signal: new AbortController().signal, dispose() {} }), async send() { upstream++; throw new Error('Must not send'); } },
+ });
+ expect(response.status).toBe(403); expect({ reads, credentials, upstream }).toEqual({ reads: 0, credentials: 0, upstream: 0 });
+});
+
+for (const mode of ['model', 'cli'] as const) it(mode + ' supervisor admits multiple streamed deltas through the same durable event path', async () => {
+ const events: RunEvent[] = []; let accepted: StartRunRequest | undefined;
+ const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
+ const persistence: AssistantRuns = {
+  start: input => input.launch({ runId: 'run', conversationId: 'chat', mode, expiresAt: 301000 }),
+  async record(input) { events.push(input.event); return { ok: true, value: undefined }; },
+  async events(input) { return { ok: true, value: { runId: input.runId, status: events.at(-1)?.kind === 'ended' ? 'completed' : 'running', events: events.filter(event => event.sequence > input.after) } }; },
+  async context() { return { ok: true, value: { mode: 'local-sandbox' } }; }, async initialize() { return { ok: true, value: undefined }; },
+ };
+ const agent = createLocalAgent({ clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} }, randomToken: () => 'f'.repeat(64), persistence,
+  effects: { async launch() { return { ok: true, value: { origin: 'http://127.0.0.1:31000', pid: 1, async stop() { return { ok: true, value: undefined }; } } }; },
+   runtime: { ids: { next: () => randomUUID() }, env: {}, deadline: { create: deadline }, async fetch(url, options) {
+    if (new URL(String(url)).pathname.endsWith('/health')) return Response.json({ ok: true, value: { protocolVersion: 1, ready: true, runtime: 'available' } });
+    accepted = JSON.parse(String(options?.body)) as StartRunRequest;
+    return Response.json({ ok: true, value: { runId: accepted.runId, status: 'pending' } });
+   } },
+  },
+ });
+ try {
+  value({ result: await agent.start({ serverUrl: 'http://127.0.0.1:32000' }) });
+  expect(value({ result: await agent.owner.start({ context, prompt: 'synthetic stream' }) }).mode).toBe(mode);
+  expect(accepted!.grant.capabilities).toEqual(['context', 'events', mode, 'tools']);
+  for (const [index, kind] of (['started', 'delta', 'delta', 'ended'] as const).entries()) {
+   const event: RunEvent = { protocolVersion: 1, runId: 'run', eventId: 'event-' + index, sequence: index + 1, kind,
+    correlationId: context.correlationId, traceId: context.traceId, payload: kind === 'delta' ? { text: 'part-' + index } : {} };
+   expect(await agent.callbacks.record({ grant: accepted!.grant, event })).toMatchObject({ ok: true });
+  }
+  expect(await agent.owner.events({ context, runId: 'run', after: 0 })).toMatchObject({ ok: true, value: { status: 'completed', events: [
+   { kind: 'started' }, { kind: 'delta' }, { kind: 'delta' }, { kind: 'ended' },
+  ] } });
+ } finally { await agent.stop({}); }
 });

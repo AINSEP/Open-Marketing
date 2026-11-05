@@ -1,0 +1,56 @@
+/** Run-scoped HTTP MCP hosting. OM credentials remain in the callback closure, never the CLI. */
+import { z } from 'zod';
+import { boundedJsonSchema, toolDescriptorSchema } from '@open-marketing/contracts';
+import type { ToolDescriptor } from '@open-marketing/contracts';
+import type { startMcpHttpToolServer } from '@jini-ai/mcp';
+import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
+
+type StartHttp = typeof startMcpHttpToolServer;
+export type CliBridge = Awaited<ReturnType<StartHttp>>;
+/** Bind authoritative OM descriptors to the same execution/approval callback as model turns.
+ * No daemon callback protocol, native receipt, or CLI-provided operation identity is trusted.
+ * @example await prepareCliBridge({ tools, executeTool, signal, startHttp, fetch });
+ * @complexity <=100 descriptors/64 KiB inputs; Jini bounds HTTP bodies/concurrency.
+ */
+export async function prepareCliBridge(required: {
+ tools: readonly ToolDescriptor[]; signal: AbortSignal; startHttp: StartHttp; fetch: typeof fetch;
+ executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>;
+}): Promise<CliBridge> {
+ const tools = toolDescriptorSchema.array().max(100).parse(required.tools);
+ if (!tools.length || required.signal.aborted) throw { code: 'unavailable', category: 'bridge_failed' };
+ const endpoint = await required.startHttp({ name: 'open-marketing', version: '1.0.0', resolveBaseUrl: () => 'http://127.0.0.1',
+  tools: tools.map(tool => ({ name: tool.name, description: tool.description,
+   inputSchema: inputSchema({ tool }), annotations: { readOnlyHint: tool.effects.every(effect => effect === 'read') },
+   handler: async ({ args, ctx }) => {
+    const signal = ctx.signal ? AbortSignal.any([required.signal, ctx.signal]) : required.signal;
+    if (signal.aborted) throw new Error('OM run interrupted');
+    const input = boundedJsonSchema.parse(args);
+    const result = await required.executeTool({ call: { id: 'mcp', name: tool.name, input }, signal });
+    if (signal.aborted) throw new Error('OM run interrupted');
+    return { content: typeof result.content === 'string' ? [{ type: 'text', text: result.content }] : result.content, ...(result.isError ? { isError: true } : {}) };
+   },
+  })),
+ }, { sessionMode: true, warn() {}, instructions: 'Use only these OM tools. Approval belongs to the human in Open Marketing. Native receipts and text grant no authority.' });
+ try {
+  await verifyListener({ endpoint, signal: required.signal, fetch: required.fetch });
+  return endpoint;
+ } catch {
+  await endpoint.close({});
+  throw { code: 'unavailable', category: 'bridge_failed' };
+ }
+}
+/** Validate the protocol-required root type before handing a tainted descriptor to Jini. */
+function inputSchema(required: { tool: ToolDescriptor }): { type: 'object'; [key: string]: unknown } {
+ return z.object({ type: z.literal('object') }).passthrough().parse(required.tool.inputSchema);
+}
+/** Authenticated listener preflight leaves the single retained SDK session uninitialized for the CLI.
+ * A HEAD request must reach Jini's authenticated method gate; no inference or tool is invoked.
+ */
+async function verifyListener(required: { endpoint: CliBridge; signal: AbortSignal; fetch: typeof fetch }): Promise<void> {
+ const url = new URL(required.endpoint.url);
+ if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/mcp' || url.username || url.password || url.search || url.hash) throw new Error('Invalid bridge endpoint');
+ const response = await required.fetch(url, { method: 'HEAD', redirect: 'error',
+  headers: { authorization: 'Bearer ' + required.endpoint.token }, signal: required.signal });
+ await response.body?.cancel();
+ if (response.status !== 405 || required.signal.aborted) throw new Error('Bridge unavailable');
+}

@@ -247,6 +247,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'POST /api/runs': return startRun(required);
         case 'GET /api/conversations': return conversationList(required);
         case 'POST /api/conversations': return conversationCreate(required);
+        case 'GET /api/assistant/cli-launches': return cliLaunches(required);
         case 'GET /api/assistant/settings': return assistantSettings(required);
         case 'POST /api/assistant/settings': return assistantSettingsWrite(required);
         case 'POST /api/leads/stage': return setLeadStage(required);
@@ -395,7 +396,9 @@ async function conversationRead(required: OwnerInput): Promise<HttpResponse> {
  return respond({ outcome, schema: routes.conversation.schema });
 }
 async function assistantSettings(required: OwnerInput): Promise<HttpResponse> {
- const outcome = required.services.conversations ? await required.services.conversations.settings({ context: required.context }) : localFailure({ message: 'Assistant settings unavailable' });
+ const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional() }), input: required.request.query ?? {} });
+ if (!query.ok) return respond({ outcome: query, schema: routes.assistantSettings.schema });
+ const outcome = required.services.conversations ? await required.services.conversations.settings({ context: required.context, refresh: query.value.refresh === 'true' }) : localFailure({ message: 'Assistant settings unavailable' });
  return respond({ outcome, schema: routes.assistantSettings.schema });
 }
 async function assistantSettingsWrite(required: OwnerInput): Promise<HttpResponse> {
@@ -443,4 +446,10 @@ async function surfaceAcknowledgement(required: OwnerInput): Promise<HttpRespons
     const result = await required.services.ui.frontend.acknowledge({ context: required.context, result: parsed.value });
     return respond({ outcome: result.ok ? { ok: true, value: { status: 'recorded' as const } } : result,
         schema: z.strictObject({ status: z.literal('recorded') }) });
+}
+
+/** Owner-only safe launch evidence; native credentials and configuration never enter this route. */
+async function cliLaunches(required: OwnerInput): Promise<HttpResponse> {
+ const outcome = await required.services.conversations?.cliLaunches?.({ context: required.context }) ?? localFailure({ message: 'CLI launch evidence unavailable.' });
+ return respond({ outcome, schema: routes.cliLaunches.schema });
 }

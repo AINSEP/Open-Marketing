@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import {
- assistantUsageSchema, a2uiSurfacePayloadSchema, approvalPayloadSchema, assistantContextSchema, assistantRunRequestSchema,
+ cliDeclarationSchema, cliFailureSchema, cliLaunchSchema, cliHostEnvironmentSchema, assistantUsageSchema, a2uiSurfacePayloadSchema, approvalPayloadSchema, assistantContextSchema, assistantRunRequestSchema,
  assistantSettingsSchema, assistantSettingsStatusSchema, boundedJsonSchema, conversationListSchema,
  conversationReadSchema, conversationSchema, frontendInvocationSchema, frontendResultSchema,
  modelProviderSchema, navigationActionSchema, navigationTargetSchema, operationPollSchema, runEventSchema, startRunSchema,
@@ -172,4 +172,19 @@ it("accepts optional server-derived context protocol and rejects an unknown prot
   expect(assistantContextSchema.parse({ ...context, protocol }).protocol).toBe(protocol);
  }
  expect(assistantContextSchema.safeParse({ ...context, protocol: "other" }).success).toBe(false);
+});
+
+it('CLI selections and frozen policy remain data-only and cannot widen native access or carry credentials', () => {
+ const selection = { mode: 'cli', provider: 'installed-plugin', runtimeId: 'runtime', model: 'concrete-model', effort: 'high', connectionId: null };
+ expect(assistantSettingsSchema.parse(selection)).toEqual(selection);
+ expect(assistantSettingsSchema.safeParse({ ...selection, runtimeId: undefined }).success).toBe(false);
+ expect(assistantSettingsSchema.safeParse({ ...selection, connectionId: 'vendor-key' }).success).toBe(false);
+ expect(assistantSettingsSchema.safeParse({ ...selection, permissionMode: 'bypass' }).success).toBe(false);
+ const policy = { runtimeId: 'runtime', pluginId: 'plugin', pluginRevision: 'revision', permissionMode: 'restricted', nativeToolAccess: false, cliParity: false, settingSources: [],
+  nativeCapabilities: { shell: false, fileWrite: false, userMcp: false, subagents: false, userSettings: false, web: false, workflows: false, loginEnvironment: false } };
+ expect(cliLaunchSchema.parse(policy)).toEqual(policy);
+ for (const widened of [{ ...policy, permissionMode: 'bypass' }, { ...policy, nativeToolAccess: true }, { ...policy, nativeCapabilities: { ...policy.nativeCapabilities, shell: true } }, { ...policy, settingSources: ['user'] }]) expect(cliLaunchSchema.safeParse(widened).success).toBe(false);
+ expect(cliDeclarationSchema.safeParse({ runtimeId: 'runtime', execution: 'enabled', apiKey: 'forbidden' }).success).toBe(false);
+ expect(cliHostEnvironmentSchema.safeParse({ HOME: '/owner', OM_AGENT_CONTROL_TOKEN: 'forbidden' }).success).toBe(false);
+ expect(cliFailureSchema.safeParse({ code: 'unavailable', category: 'bridge_failed', message: 'private stderr' }).success).toBe(false);
 });

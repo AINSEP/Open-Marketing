@@ -28,8 +28,8 @@ export type AssistantProvider = z.infer<typeof assistantProviderSchema>;
 export const modelProtocolSchema = z.enum(['anthropic', 'openai', 'google', 'azure']);
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
-const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
-export const assistantRuntimeSchema = z.strictObject({ id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
+export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
+export const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
 export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
@@ -58,8 +58,29 @@ export const boundedJsonSchema = z.unknown()
  .pipe(z.json())
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 65536, "JSON exceeds 64 KiB");
 
+/** Agent inventory is facts, not authority: installation, login and model source stay separate. */
+export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), runtimeId: idSchema, name: z.string().min(1).max(80), installed: z.boolean(),
+ authStatus: z.enum(['ok', 'missing', 'unknown']), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']),
+ models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8),
+ supportsNativeToolAccess: z.boolean(), fullAccessOnly: z.boolean(), notice: z.string().max(500).optional(),
+ httpBridge: z.boolean(), transport: z.string().max(80).optional() });
+export type CliRuntime = z.infer<typeof cliRuntimeSchema>;
+/** Only safe argv observed at the actual spawn seam; no environment, stdin, headers or config bytes. */
+export const cliLaunchAuditSchema = z.strictObject({ runId: idSchema, runtimeId: idSchema,
+ executable: z.string().max(512), argv: z.array(z.string().max(2048)).max(256) });
+export type CliLaunchAudit = z.infer<typeof cliLaunchAuditSchema>;
+export const cliInventorySchema = z.strictObject({ runtimes: z.array(cliRuntimeSchema).max(64), launches: z.array(cliLaunchAuditSchema).max(32) });
+export type CliInventory = z.infer<typeof cliInventorySchema>;
+/** Frozen restrictions are host policy; model input and saved settings cannot widen them. */
+export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: idSchema, pluginRevision: idSchema,
+ permissionMode: z.literal('restricted'), nativeToolAccess: z.literal(false), cliParity: z.literal(false),
+ nativeCapabilities: z.strictObject({ shell: z.literal(false), fileWrite: z.literal(false), userMcp: z.literal(false),
+  subagents: z.literal(false), userSettings: z.literal(false), web: z.literal(false), workflows: z.literal(false), loginEnvironment: z.literal(false) }),
+ settingSources: z.array(z.string()).max(0), allowedTools: z.array(z.string().max(256).regex(/^mcp__jini__[A-Za-z0-9_-]+$/)).max(100).optional(),
+ modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
+export type CliLaunch = z.infer<typeof cliLaunchSchema>;
 /** Saved assistant selection. Keys are held by the server; this contains only a connection ID. */
-export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox", "model"]), model: idSchema, connectionId: idSchema.nullable(), provider: assistantProviderSchema.optional(), effort: idSchema.optional() });
+export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox", "model", "cli"]), runtimeId: idSchema.optional(), model: idSchema, connectionId: idSchema.nullable(), provider: assistantProviderSchema.optional(), effort: idSchema.optional() }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
 export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
 /** Server-configured model choices; optional for compatibility with existing settings responses. */
 export const assistantSettingsStatusSchema = z.strictObject({ settings: assistantSettingsSchema, ready: z.boolean(), status: z.enum(["sandbox", "ready", "reconnect_required", "disconnected", "unavailable"]), models: z.array(assistantModelSchema).max(64).optional(), runtimes: z.array(assistantRuntimeSchema).max(32).optional() });
@@ -83,7 +104,7 @@ export type Conversation = z.infer<typeof conversationSchema>;
 export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: idSchema.optional() });
 export type ConversationRead = z.infer<typeof conversationReadSchema>;
 /** Text context stays within 40 messages/128 KiB; current-turn images add at most four MiB of decoded bytes. */
-export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
+export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
  attachments: z.array(chatAttachmentSchema).max(4).optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   data: z.string().min(4).max(1398104).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(4).optional() })

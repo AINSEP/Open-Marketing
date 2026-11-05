@@ -25,6 +25,21 @@
         "saveKind": "api-key",
         "saveTarget": "openai"
       }],
+      "cliRuntimes": [
+        {
+          "runtimeId": "codex",
+          "label": "Codex CLI",
+          "modelArgv": ["--model", "{model}"],
+          "effortArgv": ["-c", "model_reasoning_effort=\"{effort}\""],
+          "execution": "enabled"
+        },
+        {
+          "runtimeId": "opencode",
+          "label": "OpenCode",
+          "execution": "deferred",
+          "reason": "OpenCode lacks Jini supportsNativeToolAccess and cannot enforce the required native-tool OFF policy. Execution deferred."
+        }
+      ],
       "modelProvider": {
         "protocol": "openai",
         "endpoint": "https://api.openai.com",

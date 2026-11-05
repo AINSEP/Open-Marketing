@@ -1,8 +1,9 @@
-/** Jini's provider loop stays in the agent; every model/tool effect goes through OM. */
+/** One OM event/cancellation owner for provider and CLI turns; every tool effect goes through OM. */
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { assistantContextSchema, confirmationCardSchema, operationPollSchema, parseBoundary, startRunSchema, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import { cliFailureSchema, assistantContextSchema, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
 import type { AppError, AssistantContext, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
+import { executeOmTool } from './om-tools.js';
 import type { JiniRuntimePort } from '../ports.js';
 
 /** Caller-owned OM transport. No provider key or direct vendor tool belongs here.
@@ -26,7 +27,12 @@ interface ModelRun {
     request: StartRunRequest; events: RunEvent[]; controller: AbortController; signal: AbortSignal;
     terminal: boolean; settled: boolean; bytes: number; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
-interface ModelDependencies { clock: ClockPort; ids: IdPort; client: ModelClient; adapters: ProviderTurnAdapters }
+/** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
+export interface CliTurnRunner {
+ run(required: { run: StartRunRequest; context: AssistantContext; tools: readonly ToolDescriptor[]; signal: AbortSignal;
+  executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void }): Promise<void>;
+}
+interface ModelDependencies { clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
 
 function failure<T>(required: { code: AppError['code'] }): Outcome<T> {
     return { ok: false, error: { code: required.code, message: 'Model run unavailable', retryable: false } };
@@ -43,7 +49,7 @@ function boundIdentity(required: { run: StartRunRequest }): boolean {
 function admitted(required: { run: StartRunRequest; clock: ClockPort }): boolean {
     const { run } = required;
     return boundIdentity({ run }) && !run.grant.revoked && run.grant.expiresAt > required.clock.now({})
-        && run.grant.capabilities.includes('model') && /^[^\s]{32,8192}$/.test(run.runBearer ?? '')
+        && (run.grant.capabilities.includes('model') || run.grant.capabilities.includes('cli')) && /^[^\s]{32,8192}$/.test(run.runBearer ?? '')
         && run.context.principal.kind === 'agent' && run.context.principal.agentInstanceId === run.agentInstanceId
         && run.context.principal.runId === run.runId;
 }
@@ -94,93 +100,6 @@ function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; de
     }
 }
 
-/** Validate before invoking OM and after its result. Jini's callback stays open during approval.
- * @complexity O(b) validation with shared 64 KiB/depth bounds; bounded one-second polling.
- */
-async function executeTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies }): Promise<ProviderToolResult> {
-    if (!active(required)) throw new Error('Model run cancelled');
-    const call = admittedToolCall(required);
-    const target = targetCall({ call: call.value });
-    if (!target.ok) return { content: JSON.stringify(target.error), isError: true };
-    if (call.value.name === 'execute_tool') call.value.input = target.value;
-    append({ ...required, kind: 'tool_requested', payload: { type: 'tool_requested', call: target.value } });
-    const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
-    if (!active(required)) throw new Error('Model tool unavailable');
-    if (!result.ok) return { content: JSON.stringify(result.error), isError: true };
-    const parsed = parseBoundary({ schema: toolResultSchema, input: result.value });
-    if (!parsed.ok) throw new Error('Model tool result unavailable');
-    checkPendingIdentity({ result: parsed.value, operationId: target.value.operationId });
-    const completed = parsed.value.status === 'pending'
-        ? await awaitOperation({ ...required, pending: parsed.value }) : parsed.value;
-    append({ ...required, kind: 'tool_result', payload: { type: 'tool_result', operationId: target.value.operationId, result: completed } });
-    return { content: JSON.stringify(completed.output) };
-}
-function admittedToolCall(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies }): { ok: true; value: ToolCall } {
-    const parsed = parseBoundary({ schema: toolCallSchema, input: { name: required.call.name, input: required.call.input, operationId: required.deps.ids.next({}) } });
-    if (!parsed.ok || !required.state.tools.some(tool => tool.name === required.call.name)) throw new Error('Model tool unavailable');
-    return parsed;
-}
-function checkPendingIdentity(required: { result: ToolResult; operationId: string }): void {
-    if (required.result.status === 'pending' && required.result.operationId !== required.operationId) throw new Error('Pending tool identity differs');
-}
-
-/** Agent mints the target identity once per invocation; model input cannot borrow a prior approval. */
-function targetCall(required: { call: ToolCall }): Outcome<ToolCall> {
-    if (required.call.name !== 'execute_tool') return { ok: true, value: required.call };
-    const parsed = parseBoundary({ schema: toolCallSchema, input: required.call.input });
-    return parsed.ok ? { ok: true, value: { ...parsed.value, operationId: required.call.operationId } } : parsed;
-}
-
-/** Overall deadline is exactly the run deadline, capped by its grant. Cancellation wins late polls.
- * Pending cards are authoritative server values; an approved result is fed to the active Jini loop.
- * @complexity At most one poll/sec until the <=5 minute run deadline; constant polling storage.
- */
-async function awaitOperation(required: { state: ModelRun; deps: ModelDependencies; pending: Extract<ToolResult, { status: 'pending' }> }): Promise<Extract<ToolResult, { status: 'completed' }>> {
-    const { state, deps, pending } = required;
-    const poll = operationPollSchema.parse({ operationId: pending.operationId, intervalMs: 1000,
-        deadlineAt: Math.min(state.request.deadlineAt ?? state.request.grant.expiresAt, state.request.grant.expiresAt) });
-    if (!deps.client.operation || !deps.client.wait) throw new Error('Approval continuation unavailable');
-    append({ ...required, kind: 'tool_result', payload: { type: 'tool_result', operationId: poll.operationId, result: pending } });
-    const card = await publishCard({ ...required, operationId: poll.operationId });
-    while (pollActive({ ...required, deadlineAt: poll.deadlineAt })) {
-        await deps.client.wait({ signal: state.signal, intervalMs: poll.intervalMs });
-        if (!pollActive({ ...required, deadlineAt: poll.deadlineAt })) throw new Error('Approval wait expired');
-        const operation = await readOperation({ ...required, operationId: poll.operationId });
-        if (operation.status === 'pending') continue;
-        resolveCard({ ...required, card, operation });
-        if (operation.status !== 'completed') throw new Error('Approval operation interrupted');
-        return { status: 'completed', output: operation.output };
-    }
-    throw new Error('Approval wait interrupted');
-}
-function pollActive(required: { state: ModelRun; deps: ModelDependencies; deadlineAt: number }): boolean {
-    return active(required) && required.deps.clock.now({}) < required.deadlineAt;
-}
-/** One authoritative, identity-bound poll. The run signal also bounds its transport deadline. */
-async function readOperation(required: { state: ModelRun; deps: ModelDependencies; operationId: string }): Promise<ToolOperation> {
-    const result = await required.deps.client.operation!({ run: required.state.request, operationId: required.operationId, signal: required.state.signal });
-    if (!active(required) || !result.ok) throw new Error('Approval operation unavailable');
-    const parsed = parseBoundary({ schema: toolOperationSchema, input: result.value });
-    if (!parsed.ok || parsed.value.operationId !== required.operationId) throw new Error('Approval operation identity differs');
-    return parsed.value;
-}
-async function publishCard(required: { state: ModelRun; deps: ModelDependencies; operationId: string }): Promise<ConfirmationCard | null> {
-    if (!required.deps.client.readCard) return null;
-    const result = await required.deps.client.readCard({ run: required.state.request, operationId: required.operationId, signal: required.state.signal });
-    if (!result.ok || !active(required)) throw new Error('Approval card unavailable');
-    if (!result.value) return null; // Owner may have answered before this read.
-    const parsed = parseBoundary({ schema: confirmationCardSchema, input: result.value });
-    if (!parsed.ok || parsed.value.operationId !== required.operationId) throw new Error('Approval card identity differs');
-    append({ ...required, kind: 'tool_requested', payload: { type: 'confirmation', card: parsed.value } });
-    return parsed.value;
-}
-function resolveCard(required: { state: ModelRun; deps: ModelDependencies; card: ConfirmationCard | null; operation: ToolOperation }): void {
-    if (!required.card) return;
-    const status = required.operation.status === 'completed' ? 'completed' : required.operation.status === 'cancelled' ? 'cancelled' : 'interrupted';
-    append({ ...required, kind: 'tool_result', payload: { type: 'confirmation_resolved', cardId: required.card.cardId,
-        operationId: required.operation.operationId, status } });
-}
-
 /** Reuse Jini's actual provider/tool loop with caller-injected adapters, never a local imitation.
  * Context, tools, callbacks and model all come from OM; max 24 tool turns/4,096 output tokens.
  * @complexity Owned retention is bounded; provider parsing and loop cost belongs to Jini.
@@ -192,24 +111,47 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     const context = await deps.client.load({ run: state.request, signal: state.signal });
     if (!context.ok || !active(required)) throw new Error('Model context unavailable');
     const parsed = parseBoundary({ schema: assistantContextSchema, input: context.value });
-    if (!parsed.ok || parsed.value.settings.mode !== 'model' || !parsed.value.protocol || !parsed.value.settings.provider) throw new Error('Model context unavailable');
+    if (!parsed.ok || !validContext({ context: parsed.value, run: state.request })) throw new Error('Model context unavailable');
     const discovery = deps.client.loadTools ? await deps.client.loadTools({ run: state.request, signal: state.signal }) : { ok: true as const, value: deps.client.tools };
     if (!discovery.ok || !active(required)) throw new Error('Model discovery unavailable');
     const tools = toolDescriptorSchema.array().max(100).parse(discovery.value);
     state.tools = tools;
-    const result = await runProviderToolTurn({ protocol: parsed.value.protocol, adapters: deps.adapters, apiKey: state.request.runBearer!,
-        model: parsed.value.settings.model, system: deps.client.system,
-        messages: [...parsed.value.messages.slice(-39).map(message => ({ role: message.role, content: message.text })),
-            { role: 'user', content: state.request.prompt, ...(parsed.value.images?.length ? { images: parsed.value.images } : {}) }],
-        tools: tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
-        executeTool: call => executeTool({ call, ...required }), onEvent: event => providerEvent({ event, ...required }),
-    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(parsed.value.settings.provider), maxTokens: 4096, maxToolTurns: 24, signal: state.signal });
-    if (!active(required)) throw new Error('Model run interrupted');
-    if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
+    if (parsed.value.settings.mode === 'cli') await performCliTurn({ ...required, context: parsed.value });
+    else await performModelTurn({ ...required, context: parsed.value });
     await state.publications;
     state.terminal = true;
     append({ ...required, kind: 'ended', payload: {}, terminal: true });
     await state.publications;
+}
+
+/** Grant mode must agree with the durable snapshot; never route a CLI through the broker. */
+function validContext(required: { context: AssistantContext; run: StartRunRequest }): boolean {
+ if (required.context.settings.mode === 'cli') return required.run.grant.capabilities.includes('cli') && Boolean(required.context.cliLaunch);
+ return required.context.settings.mode === 'model' && required.run.grant.capabilities.includes('model') && Boolean(required.context.protocol && required.context.settings.provider);
+}
+/** Both transports use exactly this OM execution/approval seam. */
+function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies; signal?: AbortSignal }): Promise<ProviderToolResult> {
+ const signal = required.signal ? AbortSignal.any([required.state.signal, required.signal]) : required.state.signal;
+ return executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required), emit: event => append({ ...required, ...event }) });
+}
+async function performCliTurn(required: { state: ModelRun; deps: ModelDependencies; context: AssistantContext }): Promise<void> {
+ if (!required.deps.cli) throw new Error('CLI adapter unavailable');
+ await required.deps.cli.run({ run: required.state.request, context: required.context, tools: required.state.tools, signal: required.state.signal,
+  executeTool: input => callOmTool({ ...required, ...input }), onText: input => providerEvent({ ...required, event: { type: 'text_delta', delta: input.text } }) });
+ if (!active(required)) throw new Error('CLI run interrupted');
+}
+async function performModelTurn(required: { state: ModelRun; deps: ModelDependencies; context: AssistantContext }): Promise<void> {
+ const { state, deps } = required;
+ if (!deps.adapters || !required.context.protocol || !required.context.settings.provider) throw new Error('Model adapters unavailable');
+    const result = await runProviderToolTurn({ protocol: required.context.protocol, adapters: deps.adapters!, apiKey: state.request.runBearer!,
+        model: required.context.settings.model, system: deps.client.system,
+        messages: [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })),
+            { role: 'user', content: state.request.prompt, ...(required.context.images?.length ? { images: required.context.images } : {}) }],
+        tools: state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
+        executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
+    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: 24, signal: state.signal });
+    if (!active(required)) throw new Error('Model run interrupted');
+    if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
 }
 
 /** Opaque provider/transport exceptions never enter events. Cancellation wins over late success;
@@ -217,14 +159,23 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
  */
 async function executeRun(required: { state: ModelRun; deps: ModelDependencies }): Promise<void> {
     try { await performTurn(required); }
-    catch {
+    catch (error) {
+        const payload = runtimeFailure({ error, state: required.state });
         required.state.controller.abort();
-        if (!required.state.terminal) append({ ...required, kind: 'error', payload: { code: 'unavailable' }, terminal: true });
+        if (!required.state.terminal) append({ ...required, kind: 'error', payload, terminal: true });
         await required.state.publications.catch(() => undefined);
     } finally { required.state.terminal = true; required.state.releaseDeadline(); required.state.settled = true; }
 }
 
-/** Inert, instance-owned model runtime, retaining at most 32 runs. No composition or service
+/** Only our closed CLI failure envelope crosses the process boundary. */
+function runtimeFailure(required: { error: unknown; state: ModelRun }): RunEvent['payload'] {
+ if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable' };
+ if (required.state.signal.aborted) return { code: 'unavailable', category: 'timeout' };
+ const parsed = cliFailureSchema.safeParse(required.error);
+ return parsed.success ? parsed.data : { code: 'unavailable', category: 'cli_failed' };
+}
+
+/** Inert, instance-owned provider/CLI run owner, retaining at most 32 runs. No composition or service
  * startup occurs here. At capacity only the oldest terminal run with completed cleanup is evicted.
  * @example const runtime = createModelRuntime({ clock, ids, client, adapters });
  * @returns Existing runtime port plus disposal; typed rejection for invalid or full admission.

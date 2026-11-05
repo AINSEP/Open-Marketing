@@ -25,6 +25,19 @@
         "saveKind": "api-key",
         "saveTarget": "anthropic"
       }],
+      "cliRuntimes": [
+        {
+          "runtimeId": "claude",
+          "label": "Claude Code",
+          "modelArgv": ["--model", "{model}"],
+          "effortArgv": ["--effort", "{effort}"],
+          "allowedTools": ["mcp__jini__search_tools", "mcp__jini__describe_tool", "mcp__jini__execute_tool"],
+          "execution": "enabled",
+          "settings": {
+            "autoMemoryEnabled": false
+          }
+        }
+      ],
       "modelProvider": {
         "protocol": "anthropic",
         "endpoint": "https://api.anthropic.com",

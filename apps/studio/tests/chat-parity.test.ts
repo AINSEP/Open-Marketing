@@ -11,6 +11,7 @@ import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
 import { approvalSummary } from '../src/widgets/om-chat/approval-summary.rules.js';
 import { usageEvents } from '../src/features/chat-run/index.js';
+import { getAgentDef } from '@jini-ai/agent-runtime';
 import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
 import { testStudio } from './support/studio.js';
 
@@ -27,7 +28,7 @@ it('uses only server choices when connected and only the explicit fixture catalo
   config.runtimes = [{ ...sampleRuntimes[1], models: [{ id: 'server-model', label: 'Server model', reasoning: [] }], reasoningOptions: [] }];
   const runtimes = runtimeInventory({ sample: false, settings: config });
   expect(runtimes).toEqual(config.runtimes);
-  const agents = pickerAgents({ runtimes, selection: { agentId: 'om-model:sample-provider-b', model: 'server-model' } });
+  const agents = pickerAgents({ runtimes, selection: { agentId: 'om-runtime:sample-provider-b', model: 'server-model' } });
   expect(agents[0].models).toEqual([{ id: 'server-model', label: 'Server model', reasoning: [] }]);
   expect(agents[0].reasoningOptions).toEqual([]);
   expect(runtimeInventory({ sample: true, settings: config })).toEqual(sampleRuntimes);
@@ -41,8 +42,8 @@ it('lists an uploaded provider and saves its exact server ID through the session
   host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { ...config, settings: input.settings } }; };
   try {
     const runtimes = runtimeInventory({ sample: false, settings: config });
-    const selection = { agentId: 'om-model:acme-models', model: 'acme-model', reasoning: 'careful' };
-    expect(pickerAgents({ runtimes, selection }).find(agent => agent.id === 'om-model:acme-models')).toMatchObject({
+    const selection = { agentId: 'om-runtime:acme-models', model: 'acme-model', reasoning: 'careful' };
+    expect(pickerAgents({ runtimes, selection }).find(agent => agent.id === 'om-runtime:acme-models')).toMatchObject({
       name: 'Acme models', models: [{ id: 'acme-model', label: 'Acme model', reasoning: [{ id: 'careful', label: 'Careful' }] }],
       reasoningOptions: [{ id: 'careful', label: 'Careful' }],
     });
@@ -56,21 +57,21 @@ it('lists an uploaded provider and saves its exact server ID through the session
 
 it('prefixes a provider ID reserved by Jini and maps the selection back to the server ID', () => {
   const runtimes = [{ ...sampleRuntimes[0], id: 'gemini' }];
-  const selection = { agentId: 'om-model:gemini', model: 'sample-large', reasoning: 'high' };
-  expect(pickerAgents({ runtimes, selection })[0].id).toBe('om-model:gemini');
+  const selection = { agentId: 'om-runtime:gemini', model: 'sample-large', reasoning: 'high' };
+  expect(pickerAgents({ runtimes, selection })[0].id).toBe('om-runtime:gemini');
   expect(runtimeChoice({ runtimes, selection })).toEqual({ provider: 'gemini', model: 'sample-large', effort: 'high' });
 });
 
 it('normalizes per-model effort without granting an unadvertised model or vendor', () => {
   const runtimes = sampleRuntimes;
-  expect(runtimeChoice({ runtimes, selection: { agentId: 'om-model:sample-provider-a', model: 'sample-small', reasoning: 'max' } })).toEqual({ provider: 'sample-provider-a', model: 'sample-small', effort: 'default' });
+  expect(runtimeChoice({ runtimes, selection: { agentId: 'om-runtime:sample-provider-a', model: 'sample-small', reasoning: 'max' } })).toEqual({ provider: 'sample-provider-a', model: 'sample-small', effort: 'default' });
   expect(runtimeChoice({ runtimes, selection: { agentId: 'unknown', model: 'sample-large' } })).toBeNull();
-  expect(runtimeChoice({ runtimes, selection: { agentId: 'om-model:sample-provider-a', model: 'unadvertised' } })).toBeNull();
+  expect(runtimeChoice({ runtimes, selection: { agentId: 'om-runtime:sample-provider-a', model: 'unadvertised' } })).toBeNull();
   const config = status();
   config.models = [{ id: 'server-model', label: 'Server model' }];
   config.runtimes = [{ ...sampleRuntimes[0], models: config.models, reasoningOptions: [] }];
   config.settings = { ...config.settings, model: 'server-model', effort: undefined };
-  expect(pickerSelection({ settings: config, runtimes: runtimeInventory({ sample: false, settings: config }) })).toEqual({ agentId: 'om-model:sample-provider-a', model: 'server-model' });
+  expect(pickerSelection({ settings: config, runtimes: runtimeInventory({ sample: false, settings: config }) })).toEqual({ agentId: 'om-runtime:sample-provider-a', model: 'server-model' });
 });
 
 it('does not treat an unsaved fallback or server preview mode as a ready vendor route', () => {
@@ -89,7 +90,7 @@ it('renders real model and effort drop-ups in sample mode and never writes previ
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
     expect(screen.getByRole('button', { name: 'Agents' })).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Choose vendor' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Choose AI runtime' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Chat history' })).toBeDefined();
     expect(screen.queryByRole('combobox')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reasoning: Default' }));
@@ -153,7 +154,7 @@ it('keeps unconnected vendors browsable with a connection explanation while send
   try {
     await host.props.session.refresh();
     const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
-    expect(view.result.current.pane.agents).toHaveLength(3);
+    expect(view.result.current.pane.byokRuntime?.models).toHaveLength(4);
     expect(view.result.current.pane.disabled).toBe(true);
     expect(view.result.current.modeText).toContain('Integrations'); view.unmount();
   } finally { host.dispose(); }
@@ -316,4 +317,72 @@ it.each(['empty', 'user', 'assistant'] as const)('restores pending cards and sur
     expect(state).toEqual(before);
     expect(savedMessages({ state })).toEqual(messages);
   } finally { host.dispose(); }
+});
+
+function cliStatus(): AssistantSettingsStatus {
+ const notice = getAgentDef({ id: 'antigravity' })!.fullCliAccessNote!;
+ return { ...status(), settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, runtimes: [...sampleRuntimes,
+  { id: 'cli:codex', provider: 'openai', mode: 'cli', runtimeId: 'codex', name: 'Codex CLI', installed: true, available: true, authStatus: 'unknown', modelsSource: 'fallback',
+   models: [{ id: 'offline-model', label: 'Offline model', reasoning: [{ id: 'high', label: 'High' }] }], reasoningOptions: [] },
+  { id: 'cli:opencode', provider: 'openai', mode: 'cli', runtimeId: 'opencode', name: 'OpenCode', installed: true, available: false, authStatus: 'unknown', modelsSource: 'fallback',
+   models: [], reasoningOptions: [], diagnostic: 'Required native-tool OFF policy is unsupported.' },
+  { id: 'cli:antigravity', provider: 'google', mode: 'cli', runtimeId: 'antigravity', name: 'Gemini (Antigravity)', installed: true, available: false, authStatus: 'unknown', modelsSource: 'fallback',
+   models: [], reasoningOptions: [], fullAccessOnly: true, notice, diagnostic: 'Execution deferred: persistent bridge registration and stdio callback host required.' },
+ ] };
+}
+it('persists CLI identity without a server credential and keeps Antigravity OFF until explicitly picked', async () => {
+ const host = testStudio(); const config = cliStatus(); const writes: AssistantSettings[] = [];
+ host.props.api.settings = async () => ({ ok: true, value: config });
+ host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { ...config, settings: input.settings, ready: input.settings.runtimeId === 'codex', status: input.settings.runtimeId === 'codex' ? 'ready' : 'unavailable' } }; };
+ try {
+  await host.props.session.refresh(); expect(host.props.session.getSnapshot().settings?.settings.mode).toBe('sandbox');
+  const initial = pickerSelection({ settings: config, runtimes: config.runtimes! }); expect(initial.agentId).not.toContain('antigravity');
+  await host.props.session.selectRuntime({ provider: 'cli:codex', model: 'offline-model', effort: 'high' });
+  expect(writes).toEqual([{ mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-model', effort: 'high', connectionId: null }]);
+  await host.props.session.selectRuntime({ provider: 'cli:antigravity', model: 'unavailable' });
+  const current = host.props.session.getSnapshot().settings!;
+  const choice = { provider: 'cli:antigravity', model: 'unavailable' };
+  const selected = config.runtimes!.find(item => item.runtimeId === 'antigravity');
+  expect(runtimeReadiness({ sample: false, status: current, selected, choice })).toEqual({ ready: false, notice: selected!.notice + ' ' + selected!.diagnostic });
+  expect(current.settings.runtimeId).toBe('antigravity');
+ } finally { host.dispose(); }
+});
+it('shows honest unavailable reasons in the published picker and the exact Antigravity notice at selection', async () => {
+ const host = testStudio(); const config = cliStatus();
+ config.runtimes = config.runtimes!.map(row => row.runtimeId === 'opencode' ? { ...row, authStatus: 'missing' } : row);
+ host.props.api.settings = async () => ({ ok: true, value: config });
+ host.props.api.setSettings = async input => ({ ok: true, value: { ...config, settings: input.settings, ready: false, status: 'unavailable' } });
+ try {
+  await host.props.session.refresh(); const user = userEvent.setup();
+  render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  await user.click(screen.getByRole('button', { name: 'Choose AI runtime' }));
+  expect(screen.getByRole('radio', { name: /OpenCode/ }).textContent).toContain('native-tool OFF');
+  expect(screen.getByRole('radio', { name: /OpenCode/ }).textContent).toContain('Sign-in required');
+  await user.click(screen.getByRole('radio', { name: /Gemini \(Antigravity\)/ }));
+  expect(await screen.findByText(config.runtimes!.find(item => item.runtimeId === 'antigravity')!.notice!, { exact: false })).toBeDefined();
+  expect(host.props.session.getSnapshot().settings?.ready).toBe(false);
+ } finally { host.dispose(); }
+});
+
+it('Jini normalization cannot turn a selected server-model path into a different CLI', async () => {
+ const host = testStudio(); const config = cliStatus(); const writes: unknown[] = [];
+ config.settings = status().settings;
+ host.props.api.settings = async () => ({ ok: true, value: config });
+ host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { ...config, settings: input.settings } }; };
+ try {
+  await host.props.session.refresh(); render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  await act(async () => {});
+  expect(writes).toEqual([]); expect(host.props.session.getSnapshot().settings?.settings.mode).toBe('model');
+ } finally { host.dispose(); }
+});
+it('the only full-access-only runtime stays OFF when Jini normalizes an empty selection', async () => {
+ const host = testStudio(); const config = cliStatus(); const writes: unknown[] = [];
+ config.runtimes = config.runtimes!.filter(item => item.fullAccessOnly);
+ host.props.api.settings = async () => ({ ok: true, value: config });
+ host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { ...config, settings: input.settings } }; };
+ try {
+  await host.props.session.refresh(); render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  await act(async () => {}); expect(writes).toEqual([]);
+  expect(host.props.session.getSnapshot().settings?.settings.mode).toBe('sandbox');
+ } finally { host.dispose(); }
 });

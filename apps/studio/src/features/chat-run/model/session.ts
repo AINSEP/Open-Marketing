@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
-import { a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentSchema, conversationListSchema, conversationSchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
+import { cliFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentSchema, conversationListSchema, conversationSchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ChatAttachmentRef, AssistantSettingsStatus, ConversationSummary, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
@@ -23,7 +23,7 @@ export interface ChatState {
   readonly conversations: readonly ConversationSummary[];
   readonly settings: AssistantSettingsStatus | null;
   readonly settingsPending: boolean;
-  readonly mode: 'sandbox' | 'model' | null;
+  readonly mode: 'sandbox' | 'model' | 'cli' | null;
   readonly tools: readonly { operationId: string; name: string; status: 'running' | 'completed' | 'pending' | 'cancelled' }[];
 }
 export interface ChatSession {
@@ -37,7 +37,7 @@ export interface ChatSession {
   getSnapshot(): ChatState;
   subscribe(required: { listener: () => void }): () => void;
   hydrate(required: { input: unknown }): void;
-  refresh(): Promise<void>;
+  refresh(required?: { rescan?: boolean }): Promise<void>;
   selectConversation(required: { conversationId: string }): Promise<void>;
   newConversation(): Promise<void>;
   selectRuntime(required: { provider: AssistantProvider; model: string; effort?: string }): Promise<void>;
@@ -185,7 +185,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (active !== input.run) return false;
     await applyPayload({ payload, run: input.run });
     if (active !== input.run) return false;
-    return finishEvent({ kind: event.kind, update });
+    return finishEvent({ kind: event.kind, payload: event.payload, update });
   };
   const consume = async (input: { run: ActiveRun }): Promise<void> => {
     const run = input.run;
@@ -218,10 +218,10 @@ export function createChatSession(required: Dependencies): ChatSession {
     finishDisplay(); clearRun(); await refresh();
   }
   /** History requests have their own cancellation and cannot overwrite a subsequently selected chat. */
-  async function refresh(): Promise<void> {
-    if (!required.api.conversations || !required.api.settings || disposed) return;
+  async function refresh(input: { rescan?: boolean } = {}): Promise<void> {
+    if (!required.api.conversations || !required.api.settings || disposed || state.settingsPending) return;
     historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
-    const [conversations, settings] = await Promise.all([required.api.conversations({ signal: controller.signal }), required.api.settings({ signal: controller.signal })]);
+    const [conversations, settings] = await Promise.all([required.api.conversations({ signal: controller.signal }), required.api.settings({ signal: controller.signal, refresh: input.rescan })]);
     if (disposed || controller.signal.aborted) return;
     const list = conversations.ok ? parseBoundary({ schema: conversationListSchema, input: conversations.value }) : conversations;
     const config = settings.ok ? parseBoundary({ schema: assistantSettingsStatusSchema, input: settings.value }) : settings;
@@ -249,7 +249,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       required.runtime.timers.cancel({ handle: startDeadline });
       if (disposed || controller.signal.aborted) return null;
       pendingController = null; pendingTimer = null;
-      if (!result.ok || !validReceipt(result.value)) { update({ status: "unavailable", notice: "Run could not be started." }); return null; }
+      if (!result.ok || !validReceipt(result.value)) { update({ status: "unavailable", notice: result.ok ? 'Run could not be started.' : result.error.message }); return null; }
       if (!matchingFrontendReceipt({ binding: frontendRun, receipt: result.value })) { update({ status: 'unavailable', notice: 'Frontend run binding disagrees with the server receipt.' }); return null; }
       if (result.value.expiresAt <= required.runtime.clock.now({})) { update({ status: "expired", notice: "Server run receipt already expired." }); return null; }
       const timer = required.runtime.timers.schedule({ delayMs: result.value.expiresAt - required.runtime.clock.now({}), callback: () => { void stop({ reason: "expired" }).then(finishDisplay); } });
@@ -374,7 +374,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (disposed) return;
       const parsed = result.ok ? parseBoundary({ schema: assistantSettingsStatusSchema, input: result.value }) : result;
       if (!parsed.ok) { update({ settingsPending: false, notice: 'Assistant selection could not be saved.' }); return; }
-      update({ settingsPending: false, settings: parsed.value, notice: parsed.value.ready ? 'Assistant selection saved.' : 'Connect this vendor in Integrations.' });
+      update({ settingsPending: false, settings: parsed.value, notice: parsed.value.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
     },
     subscribe(input) { listeners.add(input.listener); return () => { listeners.delete(input.listener); }; },
     hydrate(input) {
@@ -425,10 +425,10 @@ function retainEvent(required: { event: import('@open-marketing/contracts').RunE
  required.run.seen.set(required.event.eventId, signature); required.run.sequence = required.event.sequence;
  return cursor;
 }
-function finishEvent(required: { kind: string; update: (patch: Partial<ChatState>) => void }): boolean {
+function finishEvent(required: { kind: string; payload: import('@open-marketing/contracts').RunEvent['payload']; update: (patch: Partial<ChatState>) => void }): boolean {
   if (required.kind === "ended") { required.update({ status: "complete", notice: "Response complete. No action result is implied by an approval." }); return false; }
   if (required.kind === "cancelled") { required.update({ status: "cancelled", notice: "Server reported cancellation." }); return false; }
-  if (required.kind === "error") { required.update({ status: "unavailable", notice: "Server reported a run error. Outcomes are unconfirmed." }); return false; }
+  if (required.kind === "error") { required.update({ status: "unavailable", notice: failureNotice({ payload: required.payload }) }); return false; }
   return true;
 }
 
@@ -463,4 +463,21 @@ function displayStatus(required: { status: ChatState['status'] }): ChatRunStatus
     case 'idle': return null;
     default: { const exhaustive: never = required.status; return exhaustive; }
   }
+}
+
+/** Closed CLI categories become useful notices; native diagnostics never enter the UI. */
+function failureNotice(required: { payload: unknown }): string {
+ const failure = cliFailureSchema.safeParse(required.payload);
+ if (!failure.success) return 'Server reported a run error. Outcomes are unconfirmed.';
+ const notices = {
+  missing_executable: 'The selected CLI executable is unavailable. Rescan runtimes after installing it.',
+  login_required: 'The selected CLI needs sign-in. Sign in with that CLI in your terminal.',
+  unsupported_policy: 'The selected CLI cannot enforce this run’s required tool limits.',
+  unsupported_model: 'The selected CLI model or reasoning effort is no longer supported. Select it again.',
+  bridge_failed: 'The OM tool bridge could not be prepared. Inference was not started.',
+  timeout: 'The CLI run reached its deadline and was stopped. Outcomes are unconfirmed.',
+  cancelled: 'The CLI run was cancelled.',
+  cli_failed: 'The selected CLI failed. Check its terminal sign-in and availability; no other runtime was used.',
+ };
+ return notices[failure.data.category];
 }

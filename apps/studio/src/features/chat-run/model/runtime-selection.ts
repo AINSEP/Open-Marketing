@@ -7,10 +7,12 @@ export function runtimeSettings(required: { status: AssistantSettingsStatus; pro
   const runtime = required.status.runtimes?.find(item => item.id === required.provider);
   if (!runtime) return null;
   const model = runtime.models.find(item => item.id === required.model);
-  if (!model) return null;
-  const efforts = model.reasoning ?? runtime.reasoningOptions;
+  if (!model && !(runtime.mode === 'cli' && !runtime.available && required.model === 'unavailable')) return null;
+  const efforts = model?.reasoning ?? runtime.reasoningOptions;
   if (required.effort && !efforts.some(item => item.id === required.effort)) return null;
-  return { mode: 'model', provider: required.provider, model: model.id,
+  if (runtime.mode === 'cli') return { mode: 'cli', runtimeId: runtime.runtimeId, provider: runtime.provider, model: model?.id ?? 'unavailable',
+    connectionId: null, ...(required.effort ? { effort: required.effort } : {}) };
+  return { mode: 'model', provider: required.provider, model: model!.id,
     connectionId: required.provider === required.status.settings.provider ? required.status.settings.connectionId : null,
     ...(required.effort ? { effort: required.effort } : {}) };
 }

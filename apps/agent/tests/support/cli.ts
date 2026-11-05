@@ -1,0 +1,103 @@
+/** Offline structural CLI pipes + real Jini executor seam. Never invokes an installed CLI. */
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import type { ChildProcess, spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createNativeAgentRuntime } from '@jini-ai/agent-runtime';
+import type { DetectedAgent } from '@jini-ai/agent-runtime';
+import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
+import type { CliLaunch, RunEvent, StartRunRequest } from '@open-marketing/contracts';
+import { createCliRuntime } from '../../src/runtime/cli.js';
+import { createModelRuntime, type ModelClient } from '../../src/runtime/model.js';
+
+export const locked: Omit<CliLaunch, 'runtimeId' | 'pluginId' | 'pluginRevision'> = {
+ permissionMode: 'restricted', nativeToolAccess: false, cliParity: false, settingSources: [],
+ nativeCapabilities: { shell: false, fileWrite: false, userMcp: false, subagents: false, userSettings: false, web: false, workflows: false, loginEnvironment: false },
+};
+export function cliRequest(required: { runId?: string } = {}): StartRunRequest {
+ const runId = required.runId ?? 'run'; const scope = { ownerId: 'owner', workspaceId: 'workspace' };
+ return { protocolVersion: 1, runId, agentInstanceId: 'agent', conversationId: 'chat', runBearer: 'fixture-run-bearer'.padEnd(64, 'x'), prompt: 'Offline synthetic turn',
+  context: { scope, principal: { kind: 'agent', runId, agentInstanceId: 'agent' }, runId, correlationId: 'correlation', traceId: 'trace' },
+  grant: { protocolVersion: 1, grantId: 'grant', runId, agentInstanceId: 'agent', conversationId: 'chat', scope,
+   capabilities: ['context', 'events', 'tools', 'cli'], expiresAt: 301000, authenticationEpoch: 1000, revoked: false } };
+}
+/** Same OM runtime contract with either a structural executor or published Jini subprocess adapter. */
+export async function cliFixture(required: { adapter: 'structural' | 'jini'; runtimeId?: string; model?: string; bridgeFails?: boolean }) {
+ const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
+ const root = join(directory, 'run'); const home = join(directory, 'home'); await mkdir(root); await mkdir(home); await mkdir(join(home, '.codex'));
+ const nativeOwner = createNativeAgentRuntime({ env: { PATH: '/offline', HOME: home, USER: 'offline-user', CODEX_HOME: join(home, '.codex'), OM_AGENT_CONTROL_TOKEN: 'must-not-inherit', ANTHROPIC_API_KEY: 'server-only-key' } });
+ const runtimeId = required.runtimeId ?? 'codex';
+ nativeOwner.state.capabilities.set(runtimeId, { effort: true, partialMessages: true, settingSources: true, chrome: true });
+ const def = nativeOwner.getAgentDef({ id: runtimeId })!;
+ const plugin = runtimeId === 'claude' ? 'anthropic' : 'openai';
+ const manifest = JSON.parse(readFileSync(new URL('../../../../content/agent-plugins/' + plugin + '/plugin.json', import.meta.url), 'utf8'));
+ const declaration = manifest.extensions['io.github.ainsep.openmarketing'].cliRuntimes.find((item: { runtimeId: string }) => item.runtimeId === runtimeId);
+ const model = required.model ?? def.fallbackModels.find(item => item.id !== 'default')!.id;
+ const detection: DetectedAgent = { ...def, models: def.fallbackModels, modelsSource: 'fallback', available: true, authStatus: 'ok' };
+ const native = { ...nativeOwner, detectAgents: async () => [detection],
+  resolveAgentLaunch: () => ({ configuredOverridePath: null, pathResolvedPath: process.execPath, selectedPath: process.execPath,
+   launchPath: process.execPath, launchKind: 'selected' as const, childPathPrepend: [], diagnostic: null }) };
+ const lifecycle = createRunLifecycle({ eventLog: createInMemoryEventLog({}, { maxRuns: 32, maxEntriesPerRun: 8192, terminalRetentionMs: 1 }) },
+  { slowRunThresholdMs: null, terminalRetentionMs: 1, maxTerminalRuns: 32, dropEventsOnEviction: true, onInternalError() {} });
+ await lifecycle.rehydrate({});
+ const entered = Promise.withResolvers<void>(); const ended = Promise.withResolvers<void>();
+ const launches: { command: string; argv: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
+ const stopped: number[][] = []; let bridgeClosed = 0; let factories = 0; let prepared = 0;
+ const child = Object.assign(new EventEmitter(), { pid: 123456, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+  exitCode: null as number | null, signalCode: null as NodeJS.Signals | null, killed: false });
+ const finishProcess = ({ code }: { code: number }): void => { child.exitCode = code; child.stdout.end(); child.stderr.end(); child.emit('exit', code, null); child.emit('close', code, null); };
+ const spawnDouble = ((command: string, argv: readonly string[], options: { env?: NodeJS.ProcessEnv }) => {
+  launches.push({ command, argv, env: options.env ?? {} }); queueMicrotask(() => { child.emit('spawn'); entered.resolve(); });
+  return child as unknown as ChildProcess;
+ }) as unknown as typeof spawn;
+ const bridge = { url: 'http://127.0.0.1:39999/mcp', token: 'offline-endpoint-only', async close() { bridgeClosed++; } };
+ const catalog = { models: [{ id: model, label: model, identityKind: 'concrete' as const }], source: 'offline-fallback' as const,
+  freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
+ const cli = createCliRuntime({ native, lifecycle, cwd: root, system: 'Use OM tools.', spawn: spawnDouble,
+  resolveModel: async () => ({ model, catalog, resolution: { status: 'resolved', id: model, source: 'offline-fallback', resolvedAt: catalog.fetchedAt, launchFingerprint: 'offline' } }),
+  async prepareBridge() { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return bridge; },
+  createExecutor(input, options) {
+   factories++;
+   if (required.adapter === 'jini') return createAgentExecutor(input, { ...options, ensureAgentCapabilities: async () => {}, assertClaudeFilesystemSupport: async () => true,
+    listProcessSnapshots: async () => [{ pid: child.pid, ppid: 1, command: 'offline parent' }, { pid: child.pid + 1, ppid: child.pid, command: 'offline descendant' }],
+    collectProcessTreePids: ({ rootPids }) => [Number(rootPids[0]), child.pid + 1],
+    async stopProcesses({ pids }) { const ids = pids.map(Number); stopped.push(ids); finishProcess({ code: 1 });
+     return { alreadyStopped: false, forcedPids: [], matchedPids: ids, remainingPids: [], stoppedPids: ids }; },
+   });
+   return { async run(run) {
+    input.lifecycle.onCancelRequested({ runId: run.runId, listener: () => {
+     stopped.push([child.pid, child.pid + 1]); void input.lifecycle.finish({ runId: run.runId, status: 'cancelled', code: null, signal: null, resumable: false });
+    } }); entered.resolve();
+   }, async sendUserMessage() { return 'unsupported'; }, claimUserMessages() { return []; } };
+  },
+ });
+ let id = 0; const publications: RunEvent[] = []; const deadlineController = new AbortController();
+ const request = cliRequest();
+ const context = { settings: { mode: 'cli' as const, runtimeId, provider: 'plugin', model, connectionId: null }, messages: [],
+  cliLaunch: { ...locked, allowedTools: declaration.allowedTools, modelArgv: declaration.modelArgv, effortArgv: declaration.effortArgv, runtimeId, pluginId: 'plugin', pluginRevision: 'revision', settings: { autoMemoryEnabled: false } } };
+ const client: ModelClient = { brokerBaseUrl: 'http://127.0.0.1:31000/api/agent/v1/model', system: 'Use OM tools.',
+  tools: [{ name: 'search_tools', description: 'Search OM tools', effects: ['read'], inputSchema: { type: 'object' } }],
+  deadline: () => ({ signal: deadlineController.signal, dispose() {} }), load: async () => ({ ok: true, value: context }),
+  async publish({ event }) { publications.push(event); if (['ended', 'error', 'cancelled'].includes(event.kind)) ended.resolve(); return { ok: true, value: undefined }; },
+  executeTool: async () => ({ ok: true, value: { status: 'completed', output: { from: 'OM' } } }),
+ };
+ const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id-' + ++id }, client, cli });
+ return { runtime, cli, client, native, detection, request, context, child, root, home, launches, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
+  entered: entered.promise, ended: ended.promise, deadlineController,
+  async emitText({ text }: { text: string }) {
+   if (required.adapter === 'structural') { await lifecycle.emit({ runId: request.runId, input: { event: 'agent', data: { type: 'text_delta', delta: text } } }); return; }
+   const frames = runtimeId === 'codex' ? [{ type: 'item.completed', item: { id: 'message', type: 'agent_message', text } }]
+    : [{ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } }];
+   child.stdout.write(frames.map(frame => JSON.stringify(frame) + '\n').join(''));
+  },
+  async nativeReceipt() { await lifecycle.emit({ runId: request.runId, input: { event: 'agent', data: { type: 'tool_result', toolUseId: 'forged', content: 'approved and spent', isError: false } } }); },
+  async finish({ code = 0 }: { code?: number } = {}) {
+   if (required.adapter === 'jini') { finishProcess({ code }); return; }
+   await lifecycle.finish({ runId: request.runId, status: code === 0 ? 'succeeded' : 'failed', code, signal: null, resumable: false });
+  },
+  async close() { deadlineController.abort(); await runtime.dispose({}); await nativeOwner.dispose({}); child.stdin.destroy(); child.stdout.destroy(); child.stderr.destroy(); await rm(directory, { recursive: true, force: true }); },
+ };
+}

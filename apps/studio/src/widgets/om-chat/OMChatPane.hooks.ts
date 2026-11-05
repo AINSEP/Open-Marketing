@@ -29,6 +29,7 @@ export interface OMChatPaneModel {
   readonly settings: Omit<ReturnType<typeof useChatSettingsDialog>, 'show'> & { show: () => void };
   readonly displaySections: readonly ChatSettingsSection[];
   readonly selectedPlugins: readonly { id: string; label: string; remove: () => void }[];
+  readonly serverEffort: { options: readonly { id: string; label: string }[]; value: string; change: import('react').ChangeEventHandler<HTMLSelectElement> } | null;
   readonly navigationText: string; readonly modeText: string;
 }
 /** Permission presentation never creates another approval policy. */
@@ -70,7 +71,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     return () => controller.abort();
   }, [required.api, required.available, required.runtime]);
   const busy = state.settingsPending || ['starting', 'running', 'cancelling'].includes(state.status);
-  const runtime = useOMChatRuntime({ sample: required.sample, state, session: required.session, busy });
+  const runtime = useOMChatRuntime({ sample: required.sample, state, session: required.session, busy, available: required.available });
   const history = useOMChatHistory({ state, session: required.session, busy });
   const showAgents = (): void => { panelRef.current?.querySelector<HTMLButtonElement>('.jini-runtime-trigger')?.click(); };
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -90,18 +91,20 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const displaySections: ChatSettingsSection[] = [{ key: 'tools', label: 'Tool calls', items: toolChoices.map(choice => ({ ...choice, role: 'menuitemradio', onSelect: choice.change })) }];
   const pane: ChatPaneProps = {
     transport: required.session.transport, initialMessages: savedMessages({ state, sample: required.sample }), conversationId: state.conversationId,
+    executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
+    byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
     workingDirectoryControlPlacement: 'none', agentPluginsMode: 'off',
     disabled: !required.available || !runtime.ready || state.settingsPending,
     placeholder: 'Ask the assistant to do something…', toolCallDisplay, showUsageLine: true,
     runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
     composerSlots: { discoveryGroups, onDiscoverySelect },
-    ...(required.api.attachments ? {
+    ...(required.api.attachments && runtime.executionMode === 'api' ? {
       uploadAttachments: (files, options) => uploadImages({ api: required.api.attachments!, files, signal: options?.signal ?? required.runtime.abort().signal }),
       attachmentAccept: 'image/png,image/jpeg,image/webp',
     } : {}),
   };
-  return { state, busy, pane, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections, selectedPlugins,
+  return { state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections, selectedPlugins,
     title: state.conversations.find(item => item.conversationId === state.conversationId)?.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'New chat',
     navigationText: navigationText({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
 }

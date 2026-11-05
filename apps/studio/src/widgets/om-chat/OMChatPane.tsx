@@ -6,7 +6,6 @@ import './chat.css';
 import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { ChatFab } from './ChatFab.js';
-import { serverPickerI18n } from './runtime.rules.js';
 
 /** Keep the shell's dock/FAB and single session alive across close/reopen and navigation. */
 export function OMChatPane(props: OMChatPaneProps) {
@@ -24,10 +23,10 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   return <>
     <ChatFab buttonRef={chat.buttonRef} open={props.open} toggle={props.toggle} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown}>
-      <JiniChatProvider transport={props.session.transport} extEventRendererRegistry={chat.registry} i18n={serverPickerI18n}>
+      <JiniChatProvider transport={props.session.transport} extEventRendererRegistry={chat.registry}>
         <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
           header={<ChatHeader props={props} chat={chat} />}
-          leadingAccessory={<SelectedPlugins chat={chat} />}
+          leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
           footer={<div className="om-chat-status" role="status">{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.state.status === 'unavailable' && <p>{chat.state.notice}</p>}</div>} />
         <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
       </JiniChatProvider>
@@ -58,3 +57,9 @@ function renderConversation(conversation: OMChatPaneModel['history']['items'][nu
 function renderPlugin(plugin: OMChatPaneModel['selectedPlugins'][number]) {
   return <button type="button" key={plugin.id} onClick={plugin.remove} aria-label={'Remove ' + plugin.label}>{plugin.label} ×</button>;
 }
+
+/** API effort remains selectable while Jini owns the local/API and model menus. */
+function ServerEffort({ chat }: { chat: OMChatPaneModel }) {
+ return chat.serverEffort?.options.length ? <label className="om-chat-effort">Reasoning <select aria-label="Server model reasoning" value={chat.serverEffort.value} onChange={chat.serverEffort.change} disabled={chat.busy}>{chat.serverEffort.options.map(renderEffort)}</select></label> : null;
+}
+function renderEffort(option: { id: string; label: string }) { return <option key={option.id} value={option.id}>{option.label}</option>; }

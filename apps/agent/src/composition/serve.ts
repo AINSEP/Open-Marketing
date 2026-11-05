@@ -1,5 +1,11 @@
 #!/usr/bin/env node
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
+import { spawn } from 'node:child_process';
+import { createNativeAgentRuntime, resolveModelForLaunch, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
+import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
+import { startMcpHttpToolServer } from '@jini-ai/mcp';
+import { createCliRuntime } from '../runtime/cli.js';
+import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { createModelRuntime } from '../runtime/model.js';
@@ -7,7 +13,7 @@ import { createOmModelClient } from '../om-client/index.js';
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { appErrorSchema, parseBoundary } from '@open-marketing/contracts';
+import { cliHostEnvironmentSchema, appErrorSchema, parseBoundary } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
 import { createAgentHttpListener } from '../inbound/http.js';
@@ -75,26 +81,35 @@ async function main(): Promise<void> {
     const clock: ClockPort = { now: () => Date.now() };
     const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ service: 'om-agent', ...event }) + '\n'); } };
     const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) });
-    const model = createModelRuntime({ clock, ids: { next: () => randomUUID() },
-        client: createOmModelClient({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch, observer,
-            deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
-                return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } }), adapters: providerTurnAdapters });
+    const hostEnv = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, process.env[key]])));
+    const native = createNativeAgentRuntime({ env: hostEnv });
+    native.state.discoveryDeps = { ...getRuntimeModelDiscoveryDeps({ state: native.state }), clock: { now: () => clock.now({}) } };
+    const eventLog = createInMemoryEventLog({}, { now: () => clock.now({}), maxRuns: 32, maxEntriesPerRun: 8192, terminalRetentionMs: 1000 });
+    const lifecycle = createRunLifecycle({ eventLog }, { maxTerminalRuns: 32, terminalRetentionMs: 1000, slowRunThresholdMs: null, dropEventsOnEviction: true, onInternalError() {} });
+    await lifecycle.rehydrate({});
+    const modelClient = createOmModelClient({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch, observer,
+        deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
+            return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } });
+    const cli = createCliRuntime({ native, lifecycle, cwd: process.cwd(), system: modelClient.system, resolveModel: (input, options) => resolveModelForLaunch(input, { ...options, deps: getRuntimeModelDiscoveryDeps({ state: native.state }) }), createExecutor: createAgentExecutor, spawn,
+        prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
+    const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli });
     const runtimes = new Map<string, typeof sandbox | typeof model>();
     const runtime = {
         async startRun(run: StartRunRequest) {
-            const selected = run.grant.capabilities.includes('model') ? model : sandbox;
+            const selected = run.grant.capabilities.some(capability => capability === 'model' || capability === 'cli') ? model : sandbox;
             const started = await selected.startRun(run);
             if (started.ok) runtimes.set(run.runId, selected);
             return started;
         },
         cancelRun(input: Parameters<typeof sandbox.cancelRun>[0]) { return (runtimes.get(input.runId) ?? sandbox).cancelRun(input); },
         events(input: Parameters<typeof sandbox.events>[0]) { return (runtimes.get(input.runId) ?? sandbox).events(input); },
-        async dispose(_input: Record<string, never>) { await Promise.all([sandbox.dispose({}), model.dispose({})]); runtimes.clear(); },
+        async dispose(_input: Record<string, never>) { await Promise.all([sandbox.dispose({}), model.dispose({})]); await native.dispose({}); runtimes.clear(); },
     };
     const listener = createAgentHttpListener({ createServer, token: config.value.OM_AGENT_CONTROL_TOKEN });
     const credential = { kind: 'service-control' as const, bearer: config.value.OM_AGENT_CONTROL_TOKEN };
     const app = createAgentApp({ listener, runtime: {
         startRun: run => run.agentInstanceId === config.value.OM_AGENT_INSTANCE_ID ? runtime.startRun(run) : Promise.resolve({ ok: false, error: { code: 'forbidden', message: 'Agent instance mismatch', retryable: false } }),
+        inventory: input => cli.inventory(input),
         cancelRun: input => runtime.cancelRun(input), events: input => runtime.events(input),
     }, credential, runtimeAvailable: true, auth: { verify({ supplied }) {
         const value = Buffer.from(supplied ?? ''); const expected = Buffer.from('Bearer ' + credential.bearer);

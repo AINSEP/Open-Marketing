@@ -1,0 +1,100 @@
+/** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
+import { confirmationCardSchema, operationPollSchema, parseBoundary, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import type { ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
+import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
+import type { ModelClient } from './model.js';
+interface ToolState { request: StartRunRequest; signal: AbortSignal; tools: readonly ToolDescriptor[] }
+interface ToolDependencies { client: ModelClient; clock: ClockPort; ids: IdPort }
+interface ToolExecution {
+ state: ToolState; deps: ToolDependencies;
+ isActive(required: Record<string, never>): boolean;
+ emit(required: { kind: RunEvent['kind']; payload: RunEvent['payload'] }): void;
+}
+/** Validate before invoking OM and after its result. Jini's callback stays open during approval.
+ * @example await executeOmTool({ call, state, deps, isActive, emit });
+ * @complexity O(b) validation with shared 64 KiB/depth bounds; bounded one-second polling.
+ */
+export async function executeOmTool(required: ToolExecution & { call: ProviderToolCall }): Promise<ProviderToolResult> {
+    if (!required.isActive({})) throw new Error('Model run cancelled');
+    const call = admittedToolCall(required);
+    const target = targetCall({ call: call.value });
+    if (!target.ok) return { content: JSON.stringify(target.error), isError: true };
+    if (call.value.name === 'execute_tool') call.value.input = target.value;
+    required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target.value } });
+    const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
+    if (!required.isActive({})) throw new Error('Model tool unavailable');
+    if (!result.ok) return { content: JSON.stringify(result.error), isError: true };
+    const parsed = parseBoundary({ schema: toolResultSchema, input: result.value });
+    if (!parsed.ok) throw new Error('Model tool result unavailable');
+    checkPendingIdentity({ result: parsed.value, operationId: target.value.operationId });
+    const completed = parsed.value.status === 'pending'
+        ? await awaitOperation({ ...required, pending: parsed.value }) : parsed.value;
+    required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: target.value.operationId, result: completed } });
+    return { content: JSON.stringify(completed.output) };
+}
+function admittedToolCall(required: ToolExecution & { call: ProviderToolCall }): { ok: true; value: ToolCall } {
+    const parsed = parseBoundary({ schema: toolCallSchema, input: { name: required.call.name, input: required.call.input, operationId: required.deps.ids.next({}) } });
+    if (!parsed.ok || !required.state.tools.some(tool => tool.name === required.call.name)) throw new Error('Model tool unavailable');
+    return parsed;
+}
+function checkPendingIdentity(required: { result: ToolResult; operationId: string }): void {
+    if (required.result.status === 'pending' && required.result.operationId !== required.operationId) throw new Error('Pending tool identity differs');
+}
+
+/** Agent mints the target identity once per invocation; model input cannot borrow a prior approval. */
+function targetCall(required: { call: ToolCall }): Outcome<ToolCall> {
+    if (required.call.name !== 'execute_tool') return { ok: true, value: required.call };
+    const parsed = parseBoundary({ schema: toolCallSchema, input: required.call.input });
+    return parsed.ok ? { ok: true, value: { ...parsed.value, operationId: required.call.operationId } } : parsed;
+}
+
+/** Overall deadline is exactly the run deadline, capped by its grant. Cancellation wins late polls.
+ * Pending cards are authoritative server values; an approved result is fed to the active Jini loop.
+ * @complexity At most one poll/sec until the <=5 minute run deadline; constant polling storage.
+ */
+async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }> }): Promise<Extract<ToolResult, { status: 'completed' }>> {
+    const { state, deps, pending } = required;
+    const poll = operationPollSchema.parse({ operationId: pending.operationId, intervalMs: 1000,
+        deadlineAt: Math.min(state.request.deadlineAt ?? state.request.grant.expiresAt, state.request.grant.expiresAt) });
+    if (!deps.client.operation || !deps.client.wait) throw new Error('Approval continuation unavailable');
+    required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: poll.operationId, result: pending } });
+    const card = await publishCard({ ...required, operationId: poll.operationId });
+    while (pollActive({ ...required, deadlineAt: poll.deadlineAt })) {
+        await deps.client.wait({ signal: state.signal, intervalMs: poll.intervalMs });
+        if (!pollActive({ ...required, deadlineAt: poll.deadlineAt })) throw new Error('Approval wait expired');
+        const operation = await readOperation({ ...required, operationId: poll.operationId });
+        if (operation.status === 'pending') continue;
+        resolveCard({ ...required, card, operation });
+        if (operation.status !== 'completed') throw new Error('Approval operation interrupted');
+        return { status: 'completed', output: operation.output };
+    }
+    throw new Error('Approval wait interrupted');
+}
+function pollActive(required: ToolExecution & { deadlineAt: number }): boolean {
+    return required.isActive({}) && required.deps.clock.now({}) < required.deadlineAt;
+}
+/** One authoritative, identity-bound poll. The run signal also bounds its transport deadline. */
+async function readOperation(required: ToolExecution & { operationId: string }): Promise<ToolOperation> {
+    const result = await required.deps.client.operation!({ run: required.state.request, operationId: required.operationId, signal: required.state.signal });
+    if (!required.isActive({}) || !result.ok) throw new Error('Approval operation unavailable');
+    const parsed = parseBoundary({ schema: toolOperationSchema, input: result.value });
+    if (!parsed.ok || parsed.value.operationId !== required.operationId) throw new Error('Approval operation identity differs');
+    return parsed.value;
+}
+async function publishCard(required: ToolExecution & { operationId: string }): Promise<ConfirmationCard | null> {
+    if (!required.deps.client.readCard) return null;
+    const result = await required.deps.client.readCard({ run: required.state.request, operationId: required.operationId, signal: required.state.signal });
+    if (!result.ok || !required.isActive({})) throw new Error('Approval card unavailable');
+    if (!result.value) return null; // Owner may have answered before this read.
+    const parsed = parseBoundary({ schema: confirmationCardSchema, input: result.value });
+    if (!parsed.ok || parsed.value.operationId !== required.operationId) throw new Error('Approval card identity differs');
+    required.emit({ kind: 'tool_requested', payload: { type: 'confirmation', card: parsed.value } });
+    return parsed.value;
+}
+function resolveCard(required: ToolExecution & { card: ConfirmationCard | null; operation: ToolOperation }): void {
+    if (!required.card) return;
+    const status = required.operation.status === 'completed' ? 'completed' : required.operation.status === 'cancelled' ? 'cancelled' : 'interrupted';
+    required.emit({ kind: 'tool_result', payload: { type: 'confirmation_resolved', cardId: required.card.cardId,
+        operationId: required.operation.operationId, status } });
+}
+

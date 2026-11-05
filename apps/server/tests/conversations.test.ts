@@ -16,6 +16,8 @@ import type { ChatMessage as JiniMessage } from '@jini-ai/chat';
 import type { StorageKernel } from '@jini-ai/db/kernel';
 import type { CallContext, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import { assistantSettingsStatusSchema, modelProviderSchema } from '@open-marketing/contracts';
+import { readCliRuntimes, selectedCli } from '../src/cli-runtimes.js';
+import type { CliInventory, AssistantSettings } from '@open-marketing/contracts';
 import { emptyUsage } from '../src/model-protocols.js';
 import { createConversations } from '../src/conversations.js';
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
@@ -76,7 +78,7 @@ function memoryStores(required: { now(): number }): ChatStoreFactory {
   return store;
  };
 }
-async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null } = {}) {
+async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory'] } = {}) {
  const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0001_assistant.sql'), 'utf8'));
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0005_chat_backend.sql'), 'utf8'));
@@ -85,7 +87,7 @@ async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?:
  const sql: Parameters<typeof createConversations>[0]['db'] = { query: input => db.unit.transaction({ work: ({ session }) => session.query(input) }) };
  const kernel = db.kernel as unknown as StorageKernel<AssistantDatabase>;
  const addons = required.addons === null ? undefined : required.addons ?? modelAddons({ providers: providerDeclarations });
- const conversations = createConversations({ addons, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope }, { clock: { nowMs: () => 1000 } }),
+ const conversations = createConversations({ addons, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope }, { clock: { nowMs: () => 1000 } }),
   db: { query: input => db.unit.transaction({ work: ({ session }) => session.query(input) }) }, kernel, ids, observer,
   integrations: required.integrations ?? { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
  const runs = createAssistantRuns({ kernel, conversations, clock, ids, observer, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) }, durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
@@ -391,4 +393,112 @@ it('keeps Sandbox usable with no addon dependency and leaves a saved model selec
   await f.sql.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3)', values: [context.scope.ownerId, context.scope.workspaceId, JSON.stringify(settings)] });
   expect(value({ result: await f.conversations.settings({ context }) })).toMatchObject({ ready: false, status: 'unavailable', runtimes: [] });
  } finally { f.close(); }
+});
+
+/** Metadata is read from the same installed package boundary used by API providers. */
+function cliAddons(): NonNullable<Parameters<typeof createConversations>[0]['addons']> {
+ const base = modelAddons({ providers: providerDeclarations });
+ return { ...base, async agentPluginState(input) {
+  const state = await base.agentPluginState(input);
+  if (!state) return null;
+  const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/' + input.pluginId + '/plugin.json', import.meta.url), 'utf8'));
+  return { ...state, metadata: manifest.extensions['io.github.ainsep.openmarketing'] };
+ } };
+}
+function cliInventoryFixture(): CliInventory {
+ return { launches: [], runtimes: [
+  { runtimeId: 'codex', name: 'Codex CLI', installed: true, authStatus: 'unknown', modelsSource: 'fallback',
+   models: [{ id: 'offline-codex-model', label: 'Offline Codex', reasoning: [{ id: 'high', label: 'High' }] }], reasoningOptions: [], supportsNativeToolAccess: true, fullAccessOnly: false, httpBridge: true, transport: 'codex-toml' },
+  { runtimeId: 'opencode', name: 'OpenCode', installed: true, authStatus: 'ok', modelsSource: 'live', models: [], reasoningOptions: [], supportsNativeToolAccess: false, fullAccessOnly: false, httpBridge: true, transport: 'opencode-env-content' },
+  { runtimeId: 'antigravity', name: 'Gemini (Antigravity)', installed: true, authStatus: 'unknown', modelsSource: 'fallback', models: [], reasoningOptions: [], supportsNativeToolAccess: false, fullAccessOnly: true, httpBridge: false, transport: 'env-passthrough',
+   notice: "Gemini (Antigravity) always runs with full access to this computer, like running it in your own terminal. Pick Claude or Codex if you want the tool limits." },
+ ] };
+}
+for (const adapter of ['memory', 'sqlite'] as const) describe('CLI frozen conversation / ' + adapter, () => {
+ it('merges separate login/model facts, preserves API choices and freezes context despite later settings edits', async () => {
+  const inventory = cliInventoryFixture(); const f = await fixture({ adapter, addons: cliAddons(), cliInventory: async () => ({ ok: true, value: inventory }) });
+  try {
+   const status = value({ result: await f.conversations.settings({ context }) });
+   expect(status.settings.mode).toBe('sandbox');
+   expect(status.runtimes).toContainEqual(expect.objectContaining({ id: 'openai', available: false }));
+   expect(status.runtimes).toContainEqual(expect.objectContaining({ id: 'cli:codex', available: true, installed: true, authStatus: 'unknown', modelsSource: 'fallback' }));
+   const selection: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', effort: 'high', connectionId: null };
+   expect(await f.conversations.setSettings({ context, settings: selection })).toMatchObject({ ok: true, value: { ready: true, settings: selection } });
+   const chat = value({ result: await f.conversations.create({ context }) });
+   const snapshot = value({ result: await f.conversations.modelContext({ context, conversationId: chat.conversationId, settings: selection }) });
+   await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } });
+   expect(snapshot.settings).toEqual(selection);
+   expect(snapshot.cliLaunch).toMatchObject({ runtimeId: 'codex', pluginId: 'openai', pluginRevision: 'fixture-revision', permissionMode: 'restricted', nativeToolAccess: false,
+    nativeCapabilities: { shell: false, userMcp: false, userSettings: false, web: false } });
+   expect(value({ result: await f.conversations.settings({ context }) }).settings.mode).toBe('sandbox');
+  } finally { f.close(); }
+ });
+ it('unready, stale and unsupported choices make zero launch calls, never falling back to an API provider', async () => {
+  const inventory = cliInventoryFixture(); const f = await fixture({ adapter, addons: cliAddons(), cliInventory: async () => ({ ok: true, value: inventory }) });
+  let launches = 0;
+  try {
+   const selected: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', effort: 'high', connectionId: null };
+   expect((await f.conversations.setSettings({ context, settings: { ...selected, effort: 'invented' } })).ok).toBe(false);
+   value({ result: await f.conversations.setSettings({ context, settings: selected }) });
+   inventory.runtimes[0].authStatus = 'missing';
+   expect(await f.runs.start({ context, prompt: 'must not launch', async launch() { launches++; throw new Error('No fallback'); } })).toMatchObject({ ok: false });
+   inventory.runtimes[0].authStatus = 'ok'; inventory.runtimes[0].models = [];
+   expect(await f.runs.start({ context, prompt: 'must not launch', async launch() { launches++; throw new Error('No fallback'); } })).toMatchObject({ ok: false });
+   expect(launches).toBe(0);
+  } finally { f.close(); }
+ });
+});
+it('advertises both named deferred runtimes with reasons and preserves Antigravity’s exact notice without enabling execution', async () => {
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
+ expect(catalog.runtimes.find(row => row.runtimeId === 'opencode')).toMatchObject({ available: false, diagnostic: expect.stringContaining('supportsNativeToolAccess') });
+ const agy = catalog.runtimes.find(row => row.runtimeId === 'antigravity')!;
+ expect(agy).toMatchObject({ available: false, fullAccessOnly: true, diagnostic: expect.stringContaining('stdio callback host') });
+ expect(agy.notice).toBe(cliInventoryFixture().runtimes[2].notice);
+ expect(selectedCli({ catalog, settings: { mode: 'cli', provider: 'google', runtimeId: 'antigravity', model: 'unavailable', connectionId: null }, requireReady: true }).ok).toBe(false);
+ expect(catalog.runtimes.some(row => row.runtimeId === 'gemini')).toBe(false);
+});
+
+it('durable CLI acceptance stores the exact selection and restrictions in settings_json before dispatch', async () => {
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
+ const selection: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', effort: 'high', connectionId: null };
+ try {
+  value({ result: await f.conversations.setSettings({ context, settings: selection }) });
+  const receipt = value({ result: await f.runs.start({ context, prompt: 'offline acceptance', async launch(input) {
+   await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } });
+   return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending', mode: input.mode } };
+  } }) });
+  const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id=?').get(receipt.runId) as { settings_json: string };
+  expect(JSON.parse(row.settings_json)).toMatchObject({ settings: selection, cliLaunch: { permissionMode: 'restricted', nativeToolAccess: false } });
+  expect(receipt.mode).toBe('cli');
+ } finally { f.close(); }
+});
+
+it('preserves the exact declared full-access notice and OFF state when agent inventory is unavailable', async () => {
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: false, error: { code: 'unavailable', message: 'offline', retryable: false } }) });
+ expect(catalog.runtimes.find(row => row.runtimeId === 'antigravity')).toMatchObject({ available: false, installed: false, fullAccessOnly: true, notice: cliInventoryFixture().runtimes[2].notice });
+ expect(catalog.runtimes.find(row => row.runtimeId === 'codex')).toMatchObject({ available: false, authStatus: 'unknown', diagnostic: expect.stringContaining('discovery is unavailable') });
+});
+
+it('a discovery exception keeps API choices selectable and never claims that a CLI executable is missing', async () => {
+ const f = await fixture({ addons: cliAddons(), cliInventory: async () => { throw new Error('private discovery failure'); } });
+ try {
+  const result = value({ result: await f.conversations.settings({ context }) });
+  expect(result.runtimes).toContainEqual(expect.objectContaining({ id: 'openai' }));
+  expect(result.runtimes).toContainEqual(expect.objectContaining({ id: 'cli:codex', available: false, diagnostic: expect.stringContaining('status are unknown') }));
+  expect(JSON.stringify(result)).not.toContain('private discovery failure');
+ } finally { f.close(); }
+});
+
+it('a corrupt unrelated CLI package cannot disable the server-model settings path', async () => {
+ const base = cliAddons();
+ const addons: NonNullable<Parameters<typeof createConversations>[0]['addons']> = { ...base,
+  addons: { async list(input, options) {
+   const result = await base.addons.list(input, options);
+   return result.ok ? { ok: true, value: { ...result.value, items: [...result.value.items, { id: 'broken-cli', kind: 'agent-plugin', name: 'Broken CLI', enabled: true, version: '1', revision: '1', description: '' }] } } : result;
+  } },
+  async agentPluginState(input) { if (input.pluginId === 'broken-cli') throw new Error('private package failure'); return base.agentPluginState(input); },
+ };
+ const f = await fixture({ addons, cliInventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
+ try { expect(await f.conversations.settings({ context })).toMatchObject({ ok: true, value: { settings: { mode: 'sandbox' }, runtimes: expect.arrayContaining([expect.objectContaining({ id: 'openai' })]) } }); }
+ finally { f.close(); }
 });

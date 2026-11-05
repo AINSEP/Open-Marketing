@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { startRunSchema, cancelRunSchema, eventSubscriptionSchema, parseBoundary, notImplemented } from "@open-marketing/contracts";
 import type { Outcome, ServiceControlCredential } from "@open-marketing/contracts";
 import type { HttpRequest, HttpResponse, JiniRuntimePort } from "../ports.js";
@@ -12,6 +13,7 @@ export async function handleControl(required: { request: HttpRequest; auth: Cont
 async function routeControl(required: { request: HttpRequest; runtime: JiniRuntimePort; runtimeAvailable?: boolean }): Promise<HttpResponse> {
  const { request, runtime } = required;
  if (request.method === "GET" && request.path === "/internal/v1/health") return healthResponse(required);
+ if (request.method === 'GET' && request.path === '/internal/v1/cli-runtimes') return inventoryControl(required);
  if (request.method === "POST" && request.path === "/internal/v1/runs") {
   const parsed = parseBoundary({ schema: startRunSchema, input: request.body });
   if (!parsed.ok) return { status: 400, body: parsed };
@@ -58,3 +60,10 @@ function runtimeResponse(required: { outcome: Outcome<unknown> }): HttpResponse 
  return { status, body: required.outcome };
 }
 function runMismatch(): HttpResponse { return { status: 400, body: { ok: false, error: { code: "invalid_input", message: "Run mismatch", retryable: false } } }; }
+
+/** Inventory rescans accept only a bounded boolean query after control authentication. */
+async function inventoryControl(required: { request: HttpRequest; runtime: JiniRuntimePort }): Promise<HttpResponse> {
+ const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional() }), input: required.request.query ?? {} });
+ if (!query.ok) return { status: 400, body: query };
+ return runtimeResponse({ outcome: await required.runtime.inventory?.({ refresh: query.value.refresh === 'true' }) ?? notImplemented({ operation: 'agent.cli.inventory' }) });
+}

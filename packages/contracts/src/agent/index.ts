@@ -69,3 +69,21 @@ export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("failed"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, error: appErrorSchema }),
 ]);
 export type SurfaceAcknowledgement = z.infer<typeof surfaceAcknowledgementSchema>;
+
+/** Closed categories prevent native stderr/credentials from entering history or failure notices. */
+export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'), category: z.enum([
+ 'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed',
+]) });
+export type CliFailure = z.infer<typeof cliFailureSchema>;
+
+/** Allowlisted host identity only. OM/vendor server credentials cannot be projected into a CLI. */
+export const cliHostEnvironmentSchema = z.strictObject({
+ PATH: z.string().min(1).max(32768).regex(/^[^\0\r\n]+$/).optional(),
+ HOME: z.string().min(1).max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
+ USER: z.string().min(1).max(256).regex(/^[^\0\r\n]+$/).optional(),
+ LANG: z.string().max(256).optional(), LC_ALL: z.string().max(256).optional(), LC_CTYPE: z.string().max(256).optional(),
+ CLAUDE_CONFIG_DIR: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
+ CODEX_HOME: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
+ XDG_CONFIG_HOME: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
+});
+export type CliHostEnvironment = z.infer<typeof cliHostEnvironmentSchema>;

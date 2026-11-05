@@ -396,7 +396,7 @@ function printResult(required: { runtime: CliRuntime; result: Outcome<unknown>; 
 async function runTextAsk(required: { command: Extract<Command, { name: 'ask' }>; runtime: CliRuntime; session: HttpSession }): Promise<Outcome<void>> {
   const started = await ask(required);
   if (!started.ok) { printResult({ ...required, result: started, json: false }); return started; }
-  required.runtime.stdout.write({ text: '[' + (started.value.mode === 'model' ? 'Model' : 'Sandbox') + ' run ' + terminalText({ text: started.value.runId }) + ']\n' });
+  required.runtime.stdout.write({ text: '[' + (started.value.mode === 'cli' ? 'CLI' : started.value.mode === 'model' ? 'Model' : 'Sandbox') + ' run ' + terminalText({ text: started.value.runId }) + ']\n' });
   const observed = await followRun({ ...required, runId: started.value.runId });
   if (!observed.ok) printResult({ ...required, result: observed, json: false });
   return observed;

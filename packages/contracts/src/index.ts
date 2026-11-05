@@ -55,3 +55,13 @@ export { neutralCampaignLaunchSchema, neutralCampaignRecordSchema, saveNeutralCa
 export type { NeutralCampaignLaunch, NeutralCampaignRecord } from './launch/index.js';
 export { campaignDeploymentReceiptSchema } from './launch/index.js';
 export type { CampaignDeploymentReceipt, CampaignDeploymentRequired } from './launch/index.js';
+
+export { cliRuntimeSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema } from './api/index.js';
+export type { CliRuntime, CliInventory, CliLaunch, CliLaunchAudit } from './api/index.js';
+export { cliDeclarationSchema } from './addons/index.js';
+export type { CliDeclaration } from './addons/index.js';
+export { cliFailureSchema } from './agent/index.js';
+export type { CliFailure } from './agent/index.js';
+
+export { cliHostEnvironmentSchema } from './agent/index.js';
+export type { CliHostEnvironment } from './agent/index.js';

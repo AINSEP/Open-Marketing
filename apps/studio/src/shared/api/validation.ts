@@ -1,4 +1,4 @@
-import { a2uiSurfacePayloadSchema, campaignKeySchema, epochSchema, idSchema, credentialPluginStatusSchema, oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema as sharedOAuthChallengeSchema } from '@open-marketing/contracts';
+import { cliFailureSchema, a2uiSurfacePayloadSchema, campaignKeySchema, epochSchema, idSchema, credentialPluginStatusSchema, oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema as sharedOAuthChallengeSchema } from '@open-marketing/contracts';
 import { z } from "zod";
 import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, chatMessageSchema, confirmationCardSchema, navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, moneySchema, runEventSchema, parseBoundary } from "@open-marketing/contracts";
 import type { Outcome, RunEvent } from "@open-marketing/contracts";
@@ -119,6 +119,7 @@ function normalizePayload(required: { event: RunEvent }): unknown {
   return text.success ? { type: 'text_delta', text: text.data.text } : event.payload;
  }
  if (['started', 'ended', 'cancelled'].includes(event.kind) && z.strictObject({}).safeParse(event.payload).success) return { type: 'status', text: '' };
+ if (event.kind === 'error' && cliFailureSchema.safeParse(event.payload).success) return { type: 'status', text: '' };
  if (event.kind === 'error' && z.strictObject({ code: z.string().max(100) }).safeParse(event.payload).success) return { type: 'status', text: '' };
  return event.payload;
 }
