@@ -1,5 +1,6 @@
 import { it, expect, vi } from 'vitest';
 import { InMemoryBlobStore } from '@jini-ai/cms/media';
+import type { MediaProvenance } from '@jini-ai/cms/media';
 import { createJiniBlobStore, createJiniMediaAdapter, createJiniImageTransform, createMemoryImageInspection, createMemoryMediaObserver, createMemoryMediaRepo } from '../index.js';
 import { bytes, context, dependencies, digest, seedAsset, value } from './fixtures.js';
 
@@ -22,6 +23,44 @@ it('preserves published canonical metadata and still rejects malformed or unknow
   }
   deps.mediaRepo.findById = vi.fn().mockResolvedValue(asset.record);
   deps.blobRepo.findByHash = vi.fn().mockResolvedValue({ ...asset.blob, documentOwned: 'true' });
+  expect(await port.get({ context, assetId: asset.record.id })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+});
+
+it.each([
+  { kind: 'url', url: 'https://example.com/image.png' },
+  { kind: 'picked-folder', path: 'images/image.png' },
+  { kind: 'upload' }, { kind: 'upload', path: 'image.png' },
+  { kind: 'generated' }, { kind: 'generated', path: 'outputs/image.png' },
+] satisfies MediaProvenance[])('retains CMS source metadata: %j', async provenance => {
+  const deps = dependencies(); const asset = await seedAsset({ deps });
+  const port = createJiniMediaAdapter({ scope: context.scope, dependencies: deps });
+  const record = { ...asset.record, source: { ...asset.record.source, contentType: 'image/png', provenance } };
+  deps.mediaRepo.findById = vi.fn().mockResolvedValue(record);
+  expect(await port.get({ context, assetId: record.id })).toEqual({ ok: true, value: { ...asset, record } });
+});
+
+it('accepts legacy CMS sources without optional metadata', async () => {
+  const deps = dependencies(); const asset = await seedAsset({ deps });
+  const port = createJiniMediaAdapter({ scope: context.scope, dependencies: deps });
+  const record = { ...asset.record, source: { sha256: digest } };
+  deps.mediaRepo.findById = vi.fn().mockResolvedValue(record);
+  expect(await port.get({ context, assetId: record.id })).toEqual({ ok: true, value: { ...asset, record } });
+});
+
+it.each([
+  { contentType: '' }, { contentType: 1 }, { contentType: null },
+  { contentType: 'image' }, { contentType: 'image/png\r\nInjected: true' }, { contentType: `image/${'a'.repeat(250)}` },
+  { provenance: null }, { provenance: { kind: 'unknown' } },
+  { provenance: { kind: 'url' } }, { provenance: { kind: 'url', url: 'not a URL' } },
+  { provenance: { kind: 'url', url: 'file:///tmp/image.png' } },
+  { provenance: { kind: 'url', url: `https://example.com/${'a'.repeat(2048)}` } },
+  { provenance: { kind: 'picked-folder' } }, { provenance: { kind: 'picked-folder', path: '' } },
+  { provenance: { kind: 'upload', path: 1 } }, { provenance: { kind: 'generated', path: 'a'.repeat(4097) } },
+  { provenance: { kind: 'upload', unexpected: true } }, { unexpected: true },
+])('rejects malformed, oversized or unknown CMS source fields: %j', async fields => {
+  const deps = dependencies(); const asset = await seedAsset({ deps });
+  const port = createJiniMediaAdapter({ scope: context.scope, dependencies: deps });
+  deps.mediaRepo.findById = vi.fn().mockResolvedValue({ ...asset.record, source: { ...asset.record.source, ...fields } });
   expect(await port.get({ context, assetId: asset.record.id })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
 });
 

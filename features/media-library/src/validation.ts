@@ -15,11 +15,21 @@ export const importSchema = z.strictObject({ sourceUrl: z.url().max(2048), opera
   .refine(value => value.operationId === value.provenance.operationId);
 const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();
+/** CMS origin metadata is independent of OM's marketing evidence. Legacy rows omit it. */
+const mediaOriginPathSchema = z.string().min(1).max(4096);
+const mediaOriginSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('url'), url: z.url({ protocol: /^https?$/ }).max(2048) }),
+  z.strictObject({ kind: z.literal('picked-folder'), path: mediaOriginPathSchema }),
+  z.strictObject({ kind: z.enum(['upload', 'generated']), path: mediaOriginPathSchema.optional() }),
+]);
 export const recordSchema = z.strictObject({
   kind: z.enum(['media', 'document']).optional(), originalFilename: z.string().max(4096).nullable().optional(),
   id: idSchema, workspaceId: idSchema, createdBy: idSchema.nullable().optional(), title: z.string().max(2048), slug: z.string().min(1).max(256),
   alt: z.string().max(4096), caption: z.string().max(16000), credit: z.string().max(4096),
-  source: z.strictObject({ sha256: digestSchema }), status: z.enum(['active', 'trashed']),
+  source: z.strictObject({ sha256: digestSchema,
+    contentType: z.string().min(1).max(255).regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\/[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/).optional(),
+    provenance: mediaOriginSchema.optional(),
+  }), status: z.enum(['active', 'trashed']),
   createdAt: isoSchema, updatedAt: isoSchema, version: z.number().int().positive(),
   width: pixelsSchema, height: pixelsSchema, cssClass: z.string().max(2048).nullable(), htmlAttributes: z.string().max(4096).nullable(),
 });

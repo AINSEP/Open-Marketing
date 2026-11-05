@@ -75,13 +75,16 @@ export function bindPageActions(required: {
     onError(required: { error: unknown }): void;
 }): FrontendSessionBridge & { sessionId(): string | undefined } {
     let sessionId: string | undefined;
+    let currentSource: ReturnType<FrontendSessionBridgeArgs['openStream']> | undefined;
     const transport = { ...required.transport, openStream: (input: { url: string }) => {
         // Jini uses repeated capability fields; OM's HTTP boundary accepts unique fields only.
         const url = new URL(input.url, 'http://om.invalid');
         const capabilities = url.searchParams.getAll('capability').filter(id => PAGE_CAPABILITIES.some(capability => capability.id === id));
         url.searchParams.delete('capability'); url.searchParams.set('capabilities', capabilities.join(','));
         const source = required.transport.openStream({ url: url.pathname + url.search });
+        currentSource = source;
         source.addEventListener('message', event => {
+            if (currentSource !== source) return;
             try {
                 const frame: unknown = JSON.parse(event.data);
                 const accepted = checkedFrontendFrame({ input: frame, sessionId, run: required.currentRun() });
@@ -92,14 +95,18 @@ export function bindPageActions(required: {
                 if (accepted.type === 'surface') required.onSurface({ input: frame });
             } catch { event.stopImmediatePropagation(); required.onError({ error: new Error('Invalid frontend frame') }); }
         });
-        source.addEventListener('error', () => { sessionId = undefined; });
+        source.addEventListener('error', () => { if (currentSource === source) sessionId = undefined; });
         return source;
     } };
     const bridge = createFrontendSessionBridge(transport, { pageDriver: required.driver,
-        onError: error => required.onError({ error }) });
+        onError: error => {
+            required.onError({ error });
+            // Jini closes failed streams; its public rebind opens one replacement attachment.
+            void bridge.rebind({}).catch(error => required.onError({ error }));
+        } });
     void bridge.ready.catch(error => required.onError({ error }));
     return { ...bridge, sessionId: () => bridge.bindToken() ? sessionId : undefined,
-        close() { sessionId = undefined; bridge.close(); } };
+        close() { currentSource = undefined; sessionId = undefined; bridge.close(); } };
 }
 
 /** Parse frames before Jini executes them. Reconnect and foreign run/session frames cannot drive UI.
