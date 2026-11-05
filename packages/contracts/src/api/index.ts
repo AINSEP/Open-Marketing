@@ -30,7 +30,11 @@ export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
 export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
 export const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
-export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional() });
+/** Matches the guarded media uploader's canonical byte cap (25 MB). */
+export const chatAttachmentSchema = z.strictObject({ path: idSchema,
+ name: z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/), kind: z.literal('image'),
+ size: z.number().int().positive().max(25_000_000) });
+export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: z.array(chatAttachmentSchema).max(4).optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 /** Additive Studio routes; legacy navigation and exhaustive snapshot records stay unchanged. */
@@ -86,9 +90,6 @@ export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
 export const assistantSettingsStatusSchema = z.strictObject({ settings: assistantSettingsSchema, ready: z.boolean(), status: z.enum(["sandbox", "ready", "reconnect_required", "disconnected", "unavailable"]), models: z.array(assistantModelSchema).max(64).optional(), runtimes: z.array(assistantRuntimeSchema).max(32).optional() });
 export type AssistantSettingsStatus = z.infer<typeof assistantSettingsStatusSchema>;
 /** Durable media references only; bytes are delivered through the grant-scoped run context. */
-export const chatAttachmentSchema = z.strictObject({ path: idSchema,
- name: z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/), kind: z.literal('image'),
- size: z.number().int().positive().max(1048576) });
 export type ChatAttachmentRef = z.infer<typeof chatAttachmentSchema>;
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
 export const assistantRunRequestSchema = z.strictObject({ prompt: z.string().min(1).max(65536), attachments: z.array(chatAttachmentSchema).max(4).optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional() });
@@ -103,11 +104,11 @@ export const conversationSchema = z.strictObject({ conversation: conversationSum
 export type Conversation = z.infer<typeof conversationSchema>;
 export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: idSchema.optional() });
 export type ConversationRead = z.infer<typeof conversationReadSchema>;
-/** Text context stays within 40 messages/128 KiB; current-turn images add at most four MiB of decoded bytes. */
+/** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
 export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
  attachments: z.array(chatAttachmentSchema).max(4).optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
-  data: z.string().min(4).max(1398104).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(4).optional() })
+  data: z.string().min(4).max(33_333_336).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(4).optional() })
  .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined })).length <= 131072, "Context exceeds 128 KiB");
 export type AssistantContext = z.infer<typeof assistantContextSchema>;
 

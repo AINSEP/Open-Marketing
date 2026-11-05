@@ -10,10 +10,13 @@ import type { NativeAgentRuntime, DetectedAgent, RuntimeReasoningOption } from '
 import type { AgentExecutor, createAgentExecutor, RunLifecycle, CreateAgentExecutorOptions } from '@jini-ai/daemon';
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
+import { stageCliImages } from './cli-attachments.js';
+import type { AttachmentFiles } from './cli-attachments.js';
 
 type CliInput = Parameters<CliTurnRunner['run']>[0];
 interface Dependencies {
  native: NativeAgentRuntime; lifecycle: RunLifecycle; cwd: string; system: string;
+ attachmentFiles?: AttachmentFiles;
  createExecutor: typeof createAgentExecutor; spawn: typeof spawn; resolveModel: NonNullable<CreateAgentExecutorOptions['resolveModelForLaunch']>;
  prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
 }
@@ -126,6 +129,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
 async function executeNative(required: { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[] }): Promise<void> {
  const { deps, input } = required;
  let bridge: CliBridge | undefined;
+ let attachments: Awaited<ReturnType<typeof stageCliImages>> | undefined;
  let unsubscribe = () => {};
  let failure: unknown;
  let observedOutput = false;
@@ -134,6 +138,7 @@ async function executeNative(required: { deps: Dependencies; input: CliInput; la
  const failed = (reason: { category: string }) => { failure = { code: 'unavailable', category: reason.category }; cancel(); };
  input.signal.addEventListener('abort', cancel, { once: true });
  try {
+  attachments = await prepareCliImages({ deps, input });
   try { bridge = await deps.prepareBridge({ tools: input.tools, signal: AbortSignal.any([input.signal, bridgeLifetime.signal]),
    executeTool: async request => { const result = await input.executeTool(request); observedOutput = true; return result; } }); }
   catch { throw { code: 'unavailable', category: 'bridge_failed' }; }
@@ -144,7 +149,7 @@ async function executeNative(required: { deps: Dependencies; input: CliInput; la
   if (subscription.kind !== 'ok') throw { code: 'unavailable', category: 'cli_failed' };
   unsubscribe = subscription.unsubscribe;
   const executor = nativeExecutor({ ...required, bridge, failed });
-  await launchNative({ deps, executor, input });
+  await launchNative({ deps, executor, input, attachments });
   const terminal = await deps.lifecycle.waitForTerminal({ runId: input.run.runId });
   if (failure) throw failure;
   if (input.signal.aborted) throw { code: 'unavailable', category: 'timeout' };
@@ -154,8 +159,15 @@ async function executeNative(required: { deps: Dependencies; input: CliInput; la
   await deps.lifecycle.finish({ runId: input.run.runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false });
   throw failure ?? error;
  } finally {
-  bridgeLifetime.abort(); input.signal.removeEventListener('abort', cancel); unsubscribe(); await bridge?.close({});
+  bridgeLifetime.abort(); input.signal.removeEventListener('abort', cancel); unsubscribe();
+  try { await bridge?.close({}); } finally { await attachments?.close(); }
  }
+}
+/** No file I/O for text-only turns; image staging is an explicit composition capability. */
+async function prepareCliImages(required: { deps: Dependencies; input: CliInput }) {
+ if (!required.input.context.images?.length) return undefined;
+ if (!required.deps.attachmentFiles) throw { code: 'unavailable', category: 'cli_failed' };
+ return stageCliImages({ fs: required.deps.attachmentFiles, root: required.deps.cwd, run: required.input.run, images: required.input.context.images });
 }
 /** Same host registry, environment, launch resolver and capability cache as discovery. */
 function nativeExecutor(required: { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[]; bridge: CliBridge; failed(required: { category: string }): void }): AgentExecutor {
@@ -186,13 +198,14 @@ function nativeExecutor(required: { deps: Dependencies; input: CliInput; launche
  });
 }
 /** The durable snapshot supplies model/effort and policy; Jini supplies all vendor flags. */
-async function launchNative(required: { deps: Dependencies; executor: AgentExecutor; input: CliInput }): Promise<void> {
+async function launchNative(required: { deps: Dependencies; executor: AgentExecutor; input: CliInput; attachments?: Awaited<ReturnType<typeof stageCliImages>> }): Promise<void> {
  const { input, deps } = required;
  const launch = cliLaunchSchema.parse(input.context.cliLaunch);
  const prompt = [deps.system, ...input.context.messages.map(message => message.role + ': ' + message.text), 'user: ' + input.run.prompt].join('\n\n');
  try {
-  await required.executor.run({ runId: input.run.runId, agentId: launch.runtimeId, prompt, cwd: deps.cwd }, {
-   filesystemRoot: deps.cwd, model: input.context.settings.model, reasoning: input.context.settings.effort,
+  await required.executor.run({ runId: input.run.runId, agentId: launch.runtimeId, prompt, cwd: required.attachments?.root ?? deps.cwd }, {
+   filesystemRoot: required.attachments?.root ?? deps.cwd, model: input.context.settings.model, reasoning: input.context.settings.effort,
+   imagePaths: required.attachments?.paths, imageContents: input.context.images, uploadRoot: required.attachments?.root,
    permissionMode: launch.permissionMode, nativeToolAccess: launch.nativeToolAccess, nativeCapabilities: launch.nativeCapabilities,
    cliParity: launch.cliParity, allowedTools: launch.allowedTools, settingSources: launch.settingSources, settings: launch.settings ? JSON.stringify(launch.settings) : undefined,
    env: cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, deps.native.hostEnv[key]]))), chromeIntegration: false,

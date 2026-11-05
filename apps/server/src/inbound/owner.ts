@@ -322,7 +322,7 @@ async function uploadAttachment(required: OwnerInput): Promise<HttpResponse> {
     if (!required.services.media || !required.request.readRawBody) return respond({ outcome: localFailure({ message: 'Image upload unavailable' }), schema: chatAttachmentSchema });
     const bytes = await required.request.readRawBody({});
     if (!bytes.ok) return respond({ outcome: bytes, schema: chatAttachmentSchema });
-    if (!bytes.value.length || bytes.value.length > 1048576) return respond({ outcome: localFailure({ code: 'limit_exceeded', message: 'Image exceeds byte limit' }), schema: chatAttachmentSchema });
+    if (!bytes.value.length || bytes.value.length > 25_000_000) return respond({ outcome: localFailure({ code: 'limit_exceeded', message: 'Image exceeds the 25 MB limit' }), schema: chatAttachmentSchema });
     const asset = await required.services.media.uploadImage({ context: required.context, bytes: bytes.value, filename: query.value.name,
         contentTypes: ['image/png', 'image/jpeg', 'image/webp'] }, { signal: required.request.signal });
     if (!asset.ok) return respond({ outcome: localFailure({ code: asset.error.code,

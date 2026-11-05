@@ -18,7 +18,7 @@ import { checkContext, fail, importSchema, success } from './validation.js';
 export type JiniAssetImportDependencies = { scope: Scope; dependencies: JiniMediaDependencies; inspection: ImageInspectionPort;
   httpClient: FetchImageRequired['httpClient']; outboundGuard: FetchImageRequired['outboundGuard'] };
 type ImportOptions = { observer?: ObserverPort; maxBytes?: number; timeoutMs?: number; imageLimits?: ImageInspectionLimits };
-const uploadSchema = z.object({ bytes: z.instanceof(Uint8Array).refine(bytes => bytes.byteLength > 0 && bytes.byteLength <= 1048576),
+const uploadSchema = z.object({ bytes: z.instanceof(Uint8Array).refine(bytes => bytes.byteLength > 0 && bytes.byteLength <= 25_000_000),
   filename: chatAttachmentSchema.shape.name, contentTypes: z.array(z.enum(IMAGE_CONTENT_TYPES)).min(1).max(5) });
 const configurationSchema = z.strictObject({ maxBytes: z.number().int().min(1).max(25_000_000), timeoutMs: z.number().int().min(1).max(20_000) });
 const responseSchema = z.object({ status: z.number().int().min(100).max(599), headers: z.record(z.string().max(256), z.string().max(8192)),

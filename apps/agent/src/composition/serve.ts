@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
 import { spawn } from 'node:child_process';
+import * as attachmentFiles from 'node:fs/promises';
 import { createNativeAgentRuntime, resolveModelForLaunch, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
@@ -90,7 +91,7 @@ async function main(): Promise<void> {
     const modelClient = createOmModelClient({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch, observer,
         deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
             return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } });
-    const cli = createCliRuntime({ native, lifecycle, cwd: process.cwd(), system: modelClient.system, resolveModel: (input, options) => resolveModelForLaunch(input, { ...options, deps: getRuntimeModelDiscoveryDeps({ state: native.state }) }), createExecutor: createAgentExecutor, spawn,
+    const cli = createCliRuntime({ native, lifecycle, attachmentFiles, cwd: process.cwd(), system: modelClient.system, resolveModel: (input, options) => resolveModelForLaunch(input, { ...options, deps: getRuntimeModelDiscoveryDeps({ state: native.state }) }), createExecutor: createAgentExecutor, spawn,
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
     const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli });
     const runtimes = new Map<string, typeof sandbox | typeof model>();

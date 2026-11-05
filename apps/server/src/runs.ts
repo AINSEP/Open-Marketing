@@ -155,12 +155,12 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
 }
 
 /** Current-turn references are validated before durable acceptance or process/model launch.
- * At most four scoped byte reads; invalid batches accept no logical user turn. @complexity O(total bytes), <=4 MiB returned.
+ * At most four scoped byte reads; invalid batches accept no logical user turn. @complexity O(total bytes), <=100 MB returned.
  */
 async function acceptAttachments(required: { deps: Dependencies; context: CallContext; attachments?: ChatAttachmentRef[]; mode: 'sandbox' | 'model' | 'cli' }): Promise<Outcome<ChatAttachmentRef[]>> {
  const parsed = chatAttachmentSchema.array().max(4).safeParse(required.attachments ?? []);
  if (!parsed.success) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
- if (parsed.data.length && required.mode !== 'model') return localFailure({ code: 'invalid_input', message: 'Image attachments require a server-model connection; CLI attachments are deferred.' });
+ if (parsed.data.length && required.mode === 'sandbox') return localFailure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send images.' });
  const refs: ChatAttachmentRef[] = [];
  for (const ref of parsed.data) {
   const image = await readRunImage({ ...required, ref });
@@ -178,10 +178,10 @@ function canonicalImageName(required: { record: { originalFilename?: string | nu
  return /\.(png|jpe?g|webp)$/i.test(required.record.title) ? required.record.title : required.record.title + extension;
 }
 /** Shared acceptance/context read: the media adapter enforces owner/workspace scope and active state.
- * Format comes from stored bytes, never a header or extension. @complexity O(bytes), <=1 MiB returned.
+ * Format comes from stored bytes, never a header or extension. @complexity O(bytes), <=25 MB returned.
  */
 async function readRunImage(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef }): Promise<Outcome<{ ref: ChatAttachmentRef; image: NonNullable<AssistantContext['images']>[number] }>> {
- const read = await required.deps.media.readImage({ context: required.context, assetId: required.ref.path, maxBytes: 1048576 });
+ const read = await required.deps.media.readImage({ context: required.context, assetId: required.ref.path, maxBytes: 25_000_000 });
  if (!read.ok) return read;
  const { asset, bytes } = read.value;
  const mimeType = sniffContentType({ bytes });
@@ -191,7 +191,7 @@ async function readRunImage(required: { deps: Dependencies; context: CallContext
  return { ok: true, value: { ref: ref.data, image: { mimeType, data: Buffer.from(bytes).toString('base64') } } };
 }
 /** Resolve only references frozen into this run; history images are deliberately deferred.
- * Any missing/trashed/refused asset makes the entire context unavailable. @complexity <=4 reads/4 MiB.
+ * Any missing/trashed/refused asset makes the entire context unavailable. @complexity <=4 reads/100 MB.
  */
 async function resolveRunImages(required: { deps: Dependencies; context: CallContext; frozen: AssistantContext }): Promise<Outcome<AssistantContext>> {
  if (!required.frozen.attachments?.length) return { ok: true, value: required.frozen };

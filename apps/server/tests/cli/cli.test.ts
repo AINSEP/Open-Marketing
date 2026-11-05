@@ -109,9 +109,9 @@ describe("ask image attachments", () => {
     expect(f.requests).toEqual([]);
   });
 
-  it("rejects a file over 1 MiB without uploading or starting a run", async () => {
+  it("rejects a file over 25 MB without uploading or starting a run", async () => {
     const f = fixture({ responses: [] });
-    f.settings.chunksByPath = { 'a.png': [new Uint8Array(1048577)] };
+    f.settings.chunksByPath = { 'a.png': [new Uint8Array(25_000_001)] };
     expect(await runOmCli({ argv: ['ask', 'x', '--attach', 'a.png', '--json'], runtime: f.runtime })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
     expect(f.files).toEqual(['a.png']);
     expect(f.requests).toEqual([]);

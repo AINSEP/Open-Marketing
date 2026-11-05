@@ -1,8 +1,11 @@
 /** Written for Cloud only. Synthetic process pipes are not real CLI/message acceptance. */
+import * as attachmentFiles from 'node:fs/promises';
+import { join } from 'node:path';
+import { stageCliImages } from '../src/runtime/cli-attachments.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createNativeAgentRuntime } from '@jini-ai/agent-runtime';
-import { cliFixture, locked } from './support/cli.js';
+import { cliFixture, cliRequest, locked } from './support/cli.js';
 import { safeCliArgv, frozenCliArgv } from '../src/runtime/cli.js';
 import { handleControl } from '../src/inbound/control.js';
 
@@ -244,5 +247,43 @@ it('malformed native output alone cannot create a completed response or an OM re
  try {
   await f.runtime.startRun(f.request); await f.entered; f.child.stdout.write('not-json\n'); await f.finish();
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
+ } finally { await f.close(); }
+});
+
+for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives scoped images and removes them after the run', async () => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId });
+ const images = [{ mimeType: 'image/png' as const, data: Buffer.from('offline image bytes').toString('base64') }];
+ Object.assign(f.context, { images });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  const [directory] = await attachmentFiles.readdir(f.root);
+  const path = join(f.root, directory, '0.png');
+  expect(directory).toMatch(/^\.om-chat-[a-f0-9]{64}-/);
+  expect(await attachmentFiles.readFile(path, 'utf8')).toBe('offline image bytes');
+  expect((await attachmentFiles.stat(path)).mode & 0o777).toBe(0o400);
+  if (runtimeId === 'codex') expect(f.launches[0].argv).toContain(path);
+  await f.emitText({ text: 'Saw supplied image' }); await f.finish();
+  await vi.waitFor(async () => expect(await attachmentFiles.readdir(f.root)).toEqual([]));
+  expect(f.publications.at(-1)?.kind).toBe('ended');
+ } finally { await f.close(); }
+});
+it('cleans a partially written image batch and never uses caller paths as filenames', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ const run = cliRequest({ runId: '../../outside' });
+ const images = Array(2).fill({ mimeType: 'image/png', data: 'AAAA' });
+ const writeFile = vi.fn(attachmentFiles.writeFile).mockImplementationOnce(attachmentFiles.writeFile).mockRejectedValueOnce(new Error('disk unavailable'));
+ try {
+  await expect(stageCliImages({ fs: { ...attachmentFiles, writeFile }, root: f.root, run, images })).rejects.toThrow('disk unavailable');
+  expect(await attachmentFiles.readdir(f.root)).toEqual([]);
+ } finally { await f.close(); }
+});
+
+it('removes staged images when bridge setup fails before any CLI launch', async () => {
+ const f = await cliFixture({ adapter: 'jini', bridgeFails: true });
+ Object.assign(f.context, { images: [{ mimeType: 'image/png', data: 'AAAA' }] });
+ try {
+  await f.runtime.startRun(f.request); await f.ended;
+  expect(await attachmentFiles.readdir(f.root)).toEqual([]);
+  expect(f.launches).toEqual([]);
  } finally { await f.close(); }
 });

@@ -91,7 +91,7 @@ async function modelRequest<T>(required: {
    headers: { authorization: 'Bearer ' + required.run.runBearer, 'content-type': 'application/json', 'x-correlation-id': required.run.context.correlationId, 'x-trace-id': required.run.context.traceId },
    ...(required.body === undefined ? {} : { body: JSON.stringify(required.body) }),
   });
-  const result = await boundedModelResponse({ response, schema: required.schema, maxResponseBytes: required.operation === 'context' ? 8388608 : 131072, envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
+  const result = await boundedModelResponse({ response, schema: required.schema, maxResponseBytes: required.operation === 'context' ? 133_500_000 : 131072, envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
   if (signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'OM callback interrupted', retryable: false } };
   outcome = result.ok ? 'ok' : result.error.code;
   return result;
@@ -103,7 +103,7 @@ async function modelRequest<T>(required: {
   catch { /* Diagnostics cannot replace the callback outcome. */ }
  }
 }
-/** Strict UTF-8 model envelopes: only image-bearing context may use the 8 MiB cap. */
+/** Strict UTF-8 model envelopes: only image-bearing context may use the 133.5 MB cap. */
 async function boundedModelResponse<T>(required: { response: Response; schema: z.ZodType<T>; maxResponseBytes: number; envelope?: 'rpc' | 'outcome' }): Promise<Outcome<T>> {
  const text = await readFetchResponseText({ response: required.response }, { maxResponseBytes: required.maxResponseBytes, strictUtf8: true });
  const value: unknown = JSON.parse(text);

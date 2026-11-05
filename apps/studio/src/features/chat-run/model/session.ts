@@ -242,12 +242,12 @@ export function createChatSession(required: Dependencies): ChatSession {
   /** Acceptance ends at the receipt; the existing consumer owns the sole subscription. */
   async function start(input: { text: string; attachments?: ChatAttachmentRef[] }): Promise<ActiveRun | null> {
       if (disposed || state.settingsPending || isActive({ status: state.status })) return null;
-      const message = prepareMessage({ text: redactUserText({ text: input.text }).text, id: required.runtime.ids.next({}) });
+      const message = prepareMessage({ text: redactUserText({ text: input.text || (input.attachments?.length ? 'Please review the attached images.' : '') }).text, id: required.runtime.ids.next({}) });
       if (!message.ok) { update({ notice: message.error.message }); return null; }
       display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
       historyController?.abort(); frontendRun = null;
       frontendCardIds.clear();
-      update({ messages: mergeMessage({ messages: state.messages, message: message.value }), mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…" });
+      update({ messages: mergeMessage({ messages: state.messages, message: { ...message.value, attachments: input.attachments } }), mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…" });
       const controller = required.runtime.abort(); pendingController = controller;
       const startDeadline = required.runtime.timers.schedule({ delayMs: 15000, callback: () => {
         if (pendingController !== controller) return;
