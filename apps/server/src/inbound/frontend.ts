@@ -1,5 +1,7 @@
 /** Owner-authenticated browser relay. It executes no DOM or business operation itself. */
 import { z } from 'zod';
+import type { SurfaceEmission, SurfaceExchangeStore } from '@jini-ai/core';
+import { mcpUiSurfaceFrameSchema } from '@open-marketing/contracts';
 import { PAGE_CAPABILITIES } from '@jini-ai/agentic';
 import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { AssistantRunRequest, CallContext, ClockPort, IdPort, Outcome } from '@open-marketing/contracts';
@@ -18,6 +20,7 @@ const responseSchema = z.discriminatedUnion('ok', [
 /** One instance per server boot; session tokens never enter URLs, run events/history or telemetry. */
 export interface FrontendSessions {
     readonly frontend: UiFrontendPort;
+    surface(required: { context: CallContext; emission: SurfaceEmission }): Promise<void>;
     handle(required: { request: HttpRequest; context: CallContext }): Promise<HttpResponse>;
     bindRun(required: { context: CallContext; runId: string; expiresAt: number } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken'>): Outcome<void>;
     actionContext(required: { context: CallContext; runId: string; frontendSessionId: string }): Outcome<CallContext>;
@@ -42,6 +45,7 @@ function frame(required: { value: unknown }): Uint8Array {
  * Page inputs/results and surface envelopes are capped at 64 KiB; frames add bounded identity.
  */
 export function createFrontendSessions(required: {
+    surfaceExchanges?: Pick<SurfaceExchangeStore, 'deliver'>;
     clock: ClockPort; ids: IdPort; schedule: Schedule; randomToken(required: Record<string, never>): string;
     authorize(required: { context: CallContext }): Outcome<void>;
     disconnected(required: { context: CallContext; runId: string }): Promise<void>;
@@ -153,7 +157,7 @@ export function createFrontendSessions(required: {
                 for (const [runId, binding] of bindings) if (binding.session === session) removeBinding({ runId, binding });
                 session.frames.length = 0; session.wake?.(); cleanup();
             } };
-        const cleanup = streamLifetime({ session, signal: input.request.signal, schedule: required.schedule });
+        const cleanup = streamLifetime({ session, signal: input.request.signal, schedule: required.schedule, live: () => [...bindings.values()].some(binding => binding.session === session && !binding.completed && binding.expiresAt > required.clock.now({})) });
         sessions.set(session.id, session);
         enqueue({ session, value: { type: 'attached', sessionId: session.id, bindToken: session.token } });
         if (input.request.signal?.aborted) session.close();
@@ -187,8 +191,18 @@ export function createFrontendSessions(required: {
         },
     };
     return { frontend,
+        async surface(input) {
+            const authorized = required.authorize(input);
+            const binding = liveBinding(input);
+            if (!authorized.ok || !binding.ok || input.emission.channel !== 'mcp-ui') throw new Error('Interactive frontend unavailable');
+            const parsed = mcpUiSurfaceFrameSchema.safeParse({ type: 'mcp-ui', runId: input.context.runId,
+                frontendSessionId: binding.value.session.id, resource: input.emission.payload.resource });
+            if (!parsed.success || !enqueue({ session: binding.value.session, value: parsed.data, runId: input.context.runId }).ok)
+                throw new Error('Interactive surface refused');
+        },
         async handle(input) {
             if (input.context.principal.kind !== 'owner') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Owner frontend authentication required' }) };
+            if (input.request.path === '/api/frontend-sessions/mcp-ui/tool-calls' && input.request.method === 'POST') return deliverSurfaceAnswer({ ...input, store: required.surfaceExchanges });
             if (input.request.path === '/api/frontend-sessions/stream' && input.request.method === 'GET') return attach(input);
             const match = /^\/api\/frontend-sessions\/([^/]+)\/responses$/.exec(input.request.path);
             if (!match || input.request.method !== 'POST') return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Frontend route unavailable' }) };
@@ -238,7 +252,7 @@ async function* sessionFrames(required: { session: Session; settleDisconnects():
     } finally { session.close(); await required.settleDisconnects(); }
 }
 /** Keep EventSource alive for five minutes; reattachment gets a new token and voids old runs. */
-function streamLifetime(required: { session: Session; signal?: AbortSignal; schedule: Schedule }): () => void {
+function streamLifetime(required: { session: Session; signal?: AbortSignal; schedule: Schedule; live(): boolean }): () => void {
     const close = () => required.session.close();
     const heartbeat = () => {
         if (required.session.closed) return;
@@ -246,7 +260,32 @@ function streamLifetime(required: { session: Session; signal?: AbortSignal; sche
         cancelHeartbeat = required.schedule({ delayMs: 10000, callback: heartbeat });
     };
     let cancelHeartbeat = required.schedule({ delayMs: 10000, callback: heartbeat });
-    const cancelLifetime = required.schedule({ delayMs: 300000, callback: close });
+    const lifetime = (): void => {
+        if (required.live()) { cancelLifetime = required.schedule({ delayMs: 10000, callback: lifetime }); return; }
+        close();
+    };
+    let cancelLifetime = required.schedule({ delayMs: 300000, callback: lifetime });
     required.signal?.addEventListener('abort', close, { once: true });
     return () => { cancelHeartbeat(); cancelLifetime(); required.signal?.removeEventListener('abort', close); };
+}
+
+/** Temporary delivery-only callback shim. Replace when Jini daemon/http card callback core ships.
+ * The answer route only delivers. It requires a non-empty string `params.__exchangeId`.
+ * It refuses any body without one and any body containing `__typedAnswer`, with or without an id.
+ * It never calls `findTypedAnswerTarget` and never executes a tool.
+ * It calls `deliver({exchangeId, params, principalId: scope.ownerId}, {toolId: toolName, channel: 'mcp-ui'})`.
+ * Set the card's `ctx.principal.id` to `scope.ownerId`, not the agent id, or real answers fail as binding-mismatch.
+ */
+async function deliverSurfaceAnswer(required: { request: HttpRequest; context: CallContext; store?: Pick<SurfaceExchangeStore, 'deliver'> }): Promise<HttpResponse> {
+    const body = required.request.readBody ? await required.request.readBody({}) : { ok: true as const, value: required.request.body };
+    const schema = z.strictObject({ toolName: idSchema, params: z.record(z.string(), boundedJsonSchema) });
+    const parsed = body.ok ? schema.safeParse(body.value) : undefined;
+    if (!parsed?.success || typeof parsed.data.params.__exchangeId !== 'string' || !parsed.data.params.__exchangeId.trim()
+        || Object.hasOwn(parsed.data.params, '__typedAnswer'))
+        return { status: 400, body: { error: 'An explicit exchange answer is required' } };
+    if (!required.store) return { status: 503, body: { error: 'Interactive cards unavailable' } };
+    const { toolName, params } = parsed.data;
+    const delivered = required.store.deliver({ exchangeId: params.__exchangeId as string, params, principalId: required.context.scope.ownerId }, { toolId: toolName, channel: 'mcp-ui' });
+    return delivered.ok ? { status: 202, body: { delivered: true } }
+        : { status: 403, body: { error: 'Card is unavailable for this owner and tool' } };
 }

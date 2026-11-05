@@ -87,3 +87,11 @@ export const cliHostEnvironmentSchema = z.strictObject({
  XDG_CONFIG_HOME: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
 });
 export type CliHostEnvironment = z.infer<typeof cliHostEnvironmentSchema>;
+
+/** Human-only ephemeral resource; never a run event or durable transcript payload. */
+export const mcpUiSurfaceFrameSchema = z.strictObject({ type: z.literal('mcp-ui'), runId: idSchema,
+ frontendSessionId: idSchema, resource: z.strictObject({ type: z.literal('resource'), resource: z.object({
+ uri: z.string().startsWith('ui://').max(2048), mimeType: z.enum(['text/html', 'text/html;profile=mcp-app']), text: z.string().max(65536),
+ }).catchall(boundedJsonSchema) }).catchall(boundedJsonSchema),
+}).refine(value => new TextEncoder().encode(JSON.stringify(value.resource)).length <= 65536);
+export type McpUiSurfaceFrame = z.infer<typeof mcpUiSurfaceFrameSchema>;

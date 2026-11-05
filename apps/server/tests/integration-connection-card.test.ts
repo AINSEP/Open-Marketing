@@ -1,0 +1,194 @@
+/** Connection cards use fixture values only; no vendor calls or live credentials. */
+import { readFileSync } from 'node:fs';
+import Database from 'better-sqlite3';
+import { expect, it, vi } from 'vitest';
+import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
+import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
+import { handleOwnerRequest } from '../src/inbound/owner.js';
+import { createMemorySafetyRepo, createMemoryConfirmationExchange } from '@open-marketing/safety';
+import { createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
+    createMemoryCredentialAudit, createMemoryCredentialLock, createMemoryOAuthClient, createSqlCredentialRepo } from '@open-marketing/credentials';
+import type { CredentialSqlPort } from '@open-marketing/credentials';
+import type { CallContext, CredentialCard, ObserverEvent } from '@open-marketing/contracts';
+import { createIntegrations } from '../src/integrations.js';
+import { createIntegrationConnectionCard, connectionCardForm } from '../src/integration-connection-card.js';
+import { createFrontendSessions } from '../src/inbound/frontend.js';
+import { createOmTools } from '../src/om-tools.js';
+import { createMemoryToolOperationStore } from '../src/tool-operations.js';
+
+const owner: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace', runId: 'run' };
+const agent: CallContext = { ...owner, principal: { kind: 'agent', agentInstanceId: 'agent', runId: 'run' } };
+const card: CredentialCard = { pluginId: 'fixture-plugin', target: 'fixture-token', saveTarget: 'fixture-plugin', actionSupported: true,
+    title: 'Connect fixture', label: 'Fixture', category: 'Fixture', intro: 'Save a fixture token.', usedFor: [], helpUrl: 'https://fixture.example/help',
+    helpLabel: 'Help', baseUrl: 'https://fixture.example', saveKind: 'api-key', secretFields: [{ name: 'token', label: 'Token', required: true }] };
+const input = { pluginId: card.pluginId, target: card.target };
+const fakeToken = 'fixture-only-token-never-live';
+
+async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['saveKind'] } = {}) {
+    let sequence = 0; let now = 1000;
+    const timers = new Set<{ delayMs: number; callback(): void }>();
+    const schedule = (timer: { delayMs: number; callback(): void }) => { timers.add(timer); return () => { timers.delete(timer); }; };
+    const clock = { now: () => now }, ids = { next: () => 'id-' + ++sequence };
+    const store = createSurfaceExchangeStore({ scheduler: { schedule }, clock: { nowMs: clock.now }, idGenerator: { newId: ids.next }, defaultChannel: 'mcp-ui' }, { idleTtlMs: 300000, maxLifetimeMs: 300000 });
+    const native = new Database(':memory:');
+    native.exec(readFileSync(new URL('../../../features/credentials/migrations/0001_credentials.sql', import.meta.url), 'utf8'));
+    const db: CredentialSqlPort = { async query<Row extends Record<string, unknown>>(query: { text: string; values?: unknown[] }) {
+        const statement = native.prepare(query.text), values = Object.fromEntries((query.values ?? []).map((entry, index) => [String(index + 1), entry]));
+        const rows = statement.reader ? statement.all(values) as Row[] : [];
+        return { rows, rowCount: statement.reader ? rows.length : statement.run(values).changes };
+    } };
+    const keyring = createCredentialKeyring({ loadMaster: async () => ({ ok: true, value: new Uint8Array(32).fill(9) }) });
+    const sealer = createAesGcmSecretSealer({ keyring, configuration: { hkdfSalt: 'fixture-connection-salt-v1', envVarName: 'FIXTURE_KEY', keyFilePath: '/fixture/key' }, randomBytes: ({ size }) => new Uint8Array(size).fill(++sequence) });
+    const locks = createMemoryCredentialLock({}), repo = createSqlCredentialRepo({ db, clock }), audit = createMemoryCredentialAudit({});
+    const events: ObserverEvent[] = [];
+    const observer = { observe(event: ObserverEvent) { events.push(event); } };
+    const service = createCredentialService({ repo, sealer, keyring, locks, audit, clock, oauth: createMemoryOAuthClient({}) });
+    const declared = required.saveKind === 'oauth-client' ? { ...card, saveKind: required.saveKind, fields: [{ name: 'clientId', label: 'Client ID', type: 'string' as const, required: true }], secretFields: [{ name: 'clientSecret', label: 'Client secret', required: true }] } : { ...card, saveKind: required.saveKind ?? card.saveKind };
+    const readCredentialCards = async () => ({ ok: true as const, value: { pluginId: card.pluginId, credentialCards: [declared], credentialAssets: {} } });
+    const integrations = createIntegrations({ repo, sealer, locks, audit, service, db, observer, readCredentialCards, oauthProviders: new Map(), broker: createCredentialBroker({ repo, sealer, locks, audit }) });
+    const enabled: unknown[] = [];
+    const frontend = createFrontendSessions({ clock, ids, schedule, randomToken: () => 'fixture-binding', surfaceExchanges: store,
+        authorize: () => ({ ok: true, value: undefined }), disconnected: async args => { await tools.cancel(args); } });
+    const definition = createIntegrationConnectionCard({ integrations, frontend, surfaceExchanges: store, readCredentialCards,
+        addons: { async setEnabled(args) { enabled.push(args); return { ok: true, value: { kind: 'agent-plugin', id: card.pluginId, name: 'Fixture', description: '', version: '1', enabled: true, bundled: true, revision: 'a'.repeat(64), installedAt: 1000, updatedAt: 1000 } }; } } });
+    const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
+    const operations = createMemoryToolOperationStore({});
+    const tools = createOmTools({ definitions: async () => ({ ok: true, value: [definition] }), confirmations, clock, observer, store: operations, authorize: () => ({ ok: true, value: undefined }) });
+    let stream: AsyncIterator<Uint8Array> | undefined;
+    async function next() {
+        const frame = await stream!.next();
+        return JSON.parse(new TextDecoder().decode(frame.value).slice(6).trim());
+    }
+    if (required.attach !== false) {
+        const attached = await frontend.handle({ context: owner, request: { method: 'GET', path: '/api/frontend-sessions/stream', query: { capabilities: 'page.find_elements' } } });
+        stream = attached.stream!.chunks[Symbol.asyncIterator]();
+        const attachment = await next();
+        expect(frontend.bindRun({ context: agent, runId: 'run', expiresAt: 601000, frontendSessionId: attachment.sessionId, frontendBindToken: attachment.bindToken })).toMatchObject({ ok: true });
+        await next();
+    }
+    const answer = (params: Record<string, unknown>, context = owner) => frontend.handle({ context, request: { method: 'POST', path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: definition.name, params } } });
+    async function start() {
+        const controller = new AbortController();
+        const result = await tools.dispatch({ context: agent, call: { name: definition.name, input, operationId: 'operation' }, signal: controller.signal });
+        controller.abort(); // Agent HTTP request ends; the human wait must survive.
+        expect(result).toEqual({ ok: true, value: { status: 'pending', operationId: 'operation' } });
+        expect(await tools.card({ context: owner, operationId: 'operation' })).toEqual({ ok: true, value: null });
+        return next();
+    }
+    return { tools, frontend, confirmations, clock, ids, native, events, enabled, integrations, operations, timers, next, start, answer,
+        expire() { now += 300001; for (const timer of [...timers]) if (timer.delayMs === 300000) timer.callback(); },
+        async dispose() { await tools.cancel({ context: owner, runId: 'run' }); await frontend.dispose({}); await tools.dispose({}); native.close(); } };
+}
+function exchangeId(required: { frame: { resource: unknown } }): string {
+    const match = JSON.stringify(required.frame.resource).match(/id-\d+/g);
+    if (!match) throw new Error('Expected exchange id');
+    return match[0];
+}
+it('saves sealed, enables the plugin, returns metadata only and keeps the request detached', async () => {
+    const f = await fixture();
+    try {
+        const frame = await f.start();
+        expect(frame.type).toBe('mcp-ui');
+        expect(JSON.stringify(frame)).toContain('Save and enable plugin');
+        expect((await f.answer({ __exchangeId: exchangeId({ frame }), token: fakeToken })).status).toBe(202);
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({ value: { status: 'completed', output: { status: 'saved, unverified', connectionId: card.target } } }));
+        expect(f.enabled).toHaveLength(1);
+        expect(await f.integrations.access({ context: { ...owner, principal: { kind: 'service', serviceId: 'fixture' } }, pluginId: card.pluginId, connectionId: card.target })).toMatchObject({ value: { accessToken: fakeToken } });
+        const outcome = await f.next();
+        const snapshot = await f.operations.loadOpen({ scope: owner.scope });
+        expect(JSON.stringify([frame, outcome, snapshot, f.events, f.native.prepare('SELECT * FROM om_credential_connection').all()])).not.toContain(fakeToken);
+    } finally { await f.dispose(); }
+});
+it.each([false, true])('requires an explicit exchange id and refuses typed answers (id=%s)', async withId => {
+    const f = await fixture();
+    try {
+        const frame = await f.start();
+        expect((await f.answer({ ...(withId ? { __exchangeId: exchangeId({ frame }) } : {}), __typedAnswer: 'x', token: 'attacker' })).status).toBe(400);
+        expect((await f.answer({ token: 'attacker' })).status).toBe(400);
+        expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({ value: { status: 'pending' } });
+        expect(f.native.prepare('SELECT * FROM om_credential_connection').all()).toEqual([]);
+        expect((await f.answer({ __exchangeId: exchangeId({ frame }), __dismissed: true })).status).toBe(202);
+    } finally { await f.dispose(); }
+});
+it('refuses a different owner and agent answers, then allows the owner to cancel', async () => {
+    const f = await fixture();
+    try {
+        const frame = await f.start(), params = { __exchangeId: exchangeId({ frame }), token: fakeToken };
+        expect((await f.answer(params, { ...owner, scope: { ...owner.scope, ownerId: 'other' }, principal: { kind: 'owner', ownerId: 'other' } })).status).toBe(403);
+        expect((await f.answer(params, agent)).status).toBe(403);
+        expect((await f.answer({ __exchangeId: exchangeId({ frame }), __dismissed: true })).status).toBe(202);
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({ value: { status: 'completed', output: { status: 'cancelled' } } }));
+        expect(f.enabled).toEqual([]);
+    } finally { await f.dispose(); }
+});
+it.each(['expiry', 'abort'] as const)('settles on %s without saving', async reason => {
+    const f = await fixture();
+    try {
+        await f.start();
+        if (reason === 'expiry') f.expire();
+        else await f.tools.cancel({ context: owner, runId: 'run' });
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).not.toMatchObject({ value: { status: 'pending' } }));
+        expect(f.enabled).toEqual([]);
+        expect(f.native.prepare('SELECT * FROM om_credential_connection').all()).toEqual([]);
+    } finally { await f.dispose(); }
+});
+it('fails closed without a frontend and refuses secret-bearing model input', async () => {
+    const f = await fixture({ attach: false });
+    try {
+        expect(await f.tools.dispatch({ context: agent, call: { name: 'integrations_request_connection', input: { ...input, token: fakeToken }, operationId: 'invalid' } })).toMatchObject({ ok: false });
+        await f.tools.dispatch({ context: agent, call: { name: 'integrations_request_connection', input, operationId: 'operation' } });
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).not.toMatchObject({ value: { status: 'pending' } }));
+        expect(f.enabled).toEqual([]);
+    } finally { await f.dispose(); }
+});
+it('maps declared integer and password fields without defaults', () => {
+    const form = connectionCardForm({ card: { ...card, saveKind: 'app-credentials', fields: [{ name: 'expiresAt', label: 'Expiry', type: 'integer' }] } });
+    expect(form.fields).toMatchObject([{ kind: 'number', step: 1 }, { kind: 'string', secret: true }]);
+    expect(form.fields.every(field => !('value' in field))).toBe(true);
+});
+it('keeps an attached stream alive while a later run binding is still live', async () => {
+    const f = await fixture();
+    try {
+        f.expire();
+        // The attachment is five minutes old, but this run still has five minutes left.
+        expect(f.frontend.actionContext({ context: owner, runId: 'run', frontendSessionId: 'id-1' })).toMatchObject({ ok: true });
+    } finally { await f.dispose(); }
+});
+it('stores declared app credentials as structured sealed values', async () => {
+    const f = await fixture({ saveKind: 'app-credentials' });
+    try {
+        const frame = await f.start();
+        expect((await f.answer({ __exchangeId: exchangeId({ frame }), token: fakeToken })).status).toBe(202);
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({ value: { output: { status: 'saved, unverified' } } }));
+        expect(await f.integrations.access({ context: { ...owner, principal: { kind: 'service', serviceId: 'fixture' } }, pluginId: card.pluginId, connectionId: card.target })).toMatchObject({ value: { accessToken: JSON.stringify({ token: fakeToken }) } });
+    } finally { await f.dispose(); }
+});
+
+it('redacts direct owner run prompts before dispatch', async () => {
+    const f = await fixture({ attach: false });
+    const prompts: string[] = [];
+    const token = 'sk-proj-' + 'aB9xY7'.repeat(12);
+    try {
+        const response = await handleOwnerRequest({ context: owner, request: { method: 'POST', path: '/api/runs', body: { prompt: 'My API key: ' + token } },
+            services: { campaigns: createMemoryCampaignRepo({}), confirmations: f.confirmations,
+                safety: createMemorySafetyRepo({ clock: f.clock, ids: f.ids, ownerTimezone: 'UTC' }),
+                runs: { async start(input) { prompts.push(input.prompt); return { ok: true, value: { runId: 'run', status: 'pending', expiresAt: 301000 } }; },
+                    async cancel() { return { ok: true, value: { runId: 'run', status: 'cancelled' } }; },
+                    async events() { return { ok: true, value: { runId: 'run', status: 'running', events: [] } }; } } } });
+        expect(response.status).toBe(200);
+        expect(prompts).toHaveLength(1);
+        expect(JSON.stringify([prompts, response, f.events])).not.toContain(token);
+    } finally { await f.dispose(); }
+});
+
+it('saves an OAuth client through its existing purpose-bound sealed ingress', async () => {
+    const f = await fixture({ saveKind: 'oauth-client' });
+    try {
+        const frame = await f.start();
+        expect((await f.answer({ __exchangeId: exchangeId({ frame }), clientId: 'fixture-client', clientSecret: fakeToken })).status).toBe(202);
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({ value: { output: { status: 'saved, unverified', connectionId: 'oauth-client.' + card.pluginId } } }));
+        expect(f.native.prepare('SELECT connection_id FROM om_credential_connection').all()).toEqual([{ connection_id: 'oauth-client.' + card.pluginId }]);
+        expect(f.enabled).toHaveLength(1);
+        expect(JSON.stringify([await f.operations.loadOpen({ scope: owner.scope }), f.events, f.native.prepare('SELECT * FROM om_credential_connection').all()])).not.toContain(fakeToken);
+    } finally { await f.dispose(); }
+});

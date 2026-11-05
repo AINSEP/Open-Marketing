@@ -65,3 +65,6 @@ export type { CliFailure } from './agent/index.js';
 
 export { cliHostEnvironmentSchema } from './agent/index.js';
 export type { CliHostEnvironment } from './agent/index.js';
+
+export { mcpUiSurfaceFrameSchema } from './agent/index.js';
+export type { McpUiSurfaceFrame } from './agent/index.js';

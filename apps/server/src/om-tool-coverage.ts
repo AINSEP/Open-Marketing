@@ -159,6 +159,7 @@ function catalogRow(required: { tool: OmToolDefinition }): ToolCoverageRow {
         ...(reason ? { needs: tool.name.startsWith('page.') || tool.name === 'render' ? 'A5_FRONTEND_COMPOSITION' : 'I-2', reason } : {}) };
 }
 const studioSurfaces = new Map([
+    ['integrations_request_connection', 'Secure human card in chat; sealed save and enable'],
     ['integrations_conversion_settings_get', 'Integrations and chat via execute_tool'],
     ['integrations_conversion_settings_set', 'Integrations and chat via execute_tool'],
     ['om_measure_grants_list', 'Integrations and chat via execute_tool'],

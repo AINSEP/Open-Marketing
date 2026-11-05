@@ -70,6 +70,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     prepareEffect?(required: { context: CallContext; call: ToolCall }, optional?: CallOptions): Promise<Outcome<EffectRequest>>;
     readonly unavailableReason?: string;
     readonly ownerOnly?: true;
+    /** Server-owned human form performs its own exact submission; never plugin metadata. */
+    readonly humanInteraction?: true;
     parse(required: { input: unknown }): Outcome<unknown>;
     invoke(required: { context: CallContext; input: unknown; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit }): Promise<Outcome<unknown>>;
 }

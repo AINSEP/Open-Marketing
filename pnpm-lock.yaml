@@ -134,6 +134,9 @@ importers:
       '@jini-ai/core':
         specifier: 0.6.21
         version: 0.6.21
+      '@jini-ai/daemon':
+        specifier: 0.6.19
+        version: 0.6.19(@cfworker/json-schema@4.1.6)(better-sqlite3@13.0.3)(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       '@jini-ai/db':
         specifier: 0.6.19
         version: 0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)

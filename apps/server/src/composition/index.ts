@@ -1,3 +1,5 @@
+import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
+import { createIntegrationConnectionCard } from '../integration-connection-card.js';
 import { digestArguments } from '@open-marketing/safety';
 import { bindSandboxCreative } from './creative.js';
 import { bindAccountTool } from './account-binding.js';
@@ -363,7 +365,9 @@ export async function bootServer(required: {
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
         const model = { usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch }) };
-        resources.frontend = createFrontendSessions({ clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
+        const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
+            clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: 300000, maxLifetimeMs: 300000 });
+        resources.frontend = createFrontendSessions({ surfaceExchanges, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
             authorize: input => input.context.principal.kind === 'owner' ? scopedOwnerAuthority({ context: input.context, expected: context! })
                 : resources.agent?.authorize(input) ?? localFailure({ message: 'Agent authority unavailable' }),
             disconnected: async input => { await resources.tools?.cancel(input); } });
@@ -413,6 +417,8 @@ export async function bootServer(required: {
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer } : undefined });
                 if (!base.ok) return base;
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
+                if (resources.addons) value.push(createIntegrationConnectionCard({ integrations, addons: resources.addons.addons,
+                    readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
                 for (const source of [pluginBackends, resources.addons?.federation]) {
                     const extra = await source?.definitions(input);
                     if (extra && !extra.ok) return extra;
