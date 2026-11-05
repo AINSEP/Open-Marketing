@@ -142,13 +142,35 @@ it("shows useful reauthentication and lost plugin authority, with operation/job/
   expect(activity.getByText("Operation: sample-halt-01")).toBeDefined();
   expect(activity.getByText("Job: job-halt-01")).toBeDefined(); expect(activity.getByText("Audit: audit-halt-01")).toBeDefined();
 });
-it("keeps shell-only snapshots compatible without inventing successful domain defaults", async () => {
+const missingDomainCases = [
+  { target: "creative", message: "Your creative generation requests will appear here.", button: "Ask the assistant to create an image" },
+  { target: "measure", message: "No measurement details were supplied for this workspace.", button: "Ask the assistant about measurement setup" },
+  { target: "connections", message: "No connection summaries were supplied for this workspace.", button: "Ask the assistant to connect an account" },
+  { target: "plugins", message: "No plugin capability summaries were supplied for this workspace.", button: "Ask the assistant about available plugins" },
+  { target: "settings", message: "No allowance settings were supplied for this workspace.", button: "Ask the assistant about allowance settings" },
+] as const;
+
+it.each(missingDomainCases)("guides $target without inventing domain evidence for shell-only snapshots", async ({ target, message, button }) => {
   const host = await domainHost(); const { pages: omitted, ...snapshot } = host.snapshot;
   expect(omitted).toBeDefined(); expect(parseStudioSnapshot({ input: snapshot }).ok).toBe(true);
-  for (const target of ["creative", "settings", "measure", "connections", "plugins"] as const) {
-    show({ host, target, snapshot }); expect(screen.getByText("Domain details unavailable")).toBeDefined();
-    expect(screen.queryByRole("button", { name: /^Allow$/ })).toBeNull(); cleanup();
-  }
+  const onOpenChat = vi.fn();
+  show({ host: { ...host, onOpenChat }, target, snapshot });
+  const empty = within(screen.getByRole("article", { name: "Get started" }));
+  expect(empty.getByRole("status").textContent).toBe(message);
+  expect(empty.getByRole("link").getAttribute("href")).toBe("#/addons/integrations");
+  expect(screen.queryByText("Domain details unavailable")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Allow$/ })).toBeNull();
+  await userEvent.setup().click(empty.getByRole("button", { name: button }));
+  expect(onOpenChat).toHaveBeenCalledOnce();
+});
+
+it("keeps a failed brand read visible alongside Creative's empty state", async () => {
+  const host = await domainHost(); const { pages: omitted, ...shell } = host.snapshot;
+  expect(omitted).toBeDefined();
+  const api: StudioApiPort = { ...host.api, tool: vi.fn().mockResolvedValue({ ok: false, error: { code: "unavailable", message: "Unavailable", retryable: true } }) };
+  show({ host: { ...host, api }, target: "creative", snapshot: { ...shell, mode: "connected" } });
+  expect(screen.getByText("Your creative generation requests will appear here.")).toBeDefined();
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Brand"));
 });
 
 const emptyCanvasCases = [

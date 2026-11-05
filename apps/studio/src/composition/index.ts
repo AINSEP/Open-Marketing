@@ -42,7 +42,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       const session = createChatSession({ api, runtime, navigate: input => navigation.apply({ input: input.action }),
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken() });
       const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun }) : undefined;
-      if (page && required.frontend) bridge = bindPageActions({ driver: page.driver, transport: required.frontend.transport,
+      if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
         currentRun: session.currentRun, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface,
         onError: () => { /* Individual requests report typed failures via the server relay. */ } });
       function paint() { required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, createElement(Shell, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc,

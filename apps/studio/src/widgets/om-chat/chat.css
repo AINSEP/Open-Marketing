@@ -14,6 +14,7 @@
 }
 .om-jini-chat .jini-chat-pane {
   flex:1; min-height:0; min-width:0; width:100%;
+  grid-template-columns:minmax(0,1fr);
   --jini-chat-bg:var(--jini-panel-bg);
   --jini-chat-panel:var(--jini-panel-bg);
   --jini-chat-subtle:var(--jini-surface);
@@ -45,7 +46,7 @@
 .om-chat-header .om-chat-icon {
   display:grid; place-items:center; flex-shrink:0; padding:var(--jini-space-2);
   min-width:0; min-height:0; border:var(--jini-border-width) solid transparent;
-  border-radius:var(--jini-radius-sm); background:transparent; box-shadow:none;
+  border-radius:var(--jini-radius-sm); background:transparent; box-shadow:var(--jini-panel-shadow-flat);
   color:var(--jini-muted);
 }
 .om-chat-header .om-chat-icon:hover:enabled { background:var(--jini-surface); color:var(--jini-text); }
@@ -58,13 +59,15 @@
 }
 .om-chat-history-menu .jini-popover__item {
   display:flex; width:100%; text-align:left; gap:var(--jini-space-2);
-  padding:var(--jini-space-2); border:0; background:transparent; box-shadow:none;
+  padding:var(--jini-space-2); border:0; background:transparent; box-shadow:var(--jini-panel-shadow-flat);
 }
 .om-chat-history-menu .jini-popover__item.is-selected { background:var(--jini-accent-soft); }
 .om-chat-history-menu .jini-popover__body { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .om-chat-status { padding:var(--jini-space-2) var(--jini-space-4); font-size:var(--jini-font-size-xs); color:var(--jini-muted); }
 .om-chat-status:empty { display:none; }
 .om-chat-status p { margin:0; }
+.om-chat-empty-state { color:var(--jini-muted); font-size:var(--jini-font-size-base); }
+.om-chat-empty-state p { margin:0; }
 .om-chat-plugins { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); color:var(--jini-muted); }
 .om-chat-plugins button { border-radius:var(--jini-radius-pill); padding:var(--jini-space-1) var(--jini-space-2); min-height:0; font-weight:normal; }
 .om-chat-approval { border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius); padding:var(--jini-space-3); }
@@ -73,7 +76,7 @@
 .om-usage-evidence { color:var(--jini-muted); font-size:var(--jini-font-size-xs); }
 .om-chat-approval .approval-card {
   margin:var(--jini-space-3) 0 0; padding:0;
-  border:0; background:transparent; box-shadow:none;
+  border:0; background:transparent; box-shadow:var(--jini-panel-shadow-flat);
 }
 /* The shared card owns all controls; its exact JSON is presented in the collapsed details above. */
 .om-chat-approval .approval-card>header, .om-chat-approval .approval-card>.muted, .om-chat-approval .approval-card>pre { display:none; }
@@ -91,4 +94,4 @@ body:has(.om-jini-chat) .jini-runtime-dropup {
   .om-chat-header .om-chat-icon { min-width:var(--jini-space-8); min-height:var(--jini-space-8); }
 }
 
-.om-chat-effort { display:flex; align-items:center; gap:8px; padding:4px 0; font-size:12px; color:var(--jini-muted); }
+.om-chat-effort { display:flex; align-items:center; gap:var(--jini-space-2); padding:var(--jini-space-1) 0; font-size:var(--jini-font-size-xs); color:var(--jini-muted); }

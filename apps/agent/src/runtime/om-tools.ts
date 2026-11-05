@@ -65,6 +65,7 @@ async function awaitOperation(required: ToolExecution & { pending: Extract<ToolR
         const operation = await readOperation({ ...required, operationId: poll.operationId });
         if (operation.status === 'pending') continue;
         resolveCard({ ...required, card, operation });
+        if (operation.status === 'cancelled') throw new Error('Open Marketing cancelled this approval request. Do not retry unless the user asks.');
         if (operation.status !== 'completed') throw new Error('Approval operation interrupted');
         return { status: 'completed', output: operation.output };
     }

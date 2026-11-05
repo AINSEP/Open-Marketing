@@ -52,7 +52,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const spawnDouble = ((command: string, argv: readonly string[], options: { env?: NodeJS.ProcessEnv }) => {
   launches.push({ command, argv, env: options.env ?? {} }); queueMicrotask(() => { child.emit('spawn'); entered.resolve(); });
   return child as unknown as ChildProcess;
- }) as unknown as typeof spawn;
+ }) as typeof spawn;
  const bridge = { url: 'http://127.0.0.1:39999/mcp', token: 'offline-endpoint-only', async close() { bridgeClosed++; } };
  const catalog = { models: [{ id: model, label: model, identityKind: 'concrete' as const }], source: 'offline-fallback' as const,
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
@@ -87,6 +87,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id-' + ++id }, client, cli });
  return { runtime, cli, client, native, detection, request, context, child, root, home, launches, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
   entered: entered.promise, ended: ended.promise, deadlineController,
+  emitNative(input: Parameters<typeof lifecycle.emit>[0]['input']) { return lifecycle.emit({ runId: request.runId, input }); },
   async emitText({ text }: { text: string }) {
    if (required.adapter === 'structural') { await lifecycle.emit({ runId: request.runId, input: { event: 'agent', data: { type: 'text_delta', delta: text } } }); return; }
    const frames = runtimeId === 'codex' ? [{ type: 'item.completed', item: { id: 'message', type: 'agent_message', text } }]

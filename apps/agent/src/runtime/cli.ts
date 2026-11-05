@@ -26,7 +26,7 @@ function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRu
  return { runtimeId: agent.id, name: agent.name.slice(0, 80), installed: agent.available,
   authStatus: agent.authStatus ?? 'unknown', modelsSource: agent.modelsSource,
   models: agent.models.filter(model => model.id !== 'default' && (model.identityKind !== 'alias' || model.resolvedId !== undefined)).slice(0, 64).map(model => ({ id: model.identityKind === 'alias' ? model.resolvedId! : model.id, label: model.label.slice(0, 80),
-   ...(model.reasoning ? { reasoning: projectedEfforts({ efforts: model.reasoning, supportsEffort }) } : {}) })),
+   ...(model.reasoning ? { reasoning: projectedEfforts({ efforts: [...(agent.reasoningOptions ?? []).filter(effort => effort.id === 'default'), ...model.reasoning], supportsEffort }) } : {}) })),
   reasoningOptions: projectedEfforts({ efforts: agent.reasoningOptions ?? [], supportsEffort }),
   supportsNativeToolAccess: agent.supportsNativeToolAccess === true, fullAccessOnly: agent.fullCliAccessOnly === true,
   ...(agent.fullCliAccessNote ? { notice: agent.fullCliAccessNote } : {}), httpBridge: agent.mcpHttp === true,
@@ -63,11 +63,12 @@ export function safeCliArgv(required: { argv: readonly string[] }): string[] {
 }
 /** Native text is display only. Native tool receipts, approvals, stderr and usage are ignored. */
 function nativeEvent(required: { event: unknown; input: CliInput; failed(required: { category: string }): void }): boolean {
- const envelope = z.object({ event: z.string(), data: z.unknown() }).safeParse(required.event);
+ // RunLifecycle.emit accepts event/data, but stream delivers canonical kind/payload envelopes.
+ const envelope = z.object({ kind: z.string(), payload: z.unknown() }).safeParse(required.event);
  if (!envelope.success) { required.failed({ category: 'cli_failed' }); return false; }
- if (envelope.data.event === 'error') { required.failed({ category: 'cli_failed' }); return false; }
- if (envelope.data.event !== 'agent') return false;
- const data = z.object({ type: z.string() }).passthrough().safeParse(envelope.data.data);
+ if (envelope.data.kind === 'error') { required.failed({ category: 'cli_failed' }); return false; }
+ if (envelope.data.kind !== 'agent') return false;
+ const data = z.object({ type: z.string() }).passthrough().safeParse(envelope.data.payload);
  if (!data.success) { required.failed({ category: 'cli_failed' }); return false; }
  if (data.data.type !== 'text_delta') return false;
  const text = z.object({ type: z.literal('text_delta'), delta: z.string().max(65536) }).safeParse(data.data);
@@ -110,7 +111,8 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  }
  return { inventory,
   async run(input) {
-   await scan({ force: true });
+   // Jini owns discovery freshness. Only an explicit rescan bypasses its cache.
+   await scan({});
    const found = snapshot();
    if (!found.ok) throw { code: 'unavailable', category: 'missing_executable' };
    validateCliSelection({ input, inventory: found.value, native: required.native });
@@ -179,7 +181,7 @@ function nativeExecutor(required: { deps: Dependencies; input: CliInput; launche
    child.once('spawn', () => { required.launches.push(audit); if (required.launches.length > 32) required.launches.shift(); });
    boundNativeOutput({ child, failed: required.failed });
    return child;
-  }) as unknown as typeof spawn,
+  }) as typeof spawn,
   onCleanupFailure() { required.failed({ category: 'cli_failed' }); },
  });
 }
@@ -204,7 +206,7 @@ async function launchNative(required: { deps: Dependencies; executor: AgentExecu
  */
 function boundNativeOutput(required: { child: ChildProcess; failed(required: { category: string }): void }): void {
  let bytes = 0;
- const data = (chunk: Buffer | string): void => {
+ const data: Parameters<NonNullable<ChildProcess['stdout']>['on']>[1] = (chunk: Buffer | string): void => {
   bytes += Buffer.byteLength(chunk);
   if (bytes <= 2097152) return;
   required.child.stdout?.destroy(); required.child.stderr?.destroy(); required.failed({ category: 'cli_failed' });

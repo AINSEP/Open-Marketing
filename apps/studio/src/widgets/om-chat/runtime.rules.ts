@@ -5,6 +5,10 @@ import type { AssistantSettingsStatus } from '@open-marketing/contracts';
 const pickerPrefix = 'om-runtime:';
 const unselectedRuntime = pickerPrefix + 'unselected';
 export type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
+/** Native registry identity lets Jini own icons and compact model labels. API IDs stay opaque. */
+function pickerId(required: { runtime: Runtime }): string {
+  return required.runtime.mode === 'cli' ? required.runtime.runtimeId! : pickerPrefix + required.runtime.id;
+}
 
 /** Explicit preview inventory only; connected mode always reads the server catalogue. */
 export const sampleRuntimes: readonly Runtime[] = [
@@ -29,7 +33,7 @@ export function runtimeInventory(required: { sample: boolean; settings: Assistan
  * @complexity O(r*m), r <=32 providers and m <=64 models per server DTO. Pure, no failures/effects.
  */
 export function pickerAgents(required: { runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection }): ChatPaneAgent[] {
-  const agents = required.runtimes.map(runtime => ({ id: pickerPrefix + runtime.id, name: runtime.name,
+  const agents = required.runtimes.map(runtime => ({ id: pickerId({ runtime }), name: runtime.name,
     available: true, discoveryPending: runtime.discoveryPending, authStatus: runtime.mode === 'cli' && !runtime.diagnostic ? runtime.authStatus : 'unknown', diagnostic: runtime.diagnostic,
     version: [runtimeFactLabel({ runtime }), runtime.diagnostic].filter(Boolean).join(' · '), fullCliAccessOnly: runtime.fullAccessOnly, fullCliAccessNote: runtime.notice,
     models: runtime.models, reasoningOptions: runtime.models.find(model => model.id === required.selection.model)?.reasoning ?? runtime.reasoningOptions }));
@@ -39,7 +43,7 @@ export function pickerAgents(required: { runtimes: readonly Runtime[]; selection
 
 /** Only an advertised provider/model/effort becomes a server settings request. */
 export function runtimeChoice(required: { selection: ChatPaneAgentSelection; runtimes: readonly Runtime[] }) {
-  const runtime = required.runtimes.find(item => pickerPrefix + item.id === required.selection.agentId);
+  const runtime = required.runtimes.find(item => pickerId({ runtime: item }) === required.selection.agentId);
   const model = runtime?.models.find(item => item.id === required.selection.model);
   if (!runtime || !model && (runtime.available || runtime.mode !== 'cli')) return null;
   const efforts = model?.reasoning ?? runtime.reasoningOptions;
@@ -50,12 +54,13 @@ export function runtimeChoice(required: { selection: ChatPaneAgentSelection; run
 /** Map server-owned settings into Jini's controlled, data-only selection. */
 export function pickerSelection(required: { settings: AssistantSettingsStatus | null; runtimes: readonly Runtime[] }): ChatPaneAgentSelection {
   const settings = required.settings?.settings;
+  if (settings?.mode === 'sandbox') return { agentId: unselectedRuntime };
   const provider = settings?.mode === 'cli' ? 'cli:' + settings.runtimeId : settings?.provider;
   const runtime = required.runtimes.find(item => item.id === provider) ?? required.runtimes.find(item => !item.fullAccessOnly);
   const model = runtime?.models.find(item => item.id === required.settings?.settings.model) ?? runtime?.models[0];
   const efforts = model?.reasoning ?? runtime?.reasoningOptions ?? [];
   const reasoning = efforts.find(item => item.id === required.settings?.settings.effort)?.id ?? efforts[0]?.id;
-  return { agentId: runtime ? pickerPrefix + runtime.id : unselectedRuntime, ...(model ? { model: model.id } : {}), ...(reasoning ? { reasoning } : {}) };
+  return { agentId: runtime ? pickerId({ runtime }) : unselectedRuntime, ...(model ? { model: model.id } : {}), ...(reasoning ? { reasoning } : {}) };
 }
 
 /** A displayed fallback is not a persisted choice, and preview mode never implies vendor routing. */

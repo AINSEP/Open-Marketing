@@ -7,6 +7,31 @@ import { safeCliArgv, frozenCliArgv } from '../src/runtime/cli.js';
 import { handleControl } from '../src/inbound/control.js';
 
 for (const adapter of ['structural', 'jini'] as const) describe('CLI run contract / ' + adapter, () => {
+ it('accepts canonical lifecycle start/chunk envelopes without cancelling the CLI', async () => {
+  const f = await cliFixture({ adapter });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitNative({ event: 'stderr', data: { chunk: 'Private native diagnostic, never an OM failure by itself.' } });
+   await f.emitNative({ event: 'stdout', data: { chunk: 'Native protocol bytes' } });
+   expect(f.stopped).toEqual([]);
+   expect(f.publications.map(event => event.kind)).toEqual(['started']);
+   await f.emitText({ text: 'Canonical reply' }); await f.finish();
+   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+   expect(f.publications.map(event => event.kind)).toEqual(['started', 'delta', 'ended']);
+   expect(JSON.stringify(f.publications)).not.toContain('Private native diagnostic');
+  } finally { await f.close(); }
+ });
+ it('uses Jini discovery freshness during sends and forces refresh only on an explicit rescan', async () => {
+  const f = await cliFixture({ adapter }); const detect = vi.spyOn(f.native, 'detectAgents');
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   expect(detect).toHaveBeenCalledWith({}, { force: undefined });
+   await f.emitText({ text: 'Cached discovery reply' }); await f.finish();
+   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+   await f.cli.inventory({ refresh: true });
+   expect(detect).toHaveBeenLastCalledWith({}, { force: true });
+  } finally { detect.mockRestore(); await f.close(); }
+ });
  for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' streams ordered OM text, ignores native receipts and ends once', async () => {
   const f = await cliFixture({ adapter, runtimeId });
   try {
@@ -168,6 +193,17 @@ it('cold discovery returns pending facts immediately and a failed rescan cannot 
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error' }] }));
   expect(f.factories()).toBe(0);
  } finally { detection.resolve([f.detection]); await f.close(); }
+});
+it('retains the registry Default effort alongside a model’s advertised reasoning levels', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ f.detection.reasoningOptions = [{ id: 'default', label: 'Default' }, { id: 'high', label: 'High' }];
+ f.detection.models = [{ id: f.context.settings.model, label: 'Concrete model', reasoning: [{ id: 'high', label: 'High' }] }];
+ try {
+  await f.cli.inventory({});
+  await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [
+   { models: [{ reasoning: [{ id: 'default', label: 'Default' }, { id: 'high', label: 'High' }] }] },
+  ] } }));
+ } finally { await f.close(); }
 });
 
 it('the Antigravity metadata fallback repeats Jini’s exact notice and remains deferred', () => {
