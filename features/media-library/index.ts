@@ -18,3 +18,6 @@ export type { JiniAssetImportDependencies } from './src/import-adapter.js';
 export { createImageInspectionAdapter, createMemoryImageInspection, DEFAULT_IMAGE_LIMITS } from './src/image-inspection.js';
 export type { ImageInspectionPort } from './src/ports.js';
 export type { ImageInspection, ImageInspectionLimits } from './src/types.js';
+
+/** Shared canonical CMS record boundary for host persistence and media adapters. */
+export { recordSchema as canonicalMediaRecordSchema } from './src/validation.js';
