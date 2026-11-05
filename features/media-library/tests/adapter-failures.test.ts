@@ -1,7 +1,7 @@
 import { it, expect, vi } from 'vitest';
 import { InMemoryBlobStore } from '@jini-ai/cms/media';
-import type { MediaProvenance } from '@jini-ai/cms/media';
-import { createJiniBlobStore, createJiniMediaAdapter, createJiniImageTransform, createMemoryImageInspection, createMemoryMediaObserver, createMemoryMediaRepo } from '../index.js';
+import type { z } from 'zod';
+import { canonicalMediaRecordSchema, createJiniBlobStore, createJiniMediaAdapter, createJiniImageTransform, createMemoryImageInspection, createMemoryMediaObserver, createMemoryMediaRepo } from '../index.js';
 import { bytes, context, dependencies, digest, seedAsset, value } from './fixtures.js';
 
 it('published Jini composition uses the injected epoch clock for canonical timestamps', async () => {
@@ -31,7 +31,7 @@ it.each([
   { kind: 'picked-folder', path: 'images/image.png' },
   { kind: 'upload' }, { kind: 'upload', path: 'image.png' },
   { kind: 'generated' }, { kind: 'generated', path: 'outputs/image.png' },
-] satisfies MediaProvenance[])('retains CMS source metadata: %j', async provenance => {
+] satisfies NonNullable<z.infer<typeof canonicalMediaRecordSchema>['source']['provenance']>[])('retains CMS source metadata: %j', async provenance => {
   const deps = dependencies(); const asset = await seedAsset({ deps });
   const port = createJiniMediaAdapter({ scope: context.scope, dependencies: deps });
   const record = { ...asset.record, source: { ...asset.record.source, contentType: 'image/png', provenance } };
