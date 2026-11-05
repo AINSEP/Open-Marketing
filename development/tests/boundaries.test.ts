@@ -28,6 +28,12 @@ describe('boundary conformance', () => {
  it.each(['apps/studio/src/pages/other/ui.tsx','apps/studio/src/features/other/index.ts'])('FSD forbidden edge %s fails', to => expect(edgeViolations({ from: 'apps/studio/src/features/current/ui.tsx', to, specifier: '../other', packages })).toContain('fsd-edge'));
  it.each(['development/parked/render/src/index.ts','features/jobs/tests/helper.ts'])('production edge %s fails', to => expect(edgeViolations({ from: 'apps/server/src/index.ts', to, specifier: './helper', packages })).toContain('production-to-nonproduction'));
  it('sibling relative source fails', () => expect(edgeViolations({ from: 'apps/server/src/index.ts', to: '../Jini/src/index.ts', specifier: '../../../Jini/src/index.ts', packages })).toContain('sibling-source'));
+ it('allows only the daemon surface-exchanges server import', () => {
+  const edge = { from: 'apps/server/src/composition/index.ts', to: 'node_modules/@jini-ai/daemon/surface-exchanges', packages };
+  expect(edgeViolations({ ...edge, specifier: '@jini-ai/daemon/surface-exchanges' })).toEqual([]);
+  for (const specifier of ['@jini-ai/daemon', '@jini-ai/daemon/agent-executor', '@jini-ai/daemon/surface-exchanges/other', '@jini-ai/daemon/surface-exchanges.js', '@jini-ai/agent-runtime'])
+   expect(edgeViolations({ ...edge, specifier })).toContain('server-agent-runtime');
+ });
  it('relocation changes one glob and leaves consumer spelling/graph unchanged', async () => {
   const root = mkdtempSync(join(tmpdir(),'om-relocate-'));
   try {
