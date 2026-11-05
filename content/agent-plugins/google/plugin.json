@@ -25,6 +25,16 @@
         "saveKind": "api-key",
         "saveTarget": "google"
       }],
+      "cliRuntimes": [
+        {
+          "runtimeId": "antigravity",
+          "label": "Gemini (Antigravity)",
+          "fullAccessOnly": true,
+          "notice": "Gemini (Antigravity) always runs with full access to this computer, like running it in your own terminal. Pick Claude or Codex if you want the tool limits.",
+          "execution": "deferred",
+          "reason": "Antigravity execution deferred: persistent bridge registration and an OM-compatible stdio callback host are required. Output is buffered until close."
+        }
+      ],
       "modelProvider": {
         "protocol": "google",
         "endpoint": "https://generativelanguage.googleapis.com",

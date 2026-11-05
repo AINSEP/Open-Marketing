@@ -1,4 +1,4 @@
-import { parseBoundary, runEventSchema, eventSubscriptionSchema } from "@open-marketing/contracts";
+import { cliInventorySchema, parseBoundary, runEventSchema, eventSubscriptionSchema } from "@open-marketing/contracts";
 import type { Outcome, RunEvent, ObserverPort } from "@open-marketing/contracts";
 import { z } from 'zod';
 import { requestOm, type HttpRuntime, type HttpSession } from '../cli/http.js';
@@ -50,6 +50,8 @@ export function createAgentControlClient(required: { baseUrl: string; token: str
  return {
   health: () => requestOm({ session: session({ correlationId: required.runtime.ids.next({}), traceId: required.runtime.ids.next({}) }),
    route: { method: 'GET', path: '/internal/v1/health', schema: z.strictObject({ protocolVersion: z.literal(1), ready: z.literal(true), runtime: z.literal('available') }) } }),
+  inventory: (input: { refresh?: boolean } = {}) => requestOm({ session: session({ correlationId: required.runtime.ids.next({}), traceId: required.runtime.ids.next({}) }),
+   route: { method: 'GET', path: '/internal/v1/cli-runtimes' + (input.refresh ? '?refresh=true' : ''), schema: cliInventorySchema } }),
   start: (input: StartRunRequest) => requestOm({ session: session(input.context), route: { method: 'POST', path: '/internal/v1/runs', schema: receipt }, body: input }),
   cancel: (input: { request: CancelRunRequest; correlationId: string; traceId: string }) => requestOm({ session: session(input),
    route: { method: 'POST', path: '/internal/v1/runs/:id/cancel', schema: cancelled }, id: input.request.runId, body: input.request }),

@@ -78,9 +78,6 @@
 /* The shared card owns all controls; its exact JSON is presented in the collapsed details above. */
 .om-chat-approval .approval-card>header, .om-chat-approval .approval-card>.muted, .om-chat-approval .approval-card>pre { display:none; }
 .om-chat-approval pre { white-space:pre-wrap; overflow-wrap:anywhere; }
-/* Removable Jini 0.6.12 adapter: inventory mode supplies the model/effort bar, but OM
-   has one server transport. Its local/API mode switches would advertise nonexistent paths. */
-body:has(.om-jini-chat) .jini-runtime-mode { display:none; }
 body:has(.om-jini-chat) .jini-runtime-popover,
 body:has(.om-jini-chat) .jini-runtime-dropup {
   --jini-chat-panel:var(--jini-panel-bg); --jini-chat-subtle:var(--jini-surface);
@@ -93,3 +90,5 @@ body:has(.om-jini-chat) .jini-runtime-dropup {
   .om-jini-chat.chat-panel { position:fixed; inset:0; height:100dvh; width:100%; z-index:4; border:0; }
   .om-chat-header .om-chat-icon { min-width:var(--jini-space-8); min-height:var(--jini-space-8); }
 }
+
+.om-chat-effort { display:flex; align-items:center; gap:8px; padding:4px 0; font-size:12px; color:var(--jini-muted); }

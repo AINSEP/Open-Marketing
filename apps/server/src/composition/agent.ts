@@ -11,14 +11,14 @@ import { createAgentControlClient } from '../agent-client/index.js';
 import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns } from '../runs.js';
 import type { OwnerRunPort } from '../ports.js';
-import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema } from '@open-marketing/contracts';
+import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema } from '@open-marketing/contracts';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
 
 type RunPage = z.infer<typeof routes.runEvents.schema>;
 type RunStatus = RunPage['status'];
-interface LocalRun { context: CallContext; grant: RunGrantMetadata; status: RunStatus; events: RunEvent[]; mode: 'sandbox' | 'model'; bytes: number; writes: Promise<void> }
+interface LocalRun { context: CallContext; grant: RunGrantMetadata; status: RunStatus; events: RunEvent[]; mode: 'sandbox' | 'model' | 'cli'; bytes: number; writes: Promise<void> }
 interface AgentChild { origin: string; pid: number; stop(required: Record<string, never>): Promise<Outcome<void>> }
 /** Concrete process/fetch effects are replaceable by the shared in-memory integration harness. */
 export interface AgentEffects {
@@ -90,10 +90,11 @@ async function stopChild(required: { child: ChildProcess; directory: string; run
 }
 
 /** Node binding stays in server composition. The child gets a fresh cwd and exactly five OM
- * environment values: no inherited PATH, HOME, vendor settings, product DB path or owner token.
+ * environment values plus validated host login identity. No server vendor keys, product DB path or owner token.
  * @example const effects = createNodeAgentEffects({ projectRoot, ids });
  */
-export function createNodeAgentEffects(required: { projectRoot: string; ids: IdPort }): AgentEffects {
+export function createNodeAgentEffects(required: { projectRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>> }): AgentEffects {
+    const hostEnvironment = agentHostEnvironment({ env: required.hostEnvironment ?? {} });
     const runtime: HttpRuntime = { fetch, ids: required.ids, env: {}, deadline: { create({ timeoutMs }) {
         const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
         return { signal: controller.signal, dispose: () => clearTimeout(timer) };
@@ -104,7 +105,7 @@ export function createNodeAgentEffects(required: { projectRoot: string; ids: IdP
         try {
             directory = await mkdtemp(join(tmpdir(), 'om-agent-'));
             child = spawn(process.execPath, [join(required.projectRoot, 'apps/agent/dist/composition/serve.js')], {
-                cwd: directory, env: { OM_MODE: 'local-sandbox', OM_AGENT_SERVER_URL: input.serverUrl,
+                cwd: directory, env: { ...hostEnvironment, OM_MODE: 'local-sandbox', OM_AGENT_SERVER_URL: input.serverUrl,
                     OM_AGENT_INSTANCE_ID: input.instanceId, OM_AGENT_CONTROL_TOKEN: input.controlToken, OM_AGENT_GRANT_KEY: input.grantKey },
                 stdio: ['ignore', 'pipe', 'pipe'], shell: false,
             });
@@ -158,6 +159,7 @@ function validModelPayload(required: { event: RunEvent }): boolean {
     const { kind, payload } = required.event;
     switch (kind) {
         case 'delta': return z.strictObject({ text: z.string().max(65536) }).safeParse(payload).success;
+        case 'error': return cliFailureSchema.safeParse(payload).success || sandboxEvent.safeParse({ kind, payload }).success;
         case 'tool_requested': return toolRequestedPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
         case 'tool_result': return toolResultPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
         default: return sandboxEvent.safeParse({ kind, payload }).success;
@@ -173,9 +175,9 @@ function terminalStatus(required: { kind: RunEvent['kind'] }): RunStatus {
     }
 }
 
-/** This fixture has exactly started→delta→ended, or a terminal cancellation/error. */
+/** Sandbox has three fixed events; model and CLI turns share the ordered multi-event path. */
 function orderedEvent(required: { run: LocalRun; event: RunEvent }): boolean {
-    if (required.run.mode === 'model') return required.run.events.length === 0 ? required.event.kind === 'started' || required.event.kind === 'error' : required.event.kind !== 'started';
+    if (required.run.mode !== 'sandbox') return required.run.events.length === 0 ? required.event.kind === 'started' || required.event.kind === 'error' : required.event.kind !== 'started';
     return required.event.kind === 'error' || required.event.kind === 'cancelled'
         || required.event.kind === ['started', 'delta', 'ended'][required.run.events.length];
 }
@@ -316,10 +318,10 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
     }
 
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
-    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string }): ReturnType<OwnerRunPort['start']> {
+    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string }): ReturnType<OwnerRunPort['start']> {
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: required.ids.next({}), agentInstanceId: instanceId,
             scope: structuredClone(input.context.scope), conversationId: input.conversationId, runId: input.runId,
-            capabilities: input.mode === 'model' ? ['context', 'events', 'model', 'tools'] : ['context', 'events'],
+            capabilities: input.mode === 'sandbox' ? ['context', 'events'] : ['context', 'events', input.mode, 'tools'],
             expiresAt: input.expiresAt, authenticationEpoch: required.clock.now({}), revoked: false };
         const context: CallContext = { ...structuredClone(input.context), runId: input.runId, principal: { kind: 'agent', agentInstanceId: instanceId, runId: input.runId } };
         const bound = required.frontend?.bindRun({ ...input, context });
@@ -329,7 +331,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const started = await client!.start({ protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
-            ...(input.mode === 'model' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken });
+            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken });
         if (!started.ok || started.value.runId !== input.runId) {
             await terminate({ run, status: 'interrupted' });
             return failure({ code: 'unavailable', message: 'Agent start failed; no automatic retry' });
@@ -376,6 +378,9 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         },
     };
     return { owner, grants, callbacks,
+        inventory(input: { refresh?: boolean }) {
+            return client ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable' }));
+        },
         /** Recheck current run authority at every tool dispatch and owner continuation. */
         authorize(input: { context: CallContext }): Outcome<void> {
             const owned = ownerRun({ context: input.context, runId: input.context.runId ?? '' });
@@ -403,4 +408,9 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             return stopping;
         },
     };
+}
+
+/** Project injected host identity through the same schema used by the agent composition. */
+export function agentHostEnvironment(required: { env: Readonly<Record<string, string | undefined>> }): import('@open-marketing/contracts').CliHostEnvironment {
+ return cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, required.env[key]])));
 }

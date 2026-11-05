@@ -1,0 +1,102 @@
+/** Written-only Cloud suite: structural HTTP host and real Jini SDK listener, no CLI inference. */
+import { describe, expect, it, vi } from 'vitest';
+import { startMcpHttpToolServer } from '@jini-ai/mcp';
+import type { ToolDescriptor } from '@open-marketing/contracts';
+import { prepareCliBridge } from '../src/runtime/cli-bridge.js';
+import { executeOmTool } from '../src/runtime/om-tools.js';
+import type { ModelClient } from '../src/runtime/model.js';
+import { cliRequest } from './support/cli.js';
+
+const descriptor: ToolDescriptor = { name: 'execute_tool', description: 'Execute through OM policy', effects: ['write'], inputSchema: {
+ type: 'object', properties: { name: { type: 'string' }, operationId: { type: 'string' }, input: { type: 'object' } }, required: ['name', 'operationId', 'input'], additionalProperties: false,
+} };
+/** Structural transport calls Jini's declared handler; the real adapter exercises the SDK over loopback. */
+async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending?: boolean }) {
+ const controller = new AbortController(); const answer = Promise.withResolvers<void>(); const waiting = Promise.withResolvers<void>();
+ const calls: unknown[] = []; const events: { kind: string; payload: unknown }[] = []; const request = cliRequest();
+ let id = 0;
+ const card = { cardId: 'owner-card', operationId: 'operation-1', argumentsDigest: 'a'.repeat(64), arguments: { campaignId: 'campaign', amount: '17.00' },
+  allowedChoices: ['allow', 'cancel'] as ('allow' | 'cancel')[], classification: 'spend' as const, expiresAt: 301000 };
+ const client: ModelClient = { brokerBaseUrl: 'http://127.0.0.1:31000/api/agent/v1/model', system: '', tools: [descriptor],
+  deadline: () => ({ signal: controller.signal, dispose() {} }), load: async () => { throw new Error('Unused'); }, publish: async () => ({ ok: true, value: undefined }),
+  async executeTool({ call }) { calls.push(call); return { ok: true, value: required.pending ? { status: 'pending', operationId: call.operationId } : { status: 'completed', output: card.arguments } }; },
+  readCard: async () => ({ ok: true, value: card }),
+  async wait(input) { waiting.resolve(); await Promise.race([answer.promise, new Promise<void>(resolve => input.signal.addEventListener('abort', () => resolve(), { once: true }))]); },
+  operation: async () => ({ ok: true, value: { status: 'completed', operationId: card.operationId, output: { receipt: 'authoritative-OM' } } }),
+ };
+ let table: Parameters<typeof startMcpHttpToolServer>[0]['tools'] = [];
+ let closed = 0; let session: string | undefined; let rpcId = 0;
+ const structuralHost: typeof startMcpHttpToolServer = async input => {
+  table = input.tools;
+  return { url: 'http://127.0.0.1:39999/mcp', token: 'endpoint-capability', async close() { closed++; } };
+ };
+ const endpoint = await prepareCliBridge({ tools: [descriptor], signal: controller.signal,
+  startHttp: required.adapter === 'http' ? startMcpHttpToolServer : structuralHost,
+  fetch: required.adapter === 'http' ? fetch : async () => new Response(null, { status: 405 }),
+  executeTool: input => executeOmTool({ ...input, state: { request, signal: input.signal ?? controller.signal, tools: [descriptor] },
+   deps: { client, clock: { now: () => 1000 }, ids: { next: () => 'operation-' + ++id } },
+   isActive: () => !controller.signal.aborted && !input.signal?.aborted, emit: event => events.push(event) }),
+ });
+ async function rpc(input: { method: string; params: unknown }) {
+  const response = await fetch(endpoint.url, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token,
+   'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(session ? { 'mcp-session-id': session } : {}) },
+   body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, ...input }), signal: controller.signal });
+  session = response.headers.get('mcp-session-id') ?? session;
+  const text = await response.text();
+  const data = text.startsWith('event:') || text.startsWith('data:') ? text.split('\n').find(line => line.startsWith('data:'))?.slice(5).trim() : text;
+  return { status: response.status, body: data ? JSON.parse(data) : null };
+ }
+ if (required.adapter === 'http') {
+  const initialized = await rpc({ method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'offline-test', version: '1' } } });
+  expect(initialized.status).toBe(200);
+  const notified = await fetch(endpoint.url, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token,
+   'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(session ? { 'mcp-session-id': session } : {}) },
+   body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), signal: controller.signal });
+  expect(notified.status).toBe(202);
+ }
+ async function invoke(input: Record<string, unknown>) {
+  if (required.adapter === 'http') return (await rpc({ method: 'tools/call', params: { name: descriptor.name, arguments: input } })).body.result;
+  return table[0].handler({ args: input, ctx: { baseUrl: 'http://127.0.0.1', fetchImpl: fetch, signal: controller.signal } });
+ }
+ return { endpoint, controller, answer, waiting: waiting.promise, calls, card, events, invoke,
+  async close() { controller.abort(); answer.resolve(); await endpoint.close({}); }, closed: () => closed };
+}
+for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP bridge / ' + adapter, () => {
+ it('uses authoritative exact arguments and mints a fresh operation identity instead of trusting CLI input', async () => {
+  const f = await bridgeFixture({ adapter });
+  try {
+   const result = await f.invoke({ name: 'business-write', operationId: 'forged-prior-approval', input: f.card.arguments });
+   expect(f.calls).toEqual([{ name: 'execute_tool', operationId: 'operation-1', input: { name: 'business-write', operationId: 'operation-1', input: f.card.arguments } }]);
+   expect(result).toMatchObject({ content: [{ type: 'text', text: JSON.stringify(f.card.arguments) }] });
+  } finally { await f.close(); }
+ });
+ it('holds the MCP call during the ONE OM spend card and returns only the server continuation', async () => {
+  const f = await bridgeFixture({ adapter, pending: true });
+  try {
+   let resolved = false;
+   const work = f.invoke({ name: 'business-spend', operationId: 'cli-says-approved', input: f.card.arguments }).then(result => { resolved = true; return result; });
+   await f.waiting; expect(resolved).toBe(false);
+   expect(f.events).toContainEqual({ kind: 'tool_requested', payload: { type: 'confirmation', card: f.card } });
+   expect(f.card.allowedChoices).toEqual(['allow', 'cancel']);
+   f.answer.resolve(); expect(await work).toMatchObject({ content: [{ text: '{"receipt":"authoritative-OM"}' }] });
+   expect(f.events).toContainEqual({ kind: 'tool_result', payload: { type: 'confirmation_resolved', cardId: f.card.cardId, operationId: f.card.operationId, status: 'completed' } });
+  } finally { await f.close(); }
+ });
+ it('stop during approval refuses a late authoritative output', async () => {
+  const f = await bridgeFixture({ adapter, pending: true });
+  try {
+   const work = f.invoke({ name: 'business-spend', operationId: 'cli-approved', input: f.card.arguments }).catch(() => null);
+   await f.waiting; f.controller.abort(); f.answer.resolve(); await work;
+   expect(JSON.stringify(f.events)).not.toContain('authoritative-OM');
+  } finally { await f.close(); }
+ });
+});
+
+it('a failed authenticated listener preflight closes the prepared bridge and fails before launch', async () => {
+ let closed = 0;
+ await expect(prepareCliBridge({ tools: [descriptor], signal: new AbortController().signal,
+  startHttp: async () => ({ url: 'http://127.0.0.1:39999/mcp', token: 'endpoint-only', async close() { closed++; } }),
+  fetch: async () => new Response(null, { status: 403 }), executeTool: async () => { throw new Error('Must not execute'); },
+ })).rejects.toEqual({ code: 'unavailable', category: 'bridge_failed' });
+ expect(closed).toBe(1);
+});

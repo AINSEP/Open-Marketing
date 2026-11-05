@@ -76,11 +76,11 @@ it('loads the chosen server conversation into Jini and uses server model choices
     await user.click(screen.getByRole('button', { name: 'Saved chat' }));
     expect(await screen.findByText('Saved answer from the server')).toBeDefined();
     const hook = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
-    expect(hook.result.current.pane.agents?.[0].models).toContainEqual(models[0]);
-    await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-model:acme-models', model: 'fixture-model' }); });
+    expect(hook.result.current.pane.byokRuntime?.models).toContainEqual({ id: 'acme-models / fixture-model', label: 'Acme models · Fixture model from server', provider: 'acme-models', model: 'fixture-model' });
+    await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-runtime:acme-models', model: 'fixture-model' }); });
     expect(writes).toEqual([{ mode: 'model', provider: 'acme-models', model: 'fixture-model', connectionId: 'connection' }]);
-    expect(hook.result.current.pane.selection?.agentId).toBe('om-model:acme-models');
-    await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-model:acme-models', model: 'unadvertised-model' }); });
+    expect(hook.result.current.pane.selection?.agentId).toBe('om-runtime:acme-models');
+    await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-runtime:acme-models', model: 'unadvertised-model' }); });
     expect(writes).toHaveLength(1); hook.unmount();
   } finally { host.dispose(); }
 });

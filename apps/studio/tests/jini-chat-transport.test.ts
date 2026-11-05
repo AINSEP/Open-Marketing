@@ -16,10 +16,10 @@ function recorder() {
     onError: error => errors.push(error.message), onDone() { completions++; done.resolve(); } };
   return { events, statuses, errors, handlers, done: done.promise, completions: () => completions };
 }
-function fixture({ kind, terminal = 'ended' }: { kind: 'memory' | 'http'; terminal?: 'ended' | 'cancelled' | 'error' }) {
+function fixture({ kind, terminal = 'ended', mode = 'model' }: { kind: 'memory' | 'http'; mode?: 'model' | 'cli'; terminal?: 'ended' | 'cancelled' | 'error' }) {
   const host = testRuntime(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let starts = 0, cancellations = 0; const cursors: number[] = [], prompts: string[] = [];
-  const receipt = { runId: 'run', status: 'pending' as const, expiresAt: 301000, conversationId: 'chat' };
+  const receipt = { runId: 'run', mode, status: 'pending' as const, expiresAt: 301000, conversationId: 'chat' };
   const status = { ended: 'completed', cancelled: 'cancelled', error: 'interrupted' }[terminal];
   const usage = { kind: 'usage' as const, durationMs: 8000, costUsdMicros: '70000', totalCostUsdMicros: '580000', complete: false, costBasis: 'estimated' as const };
   async function pause({ signal }: { signal?: AbortSignal }) {
@@ -56,9 +56,9 @@ function fixture({ kind, terminal = 'ended' }: { kind: 'memory' | 'http'; termin
   return { host, api, session, input, entered: entered.promise, release: () => release.resolve(), starts: () => starts, cancellations: () => cancellations, cursors, prompts };
 }
 
-describe.each(['memory', 'http'] as const)('%s session-backed Jini transport', kind => {
+describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' }, { kind: 'memory', mode: 'cli' }, { kind: 'http', mode: 'cli' }] as const)('$kind $mode session-backed Jini transport', ({ kind, mode }) => {
   it('returns acceptance before completion and retains reported usage with explicit estimate provenance', async () => {
-    const f = fixture({ kind }), r = recorder();
+    const f = fixture({ kind, mode }), r = recorder();
     try {
       expect(await f.session.transport.startRun(f.input, r.handlers)).toEqual({ runId: 'run' }); await f.entered;
       expect(r.completions()).toBe(0); expect(await f.session.transport.fetchRunStatus('run')).toBe('running');
@@ -71,7 +71,7 @@ describe.each(['memory', 'http'] as const)('%s session-backed Jini transport', k
     } finally { f.release(); f.session.dispose(); }
   });
   it('detaches without cancelling, then reattaches from the cursor without another start', async () => {
-    const f = fixture({ kind }), first = recorder(), next = recorder(), controller = new AbortController();
+    const f = fixture({ kind, mode }), first = recorder(), next = recorder(), controller = new AbortController();
     try {
       await f.session.transport.startRun({ ...f.input, signal: controller.signal }, first.handlers); await f.entered;
       controller.abort(); expect(f.cancellations()).toBe(0); await vi.waitFor(() => expect(f.host.pending()).toBe(0));
@@ -83,7 +83,7 @@ describe.each(['memory', 'http'] as const)('%s session-backed Jini transport', k
     } finally { f.release(); f.session.dispose(); }
   });
   it('reattaches an existing server run without ever calling start', async () => {
-    const f = fixture({ kind }), r = recorder();
+    const f = fixture({ kind, mode }), r = recorder();
     try {
       await f.session.transport.reattachRun('run', r.handlers, { signal: f.input.signal });
       await f.entered; f.release(); await r.done;
@@ -92,7 +92,7 @@ describe.each(['memory', 'http'] as const)('%s session-backed Jini transport', k
     } finally { f.release(); f.session.dispose(); }
   });
   it('Stop requests cancellation and emits one canceled terminal callback', async () => {
-    const f = fixture({ kind }), r = recorder();
+    const f = fixture({ kind, mode }), r = recorder();
     try {
       await f.session.transport.startRun(f.input, r.handlers); await f.entered;
       await f.session.transport.stopRun('run'); await r.done; f.release();
@@ -101,7 +101,7 @@ describe.each(['memory', 'http'] as const)('%s session-backed Jini transport', k
     } finally { f.release(); f.session.dispose(); }
   });
   it.each([['cancelled', 'canceled'], ['error', 'failed']] as const)('maps %s without claiming success', async (terminal, expected) => {
-    const f = fixture({ kind, terminal }), r = recorder();
+    const f = fixture({ kind, mode, terminal }), r = recorder();
     try {
       await f.session.transport.startRun(f.input, r.handlers); f.release(); await r.done;
       expect(r.statuses.at(-1)).toBe(expected); expect(r.completions()).toBe(1); expect(r.errors).toHaveLength(terminal === 'error' ? 1 : 0);
@@ -140,4 +140,21 @@ it('rejects invalid image attachments before starting a run', async () => {
     await expect(f.session.transport.startRun({ ...f.input, attachments: [{ path: 'image', name: 'image.png', kind: 'image' }] }, recorder().handlers)).rejects.toThrow('Invalid attachment.');
     expect(f.starts()).toBe(0);
   } finally { f.session.dispose(); }
+});
+
+it.each(['missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cli_failed'] as const)('renders a sanitized CLI %s failure through the same transport', async category => {
+ const host = testRuntime(); const base = createSampleStudioApi({ runtime: host.runtime });
+ const api = { ...base, async start() { return { ok: true as const, value: { runId: 'run', status: 'pending' as const, mode: 'cli' as const, expiresAt: 301000 } }; },
+  async *events() { yield { ok: true as const, value: { ...event({ sequence: 1, kind: 'error' }), payload: { code: 'unavailable', category } } }; },
+  async runStatus() { return { ok: true as const, value: { runId: 'run', status: 'interrupted' as const } }; },
+ };
+ const session = createChatSession({ api, runtime: host.runtime, async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
+ const r = recorder();
+ try {
+  await session.transport.startRun({ history: [{ id: 'user', role: 'user', content: 'offline request' }], signal: new AbortController().signal }, r.handlers);
+  await r.done; expect(session.getSnapshot().mode).toBe('cli'); expect(session.getSnapshot().status).toBe('unavailable');
+  expect(r.errors[0]).not.toContain('Unsafe or invalid event'); expect(r.errors[0]).not.toContain('private stderr');
+  if (category === 'bridge_failed') expect(r.errors[0]).toContain('Inference was not started');
+  if (category === 'login_required') expect(r.errors[0]).toContain('terminal');
+ } finally { session.dispose(); }
 });

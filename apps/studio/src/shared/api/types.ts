@@ -82,7 +82,7 @@ export interface StudioSnapshot {
   readonly pages?: StudioPages;
 }
 /** A run receipt carries lifecycle metadata, never a vendor or bearer credential. */
-export interface StudioRun { readonly runId: string; readonly status: "requested" | "pending"; readonly expiresAt: number; readonly conversationId?: string; readonly mode?: "sandbox" | "model" }
+export interface StudioRun { readonly runId: string; readonly status: "requested" | "pending"; readonly expiresAt: number; readonly conversationId?: string; readonly mode?: "sandbox" | "model" | "cli" }
 export type StudioPayload = A2uiSurfacePayload
   | { readonly type: "message"; readonly message: ChatMessage }
   | { readonly type: "confirmation"; readonly card: ConfirmationCard }
@@ -128,7 +128,7 @@ export interface StudioApiPort {
   };
   conversations?(required: { signal?: AbortSignal; trace?: StudioTrace; cursor?: string }): Promise<Outcome<ConversationList>>;
   conversation?(required: { conversationId: string; signal?: AbortSignal; trace?: StudioTrace; cursor?: string }): Promise<Outcome<Conversation>>;
-  settings?(required: { signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
+  settings?(required: { refresh?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
   setSettings?(required: { settings: AssistantSettings; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
   snapshot(required: { signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<StudioSnapshot>>;
   attachments?: { upload(required: { file: File; signal: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ChatAttachmentRef>> };

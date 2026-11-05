@@ -3,7 +3,7 @@ import { conversionSettingsStatusSchema, mailProviderSelectionSchema, mailProvid
 import { z } from "zod";
 import { oauthStartResultSchema, oauthStatusSchema } from '../integration-oauth-contracts.js';
 import {
-  assistantUsageSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
+  cliLaunchAuditSchema, assistantUsageSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
   toolDescriptorSchema, toolOperationSchema, toolResultSchema,
 } from "@open-marketing/contracts";
 import type { AppError, Outcome } from "@open-marketing/contracts";
@@ -27,6 +27,7 @@ const studioSnapshot = z.strictObject({
  * App-local read models stay outside the pure shared contracts package.
  */
 export const routes = {
+  cliLaunches: { method: 'GET', path: '/api/assistant/cli-launches', schema: z.array(cliLaunchAuditSchema).max(32) },
   tools: { method: 'GET', path: '/api/tools', schema: toolDescriptorSchema.array().max(100) },
   describeTool: { method: 'GET', path: '/api/tools/describe/:id', schema: toolDescriptorSchema },
   callTool: { method: 'POST', path: '/api/tools/call', schema: toolResultSchema },
@@ -63,7 +64,7 @@ export const routes = {
   acknowledgeAlert: { method: "POST", path: "/api/alerts/acknowledge", schema: z.strictObject({ status: z.literal("acknowledged") }) },
   allowance: { method: "GET", path: "/api/safety/allowance", schema: allowance },
   uploadAttachment: { method: 'POST', path: '/api/attachments', schema: chatAttachmentSchema },
-  ask: { method: "POST", path: "/api/runs", schema: z.strictObject({ runId: idSchema, status: z.enum(["requested", "pending"]), expiresAt: epochSchema.optional(), conversationId: idSchema.optional(), mode: z.enum(['sandbox', 'model']).optional() }) },
+  ask: { method: "POST", path: "/api/runs", schema: z.strictObject({ runId: idSchema, status: z.enum(["requested", "pending"]), expiresAt: epochSchema.optional(), conversationId: idSchema.optional(), mode: z.enum(['sandbox', 'model', 'cli']).optional() }) },
   conversations: { method: "GET", path: "/api/conversations", schema: conversationListSchema },
   conversation: { method: "GET", path: "/api/conversations/:id", schema: conversationSchema },
   createConversation: { method: "POST", path: "/api/conversations", schema: conversationSchema.shape.conversation },

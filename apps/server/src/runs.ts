@@ -19,7 +19,7 @@ export type AssistantDatabase = JiniDatabase & {
  om_assistant_events: { run_id: string; sequence: number; event_id: string; event_json: string };
 };
 type Receipt = Awaited<ReturnType<OwnerRunPort['start']>>;
-type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model'; expiresAt: number };
+type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number };
 /** Extends the existing process controller; scope, grants and revocation stay with OM. */
 export interface AssistantRuns {
  start(required: { context: CallContext; prompt: string; attachments?: ChatAttachmentRef[]; conversationId?: string; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
@@ -106,7 +106,7 @@ async function prepareRun(required: { deps: Dependencies; context: CallContext; 
 
    const settings = await deps.conversations.settings({ context });
    if (!settings.ok) return settings;
-   if (!settings.value.ready) return localFailure({ message: 'Selected model connection is not ready. Choose Sandbox or reconnect in Integrations.' });
+   if (!settings.value.ready) return localFailure({ message: 'Selected runtime is not ready. Review its availability and sign-in status in the picker.' });
    const conversation = requestedConversationId ? await deps.conversations.store({ context }).get({ id: requestedConversationId }) : null;
    if (requestedConversationId && !conversation) return localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
    const created = conversation ? { ok: true as const, value: { conversationId: conversation.id } } : await deps.conversations.create({ context });
@@ -157,10 +157,10 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
 /** Current-turn references are validated before durable acceptance or process/model launch.
  * At most four scoped byte reads; invalid batches accept no logical user turn. @complexity O(total bytes), <=4 MiB returned.
  */
-async function acceptAttachments(required: { deps: Dependencies; context: CallContext; attachments?: ChatAttachmentRef[]; mode: 'sandbox' | 'model' }): Promise<Outcome<ChatAttachmentRef[]>> {
+async function acceptAttachments(required: { deps: Dependencies; context: CallContext; attachments?: ChatAttachmentRef[]; mode: 'sandbox' | 'model' | 'cli' }): Promise<Outcome<ChatAttachmentRef[]>> {
  const parsed = chatAttachmentSchema.array().max(4).safeParse(required.attachments ?? []);
  if (!parsed.success) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
- if (parsed.data.length && required.mode === 'sandbox') return localFailure({ code: 'invalid_input', message: 'Image attachments need a model connection.' });
+ if (parsed.data.length && required.mode !== 'model') return localFailure({ code: 'invalid_input', message: 'Image attachments require a server-model connection; CLI attachments are deferred.' });
  const refs: ChatAttachmentRef[] = [];
  for (const ref of parsed.data) {
   const image = await readRunImage({ ...required, ref });
@@ -275,6 +275,6 @@ async function interruptRun(required: { deps: Dependencies; context: CallContext
 /** Sandbox turns carry no model charge. Model summaries come only from the server evidence. */
 async function runUsage(required: { deps: Dependencies; context: CallContext; row: RunRow }) {
  const settings = assistantContextSchema.parse(JSON.parse(required.row.settings_json)).settings;
- if (settings.mode === 'sandbox') return { ok: true as const, value: undefined };
+ if (settings.mode !== 'model') return { ok: true as const, value: undefined };
  return required.deps.conversations.usage({ context: required.context, runId: required.row.run_id });
 }

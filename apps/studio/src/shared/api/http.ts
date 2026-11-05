@@ -225,7 +225,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             parse: value => parseBoundary({ schema: conversationListSchema, input: value.input }) }),
         conversation: input => request({ dependencies: required, origin, path: '/api/conversations/' + encodeURIComponent(input.conversationId) + '?limit=100' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: conversationSchema, input: value.input }) }),
-        settings: input => request({ dependencies: required, origin, path: '/api/assistant/settings', method: 'GET', signal: input.signal, trace: input.trace,
+        settings: input => request({ dependencies: required, origin, path: '/api/assistant/settings' + (input.refresh ? '?refresh=true' : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) }),
         async setSettings(input) {
             const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
@@ -238,7 +238,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
 }
 
 const runReceiptSchema = z.strictObject({ runId: idSchema, status: z.enum(['requested', 'pending']), expiresAt: epochSchema,
- conversationId: idSchema.optional(), mode: z.enum(['sandbox', 'model']).optional() });
+ conversationId: idSchema.optional(), mode: z.enum(['sandbox', 'model', 'cli']).optional() });
 const cancellationSchema = z.strictObject({ runId: idSchema, status: z.enum(['requested', 'cancelled']) });
 const runPageSchema = z.strictObject({ runId: idSchema, status: z.enum(['running', 'completed', 'cancelled', 'interrupted']), events: z.array(runEventSchema).max(128), usage: assistantUsageSchema.optional() });
 

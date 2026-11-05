@@ -353,7 +353,7 @@ export async function bootServer(required: {
         });
         // Migration 17 supplies these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as StorageKernel<AssistantDatabase>;
-        const conversations = createConversations({ db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons,
+        const conversations = createConversations({ db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope }, { clock: { nowMs: () => required.clock.now({}) } }) });
         const persistence = createAssistantRuns({ kernel: chatKernel, conversations, media, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
@@ -367,7 +367,7 @@ export async function bootServer(required: {
                 : resources.agent?.authorize(input) ?? localFailure({ message: 'Agent authority unavailable' }),
             disconnected: async input => { await resources.tools?.cancel(input); } });
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
-        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot, ids: required.ids }),
+        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot, ids: required.ids, hostEnvironment: required.env }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,
             frontend: resources.frontend, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         services.runs = resources.agent.owner;
@@ -706,4 +706,9 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
         } },
         runningJobs: input => countAddonJobs({ ...required, ...input }) });
     return { ...binding, federation };
+}
+
+/** Lazy agent binding avoids a construction cycle between conversation persistence and supervision. */
+function agentCliInventory(required: { agent?: ReturnType<typeof createLocalAgent>; refresh?: boolean }): Promise<import('@open-marketing/contracts').Outcome<import('@open-marketing/contracts').CliInventory>> {
+ return required.agent?.inventory({ refresh: required.refresh }) ?? Promise.resolve(localFailure({ message: 'Local CLI inventory unavailable.' }));
 }

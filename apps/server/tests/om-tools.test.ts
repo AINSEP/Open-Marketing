@@ -1665,3 +1665,52 @@ it('exposes conversion settings reads and requires a fresh exact owner card for 
         ]));
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
+
+/** CLI grants use the same OM MCP dispatcher; no native approval/result is an input to policy. */
+async function cliMcpCall(required: { fixture: Pick<ReturnType<typeof fixture>, 'tools' | 'grant' | 'grants' | 'clock'>; call: ToolCall }) {
+ required.fixture.grant.capabilities = ['context', 'events', 'tools', 'cli'];
+ const response = await handleOmRequest({ grants: required.fixture.grants, clock: required.fixture.clock, tools: required.fixture.tools,
+  request: { method: 'POST', path: '/api/agent/v1/mcp', authorization: 'Bearer offline-run',
+   body: { jsonrpc: '2.0', id: required.call.operationId, method: 'tools/call', params: { name: 'execute_tool', arguments: required.call } } } });
+ const rpc = z.object({ result: z.object({ content: z.array(z.object({ text: z.string() })) }) }).parse(response.body);
+ return JSON.parse(rpc.result.content[0].text) as Outcome<ToolResult>;
+}
+it('CLI reads use admitted tools and writes use the existing exact OM card, with no second approval channel', async () => {
+ const f = fixture({});
+ try {
+  f.definition.policy = 'read'; f.definition.effects = ['read'];
+  expect(await cliMcpCall({ fixture: f, call: f.call })).toMatchObject({ ok: true, value: { status: 'completed', output: { saved: 7 } } });
+  expect(await f.tools.card({ context: owner, operationId: f.call.operationId })).toEqual({ ok: true, value: null });
+  f.definition.policy = 'write'; f.definition.effects = ['write'];
+  const write = { ...f.call, operationId: 'cli-write', input: { value: 9 } };
+  expect(await cliMcpCall({ fixture: f, call: write })).toMatchObject({ ok: true, value: { status: 'pending' } });
+  expect(f.effects).toEqual([{ value: 7 }]);
+  const card = value({ result: await f.tools.card({ context: owner, operationId: write.operationId }) })!;
+  expect(card.arguments).toEqual({ tool: write.name, input: write.input });
+  const forged = await handleOmRequest({ grants: f.grants, clock: f.clock, tools: f.tools,
+   request: { method: 'POST', path: '/api/safety/approvals/' + card.cardId + '/answer', body: { ...card, choice: 'allow' } } });
+  expect(forged.status).toBe(403); expect(f.effects).toEqual([{ value: 7 }]);
+  value({ result: await f.tools.answer({ context: owner, approver: f.services.approver!, response: {
+   cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+  } }) });
+  expect(await cliMcpCall({ fixture: f, call: write })).toMatchObject({ ok: true, value: { status: 'completed', output: { saved: 9 } } });
+ } finally { await f.tools.dispose({}); }
+});
+it('CLI spend requires an exact card on every operation, rejects Always allow and rechecks revocation', async () => {
+ const f = financialFixture({ policy: 'spend', amounts: [300, 300, 300] });
+ try {
+  expect(await cliMcpCall({ fixture: f, call: f.calls[0] })).toMatchObject({ ok: true, value: { status: 'pending' } });
+  const card = value({ result: await f.tools.card({ context: owner, operationId: f.calls[0].operationId }) })!;
+  expect(card.classification).toBe('spend'); expect(card.allowedChoices).toEqual(['allow', 'cancel']);
+  expect(card.arguments).toEqual(f.requests[0].arguments);
+  expect(await f.answer({ call: f.calls[0], choice: 'always_allow' })).toMatchObject({ ok: false });
+  expect(f.effects).toEqual([]); value({ result: await f.answer({ call: f.calls[0] }) });
+  expect(await cliMcpCall({ fixture: f, call: f.calls[0] })).toMatchObject({ ok: true, value: { status: 'completed' } });
+  expect(await cliMcpCall({ fixture: f, call: f.calls[1] })).toMatchObject({ ok: true, value: { status: 'pending' } });
+  expect(f.effects).toEqual([{ value: 300 }]);
+  const second = value({ result: await f.tools.card({ context: owner, operationId: f.calls[1].operationId }) })!;
+  await f.revoke();
+  expect(await f.tools.answer({ context: owner, approver: f.services.approver!, response: { cardId: second.cardId, operationId: second.operationId, argumentsDigest: second.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: false });
+  expect(f.effects).toEqual([{ value: 300 }]);
+ } finally { await f.tools.dispose({}); }
+});
