@@ -19,19 +19,19 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/agent-plugins": "0.6.19",
-    "@jini-ai/agentic": "0.6.19",
-    "@jini-ai/chat": "0.6.21",
+    "@jini-ai/agent-plugins": "0.6.23",
+    "@jini-ai/agentic": "0.6.23",
+    "@jini-ai/chat": "0.6.23",
     "@jini-ai/cookie-consent": "0.6.19",
     "@jini-ai/cms": "0.6.19",
-    "@jini-ai/core": "0.6.21",
+    "@jini-ai/core": "0.6.23",
     "@jini-ai/db": "0.6.19",
     "@jini-ai/diagnostics": "0.6.19",
     "@jini-ai/oauth": "0.6.19",
-    "@jini-ai/platform": "0.6.19",
+    "@jini-ai/platform": "0.6.23",
     "@jini-ai/plugins": "0.6.19",
     "@jini-ai/protocol": "0.6.19",
-    "@jini-ai/ui": "0.6.19",
+    "@jini-ai/ui": "0.6.23",
     "@modelcontextprotocol/sdk": "1.32.1",
     "@open-marketing/audit": "workspace:*",
     "@open-marketing/brand": "workspace:*",
@@ -61,7 +61,7 @@
     "yaml": "2.8.1",
     "yauzl": "3.4.0",
     "zod": "4.1.13",
-    "@jini-ai/daemon": "0.6.19"
+    "@jini-ai/daemon": "0.6.23"
   },
   "bin": {
     "om": "./dist/composition/cli.js"
