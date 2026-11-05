@@ -63,18 +63,18 @@ export function pickerSelection(required: { settings: AssistantSettingsStatus | 
   return { agentId: runtime ? pickerId({ runtime }) : unselectedRuntime, ...(model ? { model: model.id } : {}), ...(reasoning ? { reasoning } : {}) };
 }
 
-/** A displayed fallback is not a persisted choice, and preview mode never implies vendor routing. */
+/** A displayed fallback is not a persisted choice, and preview mode never implies vendor routing.
+ * Runtime warnings live in the picker's tooltip; the footer only says why sending is blocked. */
 export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice> }) {
   if (required.sample) return { ready: true, notice: 'Sample · no vendor calls' };
-  const notice = required.selected?.notice;
   if (!required.selected?.available || !required.status?.ready) return { ready: false,
-    notice: [notice, required.selected?.diagnostic ?? 'Select an available runtime before sending.'].filter(Boolean).join(' ') };
+    notice: required.selected ? required.selected.name + " can't run in chat yet. Choose another runtime." : 'Select an available runtime before sending.' };
   const configured = required.status.settings;
   const selectedId = configured.mode === 'cli' ? 'cli:' + configured.runtimeId : configured.provider;
   const matches = required.choice?.provider === selectedId && required.choice?.model === configured.model
     && (configured.effort === undefined || required.choice?.effort === configured.effort);
   if (!matches || configured.mode === 'sandbox') return { ready: false, notice: 'Select a model to start chatting.' };
-  return { ready: true, notice: notice ?? (required.selected?.authStatus === 'unknown' ? 'CLI authentication is unknown; the CLI will report any sign-in failure.' : '') };
+  return { ready: true, notice: '' };
 }
 
 /** Facts stay distinct even when authentication cannot be probed by a CLI. */
