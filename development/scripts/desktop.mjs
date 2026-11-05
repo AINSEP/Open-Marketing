@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Start the desktop app, rebuilding only when tracked or untracked source changed since the last build.
+ * Paused campaign creation is on by default here; OM_CAMPAIGN_WRITES=off npm run desktop turns it off.
  * Flags: --build forces a rebuild; --build-only rebuilds without starting; --dry-run only reports. */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -9,7 +10,7 @@ import { dirname, join } from 'node:path';
 
 const root = process.cwd();
 const stampFile = join(root, '.tmp/desktop-build-stamp');
-const paths = ['apps', 'features', 'packages', 'content', 'development/scripts', 'package.json', 'pnpm-lock.yaml', '.pnpmfile.cjs'];
+const paths = ['apps', 'features', 'packages', 'content', 'development/scripts/build.mjs', 'development/scripts/build-agent-plugins.mjs', 'package.json', 'pnpm-lock.yaml', '.pnpmfile.cjs'];
 const packages = ['server', 'studio', 'agent', 'desktop'].flatMap(name => ['--filter', `@open-marketing/${name}...`]);
 
 const git = args => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout;
@@ -37,6 +38,7 @@ if (needsBuild) {
 }
 if (buildOnly) process.exit(0);
 process.exit(run('pnpm', ['--filter', '@open-marketing/desktop', 'start'], { env: { ...process.env,
+    OM_CAMPAIGN_WRITES: process.env.OM_CAMPAIGN_WRITES ?? 'paused',
     OM_NODE_EXECUTABLE: process.execPath,
     OM_SERVER_ENTRY: join(root, 'apps/server/dist/composition/serve.js'),
     OM_STATE_ROOT: process.env.OM_STATE_ROOT ?? join(homedir(), '.open-marketing') } }));
