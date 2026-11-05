@@ -135,3 +135,14 @@ describe("Meta neutral translation", () => {
     expect(encodeCommand({ input: { ...command, status: "ACTIVE" }, accountId: "123" }).ok).toBe(false);
   });
 });
+
+it("reads live USD facts and selects an owned Page for the reviewed image", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => String(url).includes("me/accounts")
+    ? Response.json({ data: [{ id: "456", name: "Page" }, { id: "789", name: "Other" }] })
+    : Response.json({ account_id: "123", currency: "USD", timezone_name: "UTC" }));
+  const live = { ...input, resolved: null, dependencies: { ...dependencies, fetch } };
+  expect(await translateCampaign(live)).toMatchObject({ ok: false, error: { code: "conflict", message: expect.stringContaining("456, 789") } });
+  expect(await translateCampaign({ ...live, target: { ...target, options: { pageId: "456", primaryText: "Hello", headline: "Headline" } } })).toMatchObject({ ok: true, value: { ad: { assetId: "creative", digest: campaign.creativeDigest, pageId: "456", message: "Hello", headline: "Headline", link: campaign.ads[0].destinationUrl } } });
+  expect(await translateCampaign({ ...live, target: { ...target, dailyBudget: { minorUnits: 500, currency: "EUR" } } })).toMatchObject({ ok: false });
+  expect(fetch.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
+});

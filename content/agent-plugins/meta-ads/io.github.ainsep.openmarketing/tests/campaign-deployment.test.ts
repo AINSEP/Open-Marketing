@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { uploadAdImage } from "../src/ad-image.js";
 import { expect, it } from "vitest";
 import { deployCampaignPaused, readCampaignDeployment } from "../src/index.js";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
@@ -51,7 +53,7 @@ it("creates PAUSED in order with actual Graph nested fields and reads the whole 
   expect(f.calls.map(call => call.method)).toEqual(["GET", "POST", "POST", "POST", "GET", "GET", "GET"]);
   expect(new URL(f.calls[0].url).pathname).toBe("/v26.0/987");
   expect(f.calls[2].body.campaign_id).toBe("201"); expect(f.calls[3].body.adset_id).toBe("202");
-  expect(JSON.parse(f.calls[2].body.targeting)).toEqual({ geo_locations: { countries: ["US"] }, age_min: 18, age_max: 65 });
+  expect(JSON.parse(f.calls[2].body.targeting)).toEqual({ geo_locations: { countries: ["US"] }, age_min: 18, age_max: 65, targeting_automation: { advantage_audience: 0 } });
   expect(JSON.parse(f.calls[3].body.creative)).toEqual({ creative_id: "987" }); expect(f.calls[2].body.daily_budget).toBe("4321");
   expect(f.checkpoints).toHaveLength(6); expect(JSON.stringify(result)).not.toContain("synthetic-secret");
   expect(f.calls.every(call => new URL(call.url).pathname.startsWith("/v26.0/"))).toBe(true);
@@ -106,7 +108,7 @@ it.each([
   f.input.plan = { ...plan, adset: { ...plan.adset, targeting: { custom_locations, age_min: 18, age_max: 65 } } };
   const deployed = await deployCampaignPaused(f.input);
   expect(deployed).toMatchObject({ ok: true, value: { status: "acknowledged", references: { campaign: "201", adset: "202", ad: "203" } } });
-  expect(JSON.parse(f.calls[2].body.targeting)).toEqual({ geo_locations: { custom_locations }, age_min: 18, age_max: 65 });
+  expect(JSON.parse(f.calls[2].body.targeting)).toEqual({ geo_locations: { custom_locations }, age_min: 18, age_max: 65, targeting_automation: { advantage_audience: 0 } });
   options.change = { targeting: { age_min: 18, age_max: 65, geo_locations: { custom_locations, ...change } } };
   const start = f.calls.length;
   expect(await readCampaignDeployment({ ...f.input, saved: { references: { campaign: "201", adset: "202", ad: "203" }, record: null } })).toMatchObject({ ok: true, value: { status: "unknown", entityIds: ["201", "202", "203"] } });
@@ -179,4 +181,64 @@ it("canonical deployment stays paused, reconciles saved evidence and denies fore
   const before = checkpoints;
   expect(await deployCampaignPaused({ ...required, dependencies: { ...dependencies, configuration: { ...dependencies.configuration, connectionId: "foreign" } } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
   expect(checkpoints).toBe(before); expect(calls).toEqual([]);
+});
+
+it.each([400, 500])("preserves Graph rejection details only for definite 4xx: %s", async status => {
+  const f = fixture();
+  f.input.dependencies = { ...f.input.dependencies, fetch: async () => Response.json({ error: { code: 100, error_subcode: 42, message: "synthetic-secret " + "x".repeat(400) } }, { status }) };
+  // Use the new-image plan so the rejection occurs at its first POST.
+  f.input.plan = { ...plan, ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, destinationUrl: plan.ad.destinationUrl,
+    assetId: "asset", digest: imageDigest, pageId: "456", message: "hello", link: plan.ad.destinationUrl } };
+  f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
+  const result = await deployCampaignPaused(f.input);
+  expect(result).toMatchObject({ ok: true, value: { status: "unknown", entityIds: [] } });
+  if (status === 400) expect(result).toMatchObject({ value: { creation: "not_created", failedStep: "image", vendorError: { code: 100, subcode: 42, httpStatus: 400 } } });
+  else expect(result.ok && result.value).not.toHaveProperty("vendorError");
+  expect(JSON.stringify(result)).not.toContain("synthetic-secret");
+});
+
+const imageBytes = new Uint8Array([1, 2, 3]);
+const imageDigest = createHash("sha256").update(imageBytes).digest("hex");
+it("checks image digest before credentials/upload and never resumes saved image references", async () => {
+  const f = fixture();
+  f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
+  expect(await uploadAdImage({ job: f.input, assetId: "asset", digest: "0".repeat(64) })).toMatchObject({ ok: false, error: { code: "conflict" } });
+  expect(f.counts()).toEqual({ posts: 0, credentials: 0 });
+  expect(await deployCampaignPaused({ ...f.input, saved: { references: { image: "hash" }, record: null } })).toMatchObject({ value: { status: "unknown", entityIds: [] } });
+  expect(f.calls).toEqual([]);
+});
+it("uploads multipart through guarded fetch and retains the returned image hash", async () => {
+  const f = fixture();
+  f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
+  f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => {
+    expect(String(url)).toBe("https://graph.facebook.com/v26.0/act_123/adimages");
+    expect(init?.body).toBeInstanceOf(FormData); expect(init?.redirect).toBe("error");
+    return Response.json({ images: { image: { hash: "uploaded-hash" } } });
+  } };
+  expect(await uploadAdImage({ job: f.input, assetId: "asset", digest: imageDigest })).toEqual({ ok: true, value: "uploaded-hash" });
+});
+
+it("checkpoints image and creative before a PAUSED hierarchy; saved creative is read-only", async () => {
+  const f = fixture(); const writes: { path: string; body: Record<string, string> }[] = [];
+  const rows = new Map<string, object>();
+  f.input.plan = { ...plan, ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, destinationUrl: plan.ad.destinationUrl,
+    assetId: "asset", digest: imageDigest, pageId: "456", message: "Hello", headline: "Headline", link: plan.ad.destinationUrl } };
+  f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
+  f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (init?.method === "GET") return readFixtureResponse({ url: String(url), rows, options: {} });
+    const body = init?.body instanceof FormData ? {} : Object.fromEntries(new URLSearchParams(String(init?.body)));
+    writes.push({ path, body });
+    if (path.endsWith("/adimages")) return Response.json({ images: { image: { hash: "hash" } } });
+    return createFixtureResponse({ body, id: String(200 + writes.length), rows });
+  } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged", entityIds: ["203", "204", "205"], references: { image: "hash", creative: "202" } } });
+  expect(writes.map(write => write.path.split("/").at(-1))).toEqual(["adimages", "adcreatives", "campaigns", "adsets", "ads"]);
+  expect(JSON.parse(writes[1].body.object_story_spec)).toEqual({ page_id: "456", link_data: { image_hash: "hash", link: plan.ad.destinationUrl, message: "Hello", name: "Headline" } });
+  expect(writes.slice(2).every(write => write.body.status === "PAUSED")).toBe(true);
+  expect(writes[2].body.is_adset_budget_sharing_enabled).toBe("false");
+  expect(JSON.parse(writes[4].body.creative)).toEqual({ creative_id: "202" });
+  expect(f.checkpoints).toHaveLength(10);
+  await deployCampaignPaused({ ...f.input, saved: { references: { image: "hash", creative: "202" }, record: null } });
+  expect(writes).toHaveLength(5);
 });
