@@ -88,6 +88,9 @@ body:has(.om-jini-chat) .jini-runtime-dropup {
   --jini-chat-muted:var(--jini-muted); --jini-chat-faint:var(--jini-text-faint);
   --jini-chat-border:var(--jini-panel-border); --jini-chat-border-soft:var(--jini-border);
 }
+/* Long runtime status truncates instead of overlapping the agent name. */
+body:has(.om-jini-chat) .jini-runtime-agent__copy { flex:0 0 auto; }
+body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; padding-inline-start:var(--jini-space-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:end; }
 @media(max-width:900px) {
   .shell.shell[data-chat-open=true] { --jini-dock-width:0px; }
   .om-jini-chat.chat-panel { position:fixed; inset:0; height:100dvh; width:100%; z-index:4; border:0; }
