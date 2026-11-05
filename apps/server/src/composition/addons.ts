@@ -253,12 +253,13 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 
     async function credentialManifest(input: { plugin: InstalledAgentPlugin }): Promise<string> { return Buffer.from(await credentialFile({ plugin: input.plugin, path: 'plugin.json', maxBytes: 65536 })).toString('utf8'); }
 
-    /** Only model-only data packages may omit executable capability metadata; bounded file errors propagate. */
+    /** Missing declarations grant no capabilities; present but invalid metadata still fails closed. */
     async function agentCapabilities(input: { plugin: InstalledAgentPlugin; metadata: Record<string, unknown> }) {
         const path = 'io.github.ainsep.openmarketing/capabilities.json';
         const provides = input.metadata.provides;
-        if (!input.plugin.files.includes(path) && Array.isArray(provides) && provides.length === 1 && provides[0] === 'model') {
-            return { admitted: true, capabilities: [] };
+        if (!input.plugin.files.includes(path)) {
+            const modelOnly = Array.isArray(provides) && provides.length === 1 && provides[0] === 'model';
+            return { admitted: modelOnly, capabilities: [] };
         }
         const text = Buffer.from(await credentialFile({ plugin: input.plugin, path, maxBytes: 65536 })).toString('utf8');
         return z.object({ admitted: z.boolean(), capabilities: z.array(z.unknown()).max(100) }).parse(JSON.parse(text));

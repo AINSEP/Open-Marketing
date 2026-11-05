@@ -327,7 +327,7 @@ it('rejects missing/foreign attachments and partial-invalid batches before accep
 it('rejects Sandbox images explicitly without launching', async () => {
     const f = await attachmentRunFixture(); f.sandbox();
     try {
-        expect(await f.runs.start({ context: f.context, prompt: 'Look', attachments: [f.ref], launch: f.launch })).toMatchObject({ ok: false, error: { message: 'Image attachments need a model connection.' } });
+        expect(await f.runs.start({ context: f.context, prompt: 'Look', attachments: [f.ref], launch: f.launch })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'Image attachments require a server-model connection; CLI attachments are deferred.' } });
         expect(f.launch).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });

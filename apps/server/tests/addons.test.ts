@@ -269,6 +269,18 @@ it.each([true, false])('seeds enabled model-only data without capabilities.json 
     } finally { await f.dispose(); }
 });
 
+it.each([['skill'], ['site-guide'], ['tools']] as const)('omits missing capability metadata without granting executable authority for %s', async provides => {
+    const f = await fixture({});
+    try {
+        const manifest = { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'fixture-agent', version: '1.0.0', description: 'Fixture instructions',
+            extensions: { 'io.github.ainsep.openmarketing': { version: 1, provides: [provides], enabled: true, admitted: true, capabilities: [] } } };
+        await writeBundledFixture({ root: f.root, files: { 'plugin.json': JSON.stringify(manifest) } });
+        value({ result: await f.binding.start() });
+        expect(await f.binding.agentPluginState({ context, pluginId: 'fixture-agent' }))
+            .toMatchObject({ enabled: true, admitted: false, capabilities: [] });
+    } finally { await f.dispose(); }
+});
+
 /** Discover the actual published snapshot rather than relying on a test-owned layout formula. */
 async function bundledSnapshot(required: { root: string }): Promise<string> {
     const addonsRoot = join(required.root, 'addons');

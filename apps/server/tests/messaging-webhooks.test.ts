@@ -112,7 +112,7 @@ it('acknowledges unknown contacts, deliveries and phone-less preferences without
         expect(JSON.stringify(f.events)).not.toMatch(/12133734250|opaque-user|fixture-auth-token/);
     } finally { f.close(); }
 });
-it.each(['unknown', 'disabled', 'unadmitted', 'mismatch', 'credential', 'exportless'])('returns the same 404 for %s plugins with pre-load lifecycle/binding/credential gates', async mode => {
+it.each(['unknown', 'disabled', 'unadmitted', 'mismatch', 'credential', 'exportless'])('returns the same 404 for %s plugins with lifecycle, binding and credential gates', async mode => {
     const f = await fixture({});
     try {
         const state = f.states.get(pluginId)!;
@@ -123,7 +123,11 @@ it.each(['unknown', 'disabled', 'unadmitted', 'mismatch', 'credential', 'exportl
         if (mode === 'credential') f.access.mockRejectedValue(new Error('fixture-key-secret ' + phone));
         if (mode === 'exportless') f.loadModule.mockResolvedValue({});
         expect(await f.handle(request())).toEqual({ status: 404, body: { ok: false, error: { code: 'unavailable', message: 'Webhook unavailable', retryable: false } } });
-        if (mode !== 'exportless') expect(f.loadModule).not.toHaveBeenCalled();
+        // The host validates the callback export before requesting its credentials.
+        if (mode === 'exportless' || mode === 'credential') expect(f.loadModule).toHaveBeenCalledOnce();
+        else expect(f.loadModule).not.toHaveBeenCalled();
+        if (mode === 'credential') expect(f.access).toHaveBeenCalledOnce();
+        else expect(f.access).not.toHaveBeenCalled();
         expect(f.native.prepare('SELECT * FROM policy_evidence').all()).toEqual([]);
     } finally { f.close(); }
 });
