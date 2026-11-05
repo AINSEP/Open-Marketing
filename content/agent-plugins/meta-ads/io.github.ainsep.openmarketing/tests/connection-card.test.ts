@@ -19,7 +19,7 @@ describe('Meta first-token connection card', () => {
   it('admits only account discovery in both declarations and refuses all other capability admissions', () => {
     expect(declarations.admitted).toBe(true);
     expect(declarations.capabilities).toEqual(extension.capabilities);
-    const envelopes = extension.capabilities.map((row: object) => capabilityEnvelopeSchema.parse({ ...row, pluginDigest }));
+    const envelopes = extension.capabilities.map((row: Record<string, unknown>) => capabilityEnvelopeSchema.parse({ ...row, pluginDigest }));
     expect(envelopes.filter((row: { admitted: boolean }) => row.admitted).map((row: { capabilityId: string }) => row.capabilityId)).toEqual(['instagram.accounts.v1']);
     const refused = envelopes.filter((row: { capabilityId: string }) => row.capabilityId !== 'instagram.accounts.v1');
     expect(refused).toHaveLength(13);
