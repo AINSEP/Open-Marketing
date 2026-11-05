@@ -27,17 +27,17 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
 function DraftCard(props: { readonly item: DraftView }): ReactElement {
   const outcome = useCampaignOutcome({ operationId: props.item.operationId, api: props.item.api, runtime: props.item.runtime });
   return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body">
-    <span className="row-status">{props.item.status} · Review: {props.item.review}</span><h3>{props.item.title}</h3>
+    <span className="row-status" data-review={props.item.review}>{props.item.status} · Review: {props.item.review}</span><h3>{props.item.title}</h3>
     <ul className="domain-evidence">{renderReasons({ reasons: props.item.reasons })}</ul>
-    {props.item.approval ? <ApprovalCard {...props.item.approval} /> : <p>Launch approval unavailable · request a ready review and fresh exact card from the server.</p>}
-    {outcome.available && <section className="launch-outcomes" aria-label="Launch outcomes"><h3>Per-vendor launch outcomes</h3><p role="status">{outcome.status}</p>
-      <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>Refresh launch outcome</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>Reconcile deployment (read only)</button></div>
+    {props.item.approval ? <ApprovalCard {...props.item.approval} /> : <p className="campaign-refusal">Launch approval unavailable · request a ready review and fresh exact card from the server.</p>}
+    {outcome.available && <section className="launch-outcomes measure-panel" aria-label="Launch outcomes"><h3>Per-vendor launch outcomes</h3><p role="status" className="measure-notice">{outcome.status}</p>
+      <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>Refresh launch outcome</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>Reconcile deployment (read only)</button></div>
     </section>}
   </div></article>;
 }
 function HaltCard(props: { readonly item: CampaignSafetyModel["halts"][number] }): ReactElement {
-  return <article className="canvas-card" aria-label={props.item.account}><div className="canvas-card-body"><h3>{props.item.account}</h3>
-    <dl className="domain-facts"><div><dt>Local dispatch barrier</dt><dd>{props.item.localBarrier}</dd></div><div><dt>Remote stop</dt><dd>{props.item.remoteStop}</dd></div></dl><p>{props.item.detail}</p>
+  return <article className="canvas-card" aria-label={props.item.account}><div className="canvas-card-body measure-panel"><h3>{props.item.account}</h3>
+    <dl className="domain-facts"><div><dt>Local dispatch barrier</dt><dd>{props.item.localBarrier}</dd></div><div><dt>Remote stop</dt><dd data-remote-stop={props.item.remoteStop}>{props.item.remoteStop}</dd></div></dl><p className="measure-notice">{props.item.detail}</p>
     <details><summary>Operation and audit evidence</summary><code>Operation: {props.item.operationId}</code><code>Audit: {props.item.auditId}</code><a href="#activity">Inspect correlated activity</a></details>
   </div></article>;
 }
@@ -63,8 +63,8 @@ function renderOutcome(row: LaunchOutcomeRow): ReactElement { return <li key={ro
 export function CampaignLaunchReview(props: CampaignLaunchReviewProps): ReactElement {
   const outcome = useCampaignOutcome({ operationId: props.operationId, api: props.api, runtime: props.runtime });
   return <section className="settings-card" aria-label="Campaign launch review">{props.approval && <ApprovalCard key={props.approval.card.cardId} {...props.approval} />}
-    <section className="launch-outcomes" aria-label="Launch outcomes"><h3>Per-vendor launch outcomes</h3><p role="status">{outcome.status}</p>
-      <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>Refresh launch outcome</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>Reconcile deployment (read only)</button></div>
+    <section className="launch-outcomes measure-panel" aria-label="Launch outcomes"><h3>Per-vendor launch outcomes</h3><p role="status" className="measure-notice">{outcome.status}</p>
+      <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>Refresh launch outcome</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>Reconcile deployment (read only)</button></div>
     </section>
   </section>;
 }

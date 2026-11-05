@@ -790,3 +790,35 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   .measure-panel .measure-checkbox { min-height:var(--jini-space-gutter) }
   .measure-panel .measure-checkbox input { min-height:0 }
 }
+
+/* Campaign review keeps exact approvals readable and unresolved serving states prominent. */
+.workspace-canvas[data-view=campaigns] .canvas-grid { align-items:start }
+.workspace-canvas[data-view=campaigns] .canvas-card-body { padding:var(--jini-space-6) }
+.workspace-canvas[data-view=campaigns] .row-status[data-review=blocked],
+.workspace-canvas[data-view=campaigns] .row-status[data-review=unavailable],
+.workspace-canvas[data-view=campaigns] [data-remote-stop]:not([data-remote-stop=stopped]) {
+  color:var(--jini-warning);
+  background:var(--jini-warning-bg);
+  border-color:var(--jini-warning)
+}
+.workspace-canvas[data-view=campaigns] [data-remote-stop] {
+  padding:var(--jini-space-1) var(--jini-space-2);
+  border-radius:var(--jini-radius-sm);
+  font-weight:var(--jini-font-weight-semibold)
+}
+.workspace-canvas[data-view=campaigns] .campaign-refusal {
+  margin-top:var(--jini-space-4);
+  padding:var(--jini-space-4);
+  color:var(--jini-warning);
+  background:var(--jini-warning-bg);
+  border:var(--jini-border-width) solid var(--jini-warning);
+  border-radius:var(--jini-radius-sm)
+}
+.workspace-canvas[data-view=campaigns] .launch-outcomes.measure-panel {
+  padding:var(--jini-space-5) 0 0;
+  margin-top:var(--jini-space-5)
+}
+.workspace-canvas[data-view=campaigns] .launch-outcomes .measure-actions { margin-top:var(--jini-space-4) }
+@media(max-width:900px) {
+  .workspace-canvas[data-view=campaigns] .canvas-grid { grid-template-columns:minmax(0,1fr) }
+}
