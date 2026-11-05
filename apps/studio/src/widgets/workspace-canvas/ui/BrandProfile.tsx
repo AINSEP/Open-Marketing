@@ -13,7 +13,7 @@ export function BrandProfile(props: BrandProfileProps): ReactElement {
 /** Native fields and server cards; effects and event binding stay in the hook. */
 function BrandProfileEditor(props: BrandProfileProps): ReactElement {
   const brand = useBrandProfile(props);
-  return <section className="canvas-card" aria-label="Brand profile">
+  return <section className="canvas-card brand-profile" aria-label="Brand profile">
     <div className="canvas-card-body">
       <div className="section-heading"><h2>Brand profile</h2><button type="button" onClick={brand.refresh} disabled={brand.busy}>Refresh</button></div>
       <section aria-label="Latest brand revision"><h3>Latest revision</h3><p>{brand.latest ? 'Revision ' + brand.latest.revision + ' · ' + brand.latest.status + ' · ' + new Date(brand.latest.at).toLocaleString() : 'No revision loaded'}</p></section>

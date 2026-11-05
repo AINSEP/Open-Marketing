@@ -5,7 +5,7 @@ import type { CanvasEmptyStateModel } from "./WorkspaceCanvas.hooks.js";
  * Opening the assistant uses the shell's callback and does not submit a request.
  */
 export function CanvasEmptyState(props: { readonly model: CanvasEmptyStateModel; readonly onOpenChat: () => void }): ReactElement {
-  return <article className="canvas-card" aria-label="Get started">
+  return <article className="canvas-card canvas-empty" aria-label="Get started">
     <div className="canvas-card-body">
       <p role="status">{props.model.message}</p>
       <p><a href={props.model.href}>{props.model.linkLabel}</a></p>
