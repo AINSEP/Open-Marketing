@@ -421,14 +421,14 @@ it.each(['google-ads', 'meta-ads'])('authenticates %s management, approves start
         const query = new URLSearchParams({ state: new URL(operation.value.output.authorizationUrl).searchParams.get('state')!, code: 'fixture-code' });
         expect((await fetch(origin + oauthCallbackPath + '?' + query + '&code=duplicate')).status).toBe(400);
         const callback = await fetch(origin + oauthCallbackPath + '?' + query);
-        expect(callback.status).toBe(pluginId === 'meta-ads' ? 400 : 200);
+        expect(callback.status).toBe(200);
         expect(callback.headers.get('referrer-policy')).toBe('no-referrer');
         expect(callback.headers.get('cache-control')).toBe('no-store');
         expect(await callback.text()).not.toMatch(/fixture-code|fixture-access|fixture-refresh/);
         expect((await fetch(origin + oauthCallbackPath + '?' + query)).status).toBe(400);
-        expect(exchanges).toBe(pluginId === 'meta-ads' ? 0 : 1);
+        expect(exchanges).toBe(1);
         const status = await (await fetch(origin + '/api/addons/v1/integrations/oauth/status?transactionId=' + operation.value.output.transactionId, { headers })).json();
-        expect(status).toMatchObject({ value: pluginId === 'meta-ads' ? { status: 'expired' } : { status: 'complete', connection: { status: 'saved' } } });
+        expect(status).toMatchObject({ value: { status: 'complete', connection: { status: 'saved' } } });
         expect(JSON.stringify(f.events)).not.toMatch(/fixture-code|fixture-access|fixture-refresh|fixture-secret/);
         await result.value.stop({});
         const restarted = await f.start({});

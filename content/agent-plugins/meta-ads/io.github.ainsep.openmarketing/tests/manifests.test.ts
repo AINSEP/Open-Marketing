@@ -21,16 +21,16 @@ describe("actual packaged Meta manifests and evidence", () => {
     expect(manifest.name).toBe("meta-ads");
     expect(mcp).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: {} });
   });
-  it("keeps all proposed generic capabilities unadmitted under the exact namespace", () => {
+  it("admits only Instagram account discovery under the exact namespace", () => {
     expect(Object.keys(manifest.extensions)).toEqual(["io.github.ainsep.openmarketing"]);
     const extension = manifest.extensions["io.github.ainsep.openmarketing"];
-    expect(extension.enabled).toBe(false); expect(extension.admitted).toBe(false);
+    expect(extension.enabled).toBe(false); expect(extension.admitted).toBe(true);
     const envelopes = extension.capabilities.map(value => capabilityEnvelopeSchema.parse({ ...(value as object), pluginDigest }));
     expect(envelopes).toHaveLength(14);
-    expect(envelopes.every(value => !value.admitted && value.pluginId === "meta-ads")).toBe(true);
+    expect(envelopes.every(value => value.admitted === (value.capabilityId === "instagram.accounts.v1") && value.pluginId === "meta-ads")).toBe(true);
     expect(new Set(envelopes.map(value => value.capabilityId)).size).toBe(envelopes.length);
   });
-  it("declares the four organic Instagram effects consistently without changing existing admission", () => {
+  it("binds the four organic Instagram effects to their handler source", () => {
     const extension = manifest.extensions["io.github.ainsep.openmarketing"];
     const capabilities = JSON.parse(readFileSync(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
     expect(capabilities.capabilities).toEqual(extension.capabilities);
@@ -40,6 +40,8 @@ describe("actual packaged Meta manifests and evidence", () => {
       ["instagram.post-status.v1", ["read"]], ["instagram.media-insights.v1", ["read"]],
     ]);
     expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(10);
+    const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/instagram.ts", root))).digest("hex");
+    expect(envelopes.filter(value => value.capabilityId.startsWith("instagram.")).every(value => value.schemaFingerprint === fingerprint)).toBe(true);
   });
   it("declares the three frozen read capabilities with matching source fingerprints", () => {
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/read-capabilities.ts", root))).digest("hex");

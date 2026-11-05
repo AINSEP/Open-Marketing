@@ -557,13 +557,13 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
 
 /** Resolve the installed bytes and bound account for one backend entry; credentials stay call-local. */
 async function pluginExecution(required: { dependencies: Dependencies; context: CallContext; pluginId: string;
-    connection: { connectionId: string; accountId: string }; effects: readonly string[] }, optional?: CallOptions): Promise<Execution | undefined> {
+    connection: { connectionId: string; accountId: string }; effects: readonly string[]; capabilityId?: string }, optional?: CallOptions): Promise<Execution | undefined> {
     const loaded = await required.dependencies.state({ context: required.context, pluginId: required.pluginId });
     if (!loaded?.enabled || !loaded.admitted) return undefined;
     const state = { ...loaded, revision: await executableRevision({ ...required, state: loaded }) };
     const execution: Execution = { ...required, state, module: {}, signal: optional?.signal,
         input: { operationId: 'backend', ...required.connection, arguments: {} },
-        contribution: { name: 'backend', description: 'Server backend entry', effects: required.effects, inputSchema: {}, parse: () => ({ ok: true, value: {} }) } };
+        contribution: { name: required.capabilityId ?? 'backend', description: 'Server backend entry', effects: required.effects, inputSchema: {}, parse: () => ({ ok: true, value: {} }) } };
     return await bindingCurrent(execution) ? execution : undefined;
 }
 
@@ -576,12 +576,12 @@ async function ingestWebhook(required: WebhookInvocation & { dependencies: Depen
     try {
         const execution = await pluginExecution({ ...required, effects: ['read'] }, optional);
         if (!execution) return unavailable();
-        const credential = await credentials(execution).access({}, optional);
-        if (!credential.ok) return unavailable();
         const moduleUrl = new URL(pluginModuleUrl({ state: execution.state }));
         moduleUrl.searchParams.set('revision', execution.state.revision);
         execution.module = { ...await required.dependencies.loadModule({ moduleUrl: moduleUrl.href }) };
         if (typeof execution.module.ingestWebhook !== 'function') return unavailable();
+        const credential = await credentials(execution).access({}, optional);
+        if (!credential.ok) return unavailable();
         const dependencies = pluginDependencies(execution);
         if (!dependencies.ok || !await bindingCurrent(execution)) return unavailable();
         const result = await exported<WebhookEntry>({ module: execution.module, name: 'ingestWebhook' })({
@@ -642,7 +642,7 @@ function reportingOutputScope(required: { execution: Execution; output: unknown 
 async function prepareDestination(required: { dependencies: Dependencies; context: CallContext; campaign: NeutralCampaignLaunch; operationId: string; target: NeutralCampaignLaunch['targets'][number] }, optional?: CallOptions): Promise<Outcome<{ constituent: CampaignConstituent; evidence: CampaignValidationEvidence }>> {
     const { dependencies, context, target } = required;
     const execution = await pluginExecution({ dependencies, context, pluginId: target.pluginId,
-        connection: { connectionId: target.connectionId, accountId: target.accountId }, effects: ['read'] }, optional);
+        connection: { connectionId: target.connectionId, accountId: target.accountId }, effects: ['read'], capabilityId: 'campaign.create-paused.v1' }, optional);
     if (!execution) return localFailure({ message: 'Plugin unadmitted or account binding not current: ' + target.pluginId });
     const { state } = execution;
     const fixture = z.object({ scope: scopeSchema, connectionId: idSchema, resolved: boundedJsonSchema }).safeParse(state.metadata.campaignFixture);
@@ -715,7 +715,7 @@ async function executeCampaign(required: CampaignExecution & { dependencies: Dep
     const pluginId = await campaignPluginId({ ...required, tool: args.tool });
     if (!pluginId) return localFailure({ code: 'forbidden', message: 'Invalid campaign executable' });
     const state = await required.dependencies.state({ context: required.context, pluginId });
-    if (!state?.admitted || !state.enabled) return localFailure({ message: 'Campaign plugin unadmitted' });
+    if (!state?.admitted || !state.enabled || capabilityAdmission({ state, pluginId, name: deploymentName })) return localFailure({ message: 'Campaign plugin unadmitted' });
     const revision = await executableRevision({ ...required, pluginId, state });
     if (revision !== required.call.pluginDigest) return localFailure({ code: 'conflict', message: 'Campaign executable changed' });
     const module = { ...await required.dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + revision }) };
@@ -896,7 +896,7 @@ async function conversionCall(required: { dependencies: Dependencies; authority:
         const context: CallContext = { scope: input.context.scope, correlationId: input.context.correlationId, traceId: input.context.traceId,
             principal: { kind: 'service', serviceId: input.context.serviceId } };
         const loaded = await dependencies.state({ context, pluginId });
-        if (!loaded?.admitted || !loaded.enabled) return conversionOutcome({ attempt, action: required.action, result: localFailure({ message: 'Conversion plugin unadmitted or unavailable' }) });
+        if (!loaded?.admitted || !loaded.enabled || capabilityAdmission({ state: loaded, pluginId, name: 'conversion.signup-trial.v1' })) return conversionOutcome({ attempt, action: required.action, result: localFailure({ code: 'forbidden', message: 'Conversion plugin unadmitted or unavailable' }) });
         const state = { ...loaded, revision: await executableRevision({ dependencies, pluginId, state: loaded }) };
         const moduleUrl = new URL(pluginModuleUrl({ state }));
         moduleUrl.searchParams.set('revision', state.revision);
@@ -904,7 +904,7 @@ async function conversionCall(required: { dependencies: Dependencies; authority:
         if (typeof module.createConversionDelivery !== 'function') return conversionOutcome({ attempt, action: required.action, result: localFailure({ message: 'Conversion destination unavailable' }) });
         const execution: Execution = { dependencies, state, module, pluginId, context, signal: required.signal,
             input: { operationId: input.deliveryId, connectionId: input.grant.connectionId, accountId: input.grant.accountId, arguments: {} },
-            contribution: { name: 'conversion', description: 'Typed conversion', effects: ['conversion'], inputSchema: {}, parse: () => ({ ok: true, value: input }) } };
+            contribution: { name: 'conversion.signup-trial.v1', description: 'Typed conversion', effects: ['conversion'], inputSchema: {}, parse: () => ({ ok: true, value: input }) } };
         const wrapped: Execution = { ...execution, dependencies: { ...dependencies, fetch: async (url, options) => {
             const lock = await dependencies.accountLocks.acquire({ context, accountId: input.grant.accountId }, { signal: required.signal });
             if (!lock.ok) { attempt.refused = true; throw new Error('Conversion account barrier unavailable'); }
@@ -1037,7 +1037,7 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
     const inputSchema = z.toJSONSchema(selectionSchema, { io: 'input' });
     (inputSchema.properties as Record<string, unknown>).arguments = contribution.inputSchema;
     const name = 'vendor_' + pluginId.replaceAll('-', '_') + '_' + contribution.name.replaceAll('.', '_');
-    const unavailableReason = contribution.unavailableReason ?? (contribution.capability?.admitted === false ? 'Capability unadmitted' : unavailable({ dependencies, pluginId, state, policy, name: contribution.name }));
+    const unavailableReason = contribution.unavailableReason ?? unavailable({ dependencies, pluginId, state, policy, name: contribution.name });
     return { name, description: contribution.description, capability: pluginId + ': ' + contribution.name,
         effects, policy, revision: state.revision, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), unavailableReason,
         safety: dependencies.safety, ownerOnly: contribution.ownerOnly,
@@ -1059,9 +1059,26 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
 }
 function unavailable(required: { dependencies: Dependencies; pluginId: string; state: AgentPluginState; policy: string; name?: string }): string | undefined {
     if (!required.state.admitted) return 'Plugin unadmitted: vendor network access is disabled';
+    const admission = capabilityAdmission({ state: required.state, pluginId: required.pluginId, name: required.name });
+    if (admission) return admission;
     if (required.policy !== 'read' && required.dependencies.mode === 'read_only') return 'Local vendor account mode is read-only';
     if (required.policy === 'spend' && !required.dependencies.safety) return 'NEEDS: verified vendor financial safety binding';
     return undefined;
+}
+/** Use the same canonical envelopes for legacy tools and typed backend entries.
+ * Missing/ambiguous declarations fail closed for capability-bearing plugins and typed entries.
+ * @complexity O(n) time/space, at most 100 declarations; pure, no I/O.
+ */
+function capabilityAdmission(required: { state: AgentPluginState; pluginId: string; name?: string }): string | undefined {
+    if (!required.name) return undefined;
+    const name = required.name === deploymentName ? 'campaign.create-paused.v1' : required.name;
+    const rows = z.array(z.union([idSchema, z.record(z.string(), z.unknown())])).max(100).parse(required.state.capabilities ?? []);
+    const matches = rows.filter(row => typeof row !== 'string' && typeof row.capabilityId === 'string'
+        && (row.capabilityId === name || row.capabilityId.replace(/\.v1$/, '').replaceAll(/[.-]/g, '_') === name));
+    if (matches.length !== 1) return 'Capability unadmitted';
+    const row = matches[0] as Record<string, unknown>;
+    const envelope = capabilityEnvelopeSchema.parse({ ...row, pluginDigest: row.pluginDigest ?? required.state.revision });
+    return envelope.pluginId === required.pluginId && envelope.admitted ? undefined : 'Capability unadmitted';
 }
 function parseSelection(required: { contribution: Contribution; input: unknown }): Outcome<Selection> {
     const bounded = parseBoundary({ schema: boundedJsonSchema, input: required.input });
@@ -1073,10 +1090,11 @@ function parseSelection(required: { contribution: Contribution; input: unknown }
 }
 
 /** Recheck installed state after every awaited credential/claim. Only call-scoped tokens reach plugins. */
-async function current(required: { dependencies: Dependencies; context: CallContext; pluginId: string; state: AgentPluginState; signal?: AbortSignal }): Promise<boolean> {
+async function current(required: { dependencies: Dependencies; context: CallContext; pluginId: string; state: AgentPluginState; contribution?: Contribution; signal?: AbortSignal }): Promise<boolean> {
     if (required.signal?.aborted) return false;
     const state = await required.dependencies.state({ context: required.context, pluginId: required.pluginId });
     if (!state?.admitted || !state.enabled) return false;
+    if (capabilityAdmission({ state, pluginId: required.pluginId, name: required.contribution?.name === 'backend' ? undefined : required.contribution?.name })) return false;
     return await executableRevision({ ...required, state }) === required.state.revision;
 }
 function pluginModuleUrl(required: { state: AgentPluginState }): string {
@@ -1160,7 +1178,7 @@ async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocati
 /** Pure execution eligibility; stop/conversion authority never comes from a generic tool. */
 function invocationAllowed(required: Execution): Outcome<void> {
     const policy = toolPolicy({ effects: required.contribution.effects });
-    if (required.contribution.capability?.admitted === false || policy === 'internal') return localFailure({ code: 'forbidden', message: 'Capability authority unavailable' });
+    if (policy === 'internal') return localFailure({ code: 'forbidden', message: 'Capability authority unavailable' });
     if (required.contribution.name === deploymentName) return localFailure({ code: 'forbidden', message: 'Use the owning exact campaign launch' });
     const reason = required.contribution.unavailableReason ?? unavailable({ ...required, policy, name: required.contribution.name });
     if (reason) return localFailure({ message: reason });
@@ -1190,7 +1208,7 @@ async function haltStop(required: { dependencies: Dependencies; context: CallCon
         if (!parsed.ok) return parsed;
         const request = parsed.value;
         const loaded = await required.dependencies.state({ context: required.context, pluginId: required.pluginId });
-        if (!loaded?.admitted || !loaded.enabled) return localFailure({ message: 'Stop plugin unadmitted or unavailable' });
+        if (!loaded?.admitted || !loaded.enabled || capabilityAdmission({ state: loaded, pluginId: required.pluginId, name: 'campaign.stop-only.v1' })) return localFailure({ message: 'Stop plugin unadmitted or unavailable' });
         const state = { ...loaded, revision: await executableRevision({ ...required, state: loaded }) };
         if (request.pluginDigest !== state.revision) return localFailure({ code: 'conflict', message: 'Stop executable revision changed' });
         const moduleUrl = new URL(pluginModuleUrl({ state }));
@@ -1198,7 +1216,7 @@ async function haltStop(required: { dependencies: Dependencies; context: CallCon
         const module = { ...await required.dependencies.loadModule({ moduleUrl: moduleUrl.href }) };
         const execution: Execution = { ...required, state, module, stopPermit: required.permit,
             input: { operationId: request.operationId, connectionId: request.connectionId, accountId: request.adAccountId, arguments: request },
-            contribution: { name: 'halt-stop', description: 'Typed backend stop', effects: ['halt_stop'], inputSchema: {}, parse: () => ({ ok: true, value: request }) } };
+            contribution: { name: 'campaign.stop-only.v1', description: 'Typed backend stop', effects: ['halt_stop'], inputSchema: {}, parse: () => ({ ok: true, value: request }) } };
         if (!await bindingCurrent(execution)) return localFailure({ message: 'Stop account binding unavailable' });
         return await capabilityCall({ ...execution, capabilityId: 'campaign.halt-stop.v1' });
     } catch { return localFailure({ message: 'Stop result unknown; reconcile before retrying' }); }
