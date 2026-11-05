@@ -38,6 +38,15 @@ const clock = { now: () => 1000 };
 const observer = { observe() {} };
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error(required.result.error.message); return required.result.value; }
 
+/** Real declarations plus explicit admission for the typed backend paths under test. */
+function fixtureCapabilities(required: { pluginId: string; admitted: boolean }) {
+    const module = required.pluginId === 'tiktok-ads' ? tikTokSource : linkedInSource;
+    const rows = module.tools.map(tool => ({ capabilityId: tool.name, effects: tool.effects }));
+    return [...rows, { capabilityId: 'conversion.signup-trial.v1', effects: ['conversion'] },
+        { capabilityId: 'campaign.stop-only.v1', effects: ['halt_stop'] }].map(row => ({ ...row,
+        pluginId: required.pluginId, version: 1, schemaFingerprint: 'b'.repeat(64), admitted: required.admitted }));
+}
+
 async function fixture(required: { pluginId?: string; module?: object; clock?: ClockPort; onFetch?(): Promise<void> } = {}) {
     const fixtureClock = required.clock ?? clock;
     const selectedPlugin = required.pluginId ?? 'linkedin-ads';
@@ -68,7 +77,7 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
             return required.module ?? (selectedPlugin === 'tiktok-ads' ? tikTokSource : linkedInSource);
         },
         async wait() { return { ok: true, value: undefined }; },
-        async state({ pluginId }) { return pluginId === selectedPlugin ? { enabled: true, admitted, bundled: true, entryUrl: 'file:///fixture/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs', revision: 'a'.repeat(64), metadata: { conversionConfiguration: {
+        async state({ pluginId }) { return pluginId === selectedPlugin ? { enabled: true, admitted, bundled: true, entryUrl: 'file:///fixture/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs', revision: 'a'.repeat(64), capabilities: fixtureCapabilities({ pluginId: selectedPlugin, admitted }), metadata: { conversionConfiguration: {
             accountId: '123', purpose: 'measurement', payloadSchema: 'om.conversion',
             conversionRules: { purchase: 'urn:lla:llaPartnerConversion:456' },
         } } } : null; },

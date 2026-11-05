@@ -70,7 +70,7 @@ function loadFixtureModule(required: { moduleUrl: string }): object {
 function fixtureDeclaredCapabilities(required: { pluginId: string; admitted: boolean }) {
     const moduleUrl = pathToFileURL(join(fileURLToPath(new URL('../../../', import.meta.url)), 'content/agent-plugins', required.pluginId, 'io.github.ainsep.openmarketing/dist/index.mjs')).href;
     const module = loadFixtureModule({ moduleUrl }) as { tools?: readonly { name: string; effects: readonly string[] }[] };
-    return [...(module.tools ?? []).map(tool => capabilityRow({ pluginId: required.pluginId, capabilityId: tool.name + '.v1', effects: tool.effects, admitted: required.admitted })),
+    return [...(module.tools ?? []).map(tool => capabilityRow({ pluginId: required.pluginId, capabilityId: tool.name, effects: tool.effects, admitted: required.admitted })),
         capabilityRow({ pluginId: required.pluginId, capabilityId: 'campaign.create-paused.v1', effects: ['write'], admitted: required.admitted })];
 }
 
@@ -1022,7 +1022,7 @@ function capabilityRow(required: Record<string, unknown>) {
 async function capabilityFixture(required: { capabilities?: unknown; output?: unknown; module?: object } = {}) {
     const f = await fixture({ admitted: true, only: 'fixture-sixth' });
     const pluginId = 'fixture-sixth';
-    const capabilities = required.capabilities ?? [capabilityRow({ effects: [] }), ...('tools' in (required.module ?? {}) ? fixtureToolDeclarations.tools.map(tool => capabilityRow({ capabilityId: tool.name + '.v1', effects: tool.effects })) : [])];
+    const capabilities = required.capabilities ?? [capabilityRow({ effects: [] }), ...('tools' in (required.module ?? {}) ? fixtureToolDeclarations.tools.map(tool => capabilityRow({ capabilityId: tool.name, effects: tool.effects })) : [])];
     f.states.set(pluginId, { enabled: true, bundled: false, admitted: true, revision: 'a'.repeat(64), metadata: {},
         entryUrl: 'file:///installed/fixture-sixth/io.github.ainsep.openmarketing/dist/index.mjs', capabilities });
     let factories = 0;
@@ -1448,6 +1448,7 @@ it.each([
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/' + row.pluginId + '/plugin.json', import.meta.url), 'utf8'));
     f.states.set(row.pluginId, { enabled: true, admitted: true, bundled: true, revision: 'a'.repeat(64),
         metadata: manifest.extensions['io.github.ainsep.openmarketing'],
+        capabilities: row.source.tools.map(tool => capabilityRow({ pluginId: row.pluginId, capabilityId: tool.name, effects: tool.effects })),
         entryUrl: pathToFileURL(join(f.ports.projectRoot, 'content/agent-plugins', row.pluginId, 'io.github.ainsep.openmarketing/dist/index.mjs')).href });
     const binding = bindAgentPluginBackends({ ...f.ports,
         // A pending deadline: the fixture's default wait resolves at once, which would expire the plugin's 15s read deadline before fetch.
@@ -1720,7 +1721,7 @@ it('refuses production conversion delivery for an admitted plugin with an unadmi
     const authority = () => ({ grants, audit, async loadEvidence(): Promise<never> { throw new Error('Unadmitted conversion must not reach egress admission'); } });
     try {
         f.states.get('meta-ads')!.capabilities = [capabilityRow({ pluginId: 'meta-ads', capabilityId: 'conversion.signup-trial.v1', admitted: false, effects: ['conversion'] })];
-        value({ result: await createSqlContactRepo({ uow: f.unit }).upsert({ context, subject: { scope: context.scope, subjectId: 'subject', createdAt: 1000, creationOrder: 0, mergedInto: null, lineage: [] }, identifiers: [] }) });
+        value({ result: await createSqlContactRepo({ uow: f.unit }).upsert({ context, subject: { scope: context.scope, subjectId: 'subject', createdAt: 1000, creationOrder: 0, mergedInto: null, lineage: [] }, identifiers: [{ identifierId: 'email', subjectId: 'subject', kind: 'email', normalizedValue: 'fixture@example.test', normalizationVersion: 'v1', identifierDigest: 'a'.repeat(64), keyVersion: 'local-v1' }] }) });
         const repo = createSqlJobRepo({ database: f.unit, clock, ids: f.ids, retryPolicy: formRetryPolicy });
         const queued = value({ result: await repo.enqueue({ context, job: { handler: 'measure.conversion', operationId: 'delivery', idempotencyKey: 'conversion:delivery', argumentsDigest: 'c'.repeat(64), payload: { subjectId: 'subject', eventId: 'event', deliveryId: 'delivery' } } }) });
         const leased = value({ result: await repo.claim({ worker: { workerId: 'measure-worker' } }) });
