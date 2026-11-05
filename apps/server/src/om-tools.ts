@@ -438,7 +438,12 @@ export function createOmTools(required: Dependencies): OmTools {
         if (input.operation.state.status !== 'pending') return resultOf(input);
         const current = admitted(input);
         if (!current.ok) { await interrupt({ operation: input.operation, status: 'interrupted' }); return current; }
-        if (input.operation.policy === 'read') await invoke(input);
+        if (input.definition.humanInteraction && input.definition.name === 'integrations_request_connection') {
+            const task = invoke({ ...input, signal: undefined });
+            active.add(task);
+            void task.finally(() => active.delete(task));
+        }
+        else if (input.operation.policy === 'read') await invoke(input);
         else if (await useRetainedGrant(input)) await invoke(input);
         else await present(input);
         return resultOf(input);

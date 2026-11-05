@@ -60,7 +60,8 @@
     "sharp": "0.35.5",
     "yaml": "2.8.1",
     "yauzl": "3.4.0",
-    "zod": "4.1.13"
+    "zod": "4.1.13",
+    "@jini-ai/daemon": "0.6.19"
   },
   "bin": {
     "om": "./dist/composition/cli.js"

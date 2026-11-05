@@ -5,6 +5,7 @@ import type { PluginService } from '@open-marketing/plugins';
 import type { Integrations } from '../integrations.js';
 /** Owner HTTP translation. Authentication/scope are supplied by the local server dispatcher. */
 import { z } from 'zod';
+import { guardUserText } from '@jini-ai/chat';
 import type { createRecentEvents } from '../recent-events.js';
 import { captureEventSchema, recentEventsSchema } from '@open-marketing/contracts';
 import type { UiFrontendPort } from '../ui-tools.js';
@@ -336,7 +337,7 @@ async function startRun(required: OwnerInput): Promise<HttpResponse> {
     if (!body.ok) return respond({ outcome: body, schema: routes.ask.schema });
     const parsed = parseBoundary({ schema: assistantRunRequestSchema.refine(value => value.prompt.trim().length > 0 && Buffer.byteLength(value.prompt, 'utf8') <= 65536), input: body.value });
     if (!parsed.ok) return respond({ outcome: parsed, schema: routes.ask.schema });
-    return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: parsed.value.prompt }, { attachments: parsed.value.attachments, conversationId: parsed.value.conversationId, frontendSessionId: parsed.value.frontendSessionId, frontendBindToken: parsed.value.frontendBindToken }), schema: routes.ask.schema });
+    return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: guardUserText({ text: parsed.value.prompt }) }, { attachments: parsed.value.attachments, conversationId: parsed.value.conversationId, frontendSessionId: parsed.value.frontendSessionId, frontendBindToken: parsed.value.frontendBindToken }), schema: routes.ask.schema });
 }
 
 /** Polling uses the shared CLI read model. The fixed sandbox requests no navigation, so
