@@ -1,9 +1,21 @@
 ---
 name: meta-ads
-description: Explain Meta campaign evidence and publish organic Instagram images, carousels and Reels through server Open Marketing tools.
+description: Discover Meta accounts and deploy reviewed paused traffic campaigns through server Open Marketing tools.
 ---
 
-Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This plugin remains disabled and unadmitted until the server owner verifies its capabilities. Installation does not grant spend, mutation or conversion authority.
+Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This plugin is disabled by default. Account discovery, paused deployment and campaign status are admitted; activation, stop-only, organic publishing and conversions remain unadmitted. Installation grants no execution authority.
+
+## Paused sandbox campaign sequence
+
+The owner must start the server with `OM_CAMPAIGN_WRITES=paused`; otherwise vendor writes stay read-only. The flag permits paused deployment only. It does not identify sandbox accounts: have the owner check the spend card's account ID against Meta's sandbox Tools account. Never request or accept a token in chat; use the connection card or Add-ons page.
+
+1. Confirm the connection; use `vendor_meta_ads_accounts_discover` (optional direct account ID), then `om_account_bind` for the returned account.
+2. Use `om_media_list` to obtain the uploaded JPEG's asset ID and sha256. Keep bytes out of tool JSON.
+3. Use `om_campaign_save_local`: traffic objective, one ad with `creativeId` set to that asset ID and `creativeDigest` to its sha256, explicit destination URL, discovered currency/timezone, and target `options.pageId` (plus optional `primaryText`/`headline`).
+4. Use `om_campaign_deploy_paused` with the saved campaign ID. Require the existing fresh spend card, read its account and exact plan, and wait for Allow. Never call the vendor deploy tool directly or `om_campaign_create_paused`, which returns fixture evidence.
+5. Report returned campaign, ad-set and ad IDs only after complete configured-PAUSED readback. Use `om_campaign_reconcile_deployment` for uncertainty and `campaign.status.v1` through the catalog for status evidence. Never claim success from a fixture or acknowledgement alone.
+
+Each new attempt needs a new `operationId`. An ambiguous attempt must reconcile read-only first; a later separately approved attempt can leave orphan paused objects, which must be stated in the reply. Never retry creation automatically. Messaging, activation, publishing and conversions are unavailable in this mode.
 
 Create paused drafts, then require complete configured-status readback for the campaign, ad sets and ads. An acknowledgement alone does not prove PAUSED. Present activation as an exact reviewed operation; every entity activation, budget change or cap mutation needs its own exact spend approval. Ad spend offers no Always allow, chat-wide waiver, reusable budget envelope or automatic reallocation.
 
@@ -17,7 +29,7 @@ On timeout, interruption or an ambiguous acknowledgement, show unknown outcome a
 
 Reports distinguish platform spend from OM-attributed verified conversions. Preserve account, currency, timezone, period and attribution window. Do not add together platform-attributed totals or divide mixed-currency spend. Late/restated observations append lineage in the server.
 
-For organic Instagram, use `instagram_accounts` to discover professional accounts linked to Facebook Pages. Ask for the intended account when ambiguous. The server handles token/scopes through Integrations; never request a token in chat. The four definitions are exported by the plugin for the assistant's ONE server catalog; they become available after composition/catalog integration and admission, not through a separate MCP server.
+Organic publishing remains unadmitted in this deployment. The following describes the parked workflow only; do not invoke it until separately admitted. For organic Instagram, use `instagram_accounts` to discover professional accounts linked to Facebook Pages. Ask for the intended account when ambiguous. The server handles token/scopes through Integrations; never request a token in chat. The four definitions are exported by the plugin for the assistant's ONE server catalog; they become available after composition/catalog integration and admission, not through a separate MCP server.
 
 Use ONE `instagram_publish_post` call for the whole post. Arguments have `kind: image|carousel|reel|resume`, `igUserId` and `caption`. Images add `imageUrl`, Reels add `videoUrl`, carousels add ordered `items` (2–10 imageUrl/videoUrl objects). JPEG is the supported image format; Reel is not a carousel child. Keep hashtags in the unchanged caption (<=2,200 characters, <=30 hashtags, <=20 mentions). The generic exact card reviews the account, caption and media URLs; organic publishing is an ordinary write, not ad spend. Do not request per-container/per-child approvals.
 

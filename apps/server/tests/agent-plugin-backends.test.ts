@@ -1092,14 +1092,17 @@ it('exposes only the approved write capability with a fresh owner card and dispa
     } finally { f.close(); }
 });
 
-it('keeps organic publishing unavailable in read_only mode before constructing a handler', async () => {
+it.each(['read_only', 'paused_campaigns'] as const)('keeps other writes unavailable in %s mode before constructing a handler', async mode => {
     const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] })] });
-    const backends = bindAgentPluginBackends({ ...f.ports, mode: 'read_only' });
+    const backends = bindAgentPluginBackends({ ...f.ports, mode });
     try {
         const tool = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
         expect(tool.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await tool.invoke({ context, input: { operationId: 'blocked-update', connectionId: 'connection', accountId: '123', arguments: { text: 'Update' } } }))
             .toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        const send = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'om_message_send')!;
+        expect(send.unavailableReason).toBe('Local vendor account mode is read-only');
+        expect(await send.invoke({ context, input: {} })).toMatchObject({ ok: false });
         expect(f.factories()).toBe(0); expect(f.calls).toEqual([]); expect(f.accesses).toEqual([]);
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
     } finally { f.close(); }
@@ -1624,7 +1627,7 @@ it('uses only the real TikTok fixed exports and projects strict egress fields fo
     } finally { f.close(); }
 });
 
-it.each(['draft', 'paused'] as const)('uses generic deployment exports, saved evidence and the receipt %s state', async state => {
+it.each([{ state: 'draft', mode: 'sandbox' }, { state: 'paused', mode: 'sandbox' }, { state: 'paused', mode: 'paused_campaigns' }] as const)('uses generic deployment exports, saved evidence and $state in $mode', async ({ state, mode }) => {
     const received: { method: string; saved: CampaignDeploymentRequired['saved'] }[] = [];
     const controller = new AbortController();
     const receipt = campaignDeploymentReceiptSchema.parse({ status: 'acknowledged', state, entityIds: ['entity'], references: { campaign: 'entity' } });
@@ -1634,7 +1637,7 @@ it.each(['draft', 'paused'] as const)('uses generic deployment exports, saved ev
             await Promise.resolve();
             expect(input.context).toEqual(context);
             expect(input.target).toEqual(input.campaign.targets[0]);
-            expect(input.resolved).toEqual({});
+            expect(input.resolved).toEqual(mode === 'paused_campaigns' ? null : {});
             expect(pluginConfigurationSchema.parse(input.dependencies.configuration)).toEqual({ scope: context.scope,
                 connectionId: 'connection', accountId: '123', pluginDigest: expect.any(String), settings: { installOption: 'kept' } });
             expect(Object.keys(input.dependencies).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'wait']);
@@ -1642,6 +1645,7 @@ it.each(['draft', 'paused'] as const)('uses generic deployment exports, saved ev
             return { ok: true, value: { label: 'fixture-plan' } };
         },
         async deployCampaignPaused(input: CampaignDeploymentRequired) {
+            expect(await input.assets?.readImage({ assetId: 'image', maxBytes: 100 })).toMatchObject({ ok: true, value: { bytes: new Uint8Array([1]) } });
             expect(pluginConfigurationSchema.parse(input.dependencies.configuration)).toEqual({ scope: context.scope,
                 connectionId: 'connection', accountId: '123', pluginDigest: expect.any(String), settings: { installOption: 'kept' } });
             expect(Object.keys(input.dependencies).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'wait']);
@@ -1662,7 +1666,10 @@ it.each(['draft', 'paused'] as const)('uses generic deployment exports, saved ev
     (f.states.get('fixture-sixth')!.capabilities as unknown[]).push(capabilityRow({ capabilityId: 'campaign.create-paused.v1', effects: ['write'] }));
     f.states.get('fixture-sixth')!.metadata = { installOption: 'kept', campaignFixture: { scope: context.scope, connectionId: 'connection', resolved: {} } };
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
-    const binding = bindAgentPluginBackends({ ...f.ports, confirmations });
+    const binding = bindAgentPluginBackends({ ...f.ports, confirmations, mode, media: { async readImage(input) {
+        expect(input).toEqual({ context, assetId: 'image', maxBytes: 100 });
+        return { ok: true, value: { bytes: new Uint8Array([1]) } } as Awaited<ReturnType<NonNullable<typeof f.ports.media>['readImage']>>;
+    } } });
     const campaign = { ...socialCampaign, targets: [{ ...socialCampaign.targets[0], pluginId: 'fixture-sixth' }] };
     try {
         const { calls } = value({ result: await binding.prepareCampaign({ context, campaign, operationId: 'generic-launch' }, { signal: controller.signal }) });
@@ -1779,6 +1786,16 @@ it('does not access Meta credentials for an undeclared webhook backend', async (
     const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
     try {
         expect(await binding.ingestWebhook({ context, pluginId: 'meta-ads', connection: { connectionId: 'connection', accountId: '123' }, rawBody: new Uint8Array(), headers: {}, path: '/' })).toMatchObject({ ok: false });
+        expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
+it('refuses mail in paused campaign mode before loading credentials or reserving delivery', async () => {
+    const f = await mailBackendFixture();
+    try {
+        const binding = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns' });
+        expect(await binding.mail(f.request)).toMatchObject({ ok: false, errorCode: 'forbidden' });
+        expect(f.contexts).toEqual([]); expect(f.deliveries).toEqual([]); expect(f.reservations()).toBe(0);
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
     } finally { f.close(); }
 });

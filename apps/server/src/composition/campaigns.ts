@@ -6,7 +6,7 @@ import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, I
 import { createCampaignService } from '@open-marketing/campaigns';
 import type { CampaignRepoPort, CampaignJobPort, CampaignJob, CampaignSafetyPort, CampaignCapabilityPort } from '@open-marketing/campaigns';
 import { appendJobEvidence, enqueueInlineJob, createSqlJobRepo, jobTenant, JobStoreError } from '@open-marketing/jobs';
-import type { CampaignConstituent, ConfirmationExchangePort, DispatchPermit, EffectRequest, FrozenDispatchRequest, SafetyRepoPort, SafetyService } from '@open-marketing/safety';
+import type { CampaignConstituent, ConfirmationExchangePort, VerifiedEffectResolverPort, SpendPolicyPort, DispatchPermit, EffectRequest, FrozenDispatchRequest, SafetyRepoPort, SafetyService } from '@open-marketing/safety';
 import { digestArguments, effectRequestSchema } from '@open-marketing/safety';
 import type { AuditService } from '@open-marketing/audit';
 import { catalogAuditPort } from './catalog.js';
@@ -216,21 +216,7 @@ export function bindPausedCampaignDeployment(required: {
         }
         return covered.size === input.campaign.targets.length ? { ok: true, value: undefined } : localFailure({ code: 'conflict', message: 'A destination has no prepared calls' });
     }
-    /** Re-resolve lifecycle/account/executable fences through the existing catalog before each effect. */
-    async function currentDefinition(input: { context: CallContext; call: CampaignConstituent }): Promise<Outcome<OmToolDefinition>> {
-        const args = childArguments.safeParse(input.call.arguments);
-        if (!args.success) return localFailure({ code: 'invalid_input', message: 'Invalid constituent arguments' });
-        const selection = childSelection.safeParse(args.data.input);
-        if (!selection.success || selection.data.operationId !== input.call.envelope.operationId || selection.data.connectionId !== input.call.envelope.connectionId || selection.data.accountId !== input.call.envelope.accountId) return localFailure({ code: 'conflict', message: 'Constituent identity differs from its exact call' });
-        const catalog = await required.definitions({ context: input.context });
-        if (!catalog.ok) return catalog;
-        const definition = catalog.value.find(tool => tool.name === args.data.tool);
-        if (!definition || definition.unavailableReason || definition.policy !== 'write' || definition.revision !== input.call.pluginDigest) return localFailure({ code: 'conflict', message: 'Campaign executable unavailable or changed' });
-        const fingerprint = digestArguments({ arguments: definition.inputSchema });
-        if (!fingerprint.ok || fingerprint.value !== input.call.schemaFingerprint) return localFailure({ code: 'conflict', message: 'Campaign schema changed' });
-        const valid = definition.parse({ input: args.data.input });
-        return valid.ok ? { ok: true, value: definition } : valid;
-    }
+    const currentDefinition = (input: { context: CallContext; call: CampaignConstituent }) => currentCampaignDefinition({ ...input, definitions: required.definitions });
     /** Immutable intent and enqueue are one outbox row; claimed/unknown identities never replay. */
     async function deploy(input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<unknown>> {
         const request = input.authorization && structuredClone(input.authorization);
@@ -322,4 +308,34 @@ export function bindPausedCampaignDeployment(required: {
 function targetsPlugin(required: { call: CampaignConstituent; pluginId: string }): boolean {
     const args = childArguments.safeParse(required.call.arguments);
     return args.success && args.data.tool.startsWith('vendor_' + required.pluginId.replaceAll('-', '_') + '_');
+}
+
+/** Resolve only current closed paused-deployment tools; reuse the dispatch definition fences. */
+export function campaignEffectResolver(required: { definitions: Parameters<typeof bindPausedCampaignDeployment>[0]['definitions'] }): VerifiedEffectResolverPort['resolve'] {
+    return async input => {
+        const args = childArguments.safeParse(input.request.arguments);
+        if (!args.success || !/^vendor_[a-z0-9_]+_campaign_deploy_paused$/.test(args.data.tool)) return localFailure({ code: 'forbidden', message: 'Only closed paused campaign deployment is allowed' });
+        const definition = await currentCampaignDefinition({ ...required, context: input.context, call: input.request });
+        if (!definition.ok) return definition;
+        return { ok: true, value: { ...input.request.envelope, effects: [...definition.value.effects] } };
+    };
+}
+/** Non-serving creation has no financial exposure or platform limit authority. */
+export const pausedCampaignPolicy: SpendPolicyPort = { async assess({ envelope }) {
+    return { ok: true, value: { allowed: envelope.effects.length === 1 && envelope.effects[0] === 'write' && envelope.moneyExposure === null && envelope.requiredLimit === null } };
+} };
+/** Re-resolve lifecycle/account/executable fences through the existing catalog before each effect. */
+async function currentCampaignDefinition(required: { definitions: Parameters<typeof bindPausedCampaignDeployment>[0]['definitions']; context: CallContext; call: CampaignConstituent }): Promise<Outcome<OmToolDefinition>> {
+    const args = childArguments.safeParse(required.call.arguments);
+    if (!args.success) return localFailure({ code: 'invalid_input', message: 'Invalid constituent arguments' });
+    const selection = childSelection.safeParse(args.data.input);
+    if (!selection.success || selection.data.operationId !== required.call.envelope.operationId || selection.data.connectionId !== required.call.envelope.connectionId || selection.data.accountId !== required.call.envelope.accountId) return localFailure({ code: 'conflict', message: 'Constituent identity differs from its exact call' });
+    const catalog = await required.definitions({ context: required.context });
+    if (!catalog.ok) return catalog;
+    const definition = catalog.value.find(tool => tool.name === args.data.tool);
+    if (!definition || definition.unavailableReason || definition.policy !== 'write' || definition.revision !== required.call.pluginDigest) return localFailure({ code: 'conflict', message: 'Campaign executable unavailable or changed' });
+    const fingerprint = digestArguments({ arguments: definition.inputSchema });
+    if (!fingerprint.ok || fingerprint.value !== required.call.schemaFingerprint) return localFailure({ code: 'conflict', message: 'Campaign schema changed' });
+    const valid = definition.parse({ input: args.data.input });
+    return valid.ok ? { ok: true, value: definition } : valid;
 }

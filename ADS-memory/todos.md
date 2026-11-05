@@ -326,3 +326,7 @@ Check each `codex-runs/2026-10-24-plugin-<p>/` folder's R1/R2 status, review and
 - [ ] **Test quality — audit DONE; execution BLOCKED on cloud:** `ADS-memory/reports/2026-10-25-test-quality-audit.md`, using `codex-runs/2026-10-24-test-quality/tovu-test-guidance.md`. Selected assertion/fixture trims and upload regressions are written (`2026-10-28-oe-test-trims`, `w2-upload-boundary-tests`), post-checked, uncommitted, untested. Apply remaining selected findings, measure actual executed counts/coverage and Stryker in cloud. The stopped 10-27 test-gap analysis produced no report; don't count it as complete.
 - [ ] **T1 full test pass — BLOCKED on integration → commit → push → ONE cloud test** (owner-approved for the end), then fixes; never run tests on this machine.
 - [ ] **P2 .dmg build:** Node 24.2.0 tarball + fresh builds, after everything above.
+
+## Vendor app registration follow-ups (2026-11-05)
+- TikTok app "Open Marketing" was registered with the temporary redirect `https://tovu.dev/oauth/callback`. Owner wants this changed to `ainsep.com` once that site is up.
+- TikTok rejects localhost and 127.0.0.1 redirect addresses, so user sign-in needs a small public page that hands the result back to the desktop app. Check whether Meta has the same limit.

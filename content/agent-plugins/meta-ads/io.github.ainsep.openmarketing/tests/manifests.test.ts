@@ -15,9 +15,9 @@ describe("actual packaged Meta manifests and evidence", () => {
     expect(manifest.extensions["io.github.ainsep.openmarketing"].capabilities.find(value => (value as { capabilityId: string }).capabilityId === "accounts.discover.v1"))
       .toEqual({ capabilityId: "accounts.discover.v1", version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects: ["read"] });
   });
-  it("binds closed deployment to its executable schema while keeping admission false", () => {
+  it("binds closed deployment to its executable schema while admitting paused creation only", () => {
     const declarations = JSON.parse(readFileSync(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
-    expect(declarations.deployment).toMatchObject({ capabilityId: "campaign.create-paused.v1", admitted: false, read: "readCampaignDeployment" });
+    expect(declarations.deployment).toMatchObject({ capabilityId: "campaign.create-paused.v1", admitted: true, read: "readCampaignDeployment" });
     const actual = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/campaign-deployment.ts", root))).digest("hex");
     expect(manifest.extensions["io.github.ainsep.openmarketing"].capabilities.find(value => (value as { capabilityId: string }).capabilityId === declarations.deployment.capabilityId)).toMatchObject({ schemaFingerprint: actual });
   });
@@ -26,13 +26,13 @@ describe("actual packaged Meta manifests and evidence", () => {
     expect(manifest.name).toBe("meta-ads");
     expect(mcp).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: {} });
   });
-  it("admits only advertising and Instagram account discovery under the exact namespace", () => {
+  it("admits only paused deployment, status and account discovery under the exact namespace", () => {
     expect(Object.keys(manifest.extensions)).toEqual(["io.github.ainsep.openmarketing"]);
     const extension = manifest.extensions["io.github.ainsep.openmarketing"];
     expect(extension.enabled).toBe(false); expect(extension.admitted).toBe(true);
     const envelopes = extension.capabilities.map(value => capabilityEnvelopeSchema.parse({ ...(value as object), pluginDigest }));
     expect(envelopes).toHaveLength(15);
-    expect(envelopes.every(value => value.admitted === (["accounts.discover.v1", "instagram.accounts.v1"].includes(value.capabilityId)) && value.pluginId === "meta-ads")).toBe(true);
+    expect(envelopes.every(value => value.admitted === (["campaign.create-paused.v1", "campaign.status.v1", "accounts.discover.v1", "instagram.accounts.v1"].includes(value.capabilityId)) && value.pluginId === "meta-ads")).toBe(true);
     expect(new Set(envelopes.map(value => value.capabilityId)).size).toBe(envelopes.length);
   });
   it("binds the four organic Instagram effects to their handler source", () => {
@@ -53,7 +53,7 @@ describe("actual packaged Meta manifests and evidence", () => {
     const ids = ["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1"];
     const declarations = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
     const reads = declarations.filter(value => ids.includes((value as { capabilityId: string }).capabilityId));
-    expect(reads).toEqual(ids.map(capabilityId => ({ capabilityId, version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: false, effects: ["read"] })));
+    expect(reads).toEqual(ids.map(capabilityId => ({ capabilityId, version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: capabilityId === "campaign.status.v1", effects: ["read"] })));
   });
   it("declares audience membership as one unadmitted write bound to its handler source", () => {
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/audiences.ts", root))).digest("hex");

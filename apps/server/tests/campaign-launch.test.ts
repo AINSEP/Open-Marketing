@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import type { CallContext, CampaignValidationEvidence, Outcome, ToolCall } from '@open-marketing/contracts';
+import { effectCategorySchema } from '@open-marketing/contracts';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
 import { createMemorySafetyRepo, createMemoryConfirmationExchange, createMemorySpendPolicy, createMemoryAccountDispatchLock,
@@ -11,7 +12,7 @@ import { createMemorySafetyRepo, createMemoryConfirmationExchange, createMemoryS
 import type { CampaignConstituent, FrozenDispatchRequest } from '@open-marketing/safety';
 import { createOmTools } from '../src/om-tools.js';
 import type { OmToolDefinition } from '../src/om-tools.js';
-import { bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
+import { bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy } from '../src/composition/campaigns.js';
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createSqlToolOperationStore } from '../src/tool-operations.js';
@@ -248,5 +249,49 @@ it('restart recovery preserves a pending owning card without running callbacks',
             expect(value({ result: await restored.card({ context, operationId: 'launch' }) })?.classification).toBe('spend');
             expect(f.sends).toEqual([]); expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
         } finally { await restored.dispose({}); }
+    } finally { await f.close(); }
+});
+
+it('resolves only current paused deployment definitions and preserves all exact-call fences', async () => {
+    const f = await fixture();
+    try {
+        const original = value({ result: await f.ports.definitions() })[0];
+        const name = 'vendor_fixture_campaign_deploy_paused';
+        let definition = { ...original, name };
+        const args = { ...f.calls[0].arguments, tool: name };
+        const request = { ...f.calls[0], arguments: args, envelope: { ...f.calls[0].envelope, argumentsDigest: digest({ value: args }) } };
+        const resolve = campaignEffectResolver({ definitions: async () => ({ ok: true, value: [definition] }) });
+        expect(await resolve({ context, request })).toEqual({ ok: true, value: request.envelope });
+        for (const tool of ['om_message_send', 'vendor_fixture_campaign_activate_exact', 'vendor_fixture_instagram_publish_post', 'vendor_fixture_campaign_deploy_paused_extra']) {
+            definition = { ...original, name: tool };
+            expect(await resolve({ context, request: { ...request, arguments: { ...request.arguments, tool } } })).toMatchObject({ ok: false });
+        }
+        for (const change of [{ revision: 'changed' }, { inputSchema: { type: 'string' } }, { unavailableReason: 'disabled' }, { policy: 'spend' as const }, { parse: () => ({ ok: false as const, error: { code: 'invalid_input' as const, message: 'Invalid plan', retryable: false } }) }]) {
+            definition = { ...original, name, ...change };
+            expect(await resolve({ context, request })).toMatchObject({ ok: false });
+        }
+        definition = { ...original, name };
+        expect(await resolve({ context, request: { ...request, envelope: { ...request.envelope, accountId: 'other' } } })).toMatchObject({ ok: false });
+        expect(f.sends).toEqual([]);
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it.each([
+    { effects: ['write'], moneyExposure: null, requiredLimit: null, allowed: true },
+    { effects: [], moneyExposure: null, requiredLimit: null, allowed: false },
+    { effects: ['write', 'read'], moneyExposure: null, requiredLimit: null, allowed: false },
+    { effects: ['write', 'write'], moneyExposure: null, requiredLimit: null, allowed: false },
+    { effects: ['ad_spend'], moneyExposure: null, requiredLimit: null, allowed: false },
+    { effects: ['halt_stop'], moneyExposure: null, requiredLimit: null, allowed: false },
+    { effects: ['conversion'], moneyExposure: null, requiredLimit: null, allowed: false },
+])('paused policy admits only the exact non-financial write: $effects', async row => {
+    const f = await fixture();
+    try {
+        const envelope = { ...f.calls[0].envelope, effects: row.effects.map(effect => effectCategorySchema.parse(effect)), moneyExposure: row.moneyExposure, requiredLimit: row.requiredLimit };
+        expect(await pausedCampaignPolicy.assess({ context, envelope })).toEqual({ ok: true, value: { allowed: row.allowed } });
+        const money = { currency: 'USD', minorUnits: 500 };
+        expect(await pausedCampaignPolicy.assess({ context, envelope: { ...envelope, effects: ['write'], moneyExposure: { amount: money, window: { start: 1000, end: 2000 } } } })).toMatchObject({ ok: true, value: { allowed: false } });
+        expect(await pausedCampaignPolicy.assess({ context, envelope: { ...envelope, effects: ['write'], requiredLimit: { amount: money, timezone: 'UTC', evidenceId: 'limit', semantics: 'hard_limit' } } })).toMatchObject({ ok: true, value: { allowed: false } });
     } finally { await f.close(); }
 });
