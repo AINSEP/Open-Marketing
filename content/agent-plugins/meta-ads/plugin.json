@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "meta-ads",
   "version": "0.1.0",
-  "description": "Meta campaign codecs and server-only CAPI; only advertising and Instagram account discovery are admitted.",
+  "description": "Meta paused campaign deployment, status and account discovery; activation, publishing and conversions remain unadmitted.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
@@ -118,7 +118,7 @@
           "version": 1,
           "pluginId": "meta-ads",
           "schemaFingerprint": "4822c7edce125ea312a9c77bc5633d083d4df81f1b29e9628a39589b88ff6cff",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "write"
           ]
@@ -238,7 +238,7 @@
           "version": 1,
           "pluginId": "meta-ads",
           "schemaFingerprint": "aca9939c1ac388efad38cb7e9f8e3cd2d81cf292e445f73b2cbad25afc04bc20",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "read"
           ]

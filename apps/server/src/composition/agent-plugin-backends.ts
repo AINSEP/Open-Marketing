@@ -17,6 +17,7 @@ import { conversionDiagnosticsSchema, createConversionDispatcher, createMeasurem
 import type { ConversionDeliveryOutcome, ConversionDeliveryPort } from '@open-marketing/measure';
 import { dispatchDecision } from '@open-marketing/policy';
 import type { PolicyService } from '@open-marketing/policy';
+import type { MediaLibrary } from '@open-marketing/media-library';
 import type { ContactService } from '@open-marketing/contacts';
 import type { PaidSendingAllowances } from '@open-marketing/safety';
 import type { Addons, AgentPluginState } from '../addons.js';
@@ -40,8 +41,8 @@ type Dependencies = AgentPluginEffects & { addons: Pick<Addons, 'list'>; project
     integrations: { access(required: { context: CallContext; pluginId: string; connectionId: string }, optional?: CallOptions): Promise<Outcome<{ accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>> }>>;
         list?(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<{ connectionId: string; pluginId: string; status: string }>>> };
     accounts: AccountBindingLookupPort; accountList?: AccountBindingListPort; publicOrigin?: string; safetyRepo: Pick<SafetyRepoPort, 'snapshot'>;
-    jobs: ReturnType<typeof bindAgentPluginJobs>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
-    & ({ mode: 'production' } & ConversionStorage | { mode: 'read_only' | 'sandbox' } & Partial<ConversionStorage>);
+    jobs: ReturnType<typeof bindAgentPluginJobs>; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
+    & ({ mode: 'production' } & ConversionStorage | { mode: 'read_only' | 'sandbox' | 'paused_campaigns' } & Partial<ConversionStorage>);
 type Namespace = Record<string, unknown>;
 type Factory<T> = (required: Record<string, unknown>) => T;
 type Contribution = { ownerOnly?: true; connectionOnly?: true; unavailableReason?: string; capability?: CapabilityEnvelope; name: string; description: string; inputSchema: Record<string, unknown>; effects: readonly string[]; parse(required: { input: unknown }): Outcome<unknown> };
@@ -79,8 +80,8 @@ export function bindAgentPluginBackends(required: Dependencies) {
             // The shared execution path validates the catalog output before returning success.
             return result as Outcome<CapabilityOutput<K>>;
         },
-        /** Resolve sandbox plans and dry-run each supported destination before approval.
-         * Real account/assets/declarations remain NEEDS; validation uses guarded read-only egress. */
+        /** Resolve scoped plans and validate each supported destination before approval.
+         * Live translators use guarded read-only egress; unsupported destinations fail closed. */
         async prepareCampaign(input: { context: CallContext; campaign: NeutralCampaignLaunch; operationId: string }, options?: CallOptions): Promise<Outcome<{ calls: readonly CampaignConstituent[]; validation: readonly CampaignValidationEvidence[] }>> {
             const calls: CampaignConstituent[] = [];
             const validation: CampaignValidationEvidence[] = [];
@@ -138,7 +139,7 @@ type MessageEntry = (input: { dependencies: PluginCapabilityDependencies & { dea
  * @example om tools call om_message_send --input-file message.json
  */
 function messageSendDefinition(required: { dependencies: Dependencies }): OmToolDefinition {
-    const unavailableReason = required.dependencies.mode === 'read_only' ? 'Local vendor account mode is read-only'
+    const unavailableReason = (required.dependencies.mode === 'read_only' || required.dependencies.mode === 'paused_campaigns') ? 'Local vendor account mode is read-only'
         : !required.dependencies.messaging ? 'Messaging services unavailable' : undefined;
     return { name: 'om_message_send', capability: 'Send one message', description: 'Send the exact message to an OM contact after owner Allow/Cancel approval. maxCost is the maximum approved USD cost in cents; a fresh plugin quote must fit. Unknown outcomes require reconciliation.',
         effects: ['write'], policy: 'write', ownerOnly: true, revision: '1', unavailableReason,
@@ -493,6 +494,7 @@ function mailHttpClient(required: MailInvocation & { dependencies: Dependencies;
  * A denial before native fetch has no unknown flag; submitted failures retain uncertainty.
  * @complexity One module/credential resolution and bounded send; no jobs, retries or token cache. */
 async function mail(required: MailInvocation & { dependencies: Dependencies }): Promise<MailerSendResult> {
+    if (required.dependencies.mode === 'paused_campaigns') return { ok: false, retryable: false, errorCode: 'forbidden', message: 'Local vendor account mode is read-only' };
     const attempt: MailAttempt = { egressed: false, refused: false };
     try {
         const loaded = await mailProvider(required);
@@ -645,21 +647,30 @@ async function prepareDestination(required: { dependencies: Dependencies; contex
         connection: { connectionId: target.connectionId, accountId: target.accountId }, effects: ['read'], capabilityId: 'campaign.create-paused.v1' }, optional);
     if (!execution) return localFailure({ message: 'Plugin unadmitted or account binding not current: ' + target.pluginId });
     const { state } = execution;
-    const fixture = z.object({ scope: scopeSchema, connectionId: idSchema, resolved: boundedJsonSchema }).safeParse(state.metadata.campaignFixture);
-    if (dependencies.mode !== 'sandbox' || !fixture.success) return localFailure({ code: 'not_implemented', message: 'NEEDS: scoped campaign account, creative and declaration metadata' });
-    if (fixture.data.scope.ownerId !== context.scope.ownerId || fixture.data.scope.workspaceId !== context.scope.workspaceId || fixture.data.connectionId !== target.connectionId) return localFailure({ code: 'forbidden', message: 'Campaign metadata outside scope' });
+    const resolved = campaignMetadata({ dependencies, context, target, state });
+    if (!resolved.ok) return resolved;
     const definitions = await pluginDefinitions({ dependencies, context, pluginId: target.pluginId });
     const definition = definitions.find(tool => tool.name.endsWith('_' + deploymentName));
     if (!definition || definition.unavailableReason) return localFailure({ message: 'Campaign deployment unavailable' });
-    const module = { ...await dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + definition.revision }) };
+    const module: Namespace = { ...await dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + definition.revision }) };
     const configured = pluginDependencies(execution);
     if (!configured.ok) return configured;
+    if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
     const translated = await exported<(input: Record<string, unknown>, options?: CallOptions) => Outcome<unknown> | Promise<Outcome<unknown>>>({ module, name: 'translateCampaign' })({
-        campaign: required.campaign, target, resolved: fixture.data.resolved, context, dependencies: configured.value }, { signal: optional?.signal });
+        campaign: required.campaign, target, resolved: resolved.value, context, dependencies: configured.value, assets: campaignAssets(execution) }, { signal: optional?.signal });
     if (!translated.ok) return translated;
     const args = { tool: definition.name, input: { operationId: hash({ value: [required.operationId, target] }), connectionId: target.connectionId, accountId: target.accountId,
         arguments: { plan: translated.value } } };
     return validatedDestination({ context, pluginId: target.pluginId, definitions, definition, args });
+}
+
+/** Live preparation skips fixture metadata; sandbox fixtures remain scoped to the connection. */
+function campaignMetadata(required: { dependencies: Dependencies; context: CallContext; target: NeutralCampaignLaunch['targets'][number]; state: AgentPluginState }): Outcome<unknown> {
+    if (required.dependencies.mode === 'paused_campaigns') return { ok: true, value: null };
+    const fixture = z.object({ scope: scopeSchema, connectionId: idSchema, resolved: boundedJsonSchema }).safeParse(required.state.metadata.campaignFixture);
+    if (required.dependencies.mode !== 'sandbox' || !fixture.success) return localFailure({ code: 'not_implemented', message: 'NEEDS: scoped campaign account, creative and declaration metadata' });
+    if (fixture.data.scope.ownerId !== required.context.scope.ownerId || fixture.data.scope.workspaceId !== required.context.scope.workspaceId || fixture.data.connectionId !== required.target.connectionId) return localFailure({ code: 'forbidden', message: 'Campaign metadata outside scope' });
+    return { ok: true, value: fixture.data.resolved };
 }
 
 /** Parse and dry-run the exact constituent arguments through the existing guarded read tool.
@@ -726,10 +737,10 @@ async function executeCampaign(required: CampaignExecution & { dependencies: Dep
     if (!await bindingCurrent(execution) || !await campaignAuthorityCurrent(execution)) return localFailure({ code: 'forbidden', message: 'Campaign authority changed' });
     return pluginJobBoundary({ ...required.dependencies, context: required.context, execute: () => deployment(execution) });
 }
-/** Writes need the owning sandbox authority and exact frozen arguments; reads never borrow it. */
+/** Writes need the owning paused-campaign authority and exact frozen arguments; reads never borrow it. */
 function campaignExecutionAuthority(required: CampaignExecution & { dependencies: Dependencies }): Outcome<void> {
     if (required.evidence) return { ok: true, value: undefined };
-    if (required.dependencies.mode !== 'sandbox') return localFailure({ code: 'forbidden', message: 'NEEDS: verified production campaign binding; local mode is read-only' });
+    if (required.dependencies.mode !== 'sandbox' && required.dependencies.mode !== 'paused_campaigns') return localFailure({ code: 'forbidden', message: 'NEEDS: verified production campaign binding; local mode is read-only' });
     if (!required.permit || !required.authorization?.campaignApproval) return localFailure({ code: 'forbidden', message: 'Owning campaign authority required' });
     if (canonicalDigest({ value: required.call.arguments }) !== canonicalDigest({ value: required.authorization.arguments })) return localFailure({ code: 'conflict', message: 'Campaign arguments changed' });
     return { ok: true, value: undefined };
@@ -1061,7 +1072,7 @@ function unavailable(required: { dependencies: Dependencies; pluginId: string; s
     if (!required.state.admitted) return 'Plugin unadmitted: vendor network access is disabled';
     const admission = capabilityAdmission({ state: required.state, pluginId: required.pluginId, name: required.name });
     if (admission) return admission;
-    if (required.policy !== 'read' && required.dependencies.mode === 'read_only') return 'Local vendor account mode is read-only';
+    if (required.policy !== 'read' && (required.dependencies.mode === 'read_only' || (required.dependencies.mode === 'paused_campaigns' && required.name !== deploymentName))) return 'Local vendor account mode is read-only';
     if (required.policy === 'spend' && !required.dependencies.safety) return 'NEEDS: verified vendor financial safety binding';
     return undefined;
 }
@@ -1203,6 +1214,7 @@ async function writeWithBarrier(required: { execution: Execution; execute(): Pro
  * closed pause/stop mappings through the catalog capability. No cards or second outbox.
  * @complexity <=1 bundle load; plugin mappings bound IDs to 100, with no blind retries. */
 async function haltStop(required: { dependencies: Dependencies; context: CallContext; pluginId: string; permit: HaltStopPermit }): Promise<Outcome<unknown>> {
+    if (required.dependencies.mode === 'paused_campaigns') return localFailure({ code: 'forbidden', message: 'Stop authority unavailable in paused campaign mode' });
     try {
         const parsed = parseBoundary({ schema: haltStopRequestSchema, input: required.permit.request });
         if (!parsed.ok) return parsed;
@@ -1243,12 +1255,17 @@ async function deployment(required: Execution): Promise<Outcome<unknown>> {
     if (!dependencies.ok) return dependencies;
     if (!required.checkpoint) return localFailure({ message: 'Campaign checkpoint unavailable' });
     const input: CampaignDeploymentRequired = { context: required.context, operationId: required.input.operationId, plan: required.input.arguments.plan,
-        connectionId: required.input.connectionId, accountId: dependencies.value.configuration.accountId, dependencies: dependencies.value,
+        connectionId: required.input.connectionId, accountId: dependencies.value.configuration.accountId, dependencies: dependencies.value, assets: campaignAssets(required),
         checkpoint: required.checkpoint, saved: { references: savedDeploymentReferences({ evidence: required.evidence ?? [] }),
             record: required.evidence?.filter(entry => entry.record).at(-1)?.record ?? null } };
     const result = await exported<(input: CampaignDeploymentRequired, optional?: CallOptions) => Promise<Outcome<unknown>>>({
         module: required.module, name: required.evidence !== undefined ? 'readCampaignDeployment' : 'deployCampaignPaused' })(input, { signal: required.signal });
     return result.ok ? parseBoundary({ schema: campaignDeploymentReceiptSchema, input: result.value }) : result;
+}
+/** Bind image reads to the authenticated campaign scope; bytes stay outside reviewed JSON. */
+function campaignAssets(required: Execution): CampaignDeploymentRequired['assets'] {
+    const media = required.dependencies.media;
+    return media ? { readImage: (input, optional) => media.readImage({ ...input, context: required.context }, optional) } : undefined;
 }
 /** Recover an ID whose acknowledgement checkpoint failed but whose receipt was saved.
  * Receipt references supplement the latest valid checkpoint; duplicate vendor IDs occur once.
