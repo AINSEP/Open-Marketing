@@ -39,7 +39,7 @@ export interface MetaInstagramFetchCredentials {
 
 /** Create one bounded Graph request with no redirects or retries. The host must recheck authority
  * after credential lookup (its injected fetch is the final fence). Responses remain tainted until
- * invokeMetaInstagram validates them. Errors contain no provider body or credentials.
+ * invokeMetaInstagram validates them. Only bounded, credential-scrubbed Graph error fields escape.
  * @example createMetaInstagramFetchDispatch({ fetch: guardedFetch, credentials })
  * @complexity O(b) time/space, <=1 MiB response and <=64 KiB request, one <=15s fetch.
  */
@@ -59,8 +59,7 @@ export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch
         method: input.request.method, headers: { Authorization: 'Bearer ' + credential.data.accessToken, 'Content-Type': 'application/x-www-form-urlencoded' },
         body: request.value.body, redirect: 'error', signal,
       });
-      if (!response.ok) { await response.body?.cancel(); return failure({ code: 'unavailable', message: 'Instagram acknowledgement unavailable' }); }
-      return await readResponse({ response });
+      return await graphResponse({ response, token: credential.data.accessToken });
     } catch { return failure({ code: 'unavailable', message: 'Instagram transport outcome unavailable; reconcile writes' }); }
   };
 }
@@ -70,7 +69,7 @@ function encodeRequest(required: { input: Parameters<MetaInstagramDispatch>[0] }
   const { input } = required;
   const adsOrigin = `https://graph.facebook.com/${adsGraphVersion}`;
   const adsPath = input.request.endpoint.startsWith(adsOrigin) ? input.request.endpoint.slice(adsOrigin.length) : '';
-  const advertisingPath = /^\/act_([1-9][0-9]{0,31})\/(campaigns|adsets|ads)$/.exec(adsPath);
+  const advertisingPath = /^\/act_([1-9][0-9]{0,31})\/(campaigns|adsets|ads|adcreatives)$/.exec(adsPath);
   const advertising = input.request.method === 'POST' && advertisingPath !== null && advertisingPath[1] === input.effect.accountId;
   const reportingPath = /^\/act_([1-9][0-9]{0,31})(?:\/(?:insights|campaigns|ads|adsets|adspixels))?$/.exec(adsPath);
   const reporting = isAdsReportingRequest({ input, reportingPath });
@@ -105,4 +104,17 @@ async function readResponse(required: { response: Response }): Promise<Outcome<u
       chunks.push(chunk.value);
     }
   } finally { await reader.cancel(); reader.releaseLock(); }
+}
+
+/** Decode bounded Graph errors; only HTTP 4xx proves rejection. Scrub before truncating. */
+export async function graphResponse(required: { response: Response; token: string }): Promise<Outcome<unknown>> {
+  const { response, token } = required;
+  if (response.ok) return readResponse({ response });
+  if (response.status < 400 || response.status >= 500) { await response.body?.cancel(); return failure({ code: "unavailable", message: "Meta outcome unknown" }); }
+  const body = await readResponse({ response }).catch(() => failure<unknown>({ code: "invalid_input", message: "Invalid Meta error body" }));
+  const error = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional(), message: z.string() }) }).safeParse(body.ok ? body.value : null);
+  const vendorError = { httpStatus: response.status, code: error.success ? error.data.error.code : undefined,
+    subcode: error.success ? error.data.error.error_subcode : undefined,
+    message: (error.success ? error.data.error.message : "Meta request rejected").split(token).join("[redacted]").replace(/Bearer\s+\S+|access_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
+  return failure({ code: "invalid_input", message: JSON.stringify({ vendorError }) });
 }

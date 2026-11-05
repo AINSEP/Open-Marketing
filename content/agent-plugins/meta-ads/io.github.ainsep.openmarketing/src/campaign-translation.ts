@@ -11,7 +11,7 @@ import { boundContext } from "./read-capabilities.js";
 /** Canonical schema-validated v2 intent; plugins depend only on contracts. */
 export interface CampaignTranslationInput {
   campaign: NeutralCampaignLaunch;
-  target: Pick<NeutralCampaignLaunch["targets"][number], "connectionId" | "accountId" | "dailyBudget">;
+  target: Pick<NeutralCampaignLaunch["targets"][number], "connectionId" | "accountId" | "dailyBudget" | "options">;
   resolved: unknown;
   context: CallContext;
   dependencies: PluginCapabilityDependencies;
@@ -25,22 +25,24 @@ const resolvedSchema = z.strictObject({
   specialAdCategories: z.array(z.never()).max(0),
 });
 
-/** Website-traffic translation; only explicitly resolved USD offset-100 fixtures are supported.
+/** Website-traffic translation; supports USD offset-100 fixtures or live account/Page reads.
  * @param required - Parsed v2 intent, target, account/creative metadata and call-scoped guarded dependencies.
  * @param optional - Caller cancellation, shared with every postal lookup.
  * @returns A fixed PAUSED plan or a typed validation, binding or transport failure.
- * The destination is bound into the plan; deployment proves it with a scoped creative GET.
+ * The destination is bound into the plan; existing creatives require a scoped GET at deployment.
  * @example await translateCampaign({ campaign: parsedLaunch, target, resolved: accountAndCreative, context, dependencies })
  * @complexity ≤200 sequential GETs, ≤30 s, ≤1 MiB each; O(p log p) sorting, O(p) keys; no writes.
  */
 export async function translateCampaign(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<MetaPausedPlan>> {
   const { campaign, target } = required;
   if (campaign.objective !== "traffic" || campaign.ads.length !== 1 || campaign.audience.searchTerms !== undefined) return failure({ code: "not_implemented", message: "Meta supports traffic with one existing single-link creative" });
-  const metadata = parse({ schema: resolvedSchema, input: required.resolved });
+  const metadata = required.resolved === null ? await liveMetadata(required, optional) : parse({ schema: resolvedSchema, input: required.resolved });
   if (!metadata.ok) return metadata;
   const resolved = metadata.value;
   if (target.accountId !== resolved.accountId || target.dailyBudget.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) return failure({ code: "conflict", message: "Meta account, currency or timezone differs" });
   if (campaign.ads[0].creativeId !== resolved.creativeId || campaign.creativeDigest !== resolved.creativeDigest) return failure({ code: "conflict", message: "Meta creative differs from intent" });
+  const ad = required.resolved === null ? { assetId: campaign.ads[0].creativeId, digest: campaign.creativeDigest, pageId: "pageId" in resolved ? resolved.pageId : undefined,
+    message: target.options?.primaryText ?? campaign.name, headline: target.options?.headline, link: campaign.ads[0].destinationUrl } : { creativeId: resolved.vendorCreativeId };
   const geography = await translateGeography(required, optional);
   if (!geography.ok) return geography;
   return parse({ schema: campaignDeploymentPlanSchema, input: {
@@ -48,7 +50,7 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
     adset: { kind: "create-adset", name: campaign.name, campaignId: { from: "campaign" },
       targeting: { ...geography.value, age_min: resolved.ageMin, age_max: resolved.ageMax },
       billingEvent: "IMPRESSIONS", optimizationGoal: "LINK_CLICKS", dailyBudgetMinor: target.dailyBudget.minorUnits, schedule: campaign.schedule.window },
-    ad: { kind: "create-ad", name: campaign.name, creativeId: resolved.vendorCreativeId, adsetId: { from: "adset" }, destinationUrl: campaign.ads[0].destinationUrl },
+    ad: { kind: "create-ad", name: campaign.name, ...ad, adsetId: { from: "adset" }, destinationUrl: campaign.ads[0].destinationUrl },
   } });
 }
 
@@ -105,4 +107,31 @@ async function resolvePostalKeys(required: { dispatch: MetaInstagramDispatch; co
     zips.push({ key: matches[0].key });
   }
   return { ok: true, value: zips };
+}
+
+/** Live facts use the same scoped Graph dispatch as postal translation; no paging URLs followed.
+ * Three bounded reads maximum; Page ambiguity/pagination refuses instead of guessing.
+ */
+async function liveMetadata(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<z.infer<typeof resolvedSchema> & { pageId: string }>> {
+  const configured = createConfiguredDispatch(required.dependencies);
+  if (!configured.ok) return configured;
+  const { configuration, dispatch } = configured.value;
+  const context = boundContext({ binding: configuration, call: { context: required.context, connection: required.target } });
+  if (!context.ok) return context;
+  const read = (path: string, fields: string) => dispatch({ context: context.value, connectionId: configuration.connectionId, operationId: required.campaign.operationId,
+    effect: { operationId: required.campaign.operationId, connectionId: configuration.connectionId, accountId: configuration.accountId, effects: ["read"], argumentsDigest: digest({ value: required.campaign }), moneyExposure: null, requiredLimit: null },
+    request: { method: "GET", endpoint: `https://graph.facebook.com/${adsGraphVersion}/${path}`, parameters: { fields, limit: "100" } }, timeoutMs: 15000 }, optional);
+  const account = await read(`act_${configuration.accountId}`, "account_id,currency,timezone_name");
+  if (!account.ok) return account;
+  const facts = parse({ schema: z.object({ account_id: vendorIdSchema, currency: z.literal("USD"), timezone_name: idSchema }), input: account.value });
+  if (!facts.ok) return facts;
+  const pages = await read("me/accounts", "id,name");
+  if (!pages.ok) return pages;
+  const rows = parse({ schema: z.object({ data: z.array(z.object({ id: vendorIdSchema, name: z.string().max(200) })).max(100), paging: z.object({ next: z.string().optional() }).optional() }), input: pages.value });
+  if (!rows.ok) return rows;
+  if (rows.value.paging?.next) return failure({ code: "conflict", message: "Meta Pages truncated; select a connection with a complete Page list" });
+  const matches = rows.value.data.filter(page => !required.target.options?.pageId || page.id === required.target.options.pageId);
+  if (matches.length !== 1) return failure({ code: "conflict", message: ("Select options.pageId from Meta Pages: " + rows.value.data.map(page => page.id).join(", ")).slice(0, 1000) });
+  return { ok: true, value: { accountId: facts.value.account_id, currency: facts.value.currency, currencyExponent: 2, timezone: facts.value.timezone_name,
+    creativeId: required.campaign.ads[0].creativeId, creativeDigest: required.campaign.creativeDigest, vendorCreativeId: "1", ageMin: 18, ageMax: 65, specialAdCategories: [], pageId: matches[0].id } };
 }

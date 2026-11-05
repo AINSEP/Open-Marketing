@@ -15,6 +15,7 @@ export type CampaignDeploymentReceipt = z.infer<typeof campaignDeploymentReceipt
 export type CampaignDeploymentRequired = {
   context: CallContext; operationId: string; plan: unknown; connectionId: string; accountId: string;
   dependencies: PluginCapabilityDependencies;
+  assets?: { readImage(required: { assetId: string; maxBytes: number }, optional?: import("../values/index.js").CallOptions): Promise<Outcome<{ bytes: Uint8Array }>> };
   checkpoint(required: { step: string; phase: string; references?: unknown; record?: unknown }): Promise<Outcome<void>>;
   saved: { references: Record<string, string>; record: unknown | null };
 };
@@ -29,6 +30,7 @@ const localTargeting = z.discriminatedUnion("kind", [
     longitude: z.number().min(-180).max(180), radiusKm: z.number().positive().max(20040) }),
 ]);
 const target = z.strictObject({
+  options: z.record(z.string(), z.string()).optional(),
   pluginId: idSchema, connectionId: idSchema, accountId: idSchema, dailyBudget: positiveMoney, expectedExposure: positiveMoney,
 }).refine(value => value.dailyBudget.currency === value.expectedExposure.currency);
 /** V2 intent, never deployment authority. Per-account exposure is not a hard cap or FX conversion.
