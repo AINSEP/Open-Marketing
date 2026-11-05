@@ -176,7 +176,7 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   background:var(--jini-accent);
   color:var(--jini-accent-ink);
   border-color:var(--jini-accent-strong);
-  border-radius:var(--jini-radius-pill);
+  border-radius:var(--jini-radius-sm);
   font-weight:var(--jini-font-weight-semibold);
   font-size:var(--jini-font-size-sm)
 }
@@ -472,7 +472,51 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   min-height:44px;
   font-size:var(--jini-font-size-sm)
 }
-.canvas-card-body,.settings-card { padding:18px var(--jini-space-panel) }
+.canvas-card-body,.settings-card { padding:var(--jini-space-5) var(--jini-space-panel) }
+/* Page layouts reuse existing canvas cards, native fields and Jini material tokens. */
+.canvas-empty { margin-top:var(--jini-space-5) }
+.canvas-empty .canvas-card-body { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--jini-space-4); min-height:240px; text-align:center; padding:var(--jini-space-7) var(--jini-space-panel) }
+.canvas-empty .canvas-card-body p+p { margin:0 }
+.workspace-canvas .canvas-empty a { min-height:0 }
+.brand-profile { margin-bottom:var(--jini-space-5) }
+.brand-profile .canvas-card-body>section { display:inline-block; vertical-align:top; width:50%; padding-bottom:var(--jini-space-5) }
+.brand-profile form { margin-block:var(--jini-space-5) }
+.brand-profile fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--jini-space-4); border:0; margin:0; padding:0; min-width:0 }
+.brand-profile legend { font-weight:var(--jini-font-weight-semibold); padding:0 0 var(--jini-space-4) }
+.brand-profile fieldset>p,.brand-profile fieldset>fieldset,.brand-profile fieldset>label:first-of-type { grid-column:1 / -1 }
+.brand-profile fieldset>fieldset { border-top:1px solid var(--jini-panel-border); padding-top:var(--jini-space-4) }
+.brand-profile label { display:grid; gap:var(--jini-space-2); font-size:var(--jini-font-size-sm); color:var(--jini-panel-muted) }
+.brand-profile input,.brand-profile textarea { width:100%; min-width:0; padding:var(--jini-space-3); border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-panel-text) }
+.brand-profile textarea { resize:vertical }
+.brand-profile form button { justify-self:start }
+.settings-card input[type=radio],.settings-card input[type=checkbox] { width:16px; height:16px; min-height:0; flex-shrink:0; margin:0; padding:0; box-shadow:none }
+.appearance-card fieldset { margin:var(--jini-space-5) 0 0 }
+.appearance-card legend { padding-bottom:var(--jini-space-3); font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-semibold) }
+.appearance-card label:has(input[type=radio]) { color:var(--jini-panel-text) }
+.appearance-card label>span:has(input[type=radio]) { display:flex!important; align-items:center; gap:var(--jini-space-2); white-space:nowrap }
+.appearance-card label:has(input[name=admin-accent]) { white-space:nowrap }
+.package-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--jini-space-4); padding-bottom:var(--jini-space-4) }
+.package-toolbar>label { flex:1 1 240px; min-width:0 }
+.package-toolbar>button { margin-bottom:var(--jini-space-1) }
+.package-toolbar input::file-selector-button { font:inherit; color:var(--jini-panel-text); background:var(--jini-surface); border:0; border-right:1px solid var(--jini-control-border); padding:var(--jini-space-2) var(--jini-space-3); margin:calc(-1 * var(--jini-space-2)) var(--jini-space-3) calc(-1 * var(--jini-space-2)) calc(-1 * var(--jini-space-3)); cursor:pointer }
+.settings-card .package-row { display:flex; align-items:center; gap:var(--jini-space-5); padding:var(--jini-space-4) 0 }
+.package-detail { flex:1; min-width:0 }
+.package-detail h2 { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2) }
+.package-detail h2 small { font-family:var(--jini-font-mono); font-size:var(--jini-font-size-xs); font-weight:400; padding:var(--jini-space-1) var(--jini-space-2); background:var(--jini-surface); color:var(--jini-panel-muted); border-radius:var(--jini-radius-pill) }
+.package-status { font-size:var(--jini-font-size-xs); border:1px solid var(--jini-panel-border); border-radius:var(--jini-radius-pill); padding:var(--jini-space-1) var(--jini-space-2); color:var(--jini-panel-muted) }
+.package-status[data-enabled=true] { color:var(--jini-success); background:var(--jini-success-bg); border-color:var(--jini-success) }
+.package-actions { display:flex; gap:var(--jini-space-2) }
+.settings-card .package-actions button { margin:0 }
+.settings-card .package-empty { display:grid; place-items:center; min-height:200px; text-align:center; border-top:1px solid var(--jini-panel-border); margin-top:var(--jini-space-5) }
+[data-page=addons-integrations] .settings-card>h2 { margin-bottom:var(--jini-space-4) }
+[data-page=addons-integrations] fieldset { display:grid; gap:var(--jini-space-4); min-width:0; margin:0; padding:var(--jini-space-4); border:1px solid var(--jini-panel-border); border-radius:var(--jini-radius-sm) }
+[data-page=addons-integrations] fieldset legend { padding-inline:var(--jini-space-2); font-weight:var(--jini-font-weight-semibold) }
+@media(max-width:650px) {
+  .brand-profile fieldset { grid-template-columns:minmax(0,1fr) }
+  .settings-card .package-row { flex-wrap:wrap; gap:var(--jini-space-3) }
+  .package-detail { flex-basis:100% }
+  .package-actions { margin-left:auto }
+}
 @media(min-width:901px) {
   .shell[data-rail=true] { grid-template-columns:var(--jini-sidebar-rail-width) minmax(0,1fr) var(--jini-dock-width,0px) }
   [data-rail=true] .sidebar-inner { padding-inline:12px }
@@ -540,7 +584,7 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .settings-card form { display:grid; gap:12px; margin-block:16px }
 .settings-card form p { margin:0 }
 .settings-card label { display:grid; gap:6px; font-size:var(--jini-font-size-sm); color:var(--jini-panel-muted) }
-.settings-card input,.settings-card textarea { width:100%; min-width:0; min-height:36px; padding:8px 10px; border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-text) }
+.settings-card input:not([type=radio]):not([type=checkbox]),.settings-card textarea { width:100%; min-width:0; min-height:36px; padding:8px 10px; border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-text) }
 .settings-card input[type=file] { max-width:100%; font-size:var(--jini-font-size-sm) }
 .settings-card form button { justify-self:start }
 .settings-card ul { list-style:none; margin:16px 0; padding:0 }
@@ -566,7 +610,7 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .pill-tabs,[role=tablist] { display:flex; flex-wrap:wrap; gap:4px; padding:4px; background:var(--jini-tab-bg); border-radius:var(--jini-tab-radius) }
 .pill-tabs [aria-selected=true],[role=tab][aria-selected=true] { background:var(--jini-tab-active-bg); color:var(--jini-tab-active-text) }
 @media(max-width:650px) {
-  .settings-card input,.settings-card textarea { min-height:44px }
+  .settings-card input:not([type=radio]):not([type=checkbox]),.settings-card textarea { min-height:44px }
   .integration-actions { align-items:stretch }
   .integration-actions a { min-height:44px }
 }
