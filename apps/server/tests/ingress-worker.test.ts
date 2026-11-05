@@ -356,7 +356,9 @@ it('stores a same-origin Jini receipt, serves the client and clears the visit co
         const client = await fetch(f.origin + '/consent/client.min.js');
         expect(client.status).toBe(200);
         expect(client.headers.get('content-type')).toContain('text/javascript');
-        expect((await client.text()).length).toBeGreaterThan(1000);
+        const clientScript = await client.text();
+        expect(Buffer.byteLength(clientScript)).toBeGreaterThan(1000);
+        expect(clientScript).toContain('jini:consent-ready');
         const landing = await fetch(f.origin + '/c', { method: 'POST', headers: { 'content-type': 'application/json', cookie: f.granted() },
             body: JSON.stringify({ consent: true, eventId: 'withdrawn-landing', schema: 'om.web.landing', version: 1, source: 'first-party', name: 'landing', occurredAt: f.clock.now({}), properties: {} }) });
         const visit = landing.headers.get('set-cookie')!.split(';')[0];

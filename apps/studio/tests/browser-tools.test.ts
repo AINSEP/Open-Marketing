@@ -11,6 +11,7 @@ import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
 import { dispatchSurfaceAction, surfaceRenderStatus } from '../src/widgets/om-chat/A2uiSurface.hooks.js';
 import { bindPageActions, createStudioPageDriver, createChatSession, checkedFrontendFrame } from '../src/features/chat-run/index.js';
+import { createPageEffects } from '../src/features/chat-run/model/page-effects.js';
 import { createSampleStudioApi, createHttpStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
@@ -68,13 +69,12 @@ it('dispatches surface actions to catalog tools and rejects foreign surface/run 
     expect(calls).toHaveLength(1);
 });
 
-function pageFixture() {
+function pageFixture(required: { reducedMotion?: boolean } = {}) {
     const host = testRuntime(); const root = document.createElement('main');
     root.innerHTML = '<section data-agent-page="plugins"><button data-agent-element="local" data-agent-role="button">Local</button><button data-agent-element="install" data-agent-role="button">Install</button><section class="approval-card"><button data-agent-element="approve" data-agent-role="button">Approve</button></section><input data-agent-element="key" data-agent-role="field" type="password" name="api-key"><input data-agent-element="draft" data-agent-role="field"></section>';
     document.body.append(root); const navigate = vi.fn(); const scroll = vi.fn(); let active = true;
     const binding = createStudioPageDriver({ dom: { root, pages: { plugins: { label: 'Plugins', navigate } } },
-        browser: { root, selection: { candidateSelector: '[data-agent-element]', excludedAncestorSelector: '.approval-card' }, allowPath: () => true,
-            navigate, reducedMotion: () => true, scroll, timers: host.runtime.timers,
+        browser: { reducedMotion: () => required.reducedMotion ?? true, scroll, timers: host.runtime.timers,
             highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 100 },
         runtime: host.runtime, currentRun: () => active ? { runId: 'run', expiresAt: 301000 } : null,
         localWriteHandles: new Set(['local', 'draft', 'approve', 'key']) });
@@ -90,13 +90,80 @@ it('uses the Jini DOM driver for local controls and refuses business/approval/cr
     expect((f.root.querySelector('[data-agent-element="draft"]') as HTMLInputElement).value).toBe('Fixture text');
     f.stop(); await expect(f.driver.click({ handle: 'local' })).rejects.toThrow('live run'); f.cleanup();
 });
-it('binds Jini page-actions for highlight/scroll and cleans up on disposal', async () => {
+it('retains highlight/scroll effects and cleans up on disposal', async () => {
     const f = pageFixture();
     await f.driver.highlight({ handle: 'draft', durationMs: 50 });
     expect(f.root.querySelector('.fixture-highlight')).toBeTruthy();
-    await f.driver.scrollTo({ handle: 'draft' }); expect(f.scroll).toHaveBeenCalledTimes(1);
+    await f.driver.scrollTo({ handle: 'draft' });
+    expect(f.scroll).toHaveBeenCalledExactlyOnceWith({ element: f.root.querySelector('[data-agent-element="draft"]'), options: { behavior: 'auto', block: 'center' } });
     f.dispose(); expect(f.root.querySelector('.fixture-highlight')).toBeNull();
+    expect(f.host.pending()).toBe(0);
     await expect(f.driver.navigate({ page: 'plugins' })).rejects.toThrow('live run'); f.root.remove();
+});
+it('retains the fallback deadline when the same element is highlighted again', async () => {
+    const f = pageFixture();
+    try {
+        await f.driver.highlight({ handle: 'draft', durationMs: 1 });
+        f.host.advance({ ms: 50 });
+        await f.driver.highlight({ handle: 'draft', durationMs: 5000 });
+        expect(f.host.pending()).toBe(1);
+        f.host.advance({ ms: 49 }); expect(f.root.querySelector('.fixture-highlight')).toBeTruthy();
+        f.host.advance({ ms: 1 }); expect(f.root.querySelector('.fixture-highlight')).toBeNull();
+        expect(f.host.pending()).toBe(0);
+    } finally { f.cleanup(); }
+});
+/** jsdom has no AnimationEvent constructor; supply only the native field the effect reads. */
+function fadeEvent(required: { name: string }): Event {
+    return Object.assign(new Event('animationend', { bubbles: true }), { animationName: required.name });
+}
+it('clears only on the current element fade and cancels its fallback', async () => {
+    const f = pageFixture();
+    try {
+        await f.driver.highlight({ handle: 'local', durationMs: 50 });
+        const old = f.root.querySelector('[data-agent-element="local"]')!;
+        const draft = f.root.querySelector('[data-agent-element="draft"]')!;
+        old.append(document.createElement('span'));
+        old.firstElementChild!.dispatchEvent(fadeEvent({ name: 'fixture-fade' }));
+        old.dispatchEvent(fadeEvent({ name: 'unrelated-fade' }));
+        expect(old.classList.contains('fixture-highlight')).toBe(true);
+        await f.driver.highlight({ handle: 'draft', durationMs: 50 });
+        expect(old.classList.contains('fixture-highlight')).toBe(false);
+        expect(f.host.pending()).toBe(1);
+        old.dispatchEvent(fadeEvent({ name: 'fixture-fade' }));
+        expect(draft.classList.contains('fixture-highlight')).toBe(true);
+        draft.dispatchEvent(fadeEvent({ name: 'fixture-fade' }));
+        expect(draft.classList.contains('fixture-highlight')).toBe(false);
+        expect(f.host.pending()).toBe(0);
+    } finally { f.cleanup(); }
+});
+it('scrolls smoothly when reduced motion is disabled', async () => {
+    const f = pageFixture({ reducedMotion: false });
+    try {
+        await f.driver.scrollTo({ handle: 'draft' });
+        expect(f.scroll).toHaveBeenCalledExactlyOnceWith({ element: f.root.querySelector('[data-agent-element="draft"]'), options: { behavior: 'smooth', block: 'center' } });
+    } finally { f.cleanup(); }
+});
+it('ignores canceled callbacks even when an earlier element is highlighted again', () => {
+    const callbacks: (() => void)[] = [];
+    const cancel = vi.fn();
+    const effects = createPageEffects({ reducedMotion: () => true, scroll() {},
+        timers: { schedule(input) { callbacks.push(input.callback); return callbacks.length; }, cancel },
+        highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 100 });
+    const first = document.createElement('button'); const second = document.createElement('button');
+    effects.applyHighlight({ element: first }); effects.applyHighlight({ element: second }); effects.applyHighlight({ element: first });
+    callbacks[0](); callbacks[1]();
+    expect(first.classList.contains('fixture-highlight')).toBe(true);
+    expect(second.classList.contains('fixture-highlight')).toBe(false);
+    callbacks[2]();
+    expect(first.classList.contains('fixture-highlight')).toBe(false);
+    expect(cancel).toHaveBeenCalledTimes(3);
+    effects.clearHighlight({}); expect(cancel).toHaveBeenCalledTimes(3);
+});
+it.each([NaN, Infinity, -1])('rejects an invalid highlight cleanup deadline: %s', cleanupFallbackMs => {
+    const host = testRuntime();
+    expect(() => createPageEffects({ reducedMotion: () => true, scroll() {}, timers: host.runtime.timers,
+        highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs })).toThrow('Invalid highlight deadline');
+    expect(host.pending()).toBe(0);
 });
 /** EventSource ABI fixture: Jini owns subscription/deduplication; no local executor replica. */
 class FixtureSource extends EventTarget {

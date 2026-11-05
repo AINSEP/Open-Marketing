@@ -4,18 +4,18 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-pnpmfileChecksum: sha256-pLAoqesL2Ibl9UsgzzLm6y22nwM0xMS674TGaUslW4Y=
+pnpmfileChecksum: sha256-8kf2Wdy/jonyvnIwUd2rkrsgi0YzxzkERMqDqmP1Q4w=
 
 importers:
 
   .:
     devDependencies:
       '@jini-ai/mcp':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(@modelcontextprotocol/sdk@1.32.1(zod@4.1.13))(express@5.2.1)
+        specifier: 0.6.19
+        version: 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(zod@4.1.13)
       '@jini-ai/platform':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
+        specifier: 0.6.19
+        version: 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:packages/contracts
@@ -80,11 +80,17 @@ importers:
   apps/agent:
     dependencies:
       '@jini-ai/agent-runtime':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/integrations@0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/oauth@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)
+        specifier: 0.6.19
+        version: 0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(better-sqlite3@13.0.3)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/daemon':
+        specifier: 0.6.19
+        version: 0.6.19(@cfworker/json-schema@4.1.6)(better-sqlite3@13.0.3)(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/mcp':
+        specifier: 0.6.19
+        version: 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(zod@4.1.13)
       '@jini-ai/platform':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
+        specifier: 0.6.19
+        version: 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -111,44 +117,44 @@ importers:
   apps/server:
     dependencies:
       '@jini-ai/agent-plugins':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/core@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(semver@7.8.5)(yauzl@3.4.0)
+        specifier: 0.6.19
+        version: 0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/core@0.6.21)(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(semver@7.8.5)(yauzl@3.4.0)
       '@jini-ai/agentic':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/core@0.6.15-rc.2(express@5.2.1))(@jini-ai/protocol@0.6.15-rc.2)
+        specifier: 0.6.19
+        version: 0.6.19(@jini-ai/core@0.6.21)(@jini-ai/protocol@0.6.19)
       '@jini-ai/chat':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(9cb8637eba7d8ef09f7c565870c7c6c1)
+        specifier: 0.6.21
+        version: 0.6.21(45e0ef442b508543f4a2c9f530e64f53)
       '@jini-ai/cms':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(parse5@7.3.0)(sharp@0.35.5(@types/node@24.10.1))
+        specifier: 0.6.19
+        version: 0.6.19(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(@jini-ai/http-kit@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(parse5@7.3.0)(sharp@0.35.5(@types/node@24.10.1))
       '@jini-ai/cookie-consent':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2
+        specifier: 0.6.19
+        version: 0.6.19
       '@jini-ai/core':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)
+        specifier: 0.6.21
+        version: 0.6.21
       '@jini-ai/db':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6)
+        specifier: 0.6.19
+        version: 0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
       '@jini-ai/diagnostics':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)
+        specifier: 0.6.19
+        version: 0.6.19
       '@jini-ai/oauth':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)
+        specifier: 0.6.19
+        version: 0.6.19
       '@jini-ai/platform':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
+        specifier: 0.6.19
+        version: 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       '@jini-ai/plugins':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)(kysely@0.29.6)(semver@7.8.5)
+        specifier: 0.6.19
+        version: 0.6.19(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(kysely@0.29.6)(semver@7.8.5)
       '@jini-ai/protocol':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2
+        specifier: 0.6.19
+        version: 0.6.19
       '@jini-ai/ui':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(19af6f0ab06b8239e2e08f1b1ef415d0)
+        specifier: 0.6.19
+        version: 0.6.19(141404c5632d1ac636c1fe2eb60d71f3)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(zod@4.1.13)
@@ -246,23 +252,23 @@ importers:
         specifier: 5.3.0
         version: 5.3.0
       '@jini-ai/agent-runtime':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/integrations@0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/oauth@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)
+        specifier: 0.6.19
+        version: 0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(better-sqlite3@13.0.3)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       '@jini-ai/agentic':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/core@0.6.15-rc.2(express@5.2.1))(@jini-ai/protocol@0.6.15-rc.2)
+        specifier: 0.6.19
+        version: 0.6.19(@jini-ai/core@0.6.21)(@jini-ai/protocol@0.6.19)
       '@jini-ai/chat':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(9cb8637eba7d8ef09f7c565870c7c6c1)
+        specifier: 0.6.21
+        version: 0.6.21(45e0ef442b508543f4a2c9f530e64f53)
       '@jini-ai/diagnostics':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)
+        specifier: 0.6.19
+        version: 0.6.19
       '@jini-ai/platform':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
+        specifier: 0.6.19
+        version: 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       '@jini-ai/ui':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(19af6f0ab06b8239e2e08f1b1ef415d0)
+        specifier: 0.6.19
+        version: 0.6.19(141404c5632d1ac636c1fe2eb60d71f3)
       '@mcp-ui/client':
         specifier: 7.1.1
         version: 7.1.1(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -412,8 +418,8 @@ importers:
   features/creative:
     dependencies:
       '@jini-ai/integrations':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/oauth@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)
+        specifier: 0.6.19
+        version: 0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(@jini-ai/oauth@0.6.19)(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -437,11 +443,11 @@ importers:
   features/credentials:
     dependencies:
       '@jini-ai/oauth':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)
+        specifier: 0.6.19
+        version: 0.6.19
       '@jini-ai/platform':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
+        specifier: 0.6.19
+        version: 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -465,8 +471,8 @@ importers:
   features/federation:
     dependencies:
       '@jini-ai/mcp':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(@modelcontextprotocol/sdk@1.32.1(zod@4.1.13))(express@5.2.1)
+        specifier: 0.6.19
+        version: 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(zod@4.1.13)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(zod@4.1.13)
@@ -487,8 +493,8 @@ importers:
   features/forms:
     dependencies:
       '@jini-ai/cms':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(parse5@7.3.0)(sharp@0.35.5(@types/node@24.10.1))
+        specifier: 0.6.19
+        version: 0.6.19(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(@jini-ai/http-kit@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(parse5@7.3.0)(sharp@0.35.5(@types/node@24.10.1))
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -500,8 +506,8 @@ importers:
         version: 4.1.13
     devDependencies:
       '@jini-ai/db':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6)
+        specifier: 0.6.19
+        version: 0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
       '@open-marketing/om-db':
         specifier: workspace:*
         version: link:../../packages/om-db
@@ -593,8 +599,8 @@ importers:
   features/media-library:
     dependencies:
       '@jini-ai/cms':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(parse5@7.3.0)(sharp@0.35.5(@types/node@24.10.1))
+        specifier: 0.6.19
+        version: 0.6.19(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(@jini-ai/http-kit@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(parse5@7.3.0)(sharp@0.35.5(@types/node@24.10.1))
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -618,8 +624,8 @@ importers:
   features/plugins:
     dependencies:
       '@jini-ai/agent-plugins':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/core@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(semver@7.8.5)(yauzl@3.4.0)
+        specifier: 0.6.19
+        version: 0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/core@0.6.21)(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(semver@7.8.5)(yauzl@3.4.0)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -761,8 +767,8 @@ importers:
   packages/om-db:
     dependencies:
       '@jini-ai/db':
-        specifier: 0.6.15-rc.2
-        version: 0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6)
+        specifier: 0.6.19
+        version: 0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -826,6 +832,9 @@ packages:
   '@bcoe/v8-coverage@1.0.2':
     resolution: {integrity: sha512-6zABk/ECA/QYSCQ1NGiVwwbQerUCZ+TQbp64Q3AgmfNvurHH0j8TtXa1qbShXA6qqkpAj4V5W8pP6mLe1mcMqA==}
     engines: {node: '>=18'}
+
+  '@cfworker/json-schema@4.1.6':
+    resolution: {integrity: sha512-YzVGTHXf4bzlyAL5KAvHYCdNbbt6zM5cYkAgxqxQPDQM6aZ4ShIIN5yJ+6q7YeonnevxT8k/LmD2tJi/jOiKkg==}
 
   '@csstools/color-helpers@6.1.2':
     resolution: {integrity: sha512-grhRy3OKmniaAEKXMjua5z/EODX0MSqBGjunw8+j/3HQjOnahs2AGhvEOIYVUWcU6ScApbhLhVrQTX8XqrMrow==}
@@ -1309,12 +1318,12 @@ packages:
     resolution: {integrity: sha512-+Sg6GCR/wy1oSmQDFq4LQDAhm3ETKnorxN+y5nbLULOR3P0c14f2Wurzj3/xqPXtasLFfHd5iRFQ7AJt4KH2cw==}
     engines: {node: '>=8'}
 
-  '@jini-ai/agent-plugins@0.6.15-rc.2':
-    resolution: {integrity: sha512-iU3Ji/JDY4xXOU3FlTQf56OVGqv4v/xw2a5mpY9aacya08wZWm3/J6vM+qlyBrV9Vk4GCUmtBRqSmr6Rri4TIg==}
+  '@jini-ai/agent-plugins@0.6.19':
+    resolution: {integrity: sha512-b1Nr5GQHuGOG6mbFYf1h+rYTOJHBDDea0q8YfdXlqqPnJlVNQkkxjXt5IY2pMlSqQzFMbS/njtu7AQSd3oflng==}
     peerDependencies:
       '@cfworker/json-schema': ^4.1.1
-      '@jini-ai/core': ^0.6.15-rc.2
-      '@jini-ai/platform': ^0.6.15-rc.2
+      '@jini-ai/core': ^0.6.10
+      '@jini-ai/platform': ^0.6.10
       semver: ^7.6.2
       yauzl: ^3.4.0
     peerDependenciesMeta:
@@ -1327,42 +1336,28 @@ packages:
       yauzl:
         optional: true
 
-  '@jini-ai/agent-runtime@0.6.15-rc.2':
-    resolution: {integrity: sha512-y6+hR9tiyMNsLWuhB5KL8We62iJvzFNak3By/4wm44Wng1Lv8N5/YTMAryj6zzf0F69lJuIFO9NXcXwqs1a7rg==}
-    peerDependencies:
-      '@github/copilot-sdk': '*'
-      '@jini-ai/integrations': ^0.6.15-rc.2
-      '@jini-ai/platform': ^0.6.15-rc.2
-    peerDependenciesMeta:
-      '@github/copilot-sdk':
-        optional: true
-      '@jini-ai/integrations':
-        optional: true
-      '@jini-ai/platform':
-        optional: true
+  '@jini-ai/agent-runtime@0.6.19':
+    resolution: {integrity: sha512-Pz5F4Umz0hbkAfX/GqKiL+2EEPuPIrh1GtWJctT75WWt80Vjov8BLWpH8bHFxy/p1P1wGNYjkZS6FZzKnRWp4g==}
 
-  '@jini-ai/agentic@0.6.15-rc.2':
-    resolution: {integrity: sha512-QA4eygkRWE6kzGzcyyiQkwfsP532kwJ5o9eBagxPaStYwhU/2Mp61ofSkbXq+5TYptMN+a77Ec+9jXdzvCL9nw==}
+  '@jini-ai/agentic@0.6.19':
+    resolution: {integrity: sha512-4dX66PvuSekg9jf4jrv5vvxPvNnXViT5idpoPPHVW89dcnsx5xundXasqk70wBMsrqtnEzRo9OjkVAfVicFF3g==}
     peerDependencies:
-      '@jini-ai/core': ^0.6.15-rc.2
-      '@jini-ai/protocol': ^0.6.15-rc.2
+      '@jini-ai/core': ^0.6.10
+      '@jini-ai/protocol': ^0.6.10
     peerDependenciesMeta:
       '@jini-ai/core':
         optional: true
       '@jini-ai/protocol':
         optional: true
 
-  '@jini-ai/chat@0.6.15-rc.2':
-    resolution: {integrity: sha512-kASmIFTAeaGmz4upDNIe4z8t3h1Ruj4KXw+Tw2kd8L2mr4s9U+MKfTEsBbXAo5xENRfvZXfXrMmlFwTBYmWKNg==}
+  '@jini-ai/chat@0.6.21':
+    resolution: {integrity: sha512-LNOAqOSTnQRfd3rhuE5c5b+oRmGs5KHn6VXLCGJL18EkoxmRY+wxtuDyYZ6cEiy65jqVCIyjfi6vYCi17UHwRA==}
     peerDependencies:
       '@ag-ui/core': 0.0.58
       '@electric-sql/pglite': 0.5.8
-      '@jini-ai/agent-runtime': ^0.6.15-rc.2
-      '@jini-ai/agentic': ^0.6.15-rc.2
-      '@jini-ai/db': ^0.6.15-rc.2
-      '@jini-ai/diagnostics': ^0.6.15-rc.2
-      '@jini-ai/protocol': ^0.6.15-rc.2
-      '@jini-ai/ui': ^0.6.15-rc.2
+      '@jini-ai/agent-runtime': ^0.6.10
+      '@jini-ai/protocol': ^0.6.10
+      '@jini-ai/ui': ^0.6.10
       '@mcp-ui/client': 7.1.1
       '@radix-ui/react-checkbox': ^1.3.11
       '@radix-ui/react-label': ^2.1.15
@@ -1370,7 +1365,6 @@ packages:
       '@radix-ui/react-select': ^2.3.7
       '@radix-ui/react-slot': ^1.3.3
       better-sqlite3: ^13.0.0
-      kysely: ^0.29.6
       pg: ^8.23.0
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
@@ -1380,12 +1374,6 @@ packages:
       '@electric-sql/pglite':
         optional: true
       '@jini-ai/agent-runtime':
-        optional: true
-      '@jini-ai/agentic':
-        optional: true
-      '@jini-ai/db':
-        optional: true
-      '@jini-ai/diagnostics':
         optional: true
       '@jini-ai/protocol':
         optional: true
@@ -1405,8 +1393,6 @@ packages:
         optional: true
       better-sqlite3:
         optional: true
-      kysely:
-        optional: true
       pg:
         optional: true
       react:
@@ -1414,15 +1400,15 @@ packages:
       react-dom:
         optional: true
 
-  '@jini-ai/cms@0.6.15-rc.2':
-    resolution: {integrity: sha512-Rd53PGFYh52WflRvXONecbZAJw15tRStOwM+h7+rRW6OEcAhNHoKD5T0Hoo3gkn3ZThW9YMC6D4dUMJICd1X1A==}
+  '@jini-ai/cms@0.6.19':
+    resolution: {integrity: sha512-2aV7LYh7GYWZzZU0xLfHPYGYpayDiSZk2RV/HQGcjuXMKi46DF8wKKSAUf8IChftYGBofyvOOtGbTaGssFbVvw==}
     peerDependencies:
-      '@jini-ai/db': ^0.6.15-rc.2
-      '@jini-ai/http-kit': ^0.6.15-rc.2
-      '@jini-ai/platform': ^0.6.15-rc.2
+      '@jini-ai/db': ^0.6.10
+      '@jini-ai/http-kit': ^0.6.10
+      '@jini-ai/platform': ^0.6.13
       dompurify: ^3.4.12
       express: ^4.21.0 || ^5.0.0
-      jsdom: ^25.0.1
+      jsdom: ^25.0.1 || ^26.0.0 || ^27.0.0
       kysely: ^0.29.6
       parse5: ^7.3.0
       sharp: ^0.35.3
@@ -1446,24 +1432,36 @@ packages:
       sharp:
         optional: true
 
-  '@jini-ai/cookie-consent@0.6.15-rc.2':
-    resolution: {integrity: sha512-TxCyNF1NLz8Ts7POWgOcxR7dUvNLScLC4jSsC4owyU6hVjoYg4YdKE+EueWhexTMPGRuvUREhyszUOw/CAudrQ==}
+  '@jini-ai/cookie-consent@0.6.19':
+    resolution: {integrity: sha512-f9p2MufpptsNJ8M9Zt11KUg8nlf7Z0okO+wfVMAztOuv7AHC8rHFZsnrRRDOtlMg/qQofHr3/3YRVd7I/RxQRQ==}
 
-  '@jini-ai/core@0.6.15-rc.2':
-    resolution: {integrity: sha512-eUENnqHfv+JftzoFm1MlHtnHl/IFch8u3FJYfJtcAr2qVeNTaHJLrpvKbNM/GbayDl95jkZSiysd3/9CbjYjtA==}
-    peerDependencies:
-      express: ^4.21.0 || ^5.0.0
-    peerDependenciesMeta:
-      express:
-        optional: true
+  '@jini-ai/core@0.6.21':
+    resolution: {integrity: sha512-3sJybS/DbTR9oDtIziddz8tAPZE9AH1r8ydrCpDdxksr8gfxnLv0C1oe01ayuIVmNV4xQlT8NFBaItaS/pRcIA==}
 
-  '@jini-ai/db@0.6.15-rc.2':
-    resolution: {integrity: sha512-DZcl40GBD4NbXEl9IY+MT+SeLL3FZOmtgtbYoy3BSHSwy4F6VfkOfDCb7LJ46OSqOFJE/fZifbSgU961SRX47w==}
+  '@jini-ai/daemon@0.6.19':
+    resolution: {integrity: sha512-hwfAbzOH2uGcDEujaMNnryyBcQ+bl4ZZeZ+8RARrjVPBTzQbYn9iZ+YkxYRIFrRzVh8LYMQCO+2LArmMZvGKKw==}
     peerDependencies:
       '@electric-sql/pglite': 0.5.8
-      '@jini-ai/platform': ^0.6.15-rc.2
       better-sqlite3: ^13.0.0
-      kysely: ^0.29.6
+      express: ^4.21.0 || ^5.0.0
+      node-pty: ^1.1.0
+      pg: ^8.23.0
+    peerDependenciesMeta:
+      '@electric-sql/pglite':
+        optional: true
+      better-sqlite3:
+        optional: true
+      node-pty:
+        optional: true
+      pg:
+        optional: true
+
+  '@jini-ai/db@0.6.19':
+    resolution: {integrity: sha512-veK1HsJ9cneNkq5WE6FQa3F5naClSoMVZE8zTWUKRjwcfhha/nMWyzIpHYIomAXuLnWDH1yxl2iuwLqELgzFEg==}
+    peerDependencies:
+      '@electric-sql/pglite': 0.5.8
+      '@jini-ai/platform': ^0.6.10
+      better-sqlite3: ^13.0.0
       pg: ^8.23.0
     peerDependenciesMeta:
       '@electric-sql/pglite':
@@ -1472,29 +1470,22 @@ packages:
         optional: true
       better-sqlite3:
         optional: true
-      kysely:
-        optional: true
       pg:
         optional: true
 
-  '@jini-ai/diagnostics@0.6.15-rc.2':
-    resolution: {integrity: sha512-eRhXvRL8mf77psfe7PaW77iU1p0YHtDcegduC7xrBmT08+HUbYUhrwMdcn8LEUX+oSys2lcC0BPeMHVJFh4KlA==}
-    peerDependencies:
-      '@jini-ai/analytics': ^0.6.15-rc.2
-      jszip: ^3.10.1
-    peerDependenciesMeta:
-      '@jini-ai/analytics':
-        optional: true
-      jszip:
-        optional: true
+  '@jini-ai/diagnostics@0.6.19':
+    resolution: {integrity: sha512-Jcl89S7QeSayAw9VwzdDaSdB0Krqr81g28T+pfnjeie/wTICFttlIiVSDZM0vkRKoMXYf7ib48SsyJftrB/nxg==}
 
-  '@jini-ai/integrations@0.6.15-rc.2':
-    resolution: {integrity: sha512-tGbSRhLj4qtqSjY4n7nuu4tvfGERag+Fz412MkL/dASFCWm12bB2bjP9aelI/tL0PRn25Q7hLDz1QzyM8M+8TA==}
+  '@jini-ai/http-kit@0.6.19':
+    resolution: {integrity: sha512-QaTlUyH2G5W+EOM8I3kfGRtxpvV5HqGqkRoMS89BkUiHWRNBfbZLGX6WFO6HN0gq219rh+jOiP/NvWHZGM2kaA==}
+
+  '@jini-ai/integrations@0.6.19':
+    resolution: {integrity: sha512-GnPWoTba95BLCRvzDYaleVXkusVn7ZNaV5Nf1rDcw86OdIC5Y0ZFwTd96QvUwa+qhIxajsK3BAEszpv6l5UfDA==}
     peerDependencies:
       '@cfworker/json-schema': ^4.1.1
-      '@jini-ai/db': ^0.6.15-rc.2
-      '@jini-ai/oauth': ^0.6.15-rc.2
-      '@jini-ai/platform': ^0.6.15-rc.2
+      '@jini-ai/db': ^0.6.10
+      '@jini-ai/oauth': ^0.6.10
+      '@jini-ai/platform': ^0.6.10
       better-sqlite3: ^13.0.0
     peerDependenciesMeta:
       '@cfworker/json-schema':
@@ -1508,33 +1499,21 @@ packages:
       better-sqlite3:
         optional: true
 
-  '@jini-ai/mcp@0.6.15-rc.2':
-    resolution: {integrity: sha512-Y/Im7ltKKPDgdw/r3ZEG+ZlGv2CxJo6ZYoWh3iGZDfsZMGqoHALbHas0petwRgYLsnjzf08UmQftvCd1phA/Fg==}
+  '@jini-ai/mcp@0.6.19':
+    resolution: {integrity: sha512-Cuvsw0UV5KW2SeBkWbSyO7hDFR4wQQeZdCeqG/Hm1nn3TioMATt53v/PzLmltmddxa9nbemSTbGATpJQjGS2fw==}
     hasBin: true
-    peerDependencies:
-      '@cfworker/json-schema': ^4.1.1
-      '@jini-ai/platform': ^0.6.15-rc.2
-      '@modelcontextprotocol/sdk': ^1.29.0
-    peerDependenciesMeta:
-      '@cfworker/json-schema':
-        optional: true
-      '@jini-ai/platform':
-        optional: true
-      '@modelcontextprotocol/sdk':
-        optional: true
 
-  '@jini-ai/oauth@0.6.15-rc.2':
-    resolution: {integrity: sha512-JOUbNxfX1DqEQLhWFri73Kk4numcMMj3vP6EqCMTEcS3GHctjHsHePx66nLqaSlJp0ajBDsHsotfjl0skTEsrA==}
+  '@jini-ai/oauth@0.6.19':
+    resolution: {integrity: sha512-qzofgLsX8+y+vjsvN3jtfCCOLD/zheSx19ClVgJtGOKGtmA/US2ZE5FID6oKVCFH4FoLb4tZKmGBraHmQ4pDBw==}
 
-  '@jini-ai/platform@0.6.15-rc.2':
-    resolution: {integrity: sha512-sQZU/5LWGXGhZt6vIUg0RKhSa6rKbWbY7nUqGDkP6xTDTnQw/oQGgeo7b+FpYwrbGEmD+RBwWn3w8peMpOpx0g==}
+  '@jini-ai/platform@0.6.19':
+    resolution: {integrity: sha512-poqKZvbvtIhmxyCe//GlEGx4L2vmiw6dWOyCC4woSzQrgsXF8PEbpJmWLRpGYpwmrR1ej5uNNACmkuYsGIDE2Q==}
     peerDependencies:
       hast-util-from-parse5: 8.0.3
       hast-util-to-mdast: 10.1.2
       mdast-util-gfm-table: 2.0.0
       mdast-util-to-markdown: 2.1.2
       parse5: 7.3.0
-      undici: ^7.25.0
     peerDependenciesMeta:
       hast-util-from-parse5:
         optional: true
@@ -1546,14 +1525,12 @@ packages:
         optional: true
       parse5:
         optional: true
-      undici:
-        optional: true
 
-  '@jini-ai/plugins@0.6.15-rc.2':
-    resolution: {integrity: sha512-r+uocmdPN2r7d6+DO2Mx1XQ7Mb/JcWXnTHYdRom0MU7+klgAGBPauk4QOYWc5CnhBsu/3smXFdmj5ZknpYTxZA==}
+  '@jini-ai/plugins@0.6.19':
+    resolution: {integrity: sha512-ieKS3AoYBHfMPfvfiEaJ1dS8I2dI0AnY5FeG7e9yUFKsfEBAkjiLbKowWO/FIYqjUd6+bXuxlfO/9g4UNmr1Uw==}
     peerDependencies:
-      '@jini-ai/db': ^0.6.15-rc.2
-      '@jini-ai/platform': ^0.6.15-rc.2
+      '@jini-ai/db': ^0.6.10
+      '@jini-ai/platform': ^0.6.10
       kysely: ^0.29.6
       semver: ^7.6.2
     peerDependenciesMeta:
@@ -1566,15 +1543,19 @@ packages:
       semver:
         optional: true
 
-  '@jini-ai/protocol@0.6.15-rc.2':
-    resolution: {integrity: sha512-sVSPDJov0bJ7X6BMp0mwp8eujJiflh6yQRc99ORpIpsqCfLHOsijKhsHc1dV53OVN9GQRih93wiGru/cahafwg==}
+  '@jini-ai/protocol@0.6.19':
+    resolution: {integrity: sha512-xmzdKDNELuu98U713QcMQ4G5KVF8MRBZYQ9iPb7peU1XntnMBmaIBvBVQ1hVymheMS5GviulcWbpf/b9bZ4ICA==}
 
-  '@jini-ai/ui@0.6.15-rc.2':
-    resolution: {integrity: sha512-7ACCu+Fy0fxKvVKUWI6wKhf2COx54yO4Q8T9tqkVJiAgPnPBYQuLFArNCoEMFjIhc/IQ4lBt7nF1udUrpbFHlA==}
+  '@jini-ai/ui-kit@0.6.19':
+    resolution: {integrity: sha512-8zhW/F+zbjdPX4lsH5c/qFFlKs6J3UPOGs8hb+QLJky3yJj3tXy15aW+ww5TNZHlnXEbw+PxTcalzI7F4zQBnA==}
+    peerDependencies:
+      react: ^18.3.0 || ^19.0.0
+      react-dom: ^18.3.0 || ^19.0.0
+
+  '@jini-ai/ui@0.6.19':
+    resolution: {integrity: sha512-a2iTPDyyEzR1HA4+AXSA9BoYcPmHoB4JH/O+Peg4TzduHDymxxFGUHzC0tmwU6ChNO8gLZf+vmTj1ukWOEImmQ==}
     peerDependencies:
       '@excalidraw/excalidraw': 0.18.1
-      '@jini-ai/agentic': ^0.6.15-rc.2
-      '@jini-ai/platform': ^0.6.15-rc.2
       '@lexical/react': 0.36.2
       '@lexical/utils': 0.36.2
       '@mcp-ui/client': 7.1.1
@@ -1588,8 +1569,6 @@ packages:
       clsx: ^2.1.1
       grapesjs: 0.23.4
       lexical: 0.36.2
-      micromark: ^4.0.0
-      micromark-extension-gfm: ^3.0.0
       parse5: ^7.3.0 || ^8.0.1
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
@@ -1597,10 +1576,6 @@ packages:
       tailwind-merge: ^2.6.0
     peerDependenciesMeta:
       '@excalidraw/excalidraw':
-        optional: true
-      '@jini-ai/agentic':
-        optional: true
-      '@jini-ai/platform':
         optional: true
       '@lexical/react':
         optional: true
@@ -1628,15 +1603,7 @@ packages:
         optional: true
       lexical:
         optional: true
-      micromark:
-        optional: true
-      micromark-extension-gfm:
-        optional: true
       parse5:
-        optional: true
-      react:
-        optional: true
-      react-dom:
         optional: true
       shiki:
         optional: true
@@ -2440,6 +2407,9 @@ packages:
       dmg-builder: 26.15.3
       electron-builder-squirrel-windows: 26.15.3
 
+  argparse@1.0.10:
+    resolution: {integrity: sha512-o5Roy6tNG4SL/FOkCAN6RzjiakZS25RLYFrcMttJqbdd8BWrnA+fGz57iN5Pb06pvBGvl5gQ0B48dJlslXvoTg==}
+
   argparse@2.0.1:
     resolution: {integrity: sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q==}
 
@@ -2776,6 +2746,9 @@ packages:
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
 
+  dingbat-to-unicode@1.0.2:
+    resolution: {integrity: sha512-R0bRerYzy/EZP6QzD3Hkl6JjUDA1Mnn+pd928w0nWjPzihnbAR6dcjGJGiRyznj5E4S1duEKzWrTqw02DPcdzg==}
+
   dir-compare@4.2.0:
     resolution: {integrity: sha512-2xMCmOoMrdQIPHdsTawECdNPwlVFB9zGcz3kuhmBO6U3oU+UQjsue0i8ayLKpgBcm+hcXPMVSGUN9d+pvJ6+VQ==}
 
@@ -2792,6 +2765,9 @@ packages:
   dotenv@16.6.1:
     resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
     engines: {node: '>=12'}
+
+  duck@0.1.12:
+    resolution: {integrity: sha512-wkctla1O6VfP89gQ+J/yDesM0S7B7XLXjKGzXxMDVFg7uEn706niAtyYovKbyq1oT9YwDcly721/iUWoc8MVRg==}
 
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
@@ -3282,6 +3258,9 @@ packages:
     resolution: {integrity: sha512-Hs59xBNfUIunMFgWAbGX5cq6893IbWg4KnrjbYwX3tx0ztorVgTDA6B2sxf8ejHJ4wz8BqGUMYlnzNBer5NvGg==}
     engines: {node: '>= 4'}
 
+  immediate@3.0.6:
+    resolution: {integrity: sha512-XXOFtyqDjNDAQxVfYxuF7g9Il/IbWmmlQg2MYKOH8ExIT1qg6xc4zyS3HaEEATgs1btfzxq15ciUiY7gjSXRGQ==}
+
   import-fresh@3.3.1:
     resolution: {integrity: sha512-TR3KfrTZTYLPB6jUjfx6MF9WcWrHL9su5TObK4ZkYgBdWKPOFoSoQIdEuTuR82pmtxH2spWG9h6etwfr1pLBqQ==}
     engines: {node: '>=6'}
@@ -3455,6 +3434,9 @@ packages:
     resolution: {integrity: sha512-eQQBjBnsVtGacsG9uJNB8qOr3yA8rga4wAaGG1qRcBzSIvfhERLrWxMAM1hp5fcS6Abo8M4+bUBTekYR0qTPQw==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
+  jszip@3.10.2:
+    resolution: {integrity: sha512-3l+rb15IOWtUhU0H5MFqES/T6Kh7abYwjosBey/vD6hDt8zoEffkSC5Ws5SGtgVw3gBx2NEbhTeSW1+kWkpyTQ==}
+
   keyv@4.5.4:
     resolution: {integrity: sha512-oxVHkHR/EJf2CNXnWxRLW6mg7JyCCUcG0DtEGmL2ctUo1PNTin1PUil+r/+4r5MpVgC/fn1kjsx7mjSujKqIpw==}
 
@@ -3476,6 +3458,9 @@ packages:
   libphonenumber-js@1.13.12:
     resolution: {integrity: sha512-uLVeV1c9OTk6qkdqnj+mpMD+ZdnZ0szVyWu58HwMmpwkHA1gCEkyjd3veZQXDnuw9KEwSRjcc9B1pS9XKIN1fA==}
 
+  lie@3.3.0:
+    resolution: {integrity: sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ==}
+
   locate-path@6.0.0:
     resolution: {integrity: sha512-iPZK6eYjbxRu3uB4/WZ3EsEIMJFMqAoopl3R+zuq0UjcAm/MO6KCweDgPfP3elTztoKP3KtnVHxTn2NHBSDVUw==}
     engines: {node: '>=10'}
@@ -3488,6 +3473,9 @@ packages:
 
   longest-streak@3.1.0:
     resolution: {integrity: sha512-9Ri+o0JYgehTaVBBDoMqIl8GXtbWg711O3srftcHhZ0dqnETqLaoIK0x17fUw9rFSlK/0NlsKe0Ahhyl5pXE2g==}
+
+  lop@0.4.2:
+    resolution: {integrity: sha512-RefILVDQ4DKoRZsJ4Pj22TxE3omDO47yFpkIBoDKzkqPRISs5U1cnAdg/5583YPkWPaLIYHOKRMQSvjFsO26cw==}
 
   loupe@3.2.1:
     resolution: {integrity: sha512-CdzqowRJCeLU72bHvWqwRBBlLcMEtIvGrlvef74kMnV2AolS9Y8xUv1I0U/MNAWMhBlKIoyuEgoJ0t/bbwHbLQ==}
@@ -3520,6 +3508,11 @@ packages:
   make-dir@4.0.0:
     resolution: {integrity: sha512-hXdUTZYIVOt1Ex//jAQi+wTZZpUpwBj/0QsOzqegb3rGMMeJiSEu5xLHnYfBrRV4RH2+OCSOO95Is/7x1WJ4bw==}
     engines: {node: '>=10'}
+
+  mammoth@1.13.0:
+    resolution: {integrity: sha512-2cawcYFcP7ISfXbBcL9lmVgTNWo88v/52ND1gnywHtVT/pX0//puPnf0iMPV9ZgmuvNOE+zkIhDgZ9M2c2dDDg==}
+    engines: {node: '>=12.0.0'}
+    hasBin: true
 
   markdown-table@3.0.4:
     resolution: {integrity: sha512-wiYz4+JrLyb/DqW2hkFJxP7Vd7JuTDm77fvbM8VfEQdmSMqcImWeeRbHwZjBjIFki/VaMK2BhFi7oUUZeM5bqw==}
@@ -3798,6 +3791,9 @@ packages:
   openid-client@6.8.8:
     resolution: {integrity: sha512-ZsucJA5Ad04Uv7YN4ql+s4GXNmb9uAYQwyJTsJx7CH/MX3JZioLE2pVKi1SC+YrbSLA4Px3Gi30dMjgOZtb6pA==}
 
+  option@0.2.4:
+    resolution: {integrity: sha512-pkEqbDyl8ou5cpq+VsnQbe/WlEy5qS7xPzMS1U55OCG9KPvwFD46zDbxQIj3egJSFc3D+XhYOPUzz49zQAVy7A==}
+
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
@@ -3816,6 +3812,9 @@ packages:
 
   package-json-from-dist@1.0.1:
     resolution: {integrity: sha512-UEZIS3/by4OC8vL3P2dTXRETpebLI2NiI5vIrjaD/5UtrkFX/tNbwjTSRAGC/+7CAo2pIcBaRgWmcBBHcsaCIw==}
+
+  pako@1.0.11:
+    resolution: {integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==}
 
   parent-module@1.0.1:
     resolution: {integrity: sha512-GQ2EWRpQV8/o+Aw8YqtfZZPfNRWZYkbidE9k5rpl/hC3vtHHBfGm2Ifi6qWV+coDGkrUKZAxE3Lot5kcsRlh+g==}
@@ -4168,6 +4167,9 @@ packages:
     resolution: {integrity: sha512-xRXBn0pPqQTVQiC8wyQrKs2MOlX24zQ0POGaj0kultvoOCstBQM5yvOhAVSUwOMjQtTvsPWoNCHfPGwaaQJhTw==}
     engines: {node: '>= 18'}
 
+  setimmediate@1.0.5:
+    resolution: {integrity: sha512-MATJdZp8sLqDl/68LfQmbP8zKPLQNV6BIZoIgrscFDQ+RsvK/BxeDQOgyxKKoh0y/8h3BqVFnCqQ/gd+reiIXA==}
+
   setprototypeof@1.2.0:
     resolution: {integrity: sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==}
 
@@ -4221,6 +4223,10 @@ packages:
   sisteransi@1.0.5:
     resolution: {integrity: sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg==}
 
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+    engines: {node: '>= 18'}
+
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
@@ -4234,6 +4240,9 @@ packages:
 
   space-separated-tokens@2.0.2:
     resolution: {integrity: sha512-PEGlAwrG8yXGXRjW32fGbg66JAlOAwbObuqVoJpv/mRgoWDQfgH1wDPvtzWyUSNAXBGSk8h755YDbbcEy3SH2Q==}
+
+  sprintf-js@1.0.3:
+    resolution: {integrity: sha512-D9cPgkvLlV3t3IzL0D0YLvGA9Ahk4PcvVwUbN0dSGr1aP0Nrt4AEnTUbuGvquEC0mA64Gqt1fzirlRs5ibXx8g==}
 
   sprintf-js@1.1.3:
     resolution: {integrity: sha512-Oo+0REFV59/rz3gfJNKQiBlwfHaSESl1pcGyABQsnnIfWOFt6JNj5gCog2U6MLZ//IGYD+nA8nI+mTShREReaA==}
@@ -4425,6 +4434,9 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  underscore@1.13.8:
+    resolution: {integrity: sha512-DXtD3ZtEQzc7M8m4cXotyHR+FAS18C64asBYY5vqZexfYryNNnDc02W4hKg3rdQuqOYas1jkseX0+nZXjTXnvQ==}
+
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
@@ -4464,6 +4476,15 @@ packages:
   universalify@2.0.1:
     resolution: {integrity: sha512-gptHNQghINnc/vTGIk0SOFGFNXw7JVrlRUtConJRlvaw6DuX0wO5Jeko9sWrMBhh+PsYAZ7oXAiOnf/UKogyiw==}
     engines: {node: '>= 10.0.0'}
+
+  unpdf@1.9.1:
+    resolution: {integrity: sha512-nO1npM2kNyd4hj1fKzUVU6bvnWjDSxI97eycM/DgzI83dYyW+pNRI9NeMQVEfef8fI3Q06i9lkMeE1HxrQqKoA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@napi-rs/canvas': ^0.1.69 || ^1.0.0
+    peerDependenciesMeta:
+      '@napi-rs/canvas':
+        optional: true
 
   unpipe@1.0.0:
     resolution: {integrity: sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==}
@@ -4674,6 +4695,10 @@ packages:
     resolution: {integrity: sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg==}
     engines: {node: '>=18'}
 
+  xmlbuilder@10.1.1:
+    resolution: {integrity: sha512-OyzrcFLL/nb6fMGHbiRDuPup9ljBycsdCypwuyg5AAHvyWzGfChJpCXMG88AGTIMFhGZ9RccFN1e6lhg3hkwKg==}
+    engines: {node: '>=4.0'}
+
   xmlbuilder@15.1.1:
     resolution: {integrity: sha512-yMqGBqtXyeN1e3TGYvgNgDVZ3j84W4cwkOXQswghol6APgZWaff9lnbvN7MHYJOiXsvGPXtjTYJEiC9J2wv9Eg==}
     engines: {node: '>=8.0'}
@@ -4779,6 +4804,8 @@ snapshots:
       '@babel/helper-validator-identifier': 7.29.7
 
   '@bcoe/v8-coverage@1.0.2': {}
+
+  '@cfworker/json-schema@4.1.6': {}
 
   '@csstools/color-helpers@6.1.2': {}
 
@@ -5190,42 +5217,51 @@ snapshots:
 
   '@istanbuljs/schema@0.1.6': {}
 
-  '@jini-ai/agent-plugins@0.6.15-rc.2(@jini-ai/core@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(semver@7.8.5)(yauzl@3.4.0)':
+  '@jini-ai/agent-plugins@0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/core@0.6.21)(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(semver@7.8.5)(yauzl@3.4.0)':
     dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
+      '@jini-ai/core': 0.6.21
     optionalDependencies:
-      '@jini-ai/platform': 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
+      '@cfworker/json-schema': 4.1.6
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       semver: 7.8.5
       yauzl: 3.4.0
 
-  '@jini-ai/agent-runtime@0.6.15-rc.2(@jini-ai/integrations@0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/oauth@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)':
+  '@jini-ai/agent-runtime@0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(better-sqlite3@13.0.3)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)':
     dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
-      '@jini-ai/oauth': 0.6.15-rc.2(express@5.2.1)
-      '@jini-ai/protocol': 0.6.15-rc.2
-    optionalDependencies:
-      '@jini-ai/integrations': 0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/oauth@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)
-      '@jini-ai/platform': 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
+      '@jini-ai/core': 0.6.21
+      '@jini-ai/integrations': 0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(@jini-ai/oauth@0.6.19)(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
+      '@jini-ai/oauth': 0.6.19
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/protocol': 0.6.19
     transitivePeerDependencies:
-      - express
+      - '@cfworker/json-schema'
+      - '@jini-ai/db'
+      - better-sqlite3
+      - hast-util-from-parse5
+      - hast-util-to-mdast
+      - mdast-util-gfm-table
+      - mdast-util-to-markdown
+      - parse5
 
-  '@jini-ai/agentic@0.6.15-rc.2(@jini-ai/core@0.6.15-rc.2(express@5.2.1))(@jini-ai/protocol@0.6.15-rc.2)':
+  '@jini-ai/agentic@0.6.19(@jini-ai/core@0.6.21)(@jini-ai/protocol@0.6.19)':
     dependencies:
       zod: 3.25.76
     optionalDependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
-      '@jini-ai/protocol': 0.6.15-rc.2
+      '@jini-ai/core': 0.6.21
+      '@jini-ai/protocol': 0.6.19
 
-  '@jini-ai/chat@0.6.15-rc.2(9cb8637eba7d8ef09f7c565870c7c6c1)':
+  '@jini-ai/chat@0.6.21(45e0ef442b508543f4a2c9f530e64f53)':
     dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
+      '@jini-ai/agentic': 0.6.19(@jini-ai/core@0.6.21)(@jini-ai/protocol@0.6.19)
+      '@jini-ai/core': 0.6.21
+      '@jini-ai/db': 0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
+      '@jini-ai/diagnostics': 0.6.19
+      kysely: 0.29.6
+      zod: 3.25.76
     optionalDependencies:
-      '@jini-ai/agent-runtime': 0.6.15-rc.2(@jini-ai/integrations@0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/oauth@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)
-      '@jini-ai/agentic': 0.6.15-rc.2(@jini-ai/core@0.6.15-rc.2(express@5.2.1))(@jini-ai/protocol@0.6.15-rc.2)
-      '@jini-ai/db': 0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6)
-      '@jini-ai/diagnostics': 0.6.15-rc.2(express@5.2.1)
-      '@jini-ai/protocol': 0.6.15-rc.2
-      '@jini-ai/ui': 0.6.15-rc.2(19af6f0ab06b8239e2e08f1b1ef415d0)
+      '@jini-ai/agent-runtime': 0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(better-sqlite3@13.0.3)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/protocol': 0.6.19
+      '@jini-ai/ui': 0.6.19(141404c5632d1ac636c1fe2eb60d71f3)
       '@mcp-ui/client': 7.1.1(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@radix-ui/react-checkbox': 1.4.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@radix-ui/react-label': 2.1.17(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -5233,111 +5269,152 @@ snapshots:
       '@radix-ui/react-select': 2.4.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@radix-ui/react-slot': 1.5.0(@types/react@19.2.6)(react@19.2.0)
       better-sqlite3: 13.0.3
-      kysely: 0.29.6
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)
     transitivePeerDependencies:
-      - express
+      - '@jini-ai/platform'
 
-  '@jini-ai/cms@0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(parse5@7.3.0)(sharp@0.35.5(@types/node@24.10.1))':
+  '@jini-ai/cms@0.6.19(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(@jini-ai/http-kit@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(parse5@7.3.0)(sharp@0.35.5(@types/node@24.10.1))':
     dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
+      '@jini-ai/core': 0.6.21
+      mammoth: 1.13.0
+      unpdf: 1.9.1
     optionalDependencies:
-      '@jini-ai/db': 0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6)
-      '@jini-ai/platform': 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
+      '@jini-ai/db': 0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
+      '@jini-ai/http-kit': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       express: 5.2.1
       jsdom: 27.2.0
       kysely: 0.29.6
       parse5: 7.3.0
       sharp: 0.35.5(@types/node@24.10.1)
+    transitivePeerDependencies:
+      - '@napi-rs/canvas'
 
-  '@jini-ai/cookie-consent@0.6.15-rc.2': {}
+  '@jini-ai/cookie-consent@0.6.19': {}
 
-  '@jini-ai/core@0.6.15-rc.2(express@5.2.1)':
-    optionalDependencies:
+  '@jini-ai/core@0.6.21': {}
+
+  '@jini-ai/daemon@0.6.19(@cfworker/json-schema@4.1.6)(better-sqlite3@13.0.3)(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)':
+    dependencies:
+      '@jini-ai/agent-runtime': 0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(better-sqlite3@13.0.3)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/core': 0.6.21
+      '@jini-ai/db': 0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
+      '@jini-ai/http-kit': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/protocol': 0.6.19
       express: 5.2.1
-
-  '@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6)':
-    dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
-    optionalDependencies:
-      '@jini-ai/platform': 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
-      better-sqlite3: 13.0.3
       kysely: 0.29.6
-    transitivePeerDependencies:
-      - express
-
-  '@jini-ai/diagnostics@0.6.15-rc.2(express@5.2.1)':
-    dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
-      js-tokens: 9.0.1
-    transitivePeerDependencies:
-      - express
-
-  '@jini-ai/integrations@0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/oauth@0.6.15-rc.2(express@5.2.1))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)':
-    dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
+      smol-toml: 1.9.1
     optionalDependencies:
-      '@jini-ai/db': 0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6)
-      '@jini-ai/oauth': 0.6.15-rc.2(express@5.2.1)
-      '@jini-ai/platform': 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
       better-sqlite3: 13.0.3
     transitivePeerDependencies:
-      - express
+      - '@cfworker/json-schema'
+      - hast-util-from-parse5
+      - hast-util-to-mdast
+      - mdast-util-gfm-table
+      - mdast-util-to-markdown
+      - parse5
 
-  '@jini-ai/mcp@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(@modelcontextprotocol/sdk@1.32.1(zod@4.1.13))(express@5.2.1)':
+  '@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)':
     dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
-      '@jini-ai/protocol': 0.6.15-rc.2
+      '@jini-ai/core': 0.6.21
+      kysely: 0.29.6
     optionalDependencies:
-      '@jini-ai/platform': 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
-      '@modelcontextprotocol/sdk': 1.32.1(zod@4.1.13)
-    transitivePeerDependencies:
-      - express
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      better-sqlite3: 13.0.3
 
-  '@jini-ai/oauth@0.6.15-rc.2(express@5.2.1)':
+  '@jini-ai/diagnostics@0.6.19':
     dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
+      '@jini-ai/core': 0.6.21
+      js-tokens: 9.0.1
+      jszip: 3.10.2
+
+  '@jini-ai/http-kit@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)':
+    dependencies:
+      '@jini-ai/core': 0.6.21
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/protocol': 0.6.19
+    transitivePeerDependencies:
+      - hast-util-from-parse5
+      - hast-util-to-mdast
+      - mdast-util-gfm-table
+      - mdast-util-to-markdown
+      - parse5
+
+  '@jini-ai/integrations@0.6.19(@cfworker/json-schema@4.1.6)(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(@jini-ai/oauth@0.6.19)(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)':
+    dependencies:
+      '@jini-ai/core': 0.6.21
+    optionalDependencies:
+      '@cfworker/json-schema': 4.1.6
+      '@jini-ai/db': 0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
+      '@jini-ai/oauth': 0.6.19
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      better-sqlite3: 13.0.3
+
+  '@jini-ai/mcp@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(zod@4.1.13)':
+    dependencies:
+      '@cfworker/json-schema': 4.1.6
+      '@jini-ai/core': 0.6.21
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/protocol': 0.6.19
+      '@modelcontextprotocol/sdk': 1.32.1(@cfworker/json-schema@4.1.6)(zod@4.1.13)
+    transitivePeerDependencies:
+      - hast-util-from-parse5
+      - hast-util-to-mdast
+      - mdast-util-gfm-table
+      - mdast-util-to-markdown
+      - parse5
+      - supports-color
+      - zod
+
+  '@jini-ai/oauth@0.6.19':
+    dependencies:
+      '@jini-ai/core': 0.6.21
       oauth4webapi: 3.8.8
       openid-client: 6.8.8
-    transitivePeerDependencies:
-      - express
 
-  '@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)':
+  '@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)':
     dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
+      '@jini-ai/core': 0.6.21
+      undici: 7.30.0
     optionalDependencies:
       hast-util-from-parse5: 8.0.3
       hast-util-to-mdast: 10.1.2
       mdast-util-gfm-table: 2.0.0
       mdast-util-to-markdown: 2.1.2
       parse5: 7.3.0
-      undici: 7.30.0
-    transitivePeerDependencies:
-      - express
 
-  '@jini-ai/plugins@0.6.15-rc.2(@jini-ai/db@0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6))(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(express@5.2.1)(kysely@0.29.6)(semver@7.8.5)':
+  '@jini-ai/plugins@0.6.19(@jini-ai/db@0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3))(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(kysely@0.29.6)(semver@7.8.5)':
     dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
+      '@jini-ai/core': 0.6.21
     optionalDependencies:
-      '@jini-ai/db': 0.6.15-rc.2(@jini-ai/platform@0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0))(better-sqlite3@13.0.3)(express@5.2.1)(kysely@0.29.6)
-      '@jini-ai/platform': 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
+      '@jini-ai/db': 0.6.19(@jini-ai/platform@0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
       kysely: 0.29.6
       semver: 7.8.5
-    transitivePeerDependencies:
-      - express
 
-  '@jini-ai/protocol@0.6.15-rc.2':
+  '@jini-ai/protocol@0.6.19':
     dependencies:
       zod: 3.25.76
 
-  '@jini-ai/ui@0.6.15-rc.2(19af6f0ab06b8239e2e08f1b1ef415d0)':
+  '@jini-ai/ui-kit@0.6.19(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
     dependencies:
-      '@jini-ai/core': 0.6.15-rc.2(express@5.2.1)
+      react: 19.2.0
+      react-dom: 19.2.0(react@19.2.0)
+
+  '@jini-ai/ui@0.6.19(141404c5632d1ac636c1fe2eb60d71f3)':
+    dependencies:
+      '@jini-ai/agentic': 0.6.19(@jini-ai/core@0.6.21)(@jini-ai/protocol@0.6.19)
+      '@jini-ai/core': 0.6.21
+      '@jini-ai/platform': 0.6.19(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/ui-kit': 0.6.19(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+      micromark: 4.0.3
+      micromark-extension-gfm: 3.0.0
+      react: 19.2.0
+      react-dom: 19.2.0(react@19.2.0)
       zod: 3.25.76
     optionalDependencies:
-      '@jini-ai/agentic': 0.6.15-rc.2(@jini-ai/core@0.6.15-rc.2(express@5.2.1))(@jini-ai/protocol@0.6.15-rc.2)
-      '@jini-ai/platform': 0.6.15-rc.2(express@5.2.1)(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)(undici@7.30.0)
       '@mcp-ui/client': 7.1.1(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@radix-ui/react-checkbox': 1.4.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@radix-ui/react-label': 2.1.17(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -5346,14 +5423,15 @@ snapshots:
       '@radix-ui/react-slot': 1.5.0(@types/react@19.2.6)(react@19.2.0)
       class-variance-authority: 0.7.1
       clsx: 2.1.1
-      micromark: 4.0.3
-      micromark-extension-gfm: 3.0.0
       parse5: 7.3.0
-      react: 19.2.0
-      react-dom: 19.2.0(react@19.2.0)
       tailwind-merge: 2.6.1
     transitivePeerDependencies:
-      - express
+      - '@jini-ai/protocol'
+      - hast-util-from-parse5
+      - hast-util-to-mdast
+      - mdast-util-gfm-table
+      - mdast-util-to-markdown
+      - supports-color
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -5443,6 +5521,30 @@ snapshots:
       raw-body: 3.0.2
       zod: 4.1.13
       zod-to-json-schema: 3.25.2(zod@4.1.13)
+    transitivePeerDependencies:
+      - supports-color
+
+  '@modelcontextprotocol/sdk@1.32.1(@cfworker/json-schema@4.1.6)(zod@4.1.13)':
+    dependencies:
+      '@hono/node-server': 2.1.5(hono@4.13.13)
+      ajv: 8.17.1
+      ajv-formats: 3.0.1(ajv@8.17.1)
+      content-type: 1.0.5
+      cors: 2.8.6
+      cross-spawn: 7.0.6
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.1
+      express: 5.2.1
+      express-rate-limit: 8.7.1(express@5.2.1)
+      hono: 4.13.13
+      jose: 6.2.12
+      json-schema-typed: 8.0.2
+      pkce-challenge: 5.0.1
+      raw-body: 3.0.2
+      zod: 4.1.13
+      zod-to-json-schema: 3.25.2(zod@4.1.13)
+    optionalDependencies:
+      '@cfworker/json-schema': 4.1.6
     transitivePeerDependencies:
       - supports-color
 
@@ -6197,6 +6299,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  argparse@1.0.10:
+    dependencies:
+      sprintf-js: 1.0.3
+
   argparse@2.0.1: {}
 
   aria-hidden@1.2.6:
@@ -6538,6 +6644,8 @@ snapshots:
     dependencies:
       dequal: 2.0.3
 
+  dingbat-to-unicode@1.0.2: {}
+
   dir-compare@4.2.0:
     dependencies:
       minimatch: 3.1.5
@@ -6560,6 +6668,10 @@ snapshots:
       dotenv: 16.6.1
 
   dotenv@16.6.1: {}
+
+  duck@0.1.12:
+    dependencies:
+      underscore: 1.13.8
 
   dunder-proto@1.0.1:
     dependencies:
@@ -7278,6 +7390,8 @@ snapshots:
 
   ignore@7.0.5: {}
 
+  immediate@3.0.6: {}
+
   import-fresh@3.3.1:
     dependencies:
       parent-module: 1.0.1
@@ -7438,6 +7552,13 @@ snapshots:
 
   jsx-ast-utils-x@0.1.0: {}
 
+  jszip@3.10.2:
+    dependencies:
+      lie: 3.3.0
+      pako: 1.0.11
+      readable-stream: 2.3.8
+      setimmediate: 1.0.5
+
   keyv@4.5.4:
     dependencies:
       json-buffer: 3.0.1
@@ -7455,6 +7576,10 @@ snapshots:
 
   libphonenumber-js@1.13.12: {}
 
+  lie@3.3.0:
+    dependencies:
+      immediate: 3.0.6
+
   locate-path@6.0.0:
     dependencies:
       p-locate: 5.0.0
@@ -7465,6 +7590,12 @@ snapshots:
 
   longest-streak@3.1.0:
     optional: true
+
+  lop@0.4.2:
+    dependencies:
+      duck: 0.1.12
+      option: 0.2.4
+      underscore: 1.13.8
 
   loupe@3.2.1: {}
 
@@ -7493,6 +7624,17 @@ snapshots:
   make-dir@4.0.0:
     dependencies:
       semver: 7.8.5
+
+  mammoth@1.13.0:
+    dependencies:
+      '@xmldom/xmldom': 0.8.15
+      argparse: 1.0.10
+      base64-js: 1.5.1
+      dingbat-to-unicode: 1.0.2
+      jszip: 3.10.2
+      lop: 0.4.2
+      underscore: 1.13.8
+      xmlbuilder: 10.1.1
 
   markdown-table@3.0.4:
     optional: true
@@ -7902,6 +8044,8 @@ snapshots:
       jose: 6.2.12
       oauth4webapi: 3.8.8
 
+  option@0.2.4: {}
+
   optionator@0.9.4:
     dependencies:
       deep-is: 0.1.4
@@ -7922,6 +8066,8 @@ snapshots:
       p-limit: 3.1.0
 
   package-json-from-dist@1.0.1: {}
+
+  pako@1.0.11: {}
 
   parent-module@1.0.1:
     dependencies:
@@ -8299,6 +8445,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  setimmediate@1.0.5: {}
+
   setprototypeof@1.2.0: {}
 
   sharp@0.35.5(@types/node@24.10.1):
@@ -8380,6 +8528,8 @@ snapshots:
 
   sisteransi@1.0.5: {}
 
+  smol-toml@1.9.1: {}
+
   source-map-js@1.2.2: {}
 
   source-map-support@0.5.21:
@@ -8391,6 +8541,8 @@ snapshots:
 
   space-separated-tokens@2.0.2:
     optional: true
+
+  sprintf-js@1.0.3: {}
 
   sprintf-js@1.1.3:
     optional: true
@@ -8579,14 +8731,15 @@ snapshots:
 
   typescript@5.9.3: {}
 
+  underscore@1.13.8: {}
+
   undici-types@6.21.0: {}
 
   undici-types@7.16.0: {}
 
   undici@6.29.1: {}
 
-  undici@7.30.0:
-    optional: true
+  undici@7.30.0: {}
 
   unist-util-find-after@5.0.0:
     dependencies:
@@ -8625,6 +8778,8 @@ snapshots:
   universalify@0.1.2: {}
 
   universalify@2.0.1: {}
+
+  unpdf@1.9.1: {}
 
   unpipe@1.0.0: {}
 
@@ -8826,6 +8981,8 @@ snapshots:
   ws@8.22.0: {}
 
   xml-name-validator@5.0.0: {}
+
+  xmlbuilder@10.1.1: {}
 
   xmlbuilder@15.1.1: {}
 
