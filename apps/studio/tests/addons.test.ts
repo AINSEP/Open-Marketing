@@ -603,6 +603,31 @@ it('uses the jump button label as the tooltip of the icon-only button', async ()
   } finally { view.unmount(); }
 });
 
+it('keeps tooltips out of the chat input area and keeps the accessible name', async () => {
+  function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
+  const view = render(createElement(Tooltips));
+  const area = document.createElement('div');
+  try {
+    area.className = 'jini-chat-pane__controls';
+    area.innerHTML = '<button type="button" title="Send" aria-label="Send"></button>';
+    document.body.append(area);
+    const button = screen.getByRole('button', { name: 'Send' });
+    await waitFor(() => expect(button.hasAttribute('title')).toBe(false));
+    expect(button.classList.contains('jini-tooltip')).toBe(false);
+    button.title = 'Add a message first';
+    await waitFor(() => expect(button.hasAttribute('title')).toBe(false));
+    expect(button.dataset.tooltip).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Send' })).toBe(button);
+    const trigger = document.createElement('button');
+    trigger.className = 'jini-runtime-dropup-trigger'; trigger.setAttribute('aria-label', 'Model: Long name');
+    area.append(trigger); trigger.focus();
+    const bubble = document.createElement('span'); bubble.className = 'info-tip-bubble';
+    document.body.append(bubble);
+    await waitFor(() => expect(bubble.style.display).toBe('none'));
+    bubble.remove();
+  } finally { area.remove(); view.unmount(); }
+});
+
 it('adapts lazy title controls to Jini tooltips and updates changed titles', async () => {
   function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
   render(createElement(Tooltips));

@@ -1,5 +1,8 @@
 import { useEffect } from 'react';
 
+/** The chat composer and its controls. Each control there keeps its own aria-label. */
+const noTooltipArea = '.jini-chat-pane__controls';
+
 /** Jini 0.6 requires explicit tooltip hooks; adapt titled controls, including lazy portals.
  * Mutation work visits only added subtrees or changed tooltip attributes.
  */
@@ -20,8 +23,16 @@ function updateTooltips(required: { record: MutationRecord }): void {
     return;
   }
   required.record.addedNodes.forEach(node => {
-    if (node instanceof HTMLElement) decorateTooltips({ root: node });
+    if (!(node instanceof HTMLElement)) return;
+    hideInputAreaBubble({ element: node });
+    decorateTooltips({ root: node });
   });
+}
+
+/** Jini portals the model and effort bubble to the body, so the control that opened it identifies it. */
+function hideInputAreaBubble(required: { element: HTMLElement }): void {
+  if (!required.element.classList.contains('info-tip-bubble')) return;
+  if (document.querySelector(noTooltipArea + ' .jini-runtime-dropup-trigger:is(:hover,:focus)')) required.element.style.display = 'none';
 }
 
 function decorateTooltips(required: { root: HTMLElement }): void {
@@ -41,17 +52,21 @@ function labelIconButton(required: { element: HTMLElement }): void {
 function decorateTooltip(required: { element: HTMLElement }): void {
   const element = required.element;
   const title = element.getAttribute('title')?.trim();
-  // A button's tooltip must not repeat the words already on it.
-  if (title && element.tagName === 'BUTTON' && element.textContent?.trim() === title) {
-    element.removeAttribute('title');
-    element.classList.remove('jini-tooltip');
-    delete element.dataset.tooltip;
+  // A button's tooltip must not repeat the words already on it, and the chat input area has none.
+  if (element.closest(noTooltipArea) || (title && element.tagName === 'BUTTON' && element.textContent?.trim() === title)) {
+    clearTooltip({ element });
     return;
   }
   const text = element.dataset.tooltip || element.getAttribute('tooltip') || title;
   if (!text) return;
   element.classList.add('jini-tooltip');
   if (element.dataset.tooltip !== text) element.dataset.tooltip = text;
+}
+
+function clearTooltip(required: { element: HTMLElement }): void {
+  required.element.removeAttribute('title');
+  required.element.classList.remove('jini-tooltip');
+  delete required.element.dataset.tooltip;
 }
 
 function refreshTooltip(required: { element: HTMLElement; attribute: string | null }): void {
