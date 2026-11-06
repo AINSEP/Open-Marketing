@@ -105,6 +105,13 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
   width:var(--jini-control-height,35px); height:var(--jini-control-height,35px); padding:0; overflow:hidden;
   border-radius:var(--jini-radius-circle);
 }
+/* Long text wraps inside its box: nothing in a message scrolls sideways or gets cut off. */
+.om-jini-chat .jini-chat-pane .jini-message-list { overflow-wrap:anywhere; }
+.om-jini-chat .jini-chat-pane .jini-message-content pre { overflow-x:visible; white-space:pre-wrap; overflow-wrap:anywhere; }
+.om-jini-chat .jini-chat-pane .jini-message-content pre code { white-space:inherit; }
+/* Tables fill the message and wrap their cells. One too wide for that scrolls in its own box, with Jini's Expand. */
+.om-jini-chat .jini-message-content .jini-md-table { width:100%; }
+.om-jini-chat .jini-message-content .jini-md-table :is(th,td) { min-width:calc(var(--jini-space-8) * 1.6); padding:var(--jini-space-1) var(--jini-space-2); overflow-wrap:anywhere; }
 /* Below 650px the page is the document's scroller; the full-screen dock must not chain into it. */
 @media(max-width:650px) {
   html:has(.shell[data-chat-open=true]) { overflow:hidden; }
