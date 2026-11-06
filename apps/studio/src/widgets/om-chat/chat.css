@@ -66,6 +66,7 @@
 .om-chat-status { padding:var(--jini-space-2) var(--jini-space-4); font-size:var(--jini-font-size-xs); color:var(--jini-muted); }
 .om-chat-status:empty { display:none; }
 .om-chat-status p { margin:0; }
+.om-chat-status .om-chat-refusal { border:var(--jini-border-width) solid var(--jini-danger); border-radius:var(--jini-radius); padding:var(--jini-space-2) var(--jini-space-3); color:var(--jini-danger); background:var(--jini-danger-bg); font-size:var(--jini-font-size-base); }
 .om-chat-empty-state { color:var(--jini-muted); font-size:var(--jini-font-size-base); }
 .om-chat-empty-state p { margin:0; }
 .om-chat-plugins { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); color:var(--jini-muted); }

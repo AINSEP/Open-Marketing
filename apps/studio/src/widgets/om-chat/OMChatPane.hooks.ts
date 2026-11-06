@@ -9,7 +9,7 @@ import { chatAttachmentSchema, addonListSchema, parseBoundary } from '@open-mark
 import type { AddonSummary } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
-import { usageEvents, sampleReplyUsage } from '../../features/chat-run/index.js';
+import { redactChatText, usageEvents, sampleReplyUsage } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { isSafeUiValue } from '../../shared/api/index.js';
 import { ChatApproval } from './ChatApproval.js';
@@ -102,6 +102,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (addon) setSelected(current => current.some(candidate => candidate.id === addon.id) ? current : [...current, addon]);
   };
   const pane: ChatPaneProps = {
+    redactUserText: redactChatText,
     transport: required.session.transport, initialMessages: savedMessages({ state, sample: required.sample }),
     // Jini caches drafts verbatim when given an id; OM owns conversation identity and hydration.
     conversationId: null, initialDraft: draft.text, composerHandle: draft.handle,

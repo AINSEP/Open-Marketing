@@ -1,4 +1,4 @@
-import { it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { RunEvent, NavigationResult } from "@open-marketing/contracts";
 import { createChatSession } from "../src/features/chat-run/index.js";
 import { createHttpStudioApi, createSampleStudioApi } from "../src/shared/api/index.js";
@@ -144,6 +144,47 @@ it.each(['ambiguous', 'failed', 'throw'] as const)('never dispatches or inserts 
   } } });
   try { await session.send({ text: token }); expect(start).not.toHaveBeenCalled(); expect(session.getSnapshot().messages).toEqual([]); expect(JSON.stringify(session.getSnapshot())).not.toContain(token); }
   finally { session.dispose(); }
+});
+describe('messages the token check did not recognise', () => {
+  const noMatch = { async tokenPaste() { return { ok: true as const, value: { status: 'no-match' as const } }; } };
+  const hex = '0123456789abcdef'.repeat(2) + '01234567', mixed = 'aB3xQ9mZ'.repeat(6);
+  it.each([
+    ['bare mixed token', mixed], ['token with words', 'please use ' + mixed + ' for this'], ['bare hex token', hex],
+    ['dotted token', mixed.slice(0, 18) + '.' + mixed.slice(0, 18) + '.' + mixed.slice(0, 18)],
+    ['token split by a line break', mixed.slice(0, 24) + '\n' + mixed.slice(24)],
+  ])('refuses a %s with a visible message and nothing sent', async (_name, text) => {
+    const start = vi.fn<StudioApiPort['start']>();
+    const { session } = setup({ override: { ...noMatch, start } });
+    try {
+      await session.send({ text });
+      expect(start).not.toHaveBeenCalled(); expect(session.getSnapshot().messages).toEqual([]);
+      expect(session.getSnapshot().secureRefused).toBe(true);
+      expect(session.getSnapshot().secureNotice).toContain('so it was not sent');
+      expect(JSON.stringify(session.getSnapshot())).not.toContain(mixed.slice(0, 18));
+    } finally { session.dispose(); }
+  });
+  it.each([
+    ['prefixed id', 'Open neutral-campaign-' + hex + ' please'], ['id ending a sentence', 'Look at neutral-campaign-' + hex + '.'],
+    ['url', 'See https://example.com/a/' + mixed], ['slug', 'spring-sale-2026-facebook-retargeting-audience-v2-final'],
+  ])('sends a %s unchanged', async (_name, text) => {
+    const start = vi.fn<StudioApiPort['start']>(async () => ({ ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 11000 } }));
+    const { session } = setup({ override: { ...noMatch, start } });
+    try {
+      await session.send({ text });
+      expect(start.mock.calls[0][0].message.text).toBe(text);
+      expect(session.getSnapshot().secureRefused).toBeFalsy();
+    } finally { session.dispose(); }
+  });
+  it('clears a refusal when the next message goes out', async () => {
+    const start = vi.fn<StudioApiPort['start']>(async () => ({ ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 11000 } }));
+    const { session } = setup({ override: { ...noMatch, start } });
+    try {
+      await session.send({ text: hex }); expect(session.getSnapshot().secureRefused).toBe(true);
+      await session.send({ text: 'A short question' });
+      expect(session.getSnapshot().secureRefused).toBeFalsy(); expect(session.getSnapshot().secureNotice).toBeUndefined();
+      expect(start).toHaveBeenCalledTimes(1);
+    } finally { session.dispose(); }
+  });
 });
 it('no-match preserves the existing credential refusal and empty remainder requests verification', async () => {
   const start = vi.fn<StudioApiPort['start']>(async () => ({ ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 11000 } }));
