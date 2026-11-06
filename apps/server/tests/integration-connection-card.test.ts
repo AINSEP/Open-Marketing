@@ -50,7 +50,7 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
     const enabled: unknown[] = [];
     const frontend = createFrontendSessions({ clock, ids, schedule, randomToken: () => 'fixture-binding', surfaceExchanges: store,
         authorize: () => ({ ok: true, value: undefined }), disconnected: async args => { await tools.cancel(args); } });
-    const definition = createIntegrationConnectionCard({ integrations, frontend, surfaceExchanges: store, readCredentialCards,
+    const definition = createIntegrationConnectionCard({ ids, integrations, frontend, surfaceExchanges: store, readCredentialCards,
         addons: { async setEnabled(args) { enabled.push(args); return { ok: true, value: { kind: 'agent-plugin', id: card.pluginId, name: 'Fixture', description: '', version: '1', enabled: true, bundled: true, revision: 'a'.repeat(64), installedAt: 1000, updatedAt: 1000 } }; } } });
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
     const operations = createMemoryToolOperationStore({});
@@ -213,7 +213,7 @@ it('saves an OAuth client through its existing purpose-bound sealed ingress', as
 function pasteFixture(required: { fixture: Awaited<ReturnType<typeof fixture>>; ambiguous?: boolean; fail?: boolean }) {
     const f = required.fixture;
     const tokenCard = { ...card, tokenPattern: '^fixture[A-Za-z0-9]{60,}$' };
-    return createTokenPaste({ integrations: required.fail ? { ...f.integrations, async connect() { throw new Error('fixture' + 'A'.repeat(60)); } } : f.integrations,
+    return createTokenPaste({ ids: f.ids, integrations: required.fail ? { ...f.integrations, async connect() { throw new Error('fixture' + 'A'.repeat(60)); } } : f.integrations,
         readCredentialCards: async () => ({ ok: true, value: { pluginId: card.pluginId, credentialAssets: {},
             credentialCards: required.ambiguous ? [tokenCard, { ...tokenCard, target: 'another-token' }] : [tokenCard] } }),
         addons: { async list() { return { ok: true, value: { items: [{ kind: 'agent-plugin', id: card.pluginId, name: 'Fixture', description: '', version: '1', enabled: false, revision: 'revision' }], cursor: null } }; },
@@ -310,4 +310,33 @@ it('steers app setup to the token card when the plugin declares one', async () =
     const definition = createIntegrationConnectionCard(dependencies as unknown as Parameters<typeof createIntegrationConnectionCard>[0]);
     const refused = await definition.invoke({ context: owner, input: { pluginId: card.pluginId, target: 'fixture-client' } } as unknown as Parameters<typeof definition.invoke>[0]);
     expect(refused).toMatchObject({ ok: false, error: { message: expect.stringContaining('target fixture-token') } });
+});
+
+it('reconnects the same target with fresh authority and replaces subsequent saves', async () => {
+    const f = await fixture({ attach: false });
+    try {
+        const paste = pasteFixture({ fixture: f });
+        await paste({ context: owner, request: { text: 'fixture' + 'A'.repeat(60) } });
+        await f.integrations.disconnect({ context: owner, request: { connectionId: card.target } });
+        expect(await paste({ context: owner, request: { text: 'fixture' + 'A'.repeat(60) } })).toMatchObject({ ok: true, value: { status: 'saved' } });
+        const rows = f.native.prepare('SELECT connection_id, status FROM om_credential_connection ORDER BY connection_id').all();
+        expect(rows).toHaveLength(2);
+        expect(rows).toContainEqual({ connection_id: card.target, status: 'revoked' });
+        await paste({ context: owner, request: { text: 'fixture' + 'A'.repeat(60) } });
+        expect(f.native.prepare('SELECT COUNT(*) AS n FROM om_credential_connection').get()).toEqual({ n: 2 });
+        expect(await f.integrations.access({ context: { ...owner, principal: { kind: 'service', serviceId: 'fixture' } }, pluginId: card.pluginId, connectionId: card.target })).toMatchObject({ ok: false });
+    } finally { await f.dispose(); }
+});
+
+for (const [code, reason] of [['conflict', 'connection changed'], ['forbidden', 'permission'], ['invalid_input', 'missing or invalid'], ['unavailable', 'storage is unavailable'], ['cancelled', 'cancelled']] as const) it('shows a safe card failure reason for ' + code, async () => {
+ const f = await fixture();
+ f.integrations.connect = async () => ({ ok: false, error: { code, message: fakeToken, retryable: false } });
+ try {
+  const frame = await f.start();
+  await f.answer({ __exchangeId: exchangeId({ frame }), token: fakeToken });
+  await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({ value: { status: 'completed', output: { status: 'failed' } } }));
+  const outcome = await f.next();
+  expect(JSON.stringify(outcome)).toContain(reason);
+  expect(JSON.stringify([outcome, await f.tools.operation({ context: owner, operationId: 'operation' }), f.events])).not.toContain(fakeToken);
+ } finally { await f.dispose(); }
 });
