@@ -20,13 +20,18 @@ interface Pending { target: NavigationTarget; actionId: string; handle: unknown;
 function failed(required: { actionId: string; code: "unavailable" | "invalid_input" | "conflict" | "limit_exceeded"; message: string }): NavigationResult {
   return { status: "failed", actionId: required.actionId, error: { code: required.code, message: required.message, retryable: false } };
 }
+/** Section parameters are UI state; only the allowlisted route reaches navigation. */
+function readBrowserTarget(required: { browser: BrowserRoutePort | null }) {
+  const value = required.browser?.read({});
+  return studioNavigationTargetSchema.safeParse(typeof value === 'string' ? value.split('?')[0] : value);
+}
 /** A completed result requires a committed React canvas. Missing browser and deadlines fail honestly.
  * The bounded per-instance action cache prevents duplicate native navigation effects.
  * @example controller.apply({ input: { kind: "navigate", actionId: "a1", target: "campaigns" } })
  * @complexity O(1) per action; at most 100 retained results and one pending action.
  */
 export function createNavigationController(required: { browser: BrowserRoutePort | null; timers: TimerPort; timeoutMs: number; track?: StudioTrack }): NavigationController {
-  const initial = studioNavigationTargetSchema.safeParse(required.browser?.read({}));
+  const initial = readBrowserTarget(required);
   let target: StudioNavigationTarget = initial.success ? initial.data : "workspaces";
   let pending: Pending | null = null;
   let disposed = false;
@@ -50,7 +55,7 @@ export function createNavigationController(required: { browser: BrowserRoutePort
     publish();
   };
   const unlisten = required.browser?.listen({ listener: () => {
-    const parsed = studioNavigationTargetSchema.safeParse(required.browser?.read({}));
+    const parsed = readBrowserTarget(required);
     if (parsed.success) { target = parsed.data; publish(); }
   } });
   const begin = (input: { actionId: string; target: NavigationTarget }): Promise<NavigationResult> => {

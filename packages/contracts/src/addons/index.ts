@@ -250,3 +250,12 @@ export const tokenPasteSchema = {
 };
 export type TokenPasteRequest = z.infer<typeof tokenPasteSchema.request>;
 export type TokenPasteResult = z.infer<typeof tokenPasteSchema.response>;
+
+/** Bounded, read-only installed package inspection; paths are always package relative. */
+export const addonPackageFilesSchema = z.strictObject({
+  files: z.array(z.strictObject({ relativePath: z.string().min(1).max(4096), sizeBytes: z.number().int().nonnegative(),
+    content: z.string().max(262144).nullable(), omitted: z.enum(['binary', 'too-large', 'symlink', 'unreadable']).nullable() })).max(256),
+  truncated: z.boolean(),
+});
+export type AddonPackageFiles = z.infer<typeof addonPackageFilesSchema>;
+export const addonPackageFilesQuerySchema = z.strictObject({ kind: addonKindSchema, id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/).refine(value => !value.includes('..')) });

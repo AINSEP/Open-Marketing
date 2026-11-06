@@ -9,6 +9,7 @@ import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { BrandProfile } from "./BrandProfile.js";
 import { AlertsFeed } from "./AlertsFeed.js";
+import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 
 /** Domain inspection and grouped launch reviews through the existing server API. */
 export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
@@ -17,10 +18,26 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
     {props.snapshot.mode === "sample" && <div className="preview-notice"><span aria-hidden="true">◈</span><p>Preview workspace. All content and approvals are samples; no external call or spend will run.</p></div>}
     {props.target === "workspaces" && <div className="metrics-grid">{canvas.metrics.map(renderMetric)}</div>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
-    {props.target === "creative" && <BrandProfile api={props.api} runtime={props.runtime} sample={props.snapshot.mode === "sample"} onOpenChat={props.onOpenChat} />}
+    {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
     {props.target === "activity" && <AlertsFeed api={props.api} runtime={props.runtime} />}
-    {props.target === "workspaces" ? canvas.rows.length > 0 && <><div className="section-heading"><h2>Workspace overview</h2><span className="muted">{props.snapshot.mode === "sample" ? "SAMPLE CONTENT" : "WORKSPACE CONTENT"}</span></div><div className="canvas-grid">{canvas.rows.map(renderRow)}</div></> : canvas.emptyState ? props.target === "campaigns" && canvas.launches.length > 0 ? null : <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target={props.target} />}
+    {props.target !== "creative" && <CanvasContent props={props} canvas={canvas} />}
   </section>;
+}
+function CanvasContent({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
+  return <>{props.target === "workspaces" ? canvas.rows.length > 0 && <><div className="section-heading"><h2>Workspace overview</h2><span className="muted">{props.snapshot.mode === "sample" ? "SAMPLE CONTENT" : "WORKSPACE CONTENT"}</span></div><div className="canvas-grid">{canvas.rows.map(renderRow)}</div></> : canvas.emptyState ? props.target === "campaigns" && canvas.launches.length > 0 ? null : <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target={props.target} />}</>;
+}
+function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
+  return <PageTabs page="creative" tabs={[
+    { id: 'brand-profile', label: 'Brand profile', icon: <PageTabIcon path="M4 21V3h16v18 M8 7h8 M8 11h8 M8 15h4" />,
+      content: <BrandProfile api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} onOpenChat={props.onOpenChat} /> },
+    { id: 'generations', label: 'Generations', icon: <PageTabIcon path="m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />,
+      content: canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" /> },
+  ]} />;
+}
+/** Activity slot for the shell integrator; alerts are supplied to their own tab separately. */
+export function ActivityEvidence(props: WorkspaceCanvasProps): ReactElement {
+  const canvas = useWorkspaceCanvas(props);
+  return <CanvasContent props={props} canvas={canvas} />;
 }
 function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly target: Exclude<NavigationTarget, "workspaces"> }): ReactElement {
   switch (props.target) {

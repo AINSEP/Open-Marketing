@@ -71,3 +71,6 @@ export type { McpUiSurfaceFrame } from './agent/index.js';
 
 export { tokenPasteSchema } from "./addons/index.js";
 export type { TokenPasteRequest, TokenPasteResult } from "./addons/index.js";
+
+export { addonPackageFilesSchema, addonPackageFilesQuerySchema } from "./addons/index.js";
+export type { AddonPackageFiles } from "./addons/index.js";

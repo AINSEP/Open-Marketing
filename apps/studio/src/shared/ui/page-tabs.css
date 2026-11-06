@@ -1,0 +1,86 @@
+.om-tabs {
+  min-width: 0;
+  margin-bottom: var(--jini-space-5);
+  border: var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius: var(--jini-radius-lg);
+  background: var(--jini-panel-bg);
+  color: var(--jini-panel-text);
+}
+.om-tabs-strip {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  padding: var(--jini-space-2) var(--jini-space-3) 0;
+  border-radius: var(--jini-radius-lg) var(--jini-radius-lg) 0 0;
+  background: var(--jini-app-bg);
+  isolation: isolate;
+}
+.om-tabs .om-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: calc(var(--jini-space-8) * 3);
+  max-width: calc(var(--jini-space-8) * 8);
+  gap: var(--jini-space-2);
+  margin: 0;
+  padding: var(--jini-space-3) var(--jini-space-4);
+  border: 0;
+  border-radius: var(--jini-radius-lg) var(--jini-radius-lg) 0 0;
+  background: none;
+  box-shadow: none;
+  color: var(--jini-muted);
+  font-size: var(--jini-font-size-sm);
+  line-height: var(--jini-line-normal);
+  text-align: start;
+  transform: none;
+}
+.om-tab:not(.om-tab--active)::after {
+  content: '';
+  position: absolute;
+  inset-block: var(--jini-space-3);
+  inset-inline-end: 0;
+  width: var(--jini-border-width);
+  background: var(--jini-border);
+}
+.om-tab:has(+ .om-tab--active)::after { display: none; }
+.om-tabs .om-tab--active {
+  z-index: 1;
+  background: var(--jini-panel-bg);
+  color: var(--jini-panel-text);
+}
+.om-tab--active::before, .om-tab--active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: var(--jini-radius-lg);
+  height: var(--jini-radius-lg);
+  pointer-events: none;
+}
+.om-tab--active::before {
+  left: calc(-1 * var(--jini-radius-lg));
+  background: radial-gradient(circle at top left, transparent var(--jini-radius-lg), var(--jini-panel-bg) var(--jini-radius-lg));
+}
+.om-tab--active::after {
+  right: calc(-1 * var(--jini-radius-lg));
+  background: radial-gradient(circle at top right, transparent var(--jini-radius-lg), var(--jini-panel-bg) var(--jini-radius-lg));
+}
+.om-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.om-tab-icon { display: flex; flex-shrink: 0; width: var(--jini-space-4); height: var(--jini-space-4); }
+.om-tab-icon svg { width: 100%; height: 100%; }
+.om-tabpanel { padding: var(--jini-space-panel); min-width: 0; border-radius: 0 0 var(--jini-radius-lg) var(--jini-radius-lg); }
+.om-tabpanel[hidden] { display: none; }
+.om-tabs .om-tab:focus-visible, .om-tabpanel:focus-visible {
+  outline: var(--jini-border-width) solid var(--jini-primary);
+  outline-offset: calc(-1 * var(--jini-space-1));
+}
+/* Section frames belong to the tab; nested records keep their own card styling. */
+.om-tabs .om-tabpanel > .settings-card, .om-tabs .om-tabpanel > .canvas-card {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.om-tabpanel > .canvas-card > .canvas-card-body { padding: 0; }

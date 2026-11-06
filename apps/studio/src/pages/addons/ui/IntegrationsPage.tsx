@@ -4,10 +4,13 @@ import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, Plugi
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { ConversionGrants } from './ConversionGrants.js';
 import { MessageComposer } from './MessageComposer.js';
+import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 
 export function IntegrationsPage(props: IntegrationsPageProps) {
   const page = useIntegrations(props);
   return <section data-page="addons-integrations" aria-label="Integrations">
+    <PageTabs page="/addons/integrations" tabs={[
+      { id: 'connect', label: 'Connect', icon: <PageTabIcon path="M9 2v6 M15 2v6 M6 8h12v5a6 6 0 0 1-12 0z M12 19v3" />, content: <>
     <h2>Connect your tools</h2>
     <p>Choose a service to connect, or ask the assistant to help you set it up.</p>
     <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integrations-ask-connect">Ask the assistant to connect</button>
@@ -22,11 +25,14 @@ export function IntegrationsPage(props: IntegrationsPageProps) {
       <ul>{page.rows.map(renderConnection)}</ul>
       {page.cursor && <button type="button" onClick={page.next} disabled={page.busy} data-action="integrations_list">Next page</button>}
     </section>
-    {page.items.some(isSavedConnection) && <details className="settings-card">
-      <summary data-agent-element="integrations-advanced">Advanced</summary>
+      </> },
+      { id: 'advanced', label: 'Advanced', icon: <PageTabIcon path="m8 7-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16" />, content: <>
+    {page.items.some(isSavedConnection) ? <section aria-label="Advanced" data-agent-element="integrations-advanced">
       <MailProviderCard {...props} />
       {page.messaging.length > 0 && <MessageComposer {...props} connections={page.messaging} connectionsError={page.messagingError} />}
-    </details>}
+    </section> : <p>Connect a service to use advanced settings.</p>}
+      </> },
+    ]} />
   </section>;
 }
 function isSavedConnection(row: ConnectionRowProps['connection']) { return row.status === 'saved'; }

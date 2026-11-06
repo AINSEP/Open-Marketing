@@ -1,3 +1,5 @@
+import { useStudioTooltips } from './Tooltips.hooks.js';
+import { TooltipLayer } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import { WorkspaceCanvas } from "../../widgets/workspace-canvas/index.js";
 import { PluginsPage, AgentPluginsPage, SkillsPage, IntegrationsPage } from "../../pages/addons/index.js";
@@ -14,7 +16,9 @@ import { MeasurePage } from "../../pages/measure/index.js";
 /** One operator application: feature rail, central canvas, global docked assistant. */
 export function Shell(props: ShellProps) {
   const shell = useShell(props);
+  useStudioTooltips();
   return <div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
+    <TooltipLayer />
     <a className="skip-link" href="#workspace-canvas">Skip to workspace canvas</a>
     <Sidebar shell={shell} />
     <main id="workspace-canvas" className="workspace-main" tabIndex={-1} aria-label="Workspace canvas" data-agent-page={shell.target}>

@@ -6,7 +6,7 @@ type Tracking = ReturnType<typeof useTracking>;
 /** Existing Measure setup panel: generate, copy, check evidence and explicitly select a fallback. */
 export function TrackingPage(props: TrackingProps) {
   const tracking = useTracking(props);
-  return <section className="settings-card measure-panel" aria-label="Tracking setup" aria-busy={tracking.busy}>
+  return <section className="measure-panel" aria-label="Tracking setup" aria-busy={tracking.busy}>
     <h2>Tracking setup</h2>
     <p>Generate tracking code for your website, then check for recent activity received by OM.</p>
     <details className="measure-disclosure"><summary>Website routing requirements</summary>
