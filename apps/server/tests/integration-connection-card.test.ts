@@ -250,3 +250,11 @@ it('recognizes a token surrounded by punctuation without retaining it in the res
         expect(JSON.stringify([result, f.events, f.audit.entries({})])).not.toContain(token);
     } finally { await f.dispose(); }
 });
+
+it('steers app setup to the token card when the plugin declares one', async () => {
+    const credentialCards = [{ ...card, target: 'fixture-client', saveKind: 'oauth-client' }, { ...card, target: 'fixture-token', saveKind: 'api-key' }];
+    const dependencies = { readCredentialCards: async () => ({ ok: true, value: { pluginId: card.pluginId, credentialCards, credentialAssets: {} } }) };
+    const definition = createIntegrationConnectionCard(dependencies as unknown as Parameters<typeof createIntegrationConnectionCard>[0]);
+    const refused = await definition.invoke({ context: owner, input: { pluginId: card.pluginId, target: 'fixture-client' } } as unknown as Parameters<typeof definition.invoke>[0]);
+    expect(refused).toMatchObject({ ok: false, error: { message: expect.stringContaining('target fixture-token') } });
+});
