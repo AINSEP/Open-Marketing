@@ -234,7 +234,7 @@ export type ChartProviderList = z.infer<typeof chartProviderListSchema>;
 
 /** Agent Plugins declare CLI membership and data-only launch settings; Jini owns native flags. */
 export const cliDeclarationSchema = z.strictObject({ runtimeId: idSchema.max(128), label: z.string().min(1).max(80).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), execution: z.enum(['enabled', 'deferred']),
- allowedTools: z.array(z.string().max(256).regex(/^mcp__jini__[A-Za-z0-9_-]+$/)).max(100).optional(),
+ allowedTools: z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent)$/)).max(100).optional(),
  modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(),
  reason: z.string().max(200).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
 export type CliDeclaration = z.infer<typeof cliDeclarationSchema>;

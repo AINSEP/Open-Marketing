@@ -29,7 +29,7 @@ export const modelProtocolSchema = z.enum(['anthropic', 'openai', 'google', 'azu
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
 export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
-export const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
+export const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
 /** Matches the guarded media uploader's canonical byte cap (25 MB). */
 export const chatAttachmentSchema = z.strictObject({ path: idSchema,
  name: z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/), kind: z.literal('image'),
@@ -63,7 +63,7 @@ export const boundedJsonSchema = z.unknown()
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 65536, "JSON exceeds 64 KiB");
 
 /** Agent inventory is facts, not authority: installation, login and model source stay separate. */
-export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), runtimeId: idSchema, name: z.string().min(1).max(80), installed: z.boolean(),
+export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), runtimeId: idSchema, name: z.string().min(1).max(80), installed: z.boolean(),
  authStatus: z.enum(['ok', 'missing', 'unknown']), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']),
  models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8),
  supportsNativeToolAccess: z.boolean(), fullAccessOnly: z.boolean(), notice: z.string().max(500).optional(),
@@ -79,8 +79,8 @@ export type CliInventory = z.infer<typeof cliInventorySchema>;
 export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: idSchema, pluginRevision: idSchema,
  permissionMode: z.literal('restricted'), nativeToolAccess: z.literal(false), cliParity: z.literal(false),
  nativeCapabilities: z.strictObject({ shell: z.literal(false), fileWrite: z.literal(false), userMcp: z.literal(false),
-  subagents: z.literal(false), userSettings: z.literal(false), web: z.literal(false), workflows: z.literal(false), loginEnvironment: z.literal(false) }),
- settingSources: z.array(z.string()).max(0), allowedTools: z.array(z.string().max(256).regex(/^mcp__jini__[A-Za-z0-9_-]+$/)).max(100).optional(),
+  subagents: z.boolean(), userSettings: z.literal(false), web: z.literal(false), workflows: z.literal(false), loginEnvironment: z.literal(false) }),
+ settingSources: z.array(z.string()).max(0), allowedTools: z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent)$/)).max(100).optional(),
  modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
 export type CliLaunch = z.infer<typeof cliLaunchSchema>;
 /** Saved assistant selection. Keys are held by the server; this contains only a connection ID. */

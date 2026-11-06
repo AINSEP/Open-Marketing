@@ -1,4 +1,5 @@
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
+import { deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatStore, ChatStoreFactory, ChatConversation } from '@jini-ai/chat/store';
 import { assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
@@ -29,6 +30,23 @@ function modelChoices(required: { declaration?: ModelProvider }) {
 function summary(required: { conversation: ChatConversation }): ConversationSummary {
  const c = required.conversation;
  return { conversationId: c.id, title: c.title ?? 'New chat', createdAt: c.createdAt, updatedAt: c.updatedAt };
+}
+/** A chat takes its name from its first message unless it already has one, and a manual name always wins.
+ * @returns The conversation as stored after any rename. @complexity O(prompt length), one write. */
+export async function nameConversation(required: { store: Pick<ChatStore, 'rename'>; conversation: ChatConversation; prompt: string }): Promise<ChatConversation> {
+ const { store, conversation, prompt } = required;
+ if (conversation.titleSource !== 'fallback' && conversation.title) return conversation;
+ const title = deriveConversationTitle({ prompt });
+ if (!title) return conversation;
+ return await store.rename({ id: conversation.id, title }, { source: 'generated' }) ?? conversation;
+}
+/** Chats saved before naming existed take their name from their first stored user message. */
+async function namedFromHistory(required: { store: ChatStore; conversation: ChatConversation }): Promise<ChatConversation> {
+ const { store, conversation } = required;
+ if (conversation.titleSource !== 'fallback' && conversation.title) return conversation;
+ const page = await store.pageMessages({ conversationId: conversation.id }, { limit: 8 });
+ const first = page.items.find(message => message.role === 'user');
+ return first ? nameConversation({ store, conversation, prompt: first.content }) : conversation;
 }
 /** Translate opaque storage errors and report only scoped tracing and fixed operation names. */
 export async function conversationBoundary<T>(required: { context: CallContext; observer: ObserverPort; operation: string; work(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
@@ -67,8 +85,9 @@ export function createConversations(required: Dependencies): Conversations {
    return { ok: true, value: summary({ conversation }) };
   } }),
   list: input => boundary({ ...input, operation: 'assistant.conversations.list', work: async () => {
-   const page = await store(input).pageConversations({}, input.query);
-   return parseBoundary({ schema: conversationListSchema, input: { items: page.items.map(conversation => summary({ conversation })), cursor: page.nextCursor ?? null } });
+   const owned = store(input); const page = await owned.pageConversations({}, input.query);
+   const named = await Promise.all(page.items.map(conversation => namedFromHistory({ store: owned, conversation })));
+   return parseBoundary({ schema: conversationListSchema, input: { items: named.map(conversation => summary({ conversation })), cursor: page.nextCursor ?? null } });
   } }),
   read: input => boundary({ ...input, operation: 'assistant.conversations.read', work: async () => {
    const owned = store(input); const conversation = await owned.get({ id: input.conversationId });

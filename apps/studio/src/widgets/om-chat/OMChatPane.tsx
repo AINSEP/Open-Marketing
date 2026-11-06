@@ -1,6 +1,7 @@
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { ChatSettingsDialog, JiniChatProvider } from '@jini-ai/chat/react';
 import { RemixIcon, PopoverItem, PopoverMenu } from '@jini-ai/ui';
+import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
 import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
@@ -37,7 +38,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
 function ChatHeader({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
   return <header className="jini-chat-pane__header om-chat-header">
     <div className="jini-chat-pane__heading"><h2 className="jini-chat-pane__title" title={chat.title}>{chat.title}</h2></div>
-    <button className="om-chat-icon" type="button" onClick={chat.showAgents} disabled={chat.busy} aria-label="Agents" title="Agents and vendors"><RemixIcon name="group-line" size={18} /></button>
+    {chat.subagents && <span className="om-chat-subagents" role="status"><InfoTip label="This chat can use subagents" placement="bottom" icon={<RemixIcon name="group-line" size={18} />} /></span>}
     <div className="om-chat-history" ref={chat.history.containerRef}>
       <button className="om-chat-icon" type="button" onClick={chat.history.toggle} disabled={chat.busy} aria-label="Chat history" title="Chat history" aria-haspopup="dialog" aria-expanded={chat.history.open}><RemixIcon name="chat-3-line" size={18} /></button>
       {chat.history.open && <PopoverMenu className="om-chat-history-menu"><div role="dialog" aria-label="Chat history">

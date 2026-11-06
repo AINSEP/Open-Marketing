@@ -31,7 +31,7 @@
           "label": "Claude Code",
           "modelArgv": ["--model", "{model}"],
           "effortArgv": ["--effort", "{effort}"],
-          "allowedTools": ["mcp__jini__search_tools", "mcp__jini__describe_tool", "mcp__jini__execute_tool"],
+          "allowedTools": ["mcp__jini__search_tools", "mcp__jini__describe_tool", "mcp__jini__execute_tool", "Task", "Agent"],
           "execution": "enabled",
           "settings": {
             "autoMemoryEnabled": false

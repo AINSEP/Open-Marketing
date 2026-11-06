@@ -89,7 +89,7 @@ it('renders real model and effort drop-ups in sample mode and never writes previ
   try {
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
-    expect(screen.getByRole('button', { name: 'Agents' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Agents' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Choose AI runtime' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Chat history' })).toBeDefined();
     expect(screen.queryByRole('combobox')).toBeNull();

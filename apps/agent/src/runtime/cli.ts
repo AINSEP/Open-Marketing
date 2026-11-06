@@ -26,7 +26,7 @@ function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRu
  const def = required.native.getAgentDef({ id: agent.id });
  const effortProbed = Object.values(def?.capabilityFlags ?? {}).includes('effort');
  const supportsEffort = !effortProbed || required.native.state.capabilities.get(agent.id)?.effort === true;
- return { runtimeId: agent.id, name: agent.name.slice(0, 80), installed: agent.available,
+ return { runtimeId: agent.id, name: agent.name.slice(0, 80), installed: agent.available, supportsSubagents: def?.supportsSubagents === true,
   authStatus: agent.authStatus ?? 'unknown', modelsSource: agent.modelsSource,
   models: agent.models.filter(model => model.id !== 'default' && (model.identityKind !== 'alias' || model.resolvedId !== undefined)).slice(0, 64).map(model => ({ id: model.identityKind === 'alias' ? model.resolvedId! : model.id, label: model.label.slice(0, 80),
    ...(model.reasoning ? { reasoning: projectedEfforts({ efforts: [...(agent.reasoningOptions ?? []).filter(effort => effort.id === 'default'), ...model.reasoning], supportsEffort }) } : {}) })),
@@ -204,11 +204,13 @@ async function nativeExecutor(required: { deps: Dependencies; input: CliInput; l
   onCleanupFailure() { required.failed({ category: 'cli_failed' }); },
  });
 }
+const subagentGuidance = 'Hand long or many-step work to a subagent so this chat stays short, and keep quick answers here. Subagents use the same tools and approvals; approval cards still go to the owner.';
 /** The durable snapshot supplies model/effort and policy; Jini supplies all vendor flags. */
 async function launchNative(required: { deps: Dependencies; executor: AgentExecutor; input: CliInput; attachments?: Awaited<ReturnType<typeof stageCliImages>> }): Promise<void> {
  const { input, deps } = required;
  const launch = cliLaunchSchema.parse(input.context.cliLaunch);
- const prompt = [deps.system, ...input.context.messages.map(message => message.role + ': ' + message.text), 'user: ' + input.run.prompt].join('\n\n');
+ const delegation = launch.nativeCapabilities.subagents ? [subagentGuidance] : [];
+ const prompt = [deps.system, ...delegation, ...input.context.messages.map(message => message.role + ': ' + message.text), 'user: ' + input.run.prompt].join('\n\n');
  try {
   await required.executor.run({ runId: input.run.runId, agentId: launch.runtimeId, prompt, cwd: required.attachments?.root ?? deps.cwd }, {
    filesystemRoot: required.attachments?.root ?? deps.cwd, model: input.context.settings.model, reasoning: input.context.settings.effort,
