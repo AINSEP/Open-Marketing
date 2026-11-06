@@ -83,10 +83,10 @@ async function receive<T>(required: { response: Response; parse: (required: { in
 /** A cancelled/deadline-aborted body cannot acknowledge success. Post-dispatch protocol/transport
  * failures do not establish whether an answer committed; the owner must reread before resubmitting.
  */
-function transportResult<T>(required: { result: Outcome<T>; method: 'GET' | 'POST'; aborted: boolean; ownerAborted: boolean }): Outcome<T> {
+function transportResult<T>(required: { result: Outcome<T>; method: 'GET' | 'POST' | 'DELETE'; aborted: boolean; ownerAborted: boolean }): Outcome<T> {
     if (required.aborted) return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable',
-        message: required.method === 'POST' ? 'Write response unavailable; outcome unknown. Refresh before another submission.' : 'Server response interrupted' });
-    if (!required.result.ok && required.method === 'POST' && ['protocol_mismatch', 'unavailable', 'limit_exceeded'].includes(required.result.error.code)) {
+        message: required.method !== 'GET' ? 'Write response unavailable; outcome unknown. Refresh before another submission.' : 'Server response interrupted' });
+    if (!required.result.ok && required.method !== 'GET' && ['protocol_mismatch', 'unavailable', 'limit_exceeded'].includes(required.result.error.code)) {
         return failure({ code: required.result.error.code, message: 'Write response unavailable; outcome unknown. Refresh before another submission.' });
     }
     return required.result;
@@ -102,7 +102,7 @@ function requestBody(required: { body?: unknown; rawBody?: Blob }): string | Blo
  * @complexity One HTTP call, O(b) bounded response; timeout 15s, no retained request state.
  */
 async function request<T>(required: {
-    dependencies: Dependencies; origin: Outcome<string>; path: string; method: 'GET' | 'POST'; body?: unknown; rawBody?: Blob;
+    dependencies: Dependencies; origin: Outcome<string>; path: string; method: 'GET' | 'POST' | 'DELETE'; body?: unknown; rawBody?: Blob;
     signal?: AbortSignal; trace?: StudioTrace; parse: (required: { input: unknown }) => Outcome<T>;
 }): Promise<Outcome<T>> {
     if (!required.origin.ok) return required.origin;
@@ -129,7 +129,7 @@ async function request<T>(required: {
     } catch {
         const code = required.signal?.aborted ? 'cancelled' : 'unavailable';
         outcome = code;
-        return failure({ code, message: required.method === 'POST' ? 'Write response unavailable; outcome unknown. Refresh before another submission.' : 'Server response unavailable' });
+        return failure({ code, message: required.method !== 'GET' ? 'Write response unavailable; outcome unknown. Refresh before another submission.' : 'Server response unavailable' });
     } finally {
         runtime.timers.cancel({ handle: timer });
         required.signal?.removeEventListener('abort', abort);
@@ -233,7 +233,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         events: input => pollEvents({ dependencies: required, origin, ...input }),
         cancel: input => request({ dependencies: required, origin, path: '/api/runs/' + encodeURIComponent(input.runId) + '/cancel', method: 'POST', body: {}, trace: input.trace,
             parse: value => parseBoundary({ schema: cancellationSchema, input: value.input }) }),
-        conversations: input => request({ dependencies: required, origin, path: '/api/conversations?limit=25' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : ''), method: 'GET', signal: input.signal, trace: input.trace,
+        renameConversation: input => request({ dependencies: required, origin, path: '/api/conversations/' + encodeURIComponent(input.conversationId) + '/rename', method: 'POST', body: { title: input.title }, parse: value => parseBoundary({ schema: conversationSchema.shape.conversation, input: value.input }) }),
+        deleteConversation: input => request({ dependencies: required, origin, path: '/api/conversations/' + encodeURIComponent(input.conversationId), method: 'DELETE', parse: value => parseBoundary({ schema: z.strictObject({ deleted: z.literal(true) }), input: value.input }) }),
+        conversations: input => request({ dependencies: required, origin, path: '/api/conversations?limit=25' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') + (input.query ? '&query=' + encodeURIComponent(input.query) : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: conversationListSchema, input: value.input }) }),
         conversation: input => request({ dependencies: required, origin, path: '/api/conversations/' + encodeURIComponent(input.conversationId) + '?limit=100' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: conversationSchema, input: value.input }) }),

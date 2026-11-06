@@ -130,7 +130,9 @@ export interface StudioApiPort {
     connect(required: { request: import('@open-marketing/contracts').ConnectIntegrationToken; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').IntegrationSummary>>;
     disconnect(required: { request: import('@open-marketing/contracts').DisconnectIntegration; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').IntegrationSummary>>;
   };
-  conversations?(required: { signal?: AbortSignal; trace?: StudioTrace; cursor?: string }): Promise<Outcome<ConversationList>>;
+  renameConversation?(required: { conversationId: string; title: string }): Promise<Outcome<Conversation['conversation']>>;
+  deleteConversation?(required: { conversationId: string }): Promise<Outcome<{ deleted: true }>>;
+  conversations?(required: { signal?: AbortSignal; trace?: StudioTrace; cursor?: string; query?: string }): Promise<Outcome<ConversationList>>;
   conversation?(required: { conversationId: string; signal?: AbortSignal; trace?: StudioTrace; cursor?: string }): Promise<Outcome<Conversation>>;
   settings?(required: { refresh?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
   setSettings?(required: { settings: AssistantSettings; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
