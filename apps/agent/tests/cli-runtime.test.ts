@@ -285,6 +285,7 @@ it('removes staged images when bridge setup fails before any CLI launch', async 
   await f.runtime.startRun(f.request); await f.ended;
   expect(await attachmentFiles.readdir(f.root)).toEqual([]);
   expect(f.launches).toEqual([]);
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'bridge_failed' } });
  } finally { await f.close(); }
 });
 

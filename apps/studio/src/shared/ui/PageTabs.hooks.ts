@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTabBarKeyboard } from '@jini-ai/ui/tab-strip';
 import type { MouseEvent } from 'react';
-import type { PageTabsProps } from './PageTabs.js';
+import type { PageTabsProps } from './page-tabs.types.js';
 
 function savedTab(required: { page: string }): string | null {
   try { return window.sessionStorage.getItem('om-page-tab:' + required.page); }
@@ -42,7 +42,8 @@ export function usePageTabs(required: PageTabsProps) {
     return () => window.removeEventListener('hashchange', sync);
   }, [page, tabs]);
   // Jini's callback ABI receives the selected id rather than an OM argument object.
-  const onChange = (id: string): void => {
+  const changeTab = (input: { id: string }): void => {
+    const { id } = input;
     if (!tabs.some(tab => tab.id === id)) return;
     setActiveId(id);
     rememberTab({ page, id });
@@ -50,7 +51,7 @@ export function usePageTabs(required: PageTabsProps) {
     query.set('tab', id);
     window.location.hash = page + '?' + query.toString();
   };
-  const onClick = (event: MouseEvent<HTMLButtonElement>): void => { onChange(event.currentTarget.dataset.tabId!); };
-  const keyboard = useTabBarKeyboard({ tabs, activeId, onChange });
+  const onClick = (event: MouseEvent<HTMLButtonElement>): void => { changeTab({ id: event.currentTarget.dataset.tabId! }); };
+  const keyboard = useTabBarKeyboard({ tabs, activeId, onChange: id => changeTab({ id }) });
   return { activeId, onClick, ...keyboard };
 }

@@ -267,10 +267,8 @@ async function* pollEvents(required: PollInput): AsyncIterable<Outcome<import('@
  while (!required.signal.aborted) {
   const page = await requestRunPage({ ...required, after });
   if (!page.ok) { yield* observedPollingFailure({ result: page, signal: required.signal }); return; }
-  for (const [index, event] of page.value.events.entries()) {
-   after = event.sequence; yield { ok: true, value: event };
-   if ((index + 1) % eventsPerRender === 0) await letBrowserRender(required);
-  }
+  yield* deliverPageEvents({ poll: required, events: page.value.events });
+  after = page.value.events.at(-1)?.sequence ?? after;
   if (page.value.status !== 'running') return;
   const next = await waitForRunPage({ ...required, after });
   if (!next.ok) { yield next; return; }
@@ -332,4 +330,12 @@ async function readRunStatus(required: PollInput): Promise<Outcome<Omit<z.infer<
   after = page.value.events.at(-1)!.sequence;
  }
  return failure({ code: 'limit_exceeded', message: 'Run status exceeds the event bound' });
+}
+
+/** Yield each validated event and periodically return control to the browser. */
+async function* deliverPageEvents(required: { poll: PollInput; events: readonly import('@open-marketing/contracts').RunEvent[] }): AsyncIterable<Outcome<import('@open-marketing/contracts').RunEvent>> {
+ for (const [index, event] of required.events.entries()) {
+  yield { ok: true, value: event };
+  if ((index + 1) % eventsPerRender === 0) await letBrowserRender(required.poll);
+ }
 }

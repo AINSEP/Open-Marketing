@@ -23,6 +23,7 @@ async function domainHost() {
 }
 function show(required: { host: Awaited<ReturnType<typeof domainHost>>; target: NavigationTarget; snapshot?: StudioSnapshot }) {
   return render(createElement(WorkspaceCanvas, { ...required.host, target: required.target, snapshot: required.snapshot ?? required.host.snapshot }));
+  if (required.target === "creative") fireEvent.click(screen.getByRole("tab", { name: "Generations" }));
 }
 function pages(required: { snapshot: StudioSnapshot }): NonNullable<StudioSnapshot["pages"]> {
   if (!required.snapshot.pages) throw new Error("Domain fixtures missing");

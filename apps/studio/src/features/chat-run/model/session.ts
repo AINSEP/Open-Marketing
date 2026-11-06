@@ -293,6 +293,11 @@ export function createChatSession(required: Dependencies): ChatSession {
       const frontendBindToken = required.frontendBindToken?.();
       const result = await required.api.start({ message: message.value, attachments: input.attachments, signal: controller.signal, conversationId: state.conversationId ?? undefined, frontendSessionId, frontendBindToken });
       required.runtime.timers.cancel({ handle: startDeadline });
+      return acceptStartReceipt({ result, controller, frontendSessionId });
+  }
+  /** Validate the acknowledged receipt before admitting observation or scheduling expiry. */
+  function acceptStartReceipt(input: { result: Outcome<StudioRun>; controller: AbortController; frontendSessionId?: string }): ActiveRun | null {
+      const { result, controller, frontendSessionId } = input;
       if (disposed || controller.signal.aborted) return null;
       pendingController = null; pendingTimer = null;
       if (!result.ok || !validReceipt(result.value)) { update({ status: "unavailable", notice: result.ok ? 'Run could not be started.' : result.error.message }); return null; }

@@ -21,7 +21,7 @@ function FallbackChatPane(props: OMChatPaneProps) {
 }
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
   return <>
-    <ChatFab buttonRef={chat.buttonRef} open={props.open} toggle={props.toggle} />
+    <ChatFab buttonRef={chat.buttonRef} open={props.open} toggle={chat.toggle} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.tokenPaste.click}>
       <JiniChatProvider transport={props.session.transport} extEventRendererRegistry={chat.registry}>
         <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
@@ -46,7 +46,7 @@ function ChatHeader({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneM
       </div></PopoverMenu>}
     </div>
     <button className="om-chat-icon" type="button" onClick={chat.settings.show} aria-label="Chat settings" title="Chat settings"><RemixIcon name="settings-3-line" size={18} /></button>
-    <button className="om-chat-icon" type="button" onClick={props.toggle} aria-label="Close assistant" title="Close assistant"><RemixIcon name="close-line" size={18} /></button>
+    <button className="om-chat-icon" type="button" onClick={chat.toggle} aria-label="Close assistant" title="Close assistant"><RemixIcon name="close-line" size={18} /></button>
   </header>;
 }
 function SelectedPlugins({ chat }: { chat: OMChatPaneModel }) {

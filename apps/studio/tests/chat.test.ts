@@ -1,10 +1,11 @@
 /** @vitest-environment jsdom */
-import { afterEach, it, expect } from "vitest";
+import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
-import { render, renderHook, screen, cleanup, act } from "@testing-library/react";
+import { render, renderHook, screen, cleanup, act, fireEvent } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
 import { useOMChatPane } from "../src/widgets/om-chat/OMChatPane.hooks.js";
+import { useDockDraft } from '../src/widgets/om-chat/dock-draft.hooks.js';
 import { testStudio } from "./support/studio.js";
 
 afterEach(() => { cleanup(); localStorage.clear(); });
@@ -67,8 +68,8 @@ it('loads the chosen server conversation into Jini and uses server model choices
   const runtimes = [{ id: 'acme-models', name: 'Acme models', available: true, authStatus: 'ok' as const, models, reasoningOptions: [] }];
   host.props.api.settings = async () => ({ ok: true, value: { settings, models, runtimes, ready: true, status: 'ready' } });
   host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { settings: input.settings, models, runtimes, ready: true, status: 'ready' } }; };
-  host.props.api.conversations = async () => ({ ok: true, value: { items: [{ conversationId: 'saved', title: 'Saved chat', createdAt: 1000, updatedAt: 1000 }], cursor: null } });
-  host.props.api.conversation = async () => ({ ok: true, value: { conversation: { conversationId: 'saved', title: 'Saved chat', createdAt: 1000, updatedAt: 1000 }, messages: [{ id: 'reply', role: 'assistant', text: 'Saved answer from the server' }], cursor: null } });
+  host.props.api.conversations = async () => ({ ok: true, value: { items: [{ conversationId: 'saved', title: 'Saved chat', createdAt: 1000, updatedAt: 1000 }, { conversationId: 'second', title: 'Second chat', createdAt: 1000, updatedAt: 1000 }], cursor: null } });
+  host.props.api.conversation = async input => ({ ok: true, value: { conversation: { conversationId: input.conversationId, title: input.conversationId === 'saved' ? 'Saved chat' : 'Second chat', createdAt: 1000, updatedAt: 1000 }, messages: [{ id: input.conversationId + '-reply', role: 'assistant', text: input.conversationId === 'saved' ? 'Saved answer from the server' : 'Second answer from the server' }], cursor: null } });
   try {
     const user = userEvent.setup(); render(createElement(Shell, host.props));
     await screen.findByRole('heading', { name: 'Workspace overview', level: 2 });
@@ -77,6 +78,14 @@ it('loads the chosen server conversation into Jini and uses server model choices
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
     await user.click(screen.getByRole('button', { name: 'Saved chat' }));
     expect(await screen.findByText('Saved answer from the server')).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await user.click(screen.getByRole('button', { name: 'Second chat' }));
+    expect(await screen.findByText('Second answer from the server')).toBeDefined();
+    expect(screen.queryByText('Saved answer from the server')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await user.click(screen.getByRole('button', { name: 'Saved chat' }));
+    expect(await screen.findByText('Saved answer from the server')).toBeDefined();
+    expect(screen.queryByText('Second answer from the server')).toBeNull();
     const hook = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
     expect(hook.result.current.pane.byokRuntime?.models).toContainEqual({ id: 'acme-models / fixture-model', label: 'Acme models · Fixture model from server', provider: 'acme-models', model: 'fixture-model' });
     await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-runtime:acme-models', model: 'fixture-model' }); });
@@ -97,4 +106,26 @@ it('owns renderer registrations per dock and unregisters them independently', ()
     expect(secondRegistry.get({ name: 'om.approval' })).toBeDefined();
     two.unmount(); expect(secondRegistry.get({ name: 'om.surface' })).toBeUndefined();
   } finally { first.dispose(); second.dispose(); }
+});
+
+it.each(['Keep my unsent draft', 'fixture' + 'A'.repeat(60)])('retains only safe text across a lost composer mount: %s', draft => {
+  const host = testStudio();
+  const panel = document.createElement('aside');
+  const textarea = document.createElement('textarea'); textarea.className = 'jini-composer-input'; panel.append(textarea);
+  const panelRef = { current: panel }, toggle = vi.fn();
+  const state = host.props.session.getSnapshot();
+  const hook = renderHook(({ open }) => useDockDraft({ state, open, toggle, panelRef }), { initialProps: { open: true } });
+  const insertText = vi.fn(); hook.result.current.handle.current = { insertText, addFolders() {} };
+  try {
+    textarea.value = draft;
+    act(() => hook.result.current.toggle());
+    hook.rerender({ open: false });
+    const safe = !/\S{40}/.test(draft);
+    expect(hook.result.current.text).toBe(safe ? draft : '');
+    textarea.value = ''; hook.rerender({ open: true });
+    expect(insertText.mock.calls).toEqual(safe ? [[draft]] : []);
+    expect(JSON.stringify(localStorage)).not.toContain(draft);
+    expect(JSON.stringify(sessionStorage)).not.toContain(draft);
+    expect(toggle).toHaveBeenCalledTimes(1);
+  } finally { hook.unmount(); host.dispose(); }
 });

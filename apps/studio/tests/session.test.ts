@@ -131,7 +131,7 @@ it('sends only the sanitized continuation to a run and emits no pasted token in 
       { onEvent(event) { events.push(event); }, onError() {}, onDone(done) { events.push(done); } });
     await vi.waitFor(() => expect(session.getSnapshot().status).toBe('complete'));
     expect(tokenPaste).toHaveBeenCalledWith({ request: { text: token + ' Check this' } });
-    expect(starts).toMatchObject([{ text: 'Check this' }]);
+    expect(starts).toMatchObject([{ text: 'My Fixture token was just saved through the secure path, so do not ask for it again. Verify it with a read and tell me what you find. I also wrote: Check this' }]);
     expect(JSON.stringify([starts, events, session.getSnapshot()])).not.toContain(token);
   } finally { session.dispose(); }
 });
@@ -151,7 +151,7 @@ it('no-match preserves the existing credential refusal and empty remainder reque
   try {
     await session.send({ text: 'Bearer ' + 'x'.repeat(60) }); expect(start).not.toHaveBeenCalled();
     await session.send({ text: 'fixture' + 'A'.repeat(60) });
-    expect(start.mock.calls[0][0].message.text).toBe('My Fixture token was just saved through the secure path. Verify it with a read and tell me what you find.');
+    expect(start.mock.calls[0][0].message.text).toBe('My Fixture token was just saved through the secure path, so do not ask for it again. Verify it with a read and tell me what you find.');
   } finally { session.dispose(); }
 });
 

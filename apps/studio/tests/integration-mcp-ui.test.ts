@@ -42,11 +42,12 @@ it('keeps the newest document per URI in ephemeral slots and clears it on a new 
         expect(f.session.getSnapshot().mcpSurfaces).toEqual([]);
     } finally { f.session.dispose(); }
 });
-it('redacts a pasted token before the optimistic transcript and server prompt', async () => {
+it('refuses a pasted token when secure ingress is unavailable, before transcript or run dispatch', async () => {
     const f = fixture(); const token = 'sk-proj-' + 'aB9xY7'.repeat(12);
     try {
         await f.session.transport.startRun({ signal: new AbortController().signal, history: [{ id: 'user', role: 'user', content: 'Please save my API key: ' + token }] }, { onEvent() {}, onDone() {}, onError() {} });
-        expect(f.prompts).toHaveLength(1);
+        expect(f.prompts).toHaveLength(0);
+        expect(f.session.getSnapshot().secureNotice).toContain('Token save failed.');
         expect(JSON.stringify([f.prompts, f.session.getSnapshot().messages])).not.toContain(token);
     } finally { f.session.dispose(); }
 });

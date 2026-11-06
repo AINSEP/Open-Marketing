@@ -1,3 +1,5 @@
+import { toolInputSchema } from './om-tool-schema.js';
+export { toolInputSchema } from './om-tool-schema.js';
 /** One OM catalog and dispatcher. SDK/HTTP adapters share these exact operations. */
 import { z } from 'zod';
 import { buildUiToolDefinitions } from './ui-tools.js';
@@ -604,14 +606,6 @@ function resultOf(required: { operation: Operation }): Outcome<ToolResult> {
     }
 }
 
-/** Validate Zod's generated schema with the bounded JSON object contract before exposing it.
- * @throws z.ZodError if generated data exceeds the wire contract; Zod rejects unsupported schemas.
- * @example toolInputSchema({ schema: toolSearchSchema });
- * @complexity O(s) time/space for generated schema size s; wire output <=64 KiB/depth 16.
- */
-export function toolInputSchema(required: { schema: z.ZodType }): ToolDescriptor['inputSchema'] {
-    return toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(required.schema, { io: 'input' }));
-}
 /** Model sees only three discovery tools; execute_tool's policy is always the target's policy. */
 export const discoveryTools: readonly ToolDescriptor[] = [
     { name: 'search_tools', description: 'Find available OM tools by name or description. Returns bounded descriptors; unavailable capabilities are absent.',

@@ -4,16 +4,8 @@ import { resolveTabBarTabIndex } from '@jini-ai/ui/tab-strip';
 import { usePageTabs } from './PageTabs.hooks.js';
 import './page-tabs.css';
 
-export interface PageSection {
-  readonly id: string;
-  readonly label: string;
-  readonly icon: ReactNode;
-  readonly content: ReactNode;
-}
-export interface PageTabsProps {
-  readonly page: string;
-  readonly tabs: readonly [PageSection, ...PageSection[]];
-}
+import type { PageTabsProps } from './page-tabs.types.js';
+export type { PageSection, PageTabsProps } from './page-tabs.types.js';
 
 /** Chrome-shaped section tabs. Panels stay mounted so form state survives switching. */
 export function PageTabs(props: PageTabsProps) {

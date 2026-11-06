@@ -1,9 +1,12 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { FormEvent } from 'react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ConfirmationCard, MeasurementGrant, ToolCall, ToolOperation } from '@open-marketing/contracts';
 import { measurementGrantSchema } from '@open-marketing/contracts';
+import { useConversionGrants } from '../src/pages/addons/model/conversion-grants.hooks.js';
+import { ApprovalCard } from '../src/features/approve/index.js';
 import { ConversionGrants } from '../src/pages/addons/ui/ConversionGrants.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
@@ -54,14 +57,23 @@ function fixture() {
     unresolved() { state = 'unknown'; } };
 }
 
-/** Plain bounded inputs; fixed payload metadata and grant identity stay out of the form. */
-function fillGrant() {
-  fireEvent.change(screen.getByLabelText('Connection ID'), { target: { value: 'connection-new' } });
-  fireEvent.change(screen.getByLabelText('Destination plugin ID'), { target: { value: 'fixture-destination' } });
-  fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: 'account-new' } });
-  fireEvent.change(screen.getByLabelText('Definition IDs (comma-separated)'), { target: { value: 'qualified, won' } });
-  fireEvent.change(screen.getByLabelText('Valid for days'), { target: { value: '2' } });
+/** The retired form model still owns bounded payload construction; exercise it directly. */
+function grantSubmission(): FormEvent<HTMLFormElement> {
+  const form = document.createElement('form');
+  for (const [name, value] of Object.entries({ connectionId: 'connection-new', destination: 'fixture-destination', accountId: 'account-new', definitionIds: 'qualified, won', purpose: 'measurement', days: '2' })) {
+    const field = document.createElement('input'); field.name = name; field.value = value; form.append(field);
+  }
+  return { preventDefault() {}, currentTarget: form } as FormEvent<HTMLFormElement>;
 }
+
+it('opens the assistant for conversion setup without submitting a grant or exposing identifier fields', async () => {
+  const f = fixture(), onOpenChat = vi.fn(); render(createElement(ConversionGrants, { ...f.props, onOpenChat }));
+  await screen.findByText('existing · Active');
+  fireEvent.click(screen.getByRole('button', { name: 'Ask the assistant to set up conversion sharing' }));
+  expect(onOpenChat).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('form', { name: 'Grant conversion sharing' })).toBeNull();
+  expect(f.lastWrite()).toBeNull();
+});
 
 it('lists active, revoked and expired conversion-sharing grants beside bounded inputs', async () => {
   const f = fixture(); render(createElement(ConversionGrants, f.props));
@@ -72,11 +84,12 @@ it('lists active, revoked and expired conversion-sharing grants beside bounded i
   expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_measure_grants_list', input: { limit: 100 } }) }));
 });
 
-it('keeps grant pending through Allow acknowledgement and reloads only after completed operation lookup', async () => {
-  const f = fixture(); render(createElement(ConversionGrants, f.props));
-  await screen.findByText('existing · Active'); fillGrant();
-  fireEvent.submit(screen.getByRole('form', { name: 'Grant conversion sharing' }));
-  await screen.findByRole('article', { name: 'Review tool call' });
+it('the grant model keeps the exact payload pending through Allow and reloads only after completed lookup', async () => {
+  const f = fixture(); const model = renderHook(() => useConversionGrants(f.props));
+  await waitFor(() => expect(model.result.current.rows.map(row => row.grant.grantId)).toContain('existing'));
+  act(() => model.result.current.submit(grantSubmission()));
+  await waitFor(() => expect(model.result.current.card).toBeTruthy());
+  render(createElement(ApprovalCard, { card: model.result.current.card!, ...f.props, sample: false }));
   expect(f.lastWrite()).toMatchObject({ name: 'om_measure_grant', input: { grantId: expect.any(String), connectionId: 'connection-new',
     accountId: 'account-new', destination: 'fixture-destination', definitionIds: ['qualified', 'won'], purpose: 'measurement', expiresAt: 1000 + 2 * 86400000 } });
   expect(f.lastWrite()?.input).not.toHaveProperty('scope');
@@ -85,18 +98,18 @@ it('keeps grant pending through Allow acknowledgement and reloads only after com
   expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
   await screen.findByText('Choice recorded · awaiting the server action result');
-  expect(screen.queryByText('Conversion sharing granted.')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh grants' }));
+  expect(model.result.current.notice).not.toBe('Conversion sharing granted.');
+  act(() => model.result.current.refresh());
   await waitFor(() => expect(f.operation).toHaveBeenCalledTimes(2));
   expect(f.list).toHaveBeenCalledTimes(1);
+  expect(model.result.current.pending).toBe(true);
   f.complete();
-  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh grants' }).disabled).toBe(false));
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh grants' }));
-  await screen.findByText('Conversion sharing granted.');
+  await waitFor(() => expect(model.result.current.busy).toBe(false));
+  act(() => model.result.current.refresh());
+  await waitFor(() => expect(model.result.current.notice).toBe('Conversion sharing granted.'));
   expect(f.list).toHaveBeenCalledTimes(2);
-  const written = f.lastWrite()?.input;
-  const { grantId } = measurementGrantSchema.pick({ grantId: true }).strip().parse(written);
-  expect(screen.getByText(grantId + ' · Active')).toBeTruthy();
+  const { grantId } = measurementGrantSchema.pick({ grantId: true }).strip().parse(f.lastWrite()?.input);
+  expect(model.result.current.rows).toContainEqual(expect.objectContaining({ grant: expect.objectContaining({ grantId }), status: 'Active' }));
   expect(f.tool.mock.calls.filter(([input]) => input.call.name === 'om_measure_grant')).toHaveLength(1);
 });
 
@@ -115,15 +128,15 @@ it('revokes through the same exact card and shows Revoked only after completion 
   expect(f.list).toHaveBeenCalledTimes(2);
 });
 
-it('retains an unresolved operation and blocks a second grant or revoke', async () => {
-  const f = fixture(); render(createElement(ConversionGrants, f.props));
-  await screen.findByText('existing · Active'); fillGrant();
-  fireEvent.submit(screen.getByRole('form', { name: 'Grant conversion sharing' }));
-  await screen.findByRole('article', { name: 'Review tool call' });
-  f.unresolved(); fireEvent.click(screen.getByRole('button', { name: 'Refresh grants' }));
-  await screen.findByText('Outcome unresolved. Refresh before another submission.');
-  fireEvent.submit(screen.getByRole('form', { name: 'Grant conversion sharing' }));
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Revoke existing' }).disabled).toBe(true);
+it('the grant model retains an unresolved operation and blocks a second grant or revoke', async () => {
+  const f = fixture(); const model = renderHook(() => useConversionGrants(f.props));
+  await waitFor(() => expect(model.result.current.rows.map(row => row.grant.grantId)).toContain('existing'));
+  act(() => model.result.current.submit(grantSubmission()));
+  await waitFor(() => expect(model.result.current.card).toBeTruthy());
+  f.unresolved(); act(() => model.result.current.refresh());
+  await waitFor(() => expect(model.result.current.error).toBe('Outcome unresolved. Refresh before another submission.'));
+  act(() => model.result.current.submit(grantSubmission()));
+  expect(model.result.current.rows.find(row => row.grant.grantId === 'existing')?.disabled).toBe(true);
   expect(f.tool.mock.calls.filter(([input]) => input.call.name === 'om_measure_grant')).toHaveLength(1);
   expect(f.list).toHaveBeenCalledTimes(1);
 });

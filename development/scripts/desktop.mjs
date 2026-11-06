@@ -29,7 +29,7 @@ function downloadCloudBuild() {
     if (git({ args: ['status', '--porcelain', '--', ...paths] }).trim()) { console.log('Local changes: building here, one package at a time.'); return false; }
     const commit = git({ args: ['rev-parse', 'HEAD'] }).trim();
     const listed = spawnSync('gh', ['run', 'list', '--commit', commit, '--limit', '10', '--json', 'databaseId,status,workflowName'], { cwd: root, encoding: 'utf8' });
-    const cloudRun = listed.status === 0 ? JSON.parse(listed.stdout || '[]').find(item => item.workflowName === 'desktop-build') : undefined;
+    const cloudRun = listed.status === 0 ? JSON.parse(listed.stdout || '[]').find(({ workflowName }) => workflowName === 'desktop-build') : undefined;
     if (!cloudRun) { console.log('No cloud build for this commit: building here, one package at a time.'); return false; }
     console.log('Getting the cloud build for ' + commit.slice(0, 8) + '...');
     if (cloudRun.status !== 'completed' && run({ command: 'gh', args: ['run', 'watch', String(cloudRun.databaseId), '--exit-status'] })) return false;

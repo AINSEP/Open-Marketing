@@ -146,9 +146,12 @@ async function executeRun(required: { state: ModelRun; deps: ModelDependencies }
     try { await performTurn(required); }
     catch (error) {
         const payload = runtimeFailure({ error, state: required.state });
-        required.state.controller.abort();
-        if (!required.state.terminal) append({ ...required, kind: 'error', payload, terminal: true });
+        if (!required.state.terminal) {
+            required.state.terminal = true;
+            append({ ...required, kind: 'error', payload, terminal: true });
+        }
         await required.state.publications.catch(() => undefined);
+        required.state.controller.abort();
     } finally { required.state.terminal = true; required.state.releaseDeadline(); required.state.settled = true; }
 }
 

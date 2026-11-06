@@ -328,7 +328,8 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(fab).right).toBe("20px");
     expect(getComputedStyle(fab).bottom).toBe("20px");
     // jsdom retains unresolved token values; pixel geometry needs a browser layout pass.
-    expect(getComputedStyle(canvas).padding).toMatch(/\s96px$/);
+    expect(getComputedStyle(canvas).paddingBottom).toBe("calc(var(--jini-space-8) * 3)");
+    expect(getComputedStyle(canvas).paddingRight).toBe("calc(var(--jini-space-8) * 3)");
     await user.click(screen.getByRole("link", { name: "Activity" }));
     const heading = screen.getByRole("heading", { name: "Activity", level: 1 });
     expect(document.activeElement).toBe(heading);
