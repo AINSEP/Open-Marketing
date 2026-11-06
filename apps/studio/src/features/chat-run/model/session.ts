@@ -5,7 +5,7 @@ import type { McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
 import { cliFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentSchema, conversationListSchema, conversationSchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
-import type { ChatAttachmentRef, AssistantSettingsStatus, ConversationSummary, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, Outcome } from "@open-marketing/contracts";
+import type { ChatAttachmentRef, AssistantSettingsStatus, ConversationSummary, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
@@ -52,7 +52,9 @@ export interface ChatSession {
   dispose(): void;
 }
 interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string> }
-interface Dependencies { frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
+interface Dependencies { frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
+/** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
+const reattachObservationMs = 3600000;
 function isActive(required: { status: ChatState["status"] }): boolean { return ["starting", "running", "cancelling"].includes(required.status); }
 function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
@@ -72,11 +74,23 @@ export function createChatSession(required: Dependencies): ChatSession {
   let lastRun: ActiveRun | null = null;
   let displayEvents: AgentEvent[] = [];
   let display: { handlers: RunHandlers; release: () => void } | null = null;
+  // One commit per delivered page. Committing per event left React work pending between commits, so
+  // its update-depth guard (error 185) threw from a setState here and ended observation on long replies.
+  let holdRender = false;
+  let heldEvents: AgentEvent[] = [];
+  let heldNotify = false;
+  const releaseRender = (): void => {
+    holdRender = false;
+    const events = heldEvents; heldEvents = [];
+    for (const event of events) display?.handlers.onEvent(event);
+    if (heldNotify) { heldNotify = false; notify(); }
+  };
   const emit = (event: AgentEvent): void => {
     if (displayEvents.length >= 8192) {
       state = { ...state, status: 'unavailable', notice: 'Display event limit reached. Reconnect to reconcile.' }; clearRun(); finishDisplay(); return;
     }
-    displayEvents.push(event); display?.handlers.onEvent(event);
+    displayEvents.push(event);
+    if (holdRender) heldEvents.push(event); else display?.handlers.onEvent(event);
   };
   // Frontend-session deliveries use the same slots as run events, once per identity.
   const extensionIds = new Set<string>();
@@ -97,6 +111,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     }
   };
   const finishDisplay = (): void => {
+    releaseRender();
     const status = displayStatus({ status: state.status });
     if (!display || !lastRun || !status || status === 'running') return;
     const handlers = display.handlers; display.release();
@@ -116,8 +131,9 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (disposed) return;
     state = { ...state, ...patch };
     extensions();
-    for (const listener of listeners) listener();
+    if (holdRender) heldNotify = true; else notify();
   };
+  const notify = (): void => { for (const listener of listeners) listener(); };
   const clearRun = (): void => {
     if (!active) return;
     active.controller.abort();
@@ -175,6 +191,7 @@ export function createChatSession(required: Dependencies): ChatSession {
           ? { ...tool, status: payload.status === 'completed' ? 'completed' : 'cancelled' } : tool) }); return;
       case "status": return; // Status copy is derived from lifecycle, not untrusted agent claims.
       case "navigation": {
+        releaseRender(); // Navigation waits on the browser; the transcript must not wait with it.
         update({ navigation: { status: "pending", actionId: payload.action.actionId } });
         const result = await required.navigate({ action: payload.action });
         if (active !== input.run) return;
@@ -203,10 +220,13 @@ export function createChatSession(required: Dependencies): ChatSession {
   const consume = async (input: { run: ActiveRun }): Promise<void> => {
     const run = input.run;
     for await (const event of required.api.events({ runId: run.receipt.runId, after: run.sequence, signal: run.controller.signal })) {
-      if (active !== run) return;
+      if (active !== run) break;
       if (!event.ok) { update({ status: "unavailable", notice: "Run stream unavailable. External outcomes are unconfirmed." }); break; }
+      holdRender = event.more === true;
       if (!await accept({ value: event.value, run })) break;
+      if (!event.more) releaseRender();
     }
+    releaseRender();
     await settleObservation({ run });
   };
   /** Optional server usage (or explicit sample fixtures); never establishes spend authority. */
@@ -311,10 +331,18 @@ export function createChatSession(required: Dependencies): ChatSession {
   }
   async function consumeSafely(input: { run: ActiveRun }): Promise<void> {
     try { await consume(input); }
-    catch {
+    catch (error) {
+      reportStreamFailure({ error, run: input.run });
+      holdRender = false; heldEvents = []; // displayEvents keeps them for the terminal checkpoint below.
       if (active !== input.run) return;
       clearRun(); update({ status: 'unavailable', notice: 'Run stream interrupted. Saved work remains on the server.', cards: [] }); finishDisplay();
     }
+  }
+  function reportStreamFailure(input: { error: unknown; run: ActiveRun }): void {
+    const runId = input.run.receipt.runId;
+    try { required.observer?.observe({ operation: 'studio.chat.stream_interrupted', outcome: safeFailureCode({ error: input.error }) + ' after event ' + input.run.sequence,
+      correlationId: input.run.correlationId ?? runId, traceId: input.run.traceId ?? runId, runId }); }
+    catch { /* Diagnostics cannot replace the interruption notice. */ }
   }
   /** Jini's foreign callbacks retain their ABI. Releasing handlers is separate from Stop. */
   function observe(input: { handlers: RunHandlers; signal?: AbortSignal }): void {
@@ -346,7 +374,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (disposed || !idSchema.safeParse(runId).success) throw new Error('Invalid run.');
       if (lastRun?.receipt.runId !== runId) {
         clearRun(); displayEvents = []; extensionIds.clear();
-        lastRun = { receipt: { runId, status: 'pending', expiresAt: required.runtime.clock.now({}) + 300000 }, controller: required.runtime.abort(), timer: null,
+        lastRun = { receipt: { runId, status: 'pending', expiresAt: required.runtime.clock.now({}) + reattachObservationMs }, controller: required.runtime.abort(), timer: null,
           sequence: 0, count: 0, bytes: 0, cardIds: new Set(), seen: new Map(), frontendSessionId: required.frontendSessionId?.() };
       }
       if (known && ['complete', 'cancelled'].includes(state.status)) { observe({ handlers, signal: options?.signal }); return; }
@@ -522,6 +550,14 @@ function displayStatus(required: { status: ChatState['status'] }): ChatRunStatus
     case 'idle': return null;
     default: { const exhaustive: never = required.status; return exhaustive; }
   }
+}
+
+/** Fixed categories only: error messages can quote reply text, so they never reach diagnostics. */
+function safeFailureCode(required: { error: unknown }): string {
+ if (!(required.error instanceof Error)) return 'non_error';
+ const reactError = /React error #(\d+)/.exec(required.error.message)?.[1];
+ if (reactError) return 'react_error_' + reactError;
+ return /^[A-Za-z]{1,40}$/.test(required.error.name) ? required.error.name : 'error';
 }
 
 /** Closed CLI categories become useful notices; native diagnostics never enter the UI. */

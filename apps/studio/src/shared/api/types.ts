@@ -95,6 +95,8 @@ export interface StudioTrace { readonly correlationId: string; readonly traceId:
 type BrowserEvent = Exclude<CaptureEvent, { kind: 'trace' }>;
 /** Bound track({ name }, { properties }) callback, mirroring Jini tracker capture(required, optional); injected per application instance. */
 export type StudioTrack = <N extends BrowserEvent['name']>(required: { name: N }, optional: { properties: Omit<Extract<BrowserEvent, { name: N }>, 'kind' | 'name' | 'at' | 'correlationId' | 'traceId'> }) => void;
+/** `more` says further events of this page follow at once, so a consumer may hold rendering until the last. */
+export type RunEventDelivery = Outcome<RunEvent> & { readonly more?: boolean };
 /** Fixture and future HTTP adapters implement this boundary. Writes are never implicitly retried. */
 export interface StudioApiPort {
   tokenPaste?(required: { request: import('@open-marketing/contracts').TokenPasteRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').TokenPasteResult>>;
@@ -137,7 +139,7 @@ export interface StudioApiPort {
   start(required: { message: ChatMessage; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string }): Promise<Outcome<StudioRun>>;
   /** Validated cursor scan of the existing endpoint; no run is started. */
   runStatus?(required: { runId: string; after?: number; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ runId: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; usage?: import('@open-marketing/contracts').AssistantUsage }>>;
-  events(required: { runId: string; after: number; signal: AbortSignal; trace?: StudioTrace }): AsyncIterable<Outcome<RunEvent>>;
+  events(required: { runId: string; after: number; signal: AbortSignal; trace?: StudioTrace }): AsyncIterable<RunEventDelivery>;
   cancel(required: { runId: string; reason: "owner" | "expired"; trace?: StudioTrace }): Promise<Outcome<CancellationReceipt>>;
   approve(required: { response: ApprovalResponse; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ status: "recorded" }>>;
   acknowledgeNavigation(required: { result: NavigationResult; trace?: StudioTrace }): Promise<Outcome<{ status: "recorded" }>>;
