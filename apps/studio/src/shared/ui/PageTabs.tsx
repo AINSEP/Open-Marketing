@@ -39,7 +39,7 @@ function sectionViews(required: { props: PageTabsProps; state: ReturnType<typeof
     const tabId = required.id + '-tab-' + tab.id;
     const panelId = required.id + '-panel-' + tab.id;
     buttons.push(<button key={tab.id} id={tabId} type="button" role="tab" className={active ? 'om-tab om-tab--active' : 'om-tab'}
-      aria-selected={active} aria-controls={panelId} title={tab.label} data-tab-id={tab.id}
+      aria-selected={active} aria-controls={panelId} data-tab-id={tab.id}
       data-agent-element={required.props.page + '-tab-' + tab.id}
       tabIndex={resolveTabBarTabIndex({ tabs: required.props.tabs, activeId: required.state.activeId, tab })} onClick={required.state.onClick}>
       <span className="om-tab-icon" aria-hidden="true">{tab.icon}</span><span className="om-tab-label">{tab.label}</span>
