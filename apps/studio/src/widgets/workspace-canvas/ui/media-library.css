@@ -1,7 +1,7 @@
 .media-library { display:grid; gap:var(--jini-space-4) }
 .media-library[data-drag-over=true] { outline:var(--jini-border-width) dashed var(--jini-accent-strong); outline-offset:var(--jini-space-2); border-radius:var(--jini-radius-lg) }
 .media-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--jini-space-3) }
-.media-search { flex:1 1 240px; min-width:0 }
+.media-search { flex:1 1 320px; min-width:0; display:flex; flex-direction:column; gap:var(--jini-space-2) }
 .media-upload { position:relative; display:inline-flex; align-items:center; gap:var(--jini-space-2); padding:var(--jini-space-2) var(--jini-space-4); color:var(--jini-accent-contrast, var(--jini-surface)); background:var(--jini-accent-strong); border-radius:var(--jini-radius-sm); cursor:pointer; white-space:nowrap }
 .media-upload[data-disabled=true] { opacity:.6; cursor:default }
 .media-upload:focus-within { outline:var(--jini-border-width) solid var(--jini-accent-strong); outline-offset:var(--jini-space-1) }
