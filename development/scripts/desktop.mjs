@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /** Start the desktop app, rebuilding only when tracked or untracked source changed since the last build.
  * Paused campaign creation is on by default here; OM_CAMPAIGN_WRITES=off npm run desktop turns it off.
- * Flags: --build forces a rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports. */
+ * Downloads the cloud build of the current commit when it can.
+ * Flags: --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports. */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -22,6 +23,22 @@ function sourceState() {
     return createHash('sha256').update(git({ args: ['ls-tree', 'HEAD', '--', ...paths] })).update(git({ args: ['diff', 'HEAD', '--', ...paths] })).update(times.join('\n')).digest('hex');
 }
 
+/** Use the cloud build of this exact commit when nothing local differs; otherwise build locally.
+ * Waits for a build still running. Needs the GitHub CLI; any failure falls back to the local build. */
+function downloadCloudBuild() {
+    if (git(['status', '--porcelain', '--', ...paths]).trim()) { console.log('Local changes: building here, one package at a time.'); return false; }
+    const commit = git(['rev-parse', 'HEAD']).trim();
+    const listed = spawnSync('gh', ['run', 'list', '--workflow', 'desktop-build.yml', '--commit', commit, '--limit', '1', '--json', 'databaseId,status,conclusion'], { cwd: root, encoding: 'utf8' });
+    const cloudRun = listed.status === 0 ? JSON.parse(listed.stdout || '[]')[0] : undefined;
+    if (!cloudRun) { console.log('No cloud build for this commit: building here, one package at a time.'); return false; }
+    console.log('Getting the cloud build for ' + commit.slice(0, 8) + '...');
+    if (cloudRun.status !== 'completed' && run({ command: 'gh', args: ['run', 'watch', String(cloudRun.databaseId), '--exit-status'] })) return false;
+    const folder = join(root, '.tmp/cloud-build');
+    rmSync(folder, { recursive: true, force: true });
+    if (run({ command: 'gh', args: ['run', 'download', String(cloudRun.databaseId), '--name', 'desktop-dist-' + commit, '--dir', folder] })) return false;
+    return run({ command: 'tar', args: ['-xzf', join(folder, 'desktop-dist.tgz')] }) === 0;
+}
+
 const state = sourceState();
 const current = existsSync(stampFile) && readFileSync(stampFile, 'utf8') === state;
 const buildOnly = process.argv.includes('--build-only');
@@ -31,7 +48,8 @@ if (process.argv.includes('--dry-run')) {
     process.exit(0);
 }
 if (needsBuild) {
-    const failed = run({ command: 'pnpm', args: ['--workspace-concurrency=1', ...packages, 'build'] }) || run({ command: 'pnpm', args: ['om:build-plugins'] });
+    const downloaded = !process.argv.includes('--build') && downloadCloudBuild();
+    const failed = !downloaded && (run({ command: 'pnpm', args: ['--workspace-concurrency=1', ...packages, 'build'] }) || run({ command: 'pnpm', args: ['om:build-plugins'] }));
     if (failed) process.exit(failed);
     mkdirSync(dirname(stampFile), { recursive: true });
     writeFileSync(stampFile, state);

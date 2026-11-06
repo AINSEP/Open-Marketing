@@ -1,0 +1,35 @@
+# Builds the desktop app's output in the cloud so local starts can download it instead of compiling.
+name: desktop-build
+on:
+  push:
+    branches: [om/cleanup-1025, main]
+    paths-ignore: ['ADS-memory/**', 'AI-Dev-Shop/**', '**/*.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
+      - run: pnpm om:build-plugins
+      - name: Pack build output
+        run: find apps features packages content -type d -name dist -not -path '*/node_modules/*' -prune -print0 | tar --null -czf desktop-dist.tgz -T -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-dist-${{ github.sha }}
+          path: desktop-dist.tgz
+          retention-days: 7
+          compression-level: 0
