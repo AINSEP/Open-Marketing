@@ -5,6 +5,7 @@ import type { CallOptions, ClockPort, EffectEnvelope, ObserverPort, Outcome, Plu
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import { bindDispatch, adsGraphVersion, organicGraphVersion } from "./instagram-fetch.js";
 import { accountDiscoveryInput, discoverAccounts, type AccountDiscoveryResult } from "./account-discovery.js";
+import { readTokenAccess, tokenAccessInput, type TokenAccessResult } from "./token-access.js";
 import { vendorIdSchema } from "./commands.js";
 import { decodeInstagramResponse, publishInstagramPost, readInstagramQuota, readInstagramStatus } from "./instagram-publish.js";
 import { localMediaMessage, metaInstagramPostSchema } from "./instagram-post.js";
@@ -19,6 +20,7 @@ const statusInput = z.strictObject({ igUserId: vendorIdSchema, containerId: vend
 const insightsInput = z.strictObject({ mediaId: vendorIdSchema });
 export const metaInstagramCommandSchema = z.discriminatedUnion("kind", [
   accountDiscoveryInput.extend({ kind: z.literal("accounts_discover") }),
+  tokenAccessInput.extend({ kind: z.literal("token_access") }),
   accountsInput.extend({ kind: z.literal("instagram_accounts") }),
   z.strictObject({ kind: z.literal("instagram_publish_post"), post: metaInstagramPostSchema }),
   statusInput.extend({ kind: z.literal("instagram_post_status") }),
@@ -34,6 +36,7 @@ const accountsSchema = z.object({ data: z.array(z.object({ id: vendorIdSchema, n
 const insightsSchema = z.object({ data: z.array(z.object({ name: z.enum(["reach", "views", "total_interactions"]), period: z.string().max(64), values: z.array(z.object({ value: z.number().finite().nonnegative(), end_time: z.string().max(64).optional() })).max(100) })).max(3) });
 export type MetaInstagramResult = MetaInstagramPublishResult
   | AccountDiscoveryResult
+  | TokenAccessResult
   | { accounts: readonly { pageId: string; pageName: string; igUserId: string; username?: string }[]; hasMore: boolean }
   | { container: { status_code: "EXPIRED" | "ERROR" | "FINISHED" | "IN_PROGRESS" | "PUBLISHED" }; quota: { quota_usage: number; config: { quota_total: number; quota_duration: number } } }
   | { insights: z.infer<typeof insightsSchema>["data"] };
@@ -43,13 +46,14 @@ export type MetaInstagramResult = MetaInstagramPublishResult
  */
 const declarations = [
   { name: "accounts_discover", description: "Discover advertising accounts, or read an explicit numeric accountId including a sandbox account.", inputSchema: accountDiscoveryInput, effects: ["read"] },
+  { name: "token_access", description: "Read what the saved Meta token can reach: validity, expiry, app, scopes and each scope's target IDs. Use it when Meta refuses an account. Never returns the token.", inputSchema: tokenAccessInput, effects: ["read"] },
   { name: "instagram_accounts", description: "Discover Instagram professional accounts connected to Facebook Pages.", inputSchema: accountsInput, effects: ["read"] },
   { name: "instagram_publish_post", description: "Publish an image, ordered carousel or Reel with a caption; resume a known post container. No scheduling.", inputSchema: metaInstagramPostSchema, effects: ["write"] },
   { name: "instagram_post_status", description: "Read a container's processing status and the account's publishing quota.", inputSchema: statusInput, effects: ["read"] },
   { name: "instagram_media_insights", description: "Read reach, views and total interactions for Instagram media.", inputSchema: insightsInput, effects: ["read"] },
 ] satisfies Parameters<typeof definePluginTools>[0]["tools"];
 
-export const { tools, parseTool } = definePluginTools({ tools: declarations.map(tool => ["instagram_accounts", "accounts_discover"].includes(tool.name) ? { ...tool, connectionOnly: true } : tool) });
+export const { tools, parseTool } = definePluginTools({ tools: declarations.map(tool => ["instagram_accounts", "accounts_discover", "token_access"].includes(tool.name) ? { ...tool, connectionOnly: true } : tool) });
 
 /** Bind tools per invocation before credential access; only connectionOnly tools accept null accounts.
  * Returns typed validation/binding failures. O(b), bounded by each existing tool schema.
@@ -95,7 +99,7 @@ export async function invokeMetaInstagram(required: Dependencies, optional?: Cal
     return failure({ code: "invalid_input", message });
   }
   const dependencies = { ...required, request: parsed.data, configuration: { ...configuration.value,
-    apiVersion: parsed.data.command.kind === "accounts_discover" ? adsGraphVersion : configuration.value.apiVersion } };
+    apiVersion: ["accounts_discover", "token_access"].includes(parsed.data.command.kind) ? adsGraphVersion : configuration.value.apiVersion } };
   const call: InstagramGraphCall = graph => dispatchGraph({ dependencies, graph }, optional);
   return invokeCommand({ dependencies, call }, optional);
 }
@@ -125,6 +129,7 @@ async function invokeCommand(required: { dependencies: Dependencies; call: Insta
   const command = dependencies.request.command;
   switch (command.kind) {
     case "accounts_discover": return discoverAccounts({ call, command });
+    case "token_access": return readTokenAccess({ call });
     case "instagram_publish_post": return publishInstagramPost({ post: command.post, call, clock: dependencies.clock, wait: dependencies.wait }, optional);
     case "instagram_accounts": return readAccounts({ call });
     case "instagram_post_status": return readPostStatus({ call, command });

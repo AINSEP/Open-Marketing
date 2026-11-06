@@ -15,6 +15,8 @@ The owner must start the server with `OM_CAMPAIGN_WRITES=paused`; otherwise vend
 4. Use `om_campaign_deploy_paused` with the saved campaign ID. Require the existing fresh spend card, read its account and exact plan, and wait for Allow. Never call the vendor deploy tool directly or `om_campaign_create_paused`, which returns fixture evidence.
 5. Report returned campaign, ad-set and ad IDs only after complete configured-PAUSED readback. Use `om_campaign_reconcile_deployment` for uncertainty and `campaign.status.v1` through the catalog for status evidence. Never claim success from a fixture or acknowledgement alone.
 
+If Meta refuses an account (for example `(#200)` about `ads_read` or `ads_management`), call `vendor_meta_ads_token_access` before guessing or asking for a new token, and report its scopes and each scope's `target_ids`; a scope whose `target_ids` leave out that account doesn't reach it.
+
 Each new attempt needs a new `operationId`. An ambiguous attempt must reconcile read-only first; a later separately approved attempt can leave orphan paused objects, which must be stated in the reply. Never retry creation automatically. Messaging, activation, publishing and conversions are unavailable in this mode.
 
 Create paused drafts, then require complete configured-status readback for the campaign, ad sets and ads. An acknowledgement alone does not prove PAUSED. Present activation as an exact reviewed operation; every entity activation, budget change or cap mutation needs its own exact spend approval. Ad spend offers no Always allow, chat-wide waiver, reusable budget envelope or automatic reallocation.

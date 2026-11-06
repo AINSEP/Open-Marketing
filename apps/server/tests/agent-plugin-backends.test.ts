@@ -1752,9 +1752,9 @@ it('opens declared Meta discovery, status and paused deployment while refusing u
     try {
         const definitions = value({ result: await binding.definitions({ context }) });
         const vendor = definitions.filter(tool => tool.name.startsWith('vendor_meta_ads_'));
-        const available = ['vendor_meta_ads_accounts_discover', 'vendor_meta_ads_instagram_accounts', 'vendor_meta_ads_campaign_status_v1', 'vendor_meta_ads_campaign_deploy_paused'];
+        const available = ['vendor_meta_ads_accounts_discover', 'vendor_meta_ads_token_access', 'vendor_meta_ads_instagram_accounts', 'vendor_meta_ads_campaign_status_v1', 'vendor_meta_ads_campaign_deploy_paused'];
         expect(vendor.filter(tool => !tool.unavailableReason).map(tool => tool.name).sort()).toEqual(available.sort());
-        expect(manifest.extensions['io.github.ainsep.openmarketing'].capabilities.filter((row: { admitted: boolean }) => row.admitted).map((row: { capabilityId: string }) => row.capabilityId)).toEqual(['campaign.create-paused.v1', 'accounts.discover.v1', 'instagram.accounts.v1', 'campaign.status.v1']);
+        expect(manifest.extensions['io.github.ainsep.openmarketing'].capabilities.filter((row: { admitted: boolean }) => row.admitted).map((row: { capabilityId: string }) => row.capabilityId)).toEqual(['campaign.create-paused.v1', 'accounts.discover.v1', 'token.access.v1', 'instagram.accounts.v1', 'campaign.status.v1']);
         for (const tool of vendor.filter(tool => !available.includes(tool.name))) {
             expect(tool.unavailableReason).toBeTruthy();
             expect(await tool.invoke({ context, input: { operationId: 'refused', connectionId: 'connection', accountId: '123', arguments: {} } })).toMatchObject({ ok: false });

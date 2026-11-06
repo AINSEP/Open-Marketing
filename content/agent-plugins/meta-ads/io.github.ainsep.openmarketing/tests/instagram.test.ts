@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { invokeMetaInstagram, tools } from "../src/index.js";
+import { invokeMetaInstagram, parseTool, tools } from "../src/index.js";
 import type { MetaInstagramDispatch, MetaInstagramPost } from "../src/index.js";
 import { failure } from "../src/boundary.js";
 import { createMetaInstagramFetchDispatch } from "../src/instagram-fetch.js";
@@ -168,9 +168,10 @@ describe("organic Instagram tools", () => {
     expect(await invokeInstagramFixture({ fixture }, { signal: controller.signal })).toMatchObject({ ok: false, error: { code: "cancelled" } });
     expect(fixture.calls).toHaveLength(callsBefore);
   });
-  it("exports five definitions with separate advertising and Instagram discovery", () => {
-    expect(tools.map(tool => [tool.name, tool.effects])).toEqual([["accounts_discover", ["read"]], ["instagram_accounts", ["read"]], ["instagram_publish_post", ["write"]], ["instagram_post_status", ["read"]], ["instagram_media_insights", ["read"]]]);
+  it("exports six definitions with separate advertising and Instagram discovery", () => {
+    expect(tools.map(tool => [tool.name, tool.effects])).toEqual([["accounts_discover", ["read"]], ["token_access", ["read"]], ["instagram_accounts", ["read"]], ["instagram_publish_post", ["write"]], ["instagram_post_status", ["read"]], ["instagram_media_insights", ["read"]]]);
     expect(tools.find(tool => tool.name === "accounts_discover")).toHaveProperty("connectionOnly", true);
+    expect(tools.find(tool => tool.name === "token_access")).toHaveProperty("connectionOnly", true);
     expect(tools.find(tool => tool.name === "instagram_accounts")).toHaveProperty("connectionOnly", true);
   });
 });
@@ -204,5 +205,67 @@ describe("advertising account discovery", () => {
     const fixture = instagramFixture();
     expect(await invokeInstagramFixture({ fixture, request: instagramRequest({ command: { kind: "accounts_discover", accountId: "act_123" } }) })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(fixture.calls).toEqual([]);
+  });
+});
+
+describe("token access diagnostic", () => {
+  const token = "fixture+token/secret";
+  const encoded = encodeURIComponent(token);
+  const request = instagramRequest({ command: { kind: "token_access" } });
+  const debug = { data: { is_valid: true, type: "USER", app_id: "77", expires_at: 0, data_access_expires_at: 1790000000, user_id: "5", metadata: { sso: "never-export" },
+    scopes: ["ads_read", "ads_management"], granular_scopes: [{ scope: "ads_read", target_ids: ["123"] }, { scope: "ads_management" }] } };
+  /** Run the real transport against a fake fetch, so the token path is the one production uses. */
+  function transported(required: { fetch: typeof fetch }) {
+    const fixture = instagramFixture();
+    fixture.dispatch = createMetaInstagramFetchDispatch({ fetch: required.fetch, credentials: { async access(input) {
+      expect(input.accountId).toBeNull(); return { ok: true, value: { accessToken: token } };
+    } } });
+    return fixture;
+  }
+  function expectNoToken(required: { value: unknown }) {
+    const text = JSON.stringify(required.value);
+    expect(text).not.toContain(token); expect(text).not.toContain(encoded);
+  }
+
+  it("inspects only the saved token and returns only the listed fields", async () => {
+    const urls: string[] = [];
+    const headers: (HeadersInit | undefined)[] = [];
+    const fixture = transported({ fetch: async (url, options) => { urls.push(String(url)); headers.push(options?.headers); expect(options?.method).toBe("GET"); return new Response(JSON.stringify(debug)); } });
+    const result = await invokeInstagramFixture({ fixture, request });
+    expect(result).toEqual({ ok: true, value: { isValid: true, type: "USER", appId: "77", expiresAt: 0, dataAccessExpiresAt: 1790000000, scopes: ["ads_read", "ads_management"],
+      granularScopes: [{ scope: "ads_read", target_ids: ["123"] }, { scope: "ads_management", target_ids: null }] } });
+    const url = new URL(urls[0]);
+    expect(url.pathname).toBe("/v26.0/debug_token");
+    expect(url.searchParams.get("input_token")).toBe(token); expect(url.searchParams.has("access_token")).toBe(false);
+    expect(headers[0]).toMatchObject({ Authorization: "Bearer " + token });
+    expectNoToken({ value: result }); expectNoToken({ value: fixture.observations });
+    expect(fixture.observations).toHaveLength(1);
+  });
+  it.each([`Bad input_token=${encoded} near ${token}`, `Bearer ${token}`, `access_token=${encoded}`])("redacts the token from a Meta error: %s", async message => {
+    const fixture = transported({ fetch: async () => new Response(JSON.stringify({ error: { code: 100, message } }), { status: 400 }) });
+    const result = await invokeInstagramFixture({ fixture, request });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expectNoToken({ value: result }); expectNoToken({ value: fixture.observations });
+  });
+  it("drops a transport error that quotes the request URL", async () => {
+    const fixture = transported({ fetch: async url => { throw new Error("connect failed " + String(url)); } });
+    const result = await invokeInstagramFixture({ fixture, request });
+    expect(result).toMatchObject({ ok: false, error: { code: "unavailable" } });
+    expectNoToken({ value: result }); expectNoToken({ value: fixture.observations });
+  });
+  it("refuses a malformed response without exposing its content", async () => {
+    const fixture = transported({ fetch: async () => new Response(JSON.stringify({ data: { is_valid: "yes", access_token: token } })) });
+    const result = await invokeInstagramFixture({ fixture, request });
+    expect(result).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    expectNoToken({ value: result });
+  });
+  it("gives a caller no way to supply or target a token", async () => {
+    for (const key of ["input_token", "access_token", "token"]) expect(parseTool({ name: "token_access", input: { [key]: "other" } })).toMatchObject({ ok: false });
+    const fetches: string[] = [];
+    const dispatch = createMetaInstagramFetchDispatch({ fetch: async url => { fetches.push(String(url)); return new Response("{}"); }, credentials: { async access() { return { ok: true, value: { accessToken: token } }; } } });
+    const effect = { operationId: "o", connectionId: "connection", accountId: null, effects: ["read" as const], argumentsDigest: "a".repeat(64), moneyExposure: null, requiredLimit: null };
+    const input = { context, connectionId: "connection", operationId: "o", effect, timeoutMs: 1000, request: { method: "GET" as const, endpoint: "https://graph.facebook.com/v26.0/debug_token", parameters: { input_token: "other" } } };
+    expect(await dispatch(input)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(fetches).toEqual([]);
   });
 });
