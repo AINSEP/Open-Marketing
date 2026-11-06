@@ -11,6 +11,7 @@ import { createAgentControlClient } from '../agent-client/index.js';
 import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns } from '../runs.js';
 import type { OwnerRunPort } from '../ports.js';
+import { runDeadlineMs } from '../run-limits.js';
 import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema } from '@open-marketing/contracts';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
@@ -349,7 +350,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             if (required.persistence) return required.persistence.start({ context, prompt, conversationId: options.conversationId, attachments: options.attachments,
                 launch: input => begin({ ...input, context, prompt, frontendSessionId: options.frontendSessionId, frontendBindToken: options.frontendBindToken }) });
             if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send images.' });
-            return begin({ context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + 300000 });
+            return begin({ context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + runDeadlineMs });
         },
         async events(input) {
             const result = ownerRun(input);

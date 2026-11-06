@@ -31,7 +31,7 @@ if (element) {
   const api = configured === undefined ? undefined : createHttpStudioApi({
     baseUrl: configured === '/' ? window.location.origin : configured, fetch: browserFetch, runtime, observer,
   });
-  createStudioApp({ root: createRoot(element), browser: browserRoutes({ host: window }), runtime, api,
+  createStudioApp({ root: createRoot(element), browser: browserRoutes({ host: window }), runtime, api, observer,
     charts: api ? createBrowserChartHost({ document, fetch: browserFetch, runtime, observer,
       importModule: ({ url }) => import(/* @vite-ignore */ url) }) : undefined,
     frontend: api ? { root: element, transport: { baseUrl: '', openStream: ({ url }) => new EventSource(url),

@@ -11,6 +11,7 @@ import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
 import { localFailure } from './composition/local-auth.js';
 import type { OwnerRunPort } from './ports.js';
+import { runDeadlineMs } from './run-limits.js';
 
 /** Extra tables belong to the server; Jini borrows the same host-owned kernel. */
 export type AssistantDatabase = JiniDatabase & {
@@ -124,7 +125,7 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
    let dispatch: LaunchInput | undefined;
    const acceptance = createRunAcceptance({ store: deps.durable, now: () => deps.clock.now({}), mintRunId: () => deps.ids.next({}),
     sanitizeContextRef: value => value.contextRef, attach() {}, async launch({ run }) {
-     const expiresAt = deps.clock.now({}) + 300000;
+     const expiresAt = deps.clock.now({}) + runDeadlineMs;
      await deps.kernel.run(db => db.insertInto('om_assistant_runs').values({ run_id: run.runId, owner_id: context.scope.ownerId,
       workspace_id: context.scope.workspaceId, conversation_id: conversationId, message_id: run.messageId,
       context_json: JSON.stringify(context), settings_json: JSON.stringify(modelContext), status: 'running', expires_at: expiresAt, retained_bytes: 0 }).execute());

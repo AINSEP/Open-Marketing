@@ -108,6 +108,45 @@ describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' 
     } finally { f.release(); f.session.dispose(); }
   });
 });
+it('renders one delivered page in one pass, so a long reply cannot trip the React update-depth guard', async () => {
+  const host = testRuntime(); const r = recorder(); const size = 100; let notifications = 0, atFirst = -1, atLast = -1, seen = 0;
+  const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:31000', observer: { observe() {} }, runtime: { ...host.runtime, timers: { ...host.runtime.timers, async wait() {} } },
+    async fetch(url) {
+      const path = new URL(String(url));
+      if (path.pathname === '/api/runs') return Response.json({ ok: true, value: { runId: 'run', mode: 'cli', status: 'pending', expiresAt: 301000 } });
+      if (Number(path.searchParams.get('after')) === size) return Response.json({ ok: true, value: { runId: 'run', status: 'completed', events: [event({ sequence: size + 1, kind: 'ended' })] } });
+      return Response.json({ ok: true, value: { runId: 'run', status: 'running', events: Array.from({ length: size }, (_, index) => event({ sequence: index + 1 })) } });
+    } });
+  const session = createChatSession({ api, runtime: host.runtime, async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
+  session.subscribe({ listener() { notifications++; } });
+  const handlers: RunHandlers = { ...r.handlers, onEvent(value) { r.handlers.onEvent(value); if (value.kind !== 'text') return; seen++; if (seen === 1) atFirst = notifications; if (seen === size) atLast = notifications; } };
+  try {
+    await session.transport.startRun({ history: [{ id: 'user', role: 'user', content: 'hello' }], signal: new AbortController().signal }, handlers); await r.done;
+    expect(seen).toBe(size); expect(atLast).toBe(atFirst); expect(r.statuses.at(-1)).toBe('succeeded');
+    expect(session.getSnapshot().messages.find(message => message.id === 'run-reply')?.text).toBe('Hello'.repeat(size));
+  } finally { session.dispose(); }
+});
+it.each([[new Error('Minified React error #185; reply text'), 'react_error_185 after event 1'], [new TypeError('reply text'), 'TypeError after event 1']])('a display failure reports a fixed code without reply text and keeps what arrived', async (failure, outcome) => {
+  const host = testRuntime(), r = recorder(), observed: unknown[] = []; const checkpoints: unknown[] = [];
+  const api = { ...createSampleStudioApi({ runtime: host.runtime }), async start() { return { ok: true as const, value: { runId: 'run', status: 'pending' as const, mode: 'cli' as const, expiresAt: 301000 } }; },
+    async *events() { yield { ok: true as const, value: event({ sequence: 1 }) }; } };
+  const session = createChatSession({ api, runtime: host.runtime, observer: { observe(value) { observed.push(value); } }, async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
+  const handlers: RunHandlers = { ...r.handlers, onEvent() { throw failure; }, onCheckpoint(message) { checkpoints.push(message.events); r.handlers.onCheckpoint?.(message); } };
+  try {
+    await session.transport.startRun({ history: [{ id: 'user', role: 'user', content: 'hello' }], signal: new AbortController().signal }, handlers); await r.done;
+    expect(session.getSnapshot().notice).toBe('Run stream interrupted. Saved work remains on the server.');
+    expect(observed).toEqual([{ operation: 'studio.chat.stream_interrupted', outcome, correlationId: 'correlation', traceId: 'trace', runId: 'run' }]);
+    expect(checkpoints.at(-1)).toEqual([{ kind: 'text', text: 'Hello' }]);
+  } finally { session.dispose(); }
+});
+it('observing a reattached run does not expire it at the old five minute limit', async () => {
+  const f = fixture({ kind: 'memory' }), r = recorder();
+  try {
+    await f.session.transport.reattachRun('run', r.handlers, { signal: f.input.signal }); await f.entered;
+    f.host.advance({ ms: 300001 });
+    expect(f.session.getSnapshot().status).toBe('running'); expect(f.cancellations()).toBe(0);
+  } finally { f.release(); f.session.dispose(); }
+});
 it('status drains even a short byte-limited intermediate page of a completed run', async () => {
   const host = testRuntime(), cursors: number[] = [];
   const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:31000', runtime: host.runtime, observer: { observe() {} }, async fetch(url) {
