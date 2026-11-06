@@ -101,13 +101,27 @@ export function parseStudioSnapshot(required: { input: unknown }): Outcome<Studi
 }
 /** Validate both the shared run envelope and its narrow studio display payload. */
 export function parseStudioEvent(required: { input: unknown }): Outcome<{ event: RunEvent; payload: StudioPayload }> {
-  if (!isSafeUiValue({ value: required.input, maxCharacters: 65536 })) return unsafe();
-  const event = parseBoundary({ schema: runEventSchema, input: required.input });
+  const input = isSafeUiValue({ value: required.input, maxCharacters: 65536 }) ? required.input : withoutToolDetail({ input: required.input });
+  if (!isSafeUiValue({ value: input, maxCharacters: 65536 })) return unsafe();
+  const event = parseBoundary({ schema: runEventSchema, input });
   if (!event.ok) return event;
   const raw = normalizePayload({ event: event.value });
   const payload = parseBoundary({ schema: payloadSchema, input: raw });
   if (!payload.ok) return payload;
   return { ok: true, value: { event: event.value, payload: payload.value } };
+}
+
+/** Tool arguments and results are never reviewed here, so a deep or sensitive one hides its detail
+ * instead of ending the run's display. Approval cards keep rejecting intact above and elsewhere.
+ * @complexity O(characters) over one event of at most 8 MiB. */
+function withoutToolDetail(required: { input: unknown }): unknown {
+  const event = runEventSchema.safeParse(required.input);
+  if (!event.success) return required.input;
+  const call = toolRequestedPayloadSchema.safeParse(event.data.payload);
+  if (call.success) return { ...event.data, payload: { ...call.data, call: { ...call.data.call, input: {} } } };
+  const result = toolResultPayloadSchema.safeParse(event.data.payload);
+  if (result.success && result.data.result.status === 'completed') return { ...event.data, payload: { ...result.data, result: { ...result.data.result, output: null } } };
+  return required.input;
 }
 
 /** Adapt the real agent's text/terminal envelopes; sample display payloads remain compatible. */

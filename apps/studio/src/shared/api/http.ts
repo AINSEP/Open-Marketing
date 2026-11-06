@@ -265,11 +265,21 @@ async function* pollEvents(required: PollInput): AsyncIterable<Outcome<import('@
  while (!required.signal.aborted) {
   const page = await requestRunPage({ ...required, after });
   if (!page.ok) { yield* observedPollingFailure({ result: page, signal: required.signal }); return; }
-  for (const event of page.value.events) { after = event.sequence; yield { ok: true, value: event }; }
+  for (const [index, event] of page.value.events.entries()) {
+   after = event.sequence; yield { ok: true, value: event };
+   if ((index + 1) % eventsPerRender === 0) await letBrowserRender(required);
+  }
   if (page.value.status !== 'running') return;
   const next = await waitForRunPage({ ...required, after });
   if (!next.ok) { yield next; return; }
  }
+}
+
+/** A long page otherwise re-renders the chat in one tick, and React stops it with error 185. */
+const eventsPerRender = 8;
+async function letBrowserRender(required: PollInput): Promise<void> {
+ try { await required.dependencies.runtime.timers.wait({ delayMs: 0, signal: required.signal }); }
+ catch { /* Abort ends the poll loop on its next check. */ }
 }
 
 function requestRunPage(required: PollInput): Promise<Outcome<z.infer<typeof runPageSchema>>> {

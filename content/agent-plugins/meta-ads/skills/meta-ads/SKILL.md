@@ -9,7 +9,7 @@ Use the server's generic Open Marketing campaign, measurement, connection and ac
 
 The owner must start the server with `OM_CAMPAIGN_WRITES=paused`; otherwise vendor writes stay read-only. The flag permits paused deployment only. It does not identify sandbox accounts: have the owner check the spend card's account ID against Meta's sandbox Tools account. Never request or accept a token in chat; use the connection card or Add-ons page.
 
-1. Confirm the connection; use `vendor_meta_ads_accounts_discover` (optional direct account ID), then `om_account_bind` for the returned account.
+1. If Meta isn't connected, call `integrations_request_connection` with target `meta-ads-token` and wait for the owner to fill the secure card. Browser sign-in isn't available yet, so don't offer it or ask for app credentials. Once connected, use `vendor_meta_ads_accounts_discover` (optional direct account ID), then `om_account_bind` for the returned account.
 2. Use `om_media_list` to obtain the uploaded JPEG's asset ID and sha256. Keep bytes out of tool JSON.
 3. Use `om_campaign_save_local`: traffic objective, one ad with `creativeId` set to that asset ID and `creativeDigest` to its sha256, explicit destination URL, discovered currency/timezone, and target `options.pageId` (plus optional `primaryText`/`headline`).
 4. Use `om_campaign_deploy_paused` with the saved campaign ID. Require the existing fresh spend card, read its account and exact plan, and wait for Allow. Never call the vendor deploy tool directly or `om_campaign_create_paused`, which returns fixture evidence.
