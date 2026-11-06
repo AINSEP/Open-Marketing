@@ -16,7 +16,7 @@ const discoverySchema = z.object({ accounts: z.array(z.object({ accountId: idSch
  * The workspace service resolves and rechecks the local identity; no login or second approval.
  * @complexity One bounded plugin read (<=100 accounts), then scoped workspace service calls.
  */
-export function bindAccountTool(required: { context: CallContext; repo: WorkspaceRepoPort; clock: ClockPort; ids: IdPort;
+export function bindAccountTool(required: { context: CallContext; repo: WorkspaceRepoPort & { rememberConnection(input: { scope: CallContext['scope']; connectionId: string }): Promise<void> }; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; plugins?: Pick<ReturnType<typeof bindAgentPluginBackends>, 'definitions'> }): OmToolDefinition {
     const ownerId = required.context.scope.ownerId;
     const service = createWorkspaceService({ ...required, identity: { async verify({ session }) {
@@ -49,6 +49,8 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
                 return localFailure({ code: 'forbidden', message: 'Account was not returned by plugin discovery' });
             const resolved = await service.resolveContext({ session: { sessionId: ownerId }, workspaceId: context.scope.workspaceId }, { signal: input.signal });
             if (!resolved.ok) return resolved;
+            // Discovery above just used this connection in the owner's scope, which proves it belongs here.
+            await required.repo.rememberConnection({ scope: resolved.value.scope, connectionId: value.connectionId });
             return service.bindAccount({ context: resolved.value, binding: { id: required.ids.next({}), scope: resolved.value.scope,
                 connectionId: value.connectionId, externalAccountId: value.accountId } }, { signal: input.signal });
         } };

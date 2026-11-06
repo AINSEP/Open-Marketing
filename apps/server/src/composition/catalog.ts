@@ -1,9 +1,9 @@
 import type { Sharp } from 'sharp';
 /** Feature instances for the one catalog. All persistence shares the boot-owned kernel. */
-import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
+import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, Scope, UnitOfWork } from '@open-marketing/contracts';
 import { createAuditService, createSqlAuditRepo, createMemoryAuditRedactor } from '@open-marketing/audit';
 import type { AuditService } from '@open-marketing/audit';
-import { createSqlWorkspaceRepo, createSqlWorkspaceListing } from '@open-marketing/workspaces';
+import { createSqlWorkspaceRepo, createSqlWorkspaceListing, rememberWorkspaceConnection } from '@open-marketing/workspaces';
 import { createSqlScopedJobs } from '@open-marketing/jobs';
 import { createSqlBrandRepo } from '@open-marketing/brand';
 import { createSqlPaidSendingAllowances } from '@open-marketing/safety';
@@ -48,7 +48,7 @@ export function catalogAuditPort(required: { audit: AuditService }) {
 /** Lookup never authenticates or binds accounts; authenticated ingress supplies its scope. */
 export function bindCatalogScope(required: { database: ReturnType<typeof bindServerDatabase>; safetyDb: SafetySqlDatabase; clock: ClockPort; ids: IdPort; observer: ObserverPort; timezone: string }) {
     const repo = createSqlWorkspaceRepo({ db: required.database.workspace }, { observer: required.observer });
-    return { accountBindings: repo, workspaces: createSqlWorkspaceListing({ db: required.database.workspace, observer: required.observer }),
+    return { accountBindings: { ...repo, rememberConnection: (input: { scope: Scope; connectionId: string }) => rememberWorkspaceConnection({ db: required.database.workspace, ...input }) }, workspaces: createSqlWorkspaceListing({ db: required.database.workspace, observer: required.observer }),
         brand: { repo: createSqlBrandRepo({ db: required.database.workspace }), clock: required.clock },
         jobs: createSqlScopedJobs({ database: required.database.unit, clock: required.clock, observer: required.observer }),
         paidSending: createSqlPaidSendingAllowances({ db: required.safetyDb, clock: required.clock, observer: required.observer, timezone: required.timezone }),
