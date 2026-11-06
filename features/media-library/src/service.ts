@@ -49,6 +49,26 @@ export function createMediaLibrary(required: Dependencies, optional?: { observer
       if (!query.ok) return query;
       return boundary({ context: input.context, operation: 'media.list', run: async () => required.media.list({ context: input.context, query: query.value }, options) }, optional);
     },
+    async updateDetails(input, options) {
+      const context = checkContext({ context: input.context, options });
+      if (!context.ok) return context;
+      return boundary({ context: input.context, operation: 'media.updateDetails', run: () => required.media.updateDetails(input, options) }, optional);
+    },
+    async trash(input, options) {
+      const context = checkContext({ context: input.context, options });
+      if (!context.ok) return context;
+      return boundary({ context: input.context, operation: 'media.trash', run: () => required.media.trash(input, options) }, optional);
+    },
+    async restore(input, options) {
+      const context = checkContext({ context: input.context, options });
+      if (!context.ok) return context;
+      return boundary({ context: input.context, operation: 'media.restore', run: () => required.media.restore(input, options) }, optional);
+    },
+    async purge(input, options) {
+      const context = checkContext({ context: input.context, options });
+      if (!context.ok) return context;
+      return boundary({ context: input.context, operation: 'media.purge', run: () => required.media.purge(input, options) }, optional);
+    },
     async recordProvenance(input, options) {
       const context = checkContext({ context: input.context, options });
       if (!context.ok) return context;

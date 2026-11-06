@@ -41,6 +41,8 @@ export interface SqlSession extends UnitOfWork {
   }): Promise<{ rows: Row[]; rowCount: number | null }>;
 }
 
+export { mediaStatusSchema, mediaItemSchema, mediaPageSchema, mediaDetailsSchema } from './api/index.js';
+export type { MediaItem, MediaPage, MediaDetails } from './api/index.js';
 export { assistantUsageSchema, assistantProviderSchema, assistantRuntimeSchema, modelProtocolSchema } from './api/index.js';
 export type { AssistantProvider, AssistantUsage, ModelProtocol } from './api/index.js';
 export { modelProviderSchema } from './addons/index.js';

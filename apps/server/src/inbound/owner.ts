@@ -26,6 +26,8 @@ import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { Conversations } from '../conversations.js';
 import type { OwnerRunPort } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
+import { listOwnerMedia, ownerMediaResource } from './media.js';
+import type { OwnerMedia } from './media.js';
 import type { bindAlerts } from '../composition/alerts.js';
 
 /** Existing owning repositories/exchange; tests inject the same public memory adapters. */
@@ -45,6 +47,7 @@ export interface OwnerServices {
         start(required: Parameters<OwnerRunPort['start']>[0], optional?: Omit<AssistantRunRequest, 'prompt'>): ReturnType<OwnerRunPort['start']>;
     };
     media?: Pick<MediaLibrary, 'uploadImage'>;
+    mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
@@ -258,6 +261,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'POST /api/safety/halt': return halt(required);
         case 'POST /api/alerts/acknowledge': return acknowledgeAlert(required);
         case 'POST /api/attachments': return uploadAttachment(required);
+        case 'GET /api/media': return required.services.mediaLibrary ? listOwnerMedia({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
         case 'POST /api/runs': return startRun(required);
         case 'GET /api/conversations': return conversationList(required);
         case 'POST /api/conversations': return conversationCreate(required);
@@ -313,6 +317,7 @@ async function ownerToolResource(required: OwnerInput & { tools: OmTools }): Pro
 async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
     if (/^\/api\/runs\/[^/]+\/surfaces$/.test(required.request.path)) return surfaceAcknowledgement(required);
     if (required.request.path.startsWith('/api/runs/')) return runRequest(required);
+    if (required.request.path.startsWith('/api/media/')) return required.services.mediaLibrary ? ownerMediaResource({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
     if (required.request.path.startsWith('/api/conversations/')) return conversationRead(required);
     const match = /^\/api\/(campaigns|safety\/approvals)\/([^/]+)(\/answer)?$/.exec(required.request.path);
     if (!match) return { status: 503, body: localFailure({ message: 'Owner operation unavailable in local sandbox' }) };
@@ -325,6 +330,8 @@ async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
         default: return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable for owner resource' }) };
     }
 }
+
+function mediaUnavailable(): HttpResponse { return { status: 503, body: localFailure({ message: 'Media unavailable on this server' }) }; }
 
 /** Owner authentication precedes this lazy raw read. Sniffed media admission ignores Content-Type.
  * @complexity One <=1 MiB upload, no retry; fixed failures never include filenames or upstream text.

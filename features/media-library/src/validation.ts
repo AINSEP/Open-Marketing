@@ -44,7 +44,8 @@ export const renditionSchema = z.strictObject({ id: idSchema, workspaceId: idSch
 export const cropRequestSchema = z.strictObject({ assetId: idSchema, placement: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), presetVersion: z.number().int().min(1).max(10000) });
 export const cropSchema = cropRequestSchema.extend({ cropId: idSchema, rendition: renditionSchema })
   .refine(value => value.rendition.assetId === value.assetId);
-export const querySchema = pageQuerySchema;
+export const querySchema = pageQuerySchema.extend({ status: z.enum(['active', 'trashed']).optional() });
+export const detailsSchema = z.strictObject({ title: z.string().min(1).max(2048).optional(), alt: z.string().max(4096).optional(), caption: z.string().max(16000).optional(), credit: z.string().max(4096).optional() });
 export const linkSchema = z.strictObject({ provenance: provenanceSchema, assetId: idSchema.optional() });
 export const costSchema = z.strictObject({ observationId: idSchema, operationId: idSchema, amount: moneySchema,
   kind: z.enum(['estimated', 'actual', 'correction']), correctionOf: idSchema.optional() })

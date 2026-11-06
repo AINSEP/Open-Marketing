@@ -320,11 +320,44 @@ async function attachmentRunFixture() {
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }),
         ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }, { now: () => 1000 }) });
     const launch = vi.fn<Parameters<typeof runs.start>[0]['launch']>(async input => ({ ok: true, value: { runId: input.runId, status: 'pending', conversationId: input.conversationId } }));
-    return { ...f, runs, launch, conversations, deps, asset: asset.media, foreign: foreign.media,
+    return { ...f, media, runs, launch, conversations, deps, asset: asset.media, foreign: foreign.media,
         ref: { path: asset.media.id, name: 'caller-name.png', kind: 'image' as const, size: 1 },
         cli() { modelContext = { settings: { mode: 'cli', model: 'fixture-model', runtimeId: 'fixture-cli', provider: 'fixture-plugin', connectionId: null }, messages: [] }; },
         sandbox() { modelContext = { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, messages: [] }; } };
 }
+it('lets the owner browse, edit, trash, restore and delete media over HTTP', async () => {
+    const f = await attachmentRunFixture();
+    f.services.mediaLibrary = f.media;
+    const headers = { authorization: 'Bearer ' + f.token };
+    const get = (path: string) => fetch(f.origin + path, { headers });
+    const id = f.asset.id;
+    try {
+        expect((await fetch(f.origin + '/api/media')).status).toBe(401);
+        expect((await fetch(f.origin + '/api/media/' + id + '/content')).status).toBe(401);
+        const list = await (await get('/api/media?limit=10')).json() as { value: { items: { id: string; filename: string; status: string }[] } };
+        expect(JSON.stringify(list)).not.toMatch(/sha256|storageKey/);
+        expect(list.value.items.find(item => item.id === id)).toMatchObject({ filename: 'canonical.png', status: 'active' });
+        const image = await get('/api/media/' + id + '/content');
+        expect(image.status).toBe(200);
+        expect(image.headers.get('content-type')).toBe('image/png');
+        expect(image.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(new Uint8Array(await image.arrayBuffer())).toEqual(attachmentBytes);
+        expect((await get('/api/media/' + f.foreign.id + '/content')).status).toBe(404);
+        const details = { title: 'Renamed', alt: 'Alt', caption: '', credit: '' };
+        expect(await (await f.post({ path: '/api/media/' + id + '/details', body: details })).json()).toMatchObject({ ok: true, value: { title: 'Renamed', alt: 'Alt' } });
+        expect((await f.post({ path: '/api/media/' + id + '/details', body: { ...details, title: ' ' } })).status).toBe(400);
+        expect(await (await f.post({ path: '/api/media/' + id + '/trash', body: {} })).json()).toMatchObject({ ok: true, value: { status: 'trashed' } });
+        expect((await get('/api/media/' + id + '/content')).status).toBe(200);
+        expect((await (await get('/api/media?status=trashed')).json() as { value: { items: { id: string }[] } }).value.items.map(item => item.id)).toEqual([id]);
+        expect(await (await f.post({ path: '/api/media/' + id + '/restore', body: {} })).json()).toMatchObject({ ok: true, value: { status: 'active' } });
+        expect((await f.post({ path: '/api/media/' + id + '/purge', body: {} })).status).not.toBe(200);
+        await f.post({ path: '/api/media/' + id + '/trash', body: {} });
+        expect(await (await f.post({ path: '/api/media/' + id + '/purge', body: {} })).json()).toEqual({ ok: true, value: { purged: true } });
+        expect((await get('/api/media/' + id + '/content')).status).toBe(404);
+        expect((await f.post({ path: '/api/media/' + id + '/unknown', body: {} })).status).toBe(400);
+    } finally { await f.close(); }
+});
+
 it('rejects missing/foreign attachments and partial-invalid batches before acceptance or launch', async () => {
     const f = await attachmentRunFixture();
     try {
