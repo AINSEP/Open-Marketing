@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Start the desktop app, rebuilding only when tracked or untracked source changed since the last build.
  * Paused campaign creation is on by default here; OM_CAMPAIGN_WRITES=off npm run desktop turns it off.
- * Flags: --build forces a rebuild; --build-only rebuilds without starting; --dry-run only reports. */
+ * Flags: --build forces a rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports. */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ function sourceState() {
 const state = sourceState();
 const current = existsSync(stampFile) && readFileSync(stampFile, 'utf8') === state;
 const buildOnly = process.argv.includes('--build-only');
-const needsBuild = buildOnly || process.argv.includes('--build') || !current;
+const needsBuild = !process.argv.includes('--no-build') && (buildOnly || process.argv.includes('--build') || !current);
 if (process.argv.includes('--dry-run')) {
     console.log(needsBuild ? 'Would rebuild, then start' : 'Up to date: would start without building');
     process.exit(0);
