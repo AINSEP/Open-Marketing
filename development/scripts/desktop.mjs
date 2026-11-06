@@ -26,10 +26,10 @@ function sourceState() {
 /** Use the cloud build of this exact commit when nothing local differs; otherwise build locally.
  * Waits for a build still running. Needs the GitHub CLI; any failure falls back to the local build. */
 function downloadCloudBuild() {
-    if (git(['status', '--porcelain', '--', ...paths]).trim()) { console.log('Local changes: building here, one package at a time.'); return false; }
-    const commit = git(['rev-parse', 'HEAD']).trim();
-    const listed = spawnSync('gh', ['run', 'list', '--workflow', 'desktop-build.yml', '--commit', commit, '--limit', '1', '--json', 'databaseId,status,conclusion'], { cwd: root, encoding: 'utf8' });
-    const cloudRun = listed.status === 0 ? JSON.parse(listed.stdout || '[]')[0] : undefined;
+    if (git({ args: ['status', '--porcelain', '--', ...paths] }).trim()) { console.log('Local changes: building here, one package at a time.'); return false; }
+    const commit = git({ args: ['rev-parse', 'HEAD'] }).trim();
+    const listed = spawnSync('gh', ['run', 'list', '--commit', commit, '--limit', '10', '--json', 'databaseId,status,workflowName'], { cwd: root, encoding: 'utf8' });
+    const cloudRun = listed.status === 0 ? JSON.parse(listed.stdout || '[]').find(item => item.workflowName === 'desktop-build') : undefined;
     if (!cloudRun) { console.log('No cloud build for this commit: building here, one package at a time.'); return false; }
     console.log('Getting the cloud build for ' + commit.slice(0, 8) + '...');
     if (cloudRun.status !== 'completed' && run({ command: 'gh', args: ['run', 'watch', String(cloudRun.databaseId), '--exit-status'] })) return false;
