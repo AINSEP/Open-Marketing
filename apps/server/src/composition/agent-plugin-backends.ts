@@ -639,13 +639,31 @@ function reportingOutputScope(required: { execution: Execution; output: unknown 
     return { ok: true, value: required.output };
 }
 
+/** Names the first fence a deployment target failed, with no secrets, so the agent and owner can act on it. @complexity Fixed port reads. */
+async function destinationRefusal(required: { dependencies: Dependencies; context: CallContext; target: NeutralCampaignLaunch['targets'][number] }, optional?: CallOptions): Promise<string> {
+    const { dependencies, context, target } = required;
+    const prefix = 'Paused deployment refused for ' + target.pluginId + ': ';
+    if (optional?.signal?.aborted) return prefix + 'the request was cancelled';
+    const state = await dependencies.state({ context, pluginId: target.pluginId });
+    if (!state) return prefix + 'plugin state unavailable';
+    if (!state.enabled) return prefix + 'plugin is turned off';
+    if (!state.admitted) return prefix + 'plugin is unadmitted';
+    const capability = capabilityAdmission({ state, pluginId: target.pluginId, name: 'campaign.create-paused.v1' });
+    if (capability) return prefix + capability;
+    const found = await dependencies.accounts.find({ context, externalAccountId: target.accountId }, optional);
+    if (!found.ok) return prefix + 'account link lookup failed (' + found.error.code + ')';
+    if (!found.value) return prefix + 'account is not linked to this workspace';
+    if (found.value.connectionId !== target.connectionId) return prefix + 'account is linked through a different connection';
+    return prefix + 'plugin changed during the check; try again';
+}
+
 /** One reviewed constituent per target; translators receive call-local read-only effects and cancellation.
  * @complexity Bounded bundle/catalog reads plus the translator's bounded preparation reads; metadata <=64 KiB. */
 async function prepareDestination(required: { dependencies: Dependencies; context: CallContext; campaign: NeutralCampaignLaunch; operationId: string; target: NeutralCampaignLaunch['targets'][number] }, optional?: CallOptions): Promise<Outcome<{ constituent: CampaignConstituent; evidence: CampaignValidationEvidence }>> {
     const { dependencies, context, target } = required;
     const execution = await pluginExecution({ dependencies, context, pluginId: target.pluginId,
         connection: { connectionId: target.connectionId, accountId: target.accountId }, effects: ['read'], capabilityId: 'campaign.create-paused.v1' }, optional);
-    if (!execution) return localFailure({ message: 'Plugin unadmitted or account binding not current: ' + target.pluginId });
+    if (!execution) return localFailure({ message: await destinationRefusal({ dependencies, context, target }, optional) });
     const { state } = execution;
     const resolved = campaignMetadata({ dependencies, context, target, state });
     if (!resolved.ok) return resolved;
