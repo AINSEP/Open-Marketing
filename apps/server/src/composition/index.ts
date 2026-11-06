@@ -319,6 +319,7 @@ export async function bootServer(required: {
         const integrations = bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
             observer: required.observer, io: required.io, stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY,
             providers,
+            connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }),
             agentPluginState: async input => resources.addons?.agentPluginState(input) ?? null,
             readCredentialCards: async input => resources.addons?.readCredentialCards(input) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
@@ -530,6 +531,7 @@ async function failedBoot(required: { resources: BootResources; context?: CallCo
  */
 export function bindServerIntegrations(required: {
     db: CampaignSqlPort; clock: ClockPort; ids: IdPort; observer: ObserverPort; io: ServerBootIo; stateRoot: string; masterHex?: string;
+    connected?: IntegrationDependencies['connected'];
     providers?: ReadonlyMap<string, IntegrationOAuthProvider>; redirectUri?: () => string | null;
     agentPluginState?: NonNullable<ReturnType<typeof bindBootAddons>>['agentPluginState'];
     readCredentialCards?: IntegrationDependencies['readCredentialCards']; readCredentialAsset?: IntegrationDependencies['readCredentialAsset'];
@@ -553,7 +555,7 @@ export function bindServerIntegrations(required: {
     const http = required.io.oauth;
     const dependencies = http ? { ...http, providers, clock: required.clock, sealer, observer: required.observer } : undefined;
     const broker: CredentialBrokerPort = createCredentialBroker({ repo, sealer, locks, audit, refresh: dependencies ? { refresh: (input, options) =>
-        createJiniCredentialRefresh({ ...dependencies, clientCredentials: { repo, broker } }).refresh(input, options) } : undefined });
+        createJiniCredentialRefresh({ ...dependencies, refreshStorage: { repo, leases: locks }, clientCredentials: { repo, broker } }).refresh(input, options) } : undefined });
     let oauth: OAuthClientPort | undefined;
     const build = () => createCredentialService({ repo, sealer, keyring, locks, audit, clock: required.clock, challengeRules: oauthChallengeRules({ providers }),
         oauth: {
@@ -562,7 +564,7 @@ export function bindServerIntegrations(required: {
                 if (!dependencies || !redirect || providers.size === 0) return localFailure({ message: 'OAuth configuration unavailable' });
                 oauth ??= createJiniOAuthClient({ ...dependencies, clientCredentials: { repo, broker }, pending, randomBytesFn, ids: required.ids, allowedReturnUris: [redirect], challengeRules: oauthChallengeRules({ providers }),
                     allowedAuthorizationOrigins: [...providers.values()].map(value => new URL(value.provider.authorizationEndpoint!).origin),
-                    bindings: ({ standard }) => createVendorOAuthBindings({ standard, providers, repo, broker, sealer, readCredentialCards: required.readCredentialCards,
+                    bindings: ({ standard }) => createVendorOAuthBindings({ locks, standard, providers, repo, broker, sealer, readCredentialCards: required.readCredentialCards,
                         pending, randomBytesFn, clock: required.clock, http: dependencies, observer: required.observer,
                         agentPluginState: required.agentPluginState, loadModule: required.io.agentPlugins?.loadModule, moduleDigest: required.io.agentPlugins?.moduleDigest,
                         deadline: { create({ timeoutMs }) {
@@ -580,7 +582,7 @@ export function bindServerIntegrations(required: {
     const current = () => cached ?? (providers.size > 0 ? (cached = build()) : build());
     const service = { beginConnect: (i, o) => current().beginConnect(i, o), completeConnect: (i, o) => current().completeConnect(i, o),
         connectStatus: (i, o) => current().connectStatus(i, o), revoke: (i, o) => current().revoke(i, o) } satisfies IntegrationDependencies['service'];
-    return createIntegrations({ repo, sealer, locks, audit, broker, service, db: required.db, observer: required.observer, redirectUri: required.redirectUri, oauthProviders: providers,
+    return createIntegrations({ connected: required.connected, repo, sealer, locks, audit, broker, service, db: required.db, observer: required.observer, redirectUri: required.redirectUri, oauthProviders: providers,
         readCredentialCards: required.readCredentialCards, readCredentialAsset: required.readCredentialAsset });
 }
 
@@ -706,7 +708,7 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
             pluginState: input => binding.agentPluginState(input),
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
-    binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
+    binding = bindServerAddons({ ...required, registryPackages: ['@jini-ai/agent-plugins/higgsfield-media'], projectRoot: required.io.projectRoot,
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
         sessions: required.io.addonSessions ?? federation ?? unavailableAddonSessions(),
         audit: { async record(input) {
@@ -734,4 +736,10 @@ async function bootExtraDefinitions(required: { sources: readonly ({ definitions
         value.push(...(extra?.value ?? []));
     }
     return { ok: true, value };
+}
+
+/** Activate through the existing lifecycle, which reloads all of this plugin's MCP bindings. */
+async function enableConnectedPlugin(required: { context: CallContext; pluginId: string; addons?: NonNullable<ReturnType<typeof bindBootAddons>>['addons'] }): Promise<Outcome<unknown>> {
+    if (!required.addons) return localFailure({ message: 'Add-ons unavailable' });
+    return required.addons.setEnabled({ context: required.context, request: { kind: 'agent-plugin', id: required.pluginId, enabled: true } });
 }

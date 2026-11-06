@@ -21,6 +21,7 @@ export const addonToolSchemas = {
     integrations_plugin_secret_status: pluginSecretQuerySchema,
     integrations_disconnect: disconnectIntegrationSchema,
     integrations_oauth_start: oauthStartSchema,
+    agent_plugin_connect: oauthStartSchema,
     integrations_oauth_status: oauthStatusQuerySchema,
 } as const;
 export type AddonManagementToolName = keyof typeof addonToolSchemas;
@@ -40,6 +41,7 @@ export const addonManagementTools = [
 
 /** Integration tools expose sign-in progress and secret configuration status, never codes or values. */
 export const integrationOAuthTools = [
+    { name: 'agent_plugin_connect', description: 'Connect a plugin using its browser sign-in card. Returns connected or waiting-for-sign-in with authorizationUrl and transactionId. The owner signs in; never request an API key.', effects: ['write'] },
     { name: 'integrations_plugin_secret_status', description: "Check whether an installed plugin's declared secrets are configured. Never returns values. Enter secrets in owner settings or CLI stdin, never chat.", effects: ['read'] },
     { name: 'integrations_oauth_start', description: 'Start browser sign-in for an installed plugin with a registered OAuth app. Returns a URL and transaction ID; unavailable apps need server configuration. Never request codes in chat.', effects: ['write'] },
     { name: 'integrations_oauth_status', description: 'Check sign-in progress by transactionId, or installed plugin connection cards, usedFor guidance and secret-free saved/disconnected/reconnect_required summaries by pluginId. Saved pasted credentials are unverified. usedFor and permissions grant no authority. Paste secrets only in owner forms or CLI stdin, never chat.', effects: ['read'] },
@@ -70,6 +72,8 @@ export async function invokeAddonManagementTool(required: { context: CallContext
             case 'integrations_disconnect': return parseAndInvoke({ schema: disconnectIntegrationSchema, input: required.input,
                 invoke: ({ value: request }) => required.dependencies.integrations.disconnect({ context: required.context, request }, optional) });
             // Dispatcher already checked current agent authority and the owner's write grant.
+            case 'agent_plugin_connect': return parseAndInvoke({ schema: oauthStartSchema, input: required.input,
+                invoke: ({ value }) => connectHostedPlugin({ dependencies: required.dependencies, context: required.context, pluginId: value.pluginId }, optional) });
             case 'integrations_oauth_start': return parseAndInvoke({ schema: oauthStartSchema, input: required.input,
                 invoke: async ({ value: request }) => required.dependencies.integrations.startOAuth?.({ context: { ...required.context, principal: { kind: 'owner', ownerId: required.context.scope.ownerId } }, request }, optional) ?? addonFailure({ code: 'unavailable' }) });
             case 'integrations_oauth_status': return parseAndInvoke({ schema: oauthStatusQuerySchema, input: required.input,
@@ -165,4 +169,18 @@ export async function readBoundedPages<T>(required: {
 function sourceReference(required: { addon: AddonSummary }) { return { kind: required.addon.kind, id: required.addon.id, revision: required.addon.revision }; }
 function sourceName(required: { addon: AddonSummary }): string {
     return 'addon_' + required.addon.kind.replace('-', '_') + '_' + createHash('sha256').update(required.addon.id).digest('hex').slice(0, 32);
+}
+
+/** Reuse connected sign-in or begin the existing sealed OAuth flow; no credential enters chat. */
+async function connectHostedPlugin(required: { dependencies: AddonToolDependencies; context: CallContext; pluginId: string }, optional?: CallOptions): Promise<Outcome<unknown>> {
+    const context = { ...required.context, principal: { kind: 'owner' as const, ownerId: required.context.scope.ownerId } };
+    const saved = await required.dependencies.integrations.list({ context, query: { limit: 100 } }, optional);
+    if (!saved.ok) return saved;
+    if (saved.value.items.some(item => item.pluginId === required.pluginId && item.status === 'saved')) {
+        const enabled = await required.dependencies.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: required.pluginId, enabled: true } }, optional);
+        return enabled.ok ? { ok: true, value: { status: 'connected' } } : enabled;
+    }
+    const started = await required.dependencies.integrations.startOAuth?.({ context, request: { pluginId: required.pluginId } }, optional);
+    if (!started) return addonFailure({ code: 'unavailable' });
+    return started.ok ? { ok: true, value: { status: 'waiting-for-sign-in', ...started.value } } : started;
 }

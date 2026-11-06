@@ -65,8 +65,9 @@ export function createOAuthHttp(_required: Record<string, never>): OAuthHttpPort
         const endpoint = new URL(String(url));
         const metaGet = init.method === 'GET' && init.body === undefined && endpoint.origin === 'https://graph.facebook.com'
             && ['/v26.0/oauth/access_token', '/v26.0/debug_token'].includes(endpoint.pathname) && !endpoint.username && !endpoint.password && !endpoint.hash;
-        if (!metaGet && (init.method !== 'POST' || typeof init.body !== 'string')) throw new Error('Invalid OAuth request');
-        return guardedFetch({ client, url: String(url), timeoutMs: 15000 }, { method: metaGet ? 'GET' : 'POST', headers: init.headers,
+        const read = metaGet || isOAuthDiscoveryRead({ endpoint, init });
+        if (!read && (init.method !== 'POST' || typeof init.body !== 'string')) throw new Error('Invalid OAuth request');
+        return guardedFetch({ client, url: String(url), timeoutMs: 15000 }, { method: read ? 'GET' : 'POST', headers: init.headers,
             body: typeof init.body === 'string' ? init.body : undefined, signal: init.signal ?? undefined, redirect: 'error', totalDeadlineMs: 15000 });
     } };
 }
@@ -180,4 +181,10 @@ export function readAddonYaml(required: { yaml: string }): unknown {
     const document = parseDocument(required.yaml, { schema: 'core', uniqueKeys: true, strict: true, resolveKnownTags: false });
     if (document.errors.length || document.warnings.length) throw new Error('Invalid skill YAML');
     return document.toJS({ maxAliasCount: 0 }) as unknown;
+}
+
+/** RFC discovery is the only generic OAuth GET; token and registration requests remain POST. */
+function isOAuthDiscoveryRead(required: { endpoint: URL; init: RequestInit }): boolean {
+    return required.init.method === 'GET' && required.init.body === undefined && required.endpoint.protocol === 'https:'
+        && !required.endpoint.search && /^\/\.well-known\/oauth-(authorization-server|protected-resource)$/.test(required.endpoint.pathname);
 }
