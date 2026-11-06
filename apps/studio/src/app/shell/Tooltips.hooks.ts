@@ -40,6 +40,11 @@ function decorateTooltip(required: { element: HTMLElement }): void {
 
 function refreshTooltip(required: { element: HTMLElement; attribute: string | null }): void {
   const title = required.element.getAttribute('title');
+  if (required.attribute === 'title' && !title) {
+    required.element.classList.remove('jini-tooltip');
+    delete required.element.dataset.tooltip;
+    return;
+  }
   if (required.attribute === 'title' && title && required.element.dataset.tooltip !== title) required.element.dataset.tooltip = title;
   decorateTooltip({ element: required.element });
 }

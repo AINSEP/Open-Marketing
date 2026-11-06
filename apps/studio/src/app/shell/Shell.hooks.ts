@@ -18,12 +18,16 @@ export interface NavGroup { readonly label: string; readonly id: string; readonl
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {
   const appearance = useAppearance(required.appearance ?? { root: null, storage: null });
-  const target = usePortSnapshot(required.navigation);
+  const originalTarget = usePortSnapshot(required.navigation);
+  const target = originalTarget === "connections" || originalTarget === "/addons/integrations" ? "/addons/agent-plugins" : originalTarget;
+  useEffect(() => {
+    if (originalTarget !== target && required.doc?.defaultView) required.doc.defaultView.location.hash = target;
+  }, [originalTarget, target, required.doc]);
   const session: ChatState = usePortSnapshot(required.session);
-  const sidebar = useSidebar({ ...required, target });
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [error, setError] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
+  const sidebar = useSidebar({ ...required, target, chatOpen });
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const controller = required.runtime.abort();
@@ -41,11 +45,11 @@ export function useShell(required: ShellProps) {
   }, [required.api, required.runtime, required.session]);
   useEffect(() => {
     headingRef.current?.focus();
-    required.navigation.rendered({ target });
+    required.navigation.rendered({ target: originalTarget });
     return required.navigation.subscribe({ listener: () => {
-      if (required.navigation.getSnapshot() === target) required.navigation.rendered({ target });
+      if (required.navigation.getSnapshot() === originalTarget) required.navigation.rendered({ target: originalTarget });
     } });
-  }, [target, required.navigation]);
+  }, [originalTarget, required.navigation]);
   const toggleChat = (): void => setChatOpen(value => !value);
   const openChat = (): void => setChatOpen(true);
   const route = { target };
@@ -63,11 +67,19 @@ function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
 /** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
  * Fixed navigation is linear in 12 links; there is no registry or routing ownership change.
  */
-function useSidebar(required: ShellProps & { target: StudioNavigationTarget }) {
+function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean }) {
   const storage = required.appearance?.storage ?? null;
   const [rail, setRail] = useState(() => readRail({ storage }));
+  const compact = useCompactDock(required);
+  const forced = required.chatOpen && compact;
+  const [override, setOverride] = useState<boolean | null>(null);
+  useEffect(() => { setOverride(null); }, [forced]);
+  const effectiveRail = override ?? (rail || forced);
   const [closed, setClosed] = useState<readonly string[]>([]);
-  const toggleRail = useCallback((): void => setRail(value => !value), []);
+  const toggleRail = useCallback((): void => {
+    if (forced) setOverride(value => !(value ?? true));
+    else setRail(value => !value);
+  }, [forced]);
   useEffect(() => {
     try { storage?.setItem("om.sidebar-rail.v1", String(rail)); }
     catch { /* Restricted storage does not disable the visible toggle. */ }
@@ -80,8 +92,8 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget }) {
       onClick: navigationClick({ target: route, navigation: required.navigation }),
     })),
   }));
-  return { rail, toggleRail, groups, groupLabel: NAV_GROUPS.find(group => group.targets.includes(required.target))?.label,
-    toggleLabel: rail ? "Expand sidebar" : "Collapse sidebar" };
+  return { rail: effectiveRail, toggleRail, groups, groupLabel: NAV_GROUPS.find(group => group.targets.includes(required.target))?.label,
+    toggleLabel: effectiveRail ? "Expand sidebar" : "Collapse sidebar" };
 }
 
 /** Add-on hash links use the controller's validated browser-listen path, as before this redesign.
@@ -112,4 +124,17 @@ function connectionLabels(required: { snapshot: StudioSnapshot | null; error: st
     unavailable: { state: "unavailable", badge: "Unavailable", sidebar: "Server unavailable" },
   };
   return labels[required.snapshot.mode];
+}
+
+/** Temporarily free page width for a docked assistant without overwriting the saved rail choice. */
+function useCompactDock(required: ShellProps): boolean {
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const query = required.appearance?.matchMedia?.('(min-width: 901px) and (max-width: 1171.98px)');
+    if (!query) return;
+    const sync = (): void => { setCompact(query.matches); };
+    sync(); query.addEventListener?.('change', sync);
+    return () => query.removeEventListener?.('change', sync);
+  }, [required.appearance?.matchMedia]);
+  return compact;
 }
