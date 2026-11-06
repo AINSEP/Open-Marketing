@@ -32,7 +32,7 @@ function modelChoices(required: { declaration?: ModelProvider }) {
 }
 function summary(required: { conversation: ChatConversation }): ConversationSummary {
  const c = required.conversation;
- return { conversationId: c.id, title: c.title ?? 'New chat', createdAt: c.createdAt, updatedAt: c.updatedAt };
+ return { conversationId: c.id, title: c.title ?? 'New chat', createdAt: c.createdAt, updatedAt: c.updatedAt, ...(typeof c.messageCount === 'number' ? { messageCount: c.messageCount } : {}) };
 }
 /** A chat takes its name from its first message unless it already has one, and a manual name always wins.
  * @returns The conversation as stored after any rename. @complexity O(prompt length), one write. */
