@@ -1,6 +1,6 @@
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
-import { ChatSettingsDialog, JiniChatProvider } from '@jini-ai/chat/react';
-import { RemixIcon, PopoverItem, PopoverMenu } from '@jini-ai/ui';
+import { ChatSettingsDialog, JiniChatProvider, ConversationList } from '@jini-ai/chat/react';
+import { RemixIcon } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
@@ -39,22 +39,13 @@ function ChatHeader({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneM
   return <header className="jini-chat-pane__header om-chat-header">
     <div className="jini-chat-pane__heading"><h2 className="jini-chat-pane__title" title={chat.title}>{chat.title}</h2></div>
     {chat.subagents && <span className="om-chat-subagents" role="status"><InfoTip label="This chat can use subagents" placement="bottom" icon={<RemixIcon name="group-line" size={18} />} /></span>}
-    <div className="om-chat-history" ref={chat.history.containerRef}>
-      <button className="om-chat-icon" type="button" onClick={chat.history.toggle} disabled={chat.busy} aria-label="Chat history" title="Chat history" aria-haspopup="dialog" aria-expanded={chat.history.open}><RemixIcon name="chat-3-line" size={18} /></button>
-      {chat.history.open && <PopoverMenu className="om-chat-history-menu"><div role="dialog" aria-label="Chat history">
-        <PopoverItem label="New chat" onClick={chat.history.create} />
-        {chat.history.items.map(renderConversation)}
-      </div></PopoverMenu>}
-    </div>
+    <div className="om-chat-history"><ConversationList conversations={chat.history.items} activeConversationId={chat.state.conversationId} onSelect={chat.history.select} onCreate={chat.history.create} onRename={chat.history.rename} onDelete={chat.history.remove} onSearch={chat.history.search} createDisabled={chat.busy} triggerLabel="Chat history" /></div>
     <button className="om-chat-icon" type="button" onClick={chat.settings.show} aria-label="Chat settings" title="Chat settings"><RemixIcon name="settings-3-line" size={18} /></button>
     <button className="om-chat-icon" type="button" onClick={chat.toggle} aria-label="Close assistant" title="Close assistant"><RemixIcon name="close-line" size={18} /></button>
   </header>;
 }
 function SelectedPlugins({ chat }: { chat: OMChatPaneModel }) {
   return chat.selectedPlugins.length ? <div className="om-chat-plugins" aria-label="Selected add-ons"><span>Using:</span>{chat.selectedPlugins.map(renderPlugin)}</div> : null;
-}
-function renderConversation(conversation: OMChatPaneModel['history']['items'][number]) {
-  return <PopoverItem key={conversation.id} label={conversation.label} selected={conversation.selected} onClick={conversation.onClick} />;
 }
 function renderPlugin(plugin: OMChatPaneModel['selectedPlugins'][number]) {
   return <button type="button" key={plugin.id} onClick={plugin.remove} aria-label={'Remove ' + plugin.label}>{plugin.label} ×</button>;

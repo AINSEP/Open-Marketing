@@ -66,7 +66,7 @@ describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' 
       f.release(); await r.done;
       expect(r.completions()).toBe(1); expect(r.statuses.at(-1)).toBe('succeeded'); expect(r.errors).toEqual([]);
       expect(r.events).toContainEqual({ kind: 'usage', durationMs: 8000, inputTokens: undefined, outputTokens: undefined, costUsd: .07 });
-      expect(r.events).toContainEqual({ kind: 'ext', name: 'om.usage-evidence', data: {} });
+      expect(r.events).toContainEqual({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'estimated', complete: false, totalCostUsdMicros: '580000' } });
       expect(f.starts()).toBe(1); await vi.waitFor(() => expect(f.host.pending()).toBe(0));
     } finally { f.release(); f.session.dispose(); }
   });
