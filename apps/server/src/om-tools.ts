@@ -78,8 +78,8 @@ function descriptor(required: { definition: OmToolDefinition }): ToolDescriptor 
 export function listOmTools(required: { definitions: readonly OmToolDefinition[]; query?: string; limit: number }): Outcome<readonly ToolDescriptor[]> {
     const parsed = parseBoundary({ schema: toolSearchSchema, input: { query: required.query, limit: required.limit } });
     if (!parsed.ok) return parsed;
-    const query = parsed.value.query?.toLowerCase() ?? '';
-    const items = required.definitions.filter(tool => (tool.name + ' ' + tool.description).toLowerCase().includes(query))
+    const words = parsed.value.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+    const items = required.definitions.filter(tool => words.every(word => (tool.name + ' ' + tool.description).toLowerCase().includes(word)))
         .slice(0, parsed.value.limit).map(definition => descriptor({ definition }));
     return { ok: true, value: items };
 }
@@ -613,7 +613,7 @@ function resultOf(required: { operation: Operation }): Outcome<ToolResult> {
 export const discoveryTools: readonly ToolDescriptor[] = [
     { name: 'search_tools', description: 'Find available OM tools by name or description. Returns bounded descriptors; unavailable capabilities are absent.',
         effects: ['read'], inputSchema: toolInputSchema({ schema: toolSearchSchema }) },
-    { name: 'describe_tool', description: 'Read one OM tool schema before calling it. Unknown or disconnected tools return a typed failure.',
+    { name: 'describe_tool', description: 'Read a tool schema only when search_tools did not supply it. Unknown or disconnected tools return a typed failure.',
         effects: ['read'], inputSchema: toolInputSchema({ schema: z.strictObject({ name: idSchema }) }) },
     { name: 'execute_tool', description: 'Execute a discovered OM tool with exact input and a stable operationId. Writes may wait for the owner card; completion returns the actual output.',
         effects: ['write'], inputSchema: toolInputSchema({ schema: toolCallSchema }) },
@@ -679,7 +679,7 @@ function ownerReadDefinitions(required: { services: OwnerServices; chartProvider
             invoke: ({ context, signal }) => services.safety.getGenerationAllowanceView({ context }, { signal }) }),
         serviceDefinition({ name: 'om_assistant_settings_get', capability: 'Assistant selection', schema: empty, policy: 'read', ownerRoute: 'assistantSettings', outputSchema: routes.assistantSettings.schema,
             invoke: async ({ context }) => services.conversations?.settings({ context }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
-        serviceDefinition({ name: 'om_conversations_list', capability: 'Conversation list', schema: pageQuerySchema.extend({ limit: z.number().int().min(1).max(10) }), policy: 'read', ownerRoute: 'conversations', outputSchema: routes.conversations.schema,
+        serviceDefinition({ name: 'om_conversations_list', capability: 'Conversation list and history search', schema: pageQuerySchema.extend({ query: z.string().trim().max(200).optional(), limit: z.number().int().min(1).max(10) }), policy: 'read', ownerRoute: 'conversations', outputSchema: routes.conversations.schema,
             invoke: async ({ context, value: query }) => services.conversations?.list({ context, query }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
         serviceDefinition({ name: 'om_conversations_get', capability: 'Conversation history (64 KiB output; reduce limit if exceeded)', schema: pageQuerySchema.extend({ id: resourceId, limit: z.number().int().min(1).max(5) }), policy: 'read', ownerRoute: 'conversation', outputSchema: routes.conversation.schema,
             invoke: async ({ context, value: { id: conversationId, ...query } }) => services.conversations?.read({ context, conversationId, query }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
@@ -823,6 +823,8 @@ function assistantDefinitions(required: { services: OwnerServices }): OmToolDefi
     const services = required.services;
     const run = z.strictObject({ runId: idSchema });
     return [
+        serviceDefinition({ name: 'om_conversation_rename', capability: 'Rename conversation', policy: 'write', schema: z.strictObject({ conversationId: idSchema, title: z.string().trim().min(1).max(200) }), ownerRoute: 'renameConversation',
+            invoke: async ({ context, value }) => services.conversations?.rename({ context, ...value }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
         serviceDefinition({ name: 'om_conversations_create', capability: 'Create conversation', policy: 'write', schema: z.strictObject({}), ownerRoute: 'createConversation',
             invoke: async ({ context }) => services.conversations?.create({ context }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
         serviceDefinition({ name: 'om_runs_events', capability: 'Run events; continue after the last returned sequence', policy: 'read', schema: run.extend({ after: z.number().int().nonnegative().safe() }), ownerRoute: 'runEvents',

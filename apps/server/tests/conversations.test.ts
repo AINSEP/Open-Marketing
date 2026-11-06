@@ -19,7 +19,7 @@ import { assistantSettingsStatusSchema, modelProviderSchema } from '@open-market
 import { readCliRuntimes, selectedCli } from '../src/cli-runtimes.js';
 import type { CliInventory, AssistantSettings } from '@open-marketing/contracts';
 import { emptyUsage } from '../src/model-protocols.js';
-import { createConversations } from '../src/conversations.js';
+import { createConversations, nameConversation } from '../src/conversations.js';
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
 import { runDeadlineMs } from '../src/run-limits.js';
 import { bindServerDatabase } from '../src/composition/database.js';
@@ -302,7 +302,7 @@ it('freezes one provider connection at acceptance, persists usage, and excludes 
   expect(usage.costUsdMicros).toBe('176'); expect(usage.totalCostUsdMicros).toBe('176');
   const second = value({ result: await f.runs.start({ context, prompt: 'next', conversationId: first.conversationId, async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
   const later = value({ result: await f.conversations.usage({ context, runId: second.runId }) });
-  expect(later.complete).toBe(false); expect(later.totalCostUsdMicros).toBeUndefined();
+  expect(later.complete).toBe(false); expect(later.totalCostUsdMicros).toBe('176');
   expect(value({ result: await f.conversations.usage({ context, runId: first.runId }) }).totalCostUsdMicros).toBe(usage.totalCostUsdMicros);
   const history = value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1 } }) });
   expect(history.messages.length).toBe(1);
@@ -515,4 +515,57 @@ it('a corrupt unrelated CLI package cannot disable the server-model settings pat
  const f = await fixture({ addons, cliInventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
  try { expect(await f.conversations.settings({ context })).toMatchObject({ ok: true, value: { settings: { mode: 'sandbox' }, runtimes: expect.arrayContaining([expect.objectContaining({ id: 'openai' })]) } }); }
  finally { f.close(); }
+});
+
+it('searches scoped history and preserves manual renames against generated naming', async () => {
+ const f = await fixture();
+ try {
+  const created = value({ result: await f.conversations.create({ context }) });
+  expect(await f.conversations.rename({ context, conversationId: created.conversationId, title: 'Quarterly launch' })).toMatchObject({ ok: true });
+  expect(value({ result: await f.conversations.list({ context, query: { limit: 25, query: 'Quarterly' } }) }).items).toHaveLength(1);
+  const foreign = { ...context, scope: { ...context.scope, ownerId: 'foreign' } };
+  expect(value({ result: await f.conversations.list({ context: foreign, query: { limit: 25, query: 'Quarterly' } }) }).items).toHaveLength(0);
+  expect(await f.conversations.rename({ context: foreign, conversationId: created.conversationId, title: 'Wrong' })).toMatchObject({ ok: false });
+  expect(await f.conversations.rename({ context, conversationId: created.conversationId, title: ' ' })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  await f.conversations.delete({ context: foreign, conversationId: created.conversationId });
+  const manual = (await f.conversations.store({ context }).get({ id: created.conversationId }))!;
+  expect(manual).toMatchObject({ title: 'Quarterly launch', titleSource: 'manual' });
+  expect(await nameConversation({ store: f.conversations.store({ context }), conversation: manual, prompt: 'Do not overwrite' })).toMatchObject({ title: 'Quarterly launch' });
+  await f.conversations.delete({ context, conversationId: created.conversationId });
+  expect(await f.conversations.store({ context }).get({ id: created.conversationId })).toBeNull();
+ } finally { f.close(); }
+});
+it('aggregates CLI reports without turning missing costs into zero or erasing known totals', async () => {
+ const f = await fixture();
+ try {
+  const first = await accepted({ f });
+  const store = f.conversations.store({ context });
+  // Only the durable mode snapshot selects report evidence; no model charge rows are written.
+  await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'cli\',\'$.settings.runtimeId\',\'fixture\',\'$.settings.provider\',\'fixture\') WHERE run_id=$1', values: [first.runId] });
+  value({ result: await f.runs.record({ context, event: { ...event({ runId: first.runId, sequence: 1, kind: 'ended' }), payload: { usage: { inputTokens: 20, outputTokens: 5, costUsdMicros: '125000' } } } }) });
+  expect(value({ result: await f.conversations.usage({ context, runId: first.runId }) })).toMatchObject({ costBasis: 'reported', costUsdMicros: '125000', totalCostUsdMicros: '125000' });
+  const second = value({ result: await f.runs.start({ context, conversationId: first.conversationId, prompt: 'next', async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'cli\',\'$.settings.runtimeId\',\'fixture\',\'$.settings.provider\',\'fixture\') WHERE run_id=$1', values: [second.runId] });
+  value({ result: await f.runs.record({ context, event: { ...event({ runId: second.runId, sequence: 1, kind: 'ended' }), payload: { usage: { inputTokens: 8, outputTokens: 2 } } } }) });
+  expect(value({ result: await f.conversations.usage({ context, runId: second.runId }) })).toMatchObject({ costBasis: 'unavailable', inputTokens: 8, totalCostUsdMicros: '125000', complete: false });
+  const third = value({ result: await f.runs.start({ context, conversationId: first.conversationId, prompt: 'model turn', async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'model\') WHERE run_id=$1', values: [third.runId] });
+  const { appendUsage } = await import('../src/model-usage.js');
+  const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'mixed', agentInstanceId: 'agent', runId: third.runId, conversationId: first.conversationId!, scope: context.scope, capabilities: ['model'], expiresAt: 99999, revoked: false, authenticationEpoch: 1 };
+  const request = { db: f.sql, grant, requestId: 'mixed-model', provider: 'openai', model: 'gpt-5.2', pricing: providerDeclarations.openai.models[0].pricing, now: 1000 };
+  await appendUsage({ ...request, kind: 'intent' });
+  await appendUsage({ ...request, kind: 'completion', usage: { ...emptyUsage(), input: 10, output: 5, stopped: true } });
+  value({ result: await f.runs.record({ context, event: event({ runId: third.runId, sequence: 1, kind: 'ended' }) }) });
+  expect(value({ result: await f.conversations.usage({ context, runId: third.runId }) })).toMatchObject({ costBasis: 'estimated', costUsdMicros: '88', totalCostUsdMicros: '125088', complete: false });
+  expect(await store.get({ id: first.conversationId! })).toBeTruthy();
+ } finally { f.close(); }
+});
+
+it('returns a definite refusal when the selected runtime is not ready', async () => {
+ const f = await fixture();
+ try {
+  f.conversations.settings = async () => ({ ok: true, value: { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: false, status: 'unavailable' } });
+  const result = await f.runs.start({ context, prompt: 'Wait', async launch() { throw new Error('Must not launch'); } });
+  expect(result).toMatchObject({ ok: false, error: { code: 'conflict', message: expect.stringContaining('not ready') } });
+ } finally { f.close(); }
 });

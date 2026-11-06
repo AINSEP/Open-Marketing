@@ -1,3 +1,4 @@
+import { z } from 'zod';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
 import { deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatStore, ChatStoreFactory, ChatConversation } from '@jini-ai/chat/store';
@@ -14,8 +15,10 @@ import { localFailure } from './composition/local-auth.js';
 export interface Conversations {
  usage(required: { context: CallContext; runId: string }): Promise<Outcome<AssistantUsage>>;
  store(required: { context: CallContext }): ChatStore;
+ rename(required: { context: CallContext; conversationId: string; title: string }): Promise<Outcome<ConversationSummary>>;
+ delete(required: { context: CallContext; conversationId: string }): Promise<Outcome<{ deleted: true }>>;
  create(required: { context: CallContext }): Promise<Outcome<ConversationSummary>>;
- list(required: { context: CallContext; query: PageQuery }): Promise<Outcome<ConversationList>>;
+ list(required: { context: CallContext; query: PageQuery & { query?: string } }): Promise<Outcome<ConversationList>>;
  read(required: { context: CallContext; conversationId: string; query: PageQuery }): Promise<Outcome<Conversation>>;
  cliLaunches?(required: { context: CallContext }): Promise<Outcome<import('@open-marketing/contracts').CliLaunchAudit[]>>;
  settings(required: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
@@ -84,8 +87,26 @@ export function createConversations(required: Dependencies): Conversations {
    const conversation = await store(input).create({ id: required.ids.next({}), title: 'New chat' });
    return { ok: true, value: summary({ conversation }) };
   } }),
+  rename: input => boundary({ ...input, operation: 'assistant.conversations.rename', work: async () => {
+   const title = z.string().trim().min(1).max(200).safeParse(input.title);
+   if (!title.success) return localFailure({ code: 'invalid_input', message: 'A chat name of 1–200 characters is required' });
+   const renamed = await store(input).rename({ id: input.conversationId, title: title.data });
+   return renamed ? { ok: true, value: summary({ conversation: renamed }) } : localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
+  } }),
+  delete: input => boundary({ ...input, operation: 'assistant.conversations.delete', work: async () => {
+   await store(input).delete({ id: input.conversationId });
+   return { ok: true, value: { deleted: true as const } };
+  } }),
   list: input => boundary({ ...input, operation: 'assistant.conversations.list', work: async () => {
-   const owned = store(input); const page = await owned.pageConversations({}, input.query);
+   const owned = store(input);
+   if (input.query.query?.trim()) {
+    const text = z.string().trim().min(1).max(200).safeParse(input.query.query);
+    if (!text.success) return localFailure({ code: 'invalid_input', message: 'Search must be 1–200 characters' });
+    if (!owned.history) return localFailure({ message: 'History search unavailable' });
+    const items = await owned.history.list({}, { query: text.data, limit: input.query.limit });
+    return parseBoundary({ schema: conversationListSchema, input: { items: items.map(conversation => summary({ conversation })), cursor: null } });
+   }
+   const page = await owned.pageConversations({}, input.query);
    const named = await Promise.all(page.items.map(conversation => namedFromHistory({ store: owned, conversation })));
    return parseBoundary({ schema: conversationListSchema, input: { items: named.map(conversation => summary({ conversation })), cursor: page.nextCursor ?? null } });
   } }),

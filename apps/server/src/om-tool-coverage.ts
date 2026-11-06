@@ -21,7 +21,7 @@ export const ownerRouteDisposition = {
     integrationOAuthCallback: 'Single-use browser GET or authenticated CLI POST continuation; authorization codes never enter assistant tools',
     status: 'catalog', snapshot: 'catalog', campaigns: 'catalog', campaign: 'catalog', approvals: 'catalog', approval: 'catalog',
     answer: 'Authenticated owner approval continuation; a tool cannot answer its own card', halt: 'catalog', acknowledgeAlert: 'catalog', allowance: 'catalog',
-    ask: 'Run transport; no recursive runs', conversations: 'Conversation transport', conversation: 'Conversation transport', createConversation: 'Conversation transport',
+    ask: 'Run transport; no recursive runs', conversations: 'Conversation transport', conversation: 'Conversation transport', createConversation: 'Conversation transport', renameConversation: 'Conversation rename', deleteConversation: 'Human confirmed conversation deletion',
     uploadAttachment: 'Owner binary image ingress; runs receive refs, assistant reads uploads via om_media_list',
     cliLaunches: 'Owner-only sanitized native launch diagnostics; never an assistant tool',
     assistantSettings: 'catalog', setAssistantSettings: 'catalog', runEvents: 'Run event transport', cancelRun: 'Run cancellation transport',
