@@ -22,6 +22,8 @@ export interface ChatState {
   readonly cards: readonly ConfirmationCard[];
   readonly status: "idle" | "starting" | "running" | "cancelling" | "cancelled" | "expired" | "complete" | "unavailable";
   readonly notice: string;
+  /** The notice Jini already shows in the transcript, so other surfaces do not repeat it. */
+  readonly transcriptNotice?: string;
   readonly secureNotice?: string;
   /** The notice is a refusal: the message was not sent and the draft stays. */
   readonly secureRefused?: boolean;
@@ -63,6 +65,8 @@ interface Dependencies { frontendSessionId?: () => string | undefined; frontendB
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
 const reattachObservationMs = 3600000;
 function isActive(required: { status: ChatState["status"] }): boolean { return ["starting", "running", "cancelling"].includes(required.status); }
+/** The agent run has ended, but a tool call or queued job from it may already have reached a vendor. */
+const runStoppedNotice = 'This run stopped before it finished. Anything it already started may still have gone through, so check Activity before you send a message to try again.';
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
 function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
@@ -126,7 +130,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!display || !lastRun || !status || status === 'running') return;
     const handlers = display.handlers; display.release();
     handlers.onCheckpoint?.({ id: lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun.receipt.runId, runStatus: status, events: displayEvents });
-    if (status === 'failed') handlers.onError(new Error(state.notice));
+    if (status === 'failed') { update({ transcriptNotice: state.notice }); handlers.onError(new Error(state.notice)); }
     handlers.onDone([...displayEvents]);
   };
   let frontendRun: { runId: string; expiresAt: number; frontendSessionId: string } | null = null;
@@ -471,7 +475,9 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     voidFrontendRun(input) {
       if (input.runId !== (active?.receipt.runId ?? frontendRun?.runId)) return;
-      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable', notice: 'Server voided browser actions for this run. External outcomes may need reconciliation.' });
+      // Jini only shows a cancelled run's reason from this event; a failed run gets it through onError.
+      if (input.status === 'cancelled') emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
+      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable', notice: runStoppedNotice });
       finishDisplay();
     },
     receiveSurface(input) {

@@ -37,7 +37,7 @@ export interface OMChatPaneModel {
   readonly displaySections: readonly ChatSettingsSection[];
   readonly selectedPlugins: readonly { id: string; label: string; remove: () => void }[];
   readonly serverEffort: { options: readonly { id: string; label: string }[]; value: string; change: import('react').ChangeEventHandler<HTMLSelectElement> } | null;
-  readonly navigationText: string; readonly modeText: string;
+  readonly navigationText: string; readonly modeText: string; readonly statusNotice: string;
 }
 /** Jini's real + menu is its discovery menu; its plusMenuItems slot only draws buttons in the composer row. */
 const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
@@ -125,7 +125,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   };
   return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
     title: state.conversations.find(item => item.conversationId === state.conversationId && item.title !== 'New chat')?.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
-    navigationText: navigationText({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
+    navigationText: navigationText({ state }), statusNotice: statusNotice({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
 }
 
 /** Sequential durable image uploads use the existing Studio transport and Jini draft lifecycle.
@@ -208,6 +208,11 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: OMChatPanePr
   const surface = state.surfaces.find(item => item.runId + ':' + item.surfaceId === slotIdentity({ data: required.render.events.at(-1) }));
   return surface ? createElement(A2uiSurface, { surface, api: required.host.api, runtime: required.host.runtime, providers: required.providers,
     streaming: required.render.runStreaming, succeeded: required.render.runSucceeded, onPendingApproval: required.host.session.addSurfaceApproval }) : null;
+}
+/** A run failure already sits on its reply in the transcript; the footer only carries the rest. */
+function statusNotice(required: { state: ChatState }): string {
+  const { status, notice, transcriptNotice } = required.state;
+  return status === 'unavailable' && notice !== transcriptNotice ? notice : '';
 }
 function navigationText(required: { state: ChatState }): string {
   const result = required.state.navigation;
