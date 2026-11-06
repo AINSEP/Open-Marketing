@@ -104,7 +104,7 @@ export type IntegrationSummary = z.infer<typeof integrationSummarySchema>;
 export const integrationListSchema = z.strictObject({ items: z.array(integrationSummarySchema).max(100), cursor: idSchema.nullable() });
 export type IntegrationList = z.infer<typeof integrationListSchema>;
 /** Owner HTTP or CLI stdin only. Never use this schema as a chat tool's input. */
-export const connectIntegrationTokenSchema = z.strictObject({ connectionId: idSchema, pluginId: idSchema, plaintext: z.string().min(1).max(65536) });
+export const connectIntegrationTokenSchema = z.strictObject({ connectionId: idSchema, pluginId: idSchema, plaintext: z.string().min(1).max(65536), replace: z.boolean().optional() });
 export type ConnectIntegrationToken = z.infer<typeof connectIntegrationTokenSchema>;
 export const disconnectIntegrationSchema = z.strictObject({ connectionId: idSchema });
 export type DisconnectIntegration = z.infer<typeof disconnectIntegrationSchema>;

@@ -20,6 +20,7 @@ type ReaderDependencies = { context: CallContext; pluginId: string; repo: Creden
 
 /** Seal a new owner connection under the existing scoped lock; audit metadata before storage.
  * Ordinary IDs conflict; OAuth-client configuration replaces only its connected purpose record.
+ * An explicit owner replace overwrites a connected token of the same plugin; revoked IDs stay refused.
  * Returns a validated secret-free summary or a redacted failure; never echoes plaintext.
  * @example await connectCredentialToken({ context, connectionId, pluginId, plaintext, repo, sealer, locks, audit });
  * @complexity O(b) time/space for <=64 KiB UTF-8; a fixed number of repository operations.
@@ -43,8 +44,9 @@ async function saveToken(required: { input: StoredTokenInput; reference: Credent
   const { input, dependencies } = required;
   const existing = await dependencies.repo.get({ context: input.context, connectionId: input.connectionId }, optional);
   if (!existing.ok) return existing;
-  if (existing.value && !input.purpose) return failure({ code: "conflict" });
-  const current = input.purpose ? await dependencies.repo.getSecret({ context: { ...input.context, principal: { kind: "service", serviceId: input.purpose } }, connectionId: input.connectionId }, optional) : { ok: true as const, value: null };
+  if (existing.value && !input.purpose && !(input.replace && existing.value.status === "connected" && existing.value.pluginId === input.pluginId)) return failure({ code: "conflict" });
+  const reader = input.purpose ?? (input.replace ? "credentials.replace" : undefined);
+  const current = reader ? await dependencies.repo.getSecret({ context: { ...input.context, principal: { kind: "service", serviceId: reader } }, connectionId: input.connectionId }, optional) : { ok: true as const, value: null };
   if (!current.ok) return current;
   const reference = { ...required.reference, version: (current.value?.reference.version ?? 0) + 1 };
   const sealed = await dependencies.sealer.seal({ reference, plaintext: input.plaintext }, optional);
