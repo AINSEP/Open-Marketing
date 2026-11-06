@@ -80,7 +80,7 @@ export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: i
  permissionMode: z.literal('restricted'), nativeToolAccess: z.literal(false), cliParity: z.literal(false),
  nativeCapabilities: z.strictObject({ shell: z.literal(false), fileWrite: z.literal(false), userMcp: z.literal(false),
   subagents: z.boolean(), userSettings: z.literal(false), web: z.literal(false), workflows: z.literal(false), loginEnvironment: z.literal(false) }),
- settingSources: z.array(z.string()).max(0), allowedTools: z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent)$/)).max(100).optional(),
+ settingSources: z.array(z.string()).max(0), allowedTools: z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent)$/)).max(100).optional(), disallowedTools: z.array(z.string().max(256).regex(/^[A-Za-z][A-Za-z0-9_]*$/)).max(100).optional(),
  modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
 export type CliLaunch = z.infer<typeof cliLaunchSchema>;
 /** Saved assistant selection. Keys are held by the server; this contains only a connection ID. */
