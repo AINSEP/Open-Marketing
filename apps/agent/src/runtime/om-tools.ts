@@ -66,10 +66,14 @@ async function awaitOperation(required: ToolExecution & { pending: Extract<ToolR
         if (operation.status === 'pending') continue;
         resolveCard({ ...required, card, operation });
         if (operation.status === 'cancelled') throw new Error('Open Marketing cancelled this approval request. Do not retry unless the user asks.');
-        if (operation.status !== 'completed') throw new Error('Approval operation interrupted');
+        if (operation.status !== 'completed') throw new Error(operationFailure({ operation }));
         return { status: 'completed', output: operation.output };
     }
     throw new Error('Approval wait interrupted');
+}
+/** The server's bounded, scrubbed reason lets the model correct a refused call. */
+function operationFailure(required: { operation: ToolOperation }): string {
+    return 'error' in required.operation && required.operation.error ? required.operation.error.message : 'Approval operation interrupted';
 }
 function pollActive(required: ToolExecution & { deadlineAt: number }): boolean {
     return required.isActive({}) && required.deps.clock.now({}) < required.deadlineAt;

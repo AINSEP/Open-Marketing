@@ -65,6 +65,7 @@ async function saveConnection(required: { dependencies: Dependencies; context: C
 }
 
 /** Server-owned exact human card; dispatcher must detach this wait from the agent HTTP request. */
+const cardKinds: readonly string[] = ['api-key', 'app-credentials', 'oauth-client'];
 export function createIntegrationConnectionCard(required: Dependencies): OmToolDefinition {
     return { name: 'integrations_request_connection', revision: 'connection-card-v1', policy: 'write', effects: ['write'],
         capability: 'Human-only sealed connection', humanInteraction: true,
@@ -77,8 +78,8 @@ export function createIntegrationConnectionCard(required: Dependencies): OmToolD
             const manifest = await required.readCredentialCards({ context, pluginId: parsed.data.pluginId });
             if (!manifest.ok) return manifest;
             const card = manifest.value.credentialCards.find(card => card.target === parsed.data.target);
-            if (!card || !['api-key', 'app-credentials', 'oauth-client'].includes(card.saveKind))
-                return refusal({ message: 'Use Integrations for this connection kind' });
+            if (!card || !cardKinds.includes(card.saveKind))
+                return refusal({ message: unsupportedTarget({ requested: parsed.data.target, cards: manifest.value.credentialCards }) });
             const tool = defineSecretCardTool<CredentialCard, Saved, { status: string; connectionId?: string }>({
                 toolId: 'integrations_request_connection', prepare: async () => card,
                 form: ({ prep }) => connectionCardForm({ card: prep }),
@@ -96,6 +97,13 @@ export function createIntegrationConnectionCard(required: Dependencies): OmToolD
             } catch { return refusal({ message: 'Secure card unavailable; nothing was submitted' }); }
         },
     };
+}
+/** Names the cards that can open here, so the agent can correct itself instead of guessing. */
+function unsupportedTarget(required: { requested: string; cards: readonly CredentialCard[] }): string {
+    const token = required.cards.find(card => card.saveKind === 'api-key');
+    if (token) return required.requested + ' needs browser sign-in, which is not set up. Call this tool again now with target ' + token.target + ': the owner pastes an access token into a secure card. Do not start browser sign-in.';
+    const usable = required.cards.filter(card => cardKinds.includes(card.saveKind)).map(card => card.target);
+    return required.requested + ' cannot open as a secure card. ' + (usable.length ? 'Call this tool again with target: ' + usable.join(', ') + '.' : 'Use Integrations.');
 }
 function refusal(required: { message: string }): Outcome<never> {
     return { ok: false, error: { code: 'unavailable', message: required.message, retryable: false } };
