@@ -1,7 +1,7 @@
 import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
-import { addonListRequestSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
+import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime, StudioTrace } from './types.js';
@@ -180,6 +180,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: recordedSchema, input: value.input }) });
         },
         addons: {
+            packageFiles: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/package-files', schema: addonPackageFilesSchema, querySchema: addonPackageFilesQuerySchema, ...input }),
             conversionSettings: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/conversion-settings', schema: conversionSettingsStatusSchema, querySchema: setConversionSettingsSchema.pick({ pluginId: true }), query: { pluginId: input.pluginId }, signal: input.signal, trace: input.trace }),
             setConversionSettings: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/conversion-settings', schema: conversionSettingsStatusSchema, inputSchema: setConversionSettingsSchema, ...input }),
             mailProviderSettings: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/provider-settings/mail', schema: mailProviderSettingsSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal, trace: input.trace }),

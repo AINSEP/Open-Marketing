@@ -8,7 +8,6 @@ import { CampaignSafetyCanvas, CampaignLaunchReview } from "./CampaignSafetyCanv
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { BrandProfile } from "./BrandProfile.js";
-import { AlertsFeed } from "./AlertsFeed.js";
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 
 /** Domain inspection and grouped launch reviews through the existing server API. */
@@ -19,7 +18,6 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
     {props.target === "workspaces" && <div className="metrics-grid">{canvas.metrics.map(renderMetric)}</div>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
-    {props.target === "activity" && <AlertsFeed api={props.api} runtime={props.runtime} />}
     {props.target !== "creative" && <CanvasContent props={props} canvas={canvas} />}
   </section>;
 }
@@ -36,8 +34,7 @@ function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasPr
 }
 /** Activity slot for the shell integrator; alerts are supplied to their own tab separately. */
 export function ActivityEvidence(props: WorkspaceCanvasProps): ReactElement {
-  const canvas = useWorkspaceCanvas(props);
-  return <CanvasContent props={props} canvas={canvas} />;
+  return <WorkspaceCanvas {...props} />;
 }
 function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly target: Exclude<NavigationTarget, "workspaces"> }): ReactElement {
   switch (props.target) {

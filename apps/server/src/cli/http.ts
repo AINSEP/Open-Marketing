@@ -1,4 +1,4 @@
-import { conversionSettingsStatusSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, pluginSecretStatusSchema, oauthClientStatusSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, chartProviderListSchema, integrationListSchema, integrationSummarySchema } from '@open-marketing/contracts';
+import { addonPackageFilesSchema, conversionSettingsStatusSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, pluginSecretStatusSchema, oauthClientStatusSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, chartProviderListSchema, integrationListSchema, integrationSummarySchema } from '@open-marketing/contracts';
 /** Owner HTTP mapping shared by the server and CLI. */
 import { z } from "zod";
 import { oauthStartResultSchema, oauthStatusSchema } from '../integration-oauth-contracts.js';
@@ -32,6 +32,7 @@ export const routes = {
   describeTool: { method: 'GET', path: '/api/tools/describe/:id', schema: toolDescriptorSchema },
   callTool: { method: 'POST', path: '/api/tools/call', schema: toolResultSchema },
   toolOperation: { method: 'GET', path: '/api/tools/operations/:id', schema: toolOperationSchema },
+  addonPackageFiles: { method: 'GET', path: '/api/addons/v1/package-files', schema: addonPackageFilesSchema },
   addons: { method: 'GET', path: '/api/addons/v1/packages', schema: addonListSchema },
   addonInstall: { method: 'POST', path: '/api/addons/v1/install', schema: addonSummarySchema },
   addonSetEnabled: { method: 'POST', path: '/api/addons/v1/set-enabled', schema: addonSummarySchema },

@@ -119,6 +119,7 @@ export interface StudioApiPort {
     oauthStatus(required: { query: { pluginId: string } | { transactionId: string }; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<OAuthStatus>>;
     setPluginSecret(required: { request: import('@open-marketing/contracts').PluginSecretSet; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').PluginSecretStatus>>;
     pluginSecretStatus(required: { pluginId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').PluginSecretStatus>>;
+    packageFiles?(required: { query: { kind: import('@open-marketing/contracts').AddonKind; id: string }; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').AddonPackageFiles>>;
     list(required: { query: import('@open-marketing/contracts').AddonListRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').AddonList>>;
     install(required: { request: import('@open-marketing/contracts').InstallAddon; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').AddonSummary>>;
     setEnabled(required: { request: import('@open-marketing/contracts').SetAddonEnabled; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').AddonSummary>>;
