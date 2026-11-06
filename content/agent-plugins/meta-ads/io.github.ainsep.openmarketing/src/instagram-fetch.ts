@@ -128,9 +128,9 @@ export async function graphResponse(required: { response: Response; token: strin
   if (response.ok) return readResponse({ response });
   if (response.status < 400 || response.status >= 500) { await response.body?.cancel(); return failure({ code: "unavailable", message: "Meta outcome unknown" }); }
   const body = await readResponse({ response }).catch(() => failure<unknown>({ code: "invalid_input", message: "Invalid Meta error body" }));
-  const error = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional(), message: z.string() }) }).safeParse(body.ok ? body.value : null);
+  const error = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional(), message: z.string(), error_user_title: z.string().optional(), error_user_msg: z.string().optional() }) }).safeParse(body.ok ? body.value : null);
   const vendorError = { httpStatus: response.status, code: error.success ? error.data.error.code : undefined,
     subcode: error.success ? error.data.error.error_subcode : undefined,
-    message: (error.success ? error.data.error.message : "Meta request rejected").split(token).join("[redacted]").replace(/Bearer\s+\S+|(?:access|input)_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
+    message: (error.success ? [error.data.error.message, error.data.error.error_user_title, error.data.error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected").split(token).join("[redacted]").replace(/Bearer\s+\S+|(?:access|input)_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
   return failure({ code: "invalid_input", message: JSON.stringify({ vendorError }) });
 }

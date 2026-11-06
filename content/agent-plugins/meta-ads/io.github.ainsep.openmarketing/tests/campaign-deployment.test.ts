@@ -197,7 +197,7 @@ it.each([400, 500])("preserves Graph rejection details only for definite 4xx: %s
   expect(JSON.stringify(result)).not.toContain("synthetic-secret");
 });
 
-const imageBytes = new Uint8Array([1, 2, 3]);
+const imageBytes = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
 const imageDigest = createHash("sha256").update(imageBytes).digest("hex");
 it("checks image digest before credentials/upload and never resumes saved image references", async () => {
   const f = fixture();
@@ -213,6 +213,8 @@ it("uploads multipart through guarded fetch and retains the returned image hash"
   f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => {
     expect(String(url)).toBe("https://graph.facebook.com/v26.0/act_123/adimages");
     expect(init?.body).toBeInstanceOf(FormData); expect(init?.redirect).toBe("error");
+    const file = (init?.body as FormData).get("filename") as File;
+    expect(file.name).toBe("image.jpg"); expect(file.type).toBe("image/jpeg");
     return Response.json({ images: { image: { hash: "uploaded-hash" } } });
   } };
   expect(await uploadAdImage({ job: f.input, assetId: "asset", digest: imageDigest })).toEqual({ ok: true, value: "uploaded-hash" });

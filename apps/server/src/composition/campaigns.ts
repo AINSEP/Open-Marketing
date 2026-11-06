@@ -278,6 +278,8 @@ export function bindPausedCampaignDeployment(required: {
             const bounded = boundedJsonSchema.safeParse(result.value);
             if (!bounded.success) return localFailure({ message: 'Constituent evidence exceeds bounds; reconcile only' });
             await checkpoint({ ...input, event: 'campaign_result', evidence: { operationId: input.call.envelope.operationId, result: bounded.data } });
+            const rejected = z.object({ creation: z.literal('not_created'), failedStep: z.string(), vendorError: z.object({ message: z.string() }) }).safeParse(bounded.data);
+            if (rejected.success) return localFailure({ message: 'Vendor rejected step ' + rejected.data.failedStep + ' and created nothing: ' + rejected.data.vendorError.message });
             if (z.object({ status: z.enum(['unknown', 'failed', 'pending']) }).safeParse(bounded.data).success) return localFailure({ message: 'Constituent outcome uncertain; stop and reconcile only' });
             await checkpoint({ ...input, event: 'campaign_ack', evidence: { operationId: input.call.envelope.operationId, result: bounded.data } });
             if (!acknowledgement.safeParse(bounded.data).success) return localFailure({ message: 'Acknowledged hierarchy references unavailable; reconcile only' });
