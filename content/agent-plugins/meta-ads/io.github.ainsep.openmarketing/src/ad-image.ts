@@ -4,6 +4,14 @@ import type { CampaignDeploymentRequired, CallOptions, Outcome } from "@open-mar
 import { failure, parse } from "./boundary.js";
 import { adsGraphVersion, graphResponse } from "./instagram-fetch.js";
 
+/** Meta reads the format from the upload's file name, so name it after the bytes' real signature. O(1). */
+function imageFile(required: { bytes: Uint8Array }): { name: string; type: string } | null {
+  const { bytes } = required;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { name: "image.jpg", type: "image/jpeg" };
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return { name: "image.png", type: "image/png" };
+  return null;
+}
+
 /** Read reviewed bytes before credentials; guarded host fetch owns final authority and audit.
  * O(b), at most 8 MiB; one multipart upload, 60s deadline, no retries.
  */
@@ -17,7 +25,9 @@ export async function uploadAdImage(required: { job: CampaignDeploymentRequired;
     if (image.value.bytes.byteLength > 8 * 1024 * 1024 || createHash("sha256").update(image.value.bytes).digest("hex") !== required.digest) return failure({ code: "conflict", message: "Reviewed image digest differs" });
     const access = await job.dependencies.credentials.access({ connectionId: job.connectionId, accountId: job.accountId }, { signal });
     if (!access.ok) return access;
-    const body = new FormData(); body.set("filename", new Blob([new Uint8Array(image.value.bytes)]), "image");
+    const file = imageFile({ bytes: image.value.bytes });
+    if (!file) return failure({ code: "invalid_input", message: "Meta ad images must be JPEG or PNG" });
+    const body = new FormData(); body.set("filename", new Blob([new Uint8Array(image.value.bytes)], { type: file.type }), file.name);
     const response = await job.dependencies.fetch(`https://graph.facebook.com/${adsGraphVersion}/act_${job.accountId}/adimages`, {
       method: "POST", body, headers: { Authorization: "Bearer " + access.value.accessToken }, redirect: "error", signal,
     });
