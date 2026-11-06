@@ -4,7 +4,7 @@ import { defineSecretCardTool } from '@jini-ai/ui/mcp-ui/secret-card';
 import type { SecretCardField, SecretCardForm } from '@jini-ai/ui/mcp-ui/secret-card';
 import { askThenReport } from '@jini-ai/daemon/surface-exchanges';
 import type { SurfaceExchangeStore } from '@jini-ai/core';
-import { idSchema, tokenPasteSchema, parseBoundary } from '@open-marketing/contracts';
+import { idSchema, oneWordLineRuns, tokenPasteSchema, parseBoundary, wrappedWordRuns } from '@open-marketing/contracts';
 import type { CallContext, CredentialCard, Outcome, TokenPasteResult } from '@open-marketing/contracts';
 import type { PluginService } from '@open-marketing/plugins';
 import type { Integrations } from './integrations.js';
@@ -111,8 +111,10 @@ function refusal(required: { message: string }): Outcome<never> {
     return { ok: false, error: { code: 'unavailable', message: required.message, retryable: false } };
 }
 
+type TokenMatch = { card: CredentialCard; token: string; pieces?: readonly string[] };
+
 /** Owner-only token ingress reuses the exact card save and enable path. No input is observed or echoed
- * on refusal. O(plugins * cards * words); installed catalog capped at 1,000, cards at 32.
+ * on refusal. O(plugins * cards * words + runs); installed catalog capped at 1,000, cards at 32.
  */
 export function createTokenPaste(required: Pick<Dependencies, 'integrations' | 'readCredentialCards'> & {
     addons: Pick<PluginService, 'list' | 'setEnabled'>;
@@ -124,14 +126,13 @@ export function createTokenPaste(required: Pick<Dependencies, 'integrations' | '
             const parsed = tokenPasteSchema.request.safeParse(input.request);
             if (!parsed.success) return tokenPasteFailure({ code: 'invalid_input' });
             const cards = await installedTokenCards({ dependencies: required, context: input.context, signal: input.signal });
-            const words = parsed.data.text.split(/[\s"'`,;:()<>[\]{}]+/).filter(Boolean);
-            const matches = cards.flatMap(card => tokenWords({ card, words }));
+            const matches = tokenMatches({ cards, text: parsed.data.text });
             if (!matches.length) return { ok: true, value: { status: 'no-match' } };
             if (matches.length !== 1) return { ok: true, value: { status: 'ambiguous' } };
-            const { card, token } = matches[0];
+            const { card, token, pieces } = matches[0];
             await saveConnection({ dependencies: required, context: input.context, card, values: { token }, signal: input.signal ?? new AbortController().signal });
             return { ok: true, value: { status: 'saved', pluginId: card.pluginId, title: card.title, target: card.target,
-                text: parsed.data.text.replaceAll(token, '').trim() } };
+                text: withoutToken({ text: parsed.data.text, token, pieces }) } };
         } catch { return tokenPasteFailure({ code: 'unavailable' }); }
     };
 }
@@ -153,9 +154,28 @@ async function installedTokenCards(required: { dependencies: Parameters<typeof c
 }
 
 /** Full-word matching also guards against alternative regex branches bypassing manifest anchors. */
-function tokenWords(required: { card: CredentialCard; words: string[] }): { card: CredentialCard; token: string }[] {
+function tokenWords(required: { card: CredentialCard; words: string[] }): TokenMatch[] {
     const pattern = new RegExp('^(?:' + required.card.tokenPattern + ')$');
     return required.words.filter(word => pattern.test(word)).map(token => ({ card: required.card, token }));
+}
+/** Whole words first; whitespace-joined text only when no word matches, so a token beside prose stays a word.
+ * A full line that continues on the next could be a cut token, so both count and nothing is saved.
+ */
+function tokenMatches(required: { cards: CredentialCard[]; text: string }): TokenMatch[] {
+    const words = required.text.split(/[\s"'`,;:()<>[\]{}]+/).filter(Boolean);
+    const direct = required.cards.flatMap(card => tokenWords({ card, words }));
+    if (!direct.length) return joinedMatches({ cards: required.cards, runs: wrappedWordRuns({ text: required.text }) });
+    const continued = joinedMatches({ cards: required.cards, runs: oneWordLineRuns({ text: required.text }) })
+        .filter(match => direct.some(word => match.pieces?.includes(word.token)));
+    return [...direct, ...continued];
+}
+function joinedMatches(required: { cards: CredentialCard[]; runs: readonly (readonly string[])[] }): TokenMatch[] {
+    return required.runs.flatMap(pieces => required.cards.flatMap(card => tokenWords({ card, words: [pieces.join('')] }).map(match => ({ ...match, pieces }))));
+}
+function withoutToken(required: { text: string; token: string; pieces?: readonly string[] }): string {
+    if (!required.pieces) return required.text.replaceAll(required.token, '').trim();
+    const split = new RegExp(required.pieces.map(piece => piece.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')).join('\\s+'));
+    return required.text.replace(split, '').trim();
 }
 function tokenPasteFailure(required: { code: 'forbidden' | 'invalid_input' | 'unavailable' }): Outcome<never> {
     return { ok: false, error: { code: required.code, message: 'Secure token save unavailable. Ask for the connection card.', retryable: false } };
