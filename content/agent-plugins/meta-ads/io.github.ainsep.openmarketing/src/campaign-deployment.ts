@@ -155,7 +155,7 @@ function creationBody(required: { input: Checked; step: keyof References; refere
   if (step === "ad") return { name: marker + "-ad", adset_id: references.adset, creative: { creative_id: "creativeId" in input.plan.ad ? input.plan.ad.creativeId : references.creative }, status: "PAUSED" };
   const command = input.plan.adset;
   const { age_min, age_max, ...geo_locations } = command.targeting;
-  return { name: marker + "-adset", campaign_id: references.campaign, status: "PAUSED", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
+  return { name: marker + "-adset", campaign_id: references.campaign, status: "PAUSED", bid_strategy: "LOWEST_COST_WITHOUT_CAP", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
     daily_budget: String(command.dailyBudgetMinor), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
     targeting: { geo_locations, age_min, age_max, ...(command.targeting.zips ? {} : { targeting_automation: { advantage_audience: 0 } }) } };
 }
@@ -166,7 +166,7 @@ async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRe
 }
 /** Normalize vendor read fields without accepting absent schedule or creative evidence. O(1). */
 function observedFields(required: { body: Record<string, unknown> }): Record<string, unknown> {
-  const { status: _status, is_adset_budget_sharing_enabled: _sharing, ...expected } = required.body;
+  const { status: _status, bid_strategy: _bidStrategy, is_adset_budget_sharing_enabled: _sharing, ...expected } = required.body;
   if (expected.targeting) { const { targeting_automation: _automation, ...targeting } = expected.targeting as Record<string, unknown>; expected.targeting = targeting; }
   if (expected.start_time) expected.start_time = Date.parse(String(expected.start_time));
   if (expected.end_time) expected.end_time = Date.parse(String(expected.end_time));

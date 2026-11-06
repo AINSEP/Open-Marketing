@@ -88,6 +88,25 @@ async function fixture() {
         async close() { await tools.dispose({}); native.close(); } };
 }
 
+it.each([
+    { entityIds: ['created-campaign'], expected: 'Vendor rejected step adset; already created IDs: created-campaign: Bid setting required' },
+    { entityIds: [], expected: 'Vendor rejected step adset and created nothing: Bid setting required' },
+])('reports rejected steps with prior IDs: $entityIds', async ({ entityIds, expected }) => {
+    const f = await fixture();
+    const execute = f.ports.execute;
+    f.ports.execute = async input => {
+        await execute(input);
+        return { ok: true, value: { creation: 'not_created', failedStep: 'adset', entityIds,
+            references: entityIds.length ? { campaign: entityIds[0] } : {}, vendorError: { message: 'Bid setting required' } } };
+    };
+    try {
+        await f.approve();
+        const operation = value({ result: await f.tools.operation({ context, operationId: 'launch' }) });
+        expect(operation).toMatchObject({ status: 'unknown', error: { message: expected } });
+        expect(f.sends).toEqual(['1']);
+    } finally { await f.close(); }
+});
+
 it('one exact card reviews every destination and executes only non-serving constituents in the single outbox', async () => {
     const f = await fixture();
     try {

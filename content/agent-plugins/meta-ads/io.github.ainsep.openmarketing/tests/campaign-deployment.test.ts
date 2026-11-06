@@ -23,7 +23,7 @@ function createFixtureResponse(required: { body: Record<string, string>; id: str
   const row: Record<string, unknown> = { ...body, id, account_id: "123", configured_status: body.status };
   for (const key of ["targeting", "special_ad_categories", "creative"]) if (body[key]) row[key] = JSON.parse(body[key]);
   if (body.creative) row.creative = { id: JSON.parse(body.creative).creative_id };
-  delete row.status; rows.set(id, row);
+  delete row.status; delete row.bid_strategy; rows.set(id, row);
   return Response.json(required.badAck ? { id: "bad" } : { id });
 }
 /** Real bounded Graph transport, synthetic responses, and the owning job's checkpoint double. */
@@ -52,6 +52,7 @@ it("creates PAUSED in order with actual Graph nested fields and reads the whole 
   expect(result).toMatchObject({ ok: true, value: { status: "acknowledged", references: { campaign: "201", adset: "202", ad: "203" } } });
   expect(f.calls.map(call => call.method)).toEqual(["GET", "POST", "POST", "POST", "GET", "GET", "GET"]);
   expect(new URL(f.calls[0].url).pathname).toBe("/v26.0/987");
+  expect(f.calls[2].body.bid_strategy).toBe("LOWEST_COST_WITHOUT_CAP");
   expect(f.calls[2].body.campaign_id).toBe("201"); expect(f.calls[3].body.adset_id).toBe("202");
   expect(JSON.parse(f.calls[2].body.targeting)).toEqual({ geo_locations: { countries: ["US"] }, age_min: 18, age_max: 65, targeting_automation: { advantage_audience: 0 } });
   expect(JSON.parse(f.calls[3].body.creative)).toEqual({ creative_id: "987" }); expect(f.calls[2].body.daily_budget).toBe("4321");
