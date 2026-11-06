@@ -139,10 +139,38 @@ describe("Meta neutral translation", () => {
 it("reads live USD facts and selects an owned Page for the reviewed image", async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async url => String(url).includes("me/accounts")
     ? Response.json({ data: [{ id: "456", name: "Page" }, { id: "789", name: "Other" }] })
+    : String(url).includes("/456?") ? Response.json({ id: "456", name: "Page" })
     : Response.json({ account_id: "123", currency: "USD", timezone_name: "UTC" }));
   const live = { ...input, resolved: null, dependencies: { ...dependencies, fetch } };
   expect(await translateCampaign(live)).toMatchObject({ ok: false, error: { code: "conflict", message: expect.stringContaining("456, 789") } });
+  fetch.mockClear();
   expect(await translateCampaign({ ...live, target: { ...target, options: { pageId: "456", primaryText: "Hello", headline: "Headline" } } })).toMatchObject({ ok: true, value: { ad: { assetId: "creative", digest: campaign.creativeDigest, pageId: "456", message: "Hello", headline: "Headline", link: campaign.ads[0].destinationUrl } } });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/v26.0/act_123", "/v26.0/456"]);
+  expect(new URL(String(fetch.mock.calls[1][0])).searchParams.get("fields")).toBe("id,name");
   expect(await translateCampaign({ ...live, target: { ...target, dailyBudget: { minorUnits: 500, currency: "EUR" } } })).toMatchObject({ ok: false });
   expect(fetch.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
+});
+
+it.each([
+  { id: "789", name: "Other" }, { name: "Missing ID" }, { id: "456" },
+])("refuses mismatched or malformed direct Pages without listing Pages", async page => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => new URL(String(url)).pathname.endsWith("/act_123")
+    ? Response.json({ account_id: "123", currency: "USD", timezone_name: "UTC" }) : Response.json(page));
+  expect(await translateCampaign({ ...input, resolved: null, target: { ...target, options: { pageId: "456" } }, dependencies: { ...dependencies, fetch } })).toMatchObject({ ok: false });
+  expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/v26.0/act_123", "/v26.0/456"]);
+});
+
+it.each([
+  { data: [{ id: "456", name: "Page" }] },
+  { data: [{ id: "456", name: "Page" }], paging: { next: "private-pagination-url" } },
+  { unexpected: "secret-token", error: { message: "private-error" } },
+])("preserves Page discovery and reports only top-level keys on parse failure", async pages => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => new URL(String(url)).pathname.endsWith("/act_123")
+    ? Response.json({ account_id: "123", currency: "USD", timezone_name: "UTC" }) : Response.json(pages));
+  const result = await translateCampaign({ ...input, resolved: null, dependencies: { ...dependencies, fetch } });
+  if ("unexpected" in pages) expect(result).toMatchObject({ ok: false, error: { message: 'Meta Page list must contain valid Page IDs and names; top-level keys: ["unexpected","error"]' } });
+  else if ("paging" in pages) expect(result).toMatchObject({ ok: false, error: { code: "conflict" } });
+  else expect(result).toMatchObject({ ok: true, value: { ad: { pageId: "456" } } });
+  expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/v26.0/act_123", "/v26.0/me/accounts"]);
 });

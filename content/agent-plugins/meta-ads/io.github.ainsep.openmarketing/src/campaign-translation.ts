@@ -110,7 +110,7 @@ async function resolvePostalKeys(required: { dispatch: MetaInstagramDispatch; co
 }
 
 /** Live facts use the same scoped Graph dispatch as postal translation; no paging URLs followed.
- * Three bounded reads maximum; Page ambiguity/pagination refuses instead of guessing.
+ * Two bounded reads maximum; explicit Pages are read directly, list ambiguity/pagination refuses.
  */
 async function liveMetadata(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<z.infer<typeof resolvedSchema> & { pageId: string }>> {
   const configured = createConfiguredDispatch(required.dependencies);
@@ -125,12 +125,17 @@ async function liveMetadata(required: CampaignTranslationInput, optional?: CallO
   if (!account.ok) return account;
   const facts = parse({ schema: z.object({ account_id: vendorIdSchema, currency: z.literal("USD"), timezone_name: idSchema }), input: account.value });
   if (!facts.ok) return failure({ code: "invalid_input", message: "Meta account must provide a valid account ID, USD currency and timezone" });
-  const pages = await read({ path: "me/accounts", fields: "id,name" });
+  const pageId = required.target.options?.pageId;
+  if (pageId !== undefined && !vendorIdSchema.safeParse(pageId).success) return failure({ code: "invalid_input", message: "Meta Page ID must be valid" });
+  const pages = await read({ path: pageId ?? "me/accounts", fields: "id,name" });
   if (!pages.ok) return pages;
-  const rows = parse({ schema: z.object({ data: z.array(z.object({ id: vendorIdSchema, name: z.string().max(200) })).max(100), paging: z.object({ next: z.string().optional() }).optional() }), input: pages.value });
-  if (!rows.ok) return failure({ code: "invalid_input", message: "Meta Page list must contain valid Page IDs and names" });
+  const rows = parse({ schema: z.object({ data: z.array(z.object({ id: vendorIdSchema, name: z.string().max(200) })).max(100), paging: z.object({ next: z.string().optional() }).optional() }), input: pageId === undefined ? pages.value : { data: [pages.value] } });
+  if (!rows.ok) return failure({ code: "invalid_input", message: pageId === undefined
+    ? "Meta Page list must contain valid Page IDs and names; top-level keys: " + JSON.stringify(Object.keys(pages.value !== null && typeof pages.value === "object" ? pages.value : {}))
+    : "Meta Page must contain a valid Page ID and name" });
+  if (pageId !== undefined && rows.value.data[0].id !== pageId) return failure({ code: "conflict", message: "Meta Page ID differs from options.pageId" });
   if (rows.value.paging?.next) return failure({ code: "conflict", message: "Meta Pages truncated; select a connection with a complete Page list" });
-  const matches = rows.value.data.filter(page => !required.target.options?.pageId || page.id === required.target.options.pageId);
+  const matches = rows.value.data;
   if (matches.length !== 1) return failure({ code: "conflict", message: ("Select options.pageId from Meta Pages: " + rows.value.data.map(page => page.id).join(", ")).slice(0, 1000) });
   return { ok: true, value: { accountId: facts.value.account_id, currency: facts.value.currency, currencyExponent: 2, timezone: facts.value.timezone_name,
     creativeId: required.campaign.ads[0].creativeId, creativeDigest: required.campaign.creativeDigest, vendorCreativeId: "1", ageMin: 18, ageMax: 65, specialAdCategories: [], pageId: matches[0].id } };
