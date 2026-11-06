@@ -1,0 +1,46 @@
+{
+  "hostedMcp": true,
+  "admitted": true,
+  "capabilities": [],
+  "oauth": {
+    "provider": {
+      "providerId": "higgsfield-media",
+      "label": "Higgsfield",
+      "supportedGrants": [
+        "authorization_code"
+      ],
+      "authorizationEndpoint": "https://mcp.higgsfield.ai/oauth2/authorize",
+      "tokenEndpoint": "https://mcp.higgsfield.ai/oauth2/token",
+      "defaultScopes": [
+        "openid",
+        "email",
+        "offline_access"
+      ],
+      "usesPkce": true,
+      "clientAuth": "none"
+    },
+    "resource": "https://mcp.higgsfield.ai/mcp",
+    "registrationEndpoint": "https://mcp.higgsfield.ai/oauth2/register"
+  },
+  "toolEffects": {
+    "generate_image": [
+      "write",
+      "generation"
+    ],
+    "generate_video": [
+      "write",
+      "generation"
+    ]
+  },
+  "cardDefaults": {
+    "helpUrl": "https://higgsfield.ai/creator-hub/help-center/integrations/what-is-the-higgsfield-api",
+    "helpLabel": "Authentication and setup",
+    "permissions": [
+      "Uses your account credits. Every image requires exact approval; USD cost is unknown."
+    ]
+  },
+  "guidance": "OM host guidance: Use agent_plugin_connect {pluginId:\"higgsfield-media\"}; waiting-for-sign-in returns an authorizationUrl for the owner. Check integrations_oauth_status with transactionId or call connect again after sign-in. OM maps media_import_from_url to guarded Media import; provide rights provenance and operationId, never invent rights. Each image needs OM's exact account-credits card, cost unknown, no Always allow, outside the daily allowance. Use search_tools for actual OM tool names and current schemas; tool IDs are not mcp__higgsfield__*. Use integrations_list for connections. The five declared read tools need no write approval. Video generation/import and per-plugin memory tools are unavailable here; use one model and one image. Do not use the skill's Tovu settings, manual external_mcp tools, plugin memory tools or write-grant screen names: report the observed OM error instead. Sign-in reloads OM bindings without restart. Poll job_status without sync:true, honor poll_after_seconds, and never resubmit on unknown outcome. Media is complete only after import returns an asset ID. Historical references do not establish current entitlements. Any replacement image needs fresh exact approval. OM import supports PNG/JPEG/WebP/GIF/AVIF still images only. The owner performs the first real sign-in and image after this build.",
+  "toolUnavailable": {
+    "generate_video": "Video generation is deferred; this OM path supports one still image."
+  }
+}

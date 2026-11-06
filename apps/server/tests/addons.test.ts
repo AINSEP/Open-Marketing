@@ -12,7 +12,7 @@ import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/in
 import type { AddonKind, AddonSummary, AddonUpload, AppError, CallContext, Outcome, ObserverPort } from '@open-marketing/contracts';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
-import { loadAddonModule } from '../src/composition/serve.js';
+import { readAddonYaml, loadAddonModule } from '../src/composition/serve.js';
 import { createSqlAddonRepository } from '../src/addons.js';
 import { addonBoundary, createMemoryPluginRepo, createPluginService } from '@open-marketing/plugins';
 import type { AddonPackageAdapter } from '@open-marketing/plugins';
@@ -718,4 +718,31 @@ it('package inspection hides secrets and escaping symlinks and bounds text and b
         const escaped = { ...addons, async packageDirectory() { return { rootDir: f.root, containerDir: rootDir }; } };
         expect((await handleAddonRequest({ context, addons: escaped, request: { method: 'GET', path: '/api/addons/v1/package-files', query: { kind: 'plugin', id: 'fixture' } } })).status).toBe(503);
     } finally { await f.dispose(); }
+});
+
+it('loads the registry Higgsfield payload unchanged and projects its cards/tool lists through one host adapter', async () => {
+    const f = await fixture({});
+    const binding = bindServerAddons({ ...f.dependencies, registryPackages: ['@jini-ai/agent-plugins/higgsfield-media'], yamlReader: { read: ({ yaml }) => readAddonYaml({ yaml }) } });
+    try {
+        await fs.mkdir(join(f.root, 'content/agent-plugin-overlays'), { recursive: true });
+        await fs.copyFile(new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url), join(f.root, 'content/agent-plugin-overlays/higgsfield-media.json'));
+        value({ result: await binding.start() });
+        const row = value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items.find(item => item.id === 'higgsfield-media')!;
+        expect(row).toMatchObject({ enabled: false, builtIn: true, version: '1.1.0' });
+        const cards = value({ result: await binding.readCredentialCards({ context, pluginId: row.id }) });
+        expect(cards.credentialCards[0]).toMatchObject({ title: 'Connect Higgsfield', saveKind: 'oauth', pluginId: row.id });
+        expect(JSON.parse(value({ result: await binding.readOAuthMetadata({ context, pluginId: row.id }) })!)).toMatchObject({ provider: { clientAuth: 'none', usesPkce: true } });
+        value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: row.id, enabled: true } }) });
+        const state = await binding.agentPluginState({ context, pluginId: row.id });
+        expect(state).toMatchObject({ admitted: true, capabilities: [], metadata: { servers: { higgsfield: { riskHints: {
+            generate_image: ['write', 'generation'], jobs_wait: ['read'], reveal_generation: ['write'], generate_video: ['write', 'generation'] } } } } });
+        const directory = await binding.addons.packageDirectory!({ context, query: { kind: 'agent-plugin', id: row.id } });
+        const upstream = new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/', import.meta.url);
+        for (const path of ['plugin.json', 'mcp.json', 'skills/higgsfield-media/SKILL.md', 'skills/higgsfield-media/references/failure-modes.md']) {
+            expect(await fs.readFile(join(directory.rootDir, path))).toEqual(await fs.readFile(new URL(path, upstream)));
+        }
+        const described = value({ result: await binding.addons.describe({ context, kind: 'agent-plugin', id: row.id, revision: row.revision, skill: 'higgsfield-media' }) });
+        expect(described.instructions).toContain('OM host guidance:');
+        expect(f.sessionEvents).toContain('reload:agent-plugin:higgsfield-media:higgsfield');
+    } finally { await binding.dispose(); await f.dispose(); }
 });
