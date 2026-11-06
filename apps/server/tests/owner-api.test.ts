@@ -25,7 +25,7 @@ import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner, createLocalAuth, localApprover } from '../src/composition/local-auth.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
-import { handleOwnerRequest } from '../src/inbound/owner.js';
+import { handleOwnerRequest, readStudioSnapshot } from '../src/inbound/owner.js';
 import { runOmCli } from '../src/cli/index.js';
 import type { CliRuntime } from '../src/cli/index.js';
 import { routes } from '../src/cli/http.js';
@@ -118,6 +118,17 @@ it('lists persisted campaigns with scoped pagination, CLI parity and actual obse
         expect(snapshot.value.pages).toBeUndefined();
         expect(snapshot.value.rows.campaigns).toContainEqual(row.value);
         expect(snapshot.value.cards).toEqual([]);
+    } finally { await fixture.close(); }
+});
+
+it('words the server metric from saved connections and the local write mode', async () => {
+    const fixture = await ownerFixture({});
+    const saved = { list: async () => ({ ok: true, value: { items: [{ connectionId: 'c', pluginId: 'p', status: 'saved' }], cursor: null } }) } as unknown as NonNullable<OwnerServices['integrations']>;
+    const detail = async (extra: Partial<OwnerServices>) => value({ result: await readStudioSnapshot({ context: fixture.context, services: { ...fixture.services, ...extra } }) }).metrics[0].detail;
+    try {
+        expect(await detail({})).toBe('No service connected yet. Ask the assistant to help you connect one.');
+        expect(await detail({ integrations: saved })).toBe('Connected services can be used. Campaign changes are off on this computer.');
+        expect(await detail({ integrations: saved, campaignWrites: 'paused' })).toBe('Connected services can be used. New campaigns are created paused, so nothing spends.');
     } finally { await fixture.close(); }
 });
 
