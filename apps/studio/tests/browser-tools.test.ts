@@ -368,6 +368,31 @@ it('applies server cancellation frames immediately without another approval requ
     expect(cancel).not.toHaveBeenCalled(); f.session.dispose();
 });
 
+for (const scenario of [{ voided: 'cancelled', status: 'cancelled', code: 'canceled' }, { voided: 'interrupted', status: 'unavailable', code: 'failed' }] as const) it('tells the owner once, in plain words, when the server ends a ' + scenario.voided + ' run', async () => {
+    const f = browserFixture(); const end = Promise.withResolvers<void>();
+    const api: StudioApiPort = { ...f.api,
+        async start() { return { ok: true, value: { runId: 'run', status: 'pending', expiresAt: 301000 } }; },
+        async *events({ signal }) { signal.addEventListener('abort', () => end.resolve(), { once: true }); await end.promise; } };
+    const session = createChatSession({ api, runtime: f.host.runtime, frontendSessionId: () => 'frontend', frontendBindToken: () => 'fixture-current-token',
+        async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
+    const events: unknown[] = [], errors: string[] = [], statuses: unknown[] = [];
+    await session.transport.startRun({ history: [{ id: 'm', role: 'user', content: 'Fixture' }], signal: new AbortController().signal } as never, {
+        onEvent: (event: unknown) => { events.push(event); }, onToolInputDelta() {}, onError: (error: Error) => { errors.push(error.message); },
+        onCheckpoint: (message: { runStatus?: unknown }) => { statuses.push(message.runStatus); }, onDone() {} } as never);
+    session.voidFrontendRun({ runId: 'run', status: scenario.voided });
+    const state = session.getSnapshot();
+    expect(state.status).toBe(scenario.status);
+    expect(state.notice).toContain('stopped before it finished');
+    expect(state.notice).toContain('check Activity');
+    expect(state.notice).not.toMatch(/voided|reconciliation/i);
+    expect(statuses.at(-1)).toBe(scenario.code);
+    if (scenario.voided === 'interrupted') {
+      expect(errors).toEqual([state.notice]);
+      expect(state.transcriptNotice).toBe(state.notice);
+    } else expect(events).toContainEqual({ kind: 'status', code: 'run_terminal', label: state.notice });
+    session.dispose();
+});
+
 it('excludes private OAuth configuration from page discovery and refuses describing or filling it', async () => {
     const f = pageFixture();
     const panel = document.createElement('form'); panel.setAttribute('data-agent-private', 'true');
