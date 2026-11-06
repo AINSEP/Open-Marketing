@@ -88,7 +88,7 @@ export const NAV_ICONS = {
 export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; description: string; icon: string; soon?: boolean }>> = {
   workspaces: { label: "Overview", description: "A clear view of your marketing workspace.", icon: NAV_ICONS.overview },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
-  "media-library": { label: "Media", description: "Your originals, renditions, and their provenance.", icon: NAV_ICONS.media },
+  "media-library": { label: "Media", description: "Your images and their details.", icon: NAV_ICONS.media },
   campaigns: { label: "Campaigns", description: "Draft first. Review every spend call before it runs.", icon: NAV_ICONS.campaigns },
   measure: { label: "Measure", description: "Understand results with clearly attributed evidence.", icon: NAV_ICONS.measure },
   connections: { label: "Connections", description: "Connect accounts through the server.", icon: NAV_ICONS.connections },

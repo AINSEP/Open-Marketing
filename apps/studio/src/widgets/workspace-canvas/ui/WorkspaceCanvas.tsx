@@ -8,6 +8,7 @@ import { CampaignSafetyCanvas, CampaignLaunchReview } from "./CampaignSafetyCanv
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { BrandProfile } from "./BrandProfile.js";
+import { MediaLibrary } from "./MediaLibrary.js";
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 
 /** Domain inspection and grouped launch reviews through the existing server API. */
@@ -18,7 +19,9 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
     {props.target === "workspaces" && <div className="metrics-grid">{canvas.metrics.map(renderMetric)}</div>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
-    {props.target !== "creative" && <CanvasContent props={props} canvas={canvas} />}
+    {props.target === "media-library" && props.api.media
+      ? <MediaLibrary api={{ ...props.api, media: props.api.media }} runtime={props.runtime} />
+      : props.target !== "creative" && <CanvasContent props={props} canvas={canvas} />}
   </section>;
 }
 function CanvasContent({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
