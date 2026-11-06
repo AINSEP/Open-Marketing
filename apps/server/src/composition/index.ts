@@ -41,6 +41,7 @@ import { createPendingAuthorizationStore, type OAuthHttpPorts } from '@jini-ai/o
 import { oauthChallengeRules, oauthCallbackPath, oauthMetadataSchema, type IntegrationOAuthProvider } from '../integration-oauth-contracts.js';
 import { createVendorOAuthBindings } from '../integration-oauth-vendors.js';
 import { createIntegrations, type Integrations, type IntegrationDependencies } from '../integrations.js';
+import { ownerQuestionMs } from '../run-limits.js';
 import { handleIntegrationRequest, handleOAuthBrowserCallback } from '../inbound/integrations.js';
 import { handleProviderSettingsRequest } from '../inbound/provider-settings.js';
 import { resolveAlertSender } from '../alerts/index.js';
@@ -368,7 +369,7 @@ export async function bootServer(required: {
         services.conversations = conversations;
         const model = { usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
-            clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: 300000, maxLifetimeMs: 300000 });
+            clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });
         resources.frontend = createFrontendSessions({ surfaceExchanges, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
             authorize: input => input.context.principal.kind === 'owner' ? scopedOwnerAuthority({ context: input.context, expected: context! })
                 : resources.agent?.authorize(input) ?? localFailure({ message: 'Agent authority unavailable' }),
