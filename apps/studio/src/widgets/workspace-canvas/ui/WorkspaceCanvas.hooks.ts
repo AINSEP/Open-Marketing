@@ -37,10 +37,10 @@ export interface WorkspaceCanvasModel {
 }
 const emptyStates = {
   creative: { message: "Your creative generation requests will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
-  measure: { message: "No measurement details were supplied for this workspace.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about measurement setup" },
-  connections: { message: "No connection summaries were supplied for this workspace.", linkLabel: "Manage connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to connect an account" },
-  plugins: { message: "No plugin capability summaries were supplied for this workspace.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about available plugins" },
-  settings: { message: "No allowance settings were supplied for this workspace.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about allowance settings" },
+  measure: { message: "Your reports and conversion results will appear here. Connect an account to start measurement.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about measurement setup" },
+  connections: { message: "Your connected accounts will appear here. Open Integrations or ask the assistant to connect one.", linkLabel: "Manage connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to connect an account" },
+  plugins: { message: "Your available tools will appear here. Ask the assistant which plugins you need.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about available plugins" },
+  settings: { message: "Your daily allowances and usage will appear here. Ask the assistant to help review your settings.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about allowance settings" },
   campaigns: { message: "Your campaigns and draft reviews will appear here.", linkLabel: "Connect an ad account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to draft one" },
   "media-library": { message: "Your images, videos, and creative assets will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
   activity: { message: "Your jobs, approvals, and outcomes will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to help you get started" },
@@ -67,7 +67,7 @@ export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCan
   const draftCards = new Set(pages?.campaigns.drafts.map(draft => draft.approvalCardId));
   return {
     launches: deployments.filter(item => !draftCards.has(item.cardId)).map(item => ({ operationId: item.operationId, approval: approvalProps({ id: item.cardId, cards, props: required }), api: required.api, runtime: required.runtime })),
-    rows: required.snapshot.rows[required.target] ?? [], metrics: required.snapshot.metrics.map(metric => ({ ...metric, value: metric.value.replace(/^0+(?=\d+$)/, "") })),
+    rows: required.snapshot.rows[required.target] ?? [], metrics: required.snapshot.metrics.map(displayMetric),
     emptyState: canvasEmptyState({ target: required.target, pages }),
     creative: pages ? creativeView({ area: pages.creative, cards, props: required }) : null,
     campaigns: pages ? campaignView({ area: pages.campaigns, cards, operations, props: required }) : null,
@@ -220,3 +220,10 @@ export function useCampaignOutcome(required: { operationId: string | null; api: 
   return { rows, status, busy, available: required.operationId !== null, refresh, reconcile };
 }
 
+/** Translate the known local server summary only; preserve other server states and safety evidence. */
+function displayMetric(metric: StudioMetric): StudioMetric {
+  if (metric.label.toLowerCase() === 'server' && metric.value.toLowerCase() === 'local sandbox') {
+    return { ...metric, value: 'Local preview', detail: 'External services are unavailable in this preview. Ask the assistant to help you get started.' };
+  }
+  return { ...metric, value: metric.value.replace(/^0+(?=\d+$)/, '') };
+}

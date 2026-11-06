@@ -454,3 +454,65 @@ for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages a removab
   expect(screen.queryByTestId('composer-attachment-tray')).toBeNull();
  } finally { host.dispose(); }
 });
+
+it.each(['click', 'enter'] as const)('keeps token paste out of Jini transcript and recall on %s, clearing only after save', async method => {
+  const host = testStudio(), token = 'fixture' + 'A'.repeat(60), starts: unknown[] = [], displayed: unknown[] = [];
+  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.tokenPaste>>>>();
+  host.props.api.tokenPaste = vi.fn(() => pending.promise);
+  host.props.api.start = async input => { starts.push(input.message); return { ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 61000 } }; };
+  try {
+    const user = userEvent.setup();
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
+    fireEvent.change(composer, { target: { value: token + ' Check it' } });
+    if (method === 'click') await user.click(screen.getByRole('button', { name: 'Send' }));
+    else await user.type(composer, '{Enter}');
+    expect((composer as HTMLTextAreaElement).value).toBe(token + ' Check it'); expect(starts).toEqual([]);
+    expect(document.querySelector('.jini-message-list')?.textContent).not.toContain(token);
+    expect(JSON.stringify(localStorage)).not.toContain(token);
+    await act(async () => { pending.resolve({ ok: true, value: { status: 'saved', pluginId: 'fixture', target: 'fixture-token', title: 'Fixture', text: 'Check it' } }); });
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    displayed.push(document.querySelector('.jini-message-list')?.textContent);
+    expect((composer as HTMLTextAreaElement).value).toBe(''); expect(JSON.stringify([starts, displayed, localStorage, host.props.session.getSnapshot()])).not.toContain(token);
+    expect(screen.getByText('Saved your Fixture token. Checking it now.')).toBeTruthy();
+  } finally { host.dispose(); }
+});
+it.each(['ambiguous', 'failure'] as const)('retains the unsent token draft on %s without a bubble or run', async status => {
+  const host = testStudio(), token = 'fixture' + 'A'.repeat(60), start = vi.fn();
+  host.props.api.start = start;
+  host.props.api.tokenPaste = async () => status === 'ambiguous' ? { ok: true, value: { status } } : { ok: false, error: { code: 'unavailable', message: token, retryable: false } };
+  try {
+    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
+    fireEvent.change(composer, { target: { value: token } }); await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect((composer as HTMLTextAreaElement).value).toBe(token); expect(start).not.toHaveBeenCalled();
+    expect(document.querySelector('.jini-message-list')?.textContent).not.toContain(token); expect(JSON.stringify(localStorage)).not.toContain(token);
+  } finally { host.dispose(); }
+});
+it('saves a token during an active run and queues only its sanitized continuation', async () => {
+  const host = testStudio(), token = 'fixture' + 'A'.repeat(60), starts: string[] = [];
+  const completion = Promise.withResolvers<void>();
+  host.props.api.start = async input => { starts.push(input.message.text); return { ok: true, value: { runId: 'run-' + starts.length, status: 'pending', expiresAt: 61000, conversationId: 'saved-conversation' } }; };
+  host.props.api.events = async function* (input) {
+    if (input.runId === 'run-1') await completion.promise;
+    yield { ok: true, value: { protocolVersion: 1, eventId: 'end-' + input.runId, runId: input.runId, sequence: 1, correlationId: 'correlation', traceId: 'trace', kind: 'ended', payload: { type: 'status', text: 'done' } } };
+  };
+  host.props.api.tokenPaste = vi.fn(async () => ({ ok: true as const, value: { status: 'saved' as const, pluginId: 'fixture', title: 'Fixture', target: 'fixture-token', text: 'Verify now' } }));
+  try {
+    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
+    fireEvent.change(composer, { target: { value: 'Start reading' } }); await user.click(screen.getByRole('button', { name: 'Send' }));
+    await vi.waitFor(() => expect(starts).toEqual(['Start reading']));
+    expect(host.props.session.getSnapshot().conversationId).toBe('saved-conversation');
+    fireEvent.change(composer, { target: { value: token } });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(JSON.stringify(localStorage)).not.toContain(token);
+    // Capture must also precede Jini's active-run queue.
+ await user.click(screen.getByRole('button', { name: 'Send' }));
+    await vi.waitFor(() => expect(host.props.api.tokenPaste).toHaveBeenCalledTimes(1));
+    expect((composer as HTMLTextAreaElement).value).toBe(''); expect(JSON.stringify([starts, localStorage])).not.toContain(token);
+    await act(async () => { completion.resolve(); });
+    await vi.waitFor(() => expect(starts).toEqual(['Start reading', 'Verify now']));
+    expect(document.querySelector('.jini-message-list')?.textContent).not.toContain(token);
+  } finally { completion.resolve(); host.dispose(); }
+});

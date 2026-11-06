@@ -144,10 +144,10 @@ it("shows useful reauthentication and lost plugin authority, with operation/job/
 });
 const missingDomainCases = [
   { target: "creative", message: "Your creative generation requests will appear here.", button: "Ask the assistant to create an image" },
-  { target: "measure", message: "No measurement details were supplied for this workspace.", button: "Ask the assistant about measurement setup" },
-  { target: "connections", message: "No connection summaries were supplied for this workspace.", button: "Ask the assistant to connect an account" },
-  { target: "plugins", message: "No plugin capability summaries were supplied for this workspace.", button: "Ask the assistant about available plugins" },
-  { target: "settings", message: "No allowance settings were supplied for this workspace.", button: "Ask the assistant about allowance settings" },
+  { target: "measure", message: "Your reports and conversion results will appear here. Connect an account to start measurement.", button: "Ask the assistant about measurement setup" },
+  { target: "connections", message: "Your connected accounts will appear here. Open Integrations or ask the assistant to connect one.", button: "Ask the assistant to connect an account" },
+  { target: "plugins", message: "Your available tools will appear here. Ask the assistant which plugins you need.", button: "Ask the assistant about available plugins" },
+  { target: "settings", message: "Your daily allowances and usage will appear here. Ask the assistant to help review your settings.", button: "Ask the assistant about allowance settings" },
 ] as const;
 
 it.each(missingDomainCases)("guides $target without inventing domain evidence for shell-only snapshots", async ({ target, message, button }) => {

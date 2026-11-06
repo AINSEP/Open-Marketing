@@ -47,6 +47,7 @@ export interface OwnerServices {
     addons?: PluginService;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     integrations?: Integrations;
+    tokenPaste?: ReturnType<typeof import('../integration-connection-card.js').createTokenPaste>;
     tools?: OmTools;
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
 }
@@ -139,7 +140,7 @@ export async function readStudioSnapshot(required: { context: CallContext; servi
         workspace: required.context.scope.workspaceId, mode: 'connected',
         metrics: [{ label: 'Server', value: 'Local sandbox', detail: 'Vendor effects unavailable. Use om ask for a labeled sandbox run.' },
             { label: 'Campaigns', value: String(rows.length), detail: campaigns.value.cursor ? 'First 100 records; use om campaigns list for more.' : 'Recorded campaigns in this workspace.' },
-            { label: 'Generation remaining', value: displayMoney({ money: allowance.value.remaining }), detail: allowance.value.timezone + '. Includes unresolved reservations.' }],
+            { label: 'AI generation limit', value: displayMoney({ money: allowance.value.remaining }) + ' left today', detail: 'Daily cap on what AI image and video generation can spend. Not a balance. Resets in ' + allowance.value.timezone + '; includes unresolved reservations.' }],
         rows: { workspaces: rows, creative: [], 'media-library': [], campaigns: rows,
             measure: [], connections: [], plugins: [], activity: activityRows, settings: [] },
         messages: [], cards: approvals.value.items, allowance: allowance.value,

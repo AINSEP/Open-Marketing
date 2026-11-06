@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { redactUserText } from "@jini-ai/chat";
-import { mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
+import { tokenPasteSchema, mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
 import type { McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
@@ -22,6 +22,7 @@ export interface ChatState {
   readonly cards: readonly ConfirmationCard[];
   readonly status: "idle" | "starting" | "running" | "cancelling" | "cancelled" | "expired" | "complete" | "unavailable";
   readonly notice: string;
+  readonly secureNotice?: string;
   readonly navigation: NavigationResult | null;
   readonly conversationId: string | null;
   readonly conversations: readonly ConversationSummary[];
@@ -45,6 +46,7 @@ export interface ChatSession {
   selectConversation(required: { conversationId: string }): Promise<void>;
   newConversation(): Promise<void>;
   selectRuntime(required: { provider: AssistantProvider; model: string; effort?: string }): Promise<void>;
+  secureMessage(required: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>>;
   send(required: { text: string }): Promise<void>;
   cancel(): Promise<void>;
   dispose(): void;
@@ -224,6 +226,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (active !== run) return;
     if (state.status === 'running') update({ status: 'unavailable', notice: 'Stream ended without a completion event. Outcomes are unconfirmed.' });
     if (state.status !== 'complete') update({ cards: state.cards.filter(card => !run.cardIds.has(card.cardId)) });
+    update({ secureNotice: undefined });
     await readUsage({ run });
     if (active !== run) return;
     finishDisplay(); clearRun(); await refresh();
@@ -239,9 +242,41 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (list.ok) update({ conversations: list.value.items });
     if (config.ok) update({ settings: config.value });
   }
+  /** Intercept before redaction, transcript insertion or queueing. O(n) bounded owner request;
+   * opaque failures retain the draft and never fall through to run dispatch.
+   */
+  async function secureMessage(input: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>> {
+    if (!/\S{40}/.test(input.text)) return { ok: true, value: { text: input.text, saved: false } };
+    try {
+      const result = await required.api.tokenPaste?.({ request: { text: input.text } });
+      if (!result?.ok) throw new Error('Secure ingress unavailable');
+      const parsed = tokenPasteSchema.response.safeParse(result.value);
+      if (!parsed.success) throw new Error('Invalid secure reply');
+      if (parsed.data.status === 'no-match') {
+        if (!isSafeUiValue({ value: input.text, maxCharacters: 65536 })) return secureFailure({ message: 'Message rejected: keep credentials out of chat.' });
+        return { ok: true, value: { text: input.text, saved: false } };
+      }
+      if (parsed.data.status === 'ambiguous') return secureFailure({ message: "I couldn't tell which platform. Ask me for the connection card." });
+      const platform = parsed.data.title.replace(/^Connect\s+/, '');
+      const saved = 'My ' + platform + ' token was just saved through the secure path, so do not ask for it again. Verify it with a read and tell me what you find.';
+      const text = parsed.data.text.trim() ? saved + ' I also wrote: ' + parsed.data.text.trim() : saved;
+      update({ secureNotice: 'Saved your ' + platform + ' token securely. Checking it now.' });
+      return { ok: true, value: { text, saved: true } };
+    } catch { return secureFailure({ message: 'Token save failed. Your draft is still here. Ask me for the connection card.' }); }
+  }
+  function secureFailure(input: { message: string }): Outcome<never> {
+    update({ notice: input.message, secureNotice: input.message });
+    return { ok: false, error: { code: 'unavailable', message: input.message, retryable: false } };
+  }
   /** Acceptance ends at the receipt; the existing consumer owns the sole subscription. */
   async function start(input: { text: string; attachments?: ChatAttachmentRef[] }): Promise<ActiveRun | null> {
-      if (disposed || state.settingsPending || isActive({ status: state.status })) return null;
+      if (disposed) return null;
+      if (/\S{40}/.test(input.text)) {
+        const secured = await secureMessage({ text: input.text });
+        if (!secured.ok) return null;
+        input = { ...input, text: secured.value.text };
+      }
+      if (state.settingsPending || isActive({ status: state.status })) return null;
       const message = prepareMessage({ text: redactUserText({ text: input.text || (input.attachments?.length ? 'Please review the attached images.' : '') }).text, id: required.runtime.ids.next({}) });
       if (!message.ok) { update({ notice: message.error.message }); return null; }
       display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
@@ -332,7 +367,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
   };
   return {
-    transport,
+    transport, secureMessage,
     currentRun() { if (disposed) return null; return active ? { runId: active.receipt.runId, expiresAt: active.receipt.expiresAt, frontendSessionId: active.frontendSessionId } : state.status === 'starting' ? frontendRun : null; },
     receiveFrontendBinding(input) {
       if (disposed || state.status !== 'starting' || input.frontendSessionId !== required.frontendSessionId?.() || !idSchema.safeParse(input.runId).success || !epochSchema.safeParse(input.expiresAt).success || input.expiresAt <= required.runtime.clock.now({})) return;
@@ -387,11 +422,12 @@ export function createChatSession(required: Dependencies): ChatSession {
       const settings = runtimeSettings({ status: state.settings, ...input });
       if (!settings) return;
       historyController?.abort();
-      update({ settingsPending: true });
+      const previous = state.settings;
+      update({ settingsPending: true, settings: { ...previous, settings } }); // Show the choice now; the save takes about a second.
       const result = await required.api.setSettings({ settings });
       if (disposed) return;
       const parsed = result.ok ? parseBoundary({ schema: assistantSettingsStatusSchema, input: result.value }) : result;
-      if (!parsed.ok) { update({ settingsPending: false, notice: 'Assistant selection could not be saved.' }); return; }
+      if (!parsed.ok) { update({ settingsPending: false, settings: previous, notice: 'Assistant selection could not be saved.' }); return; }
       update({ settingsPending: false, settings: parsed.value, notice: parsed.value.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
     },
     subscribe(input) { listeners.add(input.listener); return () => { listeners.delete(input.listener); }; },

@@ -216,7 +216,7 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Enable' })).toBeDefined());
   fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }));
-  await waitFor(() => expect(screen.getByText('No add-ons installed here yet.')).toBeDefined());
+  await waitFor(() => expect(screen.getByText('Installed add-ons will appear here. Upload a ZIP or folder to add one.')).toBeDefined());
 });
 it('clears the token before a failed response and redacts tainted errors from the form', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });

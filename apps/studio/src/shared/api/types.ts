@@ -97,6 +97,7 @@ type BrowserEvent = Exclude<CaptureEvent, { kind: 'trace' }>;
 export type StudioTrack = <N extends BrowserEvent['name']>(required: { name: N }, optional: { properties: Omit<Extract<BrowserEvent, { name: N }>, 'kind' | 'name' | 'at' | 'correlationId' | 'traceId'> }) => void;
 /** Fixture and future HTTP adapters implement this boundary. Writes are never implicitly retried. */
 export interface StudioApiPort {
+  tokenPaste?(required: { request: import('@open-marketing/contracts').TokenPasteRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').TokenPasteResult>>;
   /** Direct authenticated owner change; conflicts require rereading the inbox. */
   setLeadStage?(required: { request: LeadStageRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<LeadDisplay>>;
   captureEvent?(required: { event: BrowserEvent; signal?: AbortSignal }): Promise<Outcome<{ status: 'recorded' }>>;

@@ -10,13 +10,13 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
     <div className="section-heading"><h2>Daily allowances</h2></div>
     <p className="muted domain-note">Amounts, usage, reservations and revisions are supplied by the API. Settings editing awaits server integration.</p>
     {props.model.allowances.map(renderAllowance)}
-    {props.model.allowances.length === 0 && <p>Allowance settings unavailable.</p>}
+    {props.model.allowances.length === 0 && <p>Your daily allowances and usage will appear here. Ask the assistant to review your settings.</p>}
     <p className="domain-note">Neither allowance grants ad-spend authority. Every ad-spend call requires its own exact approval.</p>
   </> : <>
     <div className="section-heading"><h2>Paused drafts and exact approvals</h2></div>
     <p className="muted domain-note">Review the grouped exact arguments, then inspect the server outcome. Activation requires a separate exact approval.</p>
     <div className="canvas-grid">{props.model.drafts.map(renderDraft)}</div>
-    {props.model.drafts.length === 0 && <p>No draft reviews supplied.</p>}
+    {props.model.drafts.length === 0 && <p>Your draft campaigns will appear here. Ask the assistant to prepare a draft.</p>}
     <section className="domain-section" aria-label="Account halt status"><div className="section-heading"><h2>Account halt status</h2></div>
       <p className="muted domain-note">A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.</p>
       <div className="canvas-grid">{props.model.halts.map(renderHalt)}</div>

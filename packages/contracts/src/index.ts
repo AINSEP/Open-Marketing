@@ -68,3 +68,6 @@ export type { CliHostEnvironment } from './agent/index.js';
 
 export { mcpUiSurfaceFrameSchema } from './agent/index.js';
 export type { McpUiSurfaceFrame } from './agent/index.js';
+
+export { tokenPasteSchema } from "./addons/index.js";
+export type { TokenPasteRequest, TokenPasteResult } from "./addons/index.js";

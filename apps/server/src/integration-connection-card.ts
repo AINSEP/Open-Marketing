@@ -4,8 +4,8 @@ import { defineSecretCardTool } from '@jini-ai/ui/mcp-ui/secret-card';
 import type { SecretCardField, SecretCardForm } from '@jini-ai/ui/mcp-ui/secret-card';
 import { askThenReport } from '@jini-ai/daemon/surface-exchanges';
 import type { SurfaceExchangeStore } from '@jini-ai/core';
-import { idSchema, parseBoundary } from '@open-marketing/contracts';
-import type { CallContext, CredentialCard, Outcome } from '@open-marketing/contracts';
+import { idSchema, tokenPasteSchema, parseBoundary } from '@open-marketing/contracts';
+import type { CallContext, CredentialCard, Outcome, TokenPasteResult } from '@open-marketing/contracts';
 import type { PluginService } from '@open-marketing/plugins';
 import type { Integrations } from './integrations.js';
 import type { CredentialCardManifest } from './integration-credential-cards.js';
@@ -49,7 +49,7 @@ function connectionValues(required: { card: CredentialCard; values: Readonly<Rec
 }
 
 /** Existing sealed-store use cases own validation, audit and persistence; no provider call here. */
-async function saveConnection(required: { dependencies: Dependencies; context: CallContext; card: CredentialCard; values: Readonly<Record<string, unknown>>; signal: AbortSignal }): Promise<Saved> {
+async function saveConnection(required: { dependencies: Pick<Dependencies, 'integrations' | 'addons'>; context: CallContext; card: CredentialCard; values: Readonly<Record<string, unknown>>; signal: AbortSignal }): Promise<Saved> {
     const { dependencies, context, card, signal } = required;
     const values = connectionValues({ card, values: required.values });
     if (signal.aborted) throw new Error('Connection cancelled');
@@ -107,4 +107,61 @@ function unsupportedTarget(required: { requested: string; cards: readonly Creden
 }
 function refusal(required: { message: string }): Outcome<never> {
     return { ok: false, error: { code: 'unavailable', message: required.message, retryable: false } };
+}
+
+/** Owner-only token ingress reuses the exact card save and enable path. No input is observed or echoed
+ * on refusal. O(plugins * cards * words); installed catalog capped at 1,000, cards at 32.
+ */
+export function createTokenPaste(required: Pick<Dependencies, 'integrations' | 'readCredentialCards'> & {
+    addons: Pick<PluginService, 'list' | 'setEnabled'>;
+}): (input: { context: CallContext; request: unknown; signal?: AbortSignal }) => Promise<Outcome<TokenPasteResult>> {
+    return async input => {
+        try {
+            if (input.context.principal.kind !== 'owner' || input.context.principal.ownerId !== input.context.scope.ownerId)
+                return tokenPasteFailure({ code: 'forbidden' });
+            const parsed = tokenPasteSchema.request.safeParse(input.request);
+            if (!parsed.success) return tokenPasteFailure({ code: 'invalid_input' });
+            const cards = await installedTokenCards({ dependencies: required, context: input.context, signal: input.signal });
+            const words = parsed.data.text.split(/[\s"'`,;:()<>[\]{}]+/).filter(Boolean);
+            const matches = cards.flatMap(card => tokenWords({ card, words }));
+            if (!matches.length) return { ok: true, value: { status: 'no-match' } };
+            if (matches.length !== 1) return { ok: true, value: { status: 'ambiguous' } };
+            const { card, token } = matches[0];
+            await saveConnection({ dependencies: required, context: input.context, card, values: { token }, signal: input.signal ?? new AbortController().signal });
+            return { ok: true, value: { status: 'saved', pluginId: card.pluginId, title: card.title, target: card.target,
+                text: parsed.data.text.replaceAll(token, '').trim() } };
+        } catch { return tokenPasteFailure({ code: 'unavailable' }); }
+    };
+}
+
+/** Enumerate disabled as well as enabled installed plugins; incomplete discovery fails closed. */
+async function installedTokenCards(required: { dependencies: Parameters<typeof createTokenPaste>[0]; context: CallContext; signal?: AbortSignal }): Promise<CredentialCard[]> {
+    const cards: CredentialCard[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 10; page++) {
+        const listed = await required.dependencies.addons.list({ context: required.context, query: { kind: 'agent-plugin', limit: 100, cursor } }, { signal: required.signal });
+        if (!listed.ok) throw new Error('Catalog unavailable');
+        for (const plugin of listed.value.items) {
+            cards.push(...await readTokenCards({ ...required, pluginId: plugin.id }));
+        }
+        if (!listed.value.cursor) return cards;
+        cursor = listed.value.cursor;
+    }
+    throw new Error('Catalog limit');
+}
+
+/** Full-word matching also guards against alternative regex branches bypassing manifest anchors. */
+function tokenWords(required: { card: CredentialCard; words: string[] }): { card: CredentialCard; token: string }[] {
+    const pattern = new RegExp('^(?:' + required.card.tokenPattern + ')$');
+    return required.words.filter(word => pattern.test(word)).map(token => ({ card: required.card, token }));
+}
+function tokenPasteFailure(required: { code: 'forbidden' | 'invalid_input' | 'unavailable' }): Outcome<never> {
+    return { ok: false, error: { code: required.code, message: 'Secure token save unavailable. Ask for the connection card.', retryable: false } };
+}
+
+/** Invalid installed declarations cannot silently turn a candidate token into ordinary chat. */
+async function readTokenCards(required: { dependencies: Parameters<typeof createTokenPaste>[0]; context: CallContext; pluginId: string }): Promise<CredentialCard[]> {
+    const manifest = await required.dependencies.readCredentialCards({ context: required.context, pluginId: required.pluginId });
+    if (!manifest.ok) throw new Error('Cards unavailable');
+    return manifest.value.credentialCards.filter(card => card.saveKind === 'api-key' && card.tokenPattern);
 }

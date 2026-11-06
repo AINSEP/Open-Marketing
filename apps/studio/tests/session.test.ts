@@ -121,3 +121,54 @@ it('uploads raw image bytes, validates server refs and includes them in the HTTP
   expect(JSON.stringify(observed)).not.toContain(ref.name);
   expect(host.pending()).toBe(0);
 });
+
+it('sends only the sanitized continuation to a run and emits no pasted token in any event', async () => {
+  const token = 'fixture' + 'A'.repeat(60), starts: unknown[] = [], events: unknown[] = [];
+  const tokenPaste = vi.fn<NonNullable<StudioApiPort['tokenPaste']>>(async () => ({ ok: true, value: { status: 'saved', pluginId: 'fixture', title: 'Fixture', target: 'fixture-token', text: 'Check this' } }));
+  const { session } = setup({ override: { tokenPaste, async start(input) { starts.push(input.message); return { ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 11000 } }; } } });
+  try {
+    await session.transport.startRun({ history: [{ id: 'paste', role: 'user', content: token + ' Check this' }], signal: new AbortController().signal },
+      { onEvent(event) { events.push(event); }, onError() {}, onDone(done) { events.push(done); } });
+    await vi.waitFor(() => expect(session.getSnapshot().status).toBe('complete'));
+    expect(tokenPaste).toHaveBeenCalledWith({ request: { text: token + ' Check this' } });
+    expect(starts).toMatchObject([{ text: 'Check this' }]);
+    expect(JSON.stringify([starts, events, session.getSnapshot()])).not.toContain(token);
+  } finally { session.dispose(); }
+});
+it.each(['ambiguous', 'failed', 'throw'] as const)('never dispatches or inserts a token after %s', async status => {
+  const start = vi.fn<StudioApiPort['start']>(), token = 'fixture' + 'A'.repeat(60);
+  const { session } = setup({ override: { start, async tokenPaste() {
+    if (status === 'throw') throw new Error(token);
+    if (status === 'failed') return { ok: false, error: { code: 'unavailable', message: token, retryable: false } };
+    return { ok: true, value: { status: 'ambiguous' } };
+  } } });
+  try { await session.send({ text: token }); expect(start).not.toHaveBeenCalled(); expect(session.getSnapshot().messages).toEqual([]); expect(JSON.stringify(session.getSnapshot())).not.toContain(token); }
+  finally { session.dispose(); }
+});
+it('no-match preserves the existing credential refusal and empty remainder requests verification', async () => {
+  const start = vi.fn<StudioApiPort['start']>(async () => ({ ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 11000 } }));
+  const { session } = setup({ override: { start, async tokenPaste(input) { return { ok: true, value: input.request.text.startsWith('Bearer') ? { status: 'no-match' } : { status: 'saved', pluginId: 'fixture', title: 'Fixture', target: 'fixture-token', text: '' } }; } } });
+  try {
+    await session.send({ text: 'Bearer ' + 'x'.repeat(60) }); expect(start).not.toHaveBeenCalled();
+    await session.send({ text: 'fixture' + 'A'.repeat(60) });
+    expect(start.mock.calls[0][0].message.text).toBe('My Fixture token was just saved through the secure path. Verify it with a read and tell me what you find.');
+  } finally { session.dispose(); }
+});
+
+it('HTTP token ingress uses only a POST body and keeps it out of every run request and observer event', async () => {
+  const host = testRuntime(), token = 'fixture' + 'A'.repeat(60), calls: { url: string; body: unknown }[] = [], events: unknown[] = [];
+  const api = createHttpStudioApi({ baseUrl: 'http://localhost', runtime: host.runtime, observer: { observe(event) { events.push(event); } }, async fetch(url, init) {
+    calls.push({ url: String(url), body: init?.body });
+    if (String(url).endsWith('/token-paste')) return Response.json({ ok: true, value: { status: 'saved', pluginId: 'fixture', title: 'Fixture', target: 'fixture-token', text: 'Verify now' } });
+    if (String(url).includes('/events')) return Response.json({ ok: true, value: { runId: 'run-1', status: 'completed', events: [] } });
+    return Response.json({ ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 11000 } });
+  } });
+  const { session } = setup({ override: api });
+  try {
+    await session.transport.startRun({ history: [{ id: 'paste', role: 'user', content: token }], signal: new AbortController().signal }, { onEvent(event) { events.push(event); }, onError() {}, onDone(done) { events.push(done); } });
+    await vi.waitFor(() => expect(calls.some(call => call.url.endsWith('/api/runs'))).toBe(true));
+    expect(calls[0].url).toBe('http://localhost/api/addons/v1/integrations/token-paste');
+    expect(JSON.stringify(calls.filter(call => !call.url.endsWith('/token-paste')))).not.toContain(token);
+    expect(JSON.stringify([events, calls.map(call => call.url), session.getSnapshot()])).not.toContain(token);
+  } finally { session.dispose(); }
+});

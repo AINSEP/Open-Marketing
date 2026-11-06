@@ -20,10 +20,12 @@ import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
 import { useHeaderActionsMenu } from '@jini-ai/ui';
 import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/chat/react';
 import { buildSandboxProxyDataUrl } from '@jini-ai/ui/mcp-ui';
+import { useTokenPaste } from './token-paste.hooks.js';
 import { ChatAttachments } from './ChatAttachments.js';
 
 export interface OMChatPaneProps { readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 export interface OMChatPaneModel {
+  readonly tokenPaste: ReturnType<typeof useTokenPaste>;
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
   readonly panelRef: RefObject<HTMLElement | null>; readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly keyDown: (event: KeyboardEvent<HTMLElement>) => void;
@@ -46,6 +48,7 @@ export const chatPermissions: ChatPermissionsPort = { enabled: true, canEdit: fa
 export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartProviderRegistry }): OMChatPaneModel {
   const state = usePortSnapshot(required.session);
   const panelRef = useRef<HTMLElement>(null), buttonRef = useRef<HTMLButtonElement>(null), wasOpen = useRef(false);
+  const tokenPaste = useTokenPaste({ session: required.session, panelRef });
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
   const [toolCallDisplay, setToolCallDisplay] = useState<'show' | 'collapsed' | 'hidden'>('collapsed');
@@ -93,23 +96,26 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const toolChoices = (['show', 'collapsed', 'hidden'] as const).map(choice => ({ key: choice, label: choice, checked: toolCallDisplay === choice, change: () => setToolCallDisplay(choice) }));
   const displaySections: ChatSettingsSection[] = [{ key: 'tools', label: 'Tool calls', items: toolChoices.map(choice => ({ ...choice, role: 'menuitemradio', onSelect: choice.change })) }];
   const pane: ChatPaneProps = {
-    transport: required.session.transport, initialMessages: savedMessages({ state, sample: required.sample }), conversationId: state.conversationId,
+    transport: required.session.transport, initialMessages: savedMessages({ state, sample: required.sample }),
+    // Jini caches drafts verbatim when given an id; OM owns conversation identity and hydration.
+    conversationId: null,
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
     workingDirectoryControlPlacement: 'none', agentPluginsMode: 'off',
-    disabled: !required.available || !runtime.ready || state.settingsPending,
+    // Typing never waits for CLI discovery or a selection save; the server still checks each send.
+    disabled: !required.available || !(runtime.ready || runtime.checking),
     placeholder: 'Ask the assistant to do something…', toolCallDisplay, showUsageLine: true, showThinking: false,
     runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
     composerSlots: { discoveryGroups, onDiscoverySelect, ...(required.api.attachments && !required.sample && !addons.length ? {
-      footerLeadingAccessory: createElement(ChatAttachments, { panelRef, disabled: !required.available || !runtime.ready || busy }),
+      footerLeadingAccessory: createElement(ChatAttachments, { panelRef, disabled: !required.available || !(runtime.ready || runtime.checking) || busy }),
     } : {}) },
     ...(required.api.attachments && !required.sample ? {
       uploadAttachments: (files, options) => uploadImages({ api: required.api.attachments!, files, signal: options?.signal ?? required.runtime.abort().signal }),
       attachmentAccept: 'image/png,image/jpeg,image/webp',
     } : {}),
   };
-  return { state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections, selectedPlugins,
+  return { tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections, selectedPlugins,
     title: state.conversations.find(item => item.conversationId === state.conversationId && item.title !== 'New chat')?.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
     navigationText: navigationText({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
 }

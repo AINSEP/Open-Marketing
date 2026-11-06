@@ -1,5 +1,6 @@
 /** Package page state and native upload boundary; components contain markup only. */
 import { useEffect, useRef, useState } from 'react';
+import { addonName, addonDescription } from './presentation.rules.js';
 import type { ChangeEvent } from 'react';
 import { installAddonSchema } from '@open-marketing/contracts';
 import type { AddonKind, AddonSummary, InstallAddon, Outcome } from '@open-marketing/contracts';
@@ -41,6 +42,8 @@ function uploadFailure(): Outcome<never> { return { ok: false, error: { code: 'i
  * @complexity <=100 rows/page; one upload plus one refresh per owner mutation.
  */
 export function usePackages(required: PackagePageProps) {
+  const [search, setSearch] = useState('');
+  const changeSearch = (event: ChangeEvent<HTMLInputElement>): void => { setSearch(event.currentTarget.value); };
   const [items, setItems] = useState<AddonSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -92,7 +95,10 @@ export function usePackages(required: PackagePageProps) {
   const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: 'Uninstalled.', run: () => required.api.addons!.uninstall({ request: { kind: required.kind, id: input.addon.id } }) });
   const refresh = (): void => { setError(''); void load(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
-  return { items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: items.map(addon => ({ addon, busy: busy || loading, setEnabled, uninstall })), folderAttributes: { webkitdirectory: '', directory: '' } };
+  const visible = items.map(addon => ({ ...addon, name: addonName({ name: addon.name }), description: addonDescription({ description: addon.description }) }))
+    .filter(addon => (addon.name + ' ' + addon.description).toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name));
+  return { search, changeSearch, items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, busy: busy || loading, setEnabled, uninstall })), folderAttributes: { webkitdirectory: '', directory: '' } };
 }
 /** React/native click wrappers bind one row, never define callbacks inside TSX. */
 export function usePackageRow(required: PackageRowProps) {
