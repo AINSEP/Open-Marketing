@@ -2,7 +2,7 @@ import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettings
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
-import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary } from '@open-marketing/contracts';
+import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime, StudioTrace } from './types.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
@@ -27,6 +27,7 @@ function unavailable(): Outcome<never> {
 }
 
 /** Config is an HTTP(S) origin only. No credential, query, fragment, or arbitrary path. */
+const mediaPurgedSchema = z.strictObject({ purged: z.literal(true) });
 function baseOrigin(required: { baseUrl: string }): Outcome<string> {
     try {
         if (required.baseUrl.length > 2048) return failure({ code: 'invalid_input', message: 'Server URL too long' });
@@ -203,6 +204,15 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             if (!response.ok) return response;
             return request({ dependencies: required, origin, path: '/api/safety/approvals/' + encodeURIComponent(response.value.cardId) + '/answer',
                 method: 'POST', body: response.value, signal: input.signal, trace: input.trace, parse: value => parseBoundary({ schema: recordedSchema, input: value.input }) });
+        },
+        media: {
+            list: input => request({ dependencies: required, origin, method: 'GET', signal: input.signal, parse: value => parseBoundary({ schema: mediaPageSchema, input: value.input }),
+                path: '/api/media?limit=100&status=' + input.status + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') }),
+            contentUrl: input => '/api/media/' + encodeURIComponent(input.id) + '/content',
+            saveDetails: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/details', body: input.details, parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
+            trash: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/trash', body: {}, parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
+            restore: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/restore', body: {}, parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
+            purge: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/purge', body: {}, parse: value => parseBoundary({ schema: mediaPurgedSchema, input: value.input }) }),
         },
         attachments: {
             async upload(input) {
