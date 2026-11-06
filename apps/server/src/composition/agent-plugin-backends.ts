@@ -650,7 +650,7 @@ async function destinationRefusal(required: { dependencies: Dependencies; contex
     if (!state.admitted) return prefix + 'plugin is unadmitted';
     const capability = capabilityAdmission({ state, pluginId: target.pluginId, name: 'campaign.create-paused.v1' });
     if (capability) return prefix + capability;
-    const found = await dependencies.accounts.find({ context, externalAccountId: target.accountId }, optional);
+    const found = await dependencies.accounts.find({ context: ownerLookup({ context }), externalAccountId: target.accountId }, optional);
     if (!found.ok) return prefix + 'account link lookup failed (' + found.error.code + ')';
     if (!found.value) return prefix + 'account is not linked to this workspace';
     if (found.value.connectionId !== target.connectionId) return prefix + 'account is linked through a different connection';
@@ -1136,10 +1136,14 @@ async function executableRevision(required: { dependencies: Dependencies; plugin
     const digest = z.string().regex(/^[a-f0-9]{64}$/).parse(await required.dependencies.moduleDigest({ moduleUrl: pluginModuleUrl({ state: required.state }) }));
     return hash({ value: [required.state.revision, digest, required.state.entryUrl, required.state.capabilities ?? null] });
 }
+/** The binding fence is a server read in the run's own scope. Agent runs reach it too, and approval still gates every write. */
+function ownerLookup(required: { context: CallContext }): CallContext {
+    return { ...required.context, principal: { kind: 'owner', ownerId: required.context.scope.ownerId } };
+}
 async function bindingCurrent(required: Execution): Promise<boolean> {
     if (!await current(required)) return false;
     if (required.input.accountId === null) return required.contribution.connectionOnly === true;
-    const found = await required.dependencies.accounts.find({ context: required.context, externalAccountId: required.input.accountId }, { signal: required.signal });
+    const found = await required.dependencies.accounts.find({ context: ownerLookup({ context: required.context }), externalAccountId: required.input.accountId }, { signal: required.signal });
     if (!found.ok || !found.value) return false;
     const binding = found.value;
     return binding.connectionId === required.input.connectionId && binding.externalAccountId === required.input.accountId
