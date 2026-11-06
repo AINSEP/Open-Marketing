@@ -1,3 +1,4 @@
+import { coordinateCredentialRefresh } from './jini-refresh-coordinator.js';
 import { isTokenDueForRefresh, refreshAccessToken } from "@jini-ai/oauth";
 import type { CallOptions, Outcome } from "@open-marketing/contracts";
 import type { CredentialRefreshPort } from "./ports.js";
@@ -28,7 +29,11 @@ export function createJiniCredentialRefresh(required: JiniOAuthDependencies & { 
         if (!isTokenDueForRefresh({ tokens: tokens.value, nowIso: new Date(dependencies.clock.now({})).toISOString(), skewMs })) return { ok: true, value: null };
         if (!tokens.value.refreshToken) return failure({ code: "unauthenticated" });
         if (tokens.value.refreshExpiresAt && Date.parse(tokens.value.refreshExpiresAt) <= dependencies.clock.now({})) return failure({ code: "unauthenticated" });
-        return refreshDue({ dependencies, input: snapshot, tokens: tokens.value }, options);
+        const call = { dependencies, input: snapshot, tokens: tokens.value };
+        if (dependencies.refreshStorage) return coordinateCredentialRefresh({
+          context: snapshot.context, record: snapshot.record, repo: dependencies.refreshStorage.repo, sealer: dependencies.sealer,
+          leases: dependencies.refreshStorage.leases, now: () => dependencies.clock.now({}), run: () => refreshDue(call, options) });
+        return refreshDue(call, options);
       } }, options);
     },
   };

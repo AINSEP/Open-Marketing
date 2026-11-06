@@ -61,6 +61,8 @@ export function toolPolicy(required: { effects: readonly string[] }): OmToolPoli
 }
 
 export interface OmToolDefinition extends ToolDescriptor {
+    /** Host-owned text included in the exact card and its argument digest. */
+    readonly review?: string;
     readonly revision: string;
     readonly policy: OmToolPolicy;
     readonly capability: string;

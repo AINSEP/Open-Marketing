@@ -3,7 +3,7 @@ import type { OAuthClient, OAuthFetch, OAuthProviderDescriptor, OAuthTokenSet, O
 import { z } from "zod";
 import { appErrorSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, Outcome, ObserverPort } from "@open-marketing/contracts";
-import type { CredentialBrokerPort, CredentialRepoPort, SecretSealerPort } from "./ports.js";
+import type { CredentialBrokerPort, CredentialLockPort, CredentialRepoPort, SecretSealerPort } from "./ports.js";
 import { readCredentialOAuthClient } from "./token.js";
 import { failure } from "./rules.js";
 
@@ -17,6 +17,7 @@ export interface JiniOAuthProvider {
 
 /** Published HTTP/URL ports must enforce DNS/egress policy; native global fetch is insufficient. */
 export interface JiniOAuthDependencies {
+  readonly refreshStorage?: { readonly repo: CredentialRepoPort; readonly leases: CredentialLockPort };
   readonly providers: ReadonlyMap<string, JiniOAuthProvider>;
   readonly fetchFn: OAuthFetch;
   readonly guard: OAuthUrlGuard;
@@ -77,7 +78,7 @@ export async function resolveProvider(required: { dependencies: JiniOAuthDepende
     client = { ...saved.value, authMethod: saved.value.clientSecret ? candidate.provider.clientAuth : "none" };
     provider = { ...provider, clientAuth: client.authMethod };
   }
-  return validateProvider({ candidate: { ...candidate, provider, client } });
+  return validateProvider({ candidate: { provider, client, resource: candidate.resource, extraAuthorizationParams: candidate.extraAuthorizationParams } });
 }
 /** Validate auth consistency after server-only client lookup. @complexity O(config bytes), bounded schemas. */
 function validateProvider(required: { candidate: unknown }): Outcome<z.infer<typeof providerSchema>> {

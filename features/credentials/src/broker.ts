@@ -87,6 +87,9 @@ async function storeRefresh(required: { dependencies: BrokerDependencies; contex
   const reference = { ...required.record.reference, version: required.record.reference.version + 1 };
   const opened = await required.dependencies.sealer.open({ reference, secret: required.secret });
   if (!opened.ok) return opened;
+  const current = await required.dependencies.repo.getSecret({ context: required.context, connectionId: reference.connectionId });
+  if (!current.ok) return current;
+  if (current.value?.reference.version === reference.version && current.value.secret.ciphertext === required.secret.ciphertext) return { ok: true, value: current.value };
   const stored = await required.dependencies.repo.store({ context: required.context, reference, secret: required.secret, pluginId: required.record.summary.pluginId });
   if (!stored.ok) return stored;
   return { ok: true, value: { summary: stored.value, reference, secret: required.secret } };

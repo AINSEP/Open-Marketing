@@ -86,7 +86,7 @@ export function listOmTools(required: { definitions: readonly OmToolDefinition[]
 
 /** Frozen declaration fingerprint binds the reviewed schema/effects and implementation revision. */
 function fingerprint(required: { definition: OmToolDefinition }): string {
-    return checkedDigest({ value: { ...descriptor(required), revision: required.definition.revision, policy: required.definition.policy, ownerOnly: required.definition.ownerOnly ?? false } });
+    return checkedDigest({ value: { ...descriptor(required), revision: required.definition.revision, policy: required.definition.policy, ownerOnly: required.definition.ownerOnly ?? false, ...(required.definition.review ? { review: required.definition.review } : {}) } });
 }
 function checkedDigest(required: { value: unknown }): string {
     const result = digestArguments({ arguments: required.value });
@@ -581,7 +581,8 @@ function fits(required: { operations: ReadonlyMap<string, Operation>; operation:
     return retained + Buffer.byteLength(JSON.stringify(required.operation)) <= 2097152;
 }
 function freezeOperation(required: { context: CallContext; call: ToolCall; definition: OmToolDefinition; policy: OmToolPolicy; digest: string; clock: ClockPort }): Operation {
-    const argumentsValue = { tool: required.call.name, input: structuredClone(required.call.input) };
+    const argumentsValue = { tool: required.call.name, input: structuredClone(required.call.input),
+        ...(required.definition.review ? { review: required.definition.review } : {}) };
     const argumentsDigest = checkedDigest({ value: argumentsValue });
     return { context: structuredClone(required.context), call: structuredClone(required.call), digest: required.digest,
         revision: fingerprint({ definition: required.definition }), policy: required.policy, classification: required.policy === 'destructive' ? 'destructive' : 'write',
@@ -862,6 +863,17 @@ function mediaDefinitions(required: { media?: MediaLibrary }): OmToolDefinition[
     return [
         serviceDefinition({ name: 'om_media_list', capability: 'Media list', policy: 'read', schema: pageQuerySchema.extend({ limit: z.number().int().min(1).max(5) }),
             invoke: ({ context, value: query, signal }) => media.list({ context, query }, { signal }) }),
+        serviceDefinition({ name: 'media_import_from_url', capability: 'Import image CDN URL with operationId and rights provenance; never invent rights; returns media.id after guarded import', policy: 'write',
+            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, operationId: idSchema, provenance: assetImportRequestSchema.shape.provenance,
+                filename: z.string().max(256).optional(), alt: z.string().max(2000).optional(), caption: z.string().max(2000).optional(), credit: z.string().max(2000).optional() }),
+            invoke: async ({ context, value, signal }) => {
+                const imported = await media.importAsset({ context, request: { sourceUrl: value.url, operationId: value.operationId, provenance: value.provenance } }, { signal });
+                if (!imported.ok) return imported;
+                const details = { ...(value.filename ? { title: value.filename } : {}), ...(value.alt ? { alt: value.alt } : {}),
+                    ...(value.caption ? { caption: value.caption } : {}), ...(value.credit ? { credit: value.credit } : {}) };
+                const updated = await media.updateDetails({ context, assetId: imported.value.record.id, details }, { signal });
+                return updated.ok ? { ok: true, value: { media: { ...updated.value.record, sha256: updated.value.blob.sha256 }, asset: updated.value } } : updated;
+            } }),
         serviceDefinition({ name: 'om_media_import', capability: 'Import media with rights and expected digest', policy: 'write', schema: z.strictObject({ request: assetImportRequestSchema }),
             invoke: ({ context, value, signal }) => media.importAsset({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_media_crop', capability: 'Non-destructive media placement crop', policy: 'write', schema: z.strictObject({ request: placementCropRequestSchema }),
@@ -1116,7 +1128,7 @@ function creativeStatusOutput(required: { outcome: Outcome<GenerationStatus> }):
 const addonRoutes = { addons_list: 'addons', addons_install: 'addonInstall', addons_set_enabled: 'addonSetEnabled',
     addons_uninstall: 'addonUninstall', integrations_list: 'integrations', integrations_disconnect: 'integrationDisconnect',
     integrations_plugin_secret_status: 'integrationPluginSecretStatus',
-    integrations_oauth_start: 'integrationOAuthStart', integrations_oauth_status: 'integrationOAuthStatus' } as const;
+    integrations_oauth_start: 'integrationOAuthStart', agent_plugin_connect: undefined, integrations_oauth_status: 'integrationOAuthStatus' } as const;
 /** D2 owns installation/lifecycle and credential custody; all management calls use its one seam.
  * After dispatcher admission, only secret-free integration listing uses trusted service identity;
  * the verified scope and trace IDs survive, while mutations retain the caller's identity.

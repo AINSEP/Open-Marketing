@@ -15,6 +15,7 @@ const reservedPurposeId = /^(oauth-client|developer-token|plugin-secret)\./;
 
 /** Concrete ports are supplied once by server composition; no vendor parsing or I/O construction here. */
 export interface IntegrationDependencies {
+    readonly connected?: (required: { context: CallContext; pluginId: string }) => Promise<Outcome<unknown>>;
     readonly repo: CredentialRepoPort;
     readonly sealer: SecretSealerPort;
     readonly locks: CredentialLockPort;
@@ -96,7 +97,10 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
             const redirectUri = required.redirectUri?.();
             if (!redirectUri) return integrationFailure({ code: 'unavailable' });
             const completed = await required.service.completeConnect({ callback: { ...parsed.value, redirectUri } }, options);
-            return completed.ok ? publicSummary({ summary: completed.value }) : completed;
+            if (!completed.ok) return completed;
+            const activated = await required.connected?.({ context: input.context, pluginId: completed.value.pluginId });
+            if (activated && !activated.ok) return activated;
+            return publicSummary({ summary: completed.value });
         } }, options),
         oauthStatus: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.oauth.status', run: async () => {
             const { context, ...query } = input;
