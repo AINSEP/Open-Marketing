@@ -7,6 +7,7 @@ import { createLabCatalog, parseAgentToRendererMessage } from '@jini-ai/agentic/
 import { executePageCapability } from '@jini-ai/agentic';
 import type { A2uiSurfacePayload, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import { A2uiSurface } from '../src/widgets/om-chat/A2uiSurface.js';
+import { MeasurePage } from '../src/pages/measure/ui/MeasurePage.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
 import { dispatchSurfaceAction, surfaceRenderStatus } from '../src/widgets/om-chat/A2uiSurface.hooks.js';
@@ -378,4 +379,19 @@ it('excludes private OAuth configuration from page discovery and refuses describ
     await expect(f.driver.describeField({ handle: 'oauth-client' })).rejects.toThrow('unavailable');
     await expect(f.driver.fill({ handle: 'oauth-secret', text: 'replacement' })).rejects.toThrow();
     f.cleanup();
+});
+
+it('discovers actual results controls while retaining the business catalog requirement', async () => {
+ const host = testRuntime(); const api = createSampleStudioApi({ runtime: host.runtime });
+ const root = document.createElement('main'); document.body.append(root);
+ const view = render(createElement(MeasurePage, { api, runtime: host.runtime }), { container: root });
+ const binding = createStudioPageDriver({ dom: { root, pages: {} },
+  browser: { selection: { candidateSelector: '[data-agent-element]', excludedAncestorSelector: '[data-agent-private], #om-chat, .approval-card' }, reducedMotion: () => true, scroll() {}, timers: host.runtime.timers, highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 100 },
+  runtime: host.runtime, currentRun: () => ({ runId: 'run', expiresAt: 301000 }), localWriteHandles: new Set() });
+ try {
+  await waitFor(() => expect(root.querySelector('[data-agent-element="measure-on-account"]')).toBeTruthy());
+  const elements = await binding.driver.findElements({});
+  expect(JSON.stringify(elements)).toContain('measure-on-account');
+  await expect(binding.driver.fill({ handle: 'measure-on-account', text: 'fixture-account' })).rejects.toThrow('OM catalog');
+ } finally { binding.dispose(); view.unmount(); root.remove(); }
 });

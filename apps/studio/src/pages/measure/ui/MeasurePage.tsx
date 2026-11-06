@@ -11,15 +11,15 @@ export function MeasurePage(props: MeasureProps) {
     <fieldset className="measure-fields measure-filters" disabled={measure.busy}>
       <legend className="sr-only">Results filters</legend>
       <div className="measure-form-grid">
-        <label>Connection<select value={measure.form.connectionId} onChange={measure.onConnection}>
+        <label>Connection<select data-agent-element="measure-on-connection" value={measure.form.connectionId} onChange={measure.onConnection}>
           <option value="">Choose a connection</option>{measure.connections.map(renderConnection)}
         </select></label>
-        <label>Account ID<input value={measure.form.accountId} onChange={measure.onAccount} maxLength={256} /></label>
-        <label>Start date<input type="date" value={measure.form.start} onChange={measure.onStart} aria-describedby="measure-range-help" /></label>
-        <label>End date (exclusive)<input type="date" value={measure.form.end} onChange={measure.onEnd} aria-describedby="measure-range-help" /></label>
+        <label>Account ID<input data-agent-element="measure-on-account" value={measure.form.accountId} onChange={measure.onAccount} maxLength={256} /></label>
+        <label>Start date<input data-agent-element="measure-on-start" type="date" value={measure.form.start} onChange={measure.onStart} aria-describedby="measure-range-help" /></label>
+        <label>End date (exclusive)<input data-agent-element="measure-on-end" type="date" value={measure.form.end} onChange={measure.onEnd} aria-describedby="measure-range-help" /></label>
       </div>
       <p id="measure-range-help" className="measure-help">Choose 1–31 days; the end date is not included. Load shows saved results. Refresh requests a new report.</p>
-      <div className="measure-actions"><button className="primary-button" type="button" onClick={measure.load}>Load</button><button type="button" onClick={measure.refresh}>Refresh</button></div>
+      <div className="measure-actions"><button data-agent-element="measure-load" className="primary-button" type="button" onClick={measure.load}>Load</button><button data-agent-element="measure-refresh" type="button" onClick={measure.refresh}>Refresh</button></div>
     </fieldset>
     {measure.reconnect && <p className="measure-notice measure-warning">Reconnect required. <a href="#/addons/agent-plugins">Open Agent Plugins</a></p>}
     {measure.disconnected && <p className="measure-notice measure-warning">Connection disconnected. <a href="#/addons/agent-plugins">Open Agent Plugins</a></p>}
