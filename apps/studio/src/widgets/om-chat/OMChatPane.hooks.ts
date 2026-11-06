@@ -89,6 +89,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (!event.currentTarget.contains(event.target as Node)) return;
+    // A modal dialog closes itself on Escape; the key must not close the dock behind it.
+    if ((event.target as Element).closest('dialog')) return;
     if (history.open) { event.stopPropagation(); history.close(); history.containerRef.current?.querySelector('button')?.focus(); return; }
     if (event.currentTarget.querySelector('.jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu')) return;
     event.stopPropagation(); draft.toggle();
