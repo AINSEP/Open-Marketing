@@ -112,7 +112,7 @@ export async function withTransaction<T>({ pool, work }: {
     let destroy = true;
     let primaryFailure: unknown;
     try {
-        const result = await kernelTransaction({ kernel: pool.kernel!, queryable, work });
+        const result = await observed({ operation: 'transaction', observer, work: () => kernelTransaction({ kernel: pool.kernel!, queryable, work }) });
         if (failedOutcome({ value: result })) primaryFailure = result;
         destroy = false;
         return result;

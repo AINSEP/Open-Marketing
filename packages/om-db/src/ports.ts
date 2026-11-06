@@ -30,7 +30,7 @@ export interface PgPool {
 }
 /** Low-cardinality lifecycle signals. SQL, parameters and driver errors are never emitted. */
 export interface PgEvent {
-    operation: 'connect' | 'query' | 'release';
+    operation: 'connect' | 'query' | 'release' | 'transaction';
     status: 'started' | 'succeeded' | 'failed';
     errorClass?: string;
 }
