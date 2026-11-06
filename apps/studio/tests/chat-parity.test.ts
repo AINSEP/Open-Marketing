@@ -114,6 +114,17 @@ it('Escape dismisses the active Jini effort menu before closing the dock', async
   } finally { host.dispose(); }
 });
 
+it('Escape inside chat settings leaves the dock open', async () => {
+  const host = testStudio(); let closes = 0;
+  try {
+    const user = userEvent.setup();
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() { closes++; } }));
+    await user.click(screen.getByRole('button', { name: 'Chat settings' }));
+    fireEvent.keyDown(document.querySelector('dialog')!, { key: 'Escape' });
+    expect(closes).toBe(0);
+  } finally { host.dispose(); }
+});
+
 it('persists vendor/model/effort through the existing server write and clears a different vendor key ID', async () => {
   const host = testStudio(), writes: AssistantSettings[] = [];
   host.props.api.settings = async () => ({ ok: true, value: status() });
