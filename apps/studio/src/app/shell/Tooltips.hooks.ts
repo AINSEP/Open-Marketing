@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
-/** The chat composer and its controls. Each control there keeps its own aria-label. */
-const noTooltipArea = '.jini-chat-pane__controls';
+/** The chat composer's controls keep their own aria-labels. Chat history rows name themselves, and a bubble would hide the row above. */
+const noTooltipArea = ':is(.jini-chat-pane__controls,.jini-conv-list)';
 
 /** Jini 0.6 requires explicit tooltip hooks; adapt titled controls, including lazy portals.
  * Mutation work visits only added subtrees or changed tooltip attributes.

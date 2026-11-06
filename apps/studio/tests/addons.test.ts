@@ -603,6 +603,20 @@ it('uses the jump button label as the tooltip of the icon-only button', async ()
   } finally { view.unmount(); }
 });
 
+it('keeps tooltips off chat history rows', async () => {
+  function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
+  const view = render(createElement(Tooltips));
+  const list = document.createElement('div');
+  try {
+    list.className = 'jini-conv-list';
+    list.innerHTML = '<button type="button" title="Double-click to rename">Spring plan</button>';
+    document.body.append(list);
+    const row = screen.getByRole('button', { name: 'Spring plan' });
+    await waitFor(() => expect(row.hasAttribute('title')).toBe(false));
+    expect(row.classList.contains('jini-tooltip')).toBe(false);
+  } finally { list.remove(); view.unmount(); }
+});
+
 it('keeps tooltips out of the chat input area and keeps the accessible name', async () => {
   function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
   const view = render(createElement(Tooltips));

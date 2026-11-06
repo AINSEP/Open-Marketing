@@ -163,7 +163,7 @@ function useOMChatHistory(required: { state: ChatState; session: ChatSession; bu
   const search: NonNullable<ConversationListProps['onSearch']> = async query => (await required.session.searchConversations({ query })).map(conversationItem);
   return { items, select, create, rename, remove, search };
 }
-function conversationItem(item: ChatState['conversations'][number]) { return { id: item.conversationId, title: item.title, updatedAt: item.updatedAt }; }
+function conversationItem(item: ChatState['conversations'][number]) { return { id: item.conversationId, title: item.title, updatedAt: item.updatedAt, messageCount: item.messageCount }; }
 /** Share the existing chart host, including its table fallback, across every surface. */
 export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNullable<OMChatPaneProps['charts']> }): OMChatPaneModel {
   const snapshot = useStudioChartProviders(required.charts);
