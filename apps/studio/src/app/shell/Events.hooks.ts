@@ -17,8 +17,8 @@ export function useEvents(required: { api: StudioApiPort; runtime: StudioRuntime
         const result = await required.api.recentEvents?.({ signal: controller.signal });
         if (controller.signal.aborted) return;
         const parsed = result?.ok ? recentEventsSchema.safeParse(result.value) : undefined;
-        setItems(parsed?.success ? parsed.data.items : []);
-        setStatus(parsed?.success ? (parsed.data.items.length ? 'Latest local events · oldest first' : 'No local events yet') : 'Local events unavailable');
+        setItems(parsed?.success ? [...parsed.data.items].sort((a, b) => b.at - a.at) : []);
+        setStatus(parsed?.success ? (parsed.data.items.length ? 'Latest local events · newest first' : 'No local events yet') : 'Local events unavailable');
       } catch { if (!controller.signal.aborted) setStatus('Local events unavailable'); }
       finally { required.runtime.timers.cancel({ handle }); }
     };

@@ -167,3 +167,10 @@ it("rejects deprecated developer-token cards and removes their public schemas", 
  expect(cardSchema.safeParse(legacy).success).toBe(false);
  for (const name of ["developerTokenQuerySchema", "developerTokenSetSchema", "developerTokenStatusSchema"]) expect(contracts).not.toHaveProperty(name);
 });
+
+it('accepts only valid anchored token patterns on api-key cards', () => {
+ const card = { target: 'fixture', title: 'Fixture', label: 'Fixture', category: 'Fixture', intro: 'Fixture', usedFor: [], helpUrl: 'https://example.test/help', helpLabel: 'Help', baseUrl: 'https://example.test', saveKind: 'api-key', secretFields: [{ name: 'token', label: 'Token', required: true }], tokenPattern: '^fixture[A-Za-z0-9]{60,}$' };
+ expect(cardSchema.safeParse(card).success).toBe(true);
+ for (const tokenPattern of ['fixture', '^[$', 'x$']) expect(cardSchema.safeParse({ ...card, tokenPattern }).success).toBe(false);
+ expect(cardSchema.safeParse({ ...card, saveKind: 'oauth' }).success).toBe(false);
+});

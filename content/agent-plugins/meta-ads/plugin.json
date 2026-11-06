@@ -93,6 +93,7 @@
           "helpLabel": "Meta user access tokens",
           "baseUrl": "https://graph.facebook.com",
           "saveKind": "api-key",
+          "tokenPattern": "^EAA[A-Za-z0-9]{60,}$",
           "saveTarget": "meta-ads",
           "icon": "io.github.ainsep.openmarketing/assets/icon.svg",
           "secretFields": [

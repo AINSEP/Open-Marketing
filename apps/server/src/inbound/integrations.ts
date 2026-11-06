@@ -14,12 +14,13 @@ import { oauthCallbackPath, oauthStartSchema, oauthStatusQuerySchema } from '../
  * @complexity Fixed route set, <=100 summaries or <=64 KiB UTF-8 token; no vendor effects.
  */
 export async function handleIntegrationRequest(required: {
-    request: HttpRequest; context: CallContext; integrations: Integrations; services?: { tools?: Pick<OmTools, 'dispatch'> };
+    request: HttpRequest; context: CallContext; integrations: Integrations; services?: { tools?: Pick<OmTools, 'dispatch'>; tokenPaste?: ReturnType<typeof import('../integration-connection-card.js').createTokenPaste> };
 }): Promise<HttpResponse> {
     const context = callContextSchema.safeParse(required.context);
     if (!context.success) return denied({ code: 'invalid_input' });
     if (context.data.principal.kind !== 'owner' || context.data.principal.ownerId !== context.data.scope.ownerId) return denied({ code: 'forbidden' });
     switch (required.request.method + ' ' + required.request.path) {
+        case 'POST /api/addons/v1/integrations/token-paste': return pasteToken(required);
         case 'GET /api/addons/v1/integrations/conversion-settings': return conversionSettings(required);
         case 'POST /api/addons/v1/integrations/conversion-settings': return setConversionSettings(required);
         case 'GET /api/addons/v1/integrations/credential-asset': return credentialAsset(required);
@@ -143,4 +144,12 @@ function respond(required: { outcome: Outcome<unknown> }): HttpResponse {
 
 function denied(required: { code: 'forbidden' | 'invalid_input' }): HttpResponse {
     return respond({ outcome: { ok: false, error: { code: required.code, message: 'Invalid integration request or owner scope', retryable: false } } });
+}
+
+/** Same authenticated lazy reader and listener body limit as other integration routes. */
+async function pasteToken(required: IntegrationInput): Promise<HttpResponse> {
+    const body = await readBody(required);
+    if (!body.ok) return respond({ outcome: body });
+    if (!required.services?.tokenPaste) return respond({ outcome: { ok: false, error: { code: 'unavailable', message: 'Secure token save unavailable', retryable: false } } });
+    return respond({ outcome: await required.services.tokenPaste({ context: required.context, request: body.value, signal: required.request.signal }) });
 }

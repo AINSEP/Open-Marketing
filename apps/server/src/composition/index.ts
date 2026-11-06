@@ -1,5 +1,5 @@
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
-import { createIntegrationConnectionCard } from '../integration-connection-card.js';
+import { createIntegrationConnectionCard, createTokenPaste } from '../integration-connection-card.js';
 import { digestArguments } from '@open-marketing/safety';
 import { bindSandboxCreative } from './creative.js';
 import { bindAccountTool } from './account-binding.js';
@@ -431,6 +431,7 @@ export async function bootServer(required: {
             confirmations: resources.confirmations, authorize, definitions });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;
+        if (resources.addons) services.tokenPaste = createTokenPaste({ integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
         resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,

@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
+import { handleIntegrationRequest } from '../src/inbound/integrations.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
 import { createMemorySafetyRepo, createMemoryConfirmationExchange } from '@open-marketing/safety';
 import { createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
@@ -11,7 +12,7 @@ import { createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyri
 import type { CredentialSqlPort } from '@open-marketing/credentials';
 import type { CallContext, CredentialCard, ObserverEvent } from '@open-marketing/contracts';
 import { createIntegrations } from '../src/integrations.js';
-import { createIntegrationConnectionCard, connectionCardForm } from '../src/integration-connection-card.js';
+import { createIntegrationConnectionCard, createTokenPaste, connectionCardForm } from '../src/integration-connection-card.js';
 import { createFrontendSessions } from '../src/inbound/frontend.js';
 import { createOmTools } from '../src/om-tools.js';
 import { createMemoryToolOperationStore } from '../src/tool-operations.js';
@@ -75,7 +76,7 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
         expect(await tools.card({ context: owner, operationId: 'operation' })).toEqual({ ok: true, value: null });
         return next();
     }
-    return { tools, frontend, confirmations, clock, ids, native, events, enabled, integrations, operations, timers, next, start, answer,
+    return { tools, frontend, confirmations, clock, ids, native, events, enabled, integrations, operations, timers, next, start, answer, readCredentialCards, audit,
         expire() { now += 300001; for (const timer of [...timers]) if (timer.delayMs === 300000) timer.callback(); },
         async dispose() { await tools.cancel({ context: owner, runId: 'run' }); await frontend.dispose({}); await tools.dispose({}); native.close(); } };
 }
@@ -190,5 +191,52 @@ it('saves an OAuth client through its existing purpose-bound sealed ingress', as
         expect(f.native.prepare('SELECT connection_id FROM om_credential_connection').all()).toEqual([{ connection_id: 'oauth-client.' + card.pluginId }]);
         expect(f.enabled).toHaveLength(1);
         expect(JSON.stringify([await f.operations.loadOpen({ scope: owner.scope }), f.events, f.native.prepare('SELECT * FROM om_credential_connection').all()])).not.toContain(fakeToken);
+    } finally { await f.dispose(); }
+});
+
+function pasteFixture(required: { fixture: Awaited<ReturnType<typeof fixture>>; ambiguous?: boolean; fail?: boolean }) {
+    const f = required.fixture;
+    const tokenCard = { ...card, tokenPattern: '^fixture[A-Za-z0-9]{60,}$' };
+    return createTokenPaste({ integrations: required.fail ? { ...f.integrations, async connect() { throw new Error('fixture' + 'A'.repeat(60)); } } : f.integrations,
+        readCredentialCards: async () => ({ ok: true, value: { pluginId: card.pluginId, credentialAssets: {},
+            credentialCards: required.ambiguous ? [tokenCard, { ...tokenCard, target: 'another-token' }] : [tokenCard] } }),
+        addons: { async list() { return { ok: true, value: { items: [{ kind: 'agent-plugin', id: card.pluginId, name: 'Fixture', description: '', version: '1', enabled: false, revision: 'revision' }], cursor: null } }; },
+            async setEnabled(args) { f.enabled.push(args); return { ok: true, value: { kind: 'agent-plugin', id: card.pluginId, name: 'Fixture', description: '', version: '1', enabled: true, revision: 'revision' } }; } } });
+}
+it('owner token paste seals once, enables and removes the token without emitting it', async () => {
+    const f = await fixture({ attach: false }), token = 'fixture' + 'A'.repeat(60);
+    try {
+        const tokenPaste = pasteFixture({ fixture: f });
+        const result = await handleIntegrationRequest({ context: owner, integrations: f.integrations, services: { tokenPaste },
+            request: { method: 'POST', path: '/api/addons/v1/integrations/token-paste', body: { text: 'Check\n' + token + ' please' } } });
+        expect(result).toMatchObject({ status: 200, headers: { 'cache-control': 'no-store' }, body: { value: { status: 'saved', pluginId: card.pluginId, title: card.title, target: card.target, text: 'Check please' } } });
+        expect(f.enabled).toHaveLength(1);
+        expect(await f.integrations.access({ context: { ...owner, principal: { kind: 'service', serviceId: 'fixture' } }, pluginId: card.pluginId, connectionId: card.target })).toMatchObject({ value: { accessToken: token } });
+        expect(JSON.stringify([result, f.events, f.audit.entries({}), await f.operations.loadOpen({ scope: owner.scope }), f.native.prepare('SELECT * FROM om_credential_connection').all()])).not.toContain(token);
+    } finally { await f.dispose(); }
+});
+it('token paste rejects non-owners before lazy body access and never saves ambiguous or unmatched text', async () => {
+    const f = await fixture({ attach: false }), text = 'fixture' + 'A'.repeat(60), readBody = vi.fn();
+    try {
+        const tokenPaste = pasteFixture({ fixture: f, ambiguous: true });
+        for (const context of [agent, { ...owner, principal: { kind: 'owner' as const, ownerId: 'other' } }]) {
+            expect(await handleIntegrationRequest({ context, integrations: f.integrations, services: { tokenPaste }, request: { method: 'POST', path: '/api/addons/v1/integrations/token-paste', readBody } })).toMatchObject({ status: 403 });
+        }
+        expect(readBody).not.toHaveBeenCalled();
+        expect(await tokenPaste({ context: owner, request: { text } })).toEqual({ ok: true, value: { status: 'ambiguous' } });
+        expect(await tokenPaste({ context: owner, request: { text: '(' + text + ')' } })).toEqual({ ok: true, value: { status: 'no-match' } });
+        expect(await pasteFixture({ fixture: f })({ context: owner, request: { text: text + ' fixture' + 'B'.repeat(60) } })).toEqual({ ok: true, value: { status: 'ambiguous' } });
+        expect(await pasteFixture({ fixture: f })({ context: owner, request: { text: text + ' ' + text } })).toEqual({ ok: true, value: { status: 'ambiguous' } });
+        expect(f.enabled).toEqual([]); expect(f.native.prepare('SELECT * FROM om_credential_connection').all()).toEqual([]);
+    } finally { await f.dispose(); }
+});
+it('token paste refuses oversized input and redacts save and body-reader errors', async () => {
+    const f = await fixture({ attach: false }), token = 'fixture' + 'A'.repeat(60);
+    try {
+        const tokenPaste = pasteFixture({ fixture: f, fail: true });
+        const results = [await tokenPaste({ context: owner, request: { text: token } }), await tokenPaste({ context: owner, request: { text: 'x'.repeat(65537) } }),
+            await handleIntegrationRequest({ context: owner, integrations: f.integrations, services: { tokenPaste }, request: { method: 'POST', path: '/api/addons/v1/integrations/token-paste', async readBody() { throw new Error(token); } } })];
+        expect(results).toMatchObject([{ ok: false }, { ok: false }, { status: 400 }]);
+        expect(JSON.stringify([results, f.events])).not.toContain(token); expect(f.enabled).toEqual([]);
     } finally { await f.dispose(); }
 });

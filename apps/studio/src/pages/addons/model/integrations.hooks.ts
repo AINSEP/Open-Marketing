@@ -7,11 +7,12 @@ import { oauthClientSetSchema, oauthChallengeSchema } from '../../../shared/api/
 import type { OAuthStatus } from '../../../shared/api/index.js';
 import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, ConfirmationCard, IntegrationSummary, MailProviderSettings, Outcome, ToolOperation, ToolResult } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { addonName } from './presentation.rules.js';
 import { copyToClipboard } from '@jini-ai/ui';
 import { readMessageConnections } from './message-composer.hooks.js';
 import type { MessageConnection } from './message-composer.hooks.js';
 
-export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime }
+export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void }
 /** Owner mail selection; server acknowledgements alone update saved state. No write retries.
  * @example useMailProvider({ api, runtime });
  * @complexity O(c) render time/space for c <=1000 candidates; one bounded request per action.
@@ -93,14 +94,18 @@ export function useIntegrations(required: IntegrationsPageProps) {
       if (!required.api.addons) { setPlugins([]); setError('Integrations are unavailable on this server.'); return; }
       const [result, installed, messageConnections] = await Promise.all([
         required.api.addons.integrations({ query: { limit: 100, cursor: input.cursor }, signal: input.signal }),
-        required.api.addons.list({ query: { kind: 'agent-plugin', limit: 100 }, signal: input.signal }),
+        required.api.addons.list({ query: { kind: 'agent-plugin', limit: 100 }, signal: input.signal }).then(installed => {
+          if (installed.ok && mounted.current && !input.signal?.aborted && epoch === readEpoch.current) {
+            setPlugins(installed.value.items.map(row => ({ id: row.id, name: addonName({ name: row.name }) })).sort((a, b) => a.name.localeCompare(b.name)));
+          }
+          return installed;
+        }),
         readMessageConnections({ api: required.api, runtime: required.runtime, signal: input.signal }),
       ]);
       if (!mounted.current || input.signal?.aborted || epoch !== readEpoch.current) return;
       const view = messagingView({ outcome: messageConnections });
       setMessaging(view.items); setMessagingError(view.error);
       if (!installed.ok) { setPlugins([]); setError('Integrations could not be loaded.'); return; }
-      setPlugins(installed.value.items.map(row => ({ id: row.id, name: row.name })));
       if (!result.ok) { setError('Connections could not be loaded.'); return; }
       setItems(result.value.items); setCursor(result.value.cursor);
     } catch { if (mounted.current) { setPlugins([]); setError('Integrations could not be loaded.'); } }
@@ -142,7 +147,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
   };
   const refresh = (): void => { setError(''); void load(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
-  return { pluginRows: plugins.map(plugin => ({ ...required, pluginId: plugin.id, label: plugin.name, connections: items, submitFor, busy: busy || loading })), items, busy: busy || loading, error, notice, refresh, next, cursor, messaging, messagingError,
+  return { pluginRows: plugins.map(plugin => ({ ...required, pluginId: plugin.id, label: plugin.name, connections: items, submitFor, busy: busy || loading })), items, busy: busy || loading, updating: busy, loading, error, notice, refresh, next, cursor, messaging, messagingError,
     rows: items.map(connection => ({ connection, label: plugins.find(plugin => plugin.id === connection.pluginId)?.name ?? connection.pluginId, busy: busy || loading, disconnect,
       webhooks: messaging.filter(row => row.connectionId === connection.connectionId) })) };
 }
@@ -280,7 +285,9 @@ export function useOAuthVendor(required: OAuthVendorProps) {
     if (!result?.ok) { setError('Sign-in could not be confirmed. Check status before starting again.'); return; }
     await applyOperation({ id, value: result.value });
   } }); };
-  return { notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
+  const [expanded, setExpanded] = useState(false);
+  const connect = (): void => { setExpanded(value => !value); };
+  return { expanded, connect, hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
     cardRows: cards.map(credential => ({ ...required, credential, configured, guidance, busy: busy || required.busy, card, challenge,
       awaitingOperation: operationId.current !== null, saveClient: saveClientFor({ card: credential }), clearClient, signIn, refresh,
       submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: busy || required.busy }),

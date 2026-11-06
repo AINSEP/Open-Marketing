@@ -31,7 +31,7 @@ if (process.argv.includes('--dry-run')) {
     process.exit(0);
 }
 if (needsBuild) {
-    const failed = run({ command: 'pnpm', args: [...packages, 'build'] }) || run({ command: 'pnpm', args: ['om:build-plugins'] });
+    const failed = run({ command: 'pnpm', args: ['--workspace-concurrency=1', ...packages, 'build'] }) || run({ command: 'pnpm', args: ['om:build-plugins'] });
     if (failed) process.exit(failed);
     mkdirSync(dirname(stampFile), { recursive: true });
     writeFileSync(stampFile, state);

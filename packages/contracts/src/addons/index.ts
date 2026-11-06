@@ -177,10 +177,14 @@ export const cardSchema = z.strictObject({
  helpUrl: httpsUrl, helpLabel: text, baseUrl: origin, probeUrl: httpsUrl.optional(),
  additionalHosts: z.array(origin).max(8).optional(), fields: z.array(field).max(16).optional(),
  secretFields: z.array(secretField).max(16).optional(),
+ tokenPattern: z.string().min(3).max(512).refine(value => {
+  try { return value.startsWith("^") && value.endsWith("$") && Boolean(new RegExp(value)); } catch { return false; }
+ }, "Invalid token pattern").optional(),
  saveKind: z.enum(['oauth', 'oauth-client', 'api-key',
   'app-credentials', 'plugin-secret']),
  saveTarget: idSchema.optional(), permissions: z.array(z.string().min(1).max(120)).max(16).optional(), icon: assetPath.optional(),
 }).superRefine((card, ctx) => {
+ if (card.tokenPattern && card.saveKind !== 'api-key') ctx.addIssue({ code: 'custom', message: 'Token pattern requires api-key' });
  const fields = [...(card.fields ?? []), ...(card.secretFields ?? [])];
  if (fields.length > 16 || new Set(fields.map(entry => entry.name)).size !== fields.length) ctx.addIssue({ code: 'custom', message: 'Invalid fields' });
  if (card.probeUrl && URL.canParse(card.probeUrl) && new URL(card.probeUrl).origin !== card.baseUrl) ctx.addIssue({ code: 'custom', message: 'Invalid probe origin' });
@@ -234,3 +238,15 @@ export const cliDeclarationSchema = z.strictObject({ runtimeId: idSchema.max(128
  modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(),
  reason: z.string().max(200).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
 export type CliDeclaration = z.infer<typeof cliDeclarationSchema>;
+
+/** Secure owner ingress. Only a successful match returns sanitized continuation text. */
+export const tokenPasteSchema = {
+ request: z.strictObject({ text: z.string().min(1).max(65536) }),
+ response: z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('no-match') }),
+  z.strictObject({ status: z.literal('ambiguous') }),
+  z.strictObject({ status: z.literal('saved'), pluginId: idSchema, title: text, target: idSchema, text: z.string().max(65536) }),
+ ]),
+};
+export type TokenPasteRequest = z.infer<typeof tokenPasteSchema.request>;
+export type TokenPasteResult = z.infer<typeof tokenPasteSchema.response>;

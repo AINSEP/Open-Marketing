@@ -8,24 +8,32 @@ import { MessageComposer } from './MessageComposer.js';
 export function IntegrationsPage(props: IntegrationsPageProps) {
   const page = useIntegrations(props);
   return <section data-page="addons-integrations" aria-label="Integrations">
-    <MailProviderCard {...props} />
+    <h2>Connect your tools</h2>
+    <p>Choose a service to connect, or ask the assistant to help you set it up.</p>
+    <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integrations-ask-connect">Ask the assistant to connect</button>
     <div className="integration-grid">{page.pluginRows.map(renderPlugin)}</div>
     <section className="settings-card" aria-label="Connections"><h2>Connections</h2>
       <button type="button" onClick={page.refresh} disabled={page.busy} data-action="integrations_list">Refresh connections</button>
-      {page.busy && <p role="status">Updating connection…</p>}
+      {page.updating && <p role="status">Updating connection…</p>}
+      {page.loading && !page.updating && <p role="status">Loading connections…</p>}
       {page.error && <p role="alert" className="error-notice">{page.error}</p>}
       {page.notice && <p role="status">{page.notice}</p>}
-      {!page.items.length && !page.error && <p>No connections saved yet.</p>}
+      {!page.items.length && !page.error && !page.loading && <p>Connected accounts will appear here. Choose a service above to get started.</p>}
       <ul>{page.rows.map(renderConnection)}</ul>
       {page.cursor && <button type="button" onClick={page.next} disabled={page.busy} data-action="integrations_list">Next page</button>}
     </section>
-    <MessageComposer {...props} connections={page.messaging} connectionsError={page.messagingError} />
-    <ConversionGrants {...props} />
+    {page.items.some(isSavedConnection) && <details className="settings-card">
+      <summary data-agent-element="integrations-advanced">Advanced</summary>
+      <MailProviderCard {...props} />
+      {page.messaging.length > 0 && <MessageComposer {...props} connections={page.messaging} connectionsError={page.messagingError} />}
+    </details>}
   </section>;
 }
+function isSavedConnection(row: ConnectionRowProps['connection']) { return row.status === 'saved'; }
 /** Labels and connection readiness come from the server's plugin declarations. */
 function MailProviderCard(props: IntegrationsPageProps) {
   const mail = useMailProvider(props);
+  if (!mail.settings?.candidates.some(isConnectedMail)) return null;
   return <section className="settings-card" aria-label="Mail provider"><h2>Mail provider</h2>
     <label>Mail provider<select value={mail.selected} onChange={mail.change} disabled={mail.busy || !mail.settings}>
       <option value="">None</option>
@@ -39,6 +47,7 @@ function MailProviderCard(props: IntegrationsPageProps) {
     {mail.status && <p role="status">{mail.status}</p>}
   </section>;
 }
+function isConnectedMail(row: NonNullable<ReturnType<typeof useMailProvider>['settings']>['candidates'][number]) { return row.status === 'connected'; }
 /** Native option rendering ABI; no provider-specific labels or connection policy. */
 function renderMailCandidate(row: NonNullable<ReturnType<typeof useMailProvider>['settings']>['candidates'][number]) {
   return <option key={row.pluginId} value={row.pluginId}>{row.label} ({row.status === 'connected' ? 'Connected' : 'Not connected'})</option>;
@@ -47,7 +56,7 @@ function renderMailCandidate(row: NonNullable<ReturnType<typeof useMailProvider>
 function renderConnection(row: ConnectionRowProps) { return <ConnectionRow key={row.connection.connectionId} {...row} />; }
 function ConnectionRow(props: ConnectionRowProps) {
   const row = useConnectionRow(props);
-  return <li><h2>{row.label}</h2><p>{props.connection.connectionId} · {row.status}</p>{row.webhooks.map(renderWebhook)}{row.copied && <p role="status">{row.copied}</p>}<button type="button" onClick={row.disconnect} disabled={props.busy || props.connection.status === 'disconnected'} data-action="integrations_disconnect" data-connection-id={props.connection.connectionId}>Disconnect</button></li>;
+  return <li><h2>{row.label}</h2><p>{row.status}</p>{row.webhooks.map(renderWebhook)}{row.copied && <p role="status">{row.copied}</p>}<button type="button" onClick={row.disconnect} disabled={props.busy || props.connection.status === 'disconnected'} data-action="integrations_disconnect" data-connection-id={props.connection.connectionId}>Disconnect</button></li>;
 }
 /** Inbound callback URL for the vendor console, or setup guidance when the server cannot compute one. */
 function renderWebhook(webhook: ReturnType<typeof useConnectionRow>['webhooks'][number]) {
@@ -59,11 +68,16 @@ function renderPlugin(props: OAuthVendorProps) { return <PluginCards key={props.
 function PluginCards(props: OAuthVendorProps) {
   const plugin = useOAuthVendor(props);
   const conversions = useConversionSettings(props);
-  if (!plugin.cardRows.length && !plugin.error && !conversions.declaration) return null;
   return <section className="settings-card" aria-label={props.label + ' integration'}>
     <div className="integration-row"><div className="vendor-heading"><h2>{props.label}</h2></div><span className="integration-status">{plugin.connectionStatus}</span></div>
-    {plugin.cardRows.map(renderCard)}
-    <ConversionSettingsForm settings={conversions} />
+    <button type="button" onClick={plugin.connect} aria-expanded={plugin.expanded} data-agent-element="integration-connect">Connect {props.label}</button>
+    {plugin.expanded && <div>{plugin.cardRows.map(renderCard)}{!plugin.cardRows.length && <p>Ask the assistant to help connect this service. Connection options are not available yet.</p>}</div>}
+    {conversions.declaration && plugin.hasSavedConnection && <details>
+      <summary data-agent-element="integration-conversion-advanced">Advanced</summary>
+      <p>Ask the assistant to configure conversion settings for this service.</p>
+      <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integration-conversion-settings">Ask the assistant to configure conversions</button>
+      <ConversionGrants {...props} />
+    </details>}
     {plugin.notice && <p role="status">{plugin.notice}</p>}{plugin.error && <p role="alert" className="error-notice">{plugin.error}</p>}
   </section>;
 }
@@ -90,7 +104,6 @@ function renderCardAction(row: PluginCardRow) {
       {row.fields.map(renderField)}<div className="integration-actions"><button type="submit" disabled={row.busy}>Save client configuration</button><button type="button" onClick={row.clearClient} disabled={row.busy}>Clear client configuration</button></div>
     </form>;
     case 'api-key': case 'app-credentials': return <form onSubmit={row.submitConnection} data-action="integrations_connect" data-private="true" data-agent-private="true">
-      <label>Connection name (optional)<input name="connectionId" maxLength={256} disabled={row.busy} data-private="true" data-agent-private="true" /></label>
       {row.fields.map(renderField)}<button type="submit" className="primary-button" disabled={row.busy} data-action="integrations_connect">Save token</button>
     </form>;
     case 'plugin-secret': return <PluginSecretForm {...row} />;
@@ -109,23 +122,4 @@ function PluginSecretForm(props: PluginCardRow) {
       <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy}>Save secret</button><button type="button" onClick={field.clear} disabled={field.busy}>Clear secret</button><button type="button" onClick={field.refresh} disabled={field.busy}>Refresh secret status</button></div>
     </form>
   </div>;
-}
-
-/** Non-secret declared fields share the existing renderer; maps use a native multiline input. */
-function ConversionSettingsForm(props: { settings: ReturnType<typeof useConversionSettings> }) {
-  if (!props.settings.declaration) return null;
-  return <form onSubmit={props.settings.submit} aria-label="Conversion settings"><h3>Conversion settings</h3>
-    <p className="muted">Saved for this workspace. Leave all fields blank to clear.</p>
-    {props.settings.fields.map(renderConversionField)}
-    <div className="integration-actions"><button type="submit" disabled={props.settings.busy}>Save conversion settings</button><button type="button" onClick={props.settings.refresh} disabled={props.settings.busy}>Refresh conversion settings</button></div>
-    {props.settings.status && <p role="status">{props.settings.status}</p>}
-  </form>;
-}
-/** Narrow native list-render ABI; presentation only, with no component-body callbacks. */
-function renderConversionField(field: ReturnType<typeof useConversionSettings>['fields'][number]) {
-  if (field.kind === 'string') return renderField(field);
-  return <label key={field.id + field.defaultValue} htmlFor={field.id}>{field.label}
-    <textarea id={field.id} name={field.name} maxLength={4096} rows={4} defaultValue={field.defaultValue} disabled={field.busy} aria-describedby={field.hint ? field.id + '-hint' : undefined} />
-    {field.hint && <span id={field.id + '-hint'} className="muted">{field.hint}</span>}
-  </label>;
 }

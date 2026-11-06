@@ -23,7 +23,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "settings" && <><AppearancePicker appearance={shell.appearance} /><Events api={props.api} runtime={props.runtime} /></>}
         {shell.target === "measure" && <><TrackingPage api={props.api} runtime={props.runtime} /><MeasurePage api={props.api} runtime={props.runtime} /></>}
         {shell.target === "activity" && <LeadsPage api={props.api} runtime={props.runtime} />}
-        {shell.addonTarget ? <AddonPage target={shell.addonTarget} api={props.api} runtime={props.runtime} /> : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">Opening your workspace…</p>}
+        {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} /> : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">Opening your workspace…</p>}
       </div>
     </main>
     <OMChatPane session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
@@ -56,12 +56,12 @@ function NavIcon(props: { markup: string }) {
   return <svg className="nav-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: props.markup }} />;
 }
 /** App composition mounts pages through their public entry; widgets never import upward. */
-function AddonPage(props: Pick<ShellProps, 'api' | 'runtime'> & { readonly target: AddonNavigationTarget }) {
+function AddonPage(props: Pick<ShellProps, 'api' | 'runtime'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
   switch (props.target) {
     case '/addons/plugins': return <PluginsPage api={props.api} runtime={props.runtime} />;
     case '/addons/agent-plugins': return <AgentPluginsPage api={props.api} runtime={props.runtime} />;
     case '/addons/skills': return <SkillsPage api={props.api} runtime={props.runtime} />;
-    case '/addons/integrations': return <IntegrationsPage api={props.api} runtime={props.runtime} />;
+    case '/addons/integrations': return <IntegrationsPage api={props.api} runtime={props.runtime} onOpenChat={props.onOpenChat} />;
     default: { const exhaustive: never = props.target; throw new Error('Unsupported add-ons page: ' + exhaustive); }
   }
 }

@@ -15,6 +15,12 @@ remixiconStyle.setAttribute(REMIXICON_STYLESHEET_MARKER, "");
 remixiconStyle.textContent = remixiconCss;
 document.head.appendChild(remixiconStyle);
 
+// Declare a self-contained icon so the browser does not request a missing /favicon.ico.
+const icon = document.createElement('link');
+icon.rel = 'icon';
+icon.href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><text y="24" font-size="24">om</text></svg>');
+document.head.appendChild(icon);
+
 /** Explicit browser entry; all DOM/time/ID effects are injected at the host boundary. */
 const element = document.getElementById("root");
 if (element) {

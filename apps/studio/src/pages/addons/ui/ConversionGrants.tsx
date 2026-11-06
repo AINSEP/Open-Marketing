@@ -8,17 +8,8 @@ export function ConversionGrants(props: IntegrationsPageProps) {
   const grants = useConversionGrants(props);
   return <section className="settings-card" aria-label="Conversion sharing grants"><h2>Conversion sharing</h2>
     <p>Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.</p>
-    <form onSubmit={grants.submit} aria-label="Grant conversion sharing">
-      <fieldset disabled={grants.disabled}><legend>New conversion-sharing grant</legend>
-        <label>Connection ID<input name="connectionId" maxLength={256} required /></label>
-        <label>Destination plugin ID<input name="destination" maxLength={256} required /></label>
-        <label>Account ID<input name="accountId" maxLength={256} required /></label>
-        <label>Definition IDs (comma-separated)<input name="definitionIds" maxLength={4111} required /></label>
-        <label>Purpose<input name="purpose" defaultValue="measurement" maxLength={256} required /></label>
-        <label>Valid for days<input name="days" type="number" defaultValue={30} min={1} max={365} required /></label>
-        <button type="submit">Grant conversion sharing</button>
-      </fieldset>
-    </form>
+    <p>Ask the assistant to choose the connected account and conversion definitions for your review.</p>
+    <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="conversion-sharing-assistant">Ask the assistant to set up conversion sharing</button>
     <button type="button" onClick={grants.refresh} disabled={grants.busy}>Refresh grants</button>
     {grants.pending && <p role="status">Request pending. Refresh grants after answering the card.</p>}
     {grants.error && <p role="alert" className="error-notice">{grants.error}</p>}
