@@ -53,6 +53,8 @@ export { campaignValidateInputSchema, campaignValidateOutputSchema, campaignVali
 export type { CampaignValidateInput, CampaignValidateOutput, CampaignValidationEvidence, CapabilityId, CallableCapabilityId, CapabilityInput, CapabilityOutput, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, PluginConfiguration, PluginConnectionConfiguration, ReportMetricsInput, CampaignStatusInput, CampaignStatusOutput, TrackingTagInput, TrackingTagOutput } from './capabilities/index.js';
 export { campaignKeySchema, encodeCampaignKey, parseCampaignKey, approverRefSchema, dispatchDecisionSchema, serviceContextSchema, parseExactIntegerJson, canonicalizeArguments } from './values/index.js';
 export type { CampaignKey, ApproverRef, DispatchDecision } from './values/index.js';
+export { holdsOpaqueToken, mayHoldToken, oneWordLineRuns, redactKeepingSafeIds, wrappedWordRuns } from './values/chat-secret-shape.js';
+export type { ChatTextRedaction, ChatTextRedactor } from './values/chat-secret-shape.js';
 export { neutralCampaignLaunchSchema, neutralCampaignRecordSchema, saveNeutralCampaignSchema } from './launch/index.js';
 export type { NeutralCampaignLaunch, NeutralCampaignRecord } from './launch/index.js';
 export { campaignDeploymentReceiptSchema } from './launch/index.js';
