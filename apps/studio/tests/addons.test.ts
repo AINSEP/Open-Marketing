@@ -642,6 +642,37 @@ it('keeps tooltips out of the chat input area and keeps the accessible name', as
   } finally { area.remove(); view.unmount(); }
 });
 
+it('closes a titled tooltip when the pointer leaves and shows it again on the next hover', async () => {
+  function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
+  const view = render(createElement(Tooltips));
+  const button = document.createElement('button'); button.title = 'Chat settings'; button.setAttribute('aria-label', 'Chat settings');
+  document.body.append(button);
+  try {
+    await waitFor(() => expect(button.classList.contains('jini-tooltip')).toBe(true));
+    for (const round of [1, 2]) {
+      fireEvent.pointerOver(button, { pointerType: 'mouse' });
+      expect((await screen.findByRole('tooltip')).textContent, 'hover ' + round).toBe('Chat settings');
+      fireEvent.pointerOut(button, { pointerType: 'mouse' });
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+      await waitFor(() => expect(button.getAttribute('title')).toBe('Chat settings'));
+    }
+  } finally { button.remove(); view.unmount(); }
+});
+
+it('opens chat header tooltips below their icons and leaves other tooltips alone', async () => {
+  function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
+  const view = render(createElement(Tooltips));
+  const area = document.createElement('div');
+  try {
+    area.innerHTML = '<header class="om-chat-header"><button class="om-chat-icon" title="Chat settings"></button><button class="jini-conv-trigger" title="Chat history"></button><span class="om-chat-subagents" title="This chat can use subagents"></span><div class="jini-conv-menu"><button title="New chat"></button></div></header><button title="Elsewhere"></button>';
+    document.body.append(area);
+    const tooltip = (title: string) => area.querySelector<HTMLElement>('[data-tooltip="' + title + '"]');
+    await waitFor(() => expect(tooltip('Elsewhere')).not.toBeNull());
+    for (const title of ['Chat settings', 'Chat history', 'This chat can use subagents']) expect(tooltip(title)?.dataset.tooltipPlacement).toBe('bottom');
+    for (const title of ['New chat', 'Elsewhere']) expect(tooltip(title)?.dataset.tooltipPlacement).toBeUndefined();
+  } finally { area.remove(); view.unmount(); }
+});
+
 it('adapts lazy title controls to Jini tooltips and updates changed titles', async () => {
   function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
   render(createElement(Tooltips));

@@ -49,6 +49,7 @@
   border-radius:var(--jini-radius-sm); background:transparent; box-shadow:var(--jini-panel-shadow-flat);
   color:var(--jini-muted);
 }
+.om-chat-subagents { display:grid; place-items:center; flex-shrink:0; padding:var(--jini-space-2); border-radius:var(--jini-radius-sm); color:var(--jini-muted); }
 .om-chat-header .om-chat-icon:hover:enabled, .om-chat-history .jini-conv-trigger:hover:enabled { background:var(--jini-surface); color:var(--jini-text); }
 /* Jini's ConversationList ships class names and no CSS, so every host styles it. These rules belong in Jini.
    The panel anchors to the header row because the pane clips anything wider than itself. */
