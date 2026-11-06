@@ -93,6 +93,10 @@ body:has(.om-jini-chat) .jini-attachment-tray .jini-attachment-chip { min-width:
 /* Long runtime status truncates instead of overlapping the agent name. */
 body:has(.om-jini-chat) .jini-runtime-agent__copy { flex:0 0 auto; }
 body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; padding-inline-start:var(--jini-space-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:end; }
+/* Below 650px the page is the document's scroller; the full-screen dock must not chain into it. */
+@media(max-width:650px) {
+  html:has(.shell[data-chat-open=true]) { overflow:hidden; }
+}
 @media(max-width:900px) {
   .shell.shell[data-chat-open=true] { --jini-dock-width:0px; }
   .om-jini-chat.chat-panel { position:fixed; inset:0; height:100dvh; width:100%; z-index:4; border:0; }
