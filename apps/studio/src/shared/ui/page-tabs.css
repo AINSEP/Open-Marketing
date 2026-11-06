@@ -1,18 +1,14 @@
 .om-tabs {
   min-width: 0;
   margin-bottom: var(--jini-space-5);
-  border: var(--jini-border-width) solid var(--jini-panel-border);
-  border-radius: var(--jini-radius-lg);
-  background: var(--jini-panel-bg);
   color: var(--jini-panel-text);
 }
 .om-tabs-strip {
   display: flex;
-  align-items: stretch;
+  align-items: flex-end;
+  gap: var(--jini-space-1);
   overflow-x: auto;
-  padding: var(--jini-space-2) var(--jini-space-3) 0;
-  border-radius: var(--jini-radius-lg) var(--jini-radius-lg) 0 0;
-  background: var(--jini-app-bg);
+  padding-inline: var(--jini-space-3);
   isolation: isolate;
 }
 .om-tabs .om-tab {
@@ -25,9 +21,10 @@
   gap: var(--jini-space-2);
   margin: 0;
   padding: var(--jini-space-3) var(--jini-space-4);
-  border: 0;
+  border: var(--jini-border-width) solid transparent;
+  border-bottom: 0;
   border-radius: var(--jini-radius-lg) var(--jini-radius-lg) 0 0;
-  background: none;
+  background: var(--jini-app-bg);
   box-shadow: none;
   color: var(--jini-muted);
   font-size: var(--jini-font-size-sm);
@@ -35,40 +32,19 @@
   text-align: start;
   transform: none;
 }
-.om-tab:where(:not(.om-tab--active):not(:last-child))::after {
-  content: '';
-  position: absolute;
-  inset-block: var(--jini-space-3);
-  inset-inline-end: 0;
-  width: var(--jini-border-width);
-  background: var(--jini-border);
-}
-.om-tab:has(+ .om-tab--active)::after { display: none; }
+/* The active tab covers the panel's top border, so the two read as one surface. */
 .om-tabs .om-tab--active {
   z-index: 1;
+  margin-bottom: calc(-1 * var(--jini-border-width));
+  padding-bottom: calc(var(--jini-space-3) + var(--jini-border-width));
+  border-color: var(--jini-panel-border);
   background: var(--jini-panel-bg);
   color: var(--jini-panel-text);
-}
-.om-tab--active::before, .om-tab--active::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  width: var(--jini-radius-lg);
-  height: var(--jini-radius-lg);
-  pointer-events: none;
-}
-.om-tab--active::before {
-  left: calc(-1 * var(--jini-radius-lg));
-  background: radial-gradient(circle at top left, transparent var(--jini-radius-lg), var(--jini-panel-bg) var(--jini-radius-lg));
-}
-.om-tab--active::after {
-  right: calc(-1 * var(--jini-radius-lg));
-  background: radial-gradient(circle at top right, transparent var(--jini-radius-lg), var(--jini-panel-bg) var(--jini-radius-lg));
 }
 .om-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .om-tab-icon { display: flex; flex-shrink: 0; width: var(--jini-space-4); height: var(--jini-space-4); }
 .om-tab-icon svg { width: 100%; height: 100%; }
-.om-tabpanel { padding: var(--jini-space-panel); min-width: 0; border-radius: 0 0 var(--jini-radius-lg) var(--jini-radius-lg); }
+.om-tabpanel { padding: var(--jini-space-panel); min-width: 0; border: var(--jini-border-width) solid var(--jini-panel-border); border-radius: var(--jini-radius-lg); background: var(--jini-panel-bg); }
 .om-tabpanel[hidden] { display: none; }
 .om-tabs .om-tab:focus-visible, .om-tabpanel:focus-visible {
   outline: var(--jini-border-width) solid var(--jini-primary);
