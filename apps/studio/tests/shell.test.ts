@@ -322,6 +322,9 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     const fab = screen.getByRole("button", { name: "Assistant" });
     expect(getComputedStyle(shell).display).toBe("grid");
     expect(getComputedStyle(shell).gridTemplateColumns).toContain("var(--jini-dock-width,0px)");
+    // The document stays still: the page scrolls inside its own bounded area, separately from the dock.
+    expect(getComputedStyle(document.documentElement).overflow).toBe("hidden");
+    expect(getComputedStyle(canvas.parentElement!).overflowY).toBe("auto");
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("");
     expect(getComputedStyle(sidebar).gridColumn).toBe("1");
     expect(getComputedStyle(sidebar).gridRow).toBe("1 / 3");
