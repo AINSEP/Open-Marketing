@@ -7,7 +7,6 @@ type Tracking = ReturnType<typeof useTracking>;
 export function TrackingPage(props: TrackingProps) {
   const tracking = useTracking(props);
   return <section className="measure-panel" aria-label="Tracking setup" aria-busy={tracking.busy}>
-    <h2>Tracking setup</h2>
     <p>Generate tracking code for your website, then check for recent activity received by OM.</p>
     <details className="measure-disclosure"><summary>Website routing requirements</summary>
       <p>On your HTTPS website, proxy these paths to your Open Marketing server: <code>/c</code>, <code>/web-events.js</code>, <code>/consent</code>, <code>/consent/client.min.js</code> and <code>/f/*</code>.</p>

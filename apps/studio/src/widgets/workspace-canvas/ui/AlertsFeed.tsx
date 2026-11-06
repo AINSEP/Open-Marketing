@@ -9,7 +9,7 @@ export function AlertsFeed(props: AlertsFeedProps): ReactElement {
   const feed = useAlertsFeed(props);
   return <section className="canvas-card" aria-label="Alerts">
     <div className="canvas-card-body">
-      <div className="section-heading"><h2>Alerts</h2><button type="button" onClick={feed.refresh} disabled={feed.busy}>Refresh alerts</button></div>
+      <div className="section-heading"><button type="button" onClick={feed.refresh} disabled={feed.busy}>Refresh alerts</button></div>
       {feed.rows.map(renderAlert)}
       {feed.loaded && feed.rows.length === 0 && <p>No alerts</p>}
       {feed.busy && <p role="status">Loading alerts…</p>}

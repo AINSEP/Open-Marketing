@@ -54,7 +54,7 @@ export function usePackages(required: PackagePageProps) {
   const mounted = useRef(false);
   const readEpoch = useRef(0);
   const lock = useRef(false);
-  const load = async (input: { cursor?: string; signal?: AbortSignal } = {}): Promise<void> => {
+  const load = async (input: { cursor?: string; signal?: AbortSignal; preserveOrder?: boolean } = {}): Promise<void> => {
     const epoch = ++readEpoch.current;
     setLoading(true);
     try {
@@ -62,7 +62,7 @@ export function usePackages(required: PackagePageProps) {
       const result = await required.api.addons.list({ query: { kind: required.kind, limit: 100, cursor: input.cursor }, signal: input.signal });
       if (!mounted.current || input.signal?.aborted || epoch !== readEpoch.current) return;
       if (!result.ok) { setError(result.error.message); return; }
-      setItems(result.value.items); setCursor(result.value.cursor);
+      setItems(previous => orderPackages({ items: result.value.items, previous: input.preserveOrder ? previous : [] })); setCursor(result.value.cursor);
     } catch { if (mounted.current) setError('Add-ons could not be loaded.'); }
     finally { if (mounted.current && epoch === readEpoch.current) setLoading(false); }
   };
@@ -79,7 +79,7 @@ export function usePackages(required: PackagePageProps) {
       const result = await input.run();
       if (!mounted.current) return;
       if (!result.ok) { setError(result.error.message); return; }
-      setNotice(input.message); await load();
+      setNotice(input.message); await load({ preserveOrder: true });
     } catch { if (mounted.current) setError('Response unavailable. Refresh before another submission.'); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   };
@@ -97,9 +97,18 @@ export function usePackages(required: PackagePageProps) {
   const refresh = (): void => { setError(''); void load(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   const visible = items.map(addon => ({ ...addon, name: addonName({ name: addon.name }), description: addonDescription({ description: addon.description }) }))
-    .filter(addon => (addon.name + ' ' + addon.description).toLowerCase().includes(search.trim().toLowerCase()))
-    .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name));
+    .filter(addon => (addon.name + ' ' + addon.description).toLowerCase().includes(search.trim().toLowerCase()));
   return { inspection, search, changeSearch, items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
+}
+/** Sort fresh pages once; mutation refreshes retain existing positions and append new rows.
+ * O(n log n) time/O(n) space for at most 100 rows from the existing list request.
+ */
+function orderPackages(required: { items: readonly AddonSummary[]; previous: readonly AddonSummary[] }): AddonSummary[] {
+  const positions = new Map(required.previous.map((addon, index) => [addon.id, index]));
+  return [...required.items].sort((a, b) =>
+    (positions.get(a.id) ?? positions.size) - (positions.get(b.id) ?? positions.size)
+    || Number(b.enabled) - Number(a.enabled)
+    || addonName({ name: a.name }).localeCompare(addonName({ name: b.name })));
 }
 /** React/native click wrappers bind one row, never define callbacks inside TSX. */
 export function usePackageRow(required: PackageRowProps) {

@@ -7,7 +7,7 @@ import type { BrandProfileProps, BrandOfferProps, BrandFieldProps } from './Bran
  * @example <BrandProfile api={api} runtime={runtime} sample={false} onOpenChat={openChat} />
  */
 export function BrandProfile(props: BrandProfileProps): ReactElement {
-  return props.sample ? <section aria-label="Brand profile"><h2>Brand profile</h2><p>Connect to your workspace server to edit the brand profile</p></section> : <BrandProfileEditor {...props} />;
+  return props.sample ? <section aria-label="Brand profile"><p>Connect to your workspace server to edit the brand profile</p></section> : <BrandProfileEditor {...props} />;
 }
 
 /** Native fields and server cards; effects and event binding stay in the hook. */
@@ -15,7 +15,7 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
   const brand = useBrandProfile(props);
   return <section className="canvas-card brand-profile" aria-label="Brand profile">
     <div className="canvas-card-body">
-      <div className="section-heading"><h2>Brand profile</h2><button type="button" onClick={brand.refresh} disabled={brand.busy}>Refresh</button></div>
+      <div className="section-heading"><button type="button" onClick={brand.refresh} disabled={brand.busy}>Refresh</button></div>
       <section aria-label="Latest brand revision"><h3>Latest revision</h3><p>{brand.latest ? 'Revision ' + brand.latest.revision + ' · ' + brand.latest.status + ' · ' + new Date(brand.latest.at).toLocaleString() : 'No revision loaded'}</p></section>
       <section aria-label="Confirmed brand revision"><h3>Confirmed revision</h3><p>{brand.confirmed ? 'Revision ' + brand.confirmed.revision + ' · ' + brand.confirmed.kit.business.name : 'No confirmed profile'}</p>
         {brand.confirmed && <details><summary>Confirmed facts and guidance</summary><pre>{JSON.stringify(brand.confirmed.kit, null, 2)}</pre></details>}

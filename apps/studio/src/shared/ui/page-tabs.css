@@ -19,9 +19,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 0;
+  flex: 0 1 calc(var(--jini-space-8) * 5);
   min-width: calc(var(--jini-space-8) * 3);
-  max-width: calc(var(--jini-space-8) * 8);
+  max-width: calc(var(--jini-space-8) * 5);
   gap: var(--jini-space-2);
   margin: 0;
   padding: var(--jini-space-3) var(--jini-space-4);
@@ -35,7 +35,7 @@
   text-align: start;
   transform: none;
 }
-.om-tab:not(.om-tab--active)::after {
+.om-tab:where(:not(.om-tab--active):not(:last-child))::after {
   content: '';
   position: absolute;
   inset-block: var(--jini-space-3);
@@ -75,7 +75,7 @@
   outline-offset: calc(-1 * var(--jini-space-1));
 }
 /* Section frames belong to the tab; nested records keep their own card styling. */
-.om-tabs .om-tabpanel > .settings-card, .om-tabs .om-tabpanel > .canvas-card {
+.om-tabs .om-tabpanel > .settings-card, .om-tabs .om-tabpanel > .canvas-card, .om-tabs .om-tabpanel > .measure-panel {
   margin: 0;
   padding: 0;
   border: 0;

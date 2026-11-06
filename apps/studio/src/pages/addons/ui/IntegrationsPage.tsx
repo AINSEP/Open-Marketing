@@ -11,9 +11,8 @@ export function IntegrationsPage(props: IntegrationsPageProps) {
   return <section data-page="addons-integrations" aria-label="Integrations">
     <PageTabs page="/addons/integrations" tabs={[
       { id: 'connect', label: 'Connect', icon: <PageTabIcon path="M9 2v6 M15 2v6 M6 8h12v5a6 6 0 0 1-12 0z M12 19v3" />, content: <>
-    <h2>Connect your tools</h2>
     <p>Choose a service to connect, or ask the assistant to help you set it up.</p>
-    <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integrations-ask-connect">Ask the assistant to connect</button>
+    <button type="button" className="integration-ask-connect" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integrations-ask-connect">Ask the assistant to connect</button>
     <div className="integration-grid">{page.pluginRows.map(renderPlugin)}</div>
     <section className="settings-card" aria-label="Connections"><h2>Connections</h2>
       <button type="button" onClick={page.refresh} disabled={page.busy} data-action="integrations_list">Refresh connections</button>
@@ -74,9 +73,13 @@ function renderPlugin(props: OAuthVendorProps) { return <PluginCards key={props.
 function PluginCards(props: OAuthVendorProps) {
   const plugin = useOAuthVendor(props);
   const conversions = useConversionSettings(props);
-  return <section className="settings-card" aria-label={props.label + ' integration'}>
-    <div className="integration-row"><div className="vendor-heading"><h2>{props.label}</h2></div><span className="integration-status">{plugin.connectionStatus}</span></div>
-    <button type="button" onClick={plugin.connect} aria-expanded={plugin.expanded} data-agent-element="integration-connect">Connect {props.label}</button>
+  if (!plugin.cardRows.length && !plugin.error) return null;
+  return <section className="settings-card integration-item" aria-label={props.label + ' integration'}>
+    <div className="package-row"><div className="package-detail"><h2>{props.label}</h2></div>
+      <div className="package-actions"><span className="integration-status">{plugin.connectionStatus}</span>
+        <button type="button" onClick={plugin.connect} aria-label={'Connect ' + props.label} aria-expanded={plugin.expanded} data-agent-element="integration-connect">Connect</button>
+      </div>
+    </div>
     {plugin.expanded && <div>{plugin.cardRows.map(renderCard)}{!plugin.cardRows.length && <p>Ask the assistant to help connect this service. Connection options are not available yet.</p>}</div>}
     {conversions.declaration && plugin.hasSavedConnection && <details>
       <summary data-agent-element="integration-conversion-advanced">Advanced</summary>
