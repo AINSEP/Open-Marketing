@@ -57,7 +57,7 @@ export function createJiniGuardedAssetImport(required: JiniAssetImportDependenci
       if (!limits.ok) return limits;
       return boundary({ context: input.context, operation: 'media.import.guarded', run: async () => {
         parseImportUrl({ raw: request.value.sourceUrl });
-        return withSha256Lock({ key: `om-import:${JSON.stringify([required.scope, request.value.expectedDigest])}`, criticalSection: async () => {
+        return withSha256Lock({ key: `om-import:${JSON.stringify([required.scope, request.value.expectedDigest ?? request.value.sourceUrl])}`, criticalSection: async () => {
           return importCanonical({ ...required, context: input.context, request: request.value, options, ...config.value, imageLimits: limits.value }, optional);
         } });
       } }, optional);
@@ -69,15 +69,17 @@ type ImportCall = JiniAssetImportDependencies & { context: CallContext; request:
 /** Lock scope covers dedupe and upload; Jini's upload lock uses a separate key. @complexity O(bytes + workspace assets). */
 async function importCanonical(required: ImportCall, optional?: ImportOptions): Promise<Outcome<ImportedAsset>> {
   const media = createJiniMediaAdapter({ scope: required.scope, dependencies: required.dependencies });
-  const existing = await media.findByDigest({ context: required.context, contentDigest: required.request.expectedDigest }, required.options);
+  const existing = required.request.expectedDigest ? await media.findByDigest({ context: required.context, contentDigest: required.request.expectedDigest }, required.options) : success({ value: null });
   if (!existing.ok) return existing;
   if (existing.value) return inspectExisting({ ...required, asset: existing.value });
   const fetched = await fetchImage({ url: required.request.sourceUrl, httpClient: required.httpClient, outboundGuard: guardedTransport(required),
     maxBytes: required.maxBytes, allowedContentTypes: new Set(IMAGE_CONTENT_TYPES), sniffer: { sniff: sniffContentType } }, { timeoutMs: required.timeoutMs });
   const bytes = fetched.bytes.slice();
-  if (createHash('sha256').update(bytes).digest('hex') !== required.request.expectedDigest) return fail({ code: 'conflict', message: 'Import digest mismatch' });
-  const asset = await admitImage({ ...required, bytes, contentTypes: IMAGE_CONTENT_TYPES,
+  if (required.request.expectedDigest && createHash('sha256').update(bytes).digest('hex') !== required.request.expectedDigest) return fail({ code: 'conflict', message: 'Import digest mismatch' });
+  const admit = () => admitImage({ ...required, bytes, contentTypes: IMAGE_CONTENT_TYPES,
     filename: buildImportFilename({ url: fetched.url, contentType: fetched.contentType }) }, optional);
+  const asset = required.request.expectedDigest ? await admit() : await withSha256Lock({
+    key: `om-import:${JSON.stringify([required.scope, createHash('sha256').update(bytes).digest('hex')])}`, criticalSection: admit });
   if (!asset.ok) return asset;
   return success({ value: { ...asset.value, provenance: required.request.provenance } });
 }

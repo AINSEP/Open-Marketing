@@ -96,7 +96,7 @@ async function importAsset(required: { deps: Dependencies; context: CallContext;
   const { deps, context, request, options } = required;
   const evidence = await deps.repo.appendProvenance({ context, link: { provenance: request.provenance } }, options);
   if (!evidence.ok) return evidence;
-  const existing = await deps.media.findByDigest({ context, contentDigest: request.expectedDigest }, options);
+  const existing = request.expectedDigest ? await deps.media.findByDigest({ context, contentDigest: request.expectedDigest }, options) : success({ value: null });
   if (!existing.ok) return existing;
   const canonical = await importCanonical({ ...required, existing: existing.value });
   if (!canonical.ok) return canonical;
@@ -125,7 +125,7 @@ function validateImport(required: { asset: Asset; context: CallContext; request:
   const asset = assetSchema.safeParse(required.asset);
   if (!asset.success) return fail({ code: 'unavailable', message: 'Invalid canonical import output' });
   if (asset.data.record.workspaceId !== required.context.scope.workspaceId) return fail({ code: 'forbidden', message: 'Import scope mismatch' });
-  if (asset.data.blob.sha256 !== required.request.expectedDigest) return fail({ code: 'conflict', message: 'Import digest mismatch' });
+  if (required.request.expectedDigest && asset.data.blob.sha256 !== required.request.expectedDigest) return fail({ code: 'conflict', message: 'Import digest mismatch' });
   return success({ value: asset.data });
 }
 /** Persist only a rendition linked to an accessible original and the exact requested preset. @complexity O(1) calls. */

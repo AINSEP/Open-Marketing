@@ -159,3 +159,14 @@ it('stores screenshot-sized uploads as canonical searchable assets with a digest
  expect(asset.blob.sha256).toBe(createHash('sha256').update(screenshot).digest('hex'));
  expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: context.scope.workspaceId })).toEqual([expect.objectContaining({ id: asset.record.id })]);
 });
+
+it('imports a CDN URL without an agent-known digest and deduplicates computed content', async () => {
+  const fixture = importFixture();
+  const { expectedDigest: _digest, ...unknownDigest } = request;
+  const first = value({ outcome: await fixture.port.import({ context, request: unknownDigest }) });
+  const second = value({ outcome: await fixture.port.import({ context, request: unknownDigest }) });
+  expect(first.blob.sha256).toBe(digest);
+  expect(second.record.id).toBe(first.record.id);
+  expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: 'workspace' })).toHaveLength(1);
+  expect(await fixture.port.import({ context, request: { ...request, expectedDigest: 'f'.repeat(64) } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+});
