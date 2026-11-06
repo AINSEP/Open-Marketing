@@ -182,6 +182,22 @@ it('redacts direct owner run prompts before dispatch', async () => {
     } finally { await f.dispose(); }
 });
 
+it('keeps readable prefixed IDs in direct owner run prompts but still removes keys', async () => {
+    const f = await fixture({ attach: false });
+    const prompts: string[] = [];
+    const id = 'neutral-campaign-' + '0123456789abcdef'.repeat(2) + '01234567', key = 'aB9xY7qZ'.repeat(6);
+    try {
+        const services = { campaigns: createMemoryCampaignRepo({}), confirmations: f.confirmations,
+            safety: createMemorySafetyRepo({ clock: f.clock, ids: f.ids, ownerTimezone: 'UTC' }),
+            runs: { async start(input: { prompt: string }) { prompts.push(input.prompt); return { ok: true as const, value: { runId: 'run', status: 'pending' as const, expiresAt: 301000 } }; },
+                async cancel() { return { ok: true as const, value: { runId: 'run', status: 'cancelled' as const } }; },
+                async events() { return { ok: true as const, value: { runId: 'run', status: 'running' as const, events: [] } }; } } };
+        await handleOwnerRequest({ context: owner, request: { method: 'POST', path: '/api/runs', body: { prompt: 'Open ' + id + ' with ' + key } }, services });
+        await handleOwnerRequest({ context: owner, request: { method: 'POST', path: '/api/runs', body: { prompt: 'api_key=' + id } }, services });
+        expect(prompts[0]).toContain(id); expect(prompts[0]).not.toContain(key);
+        expect(prompts[1]).not.toContain(id);
+    } finally { await f.dispose(); }
+});
 it('saves an OAuth client through its existing purpose-bound sealed ingress', async () => {
     const f = await fixture({ saveKind: 'oauth-client' });
     try {
@@ -241,6 +257,43 @@ it('token paste refuses oversized input and redacts save and body-reader errors'
     } finally { await f.dispose(); }
 });
 
+it('saves a token copied across wrapped lines and never echoes any piece of it', async () => {
+    for (const split of ['\n', '\r\n', ' \n  ', ' ']) {
+        const f = await fixture({ attach: false }), token = 'fixture' + 'Ab3'.repeat(24), head = token.slice(0, 30), tail = token.slice(30);
+        try {
+            const result = await pasteFixture({ fixture: f })({ context: owner, request: { text: head + split + tail } });
+            expect(result).toMatchObject({ ok: true, value: { status: 'saved', text: '' } });
+            expect(f.enabled).toHaveLength(1);
+            expect(await f.integrations.access({ context: { ...owner, principal: { kind: 'service', serviceId: 'fixture' } }, pluginId: card.pluginId, connectionId: card.target })).toMatchObject({ value: { accessToken: token } });
+            expect(JSON.stringify([result, f.events, f.audit.entries({})])).not.toContain(head);
+            expect(JSON.stringify([result, f.events, f.audit.entries({})])).not.toContain(tail);
+        } finally { await f.dispose(); }
+    }
+});
+it('keeps the words around a wrapped token and drops only the token', async () => {
+    const f = await fixture({ attach: false }), token = 'fixture' + 'Ab3'.repeat(24);
+    try {
+        const result = await pasteFixture({ fixture: f })({ context: owner, request: { text: 'please check this\n' + token.slice(0, 30) + '\n' + token.slice(30) + '\nthanks a lot' } });
+        expect(result).toMatchObject({ ok: true, value: { status: 'saved', text: 'please check this\n\nthanks a lot' } });
+    } finally { await f.dispose(); }
+});
+it('never joins prose into a token, and never saves half of a cut token', async () => {
+    const f = await fixture({ attach: false }), token = 'fixture' + 'Ab3'.repeat(24);
+    try {
+        const paste = pasteFixture({ fixture: f });
+        const prose = 'fixture ' + 'word '.repeat(20);
+        expect(await paste({ context: owner, request: { text: prose } })).toEqual({ ok: true, value: { status: 'no-match' } });
+        expect(await paste({ context: owner, request: { text: token.slice(0, 30) + '\nplus-some!text\n' + token.slice(30) } })).toEqual({ ok: true, value: { status: 'no-match' } });
+        expect(await paste({ context: owner, request: { text: token + '\n' + 'Cd4'.repeat(8) } })).toEqual({ ok: true, value: { status: 'ambiguous' } });
+        expect(f.enabled).toEqual([]);
+    } finally { await f.dispose(); }
+});
+it('still saves a whole-word token that has a word after it', async () => {
+    const f = await fixture({ attach: false }), token = 'fixture' + 'A'.repeat(60);
+    try {
+        expect(await pasteFixture({ fixture: f })({ context: owner, request: { text: token + ' please' } })).toMatchObject({ ok: true, value: { status: 'saved', text: 'please' } });
+    } finally { await f.dispose(); }
+});
 it('recognizes a token surrounded by punctuation without retaining it in the response or audit', async () => {
     const f = await fixture({ attach: false }), token = 'fixture' + 'A'.repeat(60);
     try {
