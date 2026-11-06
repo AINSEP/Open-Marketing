@@ -216,7 +216,7 @@ async function launchNative(required: { deps: Dependencies; executor: AgentExecu
    filesystemRoot: required.attachments?.root ?? deps.cwd, model: input.context.settings.model, reasoning: input.context.settings.effort,
    imagePaths: required.attachments?.paths, imageContents: input.context.images, uploadRoot: required.attachments?.root,
    permissionMode: launch.permissionMode, nativeToolAccess: launch.nativeToolAccess, nativeCapabilities: launch.nativeCapabilities,
-   cliParity: launch.cliParity, allowedTools: launch.allowedTools, settingSources: launch.settingSources, settings: launch.settings ? JSON.stringify(launch.settings) : undefined,
+   cliParity: launch.cliParity, allowedTools: launch.allowedTools, disallowedTools: launch.disallowedTools, settingSources: launch.settingSources, settings: launch.settings ? JSON.stringify(launch.settings) : undefined,
    env: cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, deps.native.hostEnv[key]]))), chromeIntegration: false,
   });
  } catch (error) { throw launchFailure({ error }); }

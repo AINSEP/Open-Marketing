@@ -83,5 +83,5 @@ export function selectedCli(required: { settings: AssistantSettings; catalog: Cl
  if (!known || settings.effort && !efforts.some(item => item.id === settings.effort)) return localFailure({ code: 'invalid_input', message: 'Unknown CLI model or unsupported effort.' });
  if (required.requireReady && (!runtime.available || !model)) return localFailure({ message: runtime.diagnostic ?? 'Selected CLI is unavailable.' });
  return { ok: true, value: { runtime, launch: cliLaunchSchema.parse({ ...restrictions, nativeCapabilities: { ...restrictions.nativeCapabilities, subagents: runtime.supportsSubagents === true },
-  runtimeId: settings.runtimeId, pluginId: declared.id, pluginRevision: declared.revision, allowedTools: declared.declaration.allowedTools, modelArgv: declared.declaration.modelArgv, effortArgv: declared.declaration.effortArgv, settings: declared.declaration.settings }) } };
+  runtimeId: settings.runtimeId, pluginId: declared.id, pluginRevision: declared.revision, allowedTools: declared.declaration.allowedTools, disallowedTools: declared.declaration.disallowedTools, modelArgv: declared.declaration.modelArgv, effortArgv: declared.declaration.effortArgv, settings: declared.declaration.settings }) } };
 }
