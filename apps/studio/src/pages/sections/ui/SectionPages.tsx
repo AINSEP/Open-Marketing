@@ -9,9 +9,8 @@ export function MeasureSections(props: { readonly tracking: ReactNode; readonly 
   ]} />;
 }
 
-export function SettingsSections(props: { readonly appearance: ReactNode; readonly allowance: ReactNode; readonly developer: ReactNode }) {
+export function SettingsSections(props: { readonly allowance: ReactNode; readonly developer: ReactNode }) {
   return <PageTabs page="settings" tabs={[
-    { id: 'appearance', label: 'Appearance', icon: <PageTabIcon path="M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 0-4h-1a2 2 0 0 1 0-4h3a5 5 0 0 0 5-5c0-3-4-5-9-5 M7 8h.01 M12 6h.01 M17 8h.01" />, content: props.appearance },
     { id: 'allowance', label: 'Allowance', icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" />, content: props.allowance },
     { id: 'developer', label: 'Developer', icon: <PageTabIcon path="m8 7-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16" />, content: props.developer },
   ]} />;

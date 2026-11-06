@@ -116,8 +116,8 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .page-heading h1 { font-size:var(--jini-font-size-xl); font-weight:var(--jini-font-weight-heading); line-height:normal; letter-spacing:var(--jini-tracking-heading); margin:2px 0 }
 .page-heading p { font-size:15px; color:var(--jini-muted); line-height:var(--jini-line-normal); max-width:60ch }
 .settings-card.appearance-card h2 { margin-top:var(--jini-space-2); font-size:var(--jini-font-size-lg); font-weight:var(--jini-font-weight-heading) }
-.appearance-control { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:var(--jini-space-4); margin-top:var(--jini-space-5); font-size:var(--jini-font-size-sm) }
-.appearance-control select { min-width:160px; background:var(--jini-control-bg) }
+.appearance-control { display:flex; align-items:center; flex-wrap:wrap; gap:var(--jini-space-4); margin-top:var(--jini-space-5); font-size:var(--jini-font-size-sm) }
+.settings-card .appearance-control select { width:auto; min-width:160px; background:var(--jini-control-bg) }
 .settings-card.appearance-card p { font-size:var(--jini-font-size-sm); margin-top:var(--jini-space-3); line-height:var(--jini-line-normal) }
 /* Shared page surfaces consume the theme; grid sizes remain layout decisions. */
 .preview-notice {
