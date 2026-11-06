@@ -30,6 +30,11 @@ async function findBinding(required: { db: WorkspaceSqlSession; scope: Scope; ex
   return readBinding(result);
 }
 
+/** Records that a connection belongs to this workspace, once the caller has proved it can use it. @complexity O(log n). */
+export async function rememberWorkspaceConnection(required: { db: Pick<WorkspaceSqlSession, "query">; scope: Scope; connectionId: string }): Promise<void> {
+  await required.db.query({ text: "INSERT INTO workspace_connection_scope (owner_id, workspace_id, connection_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", values: [required.scope.ownerId, required.scope.workspaceId, required.connectionId] });
+}
+
 /** Ownership checks and insertion happen in one serialized write transaction. Constraints arbitrate
  * concurrent writers; ON CONFLICT does not overwrite an existing binding. @complexity O(log n), fixed query count.
  */

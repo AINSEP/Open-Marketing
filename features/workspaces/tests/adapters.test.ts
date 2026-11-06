@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryIdentity, createMemoryWorkspaceRepo, createSqlWorkspaceRepo, createWorkspaceService, createWorkspaceRecord } from "../index.js";
+import { createMemoryIdentity, createMemoryWorkspaceRepo, createSqlWorkspaceRepo, createWorkspaceService, createWorkspaceRecord, rememberWorkspaceConnection } from "../index.js";
 import type { WorkspaceSqlDatabase } from "../index.js";
 import { binding, ownerScope, otherScope, connections, createIds, ownerContext, sessions, unwrap, workspaces } from "./fixtures.js";
 import { createSqlHarness } from "./sql-fixture.js";
@@ -98,6 +98,21 @@ describe("global workspace identity", () => {
     try {
       expect(await harness.repo.hasWorkspace({ scope: { ...ownerScope, workspaceId: ownerScope.workspaceId.toUpperCase() } })).toEqual({ ok: true, value: true });
       expect(await harness.repo.hasWorkspace({ scope: { ...ownerScope, workspaceId: "old-id" } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    } finally { harness.dispose(); }
+  });
+});
+
+describe("rememberWorkspaceConnection", () => {
+  it("lets a proved connection bind once, and repeats harmlessly", async () => {
+    const harness = createSqlHarness({});
+    try {
+      const repo = createSqlWorkspaceRepo({ db: harness.db });
+      const context = ownerContext({ scope: ownerScope });
+      const proved = { ...binding, connectionId: "proved-connection", externalAccountId: "vendor-proved" };
+      expect(await repo.bind({ context, binding: proved })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      await rememberWorkspaceConnection({ db: harness.db, scope: ownerScope, connectionId: proved.connectionId });
+      await rememberWorkspaceConnection({ db: harness.db, scope: ownerScope, connectionId: proved.connectionId });
+      expect(await repo.bind({ context, binding: proved })).toEqual({ ok: true, value: proved });
     } finally { harness.dispose(); }
   });
 });
