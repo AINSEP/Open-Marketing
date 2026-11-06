@@ -1,12 +1,11 @@
 /** External-MCP lifecycle binding; tool authority remains with the server federation host. */
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { JSONRPCMessageSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { createHash } from 'node:crypto';
-import { createJiniHttpMcpTransport, createJiniStdioMcpTransport, digestArguments,
+import { listJiniHttpMcpTools, createJiniHttpMcpTransport, createJiniStdioMcpTransport, digestArguments,
   type ExternalToolResult, type JiniHttpTransportDependencies, type JiniStdioTransportDependencies, type McpTransportPort } from '@open-marketing/federation';
 import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, idSchema, parseBoundary, toolDescriptorSchema,
   type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
@@ -24,7 +23,7 @@ export interface AddonFederationEffects {
 type RemoteTool = { name: string; description?: string; inputSchema: Record<string, unknown>; outputSchema?: Record<string, unknown> };
 type Binding = { connection: ExternalMcpConnection; active: Set<McpTransportPort>; discovery: Set<Client>;
   catalog?: Promise<OmToolDefinition[]> };
-type Dependencies = { context: CallContext; effects: AddonFederationEffects; integrations: Pick<Integrations, 'access'>; observer: ObserverPort;
+type Dependencies = { context: CallContext; effects: AddonFederationEffects; integrations: Pick<Integrations, 'access'> & Partial<Pick<Integrations, 'list'>>; observer: ObserverPort;
   pluginState?(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
   jobs?: ReturnType<typeof bindAgentPluginJobs> };
 type Sessions = ExternalMcpSessions & { transport: McpTransportPort; definitions(required: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> };
@@ -86,7 +85,7 @@ export function bindAddonFederationSessions(required: Dependencies): Sessions {
 
 /** Resolve sealed credentials freshly for each HTTP exchange, under the invoking scope/trace. */
 function connectionTransport(required: { connection: ExternalMcpConnection; context: CallContext; credentialReference: string;
-  effects: AddonFederationEffects; integrations: Pick<Integrations, 'access'>; observer: ObserverPort }): McpTransportPort {
+  effects: AddonFederationEffects; integrations: Pick<Integrations, 'access'> & Partial<Pick<Integrations, 'list'>>; pluginState?: Dependencies['pluginState']; observer: ObserverPort }): McpTransportPort {
   const common = { connectionId: required.connection.connectionId, credentialReference: required.credentialReference,
     timeoutMs: 15000, clientInfo: { name: 'Open Marketing', version: '0.0.0' } };
   const server = required.connection.server;
@@ -94,7 +93,7 @@ function connectionTransport(required: { connection: ExternalMcpConnection; cont
     openChannel: (_, options) => required.effects.openStdio({ server, signal: options?.signal }) }, { observer: required.observer });
   return createJiniHttpMcpTransport({ ...common, spec: { url: server.url, headers: server.headers ?? {} },
     exchange: required.effects.exchange, bearerToken: async (_, options) => {
-      const connectionId = required.connection.credentialConnectionId;
+      const connectionId = await credentialConnection({ connection: required.connection, context: required.context, integrations: required.integrations, pluginState: required.pluginState });
       if (!connectionId) return undefined;
       if (!required.connection.pluginId) throw new Error('MCP credential plugin binding missing');
       const result = await required.integrations.access({ context: { ...required.context, principal: { kind: 'service', serviceId: 'om-addon-federation' } }, pluginId: required.connection.pluginId, connectionId }, options);
@@ -179,14 +178,18 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const { binding } = required;
   const pluginId = binding.connection.pluginId;
   const state = pluginId ? await required.dependencies.pluginState?.({ context: required.context, pluginId }) : null;
-  const effects = addonToolEffectsSchema.parse(state?.effects ?? ['write']);
-  return required.tools.map(tool => mcpDefinition({ ...required, binding, tool, effects }));
+  const serverId = binding.connection.connectionId.split(':').at(-1)!;
+  const servers = z.record(z.string(), z.object({ riskHints: z.record(z.string(), addonToolEffectsSchema).optional(), unavailableTools: z.record(z.string(), z.string().max(512)).optional() }).passthrough()).safeParse(state?.metadata.servers);
+  const hints = servers.success ? servers.data[serverId]?.riskHints : undefined;
+  return required.tools.map(tool => mcpDefinition({ ...required, binding, tool,
+    unavailable: servers.success ? servers.data[serverId]?.unavailableTools?.[tool.name] : undefined,
+    effects: addonToolEffectsSchema.parse(hints?.[tool.name] ?? state?.effects ?? ['write']) }));
 }
 
 /** Remote annotations never classify policy. Unknown effects remain write; generation without
  * a verified quote is unavailable. No second confirmation is delegated to the federation transport.
  */
-function mcpDefinition(required: Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; effects: string[] }): OmToolDefinition {
+function mcpDefinition(required: Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; effects: string[]; unavailable?: string }): OmToolDefinition {
   const { binding, tool } = required;
   const effects = addonToolEffectsSchema.parse(required.effects);
   const name = 'mcp_' + sha({ value: binding.connection.connectionId }).slice(0, 16) + '_' + tool.name;
@@ -194,15 +197,17 @@ function mcpDefinition(required: Parameters<typeof federationDefinitions>[0] & {
   const inputSchema = z.toJSONSchema(schema);
   (inputSchema.properties as Record<string, unknown>).arguments = tool.inputSchema;
   const validate = new AjvJsonSchemaValidator().getValidator(tool.inputSchema);
-  const policy = toolPolicy({ effects });
-  return { name, description: tool.description || tool.name, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy,
+  const classified = toolPolicy({ effects });
+  const generation = !!binding.connection.pluginId && classified === 'generation';
+  const policy = generation ? 'write' : classified;
+  return { name, ...(generation ? { ownerOnly: true as const, review: 'Uses account credits; cost is unknown. Approve this image only; not counted in the daily allowance.' } : {}), description: (tool.description || tool.name) + (generation ? ' Uses account credits; cost is unknown. Approve this image only; not counted in the daily allowance.' : ''), inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects: generation ? ['write'] : effects, policy,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: tool }),
-    unavailableReason: ['spend', 'generation', 'internal'].includes(policy) ? 'NEEDS: verified financial quote/exposure or typed backend workflow' : undefined,
+    unavailableReason: required.unavailable ?? (['spend', 'generation', 'internal'].includes(policy) ? 'NEEDS: verified financial quote/exposure or typed backend workflow' : undefined),
     parse(input) { const parsed = parseBoundary({ schema, input: input.input });
       if (!parsed.ok) return parsed;
       return validate(parsed.value.arguments).valid ? parsed : { ok: false, error: { code: 'invalid_input', message: 'MCP arguments invalid', retryable: false } }; },
     async invoke(input) {
-      if (!sameScope({ context: input.context, expected: required.dependencies.context })) return denied();
+      if (required.unavailable || !sameScope({ context: input.context, expected: required.dependencies.context })) return denied();
       const parsed = schema.safeParse(input.input);
       if (!parsed.success || !validate(parsed.data.arguments).valid) return denied();
       const execute = () => invokeDiscovered({ ...required, context: input.context, input: parsed.data, signal: input.signal });
@@ -226,6 +231,8 @@ async function invokeDiscovered(required: Parameters<typeof mcpDefinition>[0] & 
 /** Exceptions from the SDK/third-party transport are mapped only at invokeDiscovered's boundary. */
 async function dispatchDiscovered(required: Parameters<typeof invokeDiscovered>[0]): Promise<Outcome<ExternalToolResult>> {
   if (required.signal?.aborted) return denied();
+  const current = await discoveredDefinitions({ ...required, tools: [required.tool] });
+  if (sha({ value: current[0] }) !== sha({ value: mcpDefinition(required) })) return denied();
   const fresh = await discover(required);
   const selected = fresh.find(tool => tool.name === required.tool.name);
   if (!selected || sha({ value: selected }) !== sha({ value: required.tool })) return denied();
@@ -256,6 +263,7 @@ async function discover(required: { dependencies: Dependencies; context: CallCon
   required.binding.discovery.add(client);
   const effects = guardedEffects({ ...required, isCurrent: () => required.bindings.get(required.binding.connection.connectionId) === required.binding && !signal.aborted });
   try {
+    if (required.binding.connection.server.type === 'streamable-http') return await discoverHttp({ ...required, effects, signal });
     const transport = await discoveryTransport({ ...required, effects, signal });
     await client.connect(transport, { signal, timeout: 15000 });
     const result = await client.listTools({}, { signal, timeout: 15000 });
@@ -280,28 +288,47 @@ async function discoveryTransport(required: { dependencies: Dependencies; contex
     channel.onClose({ listener: () => { transport.onclose?.(); } });
     return transport;
   }
-  return new StreamableHTTPClientTransport(new URL(server.url), { reconnectionOptions: { maxRetries: 0, initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1 },
-    fetch: async (url, options) => {
-      // The existing bounded exchange supports POST/DELETE; optional server-push GET is refused locally.
-      const method = options?.method ?? 'GET';
-      if (method !== 'POST' && method !== 'DELETE') return new Response(null, { status: 405 });
-      const headers = new Headers({ ...server.headers, ...headerRecord({ headers: options?.headers }) });
-      if (connection.credentialConnectionId) {
-        if (!connection.pluginId) throw new Error('MCP credential plugin binding missing');
-        const secret = await required.dependencies.integrations.access({ context: { ...required.context, principal: { kind: 'service', serviceId: 'om-addon-federation' } },
-          pluginId: connection.pluginId, connectionId: connection.credentialConnectionId }, { signal: required.signal });
-        if (!secret.ok) throw new Error('MCP credential unavailable');
-        headers.set('Authorization', 'Bearer ' + secret.value.accessToken);
-      }
-      const result = await required.effects.exchange.send({ url: String(url), method, headers: headerRecord({ headers }) },
-        { body: typeof options?.body === 'string' ? options.body : undefined, signal: required.signal });
-      return new Response(result.text || null, { status: result.status, headers: { 'content-type': result.contentType, ...(result.sessionId ? { 'mcp-session-id': result.sessionId } : {}) } });
-    } });
-}
-/** Headers.forEach is the documented foreign scalar callback ABI; no DOM.Iterable assumption. */
-function headerRecord(required: { headers?: HeadersInit }): Record<string, string> {
-  const result: Record<string, string> = {};
-  new Headers(required.headers).forEach((value, key) => { result[key] = value; });
-  return result;
+  throw new Error('Unsupported MCP transport');
 }
 function sha(required: { value: unknown }): string { return createHash('sha256').update(JSON.stringify(required.value)).digest('hex'); }
+
+/** Plugin OAuth follows the saved connection on every exchange, including reconnect.
+ * @complexity One bounded scoped page; absent/disconnected credentials fail before vendor egress.
+ */
+async function credentialConnection(required: { connection: ExternalMcpConnection; context: CallContext;
+  integrations: Pick<Integrations, 'access'> & Partial<Pick<Integrations, 'list'>>; pluginState?: Dependencies['pluginState'] }): Promise<string | undefined> {
+  const { connection } = required;
+  if (!connection.pluginId) return connection.credentialConnectionId;
+  const state = await required.pluginState?.({ context: required.context, pluginId: connection.pluginId });
+  const servers = z.record(z.string(), z.object({ authMode: z.string().optional() }).passthrough()).safeParse(state?.metadata.servers);
+  const serverId = connection.connectionId.split(':').at(-1)!;
+  if (!servers.success || servers.data[serverId]?.authMode !== 'oauth') return connection.credentialConnectionId;
+  if (!required.integrations.list) throw new Error('MCP credential unavailable');
+  const saved = await required.integrations.list({ context: required.context, query: { limit: 100 } });
+  if (!saved.ok) throw new Error('MCP credential unavailable');
+  const current = saved.value.items.find(item => item.pluginId === connection.pluginId && item.status === 'saved');
+  if (!current) throw new Error('MCP credential unavailable');
+  return current.connectionId;
+}
+
+/** Use Jini for HTTP handshake, bearer headers and listing; retain OM's lifecycle fence and caps. */
+async function discoverHttp(required: { dependencies: Dependencies; context: CallContext; binding: Binding; effects: AddonFederationEffects; signal: AbortSignal }): Promise<RemoteTool[]> {
+  const connection = required.binding.connection;
+  if (connection.server.type !== 'streamable-http') throw new Error('HTTP required');
+  let exchanges = 0;
+  const tools = await listJiniHttpMcpTools({ spec: { url: connection.server.url, headers: connection.server.headers ?? {} },
+    exchange: { send(input, options) {
+      if (++exchanges > 104) throw new RangeError('MCP discovery exchange cap');
+      return required.effects.exchange.send(input, { ...options, signal: required.signal });
+    } },
+    bearerToken: async () => {
+      const connectionId = await credentialConnection({ connection, context: required.context, integrations: required.dependencies.integrations, pluginState: required.dependencies.pluginState });
+      if (!connectionId) return undefined;
+      if (!connection.pluginId) throw new Error('MCP credential plugin binding missing');
+      const secret = await required.dependencies.integrations.access({ context: { ...required.context, principal: { kind: 'service', serviceId: 'om-addon-federation' } }, pluginId: connection.pluginId, connectionId }, { signal: required.signal });
+      if (!secret.ok) throw new Error('MCP credential unavailable');
+      return secret.value.accessToken;
+    } });
+  return z.array(z.object({ name: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/), description: z.string().max(4096).optional(),
+    inputSchema: toolDescriptorSchema.shape.inputSchema, outputSchema: toolDescriptorSchema.shape.inputSchema.optional() })).max(100).parse(boundedJsonSchema.parse(JSON.parse(JSON.stringify(tools))));
+}

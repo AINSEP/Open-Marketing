@@ -57,7 +57,7 @@ async function fixture(required: { fetch?: OAuthFetch; client?: unknown; cardsAv
     const state = vi.fn(required.state ?? (async () => ({ enabled: true, bundled: false, admitted: true, revision: 'r1', entryUrl: 'file:///fixture/index.mjs', metadata: {} })));
     const loadModule = vi.fn(async () => required.module ?? { createOAuthExchange });
     const moduleDigest = vi.fn(required.digest ?? (async () => 'a'.repeat(64)));
-    const bindings = createVendorOAuthBindings({ standard, providers: new Map([[pluginId, metadata]]), repo, sealer, broker, pending,
+    const bindings = createVendorOAuthBindings({ locks, standard, providers: new Map([[pluginId, metadata]]), repo, sealer, broker, pending,
         readCredentialCards: required.cardsAvailable === false ? undefined : async () => ({ ok: true, value: cardManifest }), clock: { now: () => 1000 },
         agentPluginState: state, loadModule, moduleDigest, deadline: { create: createDeadline },
         randomBytesFn: ({ byteLength }) => new Uint8Array(byteLength).fill(7), observer: { observe: event => { events.push(event); } },

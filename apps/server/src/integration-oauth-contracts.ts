@@ -23,6 +23,9 @@ const standardProviderSchema = z.strictObject({ providerId: idSchema, label: z.s
 const scope = z.string().min(1).max(128).regex(/^[\x21\x23-\x5b\x5d-\x7e]+$/);
 const fieldName = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const oauthMetadataSchema = z.union([z.strictObject({
+    provider: standardProviderSchema.extend({ clientAuth: z.literal('none') }),
+    resource: z.url().max(2048), registrationEndpoint: z.url().max(2048),
+}), z.strictObject({
     provider: standardProviderSchema,
     extraAuthorizationParams: z.strictObject({ access_type: z.literal('offline'), prompt: z.literal('consent') }).optional(),
 }), z.strictObject({
