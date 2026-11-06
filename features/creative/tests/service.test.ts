@@ -14,6 +14,11 @@ async function dispatchFixture(required: { fixture: ReturnType<typeof serviceFix
 }
 
 describe("Creative lifecycle acceptance", () => {
+  it("does not append audit entries for successful idle worker ticks", async () => {
+    const fixture = serviceFixture();
+    for (let tick = 0; tick < 3; tick += 1) await fixture.service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
+    expect(fixture.audit.events).toHaveLength(0);
+  });
   it("constructs an inert service", () => {
     const dependencies = new Proxy({} as Parameters<typeof createCreativeService>[0], { get() { throw new Error("construction accessed a dependency"); } });
     expect(() => createCreativeService(dependencies)).not.toThrow();

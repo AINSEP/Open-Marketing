@@ -40,7 +40,7 @@ export function createCreativeService(required: Omit<CreativeDependencies, "obse
       const parsed = parseBoundary({ schema: pollRequestSchema, input: input.request });
       if (!parsed.ok) return parsed;
       const outcome = await pollAndReconcile({ deps, context: input.context, request: parsed.value }, options);
-      return report({ deps, ...input, operationId: input.request.leaseOwner, operation: "creative.pollDue", outcome }, options);
+      return report({ deps, ...input, operationId: input.request.leaseOwner, operation: "creative.pollDue", outcome, audit: !outcome.ok || outcome.value.claimed > 0 || outcome.value.reconciled > 0 }, options);
     },
     async recover(input, options) {
       if (!validContext({ context: input.context })) return failure({ code: "forbidden", message: "Invalid creative scope" });
@@ -57,7 +57,7 @@ export function createCreativeService(required: Omit<CreativeDependencies, "obse
     },
   };
 }
-async function report<T>(required: { deps: CreativeDependencies; context: CallContext; operationId: string; operation: string; outcome: Outcome<T> }, optional?: CallOptions): Promise<Outcome<T>> {
+async function report<T>(required: { deps: CreativeDependencies; context: CallContext; operationId: string; operation: string; outcome: Outcome<T>; audit?: boolean }, optional?: CallOptions): Promise<Outcome<T>> {
   if (!validContext({ context: required.context })) return required.outcome;
   return recordOutcome(required, optional);
 }
@@ -67,7 +67,7 @@ async function pollAndReconcile(required: { deps: CreativeDependencies; context:
   if (!polled.ok) return polled;
   const page = await reconcilePage({ deps: required.deps, context: required.context, limit: required.request.limit, cursor: required.request.cursor }, optional);
   if (!page.ok) return page;
-  return success({ value: { ...polled.value, reconcileCursor: page.value } });
+  return success({ value: { ...polled.value, reconcileCursor: page.value.cursor, reconciled: page.value.count } });
 }
 /** Cancellation is local scheduling state; preserve actual charges, reservation and late output. */
 async function cancelLocal(required: { deps: CreativeDependencies; context: CallContext; generationId: string }, optional?: CallOptions): Promise<Outcome<GenerationStatus>> {

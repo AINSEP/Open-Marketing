@@ -167,14 +167,14 @@ function completedOutput(required: { status: GenerationStatus }): GenerationOutp
  * Failed rows retain their evidence and are retried on the next sweep, with correlated diagnostics.
  * @complexity O(k*(c + b)), k <=100 rows, c <=100 costs, b <=16MiB output; no unbounded scan.
  */
-export async function reconcilePage(required: { deps: CreativeDependencies; context: CallContext; limit: number; cursor?: string }, optional?: CallOptions): Promise<Outcome<string | null>> {
+export async function reconcilePage(required: { deps: CreativeDependencies; context: CallContext; limit: number; cursor?: string }, optional?: CallOptions): Promise<Outcome<{ cursor: string | null; count: number }>> {
   const page = await required.deps.repo.list(required, optional);
   if (!page.ok) return page;
   for (const status of page.value.items) {
     if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Reconciliation cancelled" });
     await reconcileGeneration({ deps: required.deps, context: required.context, generationId: status.generationId }, optional);
   }
-  return success({ value: page.value.cursor });
+  return success({ value: { cursor: page.value.cursor, count: page.value.items.length } });
 }
 
 /** Contain typed and opaque per-row adapter failures; diagnostics cannot block the next row.
