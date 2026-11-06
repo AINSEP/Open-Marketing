@@ -29,7 +29,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
           emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
           header={<ChatHeader props={props} chat={chat} />}
           leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
-          footer={<div className="om-chat-status" role="status">{chat.state.secureNotice && <p>{chat.state.secureNotice}</p>}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.state.status === 'unavailable' && <p>{chat.state.notice}</p>}</div>} />
+          footer={<div className="om-chat-status" role="status">{chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.state.status === 'unavailable' && <p>{chat.state.notice}</p>}</div>} />
         <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
       </JiniChatProvider>
     </aside>

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState } from '../../features/chat-run/index.js';
+import { mayHoldToken } from '@open-marketing/contracts';
 import { isSafeUiValue } from '../../shared/api/index.js';
 
 /** Retain safe unsent text only while the dock is closed. No browser or Jini draft storage.
@@ -28,5 +29,5 @@ export function useDockDraft(required: { state: ChatState; open: boolean; toggle
   return { text, handle, toggle };
 }
 function safeDraft(required: { value: string }): boolean {
-  return !/\S{40}/.test(required.value) && isSafeUiValue({ value: required.value, maxCharacters: 65536 });
+  return !mayHoldToken({ text: required.value }) && isSafeUiValue({ value: required.value, maxCharacters: 65536 });
 }

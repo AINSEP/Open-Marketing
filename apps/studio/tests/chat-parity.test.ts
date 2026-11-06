@@ -521,6 +521,35 @@ it.each(['ambiguous', 'failure'] as const)('retains the unsent token draft on %s
     expect(document.querySelector('.jini-message-list')?.textContent).not.toContain(token); expect(JSON.stringify(localStorage)).not.toContain(token);
   } finally { host.dispose(); }
 });
+it('shows a refusal by the composer and keeps the draft when a token-like message has no match', async () => {
+  const host = testStudio(), token = 'aB3xQ9mZ'.repeat(6), start = vi.fn();
+  host.props.api.start = start;
+  host.props.api.tokenPaste = async () => ({ ok: true, value: { status: 'no-match' } });
+  try {
+    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
+    fireEvent.change(composer, { target: { value: token } }); await user.click(screen.getByRole('button', { name: 'Send' }));
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toContain('so it was not sent'));
+    expect((composer as HTMLTextAreaElement).value).toBe(token); expect(start).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).not.toContain(token);
+  } finally { host.dispose(); }
+});
+it.each(['disabled', 'edited'] as const)('tells the owner when the send cannot finish (%s)', async problem => {
+  const host = testStudio(), text = 'Open neutral-campaign-' + '0123456789abcdef'.repeat(2) + '01234567', start = vi.fn();
+  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.tokenPaste>>>>();
+  host.props.api.start = start;
+  host.props.api.tokenPaste = vi.fn(() => pending.promise);
+  try {
+    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
+    const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+    fireEvent.change(composer, { target: { value: text } }); await user.click(send);
+    if (problem === 'disabled') send.disabled = true; else fireEvent.change(composer, { target: { value: text + ' more' } });
+    await act(async () => { pending.resolve({ ok: true, value: { status: 'no-match' } }); });
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toContain(problem === 'disabled' ? 'Could not send right now' : 'Press Send again'));
+    expect((composer as HTMLTextAreaElement).value).toContain(text); expect(start).not.toHaveBeenCalled();
+  } finally { host.dispose(); }
+});
 it('saves a token during an active run and queues only its sanitized continuation', async () => {
   const host = testStudio(), token = 'fixture' + 'A'.repeat(60), starts: string[] = [];
   const completion = Promise.withResolvers<void>();

@@ -4,29 +4,39 @@
 import { useRef } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { mayHoldToken } from '@open-marketing/contracts';
 import type { ChatSession } from '../../features/chat-run/index.js';
+
+const SEND_BLOCKED = 'Could not send right now. Your draft is still here.';
+const DRAFT_CHANGED = 'Your message changed while it was being checked. Press Send again.';
 
 /** Uses native input ABI to update the controlled Jini composer after the owner save.
  * O(n) message scan; one in-flight save, no token retained beyond the draft/request.
  */
 export function useTokenPaste(required: { session: ChatSession; panelRef: RefObject<HTMLElement | null> }) {
   const pending = useRef(false), replay = useRef(false);
+  /** Puts the checked text back and presses Send. Any way this stops short tells the owner. */
+  const deliver = (input: { textarea: HTMLTextAreaElement; text: string; next: string }): void => {
+    if (!input.textarea.isConnected) return;
+    if (input.textarea.value !== input.text) { required.session.refuseSend({ message: DRAFT_CHANGED }); return; }
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    flushSync(() => { setter.call(input.textarea, input.next); input.textarea.dispatchEvent(new Event('input', { bubbles: true })); });
+    const send = required.panelRef.current?.querySelector<HTMLButtonElement>('button.jini-composer-send:not(.jini-composer-send--stop)');
+    if (!send || send.disabled) { required.session.refuseSend({ message: SEND_BLOCKED }); return; }
+    replay.current = true;
+    try { send.click(); } finally { replay.current = false; }
+  };
   const submit = (event: KeyboardEvent<HTMLElement> | MouseEvent<HTMLElement>): void => {
     if (replay.current) return;
     const textarea = required.panelRef.current?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input');
-    if (!textarea || !/\S{40}/.test(textarea.value)) return;
+    if (!textarea || !mayHoldToken({ text: textarea.value })) return;
     event.preventDefault(); event.stopPropagation();
     if (pending.current) return;
     const text = textarea.value;
     pending.current = true;
     void required.session.secureMessage({ text }).then(result => {
-      if (!result.ok || textarea.value !== text || !textarea.isConnected) return;
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
-      flushSync(() => { setter.call(textarea, result.value.text); textarea.dispatchEvent(new Event('input', { bubbles: true })); });
-      replay.current = true;
-      try { required.panelRef.current?.querySelector<HTMLButtonElement>('button.jini-composer-send:not(.jini-composer-send--stop)')?.click(); }
-      finally { replay.current = false; }
-    }).finally(() => { pending.current = false; });
+      if (result.ok) deliver({ textarea, text, next: result.value.text });
+    }).catch(() => { required.session.refuseSend({ message: SEND_BLOCKED }); }).finally(() => { pending.current = false; });
   };
   const click = (event: MouseEvent<HTMLElement>): void => {
     if ((event.target as Element).closest('button.jini-composer-send:not(.jini-composer-send--stop)')) submit(event);

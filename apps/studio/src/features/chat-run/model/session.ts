@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { redactUserText } from "@jini-ai/chat";
-import { tokenPasteSchema, mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
-import type { McpUiSurfaceFrame } from "@open-marketing/contracts";
+import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
+import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
 import { cliFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentSchema, conversationListSchema, conversationSchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
@@ -23,6 +23,8 @@ export interface ChatState {
   readonly status: "idle" | "starting" | "running" | "cancelling" | "cancelled" | "expired" | "complete" | "unavailable";
   readonly notice: string;
   readonly secureNotice?: string;
+  /** The notice is a refusal: the message was not sent and the draft stays. */
+  readonly secureRefused?: boolean;
   readonly navigation: NavigationResult | null;
   readonly conversationId: string | null;
   readonly conversations: readonly ConversationSummary[];
@@ -47,6 +49,8 @@ export interface ChatSession {
   newConversation(): Promise<void>;
   selectRuntime(required: { provider: AssistantProvider; model: string; effort?: string }): Promise<void>;
   secureMessage(required: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>>;
+  /** Tell the owner a send did not happen. The message must be non-secret text. */
+  refuseSend(required: { message: string }): void;
   send(required: { text: string }): Promise<void>;
   cancel(): Promise<void>;
   dispose(): void;
@@ -56,6 +60,7 @@ interface Dependencies { frontendSessionId?: () => string | undefined; frontendB
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
 const reattachObservationMs = 3600000;
 function isActive(required: { status: ChatState["status"] }): boolean { return ["starting", "running", "cancelling"].includes(required.status); }
+const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
 function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
 function mergeMessage(required: { messages: readonly ChatMessage[]; message: ChatMessage }): readonly ChatMessage[] {
@@ -247,7 +252,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (active !== run) return;
     if (state.status === 'running') update({ status: 'unavailable', notice: 'Stream ended without a completion event. Outcomes are unconfirmed.' });
     if (state.status !== 'complete') update({ cards: state.cards.filter(card => !run.cardIds.has(card.cardId)) });
-    update({ secureNotice: undefined });
+    if (!state.secureRefused) update({ secureNotice: undefined });
     await readUsage({ run });
     if (active !== run) return;
     finishDisplay(); clearRun(); await refresh();
@@ -267,14 +272,15 @@ export function createChatSession(required: Dependencies): ChatSession {
    * opaque failures retain the draft and never fall through to run dispatch.
    */
   async function secureMessage(input: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>> {
-    if (!/\S{40}/.test(input.text)) return { ok: true, value: { text: input.text, saved: false } };
+    clearRefusal();
+    if (!mayHoldToken({ text: input.text })) return { ok: true, value: { text: input.text, saved: false } };
     try {
       const result = await required.api.tokenPaste?.({ request: { text: input.text } });
       if (!result?.ok) throw new Error('Secure ingress unavailable');
       const parsed = tokenPasteSchema.response.safeParse(result.value);
       if (!parsed.success) throw new Error('Invalid secure reply');
       if (parsed.data.status === 'no-match') {
-        if (!isSafeUiValue({ value: input.text, maxCharacters: 65536 })) return secureFailure({ message: 'Message rejected: keep credentials out of chat.' });
+        if (!isSafeUiValue({ value: input.text, maxCharacters: 65536 }) || holdsOpaqueToken({ text: input.text })) return secureFailure({ message: SECRET_REFUSAL });
         return { ok: true, value: { text: input.text, saved: false } };
       }
       if (parsed.data.status === 'ambiguous') return secureFailure({ message: "I couldn't tell which platform. Ask me for the connection card." });
@@ -286,8 +292,11 @@ export function createChatSession(required: Dependencies): ChatSession {
     } catch { return secureFailure({ message: 'Token save failed. Your draft is still here. Ask me for the connection card.' }); }
   }
   function secureFailure(input: { message: string }): Outcome<never> {
-    update({ notice: input.message, secureNotice: input.message });
+    update({ notice: input.message, secureNotice: input.message, secureRefused: true });
     return { ok: false, error: { code: 'unavailable', message: input.message, retryable: false } };
+  }
+  function clearRefusal(): void {
+    if (state.secureRefused) update({ secureNotice: undefined, secureRefused: false });
   }
   /** True unless the save in progress failed; the failure sets the notice the sender sees. */
   async function settingsSettled(): Promise<boolean> {
@@ -307,15 +316,16 @@ export function createChatSession(required: Dependencies): ChatSession {
   /** Acceptance ends at the receipt; the existing consumer owns the sole subscription. */
   async function start(input: { text: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> {
       if (disposed) return null;
-      if (/\S{40}/.test(input.text)) {
+      clearRefusal();
+      if (mayHoldToken({ text: input.text })) {
         const secured = await secureMessage({ text: input.text });
         if (!secured.ok) return null;
         input = { ...input, text: secured.value.text };
       }
       // A send right after a model change waits for the save, so it runs on the chosen model; a failed save stops it.
       if (!(await settingsSettled()) || disposed || input.signal?.aborted || isActive({ status: state.status })) return null;
-      const message = prepareMessage({ text: redactUserText({ text: input.text || (input.attachments?.length ? 'Please review the attached images.' : '') }).text, id: required.runtime.ids.next({}) });
-      if (!message.ok) { update({ notice: message.error.message }); return null; }
+      const message = prepareMessage({ text: redactChatText({ text: input.text || (input.attachments?.length ? 'Please review the attached images.' : '') }).text, id: required.runtime.ids.next({}) });
+      if (!message.ok) { secureFailure({ message: message.error.message }); return null; }
       display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
       historyController?.abort(); frontendRun = null;
       frontendCardIds.clear();
@@ -417,7 +427,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
   };
   return {
-    transport, secureMessage,
+    transport, secureMessage, refuseSend: input => { secureFailure({ message: input.message }); },
     currentRun() { if (disposed) return null; return active ? { runId: active.receipt.runId, expiresAt: active.receipt.expiresAt, frontendSessionId: active.frontendSessionId } : state.status === 'starting' ? frontendRun : null; },
     receiveFrontendBinding(input) {
       if (disposed || state.status !== 'starting' || input.frontendSessionId !== required.frontendSessionId?.() || !idSchema.safeParse(input.runId).success || !epochSchema.safeParse(input.expiresAt).success || input.expiresAt <= required.runtime.clock.now({})) return;
@@ -532,6 +542,9 @@ function finishEvent(required: { kind: string; payload: import('@open-marketing/
   if (required.kind === "error") { required.update({ status: "unavailable", notice: failureNotice({ payload: required.payload }) }); return false; }
   return true;
 }
+
+/** Jini's text boundary, keeping readable prefixed IDs that its entropy rule would strip. */
+export const redactChatText: ChatTextRedactor = (required, optional) => redactKeepingSafeIds({ text: required.text, redact: redactUserText }, optional);
 
 /** Outgoing message boundary excludes recognizable credentials before optimistic transcript insertion. */
 function prepareMessage(required: { text: string; id: string }): Outcome<ChatMessage> {
