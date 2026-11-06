@@ -237,6 +237,17 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   await waitFor(() => expect(screen.getByText('Installed add-ons will appear here. Upload a ZIP or folder to add one.')).toBeDefined());
   expect(uninstall).toHaveBeenCalledTimes(1); uninstall.mockRestore();
 });
+it('offers no uninstall on a built-in package and labels its source', async () => {
+  const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
+  const row = { id: 'fixture-built-in', kind: 'plugin' as const, name: 'Fixture built-in', description: 'Fixture', version: '1.0.0', revision: '1', enabled: false, builtIn: true };
+  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, async list() { return { ok: true, value: { items: [row, { ...row, id: 'fixture-uploaded', name: 'Fixture uploaded', builtIn: undefined }], cursor: null } }; } } };
+  render(createElement(PluginsPage, { api, runtime: host.runtime }));
+  const builtIn = await screen.findByRole('listitem', { name: 'Fixture built-in' });
+  expect(within(builtIn).queryByRole('button', { name: /^Uninstall / })).toBeNull();
+  expect(within(screen.getByRole('listitem', { name: 'Fixture uploaded' })).getByRole('button', { name: /^Uninstall / })).toBeDefined();
+  fireEvent.click(within(builtIn).getByRole('button', { name: /^Fixture built-in/ }));
+  expect(within(builtIn).getByText('Built-in')).toBeDefined();
+});
 it('clears the token before a failed response and redacts tainted errors from the form', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
   const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<StudioApiPort['addons']>['connect']>>>();

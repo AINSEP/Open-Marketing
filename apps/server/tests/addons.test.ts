@@ -235,7 +235,7 @@ it('seeds bundled agent plugins disabled and preserves an operator disable acros
             await fs.writeFile(join(source, path), content);
         }
         value({ result: await f.binding.start() });
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0].enabled).toBe(false);
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: false, builtIn: true });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: true } }) });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: false } }) });
         value({ result: await bindServerAddons(f.dependencies).start() });
