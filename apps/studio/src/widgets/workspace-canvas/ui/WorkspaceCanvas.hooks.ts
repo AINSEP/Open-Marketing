@@ -220,10 +220,7 @@ export function useCampaignOutcome(required: { operationId: string | null; api: 
   return { rows, status, busy, available: required.operationId !== null, refresh, reconcile };
 }
 
-/** Translate the known local server summary only; preserve other server states and safety evidence. */
+/** Server wording is shown as sent; only zero-padded counts are tidied. */
 function displayMetric(metric: StudioMetric): StudioMetric {
-  if (metric.label.toLowerCase() === 'server' && metric.value.toLowerCase() === 'local sandbox') {
-    return { ...metric, value: 'Local preview', detail: 'External services are unavailable in this preview. Ask the assistant to help you get started.' };
-  }
   return { ...metric, value: metric.value.replace(/^0+(?=\d+$)/, '') };
 }

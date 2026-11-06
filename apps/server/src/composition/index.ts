@@ -328,6 +328,7 @@ export async function bootServer(required: {
             campaigns: createSqlCampaignRepo({ db: campaignDb }, { observer: required.observer }),
             safety: createSqlSafetyRepo({ db: safetyDb, clock: required.clock, ids: required.ids, ownerTimezone: config.value.timezone, observer: required.observer }),
             confirmations: resources.confirmations, integrations, approver: localApprover({ credentials: credentials.value }),
+            campaignWrites: required.env.OM_CAMPAIGN_WRITES === 'paused' ? 'paused' : 'off',
         };
         resources.addons = bindBootAddons({ ...required, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations });
         services.addons = resources.addons?.addons;

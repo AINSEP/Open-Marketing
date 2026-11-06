@@ -32,6 +32,8 @@ import type { bindAlerts } from '../composition/alerts.js';
 export interface OwnerServices {
     /** Trusted composition identity, never populated from HTTP bodies or agent credentials. */
     readonly approver?: ApproverRef;
+    /** Local write mode, shown to the owner; the plugin backend enforces it separately. */
+    readonly campaignWrites?: 'paused' | 'off';
     recentEvents?: ReturnType<typeof createRecentEvents>;
     ui?: { runtime: { clock: ClockPort; ids: IdPort }; frontend?: UiFrontendPort; sessions?: FrontendSessions };
     readonly campaigns: CampaignRepoPort;
@@ -121,6 +123,16 @@ export async function readApprovals(required: { context: CallContext; services: 
     return cards.ok ? { ok: true, value: { items: cards.value, cursor: result.value.cursor } } : cards;
 }
 
+/** Says what this server can really do now: saved connections and the local write mode decide it.
+ * @complexity One bounded connection read (<=100); a failed read makes no claim about connections.
+ */
+async function serverMetric(required: { context: CallContext; services: OwnerServices }): Promise<{ label: string; value: string; detail: string }> {
+    const connections = await required.services.integrations?.list({ context: required.context, query: { limit: 100 } });
+    const connected = connections?.ok === true && connections.value.items.some(item => item.status === 'saved');
+    const writes = required.services.campaignWrites === 'paused' ? 'New campaigns are created paused, so nothing spends.' : 'Campaign changes are off on this computer.';
+    return { label: 'Server', value: 'On this computer', detail: connected ? 'Connected services can be used. ' + writes : 'No service connected yet. Ask the assistant to help you connect one.' };
+}
+
 /** SQL-backed campaigns/allowance and the existing process-local pending card exchange. Reads are
  * sequential on the single kernel; this projection does not promise a multi-feature atomic snapshot.
  * @complexity <=3 bounded reads, <=100 campaigns/50 cards and <=256 KiB presentation data.
@@ -138,7 +150,7 @@ export async function readStudioSnapshot(required: { context: CallContext; servi
     const rows = campaigns.value.items;
     const value: z.infer<typeof routes.snapshot.schema> = {
         workspace: required.context.scope.workspaceId, mode: 'connected',
-        metrics: [{ label: 'Server', value: 'Local sandbox', detail: 'Vendor effects unavailable. Use om ask for a labeled sandbox run.' },
+        metrics: [await serverMetric(required),
             { label: 'Campaigns', value: String(rows.length), detail: campaigns.value.cursor ? 'First 100 records; use om campaigns list for more.' : 'Recorded campaigns in this workspace.' },
             { label: 'AI generation limit', value: displayMoney({ money: allowance.value.remaining }) + ' left today', detail: 'Daily cap on what AI image and video generation can spend. Not a balance. Resets in ' + allowance.value.timezone + '; includes unresolved reservations.' }],
         rows: { workspaces: rows, creative: [], 'media-library': [], campaigns: rows,
