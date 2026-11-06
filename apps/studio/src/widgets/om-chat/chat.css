@@ -93,6 +93,18 @@ body:has(.om-jini-chat) .jini-attachment-tray .jini-attachment-chip { min-width:
 /* Long runtime status truncates instead of overlapping the agent name. */
 body:has(.om-jini-chat) .jini-runtime-agent__copy { flex:0 0 auto; }
 body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; padding-inline-start:var(--jini-space-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:end; }
+/* Jini's button sits in the scroller as a centered sticky child, and its offset stacks on the list's
+   padding. Pin it to the pane instead. Jini renders the label as bare text, so the button clips it:
+   the icon shows and the accessible name stays. Tooltips.hooks.ts turns the label into the tooltip. */
+.om-jini-chat .jini-message-list__jump {
+  position:absolute; right:var(--jini-space-5); bottom:calc(var(--jini-chat-controls-height,240px) + var(--jini-space-6));
+  display:block; height:auto;
+}
+.om-jini-chat .jini-message-list__jump-btn {
+  display:grid; grid-template-columns:100% max-content; place-items:center; gap:0;
+  width:var(--jini-control-height,35px); height:var(--jini-control-height,35px); padding:0; overflow:hidden;
+  border-radius:var(--jini-radius-circle);
+}
 /* Below 650px the page is the document's scroller; the full-screen dock must not chain into it. */
 @media(max-width:650px) {
   html:has(.shell[data-chat-open=true]) { overflow:hidden; }

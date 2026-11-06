@@ -27,6 +27,15 @@ function updateTooltips(required: { record: MutationRecord }): void {
 function decorateTooltips(required: { root: HTMLElement }): void {
   decorateTooltip({ element: required.root });
   required.root.querySelectorAll<HTMLElement>('[title], [data-tooltip], [tooltip]').forEach(element => decorateTooltip({ element }));
+  required.root.querySelectorAll<HTMLElement>('.jini-message-list__jump-btn').forEach(element => labelIconButton({ element }));
+}
+
+/** chat.css shows Jini's jump button as an icon only, so its own label becomes the tooltip. */
+function labelIconButton(required: { element: HTMLElement }): void {
+  const text = required.element.textContent?.trim();
+  if (!text) return;
+  required.element.classList.add('jini-tooltip');
+  required.element.dataset.tooltip = text;
 }
 
 function decorateTooltip(required: { element: HTMLElement }): void {

@@ -589,6 +589,20 @@ it('opens a read-only package listing, selects binary files, closes and restores
   expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(eye);
 });
 
+it('uses the jump button label as the tooltip of the icon-only button', async () => {
+  function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
+  const view = render(createElement(Tooltips));
+  try {
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = '<button type="button" class="jini-message-list__jump-btn">Jump to latest</button>';
+    document.body.append(wrapper);
+    const button = screen.getByRole('button', { name: 'Jump to latest' });
+    await waitFor(() => expect(button.dataset.tooltip).toBe('Jump to latest'));
+    expect(button.classList.contains('jini-tooltip')).toBe(true);
+    wrapper.remove();
+  } finally { view.unmount(); }
+});
+
 it('adapts lazy title controls to Jini tooltips and updates changed titles', async () => {
   function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
   render(createElement(Tooltips));
