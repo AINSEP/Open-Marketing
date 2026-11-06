@@ -32,6 +32,7 @@ export interface PgPool {
 export interface PgEvent {
     operation: 'connect' | 'query' | 'release';
     status: 'started' | 'succeeded' | 'failed';
+    errorClass?: string;
 }
 /** Nonblocking telemetry sink; thrown sink errors cannot change database semantics. */
 export type PgObserver = (event: PgEvent) => void;

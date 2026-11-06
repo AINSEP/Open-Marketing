@@ -105,7 +105,9 @@ export function createCheckedSqliteClient({ database }: { database: Database.Dat
             if (source === 'BEGIN IMMEDIATE') controlFailure = undefined;
             try { return database.exec(source); }
             catch (cause) {
-                const failure = controlError({ source, cause, previous: controlFailure });
+                const failure = source === 'BEGIN IMMEDIATE' && !database.inTransaction
+                    ? new PgFoundationError({ code: 'begin_failed', message: 'Transaction did not start', options: { cause } })
+                    : controlError({ source, cause, previous: controlFailure });
                 controlFailure = failure;
                 throw failure;
             }

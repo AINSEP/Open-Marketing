@@ -41,7 +41,7 @@ function memoryHarness(): Harness {
     return { pool, rows: () => [...rows], close() {} };
 }
 /** Real temporary SQLite exercises the same contract as the memory double. */
-function sqliteHarness(): Harness {
+function sqliteHarness(): Harness & { pool: ReturnType<typeof createSqlitePool> } {
     const database = new Database(':memory:');
     database.exec('CREATE TABLE items (value TEXT)');
     return {
@@ -293,20 +293,20 @@ describe('kernel ownership and cleanup', () => {
             await expect(pool.connect()).rejects.toMatchObject({ code: 'connection_unavailable' });
         } finally { spy.mockRestore(); database.close(); }
     });
-    it('does not run work after the kernel BEGIN fails', async () => {
+    it('recovers after a failed BEGIN without running or retrying its body', async () => {
         const database = new Database(':memory:');
         const nativeExec = database.exec.bind(database);
         const pool = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
         const spy = vi.spyOn(database, 'exec').mockImplementation(source => {
-            if (source === 'BEGIN IMMEDIATE') throw new Error('begin failed');
+            if (source === 'BEGIN IMMEDIATE') { spy.mockRestore(); throw new Error('begin failed'); }
             return nativeExec(source);
         });
         let ran = false;
         try {
-            await expect(pool.transaction({ work: async () => { ran = true; } })).rejects.toMatchObject({ code: 'query_failed' });
+            await expect(pool.transaction({ work: async () => { ran = true; } })).rejects.toMatchObject({ code: 'begin_failed' });
             expect(ran).toBe(false);
             expect(database.inTransaction).toBe(false);
-            await expect(pool.connect()).rejects.toMatchObject({ code: 'connection_unavailable' });
+            expect(await pool.transaction({ work: async () => 'available' })).toBe('available');
         } finally { spy.mockRestore(); database.close(); }
     });
     it('retains COMMIT failure when the kernel rollback also fails', async () => {
@@ -385,4 +385,14 @@ describe('single-handle contention (B3 regression)', () => {
             await expect(queued[1]).rejects.toMatchObject({ code: 'connect_failed', cause: { code: 'connection_unavailable' } });
         } finally { database.close(); }
     });
+});
+
+it('reports only an allowlisted underlying error class', async () => {
+    const fixture = sqliteHarness();
+    const events: unknown[] = [];
+    try {
+        await expect(withTransaction({ pool: fixture.pool as PgPool, work: tx => tx.query({ text: 'SELECT * FROM nonexistent_secret_table' }) }, { observer: event => events.push(event) })).rejects.toMatchObject({ code: 'transaction_failed' });
+        expect(events).toContainEqual({ operation: 'query', status: 'failed', errorClass: 'SqliteError' });
+        expect(JSON.stringify(events)).not.toContain('nonexistent_secret_table');
+    } finally { fixture.close(); }
 });
