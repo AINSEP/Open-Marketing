@@ -13,6 +13,7 @@ describe("closed Meta payloads", () => {
   ])("all delivery entities create explicitly PAUSED", command => {
     const result = encodeCommand({ input: command, accountId: "123" });
     expect(result).toMatchObject({ ok: true, value: { arguments: { status: "PAUSED" } } });
+    if (command.kind === "create-adset") expect(result).toMatchObject({ value: { arguments: { bid_strategy: "LOWEST_COST_WITHOUT_CAP" } } });
   });
   it.each([
     { kind: "set-account-cap", amountMinor: 10000 },
