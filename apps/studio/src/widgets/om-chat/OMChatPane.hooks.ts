@@ -22,9 +22,10 @@ import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/ch
 import { buildSandboxProxyDataUrl } from '@jini-ai/ui/mcp-ui';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { ChatAttachments } from './ChatAttachments.js';
+import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
 
-export interface OMChatPaneProps { readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
+export interface OMChatPaneProps { readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 export interface OMChatPaneModel {
   readonly toggle: () => void;
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
@@ -43,7 +44,7 @@ export interface OMChatPaneModel {
 export const chatPermissions: ChatPermissionsPort = { enabled: true, canEdit: false, capabilities: [],
   unavailableReason: 'Tool permissions are managed by the server. Spend requires an exact approval every time.', onChange() {} };
 
-/** The dock stays mounted when hidden; focus and display settings are local to this instance.
+/** The dock stays mounted when hidden; device-local display choices survive reloads.
  * Effects use the existing owner API and cancel stale reads on unmount.
  * @complexity O(messages + add-ons), bounded by the session and one <=100 add-on page.
  */
@@ -54,9 +55,12 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const tokenPaste = useTokenPaste({ session: required.session, panelRef });
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
-  const [toolCallDisplay, setToolCallDisplay] = useState<'show' | 'collapsed' | 'hidden'>('collapsed');
+  const display = useChatDisplay({ storage: required.storage });
   const dialog = useChatSettingsDialog({});
   const settings = { ...dialog, show: () => dialog.show({}) };
+  useEffect(() => {
+    panelRef.current?.querySelectorAll<HTMLElement>('dialog button, dialog input').forEach((control, index) => { control.dataset.agentElement ??= 'chat-settings-control-' + index; });
+  }, [dialog.open]);
   const registry = useMemo(() => {
     const owned = createExtEventRendererRegistry({});
     registerRenderers({ registry: owned, host: required, providers: required.providers });
@@ -96,8 +100,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     const addon = addons.find(candidate => candidate.id === item.id);
     if (addon) setSelected(current => current.some(candidate => candidate.id === addon.id) ? current : [...current, addon]);
   };
-  const toolChoices = (['show', 'collapsed', 'hidden'] as const).map(choice => ({ key: choice, label: choice, checked: toolCallDisplay === choice, change: () => setToolCallDisplay(choice) }));
-  const displaySections: ChatSettingsSection[] = [{ key: 'tools', label: 'Tool calls', items: toolChoices.map(choice => ({ ...choice, role: 'menuitemradio', onSelect: choice.change })) }];
   const pane: ChatPaneProps = {
     transport: required.session.transport, initialMessages: savedMessages({ state, sample: required.sample }),
     // Jini caches drafts verbatim when given an id; OM owns conversation identity and hydration.
@@ -108,7 +110,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     workingDirectoryControlPlacement: 'none', agentPluginsMode: 'off',
     // Typing never waits for CLI discovery or a selection save; the server still checks each send.
     disabled: !required.available || !(runtime.ready || runtime.checking),
-    placeholder: 'Ask the assistant to do something…', toolCallDisplay, showUsageLine: true, showThinking: false,
+    placeholder: 'Ask the assistant to do something…', toolCallDisplay: display.display.tools, showUsageLine: display.display.done, showThinking: display.display.thinking,
     runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
     composerSlots: { discoveryGroups, onDiscoverySelect, ...(required.api.attachments && !required.sample && !addons.length ? {
       footerLeadingAccessory: createElement(ChatAttachments, { panelRef, disabled: !required.available || !(runtime.ready || runtime.checking) || busy }),
@@ -118,7 +120,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept: 'image/png,image/jpeg,image/webp',
     } : {}),
   };
-  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections, selectedPlugins,
+  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections: display.sections, selectedPlugins,
     title: state.conversations.find(item => item.conversationId === state.conversationId && item.title !== 'New chat')?.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
     navigationText: navigationText({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
 }

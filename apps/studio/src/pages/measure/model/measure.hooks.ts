@@ -74,7 +74,7 @@ export function useMeasure(required: MeasureProps) {
       if (input.signal.aborted) return;
       setConnections(page.items);
       setForm(current => ({ ...current, connectionId: page.items[0]?.connectionId ?? '' }));
-    } catch { if (!input.signal.aborted) setError('Connections unavailable. Open Integrations to check your setup.'); }
+    } catch { if (!input.signal.aborted) setError('Connections unavailable. Open Agent Plugins to check your setup.'); }
     finally { if (!input.signal.aborted) { pending.current = false; setBusy(false); } }
   }
   useEffect(() => {

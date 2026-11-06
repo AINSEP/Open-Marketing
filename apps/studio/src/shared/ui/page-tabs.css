@@ -27,7 +27,7 @@
   border: var(--jini-border-width) solid transparent;
   border-bottom: 0;
   border-radius: var(--jini-radius-lg) var(--jini-radius-lg) 0 0;
-  background: var(--jini-app-bg);
+  background: var(--jini-tab-bg);
   box-shadow: none;
   color: var(--jini-muted);
   font-size: var(--jini-font-size-sm);

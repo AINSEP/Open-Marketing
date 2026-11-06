@@ -2,7 +2,7 @@ import { useStudioTooltips } from './Tooltips.hooks.js';
 import { TooltipLayer } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import { WorkspaceCanvas, AlertsFeed, ActivityEvidence } from "../../widgets/workspace-canvas/index.js";
-import { PluginsPage, AgentPluginsPage, SkillsPage, IntegrationsPage } from "../../pages/addons/index.js";
+import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS } from "../../shared/navigation/index.js";
 import { useShell } from "./Shell.hooks.js";
@@ -31,7 +31,7 @@ export function Shell(props: ShellProps) {
         {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} /> : ["measure", "settings", "activity"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">Opening your workspace…</p>}
       </div>
     </main>
-    <OMChatPane session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
+    <OMChatPane storage={props.appearance?.storage} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
   </div>;
 }
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
@@ -39,20 +39,23 @@ function Sidebar(props: { shell: ReturnType<typeof useShell> }) {
   return <nav id="studio-sidebar" className="sidebar" aria-label="Features"><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label="Open Marketing overview"><span className="brand-mark" aria-hidden="true">om</span><span className="brand-label">Open Marketing</span></a>
     <div className="workspace-label"><strong>{props.shell.workspace}</strong><span>Marketing workspace</span></div>
-    <div className="nav-groups">{props.shell.sidebar.groups.map(renderNavGroup)}</div>
+    <div className="nav-groups">{props.shell.sidebar.groups.map(group => renderNavGroup({ group, rail: props.shell.sidebar.rail }))}</div>
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel}><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;
 }
-function renderNavGroup(group: NavGroup) {
+function renderNavGroup(required: { group: NavGroup; rail: boolean }) {
+  const { group, rail } = required;
   return <section className="nav-group" key={group.id} aria-label={group.label}>
     <button className="group-toggle" type="button" onClick={group.toggle} aria-expanded={group.open} aria-controls={group.id}><span>{group.label}</span><NavIcon markup={NAV_ICONS.chevron} /></button>
-    <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(renderNavLink)}</div>
+    <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(link => renderNavLink({ link, rail }))}</div>
   </section>;
 }
-function renderNavLink(link: NavLink) {
-  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={link.soon ? link.label + " · Preview; more coming soon" : link.label} aria-current={link.active ? "page" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
+/** Expanded links show their label, so only collapsed icons and preview notes get a tooltip. */
+function renderNavLink(required: { link: NavLink; rail: boolean }) {
+  const { link, rail } = required;
+  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={link.soon ? link.label + " · Preview; more coming soon" : rail ? link.label : undefined} aria-current={link.active ? "page" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
     <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>{link.soon && <span className="soon" aria-hidden="true">SOON</span>}
   </a>;
 }
@@ -64,9 +67,9 @@ function NavIcon(props: { markup: string }) {
 function AddonPage(props: Pick<ShellProps, 'api' | 'runtime'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
   switch (props.target) {
     case '/addons/plugins': return <PluginsPage api={props.api} runtime={props.runtime} />;
-    case '/addons/agent-plugins': return <AgentPluginsPage api={props.api} runtime={props.runtime} />;
+    case '/addons/agent-plugins': return <AgentPluginsPage api={props.api} runtime={props.runtime} onOpenChat={props.onOpenChat} />;
     case '/addons/skills': return <SkillsPage api={props.api} runtime={props.runtime} />;
-    case '/addons/integrations': return <IntegrationsPage api={props.api} runtime={props.runtime} onOpenChat={props.onOpenChat} />;
+    case '/addons/integrations': return <AgentPluginsPage api={props.api} runtime={props.runtime} onOpenChat={props.onOpenChat} />;
     default: { const exhaustive: never = props.target; throw new Error('Unsupported add-ons page: ' + exhaustive); }
   }
 }

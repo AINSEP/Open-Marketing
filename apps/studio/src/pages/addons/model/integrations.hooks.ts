@@ -78,6 +78,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const [items, setItems] = useState<IntegrationSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [plugins, setPlugins] = useState<Pick<AddonSummary, 'id' | 'name'>[]>([]);
+  const [conversionPlugins, setConversionPlugins] = useState<readonly string[]>([]);
   const [messaging, setMessaging] = useState<MessageConnection[]>([]);
   const [messagingError, setMessagingError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,6 +90,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const readEpoch = useRef(0);
   const load = async (input: { cursor?: string; signal?: AbortSignal } = {}): Promise<void> => {
     const epoch = ++readEpoch.current;
+    const current = (): boolean => mounted.current && !input.signal?.aborted && epoch === readEpoch.current;
     setLoading(true);
     try {
       if (!required.api.addons) { setPlugins([]); setError('Integrations are unavailable on this server.'); return; }
@@ -102,12 +104,18 @@ export function useIntegrations(required: IntegrationsPageProps) {
         }),
         readMessageConnections({ api: required.api, runtime: required.runtime, signal: input.signal }),
       ]);
-      if (!mounted.current || input.signal?.aborted || epoch !== readEpoch.current) return;
+      if (!current()) return;
       const view = messagingView({ outcome: messageConnections });
       setMessaging(view.items); setMessagingError(view.error);
       if (!installed.ok) { setPlugins([]); setError('Integrations could not be loaded.'); return; }
       if (!result.ok) { setError('Connections could not be loaded.'); return; }
       setItems(result.value.items); setCursor(result.value.cursor);
+      const connected = installed.value.items.filter(plugin => result.value.items.some(row => row.pluginId === plugin.id && row.status === 'saved'));
+      const conversions = await Promise.all(connected.map(async plugin => {
+        const settings = await required.api.addons!.conversionSettings({ pluginId: plugin.id, signal: input.signal }).catch(unavailableConversion);
+        return settings?.ok && settings.value.declaration ? plugin.id : null;
+      }));
+      if (current()) setConversionPlugins(conversions.filter((id): id is string => id !== null));
     } catch { if (mounted.current) { setPlugins([]); setError('Integrations could not be loaded.'); } }
     finally { if (mounted.current && epoch === readEpoch.current) setLoading(false); }
   };
@@ -147,7 +155,8 @@ export function useIntegrations(required: IntegrationsPageProps) {
   };
   const refresh = (): void => { setError(''); void load(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
-  return { pluginRows: plugins.map(plugin => ({ ...required, pluginId: plugin.id, label: plugin.name, connections: items, submitFor, busy: busy || loading })), items, busy: busy || loading, updating: busy, loading, error, notice, refresh, next, cursor, messaging, messagingError,
+  const pluginRows = plugins.map(plugin => ({ ...required, pluginId: plugin.id, label: plugin.name, connections: items, submitFor, busy: busy || loading }));
+  return { conversionPlugins, conversionRows: pluginRows.filter(row => conversionPlugins.includes(row.pluginId)), pluginRows, items, busy: busy || loading, updating: busy, loading, error, notice, refresh, next, cursor, messaging, messagingError,
     rows: items.map(connection => ({ connection, label: plugins.find(plugin => plugin.id === connection.pluginId)?.name ?? connection.pluginId, busy: busy || loading, disconnect,
       webhooks: messaging.filter(row => row.connectionId === connection.connectionId) })) };
 }
@@ -287,7 +296,7 @@ export function useOAuthVendor(required: OAuthVendorProps) {
   } }); };
   const [expanded, setExpanded] = useState(false);
   const connect = (): void => { setExpanded(value => !value); };
-  return { expanded, connect, hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
+  return { busy, expanded, connect, hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
     cardRows: cards.map(credential => ({ ...required, credential, configured, guidance, busy: busy || required.busy, card, challenge,
       awaitingOperation: operationId.current !== null, saveClient: saveClientFor({ card: credential }), clearClient, signIn, refresh,
       submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: busy || required.busy }),
@@ -445,3 +454,6 @@ export function useConversionSettings(required: IntegrationsPageProps & { plugin
   });
   return { declaration: settings?.declaration ?? null, fields, status, busy, submit, refresh };
 }
+
+/** An unavailable settings read cannot remove the installed service list. */
+function unavailableConversion(): null { return null; }
