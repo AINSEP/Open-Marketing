@@ -44,6 +44,7 @@ import type { BrandRepoPort } from '@open-marketing/brand';
 import { assetImportRequestSchema, placementCropRequestSchema, provenanceLinkSchema, type MediaLibrary } from '@open-marketing/media-library';
 import { creativeToolInputSchema, toolPolicy } from './om-tool-types.js';
 import type { GenerationStatus } from '@open-marketing/creative';
+import { runDeadlineMs } from './run-limits.js';
 import type { ToolOperationStore } from './tool-operations.js';
 import { compactToolOperation } from './tool-operations.js';
 import type { StoredToolOperation as Operation } from './om-tool-types.js';
@@ -583,7 +584,9 @@ function freezeOperation(required: { context: CallContext; call: ToolCall; defin
     const argumentsValue = { tool: required.call.name, input: structuredClone(required.call.input) };
     const argumentsDigest = checkedDigest({ value: argumentsValue });
     return { context: structuredClone(required.context), call: structuredClone(required.call), digest: required.digest,
-        revision: fingerprint({ definition: required.definition }), policy: required.policy, classification: required.policy === 'destructive' ? 'destructive' : 'write', expiresAt: required.clock.now({}) + 300000,
+        revision: fingerprint({ definition: required.definition }), policy: required.policy, classification: required.policy === 'destructive' ? 'destructive' : 'write',
+        // Tool work and held-open cards may run as long as the run; an approval card shortens this to its own expiry.
+        expiresAt: required.clock.now({}) + runDeadlineMs,
         state: { status: 'pending', operationId: required.call.operationId }, executing: false,
         request: { arguments: argumentsValue, pluginDigest: checkedDigest({ value: required.definition.revision }),
             // Grant reuse remains bounded by the exact card expiry.

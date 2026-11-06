@@ -21,6 +21,7 @@ import type { CliInventory, AssistantSettings } from '@open-marketing/contracts'
 import { emptyUsage } from '../src/model-protocols.js';
 import { createConversations } from '../src/conversations.js';
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
+import { runDeadlineMs } from '../src/run-limits.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindModelCredentials, bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
@@ -91,7 +92,7 @@ async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?:
   db: { query: input => db.unit.transaction({ work: ({ session }) => session.query(input) }) }, kernel, ids, observer,
   integrations: required.integrations ?? { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
  const runs = createAssistantRuns({ kernel, conversations, clock, ids, observer, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) }, durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
- return { conversations, runs, kernel, native, sql, addons, advance() { now += 8000; }, close() { native.close(); } };
+ return { conversations, runs, kernel, native, sql, addons, advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
 }
 
 for (const adapter of ['memory', 'sqlite'] as const) describe('owner transcript / ' + adapter, () => {
@@ -169,6 +170,19 @@ it('Jini commits acceptance before launch; exact duplicates persist once, change
   expect(await f.runs.record({ context, event: { ...first, payload: { forged: true } } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
   expect(await f.runs.record({ context, event: event({ runId: receipt.runId, sequence: 3, kind: 'delta' }) })).toMatchObject({ ok: false, error: { code: 'conflict' } });
   expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) }).events).toEqual([first]);
+ } finally { f.close(); }
+});
+it('a run still runs past the old five minute limit and is interrupted at its one real deadline', async () => {
+ const f = await fixture();
+ try {
+  const receipt = await accepted({ f });
+  expect(receipt.expiresAt).toBe(1000 + runDeadlineMs); expect(runDeadlineMs).toBeLessThanOrEqual(3_600_000);
+  value({ result: await f.runs.record({ context, event: event({ runId: receipt.runId, sequence: 1, kind: 'started' }) }) });
+  f.advance({ ms: 300001 });
+  expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) }).status).toBe('running');
+  f.advance({ ms: runDeadlineMs });
+  const page = value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) });
+  expect(page.status).toBe('interrupted'); expect(page.events.map(item => item.kind)).toEqual(['started', 'error']);
  } finally { f.close(); }
 });
 it('restart retains partial text/cursors, adds interruption and never relaunches a billed turn', async () => {
