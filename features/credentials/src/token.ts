@@ -27,7 +27,7 @@ type ReaderDependencies = { context: CallContext; pluginId: string; repo: Creden
  */
 export async function connectCredentialToken(required: TokenInput & TokenDependencies, optional?: CallOptions): Promise<Outcome<ConnectionSummary>> {
   return boundary({ run: async () => {
-    const parsed = tokenSchema.safeParse({ context: required.context, connectionId: required.connectionId, pluginId: required.pluginId, plaintext: required.plaintext, purpose: required.purpose, clientFields: required.clientFields });
+    const parsed = tokenSchema.safeParse({ context: required.context, connectionId: required.connectionId, pluginId: required.pluginId, plaintext: required.plaintext, replace: required.replace, purpose: required.purpose, clientFields: required.clientFields });
     if (!parsed.success || Buffer.byteLength(parsed.data.plaintext) > 65536) return failure({ code: "invalid_input" });
     const plaintext = purposePayload({ input: parsed.data });
     if (!plaintext.ok) return plaintext;
