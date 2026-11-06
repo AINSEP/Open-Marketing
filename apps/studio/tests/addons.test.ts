@@ -195,7 +195,8 @@ it('blocks every-field-blank optional credential forms and keeps installed servi
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save secret' }) as HTMLButtonElement).disabled).toBe(false));
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
   expect(await screen.findByRole('listitem', { name: 'Empty service' })).toBeDefined();
-  expect(screen.getByRole('button', { name: 'Connect Empty service' })).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Connect Empty service' })).toBeNull();
+  expect(within(screen.getByRole('listitem', { name: 'Empty service' })).queryByText('No connection saved')).toBeNull();
   fireEvent.submit((screen.getByLabelText('Service key') as HTMLInputElement).form!);
   fireEvent.submit((screen.getByLabelText('Application ID') as HTMLInputElement).form!);
   await screen.findByText('Enter valid secret fields.'); await screen.findByText('Enter valid credentials and whole-number integer fields.');
