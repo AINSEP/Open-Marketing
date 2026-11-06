@@ -1,6 +1,6 @@
 import type { UploadMediaDeps, ResolveMediaRenditionDeps, PutBlobInput, BlobStorePort as JiniBlobStorePort } from '@jini-ai/cms/media';
 import type { Outcome, CallContext, CallOptions } from '@open-marketing/contracts';
-import type { MediaLibrary, Asset, AssetCost, AssetImportRequest, AssetQuery, AssetPage, ImportedAsset, PlacementCropRequest, PlacementCrop, ProvenanceLink, ImageInspection } from './types.js';
+import type { MediaLibrary, Asset, AssetDetails, AssetCost, AssetImportRequest, AssetQuery, AssetPage, ImportedAsset, PlacementCropRequest, PlacementCrop, ProvenanceLink, ImageInspection } from './types.js';
 
 /** Public upstream dependencies for the feature adapter; no Jini internals or driver types. */
 export type JiniMediaDependencies = UploadMediaDeps & ResolveMediaRenditionDeps;
@@ -18,6 +18,10 @@ export interface JiniMediaPort {
     get(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
     findByDigest(required: { context: CallContext; contentDigest: string }, optional?: CallOptions): Promise<Outcome<Asset | null>>;
     list(required: { context: CallContext; query: AssetQuery }, optional?: CallOptions): Promise<Outcome<AssetPage>>;
+    updateDetails(required: { context: CallContext; assetId: string; details: AssetDetails }, optional?: CallOptions): Promise<Outcome<Asset>>;
+    trash(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
+    restore(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
+    purge(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<void>>;
 }
 /** Scope/error wrapper around Jini's content-addressed blob store; adapters reuse its putIfAbsent. */
 export interface BlobStorePort {

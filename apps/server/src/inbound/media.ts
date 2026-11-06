@@ -1,0 +1,72 @@
+/** Owner media browser routes. Authentication and origin checks run before this module. */
+import { z } from 'zod';
+import { mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import type { CallContext, MediaItem, Outcome } from '@open-marketing/contracts';
+import type { Asset, MediaLibrary } from '@open-marketing/media-library';
+import { localFailure } from '../composition/local-auth.js';
+import type { HttpRequest, HttpResponse } from '../ports.js';
+
+export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'trash' | 'restore' | 'purge'>;
+type MediaInput = { request: HttpRequest; context: CallContext; media: OwnerMedia };
+
+const listQuerySchema = z.strictObject({ limit: z.coerce.number().pipe(pageQuerySchema.shape.limit).optional(), cursor: idSchema.optional(), status: mediaStatusSchema.optional() });
+const resourcePath = /^\/api\/media\/([^/]+)\/(content|details|trash|restore|purge)$/;
+
+/** Project the canonical record; storage keys and digests stay on the server. */
+export function mediaItem(required: { asset: Asset }): MediaItem {
+    const { record } = required.asset;
+    return mediaItemSchema.parse({ id: record.id, title: record.title, alt: record.alt, caption: record.caption, credit: record.credit,
+        filename: record.originalFilename ?? null, contentType: record.source.contentType ?? null, width: record.width, height: record.height,
+        origin: record.source.provenance?.kind ?? null, status: record.status, createdAt: record.createdAt, updatedAt: record.updatedAt });
+}
+function reply<T>(required: { outcome: Outcome<T> }): HttpResponse {
+    if (required.outcome.ok) return { status: 200, body: required.outcome };
+    const status = { invalid_input: 400, forbidden: 403, conflict: 409, limit_exceeded: 413 }[required.outcome.error.code as string] ?? 503;
+    return { status, body: required.outcome };
+}
+function replyItem(required: { outcome: Outcome<Asset> }): HttpResponse {
+    return reply({ outcome: required.outcome.ok ? { ok: true, value: mediaItem({ asset: required.outcome.value }) } : required.outcome });
+}
+/** One bounded page; the query comes from the URL, so numbers arrive as text. */
+export async function listOwnerMedia(required: MediaInput): Promise<HttpResponse> {
+    const query = parseBoundary({ schema: listQuerySchema, input: required.request.query ?? {} });
+    if (!query.ok) return reply({ outcome: query });
+    const page = await required.media.list({ context: required.context, query: { limit: query.value.limit ?? 100, ...query.value } }, { signal: required.request.signal });
+    if (!page.ok) return reply({ outcome: page });
+    return reply({ outcome: { ok: true, value: mediaPageSchema.parse({ items: page.value.items.map(asset => mediaItem({ asset })), cursor: page.value.cursor }) } });
+}
+/** Bytes for an image tag: same-origin cookie auth, sniffed type, never executed by the browser. */
+async function content(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
+    const image = await required.media.readImage({ context: required.context, assetId: required.assetId, maxBytes: 25_000_000, includeTrashed: true }, { signal: required.request.signal });
+    if (!image.ok) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Image unavailable' }) };
+    return { status: 200, body: Buffer.from(image.value.bytes), contentType: image.value.asset.record.source.contentType ?? 'application/octet-stream',
+        headers: { 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } };
+}
+async function saveDetails(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
+    const details = parseBoundary({ schema: mediaDetailsSchema, input: required.request.body });
+    if (!details.ok) return reply({ outcome: details });
+    return replyItem({ outcome: await required.media.updateDetails({ context: required.context, assetId: required.assetId, details: details.value }, { signal: required.request.signal }) });
+}
+async function purge(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
+    const result = await required.media.purge({ context: required.context, assetId: required.assetId }, { signal: required.request.signal });
+    return reply({ outcome: result.ok ? { ok: true, value: { purged: true } } : result });
+}
+/** Route one asset action. Unknown shapes get a plain refusal, never a partial effect. */
+export async function ownerMediaResource(required: MediaInput): Promise<HttpResponse> {
+    const match = resourcePath.exec(required.request.path);
+    const id = match ? parseBoundary({ schema: idSchema, input: decodeSegment({ segment: match[1] }) }) : null;
+    if (!match || !id?.ok) return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid media request' }) };
+    const input = { context: required.context, assetId: id.value };
+    const options = { signal: required.request.signal };
+    switch (required.request.method + ' ' + match[2]) {
+        case 'GET content': return content({ ...required, assetId: id.value });
+        case 'POST details': return saveDetails({ ...required, assetId: id.value });
+        case 'POST trash': return replyItem({ outcome: await required.media.trash(input, options) });
+        case 'POST restore': return replyItem({ outcome: await required.media.restore(input, options) });
+        case 'POST purge': return purge({ ...required, assetId: id.value });
+        default: return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable for media' }) };
+    }
+}
+function decodeSegment(required: { segment: string }): string {
+    try { return decodeURIComponent(required.segment); } catch { return ''; }
+}
