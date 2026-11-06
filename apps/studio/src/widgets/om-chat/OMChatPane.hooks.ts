@@ -21,7 +21,6 @@ import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
 import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/chat/react';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { useTokenPaste } from './token-paste.hooks.js';
-import { ChatAttachments } from './ChatAttachments.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
 
@@ -40,6 +39,8 @@ export interface OMChatPaneModel {
   readonly serverEffort: { options: readonly { id: string; label: string }[]; value: string; change: import('react').ChangeEventHandler<HTMLSelectElement> } | null;
   readonly navigationText: string; readonly modeText: string;
 }
+/** Jini's real + menu is its discovery menu; its plusMenuItems slot only draws buttons in the composer row. */
+const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
 /** Permission presentation never creates another approval policy. */
 export const chatPermissions: ChatPermissionsPort = { enabled: true, canEdit: false, capabilities: [],
   unavailableReason: 'Tool permissions are managed by the server. Spend requires an exact approval every time.', onChange() {} };
@@ -95,8 +96,11 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     event.stopPropagation(); draft.toggle();
   };
   const selectedPlugins = selected.map(addon => ({ id: addon.id, label: addon.name, remove: () => setSelected(current => current.filter(item => item.id !== addon.id)) }));
-  const discoveryGroups = [{ id: 'addons', label: 'Enabled add-ons', items: addons.map(addon => ({ id: addon.id, label: addon.name, kind: addon.kind, description: addon.description })) }];
-  const onDiscoverySelect: NonNullable<NonNullable<ChatPaneProps['composerSlots']>['onDiscoverySelect']> = ({ item }) => {
+  const discoveryGroups = [{ id: 'addons', label: 'Enabled add-ons', items: addons.map(addon => ({ id: addon.id, label: addon.name, kind: addon.kind, description: addon.description })) },
+    { id: 'connections', label: 'Connections', items: [connectAccountItem] }];
+  const onDiscoverySelect: NonNullable<NonNullable<ChatPaneProps['composerSlots']>['onDiscoverySelect']> = ({ item, source }) => {
+    // A slash pick has already replaced the whole draft with the label; a + pick keeps what was typed.
+    if (item.id === connectAccountItem.id) { window.location.hash = '#/addons/agent-plugins'; return source === 'slash' ? { draft: '' } : {}; }
     const addon = addons.find(candidate => candidate.id === item.id);
     if (addon) setSelected(current => current.some(candidate => candidate.id === addon.id) ? current : [...current, addon]);
   };
@@ -113,9 +117,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     disabled: !required.available || !(runtime.ready || runtime.checking),
     placeholder: 'Ask the assistant to do something…', toolCallDisplay: display.display.tools, showUsageLine: display.display.done, showThinking: display.display.thinking,
     runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
-    composerSlots: { discoveryGroups, onDiscoverySelect, plusMenuItems: [{ id: 'connect-account', label: 'Connect an account', onSelect: () => { window.location.hash = '#/addons/agent-plugins'; } }], ...(required.api.attachments && !required.sample && !addons.length ? {
-      footerLeadingAccessory: createElement(ChatAttachments, { panelRef, disabled: !required.available || !(runtime.ready || runtime.checking) || busy }),
-    } : {}) },
+    composerSlots: { discoveryGroups, onDiscoverySelect },
     ...(required.api.attachments && !required.sample ? {
       uploadAttachments: (files, options) => uploadImages({ api: required.api.attachments!, files, signal: options?.signal ?? required.runtime.abort().signal }),
       attachmentAccept: 'image/png,image/jpeg,image/webp',

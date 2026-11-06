@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
-import { render, renderHook, screen, cleanup, act, fireEvent } from "@testing-library/react";
+import { render, renderHook, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
 import { useOMChatPane } from "../src/widgets/om-chat/OMChatPane.hooks.js";
@@ -130,13 +130,21 @@ it.each(['Keep my unsent draft', 'fixture' + 'A'.repeat(60)])('retains only safe
   } finally { hook.unmount(); host.dispose(); }
 });
 
-it('offers Connect an account regardless of add-ons and attachment availability', async () => {
+it('offers Connect an account in the + menu, not the composer row, regardless of add-ons and attachment availability', async () => {
  const host = testStudio();
  try {
   host.props.api.attachments = undefined;
   const user = userEvent.setup(); render(createElement(Shell, host.props));
   await user.click(screen.getByRole('button', { name: 'Assistant' }));
-  await user.click(await screen.findByRole('button', { name: 'Connect an account' }));
+  await user.click(await screen.findByRole('button', { name: 'Add context' }));
+  expect(screen.queryByRole('button', { name: 'Connect an account' })).toBeNull();
+  await user.click(screen.getByRole('menuitem', { name: 'Connect an account' }));
   expect(window.location.hash).toBe('#/addons/agent-plugins');
+  window.location.hash = '';
+  const input = screen.getByRole('textbox');
+  await user.type(input, '/connect');
+  await user.click(await screen.findByRole('option', { name: /Connect an account/ }));
+  expect(window.location.hash).toBe('#/addons/agent-plugins');
+  await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''));
  } finally { host.dispose(); }
 });

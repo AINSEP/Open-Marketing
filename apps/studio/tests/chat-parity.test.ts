@@ -474,9 +474,8 @@ for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages a removab
  try {
   await host.props.session.refresh();
   render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
-  await user.click(await screen.findByRole('button', { name: 'Add attachments' }));
-  expect(screen.getByRole('menuitem', { name: 'Attach images' }).getAttribute('data-agent-element')).toBe('chat-attachments-pick');
-  await user.click(screen.getByRole('menuitem', { name: 'Attach images' }));
+  await user.click(await screen.findByRole('button', { name: 'Add context' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Attach files' }));
   const file = new File(['image'], 'shot.png', { type: 'image/png' });
   const transfer = { files: [file], types: ['Files'], items: [{ kind: 'file', type: file.type, getAsFile: () => file }] };
   if (intake === 'picker') await user.upload(screen.getByTestId('composer-attachment-input'), file);
@@ -585,7 +584,8 @@ for (const installed of [false, true]) it('keeps the connection composer entry a
  try {
   const view = renderHook(() => useOMChatPane({ ...host.props, sample: true, available: true, open: true, toggle() {} }));
   await act(async () => {});
-  expect(view.result.current.pane.composerSlots!.plusMenuItems).toEqual([expect.objectContaining({ label: 'Connect an account' })]);
+  expect(view.result.current.pane.composerSlots!.plusMenuItems).toBeUndefined();
+  expect(view.result.current.pane.composerSlots!.discoveryGroups!.flatMap(group => group.items.map(item => item.label))).toEqual([...(installed ? ['Fixture plugin'] : []), 'Connect an account']);
   view.unmount();
  } finally { host.dispose(); }
 });
