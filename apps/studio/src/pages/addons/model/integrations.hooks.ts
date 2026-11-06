@@ -296,7 +296,7 @@ export function useOAuthVendor(required: OAuthVendorProps) {
   } }); };
   const [expanded, setExpanded] = useState(false);
   const connect = (): void => { setExpanded(value => !value); };
-  return { busy, expanded, connect, hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
+  return { busy, expanded, connect, offersConnection: cards.length > 0 || error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
     cardRows: cards.map(credential => ({ ...required, credential, configured, guidance, busy: busy || required.busy, card, challenge,
       awaitingOperation: operationId.current !== null, saveClient: saveClientFor({ card: credential }), clearClient, signIn, refresh,
       submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: busy || required.busy }),
