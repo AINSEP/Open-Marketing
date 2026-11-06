@@ -107,7 +107,7 @@ async function prepareRun(required: { deps: Dependencies; context: CallContext; 
 
    const settings = await deps.conversations.settings({ context });
    if (!settings.ok) return settings;
-   if (!settings.value.ready) return localFailure({ message: 'Selected runtime is not ready. Review its availability and sign-in status in the picker.' });
+   if (!settings.value.ready) return localFailure({ code: 'conflict', message: 'Selected runtime is not ready. Review its availability and sign-in status in the picker.' });
    const conversation = requestedConversationId ? await deps.conversations.store({ context }).get({ id: requestedConversationId }) : null;
    if (requestedConversationId && !conversation) return localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
    const created = conversation ? { ok: true as const, value: { conversationId: conversation.id } } : await deps.conversations.create({ context });
@@ -279,6 +279,6 @@ async function interruptRun(required: { deps: Dependencies; context: CallContext
 /** Sandbox turns carry no model charge. Model summaries come only from the server evidence. */
 async function runUsage(required: { deps: Dependencies; context: CallContext; row: RunRow }) {
  const settings = assistantContextSchema.parse(JSON.parse(required.row.settings_json)).settings;
- if (settings.mode !== 'model') return { ok: true as const, value: undefined };
+ if (settings.mode === 'sandbox') return { ok: true as const, value: undefined };
  return required.deps.conversations.usage({ context: required.context, runId: required.row.run_id });
 }

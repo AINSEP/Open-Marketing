@@ -1,4 +1,5 @@
 /** Server-owned request evidence. No agent-supplied number can establish a charge. */
+import { z } from 'zod';
 import { sql } from 'kysely';
 import type { StorageKernel } from '@jini-ai/db/kernel';
 import type { AssistantUsage, ModelProvider, RunGrantMetadata } from '@open-marketing/contracts';
@@ -45,29 +46,45 @@ export async function appendUsage(required: { db: CampaignSqlPort; grant: RunGra
    JSON.stringify({ provider: required.provider, model: required.model, source, observedOn, rates: required.pricing && rates, usage: required.usage, costUsdMicros: cost })] });
  if (written.rowCount !== 1) throw new Error('Model request limit reached');
 }
-/** One grouped SQL read across the conversation prefix, independent of history pagination.
- * Missing intents, receipts, or micros prices suppress cost for that turn and every later total.
- * The supplied kernel joins event persistence's transaction; no second pool lease is acquired.
- * @complexity O(r) indexed receipt aggregation for r requests; returns one summary row.
- */
+/** One scoped conversation-prefix query; CLI reports remain separate from charge evidence. */
 export async function readUsage(required: { kernel: Pick<StorageKernel<unknown>, 'query'>; runId: string; ownerId: string; workspaceId: string }): Promise<AssistantUsage> {
- const rows = await required.kernel.query(sql<Record<string, unknown>>`WITH turns AS (
- SELECT r.run_id, COUNT(CASE WHEN u.kind='intent' THEN 1 END) AS intents,
- COUNT(CASE WHEN u.kind='completion' THEN 1 END) AS receipts, COUNT(json_extract(u.evidence_json,'$.costUsdMicros')) AS priced,
- SUM(u.input_tokens) AS input_tokens, SUM(u.output_tokens) AS output_tokens, SUM(CAST(json_extract(u.evidence_json,'$.costUsdMicros') AS INTEGER)) AS cost, m.ended_at-COALESCE(m.started_at,m.created_at) AS duration
+ const rows = await required.kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, json_extract(r.settings_json,'$.settings.mode') AS mode,
+ COUNT(CASE WHEN u.kind='intent' THEN 1 END) AS intents, COUNT(CASE WHEN u.kind='completion' THEN 1 END) AS receipts,
+ COUNT(json_extract(u.evidence_json,'$.costUsdMicros')) AS priced, SUM(u.input_tokens) AS input_tokens, SUM(u.output_tokens) AS output_tokens,
+ CAST(SUM(CAST(json_extract(u.evidence_json,'$.costUsdMicros') AS INTEGER)) AS TEXT) AS cost,
+ m.ended_at-COALESCE(m.started_at,m.created_at) AS duration,
+ (SELECT e.event_json FROM om_assistant_events e WHERE e.run_id=r.run_id AND json_extract(e.event_json,'$.kind') IN ('ended','cancelled','error') ORDER BY e.sequence DESC LIMIT 1) AS terminal
  FROM om_assistant_runs r JOIN ai_chat_messages m ON m.id=r.message_id
  LEFT JOIN om_model_usage u ON u.run_id=r.run_id AND u.owner_id=r.owner_id AND u.workspace_id=r.workspace_id
- WHERE r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId} AND r.conversation_id=(SELECT conversation_id FROM om_assistant_runs WHERE run_id=${required.runId} AND owner_id=${required.ownerId} AND workspace_id=${required.workspaceId})
+ WHERE r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId}
+ AND r.conversation_id=(SELECT conversation_id FROM om_assistant_runs WHERE run_id=${required.runId} AND owner_id=${required.ownerId} AND workspace_id=${required.workspaceId})
  AND m.position <= (SELECT position FROM ai_chat_messages WHERE run_id=${required.runId} AND role='assistant')
- AND r.settings_json LIKE '%"mode":"model"%' GROUP BY r.run_id,m.ended_at,m.started_at,m.created_at
- ), summaries AS (SELECT *, CASE WHEN intents>0 AND intents=receipts AND receipts=priced THEN 1 ELSE 0 END AS complete FROM turns)
- SELECT MAX(CASE WHEN run_id=${required.runId} THEN complete ELSE 0 END) AS complete,
- MAX(CASE WHEN run_id=${required.runId} THEN input_tokens END) AS input_tokens, MAX(CASE WHEN run_id=${required.runId} THEN output_tokens END) AS output_tokens,
- CAST(MAX(CASE WHEN run_id=${required.runId} THEN cost END) AS TEXT) AS cost, MAX(CASE WHEN run_id=${required.runId} THEN duration END) AS duration, MIN(complete) AS prefix_complete, CAST(SUM(cost) AS TEXT) AS total_cost FROM summaries`);
- const row = rows[0];
- const complete = Number(row?.complete) === 1;
- const prefixComplete = Number(row?.prefix_complete) === 1;
- return { kind: 'usage', complete: complete && prefixComplete, ...(row?.duration == null ? {} : { durationMs: Math.max(0, Number(row.duration)) }), costBasis: complete ? 'estimated' : 'unavailable',
-  ...(row?.input_tokens == null ? {} : { inputTokens: Number(row.input_tokens) }), ...(row?.output_tokens == null ? {} : { outputTokens: Number(row.output_tokens) }),
-  ...(complete ? { costUsdMicros: String(row!.cost) } : {}), ...(prefixComplete ? { totalCostUsdMicros: String(row!.total_cost) } : {}) };
+ GROUP BY r.run_id,m.position ORDER BY m.position`);
+ const turns = rows.filter(row => row.mode !== 'sandbox').map(usageTurn);
+ const current = turns.find(turn => turn.runId === required.runId);
+ const known = turns.flatMap(turn => turn.costUsdMicros === undefined ? [] : [BigInt(turn.costUsdMicros)]);
+ return { kind: 'usage', costBasis: current?.costBasis ?? 'unavailable', complete: turns.length > 0 && turns.every(turn => turn.costUsdMicros !== undefined),
+  ...current?.usage, costUsdMicros: current?.costUsdMicros,
+  totalCostUsdMicros: known.length ? String(known.reduce((sum, cost) => sum + cost, 0n)) : undefined };
 }
+const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+ outputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), costUsdMicros: z.string().regex(/^(0|[1-9][0-9]{0,29})$/).optional() });
+/** Malformed/absent reports never become zero dollars or server charge evidence. */
+function cliUsage(required: { terminal: unknown }): z.infer<typeof reportedUsageSchema> {
+ try {
+  if (typeof required.terminal !== 'string' || required.terminal.length > 65536) return {};
+  const envelope = z.object({ payload: z.object({ usage: reportedUsageSchema.optional() }) }).safeParse(JSON.parse(required.terminal));
+  return envelope.success ? envelope.data.payload.usage ?? {} : {};
+ } catch { return {}; }
+}
+function usageTurn(row: Record<string, unknown>) {
+ const reported = row.mode === 'cli' ? cliUsage({ terminal: row.terminal }) : undefined;
+ const priced = Number(row.intents) > 0 && row.intents === row.receipts && row.receipts === row.priced;
+ const cost = reported ? reported.costUsdMicros : priced ? String(row.cost) : undefined;
+ const basis = row.mode === 'cli' ? 'reported' : 'estimated';
+ return { runId: row.run_id, costUsdMicros: cost, costBasis: (cost === undefined ? 'unavailable' : basis) as AssistantUsage['costBasis'],
+  usage: { durationMs: row.duration == null ? undefined : Math.max(0, Number(row.duration)),
+   inputTokens: reported ? reported.inputTokens : optionalCount({ value: row.input_tokens }),
+   outputTokens: reported ? reported.outputTokens : optionalCount({ value: row.output_tokens }) } };
+}
+function optionalCount(required: { value: unknown }): number | undefined { return required.value == null ? undefined : Number(required.value); }
