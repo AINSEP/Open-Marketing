@@ -1,4 +1,5 @@
 import { RemixIcon } from '@jini-ai/ui';
+import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
 import { usePackages, usePackageRow, usePackageModal } from '../model/packages.hooks.js';
@@ -8,18 +9,35 @@ import type { PackagePageProps, PackageRowProps } from '../model/packages.hooks.
 export function PackagePage(props: PackagePageProps) {
   const page = usePackages(props);
   return <section className="settings-card" data-page="addons-packages" aria-label="Installed add-ons">
-    <label>Search add-ons<input type="search" value={page.search} onChange={page.changeSearch} placeholder="Search by name or description" data-agent-element="addons-search" /></label>
-    <div className="package-toolbar"><label>Upload ZIP<input type="file" accept=".zip" disabled={page.busy} onChange={page.upload} data-action="addons_install" data-addon-kind={props.kind} /></label><label>Upload folder<input type="file" multiple {...page.folderAttributes} disabled={page.busy} onChange={page.upload} data-action="addons_install" data-addon-kind={props.kind} /></label><button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">Refresh</button></div>
-    <p className="muted">Upload your own add-on. New installations start disabled.</p>
-    {props.kind === 'plugin' && <p className="muted">Charts are available only while their provider plugin is enabled.</p>}
     {page.busy && <p role="status">Updating add-ons…</p>}
     {page.error && <p role="alert" className="error-notice">{page.error}</p>}
     {page.notice && <p role="status">{page.notice}</p>}
+    <PageTabs key={props.kind} page={packageRoutes[props.kind]} tabs={[
+      { id: 'installed', label: 'Installed', icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} /> },
+      { id: 'add', label: 'Add', icon: <PageTabIcon path="M12 3v12 M7 8l5-5 5 5 M4 15v6h16v-6" />, content: <AddPackage page={page} kind={props.kind} /> },
+    ]} />
+    {page.inspection.addon && <PackageFiles inspection={page.inspection} />}
+  </section>;
+}
+const packageRoutes = { plugin: '/addons/plugins', 'agent-plugin': '/addons/agent-plugins', skill: '/addons/skills' };
+type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind'] };
+
+/** Search and refresh stay beside the installed list across all package kinds. */
+function InstalledPackages({ page, kind }: PackagePanelProps) {
+  return <section className="settings-card" aria-label="Installed add-ons list">
+    <div className="package-toolbar"><label>Search add-ons<input type="search" value={page.search} onChange={page.changeSearch} placeholder="Search by name or description" data-agent-element="addons-search" /></label><button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">Refresh</button></div>
+    {kind === 'plugin' && <p className="muted">Charts are available only while their provider plugin is enabled.</p>}
     {!page.items.length && !page.error && <p className="package-empty">Installed add-ons will appear here. Upload a ZIP or folder to add one.</p>}
     {page.items.length > 0 && !page.rows.length && <p>No matching add-ons. Try another search.</p>}
-    <ul>{page.rows.map(renderPackageRow)}</ul>
-    {page.inspection.addon && <PackageFiles inspection={page.inspection} />}
+    <ul className="package-list">{page.rows.map(renderPackageRow)}</ul>
     {page.cursor && <button type="button" onClick={page.next} disabled={page.busy} data-action="addons_list">Next page</button>}
+  </section>;
+}
+/** Upload controls retain their existing wording and native file handlers. */
+function AddPackage({ page, kind }: PackagePanelProps) {
+  return <section className="settings-card" aria-label="Add an add-on">
+    <div className="package-toolbar"><label>Upload ZIP<input type="file" accept=".zip" disabled={page.busy} onChange={page.upload} data-action="addons_install" data-addon-kind={kind} /></label><label>Upload folder<input type="file" multiple {...page.folderAttributes} disabled={page.busy} onChange={page.upload} data-action="addons_install" data-addon-kind={kind} /></label></div>
+    <p className="muted">Upload your own add-on. New installations start disabled.</p>
   </section>;
 }
 /** Map ABI is a narrow markup wrapper; state/handlers remain in hooks. */

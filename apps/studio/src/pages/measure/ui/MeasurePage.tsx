@@ -6,7 +6,6 @@ import type { MeasureDisplay, MeasureProps } from '../model/measure.hooks.js';
 export function MeasurePage(props: MeasureProps) {
   const measure = useMeasure(props);
   return <section className="measure-panel" aria-label="Campaign results" aria-busy={measure.busy}>
-    <h2>Campaign results</h2>
     <p>Compare platform-reported results with leads verified by Open Marketing.</p>
     {measure.emptyConnections && <p className="measure-notice">No connections available. <a href="#/addons/integrations">Open Integrations</a> to connect an account, then return here.</p>}
     <fieldset className="measure-fields measure-filters" disabled={measure.busy}>

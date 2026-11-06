@@ -5,8 +5,8 @@ type Appearance = ReturnType<typeof useAppearance>;
 
 /** One device-local picker; native radios provide focus, arrow keys and checked semantics. */
 export function AppearancePicker(props: { appearance: Appearance }) {
-  return <section className="settings-card appearance-card" aria-labelledby="appearance-heading">
-    <span className="eyebrow">DEVICE PREFERENCES</span><h2 id="appearance-heading">Appearance</h2>
+  return <section className="settings-card appearance-card" aria-label="Appearance">
+    <span className="eyebrow">DEVICE PREFERENCES</span>
     <fieldset style={{ display: "flex", flexWrap: "wrap", gap: 12, border: 0, padding: 0, minWidth: 0 }}>
       <legend>Theme</legend>
       <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[0]} />
