@@ -32,6 +32,13 @@ function decorateTooltips(required: { root: HTMLElement }): void {
 function decorateTooltip(required: { element: HTMLElement }): void {
   const element = required.element;
   const title = element.getAttribute('title')?.trim();
+  // A button's tooltip must not repeat the words already on it.
+  if (title && element.tagName === 'BUTTON' && element.textContent?.trim() === title) {
+    element.removeAttribute('title');
+    element.classList.remove('jini-tooltip');
+    delete element.dataset.tooltip;
+    return;
+  }
   const text = element.dataset.tooltip || element.getAttribute('tooltip') || title;
   if (!text) return;
   element.classList.add('jini-tooltip');

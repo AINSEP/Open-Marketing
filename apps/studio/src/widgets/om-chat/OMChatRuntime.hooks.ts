@@ -59,7 +59,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     return { listAgents: () => list({ rescan: false }), rescanAgents: () => list({ rescan: true }), daemonOnline: async () => required.available };
   }, [required.session, required.available]);
   const inventory = useChatPaneRuntimeInventory({ access: required.sample ? undefined : runtimeAccess });
-  return { agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection }), selection, change,
+  return { subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? 'Server models' : selected?.name, model: byok?.id, models: choices },
     effortOptions, effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents, daemonOnline: required.available,

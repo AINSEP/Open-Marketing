@@ -54,7 +54,7 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime }
  const { declared, runtime } = required;
  const reason = unavailableReason(required);
  return { id: 'cli:' + declared.declaration.runtimeId, provider: declared.id, mode: 'cli', runtimeId: declared.declaration.runtimeId,
-  name: runtime?.name ?? declared.declaration.label ?? declared.declaration.runtimeId, discoveryPending: runtime?.discoveryPending, available: reason === undefined,
+  name: runtime?.name ?? declared.declaration.label ?? declared.declaration.runtimeId, discoveryPending: runtime?.discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
   installed: runtime?.installed ?? false, authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
   models: runtime?.models ?? [], reasoningOptions: runtime?.reasoningOptions ?? [], fullAccessOnly: runtime?.fullAccessOnly ?? declared.declaration.fullAccessOnly ?? false,
   ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(reason ? { diagnostic: reason } : {}) };
@@ -82,6 +82,6 @@ export function selectedCli(required: { settings: AssistantSettings; catalog: Cl
  const known = runtime.models.length ? Boolean(model) : settings.model === 'unavailable';
  if (!known || settings.effort && !efforts.some(item => item.id === settings.effort)) return localFailure({ code: 'invalid_input', message: 'Unknown CLI model or unsupported effort.' });
  if (required.requireReady && (!runtime.available || !model)) return localFailure({ message: runtime.diagnostic ?? 'Selected CLI is unavailable.' });
- return { ok: true, value: { runtime, launch: cliLaunchSchema.parse({ ...restrictions,
+ return { ok: true, value: { runtime, launch: cliLaunchSchema.parse({ ...restrictions, nativeCapabilities: { ...restrictions.nativeCapabilities, subagents: runtime.supportsSubagents === true },
   runtimeId: settings.runtimeId, pluginId: declared.id, pluginRevision: declared.revision, allowedTools: declared.declaration.allowedTools, modelArgv: declared.declaration.modelArgv, effortArgv: declared.declaration.effortArgv, settings: declared.declaration.settings }) } };
 }

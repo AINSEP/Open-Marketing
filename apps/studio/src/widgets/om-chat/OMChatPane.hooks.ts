@@ -32,7 +32,7 @@ export interface OMChatPaneModel {
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
   readonly panelRef: RefObject<HTMLElement | null>; readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly keyDown: (event: KeyboardEvent<HTMLElement>) => void;
-  readonly history: ReturnType<typeof useOMChatHistory>; readonly showAgents: () => void; readonly title: string;
+  readonly history: ReturnType<typeof useOMChatHistory>; readonly subagents: boolean; readonly title: string;
   readonly registry: ExtEventRendererRegistry;
   readonly settings: Omit<ReturnType<typeof useChatSettingsDialog>, 'show'> & { show: () => void };
   readonly displaySections: readonly ChatSettingsSection[];
@@ -86,7 +86,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const busy = state.settingsPending || ['starting', 'running', 'cancelling'].includes(state.status);
   const runtime = useOMChatRuntime({ sample: required.sample, state, session: required.session, busy, available: required.available });
   const history = useOMChatHistory({ state, session: required.session, busy });
-  const showAgents = (): void => { panelRef.current?.querySelector<HTMLButtonElement>('.jini-runtime-trigger')?.click(); };
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (!event.currentTarget.contains(event.target as Node)) return;
@@ -120,7 +119,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept: 'image/png,image/jpeg,image/webp',
     } : {}),
   };
-  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections: display.sections, selectedPlugins,
+  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
     title: state.conversations.find(item => item.conversationId === state.conversationId && item.title !== 'New chat')?.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
     navigationText: navigationText({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
 }

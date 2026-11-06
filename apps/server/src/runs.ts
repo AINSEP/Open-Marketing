@@ -8,7 +8,7 @@ import type { MediaLibrary } from '@open-marketing/media-library';
 import { chatAttachmentSchema, assistantContextSchema, callContextSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, AssistantContext, CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
-import { conversationBoundary } from './conversations.js';
+import { conversationBoundary, nameConversation } from './conversations.js';
 import { localFailure } from './composition/local-auth.js';
 import type { OwnerRunPort } from './ports.js';
 
@@ -146,6 +146,9 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  if (!attachments.ok) return attachments;
  const modelContext = { ...prepared.value.modelContext, ...(attachments.value.length ? { attachments: attachments.value } : {}) };
  const dispatch = await acceptRun({ deps: required.deps, context: required.context, prompt: required.prompt, conversationId: prepared.value.conversationId, modelContext });
+ const owned = required.deps.conversations.store({ context: required.context });
+ const conversation = await owned.get({ id: prepared.value.conversationId });
+ if (conversation) await nameConversation({ store: owned, conversation, prompt: required.prompt });
  const receipt = await required.launch(dispatch);
  if (!receipt.ok) {
   const row = await ownedRun({ deps: required.deps, context: required.context, runId: dispatch.runId });
