@@ -1719,3 +1719,10 @@ it('CLI spend requires an exact card on every operation, rejects Always allow an
   expect(f.effects).toEqual([{ value: 300 }]);
  } finally { await f.tools.dispose({}); }
 });
+
+it('matches every query word across the tool name and description and returns its schema', async () => {
+ const f = fixture({});
+ const found = value({ result: await f.tools.list({ context: owner, query: 'exact fixture', limit: 10 }) });
+ expect(found).toHaveLength(1); expect(found[0]).toMatchObject({ name: 'fixture_write', inputSchema: expect.any(Object) });
+ expect(value({ result: await f.tools.list({ context: owner, query: 'fixture absent', limit: 10 }) })).toEqual([]);
+});

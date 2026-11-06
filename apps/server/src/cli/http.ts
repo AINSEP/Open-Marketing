@@ -68,6 +68,8 @@ export const routes = {
   ask: { method: "POST", path: "/api/runs", schema: z.strictObject({ runId: idSchema, status: z.enum(["requested", "pending"]), expiresAt: epochSchema.optional(), conversationId: idSchema.optional(), mode: z.enum(['sandbox', 'model', 'cli']).optional() }) },
   conversations: { method: "GET", path: "/api/conversations", schema: conversationListSchema },
   conversation: { method: "GET", path: "/api/conversations/:id", schema: conversationSchema },
+  renameConversation: { method: 'POST', path: '/api/conversations/:id/rename', schema: conversationSchema.shape.conversation },
+  deleteConversation: { method: 'DELETE', path: '/api/conversations/:id', schema: z.strictObject({ deleted: z.literal(true) }) },
   createConversation: { method: "POST", path: "/api/conversations", schema: conversationSchema.shape.conversation },
   assistantSettings: { method: "GET", path: "/api/assistant/settings", schema: assistantSettingsStatusSchema },
   setAssistantSettings: { method: "POST", path: "/api/assistant/settings", schema: assistantSettingsStatusSchema },
