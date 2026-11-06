@@ -185,10 +185,20 @@
           ]
         },
         {
+          "capabilityId": "token.access.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "f0f9020457d1e0b783d2d682ea20b9f979e6c2e1fe30481988923aa84cd31bd5",
+          "admitted": true,
+          "effects": [
+            "read"
+          ]
+        },
+        {
           "capabilityId": "instagram.accounts.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "02ddbc9df4b434c260fde205aefa96560d2d09a9ef0a06a606046019cb26ccee",
+          "schemaFingerprint": "d60e8d85337408374d768ab8289edebe90dfa734ec4026bc8b5c6a4e4a833f00",
           "admitted": true,
           "effects": [
             "read"
@@ -198,7 +208,7 @@
           "capabilityId": "instagram.publish-post.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "02ddbc9df4b434c260fde205aefa96560d2d09a9ef0a06a606046019cb26ccee",
+          "schemaFingerprint": "d60e8d85337408374d768ab8289edebe90dfa734ec4026bc8b5c6a4e4a833f00",
           "admitted": false,
           "effects": [
             "write"
@@ -208,7 +218,7 @@
           "capabilityId": "instagram.post-status.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "02ddbc9df4b434c260fde205aefa96560d2d09a9ef0a06a606046019cb26ccee",
+          "schemaFingerprint": "d60e8d85337408374d768ab8289edebe90dfa734ec4026bc8b5c6a4e4a833f00",
           "admitted": false,
           "effects": [
             "read"
@@ -218,7 +228,7 @@
           "capabilityId": "instagram.media-insights.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "02ddbc9df4b434c260fde205aefa96560d2d09a9ef0a06a606046019cb26ccee",
+          "schemaFingerprint": "d60e8d85337408374d768ab8289edebe90dfa734ec4026bc8b5c6a4e4a833f00",
           "admitted": false,
           "effects": [
             "read"

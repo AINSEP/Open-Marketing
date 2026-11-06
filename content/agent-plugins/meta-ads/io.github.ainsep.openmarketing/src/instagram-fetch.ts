@@ -55,13 +55,23 @@ export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch
       const credential = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/) }).safeParse(access.value);
       if (!credential.success) return failure({ code: 'invalid_input', message: 'Instagram credential invalid' });
       if (signal.aborted) return failure({ code: 'cancelled', message: 'Instagram request cancelled' });
-      const response = await required.fetch(request.value.url, {
+      const response = await required.fetch(inspectedTokenUrl({ url: request.value.url, token: credential.data.accessToken }), {
         method: input.request.method, headers: { Authorization: 'Bearer ' + credential.data.accessToken, 'Content-Type': 'application/x-www-form-urlencoded' },
         body: request.value.body, redirect: 'error', signal,
       });
       return await graphResponse({ response, token: credential.data.accessToken });
     } catch { return failure({ code: 'unavailable', message: 'Instagram transport outcome unavailable; reconcile writes' }); }
   };
+}
+
+/** Meta's debug_token names the token it inspects in its query. Only this transport can name it, and only as the
+ * credential it just resolved; encodedParameters refuses a caller's. The URL goes to the injected fetch and nowhere else.
+ */
+function inspectedTokenUrl(required: { url: string; token: string }): string {
+  const url = new URL(required.url);
+  if (url.pathname !== `/${adsGraphVersion}/debug_token`) return required.url;
+  url.searchParams.set('input_token', required.token);
+  return url.href;
 }
 
 /** Keep endpoint/parameter encoding inside the plugin. Credentials cannot be supplied in a URL. */
@@ -76,7 +86,7 @@ function encodeRequest(required: { input: Parameters<MetaInstagramDispatch>[0] }
   const targetingSearch = input.request.method === 'GET' && adsPath === '/search' && input.effect.effects.length === 1 && input.effect.effects[0] === 'read';
   const audience = input.request.method === 'POST' && /^\/[1-9][0-9]{0,31}\/users$/.test(adsPath) && input.effect.effects.length === 1 && input.effect.effects[0] === 'write';
   const conversion = input.request.method === 'POST' && /^\/[1-9][0-9]{0,31}\/events$/.test(adsPath) && input.effect.effects.length === 1 && input.effect.effects[0] === 'conversion';
-  const discovery = input.request.method === 'GET' && input.effect.accountId === null && input.effect.effects.join() === 'read' && /^\/(?:me\/adaccounts|act_[1-9][0-9]{0,31})$/.test(adsPath);
+  const discovery = input.request.method === 'GET' && input.effect.accountId === null && input.effect.effects.join() === 'read' && /^\/(?:me\/adaccounts|debug_token|act_[1-9][0-9]{0,31})$/.test(adsPath);
   if (!advertising && !reporting && !targetingSearch && !audience && !conversion && !discovery && !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}\/(?:me\/accounts|[1-9][0-9]*(?:\/(?:media|media_publish|content_publishing_limit|insights))?)$/.test(input.request.endpoint))
     return failure({ code: 'forbidden', message: 'Instagram destination outside plugin scope' });
   return encodedParameters({ input });
@@ -86,7 +96,7 @@ function encodeRequest(required: { input: Parameters<MetaInstagramDispatch>[0] }
 function encodedParameters(required: { input: Parameters<MetaInstagramDispatch>[0] }): Outcome<{ url: string; body?: string }> {
   const { input } = required;
   const parameters = new URLSearchParams(Object.entries(input.request.parameters).map(([key, value]) => [key, String(value)]));
-  if (parameters.has('access_token') || parameters.toString().length > 65536) return failure({ code: 'invalid_input', message: 'Instagram parameters invalid or oversized' });
+  if (parameters.has('access_token') || parameters.has('input_token') || parameters.toString().length > 65536) return failure({ code: 'invalid_input', message: 'Instagram parameters invalid or oversized' });
   return { ok: true, value: { url: input.request.endpoint + (input.request.method === 'GET' ? '?' + parameters : ''),
     body: input.request.method === 'POST' ? parameters.toString() : undefined } };
 }
@@ -121,6 +131,6 @@ export async function graphResponse(required: { response: Response; token: strin
   const error = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional(), message: z.string() }) }).safeParse(body.ok ? body.value : null);
   const vendorError = { httpStatus: response.status, code: error.success ? error.data.error.code : undefined,
     subcode: error.success ? error.data.error.error_subcode : undefined,
-    message: (error.success ? error.data.error.message : "Meta request rejected").split(token).join("[redacted]").replace(/Bearer\s+\S+|access_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
+    message: (error.success ? error.data.error.message : "Meta request rejected").split(token).join("[redacted]").replace(/Bearer\s+\S+|(?:access|input)_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
   return failure({ code: "invalid_input", message: JSON.stringify({ vendorError }) });
 }
