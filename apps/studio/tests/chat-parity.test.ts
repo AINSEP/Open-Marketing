@@ -229,7 +229,7 @@ it('shows a readable approval before collapsed exact JSON and echoes the origina
 it('uses Jini prefix totals without inventing zero-cost unknown replies and preserves estimate provenance', () => {
   const first = usageEvents({ usage: { kind: 'usage', costUsdMicros: '70000', durationMs: 8000, costBasis: 'estimated', complete: false } });
   const unknown = usageEvents({ usage: { kind: 'usage', costUsdMicros: '99000000', durationMs: 1000, costBasis: 'unavailable', complete: false } });
-  expect(first).toContainEqual({ kind: 'ext', name: 'om.usage-evidence', data: {} });
+  expect(first).toContainEqual({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'estimated', complete: false, totalCostUsdMicros: undefined } });
   expect(unknown[0]).not.toHaveProperty('costUsd');
   const messages = [{ id: 'one', role: 'assistant' as const, content: 'one', events: first }, { id: 'two', role: 'assistant' as const, content: 'two', events: unknown }];
   const totals = conversationUsage({ messages });
@@ -576,4 +576,24 @@ it('saves a token during an active run and queues only its sanitized continuatio
     await vi.waitFor(() => expect(starts).toEqual(['Start reading', 'My Fixture token was just saved through the secure path, so do not ask for it again. Verify it with a read and tell me what you find. I also wrote: Verify now']));
     expect(document.querySelector('.jini-message-list')?.textContent).not.toContain(token);
   } finally { completion.resolve(); host.dispose(); }
+});
+
+for (const installed of [false, true]) it('keeps the connection composer entry available with add-ons: ' + installed, async () => {
+ const host = testStudio(); host.props.api.attachments = undefined;
+ const addon = { id: 'fixture-plugin', kind: 'agent-plugin' as const, name: 'Fixture plugin', description: 'Fixture context', version: '1', revision: '1', enabled: true };
+ host.props.api.addons!.list = async () => ({ ok: true, value: { items: installed ? [addon] : [], cursor: null } });
+ try {
+  const view = renderHook(() => useOMChatPane({ ...host.props, sample: true, available: true, open: true, toggle() {} }));
+  await act(async () => {});
+  expect(view.result.current.pane.composerSlots!.plusMenuItems).toEqual([expect.objectContaining({ label: 'Connect an account' })]);
+  view.unmount();
+ } finally { host.dispose(); }
+});
+it('shows reported CLI costs and preserves the server partial total without deriving token prices', () => {
+ const events = usageEvents({ usage: { kind: 'usage', costBasis: 'reported', costUsdMicros: '125000', totalCostUsdMicros: '375000', complete: false, inputTokens: 12 } });
+ expect(events[0]).toMatchObject({ kind: 'usage', costUsd: .125, inputTokens: 12 });
+ expect(events[1]).toMatchObject({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'reported', complete: false, totalCostUsdMicros: '375000' } });
+ const unknown = usageEvents({ usage: { kind: 'usage', costBasis: 'unavailable', totalCostUsdMicros: '375000', complete: false, inputTokens: 12 } });
+ expect(unknown[0]).not.toHaveProperty('costUsd');
+ expect(unknown[1]).toMatchObject({ data: { costBasis: 'unavailable', totalCostUsdMicros: '375000' } });
 });

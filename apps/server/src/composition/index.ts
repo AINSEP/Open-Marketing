@@ -421,7 +421,7 @@ export async function bootServer(required: {
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer } : undefined });
                 if (!base.ok) return base;
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
-                if (resources.addons) value.push(createIntegrationConnectionCard({ integrations, addons: resources.addons.addons,
+                if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
                 const extra = await bootExtraDefinitions({ sources: [pluginBackends, resources.addons?.federation], input });
                 if (!extra.ok) return extra;
@@ -433,7 +433,7 @@ export async function bootServer(required: {
             confirmations: resources.confirmations, authorize, definitions });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;
-        if (resources.addons) services.tokenPaste = createTokenPaste({ integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
+        if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
         resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,

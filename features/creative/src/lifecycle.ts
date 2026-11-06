@@ -96,9 +96,10 @@ async function resetClaim<T>(required: { deps: CreativeDependencies; context: Ca
 }
 
 /** Record one audit event with trace IDs after each boundary operation; observer is passive. @complexity O(1). */
-export async function recordOutcome<T>(required: { deps: CreativeDependencies; context: CallContext; operationId: string; operation: string; outcome: Outcome<T> }, optional?: CallOptions): Promise<Outcome<T>> {
+export async function recordOutcome<T>(required: { deps: CreativeDependencies; context: CallContext; operationId: string; operation: string; outcome: Outcome<T>; audit?: boolean }, optional?: CallOptions): Promise<Outcome<T>> {
   const result = required.outcome.ok ? "ok" : required.outcome.error.code;
   required.deps.observer?.observe({ operation: required.operation, outcome: result, correlationId: required.context.correlationId, traceId: required.context.traceId, ...(required.context.runId === undefined ? {} : { runId: required.context.runId }) });
+  if (required.audit === false) return required.outcome; // Empty worker ticks are telemetry, not durable business events.
   const audited = await required.deps.audit.record({ context: required.context, operationId: required.operationId, outcome: required.operation + ":" + result }, optional);
   if (!audited.ok) return audited;
   return required.outcome;

@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { spawn, SpawnOptions, ChildProcess } from 'node:child_process';
 import { basename } from 'node:path';
-import { cliHostEnvironmentSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
+import { decimalToMicros, cliHostEnvironmentSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
 import type { AssistantSettings, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
@@ -64,7 +64,7 @@ export function safeCliArgv(required: { argv: readonly string[] }): string[] {
   return arg.slice(0, 2048);
  }).slice(0, 256);
 }
-/** Native text is display only. Native tool receipts, approvals, stderr and usage are ignored. */
+/** Native text is display only. Native tool receipts, approvals, and stderr are ignored; bounded usage is reported separately. */
 function nativeEvent(required: { event: unknown; input: CliInput; failed(required: { category: string }): void }): boolean {
  // RunLifecycle.emit accepts event/data, but stream delivers canonical kind/payload envelopes.
  const envelope = z.object({ kind: z.string(), payload: z.unknown() }).safeParse(required.event);
@@ -73,6 +73,7 @@ function nativeEvent(required: { event: unknown; input: CliInput; failed(require
  if (envelope.data.kind !== 'agent') return false;
  const data = z.object({ type: z.string() }).passthrough().safeParse(envelope.data.payload);
  if (!data.success) { required.failed({ category: 'cli_failed' }); return false; }
+ if (data.data.type === 'usage') { nativeUsage({ payload: data.data, input: required.input }); return false; }
  if (data.data.type !== 'text_delta') return false;
  const text = z.object({ type: z.literal('text_delta'), delta: z.string().max(65536) }).safeParse(data.data);
  if (!text.success) { required.failed({ category: 'cli_failed' }); return false; }
@@ -252,4 +253,18 @@ function argvPattern(required: { argv: readonly string[]; settings: AssistantSet
  const expected = required.pattern?.map(value => value.replaceAll('{model}', required.settings.model).replaceAll('{effort}', required.settings.effort ?? ''));
  if (!expected?.length) return false;
  return required.argv.some((_value, start) => expected.every((value, offset) => required.argv[start + offset] === value));
+}
+
+const nativeUsageSchema = z.object({ type: z.literal('usage'),
+ usage: z.object({ input_tokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), output_tokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }).optional(),
+ costUsd: z.number().finite().min(0).max(Number.MAX_SAFE_INTEGER / 1e6).optional().catch(undefined),
+});
+/** Each invocation starts a fresh CLI session. Native resume must switch to cumulative snapshots. */
+function nativeUsage(required: { payload: unknown; input: CliInput }): void {
+ const parsed = nativeUsageSchema.safeParse(required.payload);
+ if (!parsed.success || required.input.signal.aborted) return;
+ const cost = parsed.data.costUsd === undefined ? undefined : decimalToMicros({ value: String(parsed.data.costUsd), rounding: 'half_even' });
+ required.input.onUsage({ ...(parsed.data.usage?.input_tokens === undefined ? {} : { inputTokens: parsed.data.usage.input_tokens }),
+  ...(parsed.data.usage?.output_tokens === undefined ? {} : { outputTokens: parsed.data.usage.output_tokens }),
+  ...(cost?.ok ? { costUsdMicros: cost.value } : {}) });
 }

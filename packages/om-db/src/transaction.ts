@@ -25,7 +25,7 @@ async function observed<T>({ operation, observer, work }: {
         return value;
     }
     catch (cause) {
-        emit({ observer: observer, event: { operation, status: 'failed' } });
+        emit({ observer: observer, event: { operation, status: 'failed', errorClass: errorClass({ cause }) } });
         throw cause;
     }
 }
@@ -112,14 +112,14 @@ export async function withTransaction<T>({ pool, work }: {
     let destroy = true;
     let primaryFailure: unknown;
     try {
-        const result = await kernelTransaction({ kernel: pool.kernel!, queryable, work });
+        const result = await observed({ operation: 'transaction', observer, work: () => kernelTransaction({ kernel: pool.kernel!, queryable, work }) });
         if (failedOutcome({ value: result })) primaryFailure = result;
         destroy = false;
         return result;
     }
     catch (cause) {
         primaryFailure = cause;
-        if (cause instanceof PgFoundationError && cause.code === 'transaction_failed')
+        if (cause instanceof PgFoundationError && ['transaction_failed', 'begin_failed'].includes(cause.code))
             destroy = false;
         throw cause;
     }
@@ -185,4 +185,12 @@ async function releaseClient(required: { client: PgClient; destroy: boolean; pri
             }
             throw new PgFoundationError({ code: 'release_after_commit', message: 'Transaction COMMITTED but release failed; do not retry work', options: { cause: cleanup } });
         }
+}
+
+/** Closed class names only; never expose driver messages, SQL, values or arbitrary error names. */
+function errorClass(required: { cause: unknown }): string {
+    let cause = required.cause;
+    for (let depth = 0; depth < 6 && cause instanceof Error && cause.cause; depth += 1) cause = cause.cause;
+    if (!(cause instanceof Error)) return 'UnknownError';
+    return ['SqliteError', 'TypeError', 'RangeError', 'PgFoundationError', 'Error'].includes(cause.name) ? cause.name : 'UnknownError';
 }

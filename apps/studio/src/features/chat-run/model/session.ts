@@ -47,6 +47,9 @@ export interface ChatSession {
   refresh(required?: { rescan?: boolean }): Promise<void>;
   selectConversation(required: { conversationId: string }): Promise<void>;
   newConversation(): Promise<void>;
+  searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
+  renameConversation(required: { conversationId: string; title: string }): Promise<void>;
+  deleteConversation(required: { conversationId: string }): Promise<void>;
   selectRuntime(required: { provider: AssistantProvider; model: string; effort?: string }): Promise<void>;
   secureMessage(required: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>>;
   /** Tell the owner a send did not happen. The message must be non-secret text. */
@@ -77,6 +80,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   let state: ChatState = { transcriptVersion: 0, mcpSurfaces: [], surfaces: [], messages: [], cards: [], status: "idle", notice: "Agent runtime is not connected.", navigation: null, conversationId: null, conversations: [], settings: null, settingsPending: false, mode: null, tools: [] };
   let active: ActiveRun | null = null;
   let settingsSave: Promise<boolean> | null = null;
+  const lifetime = required.runtime.abort();
   let lastRun: ActiveRun | null = null;
   let displayEvents: AgentEvent[] = [];
   let display: { handlers: RunHandlers; release: () => void } | null = null;
@@ -304,6 +308,36 @@ export function createChatSession(required: Dependencies): ChatSession {
     while (settingsSave) saved = await settingsSave;
     return saved;
   }
+  /** Discovery is a read-only wait before accepting a message; never retry run POSTs. */
+  function runtimePending(): boolean { return state.settings?.runtimes?.some(runtime => runtime.discoveryPending) ?? false; }
+  async function readRuntimeSettings(input: { signal: AbortSignal }): Promise<boolean> {
+    const result = await required.api.settings?.({ signal: input.signal });
+    const parsed = result?.ok && assistantSettingsStatusSchema.safeParse(result.value);
+    if (!parsed || !parsed.success) return false;
+    update({ settings: parsed.data }); return true;
+  }
+  async function runtimeSettled(input: { signal?: AbortSignal }): Promise<boolean> {
+    const deadline = required.runtime.abort();
+    const signal = AbortSignal.any([input.signal ?? lifetime.signal, lifetime.signal, deadline.signal]);
+    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort() });
+    try { return await awaitRuntime({ signal }); }
+    finally { required.runtime.timers.cancel({ handle: timer }); }
+  }
+  async function awaitRuntime(input: { signal: AbortSignal }): Promise<boolean> {
+    update({ notice: 'Checking your AI tools. Your message will send when ready.', secureNotice: 'Checking your AI tools. Your message will send when ready.' });
+    while (!input.signal.aborted && runtimePending()) {
+      await required.runtime.timers.wait({ delayMs: 1000, signal: input.signal });
+      if (input.signal.aborted) break;
+      if (!(await readRuntimeSettings(input))) return refuseRuntime();
+    }
+    if (disposed) return false;
+    if (input.signal.aborted || !state.settings?.ready) return refuseRuntime();
+    update({ secureNotice: undefined }); return true;
+  }
+  function refuseRuntime(): false {
+    secureFailure({ message: 'AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.' });
+    return false;
+  }
   async function saveRuntimeSettings(input: { save: NonNullable<StudioApiPort['setSettings']>; settings: AssistantSettingsStatus['settings']; previous: AssistantSettingsStatus }): Promise<boolean> {
     const result = await input.save({ settings: input.settings });
     settingsSave = null;
@@ -324,6 +358,8 @@ export function createChatSession(required: Dependencies): ChatSession {
       }
       // A send right after a model change waits for the save, so it runs on the chosen model; a failed save stops it.
       if (!(await settingsSettled()) || disposed || input.signal?.aborted || isActive({ status: state.status })) return null;
+      if (runtimePending() && !(await runtimeSettled(input))) return null;
+      if (disposed || input.signal?.aborted || isActive({ status: state.status })) return null;
       const message = prepareMessage({ text: redactChatText({ text: input.text || (input.attachments?.length ? 'Please review the attached images.' : '') }).text, id: required.runtime.ids.next({}) });
       if (!message.ok) { secureFailure({ message: message.error.message }); return null; }
       display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
@@ -471,6 +507,25 @@ export function createChatSession(required: Dependencies): ChatSession {
       update({ transcriptVersion: state.transcriptVersion + 1, conversationId: input.conversationId, mcpSurfaces: [], surfaces: [], messages: parsed.value.messages, cards: [], tools: [], status: 'idle', mode: null,
         notice: parsed.value.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
     },
+    async searchConversations(input) {
+      const result = await required.api.conversations?.(input);
+      const parsed = result?.ok && conversationListSchema.safeParse(result.value);
+      if (!parsed || !parsed.success) throw new Error('Chat search unavailable. Try again.');
+      return parsed.data.items;
+    },
+    async renameConversation(input) {
+      if (disposed || isActive({ status: state.status })) return;
+      const result = await required.api.renameConversation?.(input);
+      if (!result?.ok) { update({ notice: 'Chat rename failed. Try again.', secureNotice: 'Chat rename failed. Try again.' }); throw new Error('Chat rename failed. Try again.'); }
+      await refresh();
+    },
+    async deleteConversation(input) {
+      if (disposed || isActive({ status: state.status })) return;
+      const result = await required.api.deleteConversation?.(input);
+      if (!result?.ok) { update({ notice: 'Chat deletion failed. Try again.', secureNotice: 'Chat deletion failed. Try again.' }); throw new Error('Chat deletion failed. Try again.'); }
+      if (state.conversationId === input.conversationId) update({ transcriptVersion: state.transcriptVersion + 1, conversationId: null, messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', notice: 'Chat deleted.' });
+      await refresh();
+    },
     async newConversation() {
       if (disposed || isActive({ status: state.status })) return;
       historyController?.abort();
@@ -499,7 +554,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (disposed || state.status === "cancelling") return;
       await stop({ reason: "owner" }); finishDisplay();
     },
-    dispose() { display?.release(); historyController?.abort(); clearPending(); clearRun(); frontendRun = null; frontendCardIds.clear(); disposed = true; listeners.clear(); },
+    dispose() { lifetime.abort(); display?.release(); historyController?.abort(); clearPending(); clearRun(); frontendRun = null; frontendCardIds.clear(); disposed = true; listeners.clear(); },
   };
 }
 /** A bind frame can arrive while start awaits I/O; headless starts have no binding to compare. */

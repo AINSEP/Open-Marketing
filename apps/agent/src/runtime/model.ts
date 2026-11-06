@@ -10,12 +10,13 @@ export type { ModelClient } from '../ports.js';
 
 interface ModelRun {
     request: StartRunRequest; events: RunEvent[]; controller: AbortController; signal: AbortSignal;
+    usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
     terminal: boolean; settled: boolean; bytes: number; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
  run(required: { run: StartRunRequest; context: AssistantContext; tools: readonly ToolDescriptor[]; signal: AbortSignal;
-  executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void }): Promise<void>;
+  executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<void>;
 }
 interface ModelDependencies { clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
 
@@ -105,7 +106,7 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     else await performModelTurn({ ...required, context: parsed.value });
     await state.publications;
     state.terminal = true;
-    append({ ...required, kind: 'ended', payload: {}, terminal: true });
+    append({ ...required, kind: 'ended', payload: { ...(state.usage ? { usage: state.usage } : {}) }, terminal: true });
     await state.publications;
 }
 
@@ -122,7 +123,7 @@ function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: M
 async function performCliTurn(required: { state: ModelRun; deps: ModelDependencies; context: AssistantContext }): Promise<void> {
  if (!required.deps.cli) throw new Error('CLI adapter unavailable');
  await required.deps.cli.run({ run: required.state.request, context: required.context, tools: required.state.tools, signal: required.state.signal,
-  executeTool: input => callOmTool({ ...required, ...input }), onText: input => providerEvent({ ...required, event: { type: 'text_delta', delta: input.text } }) });
+  executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, event: { type: 'text_delta', delta: input.text } }) });
  if (!active(required)) throw new Error('CLI run interrupted');
 }
 async function performModelTurn(required: { state: ModelRun; deps: ModelDependencies; context: AssistantContext }): Promise<void> {
@@ -145,7 +146,7 @@ async function performModelTurn(required: { state: ModelRun; deps: ModelDependen
 async function executeRun(required: { state: ModelRun; deps: ModelDependencies }): Promise<void> {
     try { await performTurn(required); }
     catch (error) {
-        const payload = runtimeFailure({ error, state: required.state });
+        const payload = { ...runtimeFailure({ error, state: required.state }) as object, ...(required.state.usage ? { usage: required.state.usage } : {}) };
         if (!required.state.terminal) {
             required.state.terminal = true;
             append({ ...required, kind: 'error', payload, terminal: true });
@@ -198,7 +199,7 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             if (!state) return failure({ code: 'forbidden' });
             if (state.terminal) return failure({ code: 'conflict' });
             state.terminal = true; state.controller.abort(); state.releaseDeadline();
-            append({ state, deps: required, kind: 'cancelled', payload: {}, terminal: true });
+            append({ state, deps: required, kind: 'cancelled', payload: { ...(state.usage ? { usage: state.usage } : {}) }, terminal: true });
             return { ok: true, value: { runId: input.runId, status: 'cancelled' } };
         },
         async events(input) {
