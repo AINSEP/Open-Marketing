@@ -322,7 +322,8 @@ it('reconnects the same target with fresh authority and replaces subsequent save
         const rows = f.native.prepare('SELECT connection_id, status FROM om_credential_connection ORDER BY connection_id').all();
         expect(rows).toHaveLength(2);
         expect(rows).toContainEqual({ connection_id: card.target, status: 'revoked' });
-        await paste({ context: owner, request: { text: 'fixture' + 'A'.repeat(60) } });
+        expect(await paste({ context: owner, request: { text: 'fixture' + 'A'.repeat(60) } })).toMatchObject({ ok: true, value: { status: 'saved' } });
+        expect(f.native.prepare('SELECT version FROM om_credential_connection WHERE status=\'connected\'').get()).toEqual({ version: 2 });
         expect(f.native.prepare('SELECT COUNT(*) AS n FROM om_credential_connection').get()).toEqual({ n: 2 });
         expect(await f.integrations.access({ context: { ...owner, principal: { kind: 'service', serviceId: 'fixture' } }, pluginId: card.pluginId, connectionId: card.target })).toMatchObject({ ok: false });
     } finally { await f.dispose(); }
@@ -338,5 +339,14 @@ for (const [code, reason] of [['conflict', 'connection changed'], ['forbidden', 
   const outcome = await f.next();
   expect(JSON.stringify(outcome)).toContain(reason);
   expect(JSON.stringify([outcome, await f.tools.operation({ context: owner, operationId: 'operation' }), f.events])).not.toContain(fakeToken);
+ } finally { await f.dispose(); }
+});
+
+it('refuses a foreign plugin at the same card target', async () => {
+ const f = await fixture({ attach: false });
+ try {
+  expect(await f.integrations.connect({ context: owner, request: { pluginId: 'foreign-plugin', connectionId: card.target, plaintext: 'foreign-fixture' } })).toMatchObject({ ok: true });
+  expect(await pasteFixture({ fixture: f })({ context: owner, request: { text: 'fixture' + 'A'.repeat(60) } })).toMatchObject({ ok: false });
+  expect(f.native.prepare('SELECT plugin_id, status FROM om_credential_connection').all()).toEqual([{ plugin_id: 'foreign-plugin', status: 'connected' }]);
  } finally { await f.dispose(); }
 });
