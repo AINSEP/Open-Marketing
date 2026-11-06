@@ -93,6 +93,37 @@ body:has(.om-jini-chat) .jini-attachment-tray .jini-attachment-chip { min-width:
 /* Long runtime status truncates instead of overlapping the agent name. */
 body:has(.om-jini-chat) .jini-runtime-agent__copy { flex:0 0 auto; }
 body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; padding-inline-start:var(--jini-space-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:end; }
+/* Jini's button sits in the scroller as a centered sticky child, and its offset stacks on the list's
+   padding. Pin it to the pane instead. Jini renders the label as bare text, so the button clips it:
+   the icon shows and the accessible name stays. Tooltips.hooks.ts turns the label into the tooltip. */
+.om-jini-chat .jini-message-list__jump {
+  position:absolute; right:var(--jini-space-5); bottom:calc(var(--jini-chat-controls-height,240px) + var(--jini-space-6));
+  display:block; height:auto;
+}
+.om-jini-chat .jini-message-list__jump-btn {
+  display:grid; grid-template-columns:100% max-content; place-items:center; gap:0;
+  width:var(--jini-control-height,35px); height:var(--jini-control-height,35px); padding:0; overflow:hidden;
+  border-radius:var(--jini-radius-circle);
+}
+/* Long text wraps inside its box: nothing in a message scrolls sideways or gets cut off. */
+.om-jini-chat .jini-chat-pane .jini-message-list { overflow-wrap:anywhere; }
+.om-jini-chat .jini-chat-pane .jini-message-content pre { overflow-x:visible; white-space:pre-wrap; overflow-wrap:anywhere; }
+.om-jini-chat .jini-chat-pane .jini-message-content pre code { white-space:inherit; }
+/* Tables fill the message and wrap their cells. One too wide for that scrolls in its own box, with Jini's Expand. */
+.om-jini-chat .jini-message-content .jini-md-table { width:100%; }
+.om-jini-chat .jini-message-content .jini-md-table :is(th,td) { min-width:calc(var(--jini-space-8) * 1.6); padding:var(--jini-space-1) var(--jini-space-2); overflow-wrap:anywhere; }
+/* The global button:hover rule outranks Jini's send colors and hid the icon; the global disabled opacity faded it. */
+.om-jini-chat .jini-chat-pane .jini-composer-send:hover:enabled {
+  color:var(--jini-chat-panel); background:var(--jini-chat-text-strong); opacity:.85;
+}
+.om-jini-chat .jini-chat-pane .jini-composer-send:disabled {
+  color:var(--jini-chat-muted); background:var(--jini-chat-subtle); opacity:1;
+  box-shadow:inset 0 0 0 var(--jini-border-width) var(--jini-chat-border-strong);
+}
+/* Below 650px the page is the document's scroller; the full-screen dock must not chain into it. */
+@media(max-width:650px) {
+  html:has(.shell[data-chat-open=true]) { overflow:hidden; }
+}
 @media(max-width:900px) {
   .shell.shell[data-chat-open=true] { --jini-dock-width:0px; }
   .om-jini-chat.chat-panel { position:fixed; inset:0; height:100dvh; width:100%; z-index:4; border:0; }

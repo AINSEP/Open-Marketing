@@ -195,7 +195,8 @@ it('blocks every-field-blank optional credential forms and keeps installed servi
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save secret' }) as HTMLButtonElement).disabled).toBe(false));
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
   expect(await screen.findByRole('listitem', { name: 'Empty service' })).toBeDefined();
-  expect(screen.getByRole('button', { name: 'Connect Empty service' })).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Connect Empty service' })).toBeNull();
+  expect(within(screen.getByRole('listitem', { name: 'Empty service' })).queryByText('No connection saved')).toBeNull();
   fireEvent.submit((screen.getByLabelText('Service key') as HTMLInputElement).form!);
   fireEvent.submit((screen.getByLabelText('Application ID') as HTMLInputElement).form!);
   await screen.findByText('Enter valid secret fields.'); await screen.findByText('Enter valid credentials and whole-number integer fields.');
@@ -235,6 +236,17 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   confirm.mockRestore();
   await waitFor(() => expect(screen.getByText('Installed add-ons will appear here. Upload a ZIP or folder to add one.')).toBeDefined());
   expect(uninstall).toHaveBeenCalledTimes(1); uninstall.mockRestore();
+});
+it('offers no uninstall on a built-in package and labels its source', async () => {
+  const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
+  const row = { id: 'fixture-built-in', kind: 'plugin' as const, name: 'Fixture built-in', description: 'Fixture', version: '1.0.0', revision: '1', enabled: false, builtIn: true };
+  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, async list() { return { ok: true, value: { items: [row, { ...row, id: 'fixture-uploaded', name: 'Fixture uploaded', builtIn: undefined }], cursor: null } }; } } };
+  render(createElement(PluginsPage, { api, runtime: host.runtime }));
+  const builtIn = await screen.findByRole('listitem', { name: 'Fixture built-in' });
+  expect(within(builtIn).queryByRole('button', { name: /^Uninstall / })).toBeNull();
+  expect(within(screen.getByRole('listitem', { name: 'Fixture uploaded' })).getByRole('button', { name: /^Uninstall / })).toBeDefined();
+  fireEvent.click(within(builtIn).getByRole('button', { name: /^Fixture built-in/ }));
+  expect(within(builtIn).getByText('Built-in')).toBeDefined();
 });
 it('clears the token before a failed response and redacts tainted errors from the form', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
@@ -575,6 +587,45 @@ it('opens a read-only package listing, selects binary files, closes and restores
   expect(Array.from(modal.querySelectorAll('button')).every(button => button.dataset.agentElement)).toBe(true);
   fireEvent.click(within(modal).getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(eye);
+});
+
+it('uses the jump button label as the tooltip of the icon-only button', async () => {
+  function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
+  const view = render(createElement(Tooltips));
+  try {
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = '<button type="button" class="jini-message-list__jump-btn">Jump to latest</button>';
+    document.body.append(wrapper);
+    const button = screen.getByRole('button', { name: 'Jump to latest' });
+    await waitFor(() => expect(button.dataset.tooltip).toBe('Jump to latest'));
+    expect(button.classList.contains('jini-tooltip')).toBe(true);
+    wrapper.remove();
+  } finally { view.unmount(); }
+});
+
+it('keeps tooltips out of the chat input area and keeps the accessible name', async () => {
+  function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
+  const view = render(createElement(Tooltips));
+  const area = document.createElement('div');
+  try {
+    area.className = 'jini-chat-pane__controls';
+    area.innerHTML = '<button type="button" title="Send" aria-label="Send"></button>';
+    document.body.append(area);
+    const button = screen.getByRole('button', { name: 'Send' });
+    await waitFor(() => expect(button.hasAttribute('title')).toBe(false));
+    expect(button.classList.contains('jini-tooltip')).toBe(false);
+    button.title = 'Add a message first';
+    await waitFor(() => expect(button.hasAttribute('title')).toBe(false));
+    expect(button.dataset.tooltip).toBeUndefined();
+    expect(screen.getByRole('button', { name: 'Send' })).toBe(button);
+    const trigger = document.createElement('button');
+    trigger.className = 'jini-runtime-dropup-trigger'; trigger.setAttribute('aria-label', 'Model: Long name');
+    area.append(trigger); trigger.focus();
+    const bubble = document.createElement('span'); bubble.className = 'info-tip-bubble';
+    document.body.append(bubble);
+    await waitFor(() => expect(bubble.style.display).toBe('none'));
+    bubble.remove();
+  } finally { area.remove(); view.unmount(); }
 });
 
 it('adapts lazy title controls to Jini tooltips and updates changed titles', async () => {

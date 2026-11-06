@@ -34,13 +34,23 @@ export const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boole
 export const chatAttachmentSchema = z.strictObject({ path: idSchema,
  name: z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/), kind: z.literal('image'),
  size: z.number().int().positive().max(25_000_000) });
+/** Owner media browser: what a person needs to see and edit, never storage keys or digests. */
+export const mediaStatusSchema = z.enum(['active', 'trashed']);
+export const mediaItemSchema = z.strictObject({ id: idSchema, title: z.string().max(2048), alt: z.string().max(4096), caption: z.string().max(16000), credit: z.string().max(4096),
+ filename: z.string().max(4096).nullable(), contentType: z.string().max(255).nullable(), width: z.number().int().positive().nullable(), height: z.number().int().positive().nullable(),
+ origin: z.enum(['url', 'picked-folder', 'upload', 'generated']).nullable(), status: mediaStatusSchema, createdAt: z.string().max(64), updatedAt: z.string().max(64) });
+export const mediaPageSchema = z.strictObject({ items: z.array(mediaItemSchema).max(100), cursor: idSchema.nullable() });
+export const mediaDetailsSchema = z.strictObject({ title: z.string().trim().min(1).max(2048), alt: z.string().max(4096), caption: z.string().max(16000), credit: z.string().max(4096) });
+export type MediaItem = z.infer<typeof mediaItemSchema>;
+export type MediaPage = z.infer<typeof mediaPageSchema>;
+export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
 export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: z.array(chatAttachmentSchema).max(4).optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 /** Additive Studio routes; legacy navigation and exhaustive snapshot records stay unchanged. */
 export const addonNavigationTargetSchema = z.enum(["/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/addons/integrations"]);
 export type AddonNavigationTarget = z.infer<typeof addonNavigationTargetSchema>;
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, z.literal("appearance")]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
 
 /** Reject excessive nesting before Zod's recursive JSON parser, including cyclic inputs.

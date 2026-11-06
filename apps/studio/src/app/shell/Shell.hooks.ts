@@ -9,7 +9,7 @@ import { parseStudioSnapshot } from "../../shared/api/index.js";
 import type { StudioApiPort, StudioSnapshot } from "../../shared/api/index.js";
 import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
-import { NAV_GROUPS, ROUTES, isAddonTarget } from "../../shared/navigation/index.js";
+import { NAV_GROUPS, ROUTES, isAddonTarget, isCanvasTarget } from "../../shared/navigation/index.js";
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 
 export interface ShellProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly doc?: Document; readonly charts?: { host: StudioChartHost; revision: number } }
@@ -54,7 +54,7 @@ export function useShell(required: ShellProps) {
   const openChat = (): void => setChatOpen(true);
   const route = { target };
   const addonTarget: AddonNavigationTarget | null = isAddonTarget(route) ? route.target : null;
-  const canvasTarget: NavigationTarget | null = isAddonTarget(route) ? null : route.target as NavigationTarget;
+  const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   return { target, addonTarget, canvasTarget, snapshot, session, error, chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: ROUTES[target], workspace: workspaceLabel({ value: snapshot?.workspace }), connection: connectionLabels({ snapshot, error }), chatAvailable: snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
 }
 
@@ -96,12 +96,13 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     toggleLabel: effectiveRail ? "Expand sidebar" : "Collapse sidebar" };
 }
 
-/** Add-on hash links use the controller's validated browser-listen path, as before this redesign.
+/** Add-on and appearance hash links use the controller's validated browser-listen path.
  * Legacy targets use select; modified clicks keep the browser's copy/open-link behavior.
  */
 function navigationClick(required: { target: StudioNavigationTarget; navigation: NavigationController }): NavLink["onClick"] {
-  if (isAddonTarget({ target: required.target })) return undefined;
-  const target = required.target as NavigationTarget;
+  const route = { target: required.target };
+  if (!isCanvasTarget(route)) return undefined;
+  const { target } = route;
   return event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault(); required.navigation.select({ target });

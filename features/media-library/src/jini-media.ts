@@ -1,14 +1,14 @@
-import { getMediaById, listMedia, parseMediaHtmlAttributes, sniffContentType } from '@jini-ai/cms/media';
+import { getMediaById, listMedia, parseMediaHtmlAttributes, purgeMedia, sniffContentType, trashMedia, updateMediaMetadata } from '@jini-ai/cms/media';
 import type { MediaRecord } from '@jini-ai/cms/media';
 import { z } from 'zod';
 import { digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
-import type { CallContext, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
 import type { Asset, AssetPage, AssetQuery } from './types.js';
 import type { JiniMediaDependencies, JiniMediaPort } from './ports.js';
 import { createJiniBlobStore } from './blob-adapter.js';
 import { IMAGE_CONTENT_TYPES } from './image-inspection.js';
 import { boundary } from './boundary.js';
-import { assetSchema, blobSchema, checkContext, fail, querySchema, recordSchema, success } from './validation.js';
+import { assetSchema, blobSchema, checkContext, detailsSchema, fail, querySchema, recordSchema, success } from './validation.js';
 
 /** Scoped Outcome wrapper over public Jini repositories/services; marketing evidence remains in MediaRepoPort.
  * save registers an already-ingested canonical asset and refuses replacement. It never uploads arbitrary bytes.
@@ -17,6 +17,13 @@ import { assetSchema, blobSchema, checkContext, fail, querySchema, recordSchema,
  */
 export function createJiniMediaAdapter(required: { scope: Scope; dependencies: JiniMediaDependencies }, optional?: { observer?: ObserverPort }): JiniMediaPort {
   const { dependencies: deps } = required;
+  /** Shared scope and ID checks for the owner's one-asset writes. */
+  const write = <T>(input: { input: { context: CallContext; assetId: string }; options?: CallOptions; operation: string; run: (id: { workspaceId: string; id: string }) => Promise<Outcome<T>> }): Promise<Outcome<T>> => {
+    const context = checkContext({ context: input.input.context, options: input.options, scope: required.scope });
+    if (!context.ok) return Promise.resolve(context);
+    if (!idSchema.safeParse(input.input.assetId).success) return Promise.resolve(fail({ code: 'invalid_input', message: 'Invalid asset ID' }));
+    return boundary({ context: input.input.context, operation: input.operation, run: () => input.run({ workspaceId: required.scope.workspaceId, id: input.input.assetId }) }, optional);
+  };
   return {
     /** Refuse missing/trashed records before reading bytes; verify stored digest and the requested byte bound on read.
      * @complexity O(bytes), existing blob reader caps reads at 25 MB; oversized results are refused, never returned.
@@ -27,7 +34,7 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
       const media = createJiniMediaAdapter(required, optional);
       const asset = await media.get({ context: input.context, assetId: parsed.value.assetId }, options);
       if (!asset.ok) return asset;
-      if (asset.value.record.status !== 'active') return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
+      if (asset.value.record.status !== 'active' && !input.includeTrashed) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
       const blobs = createJiniBlobStore({ scope: required.scope, store: deps.blobStore }, optional);
       const bytes = await blobs.read({ context: input.context, storageKey: asset.value.blob.storageKey }, options);
       if (!bytes.ok) return bytes;
@@ -73,7 +80,42 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
       if (!query.ok) return query;
       return boundary({ context: input.context, operation: 'media.canonical.list', run: async () => listPage({ deps, scope: required.scope, query: query.value }) }, optional);
     },
+    async updateDetails(input, options) {
+      const details = parseBoundary({ schema: detailsSchema, input: input.details });
+      if (!details.ok) return details;
+      return write({ input, options, operation: 'media.canonical.updateDetails', run: async id => {
+        const result = await updateMediaMetadata({ deps, input: { ...id, ...details.value } });
+        return projectAsset({ deps, record: result.media, scope: required.scope });
+      } });
+    },
+    trash(input, options) {
+      return write({ input, options, operation: 'media.canonical.trash', run: async id => {
+        const result = await trashMedia({ deps, input: id });
+        return projectAsset({ deps, record: result.media, scope: required.scope });
+      } });
+    },
+    restore(input, options) {
+      return write({ input, options, operation: 'media.canonical.restore', run: async id => restoreRecord({ deps, id, scope: required.scope }) });
+    },
+    purge(input, options) {
+      return write({ input, options, operation: 'media.canonical.purge', run: async id => {
+        await purgeMedia({ deps: { ...deps, referenceCheck: noMediaReferences }, input: id });
+        return success({ value: undefined });
+      } });
+    },
   };
+}
+/** OM has no embeds that point at an asset. Chat history keeps its message and loses the picture. */
+const noMediaReferences = { async findReferences() { return []; } };
+/** Jini has trash and purge but no restore; this mirrors trashMedia's write. NEEDS: Jini restoreMedia. */
+async function restoreRecord(required: { deps: JiniMediaDependencies; id: { workspaceId: string; id: string }; scope: Scope }): Promise<Outcome<Asset>> {
+  const { deps } = required;
+  const record = await deps.mediaRepo.findById(required.id);
+  if (!record) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
+  if (record.status === 'active') return projectAsset({ deps, record, scope: required.scope });
+  const next = { ...record, status: 'active' as const, updatedAt: new Date(deps.clock.nowMs()).toISOString(), version: record.version + 1 };
+  await deps.mediaRepo.save(next);
+  return projectAsset({ deps, record: next, scope: required.scope });
 }
 /** Save is immutable and requires source bytes. Evidence is not stored in Jini record rows. @complexity O(1) calls. */
 async function saveCanonical(required: { deps: JiniMediaDependencies; asset: Asset }): Promise<Outcome<Asset>> {
@@ -111,7 +153,7 @@ async function projectAsset(required: { deps: JiniMediaDependencies; record: Med
 async function listPage(required: { deps: JiniMediaDependencies; scope: Scope; query: AssetQuery }): Promise<Outcome<AssetPage>> {
   const records = await loadRecords(required);
   if (!records.ok) return records;
-  const active = records.value.filter(record => record.status === 'active');
+  const active = records.value.filter(record => record.status === (required.query.status ?? 'active'));
   let offset = 0;
   if (required.query.cursor) {
     const index = active.findIndex(record => record.id === required.query.cursor);

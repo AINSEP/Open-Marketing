@@ -51,8 +51,10 @@ function AddPackage({ page, kind }: PackagePanelProps) {
 }
 /** Map ABI is a narrow markup wrapper; state/handlers remain in hooks. */
 function renderPackageRow(row: PackageRowProps) { return row.connection ? <ConnectedPackageRow key={row.addon.id} {...row} /> : <PackageRow key={row.addon.id} {...row} />; }
+/** Skills-only plugins declare no credential cards, so they show no connection controls. */
 function ConnectedPackageRow(props: PackageRowProps) {
   const plugin = useOAuthVendor(props.connection!);
+  if (!plugin.offersConnection) return <PackageRow {...props} />;
   return <PackageRow {...props} connectionExpanded={plugin.expanded}
     connectionActions={<><span className="integration-status">{plugin.connectionStatus}</span><button type="button" onClick={plugin.connect} aria-label={'Connect ' + props.addon.name} aria-expanded={plugin.expanded} data-agent-element="integration-connect" data-addon-id={props.addon.id}>Connect</button></>}
     connectionDetails={<PluginConnectionDetails plugin={plugin} rows={props.connectionRows ?? []} />} />;
@@ -67,10 +69,10 @@ function PackageRow(props: PackageRowProps) {
       <span className="package-status" data-enabled={props.addon.enabled}>{props.addon.enabled ? 'Enabled' : 'Disabled'}</span>
       <button type="button" role="switch" className="package-switch" aria-checked={props.addon.enabled} aria-busy={props.busy} aria-label={'Enable ' + props.addon.name} onClick={row.toggle} disabled={props.busy} data-action="addons_set_enabled" data-addon-id={props.addon.id} data-agent-element={'addons-toggle-' + props.addon.id}><span aria-hidden="true" /></button>
       <button type="button" className="package-icon" aria-label={'Inspect package files — ' + props.addon.name} title={'Inspect package files — ' + props.addon.name} onClick={row.inspect} data-agent-element={'addons-inspect-' + props.addon.id}><RemixIcon name="eye-line" /></button>
-      <button type="button" className="package-icon" aria-label={'Uninstall ' + props.addon.name} title={'Uninstall ' + props.addon.name} onClick={row.remove} disabled={props.busy} data-action="addons_uninstall" data-addon-id={props.addon.id} data-agent-element={'addons-uninstall-' + props.addon.id}><RemixIcon name="delete-bin-line" /></button>
+      {!props.addon.builtIn && <button type="button" className="package-icon" aria-label={'Uninstall ' + props.addon.name} title={'Uninstall ' + props.addon.name} onClick={row.remove} disabled={props.busy} data-action="addons_uninstall" data-addon-id={props.addon.id} data-agent-element={'addons-uninstall-' + props.addon.id}><RemixIcon name="delete-bin-line" /></button>}
     </div>
     {(row.expanded || props.connectionExpanded) && <div className="package-expanded">
-      {row.expanded && <><p>{props.addon.description}</p><dl><div><dt>Package ID</dt><dd>{props.addon.id}</dd></div><div><dt>Kind</dt><dd>{props.addon.kind}</dd></div><div><dt>Version</dt><dd>{props.addon.version}</dd></div><div><dt>Revision</dt><dd>{props.addon.revision}</dd></div><div><dt>Status</dt><dd>{props.addon.enabled ? 'Enabled' : 'Disabled'}</dd></div></dl></>}
+      {row.expanded && <><p>{props.addon.description}</p><dl><div><dt>Package ID</dt><dd>{props.addon.id}</dd></div><div><dt>Kind</dt><dd>{props.addon.kind}</dd></div><div><dt>Version</dt><dd>{props.addon.version}</dd></div><div><dt>Revision</dt><dd>{props.addon.revision}</dd></div><div><dt>Status</dt><dd>{props.addon.enabled ? 'Enabled' : 'Disabled'}</dd></div><div><dt>Source</dt><dd>{props.addon.builtIn ? 'Built-in' : 'Uploaded'}</dd></div></dl></>}
       {props.connectionDetails}
     </div>}
   </li>;
