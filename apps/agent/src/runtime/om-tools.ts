@@ -50,7 +50,7 @@ function targetCall(required: { call: ToolCall }): Outcome<ToolCall> {
 
 /** Overall deadline is exactly the run deadline, capped by its grant. Cancellation wins late polls.
  * Pending cards are authoritative server values; an approved result is fed to the active Jini loop.
- * @complexity At most one poll/sec until the <=5 minute run deadline; constant polling storage.
+ * @complexity At most one poll/sec until the run deadline; constant polling storage.
  */
 async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }> }): Promise<Extract<ToolResult, { status: 'completed' }>> {
     const { state, deps, pending } = required;
