@@ -170,24 +170,30 @@ function completedOutput(required: { status: GenerationStatus }): GenerationOutp
 export async function reconcilePage(required: { deps: CreativeDependencies; context: CallContext; limit: number; cursor?: string }, optional?: CallOptions): Promise<Outcome<{ cursor: string | null; count: number }>> {
   const page = await required.deps.repo.list(required, optional);
   if (!page.ok) return page;
+  let count = 0;
   for (const status of page.value.items) {
     if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Reconciliation cancelled" });
-    await reconcileGeneration({ deps: required.deps, context: required.context, generationId: status.generationId }, optional);
+    if (await reconcileGeneration({ deps: required.deps, context: required.context, status }, optional)) count += 1;
   }
-  return success({ value: { cursor: page.value.cursor, count: page.value.items.length } });
+  return success({ value: { cursor: page.value.cursor, count } });
 }
 
 /** Contain typed and opaque per-row adapter failures; diagnostics cannot block the next row.
  * @complexity One bounded refresh, O(c + b) time/space inherited from projection.
  */
-async function reconcileGeneration(required: { deps: CreativeDependencies; context: CallContext; generationId: string }, optional?: CallOptions): Promise<void> {
+async function reconcileGeneration(required: { deps: CreativeDependencies; context: CallContext; status: GenerationStatus }, optional?: CallOptions): Promise<boolean> {
   let outcome: Outcome<GenerationStatus>;
-  try { outcome = await refreshJob(required, optional); }
+  try { outcome = await refreshJob({ ...required, generationId: required.status.generationId }, optional); }
   catch { outcome = failure({ code: "unavailable", message: "Generation projection unavailable" }); }
-  if (outcome.ok) return;
+  if (outcome.ok) {
+    const { revision: _beforeRevision, ...before } = required.status;
+    const { revision: _afterRevision, ...after } = outcome.value;
+    return JSON.stringify(after) !== JSON.stringify(before);
+  }
   try {
     required.deps.observer?.observe({ operation: "creative.reconcileGeneration", outcome: outcome.error.code,
       correlationId: required.context.correlationId, traceId: required.context.traceId,
       ...(required.context.runId === undefined ? {} : { runId: required.context.runId }) });
   } catch { /* A diagnostic failure must not starve later generations. */ }
+  return true;
 }

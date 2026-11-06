@@ -40,7 +40,9 @@ export function createCreativeService(required: Omit<CreativeDependencies, "obse
       const parsed = parseBoundary({ schema: pollRequestSchema, input: input.request });
       if (!parsed.ok) return parsed;
       const outcome = await pollAndReconcile({ deps, context: input.context, request: parsed.value }, options);
-      return report({ deps, ...input, operationId: input.request.leaseOwner, operation: "creative.pollDue", outcome, audit: !outcome.ok || outcome.value.claimed > 0 || outcome.value.reconciled > 0 }, options);
+      if (!outcome.ok) return report({ deps, ...input, operationId: input.request.leaseOwner, operation: "creative.pollDue", outcome }, options);
+      const { reconciled, ...stats } = outcome.value;
+      return report({ deps, ...input, operationId: input.request.leaseOwner, operation: "creative.pollDue", outcome: success({ value: stats }), audit: stats.claimed > 0 || reconciled > 0 }, options);
     },
     async recover(input, options) {
       if (!validContext({ context: input.context })) return failure({ code: "forbidden", message: "Invalid creative scope" });
