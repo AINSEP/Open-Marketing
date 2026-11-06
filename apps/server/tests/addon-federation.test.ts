@@ -268,3 +268,49 @@ it('isolates unreachable MCP discovery, caches its failure until reload, and sti
     await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
   }
 });
+
+it.each([{ effects: ['read'] }, { effects: ['write', 'generation'] }, { effects: ['ad_spend'] }, { effects: ['write'] }])('uses admitted per-tool policy $effects rather than remote annotations', async ({ effects }) => {
+  const f = federationFixture();
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
+    pluginState: async () => ({ ...await admittedFixtureState(), effects: ['write', 'generation'], metadata: { servers: { 'mcp-fixture': { riskHints: { echo: effects } } } } }),
+    jobs: { dispatch: input => input.execute({ jobId: 'job' }), checkpoint: unusedJob, history: unusedJob } });
+  await sessions.reload({ context: f.context, connection: f.connection });
+  const definition = value({ result: await sessions.definitions({ context: f.context }) })[0];
+  if (effects.includes('ad_spend')) { expect(definition.unavailableReason).toBeDefined(); return; }
+  expect(definition.policy).toBe(effects.includes('read') ? 'read' : 'write');
+  if (!effects.includes('generation')) return;
+  expect(definition.ownerOnly).toBe(true);
+  const clock = { now: () => 1000 }; let sequence = 0;
+  const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'generation-card-' + ++sequence } });
+  const tools = createOmTools({ definitions: input => sessions.definitions(input), confirmations, clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }) });
+  const call = { name: definition.name, operationId: 'image', input: { operationId: 'image', arguments: { query: 'fixture' } } };
+  expect(await tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+  const card = value({ result: await tools.card({ context: f.context, operationId: 'image' }) })!;
+  expect(card.allowedChoices).not.toContain('always_allow');
+  expect(JSON.stringify(card)).toContain('cost is unknown');
+  await tools.answer({ context: f.context, approver: { kind: 'local_token', ownerId: f.context.scope.ownerId, deviceId: 'device', tokenId: 'token' }, response: { cardId: card.cardId, operationId: 'image', argumentsDigest: card.argumentsDigest, choice: 'cancel' } });
+  expect(f.calls.filter(call => call.method === 'tools/call')).toHaveLength(0);
+  await tools.dispose({});
+});
+
+it('resolves saved OAuth at every exchange, follows reconnect and refuses disconnected discovery until reload', async () => {
+  const f = federationFixture(); let saved: string | null = null; const accessed: string[] = [];
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, pluginState: async () => ({ ...await admittedFixtureState(), metadata: { servers: { 'mcp-fixture': { authMode: 'oauth' } } } }), observer: { observe() {} }, integrations: {
+    async list() { return { ok: true, value: { items: saved ? [{ pluginId: 'fixture-plugin', connectionId: saved, status: 'saved' }] : [], cursor: null } }; },
+    async access(input) { accessed.push(input.connectionId); return { ok: true, value: { accessToken: 'token-' + input.connectionId } }; },
+  } });
+  const connection = { ...f.connection, credentialConnectionId: undefined, server: { type: 'streamable-http' as const, url: 'https://fixture.invalid/mcp', authMode: 'oauth' as const } };
+  await sessions.reload({ context: f.context, connection });
+  expect(value({ result: await sessions.definitions({ context: f.context }) })[0].unavailableReason).toBeDefined();
+  expect(f.calls).toHaveLength(0);
+  saved = 'first'; await sessions.reload({ context: f.context, connection });
+  expect(value({ result: await sessions.definitions({ context: f.context }) })[0].unavailableReason).toBeUndefined();
+  expect(await sessions.transport.invoke(f.invocation)).toMatchObject({ ok: true });
+  saved = 'second'; expect(await sessions.transport.invoke(f.invocation)).toMatchObject({ ok: true });
+  expect(accessed).toContain('first'); expect(accessed.at(-1)).toBe('second');
+  saved = null; const before = f.calls.length;
+  expect(await sessions.transport.invoke(f.invocation)).toMatchObject({ ok: false });
+  expect(f.calls).toHaveLength(before);
+  await sessions.close({ context: f.context, connectionId: connection.connectionId });
+});

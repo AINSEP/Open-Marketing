@@ -11,7 +11,7 @@ export const provenanceSchema = z.strictObject({
   rights: z.strictObject({ evidenceId: idSchema, license: z.string().min(1).max(1024), permittedUses: z.array(idSchema).max(100) }),
   generationId: idSchema.optional(), quoteId: idSchema.optional(), providerJobId: idSchema.optional(), reservationId: idSchema.optional(),
 });
-export const importSchema = z.strictObject({ sourceUrl: z.url().max(2048), operationId: idSchema, expectedDigest: digestSchema, provenance: provenanceSchema })
+export const importSchema = z.strictObject({ sourceUrl: z.url().max(2048), operationId: idSchema, expectedDigest: digestSchema.optional(), provenance: provenanceSchema })
   .refine(value => value.operationId === value.provenance.operationId);
 const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();

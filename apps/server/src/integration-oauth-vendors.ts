@@ -1,8 +1,8 @@
 /** Host-owned state, admission, guarded transport and sealing for plugin-owned OAuth exchanges. */
-import { beginAuthorizationCode, OAuthError } from '@jini-ai/oauth';
+import { beginAuthorizationCode, registerOAuthClientDynamically, fetchAuthorizationServerMetadata, OAuthError } from '@jini-ai/oauth';
 import type { OAuthHttpPorts, OAuthRandomBytes, PendingAuthorizationStore } from '@jini-ai/oauth';
 import { readCredentialAccess, readCredentialOAuthClient } from '@open-marketing/credentials';
-import type { CredentialBrokerPort, CredentialRepoPort, OAuthHostBindings, SealedSecret, SecretSealerPort } from '@open-marketing/credentials';
+import type { CredentialBrokerPort, CredentialLockPort, CredentialRepoPort, OAuthHostBindings, SealedSecret, SecretSealerPort } from '@open-marketing/credentials';
 import { appErrorSchema, digestSchema } from '@open-marketing/contracts';
 import type { AppError, CallContext, CallOptions, ClockPort, ObserverPort, Outcome, PluginCapabilityDependencies } from '@open-marketing/contracts';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
@@ -13,10 +13,10 @@ import type { IntegrationOAuthProvider } from './integration-oauth-contracts.js'
 import type { AgentPluginEffects, AgentPluginState } from './composition/agent-plugin-backends.js';
 
 interface VendorDependencies {
-    standard: OAuthHostBindings; providers: ReadonlyMap<string, IntegrationOAuthProvider>; repo: CredentialRepoPort; broker: CredentialBrokerPort;
+    locks: CredentialLockPort; standard: OAuthHostBindings; providers: ReadonlyMap<string, IntegrationOAuthProvider>; repo: CredentialRepoPort; broker: CredentialBrokerPort;
     sealer: SecretSealerPort; pending: PendingAuthorizationStore; clock: ClockPort; http: OAuthHttpPorts;
     randomBytesFn: OAuthRandomBytes; observer: ObserverPort;
-    readCredentialCards: IntegrationDependencies['readCredentialCards'];
+    readCredentialCards?: IntegrationDependencies['readCredentialCards'];
     agentPluginState?: (required: { context: CallContext; pluginId: string }) => Promise<AgentPluginState | null>;
     loadModule?: AgentPluginEffects['loadModule']; moduleDigest?: AgentPluginEffects['moduleDigest'];
     deadline: { create(required: { timeoutMs: number }): { signal: AbortSignal; dispose(): void } };
@@ -37,6 +37,10 @@ export function createVendorOAuthBindings(required: VendorDependencies): OAuthHo
     return {
         authorize(input, options) {
             const metadata = required.providers.get(input.request.pluginId);
+            if (metadata && 'registrationEndpoint' in metadata) return exchangeBoundary({ deadline: required.deadline, run: async signal => {
+                const registered = await lockedPublicClient({ dependencies: required, input, metadata }, { ...options, signal });
+                return registered.ok ? required.standard.authorize(input, { ...options, signal }) : registered;
+            } }, options);
             if (!metadata || !('exchange' in metadata)) return required.standard.authorize(input, options);
             return exchangeBoundary({ deadline: required.deadline, run: signal => authorizePlugin({ dependencies: required, input, metadata }, { ...options, signal }) }, options);
         },
@@ -209,4 +213,56 @@ function admissionError(_required: Record<string, never>): OAuthError {
 }
 function denied(required: { code: AppError['code'] }): { ok: false; error: AppError } {
     return { ok: false, error: { code: required.code, message: 'Sign-in unavailable; check the app configuration and the exact callback URI (Strict Mode/Enforce HTTPS may reject local HTTP).', retryable: false } };
+}
+
+/** Register only a missing or changed redirect, sealing the public client in the existing purpose record.
+ * @complexity One bounded guarded registration at most, no retry; fixed sealed repository I/O.
+ */
+async function ensurePublicClient(required: { dependencies: VendorDependencies; input: Parameters<OAuthHostBindings['authorize']>[0];
+    metadata: Extract<IntegrationOAuthProvider, { registrationEndpoint: string }> }, optional?: CallOptions): Promise<Outcome<void>> {
+    const { dependencies, input, metadata } = required;
+    const pluginId = input.request.pluginId;
+    const fields = ['registeredRedirectUri'];
+    const saved = await readCredentialOAuthClient({ ...dependencies, context: { ...input.context, principal: { kind: 'service', serviceId: 'oauth-client' } }, pluginId, clientFields: fields }, optional);
+    if (!saved.ok) return saved;
+    if (saved.value?.registeredRedirectUri === input.request.returnUri) return { ok: true, value: undefined };
+    const http = registrationHttp({ dependencies, context: input.context }, optional);
+    const discovered = await fetchAuthorizationServerMetadata({ ...http, issuer: new URL(metadata.resource).origin }, { timeoutMs: 15000 });
+    if (discovered.authorizationEndpoint !== metadata.provider.authorizationEndpoint || discovered.tokenEndpoint !== metadata.provider.tokenEndpoint || discovered.registrationEndpoint !== metadata.registrationEndpoint) return denied({ code: 'protocol_mismatch' });
+    const client = await registerOAuthClientDynamically({ ...http, registrationEndpoint: metadata.registrationEndpoint,
+        scopes: metadata.provider.defaultScopes,
+        options: { clientDisplayName: 'Open Marketing', softwareId: 'io.github.ainsep.openmarketing', redirectUris: [input.request.returnUri] } }, { tokenEndpointAuthMethod: 'none', timeoutMs: 15000 });
+    optional?.signal?.throwIfAborted();
+    const connectionId = 'oauth-client.' + pluginId;
+    const previous = await dependencies.repo.getSecret({ context: { ...input.context, principal: { kind: 'service', serviceId: 'oauth-client' } }, connectionId }, optional);
+    if (!previous.ok) return previous;
+    const reference = { scope: input.context.scope, connectionId, version: (previous.value?.reference.version ?? 0) + 1 };
+    const secret = await dependencies.sealer.seal({ reference, plaintext: 'om.oauth.client.v1:' + JSON.stringify({ clientId: client.clientId, registeredRedirectUri: input.request.returnUri }) }, optional);
+    if (!secret.ok) return secret;
+    const stored = await dependencies.repo.store({ context: input.context, reference, secret: secret.value, pluginId }, optional);
+    return stored.ok ? { ok: true, value: undefined } : stored;
+}
+
+/** Serialize first registration per scoped plugin without recursively taking its credential read lock. */
+async function lockedPublicClient(required: Parameters<typeof ensurePublicClient>[0], optional?: CallOptions): Promise<Outcome<void>> {
+    const acquired = await required.dependencies.locks.acquire({ reference: { scope: required.input.context.scope,
+        connectionId: 'registration.' + required.input.request.pluginId, version: 1 } }, optional);
+    if (!acquired.ok) return acquired;
+    try { return await ensurePublicClient(required, optional); }
+    finally {
+        const released = await required.dependencies.locks.release({ lockId: acquired.value.lockId });
+        if (!released.ok) throw new Error('OAuth registration lease release failed');
+    }
+}
+
+/** Jini owns discovery/registration parsing and limits; this host wrapper adds trace and cancellation. */
+function registrationHttp(required: { dependencies: VendorDependencies; context: CallContext }, optional?: CallOptions): OAuthHttpPorts {
+    return { guard: required.dependencies.http.guard, fetchFn(input, init) {
+        const headers = new Headers(init?.headers);
+        headers.set('x-om-correlation-id', required.context.correlationId);
+        headers.set('x-om-trace-id', required.context.traceId);
+        if (required.context.runId) headers.set('x-om-run-id', required.context.runId);
+        const signals = [init?.signal, optional?.signal].filter((signal): signal is AbortSignal => !!signal);
+        return required.dependencies.http.fetchFn(input, { ...init, headers, signal: AbortSignal.any(signals) });
+    } };
 }

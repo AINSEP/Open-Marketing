@@ -19,7 +19,7 @@ export type AssetProvenance = {
     readonly reservationId?: string;
 };
 /** URL ingestion uses public Jini import services behind the injected outbound guard. */
-export type AssetImportRequest = { readonly sourceUrl: string; readonly operationId: string; readonly expectedDigest: string; readonly provenance: AssetProvenance };
+export type AssetImportRequest = { readonly sourceUrl: string; readonly operationId: string; readonly expectedDigest?: string; readonly provenance: AssetProvenance };
 /** Estimated, observed and linked corrective costs survive absent or delayed output. */
 export type AssetCost = { readonly observationId: string; readonly operationId: string; readonly amount: Money; readonly kind: 'estimated' | 'actual' | 'correction'; readonly correctionOf?: string };
 /** Named, versioned Jini transforms supply non-destructive placement crops. */

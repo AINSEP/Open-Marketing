@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAesGcmSecretSealer, createCredentialBroker, createMemoryCredentialAudit, createMemoryCredentialLock, createMemoryCredentialRepo, createMemorySecretSealer, readCredentialAccess } from "../index.js";
+import { createAesGcmSecretSealer, createCredentialBroker, createJiniCredentialRefresh, createMemoryCredentialAudit, createMemoryCredentialLock, createMemoryCredentialRepo, createMemorySecretSealer, readCredentialAccess } from "../index.js";
 import { createJiniFixture, createTokenRecord, expiredTokens } from "./jini-fixture.js";
 import { configuration, context, hostContext, reference, value } from "./fixtures.js";
 
@@ -116,4 +116,26 @@ describe("completed refresh cancellation regression", () => {
     key.resolve();
     expect(value({ outcome: await delayed.open({ reference, secret: value({ outcome: await sealed }) }) })).toBe("original");
   });
+});
+
+it('uses Jini refresh coordination with a lease and persists sealed rotation before returning to the broker', async () => {
+  const h = createJiniFixture({ body: { access_token: 'rotated', refresh_token: 'rotated-refresh', token_type: 'Bearer', expires_in: 3600 } });
+  const repo = createMemoryCredentialRepo({}); const locks = createMemoryCredentialLock({});
+  const secret = value({ outcome: await h.sealer.seal({ reference, plaintext: 'om.oauth.v1:' + JSON.stringify(expiredTokens) }) });
+  value({ outcome: await repo.store({ context, reference, secret, pluginId: 'plugin' }) });
+  let leases = 0; let releases = 0;
+  const refresh = createJiniCredentialRefresh({ ...h.dependencies, refreshStorage: { repo, leases: {
+    async acquire(input, options) { leases++; return locks.acquire(input, options); },
+    async release(input, options) { releases++; return locks.release(input, options); },
+  } } });
+  const broker = createCredentialBroker({ repo, locks, sealer: h.sealer, audit: createMemoryCredentialAudit({}), refresh });
+  const results = await Promise.all([1, 2].map(index => broker.use({ context: hostContext, reference, operationId: 'refresh-' + index })));
+  expect(results[0]).toMatchObject({ ok: true, value: { version: 2 } });
+  expect(results[1]).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(h.requests).toHaveLength(1); expect(leases).toBe(1); expect(releases).toBe(1);
+  const saved = value({ outcome: await repo.getSecret({ context: hostContext, connectionId: reference.connectionId }) })!;
+  expect(saved.reference.version).toBe(2);
+  expect(JSON.stringify(saved)).not.toMatch(/rotated-refresh|sensitive-refresh-token/);
+  expect(await broker.use({ context: hostContext, reference: saved.reference, operationId: 'after-refresh' })).toMatchObject({ ok: true });
+  expect(h.requests).toHaveLength(1);
 });
