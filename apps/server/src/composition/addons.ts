@@ -13,7 +13,7 @@ import { createNodeSkillFilesystem, createSkillInstaller, createSkillLayout, cre
 import type { SkillZipSdkPort, YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import { createPluginContributionRegistry } from '@jini-ai/plugins/host';
 import type { DefinedPlugin, ManifestHostPorts, PluginActivationRepoPort, PluginTierPolicy } from '@jini-ai/plugins/host';
-import { snapshotPluginModuleGraph, snapshotSitePluginPackage } from '@jini-ai/plugins/host/node';
+import { sitePluginRoot, snapshotPluginModuleGraph, snapshotSitePluginPackage } from '@jini-ai/plugins/host/node';
 import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema } from '@open-marketing/contracts';
@@ -29,6 +29,7 @@ import { createExternalMcpStore } from '../external-mcp.js';
 import type { ExternalMcpSessions } from '../external-mcp.js';
 import { createChartAssets, handleChartAssetRequest } from '../inbound/chart-assets.js';
 import type { HttpRequest } from '../ports.js';
+import type { InspectableAddons } from '../inbound/addons.js';
 import type { AgentPluginState } from './agent-plugin-backends.js';
 import { parseCredentialCardManifest } from '../integration-credential-cards.js';
 
@@ -117,8 +118,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const scopedRepo = { list: async (input: { context: CallContext }) => { assertScope(input); return repo.list(input); },
         save: async (input: Parameters<typeof repo.save>[0]) => { assertScope(input); await repo.save(input); },
         remove: async (input: Parameters<typeof repo.remove>[0]) => { assertScope(input); await repo.remove(input); } };
-    const addons = createPluginService({ repo: scopedRepo, packages, ids: { next: () => required.effects.ids.newId() }, observer: required.observer, audit: required.audit, runningJobs: required.runningJobs,
+    const service = createPluginService({ repo: scopedRepo, packages, ids: { next: () => required.effects.ids.newId() }, observer: required.observer, audit: required.audit, runningJobs: required.runningJobs,
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
+    const addons: InspectableAddons = { ...service, packageDirectory };
     return { addons, externalMcp, registry, charts,
         /** Installed data includes disabled/uploaded packages; no contribution admission or imports. */
         readCredentialCards: (input: { context: CallContext; pluginId: string }) => addonBoundary({ ...input, dependencies: required, operation: 'addons.credential-cards', run: async () => {
@@ -216,6 +218,28 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         }
         checked({ result: await addons.install({ context: required.context, request: { kind: 'plugin', upload: { kind: 'files',
             files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } } }) });
+    }
+
+    /** Resolve only retained catalog identities through the existing installer layouts.
+     * Bundled and uploaded Agent Plugins share the current-revision resolver; disabled packages
+     * remain inspectable. Jini's bounded reader checks realpath containment before traversal.
+     */
+    async function packageDirectory(input: Parameters<NonNullable<InspectableAddons['packageDirectory']>>[0]) {
+        assertScope(input);
+        const row = (await repo.list({ context: input.context })).find(row => row.kind === input.query.kind && row.id === input.query.id);
+        if (!row) throw new Error('Package unavailable');
+        if (row.kind === 'agent-plugin') {
+            const plugin = await credentialPackage({ pluginId: row.id, catalog: row });
+            return { rootDir: plugin.packageRoot, containerDir: world.root };
+        }
+        if (row.kind === 'plugin') {
+            const installDir = join(root, 'plugins');
+            return { rootDir: sitePluginRoot({ installDir, id: row.id, version: row.version }), containerDir: installDir };
+        }
+        const skill = (await skillInstaller.listManagedSkills({ workspaceId: scopeId })).find(skill => skill.toolId === row.id);
+        if (!skill) throw new Error('Package unavailable');
+        const location = skillLayout.resolve({ workspaceId: scopeId });
+        return { rootDir: join(location.workspaceRoot, skill.name), containerDir: location.workspaceRoot };
     }
 
     function assertScope(input: { context: CallContext }): void {

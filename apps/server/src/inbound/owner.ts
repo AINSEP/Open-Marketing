@@ -1,7 +1,7 @@
 import { handleAddonRequest } from './addons.js';
 import { handleIntegrationRequest } from './integrations.js';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import type { PluginService } from '@open-marketing/plugins';
+import type { InspectableAddons } from './addons.js';
 import type { Integrations } from '../integrations.js';
 /** Owner HTTP translation. Authentication/scope are supplied by the local server dispatcher. */
 import { z } from 'zod';
@@ -44,7 +44,7 @@ export interface OwnerServices {
     };
     media?: Pick<MediaLibrary, 'uploadImage'>;
     conversations?: Conversations;
-    addons?: PluginService;
+    addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     integrations?: Integrations;
     tokenPaste?: ReturnType<typeof import('../integration-connection-card.js').createTokenPaste>;

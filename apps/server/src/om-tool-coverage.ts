@@ -8,6 +8,7 @@ export type ToolCoverageRow = { capability: string; tool: string | null; access:
 /** Transports/authenticated credential ingress are deliberately outside the agent catalog. */
 export const ownerRouteDisposition = {
     tools: 'Catalog transport', describeTool: 'Catalog transport', callTool: 'Catalog dispatcher transport', toolOperation: 'Catalog operation transport',
+    addonPackageFiles: 'Owner-only package file inspection in Studio; private files are hidden',
     addons: 'catalog', addonInstall: 'catalog', addonSetEnabled: 'catalog', addonUninstall: 'catalog',
     integrations: 'catalog', integrationConnect: 'Owner credential ingress; use /addons/integrations or om integrations connect --token-stdin', integrationDisconnect: 'catalog',
     chartProviders: 'catalog',

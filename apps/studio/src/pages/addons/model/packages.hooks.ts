@@ -131,7 +131,7 @@ function usePackageInspection(required: PackagePageProps) {
 
 /** Uses the authenticated API port; a host without inspection fails visibly. */
 async function readPackageFiles(required: { api: StudioApiPort; addon: AddonSummary; signal: AbortSignal }): Promise<Outcome<AddonPackageFiles>> {
-  const api = required.api.addons as (NonNullable<StudioApiPort['addons']> & { packageFiles?: (input: { query: { id: string; kind: AddonKind }; signal: AbortSignal }) => Promise<Outcome<AddonPackageFiles>> }) | undefined;
+  const api = required.api.addons;
   try {
     if (api?.packageFiles) return await api.packageFiles({ query: { id: required.addon.id, kind: required.addon.kind }, signal: required.signal });
   } catch { /* A disconnected response has the same plain recovery as a failed read. */ }

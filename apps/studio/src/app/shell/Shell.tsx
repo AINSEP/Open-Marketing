@@ -1,7 +1,7 @@
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { TooltipLayer } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
-import { WorkspaceCanvas } from "../../widgets/workspace-canvas/index.js";
+import { WorkspaceCanvas, AlertsFeed, ActivityEvidence } from "../../widgets/workspace-canvas/index.js";
 import { PluginsPage, AgentPluginsPage, SkillsPage, IntegrationsPage } from "../../pages/addons/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS } from "../../shared/navigation/index.js";
@@ -12,6 +12,7 @@ import { AppearancePicker } from "./AppearancePicker.js";
 import { TrackingPage } from "../../pages/tracking/index.js";
 import { LeadsPage } from "../../pages/leads/index.js";
 import { MeasurePage } from "../../pages/measure/index.js";
+import { MeasureSections, SettingsSections, ActivitySections } from "../../pages/sections/index.js";
 
 /** One operator application: feature rail, central canvas, global docked assistant. */
 export function Shell(props: ShellProps) {
@@ -24,10 +25,10 @@ export function Shell(props: ShellProps) {
     <main id="workspace-canvas" className="workspace-main" tabIndex={-1} aria-label="Workspace canvas" data-agent-page={shell.target}>
       <div className="canvas-content"><header className="page-heading"><div><span className="eyebrow">{shell.sidebar.groupLabel}</span><h1 tabIndex={-1} ref={shell.headingRef}>{shell.page.label}</h1><p>{shell.page.description}</p></div><span className="mode-badge" role="status" data-state={shell.connection.state}>{shell.connection.badge}</span></header>
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
-        {shell.target === "settings" && <><AppearancePicker appearance={shell.appearance} /><Events api={props.api} runtime={props.runtime} /></>}
-        {shell.target === "measure" && <><TrackingPage api={props.api} runtime={props.runtime} /><MeasurePage api={props.api} runtime={props.runtime} /></>}
-        {shell.target === "activity" && <LeadsPage api={props.api} runtime={props.runtime} />}
-        {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} /> : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">Opening your workspace…</p>}
+        {shell.target === "settings" && <SettingsSections appearance={<AppearancePicker appearance={shell.appearance} />} allowance={shell.snapshot && <WorkspaceCanvas target="settings" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} developer={<Events api={props.api} runtime={props.runtime} />} />}
+        {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
+        {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <ActivityEvidence target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
+        {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} /> : ["measure", "settings", "activity"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">Opening your workspace…</p>}
       </div>
     </main>
     <OMChatPane session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
