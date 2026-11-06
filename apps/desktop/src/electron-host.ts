@@ -19,7 +19,17 @@ const studioUrlSchema = z.url().max(2048).refine(value => {
  if (url.protocol === "https:") return true;
  return url.protocol === "http:" && url.hostname === "127.0.0.1" && Number(url.port) > 0;
 });
-const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+/** Chat cards load from this one page at localhost on the Studio server's port; none for remote Studio. */
+function cardPage(required: { origin: string }): string | undefined {
+ const url = new URL(required.origin);
+ return url.protocol === "http:" && url.hostname === "127.0.0.1" ? "http://localhost:" + url.port + "/sandbox-proxy" : undefined;
+}
+
+function windowPolicy(required: { origin: string }): string {
+ const page = cardPage(required);
+ return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-src " + (page ?? "'none'") + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+}
 
 /** Center a 1360×900 default within the primary work area, including its origin.
  * Jini's restore helper only checks saved overlap; it does not cap or center in a work area.
@@ -76,15 +86,19 @@ function sameOrigin(required: { url: string; origin: string }): boolean {
  * Replaces every casing of CSP so the server cannot accidentally weaken the shell policy.
  * @complexity O(h) response header copying; bounded browser response metadata.
  */
+function allowedUrl(required: { url: string; origin: string }): boolean {
+ return sameOrigin(required) || required.url === cardPage(required);
+}
+
 function secureSession(required: { session: Session; origin: string }): void {
  required.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
  required.session.setPermissionCheckHandler(() => false);
  required.session.webRequest.onBeforeRequest((details, callback) => {
-  callback({ cancel: !sameOrigin({ url: details.url, origin: required.origin }) });
+  callback({ cancel: !allowedUrl({ url: details.url, origin: required.origin }) });
  });
  required.session.webRequest.onHeadersReceived((details, callback) => {
   const headers = Object.fromEntries(Object.entries(details.responseHeaders ?? {}).filter(([name]) => name.toLowerCase() !== "content-security-policy"));
-  callback({ responseHeaders: { ...headers, "Content-Security-Policy": [csp] } });
+  callback({ responseHeaders: details.url === cardPage(required) ? details.responseHeaders : { ...headers, "Content-Security-Policy": [windowPolicy(required)] } });
  });
 }
 
@@ -99,7 +113,7 @@ function secureWindow(required: { window: BrowserWindow; origin: string }): void
  contents.on("will-navigate", (event, url) => guard({ event, url }));
  contents.on("will-redirect", (event, url) => guard({ event, url }));
  contents.on("will-frame-navigate", event => {
-  if (!sameOrigin({ url: event.url, origin: required.origin })) event.preventDefault();
+  if (!allowedUrl({ url: event.url, origin: required.origin })) event.preventDefault();
  });
 }
 

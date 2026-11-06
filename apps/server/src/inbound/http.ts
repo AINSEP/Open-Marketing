@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
+import { isSandboxProxyRequest } from './sandbox-proxy.js';
 
 /** Node effects are created only at composition; schedule is a cancellable shutdown deadline. */
 export interface HttpEffects {
@@ -150,6 +151,7 @@ function waitForDrain(required: { outgoing: ServerResponse }): Promise<void> {
 function trustedOrigin(required: { request: HttpRequest; origin: string; publicOrigin?: string }): boolean {
     const { request, origin, publicOrigin } = required;
     if (request.headers?.host === new URL(origin).host) return request.headers.origin === undefined || request.headers.origin === origin;
+    if (isSandboxProxyRequest({ request, origin })) return true;
     if (!publicOrigin || request.headers?.host !== new URL(publicOrigin).host || !publicRoute({ request })) return false;
     return request.headers.origin === publicOrigin || (request.method === 'GET' && request.headers.origin === undefined);
 }

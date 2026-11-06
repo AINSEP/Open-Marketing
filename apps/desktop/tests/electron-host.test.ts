@@ -114,7 +114,20 @@ it("replaces conflicting CSP headers while preserving unrelated headers", async 
  const headers = callback.mock.calls[0][0].responseHeaders;
  expect(headers["Content-Type"]).toEqual(["text/html"]);
  expect(headers).not.toHaveProperty("content-security-policy");
- expect(headers["Content-Security-Policy"]).toEqual(["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"]);
+ expect(headers["Content-Security-Policy"]).toEqual(["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-src http://localhost:43210/sandbox-proxy; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"]);
+});
+
+it("lets only the card page through, under the server's own policy", async () => {
+ const adapter = fixture();
+ await adapter.host.open(opening);
+ const card = "http://localhost:43210/sandbox-proxy";
+ const allowed = (url: string) => { const callback = vi.fn(); adapter.session.webRequest.onBeforeRequest.mock.calls[0][0]!({ url } as Parameters<RequestGuard>[0], callback); return callback.mock.calls[0][0].cancel === false; };
+ expect(allowed(card)).toBe(true);
+ for (const url of [card + "?x=1", "http://localhost:43210/", "http://localhost:1/sandbox-proxy", "data:text/html,x"]) expect(allowed(url)).toBe(false);
+ const responseHeaders = { "Content-Security-Policy": ["default-src 'none'"] };
+ const callback = vi.fn();
+ adapter.session.webRequest.onHeadersReceived.mock.calls[0][0]!({ url: card, responseHeaders } as unknown as Parameters<HeaderGuard>[0], callback);
+ expect(callback.mock.calls[0][0].responseHeaders).toEqual(responseHeaders);
 });
 
 it.each(["http://om.example", "http://127.0.0.1.evil.example:1234", "https://owner:secret@om.example", "file:///tmp/index.html", "bad-url"])("rejects %s without constructing a session/window", async studioUrl => {
