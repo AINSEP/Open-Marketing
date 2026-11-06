@@ -78,7 +78,9 @@ export function createIntegrationConnectionCard(required: Dependencies): OmToolD
             const manifest = await required.readCredentialCards({ context, pluginId: parsed.data.pluginId });
             if (!manifest.ok) return manifest;
             const card = manifest.value.credentialCards.find(card => card.target === parsed.data.target);
-            if (!card || !cardKinds.includes(card.saveKind))
+            // App setup only serves browser sign-in; a plugin with a token card connects through that instead.
+            const tokenInstead = card?.saveKind === 'oauth-client' && manifest.value.credentialCards.some(other => other.saveKind === 'api-key');
+            if (!card || !cardKinds.includes(card.saveKind) || tokenInstead)
                 return refusal({ message: unsupportedTarget({ requested: parsed.data.target, cards: manifest.value.credentialCards }) });
             const tool = defineSecretCardTool<CredentialCard, Saved, { status: string; connectionId?: string }>({
                 toolId: 'integrations_request_connection', prepare: async () => card,
