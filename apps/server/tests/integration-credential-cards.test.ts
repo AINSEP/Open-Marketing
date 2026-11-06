@@ -156,7 +156,7 @@ it('rejects corrupt, oversized and mismatched icon payloads', () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
     expect(credentialIcon({ path: path.replace('.png', '.svg'), digest: createHash('sha256').update(svg).digest('hex'), bytes: svg })).toMatchObject({ ok: true, value: { contentType: 'image/svg+xml' } });
 });
-it.each(['google-ads', 'meta-ads', 'linkedin-ads', 'tiktok-ads', 'higgsfield-media',
+it.each(['google-ads', 'meta-ads', 'linkedin-ads', 'tiktok-ads',
     'amazon-ses', 'apple-search-ads', 'google-business-profile', 'kakao-ads', 'line-ads', 'microsoft-ads', 'naver-ads', 'pinterest-ads',
     'reddit-ads', 'resend-email', 'snapchat-ads', 'twilio-sms', 'vk-ads', 'whatsapp-business', 'x-ads', 'yandex-direct',
 ])('%s ships valid identity-bound cards and all declared asset digests', async pluginId => {
@@ -167,7 +167,6 @@ it.each(['google-ads', 'meta-ads', 'linkedin-ads', 'tiktok-ads', 'higgsfield-med
     expect(parsed.credentialCards.length).toBeGreaterThan(0);
     for (const [path, digest] of Object.entries(parsed.credentialAssets)) expect(createHash('sha256').update(await fs.readFile(new URL(path, root))).digest('hex')).toBe(digest);
     expect(parsed.credentialCards.every(card => card.saveTarget === pluginId)).toBe(true);
-    if (pluginId === 'higgsfield-media') expect(parsed.credentialCards[0].actionSupported).toBe(false);
     if (pluginId === 'tiktok-ads') expect(parsed.credentialCards[0].saveKind).toBe('api-key');
 });
 

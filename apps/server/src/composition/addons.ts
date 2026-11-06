@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { createAgentPluginLayout, createAgentPluginLifecycle, parseAgentPluginManifest } from '@jini-ai/agent-plugins/lifecycle';
@@ -32,6 +32,7 @@ import type { HttpRequest } from '../ports.js';
 import type { InspectableAddons } from '../inbound/addons.js';
 import type { AgentPluginState } from './agent-plugin-backends.js';
 import { parseCredentialCardManifest } from '../integration-credential-cards.js';
+import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.js';
 
 /** Native effects are created ONLY here; tests inject temporary roots/readers/clock/ids.
  * YAML and executable module loading are supplied by composition; no new dependency is installed.
@@ -57,7 +58,7 @@ export type AddonEffects = ReturnType<typeof createNodeAddonEffects>;
  * @complexity <=1000 catalog entries, <=100 MCP rows; no vendor calls on disabled bundled load.
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; stateRoot: string; projectRoot: string;
-    clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort; runningJobs: AddonDependencies['runningJobs'] }) {
+    registryPackages?: readonly string[]; clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort; runningJobs: AddonDependencies['runningJobs'] }) {
     const scopeId = scopeKey({ context: required.context });
     const root = join(required.stateRoot, 'addons', scopeId);
     const repo = createSqlAddonRepository({ db: required.db });
@@ -135,7 +136,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             assertScope(input);
             const plugin = await credentialPackage(input);
             const path = 'io.github.ainsep.openmarketing/oauth.json';
-            if (!plugin.files.includes(path)) return { ok: true, value: null };
+            if (!plugin.files.includes(path)) { const overlay = await hostOverlay({ pluginId: input.pluginId }); return { ok: true, value: overlay ? JSON.stringify(overlay.oauth) : null }; }
             return { ok: true, value: Buffer.from(await credentialFile({ plugin, path, maxBytes: 16384 })).toString('utf8') };
         } }),
         /** Binary reader preserves PNG bytes. The installed file list and containment own paths. */
@@ -189,7 +190,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
             for (const id of chartIds) { builtInCharts.add(id); await seedChartPlugin({ id }); }
             await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
-                sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
+                registryPackages: required.registryPackages, sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
             const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
             const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
             for (const plugin of installed) await seedSummary({ plugin, enabled: activation.plugins[plugin.pluginId]?.enabled === true });
@@ -289,13 +290,24 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return required.effects.skillFilesystem.readFile({ path, maxBytes: input.maxBytes });
     }
 
-    async function credentialManifest(input: { plugin: InstalledAgentPlugin }): Promise<string> { return Buffer.from(await credentialFile({ plugin: input.plugin, path: 'plugin.json', maxBytes: 65536 })).toString('utf8'); }
+    async function hostOverlay(input: { pluginId: string }) {
+        try {
+            const bytes = await required.effects.skillFilesystem.readFile({ path: join(required.projectRoot, 'content/agent-plugin-overlays', input.pluginId + '.json'), maxBytes: 16384 });
+            return hostOverlaySchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8')));
+        } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+    }
+    async function credentialManifest(input: { plugin: InstalledAgentPlugin }): Promise<string> {
+        const raw = Buffer.from(await credentialFile({ plugin: input.plugin, path: 'plugin.json', maxBytes: 65536 })).toString('utf8');
+        const overlay = await hostOverlay({ pluginId: input.plugin.pluginId });
+        return overlay ? JSON.stringify(projectHostManifest({ manifest: JSON.parse(raw), overlay })) : raw;
+    }
 
     /** Missing declarations grant no capabilities; present but invalid metadata still fails closed. */
     async function agentCapabilities(input: { plugin: InstalledAgentPlugin; metadata: Record<string, unknown> }) {
         const path = 'io.github.ainsep.openmarketing/capabilities.json';
         const provides = input.metadata.provides;
         if (!input.plugin.files.includes(path)) {
+            if (input.metadata.hostedMcp === true) return { admitted: input.metadata.admitted === true, capabilities: [] };
             const modelOnly = Array.isArray(provides) && provides.length === 1 && provides[0] === 'model';
             return { admitted: modelOnly, capabilities: [] };
         }
@@ -306,8 +318,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     async function provisionInstalled(input: { installed: InstalledAgentPlugin }): Promise<void> {
         if (!input.installed.files.includes('mcp.json')) return;
         const text = await lifecycle.readTrustedPluginFile({ plugin: input.installed, filename: 'mcp.json' });
+        const configuration = JSON.parse(text);
         checked({ result: await externalMcp.provision({ context: required.context, pluginId: input.installed.pluginId,
-            revision: input.installed.archiveDigest, configuration: JSON.parse(text) }) });
+            revision: input.installed.archiveDigest, configuration }) });
     }
 
     function agentAdapter(): AddonPackageAdapter {
@@ -353,7 +366,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 if (!input.skill) return { effects, skills };
                 const skill = plugin.skills.find(row => row.name === input.skill);
                 if (!skill) throw new Error('Skill missing');
-                return { effects, instructions: await lifecycle.readInstalledSkillMarkdown({ packageRoot: plugin.packageRoot, skillPath: skill.skillPath }), skills };
+                const guidance = (await hostOverlay({ pluginId: plugin.pluginId }))?.guidance;
+                return { effects, instructions: (guidance ? guidance + '\n\n' : '') + await lifecycle.readInstalledSkillMarkdown({ packageRoot: plugin.packageRoot, skillPath: skill.skillPath }), skills };
             },
         };
     }
@@ -428,16 +442,18 @@ const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cac
  * @complexity O(selected source bytes + files log files), <=1000 packages, <=32 MiB/package.
  */
 async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout;
-    workspaceId: string; sourceRoot: string; effects: AddonEffects }): Promise<void> {
+    workspaceId: string; sourceRoot: string; registryPackages?: readonly string[]; effects: AddonEffects }): Promise<void> {
     const world = required.layout.forWorkspace({ workspaceId: required.workspaceId });
     const migration = await required.lifecycle.migratePluginLayout({ workspaceId: required.workspaceId });
     if (!migration.complete) throw new Error('Bundled plugin layout migration incomplete');
     await required.lifecycle.assertAgentPluginActivationsWritable({ workspaceRoot: world.root });
     const entries = await bundledSourceEntries({ effects: required.effects, path: required.sourceRoot });
+    const sources = entries.filter(entry => entry.isDirectory() && !isBundledArtifact({ name: entry.name })).map(entry => join(required.sourceRoot, entry.name));
+    for (const specifier of required.registryPackages ?? []) sources.push(dirname(createRequire(import.meta.url).resolve(specifier)));
     if (entries.length > 1000) throw new RangeError('Bundled plugin catalog cap');
     const seeded: { pluginId: string; archiveDigest: string }[] = [];
-    for (const entry of entries.filter(entry => entry.isDirectory() && !isBundledArtifact({ name: entry.name }))) {
-        const source = await readBundledPackage({ effects: required.effects, sourceDir: join(required.sourceRoot, entry.name) });
+    for (const sourceDir of sources) {
+        const source = await readBundledPackage({ effects: required.effects, sourceDir });
         if (!source) continue;
         const archive = Buffer.from(source.revision, 'hex');
         const archiveDigest = createHash('sha256').update(archive).digest('hex');
