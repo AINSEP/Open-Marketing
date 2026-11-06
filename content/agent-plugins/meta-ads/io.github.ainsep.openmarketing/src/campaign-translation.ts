@@ -129,10 +129,11 @@ async function liveMetadata(required: CampaignTranslationInput, optional?: CallO
   if (pageId !== undefined && !vendorIdSchema.safeParse(pageId).success) return failure({ code: "invalid_input", message: "Meta Page ID must be valid" });
   const pages = await read({ path: pageId ?? "me/accounts", fields: "id,name" });
   if (!pages.ok) return pages;
-  const rows = parse({ schema: z.object({ data: z.array(z.object({ id: vendorIdSchema, name: z.string().max(200) })).max(100), paging: z.object({ next: z.string().optional() }).optional() }), input: pageId === undefined ? pages.value : { data: [pages.value] } });
+  const pageSchema = pageId === undefined ? z.object({ id: vendorIdSchema, name: z.string().max(200) }) : z.object({ id: vendorIdSchema });
+  const rows = parse({ schema: z.object({ data: z.array(pageSchema).max(100), paging: z.object({ next: z.string().optional() }).optional() }), input: pageId === undefined ? pages.value : { data: [pages.value] } });
   if (!rows.ok) return failure({ code: "invalid_input", message: pageId === undefined
     ? "Meta Page list must contain valid Page IDs and names; top-level keys: " + JSON.stringify(Object.keys(pages.value !== null && typeof pages.value === "object" ? pages.value : {}))
-    : "Meta Page must contain a valid Page ID and name" });
+    : "Meta Page must contain a valid Page ID; top-level keys: " + JSON.stringify(Object.keys(pages.value !== null && typeof pages.value === "object" ? pages.value : {})) });
   if (pageId !== undefined && rows.value.data[0].id !== pageId) return failure({ code: "conflict", message: "Meta Page ID differs from options.pageId" });
   if (rows.value.paging?.next) return failure({ code: "conflict", message: "Meta Pages truncated; select a connection with a complete Page list" });
   const matches = rows.value.data;
