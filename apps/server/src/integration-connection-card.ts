@@ -57,7 +57,7 @@ async function saveConnection(required: { dependencies: Pick<Dependencies, 'inte
     const result = card.saveKind === 'oauth-client'
         ? await dependencies.integrations.setOAuthClient({ context, request: { pluginId: card.pluginId, client: values } }, { signal })
         : await dependencies.integrations.connect({ context, request: { pluginId: card.pluginId, connectionId,
-            plaintext: card.saveKind === 'api-key' ? z.string().min(1).max(32768).parse(values.token) : JSON.stringify(values) } }, { signal });
+            plaintext: card.saveKind === 'api-key' ? z.string().min(1).max(32768).parse(values.token) : JSON.stringify(values), replace: true } }, { signal });
     if (!result.ok) throw new Error('Connection save refused');
     const enabled = await dependencies.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: card.pluginId, enabled: true } }, { signal });
     if (!enabled.ok) throw new Error('Connection saved; plugin enable failed. Review Integrations.');

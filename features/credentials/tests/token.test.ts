@@ -127,6 +127,17 @@ describe.each(["memory", "sql"] as const)("paste-token via %s", kind => {
     } finally { f.dispose(); }
   });
 
+  it("replaces a connected token only on an explicit request, for the same plugin, never a revoked ID", async () => {
+    const f = fixture({ kind });
+    try {
+      value({ outcome: await connectCredentialToken({ ...f, ...request }) });
+      expect(await connectCredentialToken({ ...f, ...request, plaintext: "second-fixture-token", pluginId: "another-plugin", replace: true })).toMatchObject({ ok: false, error: { code: "conflict" } });
+      expect(await connectCredentialToken({ ...f, ...request, plaintext: "second-fixture-token", replace: true })).toMatchObject({ ok: true, value: { status: "connected" } });
+      value({ outcome: await f.repo.revoke({ context, connectionId: request.connectionId }) });
+      expect(await connectCredentialToken({ ...f, ...request, plaintext: "third-fixture-token", replace: true })).toMatchObject({ ok: false, error: { code: "conflict" } });
+    } finally { f.dispose(); }
+  });
+
   it("serializes duplicate saves and never restores a revoked ID", async () => {
     const f = fixture({ kind });
     try {
