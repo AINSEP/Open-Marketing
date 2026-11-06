@@ -1,43 +1,28 @@
 /** Owner-only manifest forms; private credentials go directly to the authenticated server API. */
-import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, useMailProvider, useConversionSettings } from '../model/integrations.hooks.js';
+import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, useMailProvider } from '../model/integrations.hooks.js';
 import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, PluginCardRow } from '../model/integrations.hooks.js';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { ConversionGrants } from './ConversionGrants.js';
 import { MessageComposer } from './MessageComposer.js';
-import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 
-export function IntegrationsPage(props: IntegrationsPageProps) {
-  const page = useIntegrations(props);
-  return <section data-page="addons-integrations" aria-label="Integrations">
-    <PageTabs page="/addons/integrations" tabs={[
-      { id: 'connect', label: 'Connect', icon: <PageTabIcon path="M9 2v6 M15 2v6 M6 8h12v5a6 6 0 0 1-12 0z M12 19v3" />, content: <>
-    <p>Choose a service to connect, or ask the assistant to help you set it up.</p>
-    <button type="button" className="integration-ask-connect" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integrations-ask-connect">Ask the assistant to connect</button>
-    <div className="integration-grid">{page.pluginRows.map(renderPlugin)}</div>
-    <section className="settings-card" aria-label="Connections"><h2>Connections</h2>
-      <button type="button" onClick={page.refresh} disabled={page.busy} data-action="integrations_list">Refresh connections</button>
-      {page.updating && <p role="status">Updating connection…</p>}
-      {page.loading && !page.updating && <p role="status">Loading connections…</p>}
-      {page.error && <p role="alert" className="error-notice">{page.error}</p>}
-      {page.notice && <p role="status">{page.notice}</p>}
-      {!page.items.length && !page.error && !page.loading && <p>Connected accounts will appear here. Choose a service above to get started.</p>}
-      <ul>{page.rows.map(renderConnection)}</ul>
-      {page.cursor && <button type="button" onClick={page.next} disabled={page.busy} data-action="integrations_list">Next page</button>}
-    </section>
-      </> },
-      { id: 'advanced', label: 'Advanced', icon: <PageTabIcon path="m8 7-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16" />, content: <>
-    {page.items.some(isSavedConnection) ? <section aria-label="Advanced" data-agent-element="integrations-advanced">
-      <MailProviderCard {...props} />
-      {page.messaging.length > 0 && <MessageComposer {...props} connections={page.messaging} connectionsError={page.messagingError} />}
-    </section> : <p>Connect a service to use advanced settings.</p>}
-      </> },
-    ]} />
+/** Advanced tools are composed into Agent Plugins only when a connected capability is usable. */
+export function AdvancedIntegrations(props: IntegrationsPageProps & { page: ReturnType<typeof useIntegrations>; mail: ReturnType<typeof useMailProvider> }) {
+  return <section aria-label="Advanced" data-agent-element="integrations-advanced">
+    <MailProviderCard mail={props.mail} />
+    {props.page.messaging.length > 0 && <MessageComposer {...props} connections={props.page.messaging} connectionsError={props.page.messagingError} />}
+    {props.page.conversionRows.map(renderConversionTools)}
+    {props.page.conversionRows.length > 0 && <ConversionGrants {...props} />}
   </section>;
 }
-function isSavedConnection(row: ConnectionRowProps['connection']) { return row.status === 'saved'; }
+function renderConversionTools(props: OAuthVendorProps) { return <ConversionTools key={props.pluginId} {...props} />; }
+function ConversionTools(props: OAuthVendorProps) {
+  return <section className="settings-card" aria-label={props.label + ' conversion sharing'} data-agent-element="integration-conversion-advanced"><h2>{props.label} conversion sharing</h2>
+    <p>Ask the assistant to configure conversion settings for this service.</p>
+    <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integration-conversion-settings">Ask the assistant to configure conversions</button>
+  </section>;
+}
 /** Labels and connection readiness come from the server's plugin declarations. */
-function MailProviderCard(props: IntegrationsPageProps) {
-  const mail = useMailProvider(props);
+function MailProviderCard({ mail }: { mail: ReturnType<typeof useMailProvider> }) {
   if (!mail.settings?.candidates.some(isConnectedMail)) return null;
   return <section className="settings-card" aria-label="Mail provider"><h2>Mail provider</h2>
     <label>Mail provider<select value={mail.selected} onChange={mail.change} disabled={mail.busy || !mail.settings}>
@@ -68,27 +53,14 @@ function renderWebhook(webhook: ReturnType<typeof useConnectionRow>['webhooks'][
   if (!webhook.url) return <p key={webhook.key} className="muted">Webhook URL unavailable: set OM_PUBLIC_ORIGIN / bind the account</p>;
   return <p key={webhook.key}>Inbound webhook URL <code>{webhook.url}</code> <button type="button" onClick={webhook.copy}>Copy webhook URL</button></p>;
 }
-function renderPlugin(props: OAuthVendorProps) { return <PluginCards key={props.pluginId} {...props} />; }
-/** One plugin owns its status read and existing policy-controlled OAuth lifecycle. */
-function PluginCards(props: OAuthVendorProps) {
-  const plugin = useOAuthVendor(props);
-  const conversions = useConversionSettings(props);
-  if (!plugin.cardRows.length && !plugin.error) return null;
-  return <section className="settings-card integration-item" aria-label={props.label + ' integration'}>
-    <div className="package-row"><div className="package-detail"><h2>{props.label}</h2></div>
-      <div className="package-actions"><span className="integration-status">{plugin.connectionStatus}</span>
-        <button type="button" onClick={plugin.connect} aria-label={'Connect ' + props.label} aria-expanded={plugin.expanded} data-agent-element="integration-connect">Connect</button>
-      </div>
-    </div>
-    {plugin.expanded && <div>{plugin.cardRows.map(renderCard)}{!plugin.cardRows.length && <p>Ask the assistant to help connect this service. Connection options are not available yet.</p>}</div>}
-    {conversions.declaration && plugin.hasSavedConnection && <details>
-      <summary data-agent-element="integration-conversion-advanced">Advanced</summary>
-      <p>Ask the assistant to configure conversion settings for this service.</p>
-      <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integration-conversion-settings">Ask the assistant to configure conversions</button>
-      <ConversionGrants {...props} />
-    </details>}
-    {plugin.notice && <p role="status">{plugin.notice}</p>}{plugin.error && <p role="alert" className="error-notice">{plugin.error}</p>}
-  </section>;
+/** Existing credential cards and connection actions, now inside their Agent Plugin row. */
+export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[] }) {
+  return <div className="package-connection-details">
+    {props.plugin.cardRows.map(renderCard)}
+    {!props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">Loading connection options…</p> : <p>Ask the assistant to help connect this service. Connection options are not available yet.</p>)}
+    <ul>{props.rows.map(renderConnection)}</ul>
+    {props.plugin.notice && <p role="status">{props.plugin.notice}</p>}{props.plugin.error && <p role="alert" className="error-notice">{props.plugin.error}</p>}
+  </div>;
 }
 /** Render only approved public guidance; unsupported declarations have no form or action. */
 function renderCard(row: PluginCardRow) {
