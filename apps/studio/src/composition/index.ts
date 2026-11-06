@@ -11,13 +11,14 @@ import type { BrowserRoutePort } from "../features/navigate/index.js";
 import { bindPageActions, createStudioPageDriver, createChatSession } from "../features/chat-run/index.js";
 import type { StudioChartHost } from '../features/chart-providers/index.js';
 import { ROUTES } from '../shared/navigation/index.js';
-import type { StudioNavigationTarget } from '@open-marketing/contracts';
+import type { ObserverPort, StudioNavigationTarget } from '@open-marketing/contracts';
 import { applyAppearance } from "../shared/ui/index.js";
 import type { AppearanceHost } from "../shared/ui/index.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
 
 export interface StudioAppDependencies { readonly root: Root; readonly runtime: StudioRuntime; readonly browser: BrowserRoutePort | null; readonly api?: StudioApiPort; readonly appearance?: AppearanceHost;
   readonly doc?: Document;
+  readonly observer?: ObserverPort;
   readonly charts?: StudioChartHost;
   readonly frontend?: { root: HTMLElement; transport: Parameters<typeof bindPageActions>[0]['transport'];
     navigate(required: { page: StudioNavigationTarget }): void; reducedMotion(required: Record<string, never>): boolean;
@@ -39,7 +40,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       const { api, runtime } = instrumentStudioApi({ api: chartAwareApi({ api: required.api ?? createSampleStudioApi({ runtime: required.runtime }), changed: refreshCharts }), runtime: required.runtime, observability: createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
-      const session = createChatSession({ api, runtime, navigate: input => navigation.apply({ input: input.action }),
+      const session = createChatSession({ api, runtime, observer: required.observer, navigate: input => navigation.apply({ input: input.action }),
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken() });
       const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun }) : undefined;
       if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,

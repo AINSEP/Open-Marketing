@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
-import type { StudioApiPort, StudioRuntime, StudioTrace } from './types.js';
+import type { RunEventDelivery, StudioApiPort, StudioRuntime, StudioTrace } from './types.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
 
 interface Dependencies {
@@ -262,24 +262,17 @@ type PollInput = { dependencies: Dependencies; origin: Outcome<string>; runId: s
 /** One cursor stream, bounded by the run deadline/session cancellation; <=8,192 unique events.
  * Poll interval 1s, no retry of failed pages; every request retains the transport's 15s deadline.
  */
-async function* pollEvents(required: PollInput): AsyncIterable<Outcome<import('@open-marketing/contracts').RunEvent>> {
+async function* pollEvents(required: PollInput): AsyncIterable<RunEventDelivery> {
  let after = required.after;
  while (!required.signal.aborted) {
   const page = await requestRunPage({ ...required, after });
   if (!page.ok) { yield* observedPollingFailure({ result: page, signal: required.signal }); return; }
-  yield* deliverPageEvents({ poll: required, events: page.value.events });
+  yield* pageDeliveries({ events: page.value.events });
   after = page.value.events.at(-1)?.sequence ?? after;
   if (page.value.status !== 'running') return;
   const next = await waitForRunPage({ ...required, after });
   if (!next.ok) { yield next; return; }
  }
-}
-
-/** A long page otherwise re-renders the chat in one tick, and React stops it with error 185. */
-const eventsPerRender = 8;
-async function letBrowserRender(required: PollInput): Promise<void> {
- try { await required.dependencies.runtime.timers.wait({ delayMs: 0, signal: required.signal }); }
- catch { /* Abort ends the poll loop on its next check. */ }
 }
 
 function requestRunPage(required: PollInput): Promise<Outcome<z.infer<typeof runPageSchema>>> {
@@ -332,10 +325,9 @@ async function readRunStatus(required: PollInput): Promise<Outcome<Omit<z.infer<
  return failure({ code: 'limit_exceeded', message: 'Run status exceeds the event bound' });
 }
 
-/** Yield each validated event and periodically return control to the browser. */
-async function* deliverPageEvents(required: { poll: PollInput; events: readonly import('@open-marketing/contracts').RunEvent[] }): AsyncIterable<Outcome<import('@open-marketing/contracts').RunEvent>> {
+/** Every event but the page's last says more follow at once, so the consumer renders the page once. */
+function* pageDeliveries(required: { events: readonly import('@open-marketing/contracts').RunEvent[] }): Generator<RunEventDelivery> {
  for (const [index, event] of required.events.entries()) {
-  yield { ok: true, value: event };
-  if ((index + 1) % eventsPerRender === 0) await letBrowserRender(required.poll);
+  yield index < required.events.length - 1 ? { ok: true, value: event, more: true } : { ok: true, value: event };
  }
 }
