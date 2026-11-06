@@ -65,7 +65,7 @@
       "id": "settings",
       "title": "Settings and appearance",
       "summary": "Choose assistant settings, adjust generation allowance and use the bound studio appearance controls.",
-      "explanation": "om_assistant_settings_get and om_assistant_settings_set inspect and change Sandbox/Anthropic model selection; configuration and API keys stay on the server, with owner approval for settings changes. om_allowance_get and om_allowance_set use the configurable daily generation allowance and timezone. For appearance, use connected page tools to navigate to Settings, inspect current elements and use the actual appearance-mode handle; never invent a handle or claim a detached browser changed. Themes use studio tokens, with Light/Dark remembered per origin. Appearance has no separate backend settings tool. Help reads allowance settings only and does not expose model credentials."
+      "explanation": "om_assistant_settings_get and om_assistant_settings_set inspect and change Sandbox/Anthropic model selection; configuration and API keys stay on the server, with owner approval for settings changes. om_allowance_get and om_allowance_set use the configurable daily generation allowance and timezone. For appearance, use connected page tools to navigate to Appearance, inspect current elements and use the actual appearance-mode handle; never invent a handle or claim a detached browser changed. Themes use studio tokens, with Light/Dark remembered per origin. Appearance has no separate backend settings tool. Help reads allowance settings only and does not expose model credentials."
     },
     {
       "id": "build-agent-plugin",

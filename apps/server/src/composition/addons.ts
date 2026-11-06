@@ -120,7 +120,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         remove: async (input: Parameters<typeof repo.remove>[0]) => { assertScope(input); await repo.remove(input); } };
     const service = createPluginService({ repo: scopedRepo, packages, ids: { next: () => required.effects.ids.newId() }, observer: required.observer, audit: required.audit, runningJobs: required.runningJobs,
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
-    const addons: InspectableAddons = { ...service, packageDirectory };
+    const builtInCharts = new Set<string>();
+    const addons: InspectableAddons = { ...service, list: listWithOrigin, packageDirectory };
     return { addons, externalMcp, registry, charts,
         /** Installed data includes disabled/uploaded packages; no contribution admission or imports. */
         readCredentialCards: (input: { context: CallContext; pluginId: string }) => addonBoundary({ ...input, dependencies: required, operation: 'addons.credential-cards', run: async () => {
@@ -186,7 +187,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             await lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId });
             const chartIds = (await bundledSourceEntries({ effects: required.effects, path: join(required.projectRoot, 'content', 'plugins') }))
                 .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
-            for (const id of chartIds) await seedChartPlugin({ id });
+            for (const id of chartIds) { builtInCharts.add(id); await seedChartPlugin({ id }); }
             await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
                 sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
             const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
@@ -201,6 +202,19 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return externalMcp.dispose({ context: required.context });
         } }),
     };
+
+    /** Built-in follows where a package was seeded from; catalog rows store no origin.
+     * @complexity One activation file read per page of <=100 rows; no package reads.
+     */
+    function listWithOrigin(input: Parameters<typeof service.list>[0], options?: Parameters<typeof service.list>[1]): ReturnType<typeof service.list> {
+        return addonBoundary({ ...input, dependencies: required, operation: 'addons.list-origin', run: async () => {
+            const page = await service.list(input, options);
+            if (!page.ok) return page;
+            const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
+            const isBuiltIn = (row: AddonSummary): boolean => row.kind === 'agent-plugin' ? activation.plugins[row.id]?.origin === 'bundled' : row.kind === 'plugin' && builtInCharts.has(row.id);
+            return { ok: true, value: { ...page.value, items: page.value.items.map(row => isBuiltIn(row) ? { ...row, builtIn: true } : row) } };
+        } }, options);
+    }
 
     /** Seed the artifact disabled through the ordinary installer. Existing operator packages win.
      * There is no source/trust relabeling; enabling remains subject to the published Jini loader.

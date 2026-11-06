@@ -25,7 +25,7 @@ import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner, createLocalAuth, localApprover } from '../src/composition/local-auth.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
-import { handleOwnerRequest } from '../src/inbound/owner.js';
+import { handleOwnerRequest, readStudioSnapshot } from '../src/inbound/owner.js';
 import { runOmCli } from '../src/cli/index.js';
 import type { CliRuntime } from '../src/cli/index.js';
 import { routes } from '../src/cli/http.js';
@@ -118,6 +118,17 @@ it('lists persisted campaigns with scoped pagination, CLI parity and actual obse
         expect(snapshot.value.pages).toBeUndefined();
         expect(snapshot.value.rows.campaigns).toContainEqual(row.value);
         expect(snapshot.value.cards).toEqual([]);
+    } finally { await fixture.close(); }
+});
+
+it('words the server metric from saved connections and the local write mode', async () => {
+    const fixture = await ownerFixture({});
+    const saved = { list: async () => ({ ok: true, value: { items: [{ connectionId: 'c', pluginId: 'p', status: 'saved' }], cursor: null } }) } as unknown as NonNullable<OwnerServices['integrations']>;
+    const detail = async (extra: Partial<OwnerServices>) => value({ result: await readStudioSnapshot({ context: fixture.context, services: { ...fixture.services, ...extra } }) }).metrics[0].detail;
+    try {
+        expect(await detail({})).toBe('No service connected yet. Ask the assistant to help you connect one.');
+        expect(await detail({ integrations: saved })).toBe('Connected services can be used. Campaign changes are off on this computer.');
+        expect(await detail({ integrations: saved, campaignWrites: 'paused' })).toBe('Connected services can be used. New campaigns are created paused, so nothing spends.');
     } finally { await fixture.close(); }
 });
 
@@ -309,11 +320,44 @@ async function attachmentRunFixture() {
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }),
         ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }, { now: () => 1000 }) });
     const launch = vi.fn<Parameters<typeof runs.start>[0]['launch']>(async input => ({ ok: true, value: { runId: input.runId, status: 'pending', conversationId: input.conversationId } }));
-    return { ...f, runs, launch, conversations, deps, asset: asset.media, foreign: foreign.media,
+    return { ...f, media, runs, launch, conversations, deps, asset: asset.media, foreign: foreign.media,
         ref: { path: asset.media.id, name: 'caller-name.png', kind: 'image' as const, size: 1 },
         cli() { modelContext = { settings: { mode: 'cli', model: 'fixture-model', runtimeId: 'fixture-cli', provider: 'fixture-plugin', connectionId: null }, messages: [] }; },
         sandbox() { modelContext = { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, messages: [] }; } };
 }
+it('lets the owner browse, edit, trash, restore and delete media over HTTP', async () => {
+    const f = await attachmentRunFixture();
+    f.services.mediaLibrary = f.media;
+    const headers = { authorization: 'Bearer ' + f.token };
+    const get = (path: string) => fetch(f.origin + path, { headers });
+    const id = f.asset.id;
+    try {
+        expect((await fetch(f.origin + '/api/media')).status).toBe(401);
+        expect((await fetch(f.origin + '/api/media/' + id + '/content')).status).toBe(401);
+        const list = await (await get('/api/media?limit=10')).json() as { value: { items: { id: string; filename: string; status: string }[] } };
+        expect(JSON.stringify(list)).not.toMatch(/sha256|storageKey/);
+        expect(list.value.items.find(item => item.id === id)).toMatchObject({ filename: 'canonical.png', status: 'active' });
+        const image = await get('/api/media/' + id + '/content');
+        expect(image.status).toBe(200);
+        expect(image.headers.get('content-type')).toBe('image/png');
+        expect(image.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(new Uint8Array(await image.arrayBuffer())).toEqual(attachmentBytes);
+        expect((await get('/api/media/' + f.foreign.id + '/content')).status).toBe(404);
+        const details = { title: 'Renamed', alt: 'Alt', caption: '', credit: '' };
+        expect(await (await f.post({ path: '/api/media/' + id + '/details', body: details })).json()).toMatchObject({ ok: true, value: { title: 'Renamed', alt: 'Alt' } });
+        expect((await f.post({ path: '/api/media/' + id + '/details', body: { ...details, title: ' ' } })).status).toBe(400);
+        expect(await (await f.post({ path: '/api/media/' + id + '/trash', body: {} })).json()).toMatchObject({ ok: true, value: { status: 'trashed' } });
+        expect((await get('/api/media/' + id + '/content')).status).toBe(200);
+        expect((await (await get('/api/media?status=trashed')).json() as { value: { items: { id: string }[] } }).value.items.map(item => item.id)).toEqual([id]);
+        expect(await (await f.post({ path: '/api/media/' + id + '/restore', body: {} })).json()).toMatchObject({ ok: true, value: { status: 'active' } });
+        expect((await f.post({ path: '/api/media/' + id + '/purge', body: {} })).status).not.toBe(200);
+        await f.post({ path: '/api/media/' + id + '/trash', body: {} });
+        expect(await (await f.post({ path: '/api/media/' + id + '/purge', body: {} })).json()).toEqual({ ok: true, value: { purged: true } });
+        expect((await get('/api/media/' + id + '/content')).status).toBe(404);
+        expect((await f.post({ path: '/api/media/' + id + '/unknown', body: {} })).status).toBe(400);
+    } finally { await f.close(); }
+});
+
 it('rejects missing/foreign attachments and partial-invalid batches before acceptance or launch', async () => {
     const f = await attachmentRunFixture();
     try {

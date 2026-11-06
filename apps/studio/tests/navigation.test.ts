@@ -47,10 +47,10 @@ it("keeps literal grouped destinations, distinct icons, and Creative available w
   expect(NAV_GROUPS.map(group => group.label)).toEqual(["WORKSPACE", "ADD-ONS", "SYSTEM"]);
   const targets = NAV_GROUPS.flatMap(group => group.targets);
   expect(targets).toEqual(["workspaces", "creative", "media-library", "campaigns", "measure", "activity",
-    "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/addons/integrations", "connections", "settings"]);
-  expect(new Set(targets).size).toBe(12);
+    "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "settings", "appearance"]);
+  expect(new Set(targets).size).toBe(11);
   expect(targets.filter(target => ROUTES[target].soon)).toEqual([]);
-  expect(new Set(targets.map(target => ROUTES[target].icon)).size).toBe(12);
+  expect(new Set(targets.map(target => ROUTES[target].icon)).size).toBe(11);
   expect(NAV_ICONS.assistant).toContain('<path d="M12 8V4H8" />');
   expect(NAV_ICONS.assistant).toContain('<rect width="16" height="12" x="4" y="8" rx="2" />');
   expect(ROUTES['/addons/agent-plugins'].icon).toContain('<rect x="14" y="2" width="8" height="8" rx="1" />');

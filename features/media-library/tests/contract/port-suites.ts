@@ -77,6 +77,24 @@ export function JiniMediaPortSuite(required: { create: () => { port: JiniMediaPo
       expect(value({ outcome: await port.findByDigest({ context, contentDigest: digest }) })?.blob.sha256).toBe(digest);
       expect(await port.save({ context, asset: { ...original, record: { ...original.record, title: 'replacement' } } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     });
+    it('edits details, moves between library and trash, and purges only from trash', async () => {
+      const { port, deps } = required.create();
+      const asset = await seedAsset({ deps });
+      const assetId = asset.record.id;
+      expect(value({ outcome: await port.updateDetails({ context, assetId, details: { title: 'Renamed', alt: 'Alt text' } }) }).record).toMatchObject({ title: 'Renamed', alt: 'Alt text', caption: asset.record.caption });
+      expect(await port.updateDetails({ context, assetId, details: { title: '' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+      expect(await port.purge({ context, assetId })).toMatchObject({ ok: false });
+      expect(value({ outcome: await port.trash({ context, assetId }) }).record.status).toBe('trashed');
+      expect(value({ outcome: await port.list({ context, query: { limit: 10 } }) }).items).toEqual([]);
+      expect(value({ outcome: await port.list({ context, query: { limit: 10, status: 'trashed' } }) }).items.map(item => item.record.id)).toEqual([assetId]);
+      expect(await port.read({ context, assetId, maxBytes: 1000 })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+      expect((await port.read({ context, assetId, maxBytes: 1000, includeTrashed: true })).ok).toBe(true);
+      expect(value({ outcome: await port.restore({ context, assetId }) }).record.status).toBe('active');
+      expect(value({ outcome: await port.list({ context, query: { limit: 10 } }) }).items.map(item => item.record.id)).toEqual([assetId]);
+      expect((await port.trash({ context, assetId })).ok).toBe(true);
+      expect((await port.purge({ context, assetId })).ok).toBe(true);
+      expect(await port.get({ context, assetId })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    });
     it('bounds listing and provides complete nonoverlapping pages', async () => {
       const { port, deps } = required.create();
       await seedAsset({ deps }); await seedAsset({ deps }); await seedAsset({ deps });

@@ -12,6 +12,8 @@
   text-rendering:optimizeLegibility
 }
 * { box-sizing:border-box }
+/* The document never scrolls: the sidebar, page and chat dock each scroll on their own, so a wheel can't chain between them. */
+html { overflow:hidden; overscroll-behavior:none }
 body { margin:0; font-size:var(--jini-font-size-base) }
 h1,h2,h3 { font-family:var(--jini-font-heading) }
 button,input,textarea,select { font:inherit }
@@ -44,7 +46,8 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .shell {
   display:grid;
   grid-template-columns:var(--jini-sidebar-width) minmax(0,1fr) var(--jini-dock-width,0px);
-  min-height:100dvh;
+  grid-template-rows:minmax(0,1fr);
+  height:100dvh;
   background:var(--jini-shell-bg)
 }
 .shell[data-chat-open=true] { --jini-dock-width:380px }
@@ -98,7 +101,7 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .connection[data-state=loading] .status-dot { background:var(--jini-warning) }
 .connection[data-state=unavailable] .status-dot { background:var(--jini-danger) }
 .rail-toggle { display:grid; place-items:center; padding:8px; background:transparent; flex-shrink:0 }
-.workspace-main { min-width:0; grid-column:2 }
+.workspace-main { min-width:0; grid-column:2; height:100dvh; overflow-y:auto; scrollbar-width:thin }
 .mode-badge {
   background:var(--jini-success-bg);
   border:1px solid var(--jini-accent-strong);
@@ -116,8 +119,8 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .page-heading h1 { font-size:var(--jini-font-size-xl); font-weight:var(--jini-font-weight-heading); line-height:normal; letter-spacing:var(--jini-tracking-heading); margin:2px 0 }
 .page-heading p { font-size:15px; color:var(--jini-muted); line-height:var(--jini-line-normal); max-width:60ch }
 .settings-card.appearance-card h2 { margin-top:var(--jini-space-2); font-size:var(--jini-font-size-lg); font-weight:var(--jini-font-weight-heading) }
-.appearance-control { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:var(--jini-space-4); margin-top:var(--jini-space-5); font-size:var(--jini-font-size-sm) }
-.appearance-control select { min-width:160px; background:var(--jini-control-bg) }
+.appearance-control { display:flex; align-items:center; flex-wrap:wrap; gap:var(--jini-space-4); margin-top:var(--jini-space-5); font-size:var(--jini-font-size-sm) }
+.settings-card .appearance-control select { width:auto; min-width:160px; background:var(--jini-control-bg) }
 .settings-card.appearance-card p { font-size:var(--jini-font-size-sm); margin-top:var(--jini-space-3); line-height:var(--jini-line-normal) }
 /* Shared page surfaces consume the theme; grid sizes remain layout decisions. */
 .preview-notice {
@@ -553,7 +556,10 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
   .rail-toggle { display:none }
 }
 @media(max-width:650px) {
-  .shell { display:block }
+  /* One column: the page scrolls as a whole, and the dock covers it (chat.css). */
+  html { overflow:auto; overscroll-behavior:auto }
+  .shell { display:block; height:auto; min-height:100dvh }
+  .workspace-main { height:auto; overflow-y:visible }
   .sidebar { border-right:0; border-bottom:var(--jini-border-width) solid var(--jini-rail-border) }
   .sidebar-inner { position:relative; height:auto; padding:12px 16px }
   .workspace-label,.group-toggle,.sidebar-footer { display:none }

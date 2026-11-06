@@ -137,7 +137,7 @@ it("rejects malformed snapshot data instead of claiming a connection", async () 
   } finally { host.dispose(); }
 });
 
-it("keeps appearance Settings usable before workspace data arrives", async () => {
+it("keeps the Appearance page usable before workspace data arrives", async () => {
   const host = testStudio();
   const root = document.createElement("div");
   const storage = { getItem: vi.fn(() => null), setItem: vi.fn() };
@@ -145,7 +145,7 @@ it("keeps appearance Settings usable before workspace data arrives", async () =>
   try {
     const user = userEvent.setup();
     render(createElement(Shell, { ...host.props, api, appearance: { root, storage } }));
-    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(screen.getByRole("link", { name: "Appearance" }));
     const select = screen.getByRole("combobox", { name: "Appearance" });
     await user.selectOptions(select, "dark");
     expect(root.getAttribute("data-color-scheme")).toBe("dark");
@@ -155,13 +155,13 @@ it("keeps appearance Settings usable before workspace data arrives", async () =>
   } finally { host.dispose(); }
 });
 
-it("offers one Settings picker with live theme previews and keyboard-operated accents", async () => {
+it("offers one Appearance picker with live theme previews and keyboard-operated accents", async () => {
   const host = testStudio(); const root = document.createElement("div");
   const values = new Map<string, string>();
   const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
   try {
     const user = userEvent.setup(); const view = render(createElement(Shell, { ...host.props, appearance: { root, storage } }));
-    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(screen.getByRole("link", { name: "Appearance" }));
     expect(screen.getAllByRole("group", { name: "Theme" })).toHaveLength(1);
     expect(screen.getAllByRole("group", { name: "Accent" })).toHaveLength(1);
     expect(screen.queryByRole("radio", { name: "Quiet" })).toBeNull();
@@ -202,7 +202,7 @@ async function composedAppearanceFixture() {
   };
   const app = createStudioApp({ runtime, api, appearance: { root: appearanceRoot, storage },
     root: { render(children: ReactNode) { const boundary = children as ReactElement<{ children: ReactElement<ComponentProps<typeof Shell>> }>; session = boundary.props.children.props.session; view = render(children, { container }); }, unmount() { view?.unmount(); } },
-    browser: { read: () => "settings", write: input => ({ ok: true, value: input.target }), listen: () => () => {} },
+    browser: { read: () => "appearance", write: input => ({ ok: true, value: input.target }), listen: () => () => {} },
     frontend: { root: container, navigate: vi.fn(), reducedMotion: () => true, scroll: vi.fn(),
       transport: { baseUrl: "", openStream: () => source as unknown as EventSource,
         request: async input => { responses.push(JSON.parse(String(input.init.body))); return new Response("{}", { status: 200 }); } } },
@@ -322,6 +322,9 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     const fab = screen.getByRole("button", { name: "Assistant" });
     expect(getComputedStyle(shell).display).toBe("grid");
     expect(getComputedStyle(shell).gridTemplateColumns).toContain("var(--jini-dock-width,0px)");
+    // The document stays still: the page scrolls inside its own bounded area, separately from the dock.
+    expect(getComputedStyle(document.documentElement).overflow).toBe("hidden");
+    expect(getComputedStyle(canvas.parentElement!).overflowY).toBe("auto");
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("");
     expect(getComputedStyle(sidebar).gridColumn).toBe("1");
     expect(getComputedStyle(sidebar).gridRow).toBe("1 / 3");

@@ -69,6 +69,7 @@ function mergeMessage(required: { messages: readonly ChatMessage[]; message: Cha
 export function createChatSession(required: Dependencies): ChatSession {
   let state: ChatState = { transcriptVersion: 0, mcpSurfaces: [], surfaces: [], messages: [], cards: [], status: "idle", notice: "Agent runtime is not connected.", navigation: null, conversationId: null, conversations: [], settings: null, settingsPending: false, mode: null, tools: [] };
   let active: ActiveRun | null = null;
+  let settingsSave: Promise<boolean> | null = null;
   let lastRun: ActiveRun | null = null;
   let displayEvents: AgentEvent[] = [];
   let display: { handlers: RunHandlers; release: () => void } | null = null;
@@ -268,15 +269,31 @@ export function createChatSession(required: Dependencies): ChatSession {
     update({ notice: input.message, secureNotice: input.message });
     return { ok: false, error: { code: 'unavailable', message: input.message, retryable: false } };
   }
+  /** True unless the save in progress failed; the failure sets the notice the sender sees. */
+  async function settingsSettled(): Promise<boolean> {
+    let saved = true;
+    while (settingsSave) saved = await settingsSave;
+    return saved;
+  }
+  async function saveRuntimeSettings(input: { save: NonNullable<StudioApiPort['setSettings']>; settings: AssistantSettingsStatus['settings']; previous: AssistantSettingsStatus }): Promise<boolean> {
+    const result = await input.save({ settings: input.settings });
+    settingsSave = null;
+    if (disposed) return false;
+    const parsed = result.ok ? parseBoundary({ schema: assistantSettingsStatusSchema, input: result.value }) : result;
+    if (!parsed.ok) { update({ settingsPending: false, settings: input.previous, notice: 'Assistant selection could not be saved.' }); return false; }
+    update({ settingsPending: false, settings: parsed.value, notice: parsed.value.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
+    return true;
+  }
   /** Acceptance ends at the receipt; the existing consumer owns the sole subscription. */
-  async function start(input: { text: string; attachments?: ChatAttachmentRef[] }): Promise<ActiveRun | null> {
+  async function start(input: { text: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> {
       if (disposed) return null;
       if (/\S{40}/.test(input.text)) {
         const secured = await secureMessage({ text: input.text });
         if (!secured.ok) return null;
         input = { ...input, text: secured.value.text };
       }
-      if (state.settingsPending || isActive({ status: state.status })) return null;
+      // A send right after a model change waits for the save, so it runs on the chosen model; a failed save stops it.
+      if (!(await settingsSettled()) || disposed || input.signal?.aborted || isActive({ status: state.status })) return null;
       const message = prepareMessage({ text: redactUserText({ text: input.text || (input.attachments?.length ? 'Please review the attached images.' : '') }).text, id: required.runtime.ids.next({}) });
       if (!message.ok) { update({ notice: message.error.message }); return null; }
       display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
@@ -335,8 +352,8 @@ export function createChatSession(required: Dependencies): ChatSession {
       const plugins = z.array(z.string().max(400)).max(100).safeParse(input.context?.pluginInstructions ?? []);
       if (!plugins.success) throw new Error('Invalid add-on selection.');
       const prefix = plugins.data.length ? 'Use these enabled add-ons when relevant: ' + plugins.data.join(', ') + '. This selection grants no authority.\n\n' : '';
-      const run = await start({ text: prefix + (message?.content ?? ''), attachments: attachments.data });
-      if (!run) throw new Error(state.notice);
+      const run = await start({ text: prefix + (message?.content ?? ''), attachments: attachments.data, signal: input.signal });
+      if (!run) throw new Error(isActive({ status: state.status }) ? 'A reply is still running.' : state.notice);
       observe({ handlers, signal: input.signal });
       if (active === run) void consumeSafely({ run });
       return { runId: run.receipt.runId };
@@ -421,7 +438,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       historyController?.abort();
       update({ transcriptVersion: state.transcriptVersion + 1, conversationId: null, mcpSurfaces: [], surfaces: [], messages: [], cards: [], tools: [], status: 'idle', mode: null, notice: 'New conversation.' });
     },
-    /** Save only advertised selections; pending writes block another selection and run acceptance. */
+    /** Save only advertised selections; a pending write blocks another selection and holds sends until it settles. */
     async selectRuntime(input) {
       if (disposed || state.settingsPending || isActive({ status: state.status }) || !required.api.setSettings || !state.settings) return;
       const settings = runtimeSettings({ status: state.settings, ...input });
@@ -429,11 +446,8 @@ export function createChatSession(required: Dependencies): ChatSession {
       historyController?.abort();
       const previous = state.settings;
       update({ settingsPending: true, settings: { ...previous, settings } }); // Show the choice now; the save takes about a second.
-      const result = await required.api.setSettings({ settings });
-      if (disposed) return;
-      const parsed = result.ok ? parseBoundary({ schema: assistantSettingsStatusSchema, input: result.value }) : result;
-      if (!parsed.ok) { update({ settingsPending: false, settings: previous, notice: 'Assistant selection could not be saved.' }); return; }
-      update({ settingsPending: false, settings: parsed.value, notice: parsed.value.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
+      settingsSave = saveRuntimeSettings({ save: required.api.setSettings, settings, previous });
+      await settingsSave;
     },
     subscribe(input) { listeners.add(input.listener); return () => { listeners.delete(input.listener); }; },
     hydrate(input) {

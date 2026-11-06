@@ -29,7 +29,9 @@ export type PlacementCropRequest = { readonly assetId: string; readonly placemen
 /** Jini owns rendition bytes/metadata; OM owns the placement link. */
 export type PlacementCrop = PlacementCropRequest & { readonly cropId: string; readonly rendition: AssetRenditionRecord };
 /** Bounded OM pagination over Jini workspace-scoped assets. */
-export type AssetQuery = PageQuery;
+export type AssetQuery = PageQuery & { readonly status?: 'active' | 'trashed' };
+/** Owner-editable descriptive fields; absent fields keep their stored value. */
+export type AssetDetails = { readonly title?: string; readonly alt?: string; readonly caption?: string; readonly credit?: string };
 export type AssetPage = Page<Asset>;
 /** Content-addressed Jini storage identity, never an independently invented OM blob ID. */
 export type BlobReference = Pick<AssetBlobRecord, 'workspaceId' | 'sha256' | 'storageKey'>;
@@ -45,11 +47,16 @@ export type ProvenanceLink = { readonly provenance: AssetProvenance; readonly as
 export interface MediaLibrary {
     /** Admit bounded still-image bytes into canonical storage; e.g. uploadImage({ context, bytes, filename, contentTypes }). */
     uploadImage(required: { context: CallContext; bytes: Uint8Array; filename: string; contentTypes: readonly string[] }, optional?: CallOptions): Promise<Outcome<Asset>>;
-    /** Read an active scoped image; maxBytes bounds returned bytes after the existing bounded blob read. */
-    readImage(required: { context: CallContext; assetId: string; maxBytes: number }, optional?: CallOptions): Promise<Outcome<{ asset: Asset; bytes: Uint8Array }>>;
+    /** Read a scoped image, active unless includeTrashed; maxBytes bounds returned bytes after the existing bounded blob read. */
+    readImage(required: { context: CallContext; assetId: string; maxBytes: number; includeTrashed?: boolean }, optional?: CallOptions): Promise<Outcome<{ asset: Asset; bytes: Uint8Array }>>;
     importAsset(required: { context: CallContext; request: AssetImportRequest }, optional?: CallOptions): Promise<Outcome<Asset>>;
     createCrop(required: { context: CallContext; request: PlacementCropRequest }, optional?: CallOptions): Promise<Outcome<PlacementCrop>>;
     list(required: { context: CallContext; query: AssetQuery }, optional?: CallOptions): Promise<Outcome<AssetPage>>;
+    updateDetails(required: { context: CallContext; assetId: string; details: AssetDetails }, optional?: CallOptions): Promise<Outcome<Asset>>;
+    /** Trash and restore keep the bytes; purge deletes a trashed asset for good. */
+    trash(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
+    restore(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
+    purge(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<void>>;
     recordProvenance(required: { context: CallContext; link: ProvenanceLink }, optional?: CallOptions): Promise<Outcome<void>>;
     recordCost(required: { context: CallContext; cost: AssetCost }, optional?: CallOptions): Promise<Outcome<void>>;
 }

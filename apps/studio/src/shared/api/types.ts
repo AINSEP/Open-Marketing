@@ -1,6 +1,6 @@
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
 import type { ConversionSettingsStatus, SetConversionSettings, A2uiSurfacePayload, SurfaceAcknowledgement, ToolCall, ToolResult, MailProviderSelection, MailProviderSettings } from '@open-marketing/contracts';
-import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
+import type { ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 
 /** Small read model for j19–j21 to replace with domain canvases. */
 export interface StudioRow { readonly id: string; readonly title: string; readonly detail: string; readonly status: string }
@@ -134,6 +134,15 @@ export interface StudioApiPort {
   setSettings?(required: { settings: AssistantSettings; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
   snapshot(required: { signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<StudioSnapshot>>;
   attachments?: { upload(required: { file: File; signal: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ChatAttachmentRef>> };
+  /** Owner media browser. Sample mode has no pictures to show, so it omits this. */
+  media?: {
+    list(required: { status: MediaItem['status']; cursor?: string; signal?: AbortSignal }): Promise<Outcome<MediaPage>>;
+    contentUrl(required: { id: string }): string;
+    saveDetails(required: { id: string; details: MediaDetails }): Promise<Outcome<MediaItem>>;
+    trash(required: { id: string }): Promise<Outcome<MediaItem>>;
+    restore(required: { id: string }): Promise<Outcome<MediaItem>>;
+    purge(required: { id: string }): Promise<Outcome<{ purged: true }>>;
+  };
   start(required: { message: ChatMessage; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string }): Promise<Outcome<StudioRun>>;
   /** Validated cursor scan of the existing endpoint; no run is started. */
   runStatus?(required: { runId: string; after?: number; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ runId: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; usage?: import('@open-marketing/contracts').AssistantUsage }>>;

@@ -1,4 +1,4 @@
-import { addonNavigationTargetSchema } from "@open-marketing/contracts";
+import { addonNavigationTargetSchema, navigationTargetSchema } from "@open-marketing/contracts";
 import type { AddonNavigationTarget, NavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
 /**
  * Icons: Lucide Static 1.61.0, ISC (Feather-derived icons retain MIT; notices below).
@@ -78,6 +78,7 @@ export const NAV_ICONS = {
   "integrations": "<path d=\"M12 22v-5\" />\n  <path d=\"M15 8V2\" />\n  <path d=\"M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z\" />\n  <path d=\"M9 8V2\" />",
   "connections": "<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\" />\n  <path d=\"M17 21v-2\" />\n  <path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\" />\n  <path d=\"M21 21v-2\" />\n  <path d=\"M3 5V3\" />\n  <path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\" />\n  <path d=\"M7 5V3\" />",
   "settings": "<path d=\"M14 17H5\" />\n  <path d=\"M19 7h-9\" />\n  <circle cx=\"17\" cy=\"17\" r=\"3\" />\n  <circle cx=\"7\" cy=\"7\" r=\"3\" />",
+  "appearance": "<path d=\"M12 2v2\" />\n  <path d=\"M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715\" />\n  <path d=\"M16 12a4 4 0 0 0-4-4\" />\n  <path d=\"m19 5-1.256 1.256\" />\n  <path d=\"M20 12h2\" />",
   "rail": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"m16 15-3-3 3-3\" />",
   "assistant": "<path d=\"M12 8V4H8\" />\n  <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" />\n  <path d=\"M2 14h2\" />\n  <path d=\"M20 14h2\" />\n  <path d=\"M15 13v2\" />\n  <path d=\"M9 13v2\" />",
   "chevron": "<path d=\"m6 9 6 6 6-6\" />"
@@ -87,13 +88,14 @@ export const NAV_ICONS = {
 export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; description: string; icon: string; soon?: boolean }>> = {
   workspaces: { label: "Overview", description: "A clear view of your marketing workspace.", icon: NAV_ICONS.overview },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
-  "media-library": { label: "Media", description: "Your originals, renditions, and their provenance.", icon: NAV_ICONS.media },
+  "media-library": { label: "Media", description: "Your images and their details.", icon: NAV_ICONS.media },
   campaigns: { label: "Campaigns", description: "Draft first. Review every spend call before it runs.", icon: NAV_ICONS.campaigns },
   measure: { label: "Measure", description: "Understand results with clearly attributed evidence.", icon: NAV_ICONS.measure },
   connections: { label: "Connections", description: "Connect accounts through the server.", icon: NAV_ICONS.connections },
   plugins: { label: "Plugins", description: "Replaceable capabilities with one approval policy.", icon: NAV_ICONS.plugins },
   activity: { label: "Activity", description: "Follow jobs, approvals, and outcomes.", icon: NAV_ICONS.activity },
   settings: { label: "Settings", description: "Workspace controls and generation allowance.", icon: NAV_ICONS.settings },
+  appearance: { label: "Appearance", description: "Theme, light or dark, and accent for this device.", icon: NAV_ICONS.appearance },
   "/addons/plugins": { label: "Plugins", description: "Upload and manage your workspace plugins.", icon: NAV_ICONS.plugins },
   "/addons/agent-plugins": { label: "Agent Plugins", description: "Manage assistant capabilities and their skills.", icon: NAV_ICONS.agentPlugins },
   "/addons/skills": { label: "Skills", description: "Upload and manage instructions for the assistant.", icon: NAV_ICONS.skills },
@@ -106,9 +108,14 @@ export function isAddonTarget(required: { target: StudioNavigationTarget }): req
   return addonNavigationTargetSchema.safeParse(required.target).success;
 }
 
+/** Pages the snapshot canvas draws; add-on and appearance pages draw themselves. */
+export function isCanvasTarget(required: { target: StudioNavigationTarget }): required is { target: NavigationTarget } {
+  return navigationTargetSchema.safeParse(required.target).success;
+}
+
 /** Navigation stays literal and preview links remain reachable, including SOON rows. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
   { label: "WORKSPACE", targets: ["workspaces", "creative", "media-library", "campaigns", "measure", "activity"] },
   { label: "ADD-ONS", targets: ["/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },
-  { label: "SYSTEM", targets: ["settings"] },
+  { label: "SYSTEM", targets: ["settings", "appearance"] },
 ];

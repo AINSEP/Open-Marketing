@@ -26,12 +26,16 @@ import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { Conversations } from '../conversations.js';
 import type { OwnerRunPort } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
+import { listOwnerMedia, ownerMediaResource } from './media.js';
+import type { OwnerMedia } from './media.js';
 import type { bindAlerts } from '../composition/alerts.js';
 
 /** Existing owning repositories/exchange; tests inject the same public memory adapters. */
 export interface OwnerServices {
     /** Trusted composition identity, never populated from HTTP bodies or agent credentials. */
     readonly approver?: ApproverRef;
+    /** Local write mode, shown to the owner; the plugin backend enforces it separately. */
+    readonly campaignWrites?: 'paused' | 'off';
     recentEvents?: ReturnType<typeof createRecentEvents>;
     ui?: { runtime: { clock: ClockPort; ids: IdPort }; frontend?: UiFrontendPort; sessions?: FrontendSessions };
     readonly campaigns: CampaignRepoPort;
@@ -43,6 +47,7 @@ export interface OwnerServices {
         start(required: Parameters<OwnerRunPort['start']>[0], optional?: Omit<AssistantRunRequest, 'prompt'>): ReturnType<OwnerRunPort['start']>;
     };
     media?: Pick<MediaLibrary, 'uploadImage'>;
+    mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
@@ -121,6 +126,16 @@ export async function readApprovals(required: { context: CallContext; services: 
     return cards.ok ? { ok: true, value: { items: cards.value, cursor: result.value.cursor } } : cards;
 }
 
+/** Says what this server can really do now: saved connections and the local write mode decide it.
+ * @complexity One bounded connection read (<=100); a failed read makes no claim about connections.
+ */
+async function serverMetric(required: { context: CallContext; services: OwnerServices }): Promise<{ label: string; value: string; detail: string }> {
+    const connections = await required.services.integrations?.list({ context: required.context, query: { limit: 100 } });
+    const connected = connections?.ok === true && connections.value.items.some(item => item.status === 'saved');
+    const writes = required.services.campaignWrites === 'paused' ? 'New campaigns are created paused, so nothing spends.' : 'Campaign changes are off on this computer.';
+    return { label: 'Server', value: 'On this computer', detail: connected ? 'Connected services can be used. ' + writes : 'No service connected yet. Ask the assistant to help you connect one.' };
+}
+
 /** SQL-backed campaigns/allowance and the existing process-local pending card exchange. Reads are
  * sequential on the single kernel; this projection does not promise a multi-feature atomic snapshot.
  * @complexity <=3 bounded reads, <=100 campaigns/50 cards and <=256 KiB presentation data.
@@ -138,7 +153,7 @@ export async function readStudioSnapshot(required: { context: CallContext; servi
     const rows = campaigns.value.items;
     const value: z.infer<typeof routes.snapshot.schema> = {
         workspace: required.context.scope.workspaceId, mode: 'connected',
-        metrics: [{ label: 'Server', value: 'Local sandbox', detail: 'Vendor effects unavailable. Use om ask for a labeled sandbox run.' },
+        metrics: [await serverMetric(required),
             { label: 'Campaigns', value: String(rows.length), detail: campaigns.value.cursor ? 'First 100 records; use om campaigns list for more.' : 'Recorded campaigns in this workspace.' },
             { label: 'AI generation limit', value: displayMoney({ money: allowance.value.remaining }) + ' left today', detail: 'Daily cap on what AI image and video generation can spend. Not a balance. Resets in ' + allowance.value.timezone + '; includes unresolved reservations.' }],
         rows: { workspaces: rows, creative: [], 'media-library': [], campaigns: rows,
@@ -246,6 +261,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'POST /api/safety/halt': return halt(required);
         case 'POST /api/alerts/acknowledge': return acknowledgeAlert(required);
         case 'POST /api/attachments': return uploadAttachment(required);
+        case 'GET /api/media': return required.services.mediaLibrary ? listOwnerMedia({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
         case 'POST /api/runs': return startRun(required);
         case 'GET /api/conversations': return conversationList(required);
         case 'POST /api/conversations': return conversationCreate(required);
@@ -301,6 +317,7 @@ async function ownerToolResource(required: OwnerInput & { tools: OmTools }): Pro
 async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
     if (/^\/api\/runs\/[^/]+\/surfaces$/.test(required.request.path)) return surfaceAcknowledgement(required);
     if (required.request.path.startsWith('/api/runs/')) return runRequest(required);
+    if (required.request.path.startsWith('/api/media/')) return required.services.mediaLibrary ? ownerMediaResource({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
     if (required.request.path.startsWith('/api/conversations/')) return conversationRead(required);
     const match = /^\/api\/(campaigns|safety\/approvals)\/([^/]+)(\/answer)?$/.exec(required.request.path);
     if (!match) return { status: 503, body: localFailure({ message: 'Owner operation unavailable in local sandbox' }) };
@@ -313,6 +330,8 @@ async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
         default: return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable for owner resource' }) };
     }
 }
+
+function mediaUnavailable(): HttpResponse { return { status: 503, body: localFailure({ message: 'Media unavailable on this server' }) }; }
 
 /** Owner authentication precedes this lazy raw read. Sniffed media admission ignores Content-Type.
  * @complexity One <=1 MiB upload, no retry; fixed failures never include filenames or upstream text.
