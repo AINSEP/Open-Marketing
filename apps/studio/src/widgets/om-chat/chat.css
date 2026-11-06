@@ -49,6 +49,7 @@
   border-radius:var(--jini-radius-sm); background:transparent; box-shadow:var(--jini-panel-shadow-flat);
   color:var(--jini-muted);
 }
+.om-chat-subagents { display:grid; place-items:center; flex-shrink:0; padding:var(--jini-space-2); border-radius:var(--jini-radius-sm); color:var(--jini-muted); }
 .om-chat-header .om-chat-icon:hover:enabled, .om-chat-history .jini-conv-trigger:hover:enabled { background:var(--jini-surface); color:var(--jini-text); }
 /* Jini's ConversationList ships class names and no CSS, so every host styles it. These rules belong in Jini.
    The panel anchors to the header row because the pane clips anything wider than itself. */
@@ -189,8 +190,6 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 }
 
 .om-chat-effort { display:flex; align-items:center; gap:var(--jini-space-2); padding:var(--jini-space-1) 0; font-size:var(--jini-font-size-xs); color:var(--jini-muted); }
-.om-chat-attachments { position: relative; }
-.om-jini-chat:has(.om-chat-attachments) .jini-composer-attachment-picker .jini-composer-attach { display: none; }
 
 /* ChatSettingsDialog supplies native modal behaviour; OM supplies its theme and spacing. */
 .jini-chat-settings-dialog { width:36rem; max-width:calc(100vw - var(--jini-space-6) * 2); max-height:calc(100dvh - var(--jini-space-6) * 2); padding:0; color:var(--jini-panel-text); background:var(--jini-panel-bg); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg); box-shadow:var(--jini-overlay-shadow); font:inherit; overflow:hidden }

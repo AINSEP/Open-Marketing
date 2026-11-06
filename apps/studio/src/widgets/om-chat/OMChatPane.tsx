@@ -1,7 +1,6 @@
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { ChatSettingsDialog, JiniChatProvider, ConversationList } from '@jini-ai/chat/react';
 import { RemixIcon } from '@jini-ai/ui';
-import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
 import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
@@ -29,7 +28,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
           emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
           header={<ChatHeader props={props} chat={chat} />}
           leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
-          footer={<div className="om-chat-status" role="status">{chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.state.status === 'unavailable' && <p>{chat.state.notice}</p>}</div>} />
+          footer={<div className="om-chat-status" role="status">{chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}</div>} />
         <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
       </JiniChatProvider>
     </aside>
@@ -38,7 +37,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
 function ChatHeader({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
   return <header className="jini-chat-pane__header om-chat-header">
     <div className="jini-chat-pane__heading"><h2 className="jini-chat-pane__title" title={chat.title}>{chat.title}</h2></div>
-    {chat.subagents && <span className="om-chat-subagents" role="status"><InfoTip label="This chat can use subagents" placement="bottom" icon={<RemixIcon name="group-line" size={18} />} /></span>}
+    {chat.subagents && <span className="om-chat-subagents" role="img" tabIndex={0} aria-label="This chat can use subagents" title="This chat can use subagents"><RemixIcon name="group-line" size={18} /></span>}
     <div className="om-chat-history"><ConversationList conversations={chat.history.items} activeConversationId={chat.state.conversationId} onSelect={chat.history.select} onCreate={chat.history.create} onRename={chat.history.rename} onDelete={chat.history.remove} onSearch={chat.history.search} createDisabled={chat.busy} triggerLabel="Chat history" /></div>
     <button className="om-chat-icon" type="button" onClick={chat.settings.show} aria-label="Chat settings" title="Chat settings"><RemixIcon name="settings-3-line" size={18} /></button>
     <button className="om-chat-icon" type="button" onClick={chat.toggle} aria-label="Close assistant" title="Close assistant"><RemixIcon name="close-line" size={18} /></button>
