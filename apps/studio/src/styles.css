@@ -910,9 +910,10 @@ input[type=date] { background:var(--jini-control-bg); color:var(--jini-text); bo
 .package-files-modal [data-preview-modal] { max-width:calc(var(--jini-space-8) * 30); background:var(--jini-surface); color:var(--jini-text); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg); overflow:hidden }
 .package-files-modal [data-preview-modal-header] { padding:var(--jini-space-4); border-bottom:var(--jini-border-width) solid var(--jini-panel-border) }
 .package-files-modal [data-preview-modal-title] { font-weight:var(--jini-font-weight-semibold) }
-.package-files-modal [data-preview-modal-stage-frame] { overflow:auto }
+/* The frame stays still: the file list and the code each scroll on their own. */
+.package-files-modal [data-preview-modal-stage-frame] { display:flex; min-height:0; overflow:hidden }
 .package-files-modal [data-preview-modal-stage-fullscreen] { position:absolute; top:var(--jini-space-2); right:var(--jini-space-2) }
-.package-file-browser { display:flex; height:100%; min-height:0 }
+.package-file-browser { display:flex; flex:1; min-width:0; min-height:0; max-height:100% }
 .package-file-browser nav { flex:0 1 calc(var(--jini-space-8) * 8); min-width:0; overflow:auto; padding:var(--jini-space-3); border-right:var(--jini-border-width) solid var(--jini-panel-border) }
 .package-file-browser nav button { display:block; width:100%; text-align:left; overflow-wrap:anywhere; height:auto; padding:var(--jini-space-2); margin:0; border:0; background:transparent; font-family:var(--jini-font-mono); font-size:var(--jini-font-size-xs) }
 .package-file-browser nav button[aria-pressed=true] { color:var(--jini-accent-strong); background:var(--jini-bg-subtle) }

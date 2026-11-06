@@ -3,12 +3,15 @@
   margin-bottom: var(--jini-space-5);
   color: var(--jini-panel-text);
 }
-.om-tabs-strip {
+.om-tabs .om-tabs-strip {
   display: flex;
+  flex-wrap: nowrap;
   align-items: flex-end;
   gap: var(--jini-space-1);
   overflow-x: auto;
-  padding-inline: var(--jini-space-3);
+  padding: 0 var(--jini-space-3);
+  border-radius: 0;
+  background: none;
   isolation: isolate;
 }
 .om-tabs .om-tab {
@@ -33,7 +36,7 @@
   transform: none;
 }
 /* The active tab covers the panel's top border, so the two read as one surface. */
-.om-tabs .om-tab--active {
+.om-tabs .om-tabs-strip .om-tab--active {
   z-index: 1;
   margin-bottom: calc(-1 * var(--jini-border-width));
   padding-bottom: calc(var(--jini-space-3) + var(--jini-border-width));
