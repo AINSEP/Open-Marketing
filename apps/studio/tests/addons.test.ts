@@ -1,3 +1,5 @@
+import { TooltipLayer } from '@jini-ai/ui';
+import { useStudioTooltips } from '../src/app/shell/Tooltips.hooks.js';
 /** @vitest-environment jsdom */
 /** Written-only D3 contracts: sample/HTTP share lifecycle assertions; no live egress. */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -210,12 +212,12 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   const host = testRuntime(); const api = createSampleStudioApi({ runtime: host.runtime });
   await api.addons!.install({ request: upload });
   render(createElement(PluginsPage, { api, runtime: host.runtime }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Enable' })).toBeDefined());
-  fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Disable' })).toBeDefined());
-  fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Enable' })).toBeDefined());
-  fireEvent.click(screen.getByRole('button', { name: 'Uninstall' }));
+  await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: false })).toBeDefined());
+  fireEvent.click(screen.getByRole('switch', { name: /^Enable /, checked: false }));
+  await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: true })).toBeDefined());
+  fireEvent.click(screen.getByRole('switch', { name: /^Enable /, checked: true }));
+  await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: false })).toBeDefined());
+  fireEvent.click(screen.getByRole('button', { name: /^Uninstall / }));
   await waitFor(() => expect(screen.getByText('Installed add-ons will appear here. Upload a ZIP or folder to add one.')).toBeDefined());
 });
 it('clears the token before a failed response and redacts tainted errors from the form', async () => {
@@ -485,4 +487,61 @@ it('loads non-secret declared conversion fields and parses textarea mappings as 
   await screen.findByText('Enter valid settings; mappings use one unique key=value pair per line.');
   expect(requests).toHaveLength(1);
   view.unmount(); expect(host.pending()).toBe(0);
+});
+
+it('keeps the confirmed switch state after refusal and exposes pending state', async () => {
+  const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
+  await sample.addons!.install({ request: upload });
+  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<StudioApiPort['addons']>['setEnabled']>>>();
+  const requests: unknown[] = [];
+  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, setEnabled(input) { requests.push(input.request); return pending.promise; } } };
+  render(createElement(PluginsPage, { api, runtime: host.runtime }));
+  const toggle = await screen.findByRole('switch', { checked: false }) as HTMLButtonElement;
+  await waitFor(() => expect(toggle.disabled).toBe(false));
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-busy')).toBe('true'); expect(toggle.disabled).toBe(true);
+  await act(async () => { pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Change could not be saved.', retryable: true } }); });
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Change could not be saved.');
+  expect(toggle.getAttribute('aria-checked')).toBe('false'); expect(requests).toHaveLength(1);
+});
+
+it('opens a read-only package listing, selects binary files, closes and restores focus', async () => {
+  const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
+  await sample.addons!.install({ request: upload });
+  const api = { ...sample, addons: { ...sample.addons!, async packageFiles() { return { ok: true as const, value: { files: [
+    { relativePath: 'README.md', sizeBytes: 5, content: 'Hello', omitted: null },
+    { relativePath: 'asset.bin', sizeBytes: 2, content: null, omitted: 'binary' as const },
+  ], truncated: true } }; } } };
+  render(createElement(PluginsPage, { api, runtime: host.runtime }));
+  const eye = await screen.findByRole('button', { name: /^Inspect package files — / });
+  eye.focus(); fireEvent.click(eye);
+  const modal = await screen.findByRole('dialog');
+  expect(await within(modal).findByText('Hello')).toBeDefined();
+  expect(within(modal).getByRole('note').textContent).toContain('inspection limit');
+  fireEvent.click(within(modal).getByRole('button', { name: 'asset.bin' }));
+  expect(within(modal).getByRole('status').textContent).toBe('Content unavailable: binary.');
+  expect(within(modal).queryByRole('textbox')).toBeNull();
+  expect(Array.from(modal.querySelectorAll('button')).every(button => button.dataset.agentElement)).toBe(true);
+  fireEvent.click(within(modal).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).toBeNull(); expect(document.activeElement).toBe(eye);
+});
+
+it('adapts lazy title controls to Jini tooltips and updates changed titles', async () => {
+  function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
+  render(createElement(Tooltips));
+  const button = document.createElement('button'); button.title = 'Inspect package files'; button.textContent = 'Eye';
+  document.body.append(button);
+  try {
+    await waitFor(() => expect(button.classList.contains('jini-tooltip')).toBe(true));
+    expect(button.dataset.tooltip).toBe('Inspect package files');
+    fireEvent.pointerOver(button, { pointerType: 'mouse' });
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Inspect package files');
+    fireEvent.pointerOut(button, { pointerType: 'mouse' });
+    button.title = 'Updated inspection';
+    await waitFor(() => expect(button.dataset.tooltip).toBe('Updated inspection'));
+    fireEvent.keyDown(document, { key: 'Tab' }); fireEvent.focusIn(button);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Updated inspection');
+    fireEvent.keyDown(button, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+  } finally { button.remove(); }
 });

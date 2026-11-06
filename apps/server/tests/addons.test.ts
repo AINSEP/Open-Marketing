@@ -680,3 +680,42 @@ it('merges scoped conversion settings into live plugin metadata without disablin
         expect(await f.binding.agentPluginState({ context, pluginId })).toMatchObject({ metadata: { conversionConfiguration: {} } });
     } finally { await f.dispose(); }
 });
+
+it('package inspection rejects traversal and non-owner callers before directory resolution', async () => {
+    const f = await fixture({}); let resolutions = 0;
+    const addons = { ...f.binding.addons, async packageDirectory() { resolutions++; return { rootDir: f.root, containerDir: f.root }; } };
+    try {
+        for (const id of ['../outside', '%2e%2e%2foutside', '%252e%252e', '/absolute', '..', 'a/../../b', 'a\\b']) {
+            expect((await handleAddonRequest({ context, addons, request: { method: 'GET', path: '/api/addons/v1/package-files', query: { kind: 'plugin', id } } })).status).toBe(400);
+        }
+        expect((await handleAddonRequest({ context: { ...context, principal: { kind: 'service', serviceId: 'fixture' } }, addons,
+            request: { method: 'GET', path: '/api/addons/v1/package-files', query: { kind: 'plugin', id: 'fixture' } } })).status).toBe(403);
+        expect(resolutions).toBe(0);
+    } finally { await f.dispose(); }
+});
+
+it('package inspection hides secrets and escaping symlinks and bounds text and binary content', async () => {
+    const f = await fixture({});
+    try {
+        const rootDir = join(f.root, 'inspection'); await fs.mkdir(rootDir);
+        await fs.writeFile(join(rootDir, 'README.md'), 'Safe package text');
+        await fs.writeFile(join(rootDir, 'credentials.json'), '{"value":"private-sentinel"}');
+        await fs.writeFile(join(rootDir, '.env'), 'private-sentinel');
+        await fs.writeFile(join(rootDir, 'config.txt'), 'password=private-sentinel');
+        await fs.writeFile(join(rootDir, 'image.bin'), Uint8Array.from([0, 255]));
+        await fs.writeFile(join(rootDir, 'large.txt'), 'x'.repeat(262145));
+        await fs.writeFile(join(f.root, 'outside.txt'), 'outside-sentinel');
+        await fs.symlink(join(f.root, 'outside.txt'), join(rootDir, 'escape.txt'));
+        const addons = { ...f.binding.addons, async packageDirectory() { return { rootDir, containerDir: f.root }; } };
+        const result = await handleAddonRequest({ context, addons, request: { method: 'GET', path: '/api/addons/v1/package-files', query: { kind: 'plugin', id: 'fixture' } } });
+        expect(result.status).toBe(200); expect(result.headers).toMatchObject({ 'cache-control': 'no-store' });
+        expect(result.body).toMatchObject({ ok: true, value: { files: expect.arrayContaining([
+            { relativePath: 'README.md', sizeBytes: 17, content: 'Safe package text', omitted: null },
+            { relativePath: 'image.bin', sizeBytes: 2, content: null, omitted: 'binary' },
+            { relativePath: 'large.txt', sizeBytes: 262145, content: null, omitted: 'too-large' },
+        ]) } });
+        expect(JSON.stringify(result.body)).not.toMatch(/private-sentinel|outside-sentinel|credentials.json|escape.txt|config.txt|\.env/);
+        const escaped = { ...addons, async packageDirectory() { return { rootDir: f.root, containerDir: rootDir }; } };
+        expect((await handleAddonRequest({ context, addons: escaped, request: { method: 'GET', path: '/api/addons/v1/package-files', query: { kind: 'plugin', id: 'fixture' } } })).status).toBe(503);
+    } finally { await f.dispose(); }
+});

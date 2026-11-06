@@ -1,13 +1,13 @@
 /** Package page state and native upload boundary; components contain markup only. */
 import { useEffect, useRef, useState } from 'react';
 import { addonName, addonDescription } from './presentation.rules.js';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, MouseEvent, KeyboardEvent } from 'react';
 import { installAddonSchema } from '@open-marketing/contracts';
-import type { AddonKind, AddonSummary, InstallAddon, Outcome } from '@open-marketing/contracts';
+import type { AddonKind, AddonSummary, AddonPackageFiles, InstallAddon, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
 export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind }
-export interface PackageRowProps { addon: AddonSummary; busy: boolean; setEnabled(required: { addon: AddonSummary }): Promise<void>; uninstall(required: { addon: AddonSummary }): Promise<void> }
+export interface PackageRowProps { addon: AddonSummary; busy: boolean; setEnabled(required: { addon: AddonSummary }): Promise<void>; uninstall(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.
  * @example await packageUpload({ files: [...input.files], kind: 'plugin' });
@@ -42,6 +42,7 @@ function uploadFailure(): Outcome<never> { return { ok: false, error: { code: 'i
  * @complexity <=100 rows/page; one upload plus one refresh per owner mutation.
  */
 export function usePackages(required: PackagePageProps) {
+  const inspection = usePackageInspection(required);
   const [search, setSearch] = useState('');
   const changeSearch = (event: ChangeEvent<HTMLInputElement>): void => { setSearch(event.currentTarget.value); };
   const [items, setItems] = useState<AddonSummary[]>([]);
@@ -98,9 +99,65 @@ export function usePackages(required: PackagePageProps) {
   const visible = items.map(addon => ({ ...addon, name: addonName({ name: addon.name }), description: addonDescription({ description: addon.description }) }))
     .filter(addon => (addon.name + ' ' + addon.description).toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name));
-  return { search, changeSearch, items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, busy: busy || loading, setEnabled, uninstall })), folderAttributes: { webkitdirectory: '', directory: '' } };
+  return { inspection, search, changeSearch, items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
 }
 /** React/native click wrappers bind one row, never define callbacks inside TSX. */
 export function usePackageRow(required: PackageRowProps) {
-  return { toggle: () => { void required.setEnabled({ addon: required.addon }); }, remove: () => { void required.uninstall({ addon: required.addon }); } };
+  return { inspect: () => required.inspect({ addon: required.addon }), toggle: () => { void required.setEnabled({ addon: required.addon }); }, remove: () => { void required.uninstall({ addon: required.addon }); } };
+}
+
+/** One abortable read per selected package; closing or changing pages discards late responses. */
+function usePackageInspection(required: PackagePageProps) {
+  const [addon, setAddon] = useState<AddonSummary | null>(null);
+  const [listing, setListing] = useState<AddonPackageFiles | null>(null);
+  const [status, setStatus] = useState('');
+  const [selected, setSelected] = useState('');
+  useEffect(() => {
+    if (!addon) return;
+    const controller = required.runtime.abort();
+    setListing(null); setSelected(''); setStatus('Loading package files…');
+    void readPackageFiles({ api: required.api, addon, signal: controller.signal }).then(result => {
+      if (controller.signal.aborted) return;
+      if (!result.ok) { setStatus('Package files could not be loaded. Close and try again.'); return; }
+      setListing(result.value); setSelected(result.value.files[0]?.relativePath ?? ''); setStatus('No visible package files.');
+    });
+    return () => controller.abort();
+  }, [addon, required.api, required.runtime]);
+  const open = (input: { addon: AddonSummary }): void => { setAddon(input.addon); };
+  const close = (): void => { setAddon(null); setListing(null); };
+  const select = (event: MouseEvent<HTMLButtonElement>): void => { setSelected(event.currentTarget.value); };
+  return { addon, listing, status, open, close, select, selected, file: listing?.files.find(file => file.relativePath === selected) };
+}
+
+/** Uses the authenticated API port; a host without inspection fails visibly. */
+async function readPackageFiles(required: { api: StudioApiPort; addon: AddonSummary; signal: AbortSignal }): Promise<Outcome<AddonPackageFiles>> {
+  const api = required.api.addons as (NonNullable<StudioApiPort['addons']> & { packageFiles?: (input: { query: { id: string; kind: AddonKind }; signal: AbortSignal }) => Promise<Outcome<AddonPackageFiles>> }) | undefined;
+  try {
+    if (api?.packageFiles) return await api.packageFiles({ query: { id: required.addon.id, kind: required.addon.kind }, signal: required.signal });
+  } catch { /* A disconnected response has the same plain recovery as a failed read. */ }
+  return { ok: false, error: { code: 'unavailable', message: 'Package files unavailable.', retryable: true } };
+}
+
+/** Supplies focus containment/restoration and agent handles missing from Jini's preview props. */
+export function usePackageModal() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    const controls = ref.current?.querySelectorAll<HTMLButtonElement>('button');
+    controls?.forEach((control, index) => {
+      control.dataset.agentElement ??= 'addons-preview-' + index;
+    });
+    controls?.[0]?.focus();
+    return () => { if (previous instanceof HTMLElement) previous.focus(); };
+  }, []);
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'Tab') return;
+    const controls = ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+    if (!controls?.length) return;
+    const edge = event.shiftKey ? controls[0] : controls[controls.length - 1];
+    if (document.activeElement !== edge) return;
+    event.preventDefault();
+    (event.shiftKey ? controls[controls.length - 1] : controls[0]).focus();
+  };
+  return { ref, keyDown };
 }
