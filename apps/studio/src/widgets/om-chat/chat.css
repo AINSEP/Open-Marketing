@@ -50,22 +50,76 @@
   color:var(--jini-muted);
 }
 .om-chat-header .om-chat-icon:hover:enabled, .om-chat-history .jini-conv-trigger:hover:enabled { background:var(--jini-surface); color:var(--jini-text); }
-.om-chat-history { position:relative; }
+/* Jini's ConversationList ships class names and no CSS, so every host styles it. These rules belong in Jini.
+   The panel anchors to the header row because the pane clips anything wider than itself. */
+.om-jini-chat .om-chat-header { position:relative; }
+.om-chat-history, .om-chat-history .jini-conv { position:static; display:flex; align-items:center; }
+.om-chat-history .jini-conv-trigger-open, .om-chat-history .jini-conv-trigger-open:hover:enabled { border-color:var(--jini-accent-strong); color:var(--jini-accent-strong); }
 .om-chat-history .jini-conv-menu {
-  position:absolute; right:0; top:100%; z-index:2;
-  width:var(--jini-sidebar-width); max-height:50dvh; overflow:auto;
-  padding:var(--jini-space-2); border:var(--jini-border-width) solid var(--jini-panel-border);
-  border-radius:var(--jini-radius); background:var(--jini-panel-bg); box-shadow:var(--jini-shadow-lg);
+  position:absolute; top:calc(100% + var(--jini-space-1)); right:var(--jini-space-2); z-index:var(--jini-z-dropdown);
+  display:flex; flex-direction:column; overflow:hidden;
+  width:min(340px,100% - var(--jini-space-2) * 2); max-height:calc(100dvh - var(--jini-space-8) * 2);
+  border:var(--jini-border-width) solid var(--jini-border); border-radius:var(--jini-radius-lg);
+  background:var(--jini-panel-bg); background-image:var(--jini-panel-texture,none); backdrop-filter:var(--jini-panel-backdrop,none);
+  box-shadow:var(--jini-overlay-shadow); color:var(--jini-text);
 }
-.om-chat-history .jini-conv-head, .om-chat-history .jini-conv-item { display:flex; align-items:center; gap:var(--jini-space-2); }
-.om-chat-history .jini-conv-head { justify-content:space-between; }
-.om-chat-history .jini-conv-item button { padding:var(--jini-space-2); border:0; background:transparent; box-shadow:var(--jini-panel-shadow-flat); }
-.om-chat-history .jini-conv-item-active { background:var(--jini-accent-soft); }
-.om-chat-history .jini-conv-item-select { display:flex; flex:1; flex-direction:column; min-width:0; text-align:left; }
-.om-chat-history .jini-conv-item-title { width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.om-chat-history .jini-conv-item-meta, .om-chat-history .jini-conv-count { color:var(--jini-muted); font-size:var(--jini-font-size-xs); }
-.om-chat-history .jini-conv-search { display:flex; align-items:center; gap:var(--jini-space-2); margin-block:var(--jini-space-2); }
-.om-chat-history .jini-conv-search input, .om-chat-history .jini-conv-title-editor { width:100%; min-width:0; }
+.om-chat-history .jini-conv-head {
+  display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--jini-space-2);
+  padding:var(--jini-space-3); border-bottom:var(--jini-border-width) solid var(--jini-border);
+}
+.om-chat-history .jini-conv-heading {
+  display:inline-flex; align-items:center; gap:var(--jini-space-2);
+  color:var(--jini-text-faint); font-size:var(--jini-font-size-xs); font-weight:var(--jini-font-weight-semibold); letter-spacing:.06em; text-transform:uppercase;
+}
+.om-chat-history .jini-conv-count { color:var(--jini-muted); font-variant-numeric:tabular-nums; letter-spacing:0; }
+.om-chat-history .jini-conv-new {
+  display:inline-flex; align-items:center; gap:var(--jini-space-1); min-height:0; padding:var(--jini-space-1) var(--jini-space-3);
+  border:var(--jini-border-width) solid var(--jini-border); border-radius:var(--jini-radius-pill);
+  background:var(--jini-surface); box-shadow:var(--jini-panel-shadow-flat); color:var(--jini-text); font-size:var(--jini-font-size-xs); font-weight:var(--jini-font-weight-medium);
+}
+.om-chat-history .jini-conv-new:hover:enabled { border-color:var(--jini-border-strong); box-shadow:var(--jini-panel-shadow-flat); }
+.om-chat-history .jini-conv-new:focus-visible { outline-offset:2px; }
+.om-chat-history .jini-conv-search {
+  display:flex; flex:none; align-items:center; gap:var(--jini-space-2); margin:var(--jini-space-3) var(--jini-space-3) var(--jini-space-2); padding:0 var(--jini-space-3);
+  border:var(--jini-border-width) solid var(--jini-border); border-radius:var(--jini-radius-sm); background:var(--jini-surface); color:var(--jini-text-faint);
+}
+.om-chat-history .jini-conv-search:focus-within { border-color:var(--jini-accent-strong); }
+.om-chat-history .jini-conv-search input {
+  flex:1; width:auto; min-width:0; min-height:0; padding:7px 0; border:0; border-radius:0; outline:none;
+  background:transparent; box-shadow:var(--jini-panel-shadow-flat); color:var(--jini-text); font-size:var(--jini-font-size-sm);
+}
+.om-chat-history .jini-conv-search input::placeholder { color:var(--jini-muted); }
+.om-chat-history .jini-conv-search input::-webkit-search-cancel-button { appearance:none; }
+.om-chat-history .jini-conv-list { flex:0 1 auto; min-height:0; max-height:320px; overflow-y:auto; padding:var(--jini-space-1) var(--jini-space-2) var(--jini-space-2); }
+.om-chat-history .jini-conv-item { display:flex; align-items:center; gap:var(--jini-space-1); padding:2px var(--jini-space-1) 2px var(--jini-space-2); border-radius:var(--jini-radius-sm); }
+.om-chat-history .jini-conv-item:hover, .om-chat-history .jini-conv-item-active { background:var(--jini-surface); }
+.om-chat-history .jini-conv-item-select, .om-chat-history .jini-conv-item-select:hover:enabled, .om-chat-history .jini-conv-item-select:active:enabled {
+  display:flex; flex:1; align-items:baseline; justify-content:space-between; gap:var(--jini-space-2); min-width:0; min-height:0; padding:var(--jini-space-2) 0;
+  border:0; background:transparent; box-shadow:var(--jini-panel-shadow-flat); color:var(--jini-text); font-weight:var(--jini-font-weight-normal); text-align:left;
+}
+/* The whole row takes the keyboard focus ring. Inset, or the scrolling list cuts it off. */
+.om-chat-history .jini-conv-item-select:focus-visible { outline:none; }
+.om-chat-history .jini-conv-item:has(>.jini-conv-item-select:focus-visible) { outline:var(--jini-focus-width) solid var(--jini-accent-strong); outline-offset:-2px; }
+.om-chat-history .jini-conv-item-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--jini-font-size-sm); }
+.om-chat-history .jini-conv-item-meta { flex:none; color:var(--jini-muted); font-size:var(--jini-font-size-xs); font-variant-numeric:tabular-nums; }
+/* Hidden until the row is hovered or a keyboard reaches it. */
+.om-chat-history .jini-conv-item-delete, .om-chat-history .jini-conv-item-rename {
+  display:inline-flex; flex:none; align-items:center; justify-content:center; width:22px; height:22px; min-height:0; padding:0;
+  border:0; border-radius:var(--jini-radius-sm); background:transparent; box-shadow:var(--jini-panel-shadow-flat); color:var(--jini-text-faint); opacity:0;
+}
+.om-chat-history .jini-conv-item:hover :is(.jini-conv-item-delete,.jini-conv-item-rename), .om-chat-history .jini-conv-item:focus-within :is(.jini-conv-item-delete,.jini-conv-item-rename) { opacity:1; }
+.om-chat-history .jini-conv-item-rename:hover:enabled { background:var(--jini-panel-bg); box-shadow:var(--jini-panel-shadow-flat); color:var(--jini-text); }
+.om-chat-history .jini-conv-item-delete:hover:enabled { background:var(--jini-panel-bg); box-shadow:var(--jini-panel-shadow-flat); color:var(--jini-danger); }
+.om-chat-history :is(.jini-conv-item-delete,.jini-conv-item-rename):focus-visible { outline-offset:-2px; }
+@media(hover:none),(pointer:coarse) {
+  .om-chat-history :is(.jini-conv-item-delete,.jini-conv-item-rename) { opacity:1; }
+}
+.om-chat-history .jini-conv-rename {
+  flex:1; width:auto; min-width:0; min-height:0; margin:var(--jini-space-1) 0; padding:var(--jini-space-1) var(--jini-space-2);
+  border:var(--jini-border-width) solid var(--jini-accent-strong); border-radius:var(--jini-radius-sm); outline:none;
+  background:var(--jini-panel-bg); color:var(--jini-text); font-size:var(--jini-font-size-sm);
+}
+.om-chat-history .jini-conv-empty { padding:var(--jini-space-4) var(--jini-space-3); color:var(--jini-muted); font-size:var(--jini-font-size-xs); text-align:center; }
 .om-chat-status { padding:var(--jini-space-2) var(--jini-space-4); font-size:var(--jini-font-size-xs); color:var(--jini-muted); }
 .om-chat-status:empty { display:none; }
 .om-chat-status p { margin:0; }
