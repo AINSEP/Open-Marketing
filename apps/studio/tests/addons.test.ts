@@ -2,11 +2,13 @@ import { TooltipLayer } from '@jini-ai/ui';
 import { useStudioTooltips } from '../src/app/shell/Tooltips.hooks.js';
 /** @vitest-environment jsdom */
 /** Written-only D3 contracts: sample/HTTP share lifecycle assertions; no live egress. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { credentialCardSchema } from '@open-marketing/contracts';
 import { sampleCredentialCards, sampleMailCandidates } from '../src/shared/api/sample-data.js';
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import type { FormEvent } from 'react';
+import { useConversionSettings } from '../src/pages/addons/model/integrations.hooks.js';
+import { act, cleanup, fireEvent, render, renderHook, screen, within, waitFor } from '@testing-library/react';
 import { createHttpStudioApi, createSampleStudioApi, parseStudioSnapshot, oauthChallengeSchema } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { PluginsPage, IntegrationsPage } from '../src/pages/addons/index.js';
@@ -18,7 +20,7 @@ import { createNavigationController } from '../src/features/navigate/index.js';
 import { browserRoutes } from '../src/composition/adapters/browser.js';
 
 const upload = { kind: 'plugin' as const, upload: { kind: 'files' as const, files: [{ path: 'jini.plugin.json', base64: 'e30=' }] } };
-afterEach(cleanup);
+afterEach(() => { cleanup(); sessionStorage.clear(); });
 /** The HTTP double delegates to the concrete fixture, exercising both owning boundaries. */
 function transport(required: { api: NonNullable<StudioApiPort['addons']>; calls: { path: string; init?: RequestInit }[] }): typeof fetch {
   return async (input, init) => {
@@ -138,12 +140,16 @@ it.each(['refused', 'thrown'] as const)('saves/clears the From address and resto
       return sample.addons!.setMailProviderSettings(input);
     },
   } };
+  await sample.addons!.connect({ request: { pluginId: 'sample-key-service', connectionId: 'sample-token', plaintext: 'fixture-secret' } });
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
-  const select = screen.getByRole('combobox', { name: 'Mail provider' }) as HTMLSelectElement;
+  await openIntegrationForms();
+  fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
+  const select = await screen.findByRole('combobox', { name: 'Mail provider' }) as HTMLSelectElement;
   const save = screen.getByRole('button', { name: 'Save mail provider' }) as HTMLButtonElement;
   const from = screen.getByRole('textbox', { name: 'From address' }) as HTMLInputElement;
   const useDefault = screen.getByRole('button', { name: 'Use plugin default' }) as HTMLButtonElement;
-  expect(from.disabled).toBe(true); expect(useDefault.disabled).toBe(true);
+  // Connected metadata is required before this section exposes its editable controls.
+  expect(from.disabled).toBe(false); expect(useDefault.disabled).toBe(false);
   await waitFor(() => expect(save.disabled).toBe(false));
   expect(screen.getByRole('option', { name: 'Sample mail service (Connected)' })).toBeDefined();
   expect(screen.getByRole('option', { name: 'Sample mail relay (Not connected)' })).toBeDefined();
@@ -185,6 +191,7 @@ it('blocks every-field-blank optional credential forms and omits plugins with no
     connect(input) { connections++; return sample.addons!.connect(input); },
   } };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  await openIntegrationForms();
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save secret' }) as HTMLButtonElement).disabled).toBe(false));
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
   expect(screen.queryByRole('region', { name: 'Empty service integration' })).toBeNull();
@@ -226,6 +233,7 @@ it('clears the token before a failed response and redacts tainted errors from th
   const requests: unknown[] = [];
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, connect: input => { requests.push(input.request); return pending.promise; } } };
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  await openIntegrationForms();
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.change(screen.getByLabelText('Access token'), { target: { value: 'fixture-secret-never-in-chat' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save token' }));
@@ -256,7 +264,7 @@ it.each([
     expect(await screen.findByRole('heading', { level: 1, name: label })).toBeDefined();
     expect(link.getAttribute('aria-current')).toBe('page');
     if (kind) expect(view.container.querySelector('[data-action="addons_install"]')?.getAttribute('data-addon-kind')).toBe(kind);
-    else expect(await screen.findByRole('button', { name: 'Save token' })).toBeDefined();
+    else { await openIntegrationForms(); expect(await screen.findByRole('button', { name: 'Save token' })).toBeDefined(); }
     const restored = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
     expect(restored.getSnapshot()).toBe(route); restored.dispose();
     fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
@@ -282,6 +290,7 @@ it('renders declared OAuth extras and posts them while clearing private inputs b
   const requests: unknown[] = [];
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, setOAuthClient: input => { requests.push(input.request); return pending.promise; } } };
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  await openIntegrationForms();
   const service = within(await screen.findByRole('region', { name: 'Sample OAuth service integration' }));
   await waitFor(() => expect(service.getByText('Client configuration required')).toBeDefined());
   fireEvent.click(service.getByText('OAuth client configuration'));
@@ -312,6 +321,7 @@ it('starts sign-in through one policy card and reads its operation before offeri
     async operation() { return approved ? { ok: true, value: { status: 'completed', operationId, output: { transactionId: 'transaction', authorizationUrl: 'https://accounts.example.test/authorize?state=fixture', expiresAt: 61000 } } } : { ok: true, value: { status: 'pending', operationId } }; },
   };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  await openIntegrationForms();
   const service = within(await screen.findByRole('region', { name: 'Sample OAuth service integration' }));
   await waitFor(() => expect((service.getByRole('button', { name: 'Sign in with Sample OAuth service' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(service.getByRole('button', { name: 'Sign in with Sample OAuth service' }));
@@ -343,6 +353,7 @@ it.each(['cancelled', 'interrupted', 'completed'] as const)('blocks another OAut
     },
   };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  await openIntegrationForms();
   const service = within(await screen.findByRole('region', { name: 'Sample OAuth service integration' }));
   const signIn = await service.findByRole('button', { name: 'Sign in with Sample OAuth service' }) as HTMLButtonElement;
   await waitFor(() => expect(signIn.disabled).toBe(false));
@@ -388,6 +399,7 @@ it.each(['valid', 'wrong-operation', 'wrong-card'] as const)('recovers a failed 
     },
   };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  await openIntegrationForms();
   const service = within(await screen.findByRole('region', { name: 'Sample OAuth service integration' }));
   const signIn = await service.findByRole('button', { name: 'Sign in with Sample OAuth service' }) as HTMLButtonElement;
   await waitFor(() => expect(signIn.disabled).toBe(false)); fireEvent.click(signIn);
@@ -419,6 +431,7 @@ it('shows boolean plugin-secret status and clears private inputs before the save
     setPluginSecret(input) { request = input.request; if (++saves === 1) return pending.promise; if (saves === 2) throw new Error('Fixture save failed'); return sample.addons!.setPluginSecret(input); },
   } };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  await openIntegrationForms();
   const service = within(await screen.findByRole('region', { name: 'Sample key service integration' }));
   await waitFor(() => expect(reads).toBe(1)); expect(service.getByText('Status unavailable')).toBeDefined();
   await waitFor(() => expect((service.getByRole('button', { name: 'Refresh secret status' }) as HTMLButtonElement).disabled).toBe(false));
@@ -472,19 +485,36 @@ it('loads non-secret declared conversion fields and parses textarea mappings as 
     async conversionSettings(input) { return { ok: true, value: { pluginId: input.pluginId, declaration: input.pluginId === pluginId ? declaration : null, values: input.pluginId === pluginId ? { targets: { signup: '123' }, code: 'old' } : null } }; },
     async setConversionSettings(input) { requests.push(input.request); return { ok: true, value: { pluginId, declaration, values: input.request.values } }; },
   } };
-  const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
-  const textarea = await screen.findByRole('textbox', { name: /^Definition targets/ }) as HTMLTextAreaElement;
-  const code = screen.getByRole('textbox', { name: 'Source code' }) as HTMLInputElement;
-  expect(textarea.value).toBe('signup=123'); expect(code.value).toBe('old');
-  expect(textarea.closest('[data-private]')).toBeNull(); expect(code.closest('[data-private]')).toBeNull();
-  fireEvent.change(textarea, { target: { value: ' signup = 1234567890123456789 \n trial=456 ' } });
-  fireEvent.change(code, { target: { value: 'source_code' } });
-  fireEvent.submit(textarea.form!);
-  await screen.findByText('Saved');
+  const model = renderHook(() => useConversionSettings({ api, runtime: host.runtime, pluginId }));
+  await waitFor(() => expect(model.result.current.fields).toHaveLength(2));
+  const [targets, code] = model.result.current.fields;
+  expect(targets!.defaultValue).toBe('signup=123'); expect(code!.defaultValue).toBe('old');
+  expect(targets!.nonSecret).toBe(true); expect(code!.nonSecret).toBe(true);
+  const submit = (values: Record<string, string>): void => {
+    const form = document.createElement('form');
+    for (const [name, value] of Object.entries(values)) {
+      const input = document.createElement('input'); input.name = name; input.value = value; form.append(input);
+    }
+    model.result.current.submit({ preventDefault() {}, currentTarget: form } as FormEvent<HTMLFormElement>);
+  };
+  act(() => submit({ targets: ' signup = 1234567890123456789 \n trial=456 ', code: 'source_code' }));
+  await waitFor(() => expect(model.result.current.status).toBe('Saved'));
   expect(requests).toEqual([{ pluginId, values: { targets: { signup: '1234567890123456789', trial: '456' }, code: 'source_code' } }]);
-  const savedTextarea = screen.getByRole('textbox', { name: /^Definition targets/ }) as HTMLTextAreaElement;
-  fireEvent.change(savedTextarea, { target: { value: 'signup=123\nsignup=456' } }); fireEvent.submit(savedTextarea.form!);
-  await screen.findByText('Enter valid settings; mappings use one unique key=value pair per line.');
+  act(() => submit({ targets: 'signup=123\nsignup=456', code: 'source_code' }));
+  expect(model.result.current.status).toBe('Enter valid settings; mappings use one unique key=value pair per line.');
+  expect(requests).toHaveLength(1);
+  model.unmount(); expect(host.pending()).toBe(0);
+
+  // The public UI now opens the assistant; declared settings are no longer edited inline.
+  await sample.addons!.connect({ request: { pluginId, connectionId: 'sample-token', plaintext: 'fixture-secret' } });
+  const onOpenChat = vi.fn();
+  const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime, onOpenChat }));
+  await openIntegrationForms();
+  const service = within(await screen.findByRole('region', { name: 'Sample key service integration' }));
+  fireEvent.click(await service.findByText('Advanced', { selector: 'summary' }));
+  fireEvent.click(service.getByRole('button', { name: 'Ask the assistant to configure conversions' }));
+  expect(onOpenChat).toHaveBeenCalledTimes(1);
+  expect(service.queryByRole('textbox', { name: /^Definition targets/ })).toBeNull();
   expect(requests).toHaveLength(1);
   view.unmount(); expect(host.pending()).toBe(0);
 });
@@ -545,3 +575,12 @@ it('adapts lazy title controls to Jini tooltips and updates changed titles', asy
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   } finally { button.remove(); }
 });
+
+/** Follow the public service controls before asserting the unchanged private forms. */
+async function openIntegrationForms() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Connect' }));
+  await screen.findByRole('button', { name: 'Connect Sample key service' });
+  for (const button of screen.getAllByRole('button', { name: /^Connect Sample / })) {
+    if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button);
+  }
+}

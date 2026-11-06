@@ -58,8 +58,8 @@ it.each([
 
 it.each([
     { name: 'large image context', byteLength: 200000, accepted: true },
-    { name: 'exact 8 MiB context cap', byteLength: 8388608, accepted: true },
-    { name: 'context cap plus one', byteLength: 8388609, accepted: false },
+    { name: 'exact image context cap', byteLength: 133500000, accepted: true },
+    { name: 'context cap plus one', byteLength: 133500001, accepted: false },
 ])('permits larger responses only for context / $name', async scenario => {
     const image = { mimeType: 'image/png', data: 'AAAA'.repeat(35000) };
     const envelope = { ok: true, value: { settings: { mode: 'model', provider: 'fixture-models', model: 'fixture', connectionId: 'connection' }, messages: [], images: [image] } };

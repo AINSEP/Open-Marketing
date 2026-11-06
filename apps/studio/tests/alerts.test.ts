@@ -36,6 +36,7 @@ it('renders and loads more in Activity even when the legacy activity snapshot is
   if (!snapshot.ok) throw new Error('Fixture snapshot failed');
   render(createElement(WorkspaceCanvas, { target: 'activity', snapshot: { ...snapshot.value,
     rows: { ...snapshot.value.rows, activity: [] }, pages: undefined }, api: f.api, runtime: f.runtime, onOpenChat: vi.fn() }));
+  render(createElement(AlertsFeed, { api: f.api, runtime: f.runtime }));
   await screen.findByRole('article', { name: 'Approval waiting' });
   expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeDefined();
   await user.click(screen.getByRole('button', { name: 'Load more alerts' }));

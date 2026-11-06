@@ -10,7 +10,7 @@ import type { PluginService } from '@open-marketing/plugins';
 import type { Integrations } from './integrations.js';
 import type { CredentialCardManifest } from './integration-credential-cards.js';
 import type { FrontendSessions } from './inbound/frontend.js';
-import { toolInputSchema } from './om-tools.js';
+import { toolInputSchema } from './om-tool-schema.js';
 import type { OmToolDefinition } from './om-tool-types.js';
 
 const inputSchema = z.strictObject({ pluginId: idSchema, target: idSchema });

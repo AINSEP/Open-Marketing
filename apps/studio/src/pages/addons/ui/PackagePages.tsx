@@ -68,9 +68,18 @@ function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspe
       <div className="package-file-browser">
         <nav aria-label="Package files">{files.listing?.truncated && <p role="note">Some files were omitted because the package reached the inspection limit.</p>}
           <p className="muted">Private files are hidden.</p>
-          {files.listing?.files.map(file => <button key={file.relativePath} type="button" value={file.relativePath} onClick={files.select} aria-pressed={files.selected === file.relativePath} title={file.relativePath} data-agent-element={'addons-file-' + file.relativePath}>{file.relativePath}</button>)}
+          {packageFileButtons({ files })}
         </nav>
         <section aria-label="File content">{files.file ? <><h3>{files.file.relativePath}</h3>{files.file.content === null ? <p role="status">Content unavailable: {files.file.omitted}.</p> : <pre>{files.file.content}</pre>}</> : <p role="status">{files.status}</p>}</section>
       </div> }]} />
   </div>;
+}
+
+/** Map the bounded package listing to read-only controls. */
+function packageFileButtons({ files }: { files: ReturnType<typeof usePackages>['inspection'] }) {
+  const buttons = [];
+  for (const file of files.listing?.files ?? []) {
+    buttons.push(<button key={file.relativePath} type="button" value={file.relativePath} onClick={files.select} aria-pressed={files.selected === file.relativePath} title={file.relativePath} data-agent-element={'addons-file-' + file.relativePath}>{file.relativePath}</button>);
+  }
+  return buttons;
 }

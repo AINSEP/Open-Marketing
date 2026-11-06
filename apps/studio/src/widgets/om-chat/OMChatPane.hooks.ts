@@ -22,9 +22,11 @@ import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/ch
 import { buildSandboxProxyDataUrl } from '@jini-ai/ui/mcp-ui';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { ChatAttachments } from './ChatAttachments.js';
+import { useDockDraft } from './dock-draft.hooks.js';
 
 export interface OMChatPaneProps { readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 export interface OMChatPaneModel {
+  readonly toggle: () => void;
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
   readonly panelRef: RefObject<HTMLElement | null>; readonly buttonRef: RefObject<HTMLButtonElement | null>;
@@ -48,6 +50,7 @@ export const chatPermissions: ChatPermissionsPort = { enabled: true, canEdit: fa
 export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartProviderRegistry }): OMChatPaneModel {
   const state = usePortSnapshot(required.session);
   const panelRef = useRef<HTMLElement>(null), buttonRef = useRef<HTMLButtonElement>(null), wasOpen = useRef(false);
+  const draft = useDockDraft({ ...required, state, panelRef });
   const tokenPaste = useTokenPaste({ session: required.session, panelRef });
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
@@ -85,7 +88,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (!event.currentTarget.contains(event.target as Node)) return;
     if (history.open) { event.stopPropagation(); history.close(); history.containerRef.current?.querySelector('button')?.focus(); return; }
     if (event.currentTarget.querySelector('.jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu')) return;
-    event.stopPropagation(); required.toggle();
+    event.stopPropagation(); draft.toggle();
   };
   const selectedPlugins = selected.map(addon => ({ id: addon.id, label: addon.name, remove: () => setSelected(current => current.filter(item => item.id !== addon.id)) }));
   const discoveryGroups = [{ id: 'addons', label: 'Enabled add-ons', items: addons.map(addon => ({ id: addon.id, label: addon.name, kind: addon.kind, description: addon.description })) }];
@@ -98,7 +101,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const pane: ChatPaneProps = {
     transport: required.session.transport, initialMessages: savedMessages({ state, sample: required.sample }),
     // Jini caches drafts verbatim when given an id; OM owns conversation identity and hydration.
-    conversationId: null,
+    conversationId: null, initialDraft: draft.text, composerHandle: draft.handle,
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
@@ -115,7 +118,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept: 'image/png,image/jpeg,image/webp',
     } : {}),
   };
-  return { tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections, selectedPlugins,
+  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, showAgents, registry, settings, displaySections, selectedPlugins,
     title: state.conversations.find(item => item.conversationId === state.conversationId && item.title !== 'New chat')?.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
     navigationText: navigationText({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
 }

@@ -419,11 +419,9 @@ export async function bootServer(required: {
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
-                for (const source of [pluginBackends, resources.addons?.federation]) {
-                    const extra = await source?.definitions(input);
-                    if (extra && !extra.ok) return extra;
-                    value.push(...(extra?.value ?? []));
-                }
+                const extra = await bootExtraDefinitions({ sources: [pluginBackends, resources.addons?.federation], input });
+                if (!extra.ok) return extra;
+                value.push(...extra.value);
                 return { ok: true, value };
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
@@ -721,4 +719,15 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
 /** Lazy agent binding avoids a construction cycle between conversation persistence and supervision. */
 function agentCliInventory(required: { agent?: ReturnType<typeof createLocalAgent>; refresh?: boolean }): Promise<import('@open-marketing/contracts').Outcome<import('@open-marketing/contracts').CliInventory>> {
  return required.agent?.inventory({ refresh: required.refresh }) ?? Promise.resolve(localFailure({ message: 'Local CLI inventory unavailable.' }));
+}
+
+/** Optional admitted catalogs preserve source order and fail on the first refusal. */
+async function bootExtraDefinitions(required: { sources: readonly ({ definitions: Parameters<typeof createOmTools>[0]['definitions'] } | undefined)[]; input: Parameters<Parameters<typeof createOmTools>[0]['definitions']>[0] }): Promise<Outcome<readonly OmToolDefinition[]>> {
+    const value: OmToolDefinition[] = [];
+    for (const source of required.sources) {
+        const extra = await source?.definitions(required.input);
+        if (extra && !extra.ok) return extra;
+        value.push(...(extra?.value ?? []));
+    }
+    return { ok: true, value };
 }

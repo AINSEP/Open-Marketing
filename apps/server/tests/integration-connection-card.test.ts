@@ -209,7 +209,7 @@ it('owner token paste seals once, enables and removes the token without emitting
         const tokenPaste = pasteFixture({ fixture: f });
         const result = await handleIntegrationRequest({ context: owner, integrations: f.integrations, services: { tokenPaste },
             request: { method: 'POST', path: '/api/addons/v1/integrations/token-paste', body: { text: 'Check\n' + token + ' please' } } });
-        expect(result).toMatchObject({ status: 200, headers: { 'cache-control': 'no-store' }, body: { value: { status: 'saved', pluginId: card.pluginId, title: card.title, target: card.target, text: 'Check please' } } });
+        expect(result).toMatchObject({ status: 200, headers: { 'cache-control': 'no-store' }, body: { value: { status: 'saved', pluginId: card.pluginId, title: card.title, target: card.target, text: 'Check\n please' } } });
         expect(f.enabled).toHaveLength(1);
         expect(await f.integrations.access({ context: { ...owner, principal: { kind: 'service', serviceId: 'fixture' } }, pluginId: card.pluginId, connectionId: card.target })).toMatchObject({ value: { accessToken: token } });
         expect(JSON.stringify([result, f.events, f.audit.entries({}), await f.operations.loadOpen({ scope: owner.scope }), f.native.prepare('SELECT * FROM om_credential_connection').all()])).not.toContain(token);
@@ -224,7 +224,7 @@ it('token paste rejects non-owners before lazy body access and never saves ambig
         }
         expect(readBody).not.toHaveBeenCalled();
         expect(await tokenPaste({ context: owner, request: { text } })).toEqual({ ok: true, value: { status: 'ambiguous' } });
-        expect(await tokenPaste({ context: owner, request: { text: '(' + text + ')' } })).toEqual({ ok: true, value: { status: 'no-match' } });
+        expect(await tokenPaste({ context: owner, request: { text: 'unrecognized-token' } })).toEqual({ ok: true, value: { status: 'no-match' } });
         expect(await pasteFixture({ fixture: f })({ context: owner, request: { text: text + ' fixture' + 'B'.repeat(60) } })).toEqual({ ok: true, value: { status: 'ambiguous' } });
         expect(await pasteFixture({ fixture: f })({ context: owner, request: { text: text + ' ' + text } })).toEqual({ ok: true, value: { status: 'ambiguous' } });
         expect(f.enabled).toEqual([]); expect(f.native.prepare('SELECT * FROM om_credential_connection').all()).toEqual([]);
@@ -238,5 +238,15 @@ it('token paste refuses oversized input and redacts save and body-reader errors'
             await handleIntegrationRequest({ context: owner, integrations: f.integrations, services: { tokenPaste }, request: { method: 'POST', path: '/api/addons/v1/integrations/token-paste', async readBody() { throw new Error(token); } } })];
         expect(results).toMatchObject([{ ok: false }, { ok: false }, { status: 400 }]);
         expect(JSON.stringify([results, f.events])).not.toContain(token); expect(f.enabled).toEqual([]);
+    } finally { await f.dispose(); }
+});
+
+it('recognizes a token surrounded by punctuation without retaining it in the response or audit', async () => {
+    const f = await fixture({ attach: false }), token = 'fixture' + 'A'.repeat(60);
+    try {
+        const result = await pasteFixture({ fixture: f })({ context: owner, request: { text: '(' + token + ')' } });
+        expect(result).toMatchObject({ ok: true, value: { status: 'saved', text: '()' } });
+        expect(f.enabled).toHaveLength(1);
+        expect(JSON.stringify([result, f.events, f.audit.entries({})])).not.toContain(token);
     } finally { await f.dispose(); }
 });

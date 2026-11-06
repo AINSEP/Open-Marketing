@@ -1,7 +1,7 @@
 {
   "version": 1, "admitted": false,
   "capabilities": [
-    {"capabilityId": "email.domains-read.v1", "version": 1, "pluginId": "resend-email", "schemaFingerprint": "63e56640617d60828a05a320b8655479472c85d47a7b76e67b9dea952af27710", "admitted": false, "effects": ["read"]}
+    {"capabilityId": "email.domains-read.v1", "version": 1, "pluginId": "resend-email", "schemaFingerprint": "7b8f6a9cb731cbaee87c0af3258522d214dec2947e1c337b5d79445c1a59ffb7", "admitted": false, "effects": ["read"]}
   ],
   "tools": [
     {"name": "domain_status", "effects": ["read"], "capabilityId": "email.domains-read.v1"}

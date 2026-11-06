@@ -474,7 +474,7 @@ it.each(['click', 'enter'] as const)('keeps token paste out of Jini transcript a
     await vi.waitFor(() => expect(starts).toHaveLength(1));
     displayed.push(document.querySelector('.jini-message-list')?.textContent);
     expect((composer as HTMLTextAreaElement).value).toBe(''); expect(JSON.stringify([starts, displayed, localStorage, host.props.session.getSnapshot()])).not.toContain(token);
-    expect(screen.getByText('Saved your Fixture token. Checking it now.')).toBeTruthy();
+    expect(screen.getByText('Saved your Fixture token securely. Checking it now.')).toBeTruthy();
   } finally { host.dispose(); }
 });
 it.each(['ambiguous', 'failure'] as const)('retains the unsent token draft on %s without a bubble or run', async status => {
@@ -512,7 +512,7 @@ it('saves a token during an active run and queues only its sanitized continuatio
     await vi.waitFor(() => expect(host.props.api.tokenPaste).toHaveBeenCalledTimes(1));
     expect((composer as HTMLTextAreaElement).value).toBe(''); expect(JSON.stringify([starts, localStorage])).not.toContain(token);
     await act(async () => { completion.resolve(); });
-    await vi.waitFor(() => expect(starts).toEqual(['Start reading', 'Verify now']));
+    await vi.waitFor(() => expect(starts).toEqual(['Start reading', 'My Fixture token was just saved through the secure path, so do not ask for it again. Verify it with a read and tell me what you find. I also wrote: Verify now']));
     expect(document.querySelector('.jini-message-list')?.textContent).not.toContain(token);
   } finally { completion.resolve(); host.dispose(); }
 });
