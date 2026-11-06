@@ -19,7 +19,7 @@ import type { StudioChartHost, ChartProviderRegistry } from '../../features/char
 import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
 import { useHeaderActionsMenu } from '@jini-ai/ui';
 import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/chat/react';
-import { buildSandboxProxyDataUrl } from '@jini-ai/ui/mcp-ui';
+import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { ChatAttachments } from './ChatAttachments.js';
 import { useDockDraft } from './dock-draft.hooks.js';
@@ -216,7 +216,7 @@ function navigationText(required: { state: ChatState }): string {
  */
 function registerRenderers(required: { registry: ExtEventRendererRegistry; host: OMChatPaneProps; providers?: ChartProviderRegistry }): () => void {
   const dispose = [registerMcpUiSurfaceRenderer({ registry: required.registry,
-    sandboxProxyUrl: new URL(buildSandboxProxyDataUrl(window.location.origin)),
+    sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: (input, init) => window.fetch(input, init) }, { path: '/api/frontend-sessions/mcp-ui/tool-calls' }),
   }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }, { slotKey: slotIdentity }),
     required.registry.register({ name: 'om.usage-evidence', renderer: () => createElement('small', { className: 'om-usage-evidence' }, 'Estimated cost / incomplete usage; totals include reported amounts only.') }),

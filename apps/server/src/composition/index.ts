@@ -32,6 +32,7 @@ import { readModelProviders, selectedModel } from '../model-providers.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../inbound/model.js';
 import { createSqlMeasureRepo, createSqlTrackedLink, type MeasureSqlDatabase } from '@open-marketing/measure';
 import { handlePublicRequest } from '../inbound/public.js';
+import { isSandboxProxyRequest, sandboxProxyResponse } from '../inbound/sandbox-proxy.js';
 import { createConsentLimiter } from '../inbound/consent-limit.js';
 import { createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
     createMemoryCredentialLock, createSqlCredentialAudit, createSqlCredentialRepo, createJiniOAuthClient, createJiniCredentialRefresh } from '@open-marketing/credentials';
@@ -195,6 +196,7 @@ function tracedHttp(required: { tracker: Tracker; name: string; userId: string; 
 async function handleBootRequest(required: BootRequestInput): Promise<HttpResponse> {
     const origin = required.listener.origin({});
     if (!origin) return { status: 503, body: localFailure({ message: 'Server is stopping' }) };
+    if (isSandboxProxyRequest({ request: required.request, origin })) return sandboxProxyResponse({ origin });
     if (required.request.method === 'GET' && required.request.path === oauthCallbackPath) return handleOAuthBrowserCallback(required);
     if (required.request.path === '/health' && required.request.method === 'GET') {
         return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
