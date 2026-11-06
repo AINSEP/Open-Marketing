@@ -106,7 +106,7 @@ export const assistantRunRequestSchema = z.strictObject({ prompt: z.string().min
 export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */
-export const conversationSummarySchema = z.strictObject({ conversationId: idSchema, title: z.string().max(200), createdAt: epochSchema, updatedAt: epochSchema });
+export const conversationSummarySchema = z.strictObject({ conversationId: idSchema, title: z.string().max(200), createdAt: epochSchema, updatedAt: epochSchema, messageCount: z.number().int().nonnegative().optional() });
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 export const conversationListSchema = z.strictObject({ items: z.array(conversationSummarySchema).max(100), cursor: idSchema.nullable() });
 export type ConversationList = z.infer<typeof conversationListSchema>;
