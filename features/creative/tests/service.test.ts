@@ -14,6 +14,27 @@ async function dispatchFixture(required: { fixture: ReturnType<typeof serviceFix
 }
 
 describe("Creative lifecycle acceptance", () => {
+  it("does not append audit entries for successful idle worker ticks", async () => {
+    const fixture = serviceFixture();
+    for (let tick = 0; tick < 3; tick += 1) await fixture.service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
+    expect(fixture.audit.events).toHaveLength(0);
+    await fixture.repo.save({ context, status: intentFor({ request: fixture.request }) });
+    await fixture.service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
+    expect(fixture.audit.events).toHaveLength(0);
+  });
+  it("does not audit unchanged submitted projections but retains real transition evidence", async () => {
+    const fixture = serviceFixture();
+    const status = await dispatchFixture({ fixture });
+    const before = fixture.audit.events.length;
+    await fixture.service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
+    expect(fixture.audit.events).toHaveLength(before);
+    fixture.generation.setStatus({ context, status: completedStatus({ status, minorUnits: 100 }) });
+    await fixture.service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
+    expect(fixture.audit.events.length).toBeGreaterThan(before);
+    const completed = fixture.audit.events.length;
+    await fixture.service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
+    expect(fixture.audit.events).toHaveLength(completed);
+  });
   it("constructs an inert service", () => {
     const dependencies = new Proxy({} as Parameters<typeof createCreativeService>[0], { get() { throw new Error("construction accessed a dependency"); } });
     expect(() => createCreativeService(dependencies)).not.toThrow();

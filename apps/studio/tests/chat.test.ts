@@ -52,7 +52,7 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     await user.click(screen.getByRole('button', { name: 'Assistant' }));
     expect(screen.getByDisplayValue('Keep this draft')).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByRole('button', { name: 'New chat' }));
+    await user.click(screen.getByRole('button', { name: 'New' }));
     expect(screen.queryByDisplayValue('Keep this draft')).toBeNull();
     expect(host.props.session.getSnapshot().conversationId).toBeNull();
     expect(await screen.findByRole('button', { name: 'Reasoning: Default' })).toBeDefined();
@@ -76,14 +76,14 @@ it('loads the chosen server conversation into Jini and uses server model choices
     await act(() => host.props.session.refresh());
     await user.click(screen.getByRole('button', { name: 'Assistant' }));
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByRole('button', { name: 'Saved chat' }));
+    await user.click(screen.getByTestId('conversation-select-saved'));
     expect(await screen.findByText('Saved answer from the server')).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByRole('button', { name: 'Second chat' }));
+    await user.click(screen.getByTestId('conversation-select-second'));
     expect(await screen.findByText('Second answer from the server')).toBeDefined();
     expect(screen.queryByText('Saved answer from the server')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByRole('button', { name: 'Saved chat' }));
+    await user.click(screen.getByTestId('conversation-select-saved'));
     expect(await screen.findByText('Saved answer from the server')).toBeDefined();
     expect(screen.queryByText('Second answer from the server')).toBeNull();
     const hook = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
@@ -128,4 +128,15 @@ it.each(['Keep my unsent draft', 'fixture' + 'A'.repeat(60)])('retains only safe
     expect(JSON.stringify(sessionStorage)).not.toContain(draft);
     expect(toggle).toHaveBeenCalledTimes(1);
   } finally { hook.unmount(); host.dispose(); }
+});
+
+it('offers Connect an account regardless of add-ons and attachment availability', async () => {
+ const host = testStudio();
+ try {
+  host.props.api.attachments = undefined;
+  const user = userEvent.setup(); render(createElement(Shell, host.props));
+  await user.click(screen.getByRole('button', { name: 'Assistant' }));
+  await user.click(await screen.findByRole('button', { name: 'Connect an account' }));
+  expect(window.location.hash).toBe('#/addons/agent-plugins');
+ } finally { host.dispose(); }
 });

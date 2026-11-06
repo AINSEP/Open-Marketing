@@ -24,7 +24,7 @@ function LeadRow(props: LeadRowProps) {
     <p><strong>{props.lead.source.kind}: {props.lead.source.ref}</strong></p>
     <p>{campaign ? <>{campaign.pluginId} / {campaign.accountId} / {campaign.vendorCampaignId}</> : 'Unattributed'}</p>
     <label>Stage for {props.lead.source.ref}
-      <select value={props.lead.stage} onChange={props.onChange} disabled={props.disabled}>
+      <select data-agent-element={"lead-stage-" + props.lead.leadId} value={props.lead.stage} onChange={props.onChange} disabled={props.disabled}>
         <option value="new">New</option><option value="qualified">Qualified</option><option value="won">Won</option>
         <option value="disqualified">Disqualified</option><option value="spam">Spam</option>
       </select>

@@ -5,7 +5,7 @@ import type { SecretCardField, SecretCardForm } from '@jini-ai/ui/mcp-ui/secret-
 import { askThenReport } from '@jini-ai/daemon/surface-exchanges';
 import type { SurfaceExchangeStore } from '@jini-ai/core';
 import { idSchema, oneWordLineRuns, tokenPasteSchema, parseBoundary, wrappedWordRuns } from '@open-marketing/contracts';
-import type { CallContext, CredentialCard, Outcome, TokenPasteResult } from '@open-marketing/contracts';
+import type { CallContext, CredentialCard, Outcome, TokenPasteResult, IdPort } from '@open-marketing/contracts';
 import type { PluginService } from '@open-marketing/plugins';
 import type { Integrations } from './integrations.js';
 import type { CredentialCardManifest } from './integration-credential-cards.js';
@@ -15,7 +15,7 @@ import type { OmToolDefinition } from './om-tool-types.js';
 
 const inputSchema = z.strictObject({ pluginId: idSchema, target: idSchema });
 type Saved = { connectionId: string };
-type Dependencies = { integrations: Pick<Integrations, 'connect' | 'setOAuthClient'>; addons: Pick<PluginService, 'setEnabled'>;
+type Dependencies = { ids: IdPort; integrations: Pick<Integrations, 'connect' | 'setOAuthClient' | 'list'>; addons: Pick<PluginService, 'setEnabled'>;
     readCredentialCards(required: { context: CallContext; pluginId: string }): Promise<Outcome<CredentialCardManifest>>;
     frontend: Pick<FrontendSessions, 'surface'>; surfaceExchanges: SurfaceExchangeStore };
 
@@ -49,18 +49,18 @@ function connectionValues(required: { card: CredentialCard; values: Readonly<Rec
 }
 
 /** Existing sealed-store use cases own validation, audit and persistence; no provider call here. */
-async function saveConnection(required: { dependencies: Pick<Dependencies, 'integrations' | 'addons'>; context: CallContext; card: CredentialCard; values: Readonly<Record<string, unknown>>; signal: AbortSignal }): Promise<Saved> {
+async function saveConnection(required: { dependencies: Pick<Dependencies, 'integrations' | 'addons' | 'ids'>; context: CallContext; card: CredentialCard; values: Readonly<Record<string, unknown>>; signal: AbortSignal }): Promise<Saved> {
     const { dependencies, context, card, signal } = required;
-    const values = connectionValues({ card, values: required.values });
-    if (signal.aborted) throw new Error('Connection cancelled');
-    const connectionId = card.saveKind === 'oauth-client' ? 'oauth-client.' + card.pluginId : card.target;
+    const values = safeConnectionValues({ card, values: required.values });
+    if (signal.aborted) throw new ConnectionSaveError({ code: 'cancelled' });
+    const connectionId = card.saveKind === 'oauth-client' ? 'oauth-client.' + card.pluginId : await connectionTarget(required);
     const result = card.saveKind === 'oauth-client'
         ? await dependencies.integrations.setOAuthClient({ context, request: { pluginId: card.pluginId, client: values } }, { signal })
         : await dependencies.integrations.connect({ context, request: { pluginId: card.pluginId, connectionId,
             plaintext: card.saveKind === 'api-key' ? z.string().min(1).max(32768).parse(values.token) : JSON.stringify(values), replace: true } }, { signal });
-    if (!result.ok) throw new Error('Connection save refused');
+    if (!result.ok) throw new ConnectionSaveError({ code: result.error.code });
     const enabled = await dependencies.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: card.pluginId, enabled: true } }, { signal });
-    if (!enabled.ok) throw new Error('Connection saved; plugin enable failed. Review Integrations.');
+    if (!enabled.ok) throw new ConnectionSaveError({ code: 'enable_failed' });
     return { connectionId };
 }
 
@@ -69,7 +69,7 @@ const cardKinds: readonly string[] = ['api-key', 'app-credentials', 'oauth-clien
 export function createIntegrationConnectionCard(required: Dependencies): OmToolDefinition {
     return { name: 'integrations_request_connection', revision: 'connection-card-v1', policy: 'write', effects: ['write'],
         capability: 'Human-only sealed connection', humanInteraction: true,
-        description: 'Ask the owner for a connection using a secure card. Supply only pluginId and declared target; never ask for or pass secrets in chat. Submission enables the plugin. Saved is unverified: follow with a plugin read before claiming connected.',
+        description: 'Ask the owner for a connection using a secure card. Supply only pluginId and declared target. Pass the plugin ID as target if unsure; the refusal names the valid targets; never ask for or pass secrets in chat. Submission enables the plugin. Saved is unverified: follow with a plugin read before claiming connected.',
         inputSchema: toolInputSchema({ schema: inputSchema }), parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
         async invoke(input) {
             const parsed = inputSchema.safeParse(input.input);
@@ -88,8 +88,8 @@ export function createIntegrationConnectionCard(required: Dependencies): OmToolD
                 save: ({ values, signal }) => saveConnection({ dependencies: required, context, card, values, signal }),
                 result: ({ run }) => run.status === 'saved' ? { status: 'saved, unverified', connectionId: run.saved.connectionId } : { status: run.status },
                 outcome: ({ run }) => ({ title: card.title, state: run.status === 'saved' ? 'success' : 'failure',
-                    message: run.status === 'saved' ? 'Saved, unverified. Plugin enabled. The assistant must check a read.' : 'Connection was not completed. Review Integrations or retry.' }),
-            });
+                    message: run.status === 'saved' ? 'Saved, unverified. Plugin enabled. The assistant must check a read.' : run.status === 'failed' ? run.safeMessage : 'Connection was not completed. Review Integrations or retry.' }),
+            }, { safeError: error => error instanceof ConnectionSaveError ? error.message : undefined });
             try {
                 const value = await tool.handler({ surfaceExchanges: required.surfaceExchanges, askThenReport })({
                     executionId: input.context.runId ?? 'connection', principal: { id: input.context.scope.ownerId },
@@ -116,7 +116,7 @@ type TokenMatch = { card: CredentialCard; token: string; pieces?: readonly strin
 /** Owner-only token ingress reuses the exact card save and enable path. No input is observed or echoed
  * on refusal. O(plugins * cards * words + runs); installed catalog capped at 1,000, cards at 32.
  */
-export function createTokenPaste(required: Pick<Dependencies, 'integrations' | 'readCredentialCards'> & {
+export function createTokenPaste(required: Pick<Dependencies, 'integrations' | 'readCredentialCards' | 'ids'> & {
     addons: Pick<PluginService, 'list' | 'setEnabled'>;
 }): (input: { context: CallContext; request: unknown; signal?: AbortSignal }) => Promise<Outcome<TokenPasteResult>> {
     return async input => {
@@ -186,4 +186,28 @@ async function readTokenCards(required: { dependencies: Parameters<typeof create
     const manifest = await required.dependencies.readCredentialCards({ context: required.context, pluginId: required.pluginId });
     if (!manifest.ok) throw new Error('Cards unavailable');
     return manifest.value.credentialCards.filter(card => card.saveKind === 'api-key' && card.tokenPattern);
+}
+
+const saveReasons: Readonly<Record<string, string>> = {
+    conflict: 'The connection changed. Refresh and try again.', forbidden: 'You do not have permission to save this connection.',
+    invalid_input: 'A field is missing or invalid', unavailable: 'Credential storage is unavailable. Try again later.',
+    cancelled: 'Connection cancelled.', enable_failed: 'Connection saved; plugin enable failed. Review Integrations.',
+};
+/** Only fixed, secret-free reasons are eligible for Jini's safeError projection. */
+class ConnectionSaveError extends Error {
+    constructor(required: { code: string }) { super(saveReasons[required.code] ?? 'Connection save failed. Try again later.'); }
+}
+function safeConnectionValues(required: Parameters<typeof connectionValues>[0]) {
+    try { return connectionValues(required); }
+    catch { throw new ConnectionSaveError({ code: 'invalid_input' }); }
+}
+/** Keep revoked IDs terminal. A reconnect gets new authority; later saves replace its saved row. */
+async function connectionTarget(required: { dependencies: Pick<Dependencies, 'integrations' | 'ids'>; context: CallContext; card: CredentialCard; signal: AbortSignal }): Promise<string> {
+    const { card, dependencies, context, signal } = required;
+    const listed = await dependencies.integrations.list({ context, query: { pluginId: card.pluginId, limit: 100 } }, { signal });
+    if (!listed.ok) throw new ConnectionSaveError({ code: listed.error.code });
+    if (listed.value.cursor) throw new ConnectionSaveError({ code: 'unavailable' });
+    const saved = listed.value.items.find(row => row.pluginId === card.pluginId && row.status === 'saved' && (row.connectionId === card.target || row.connectionId.startsWith(card.target + '.')));
+    if (saved) return saved.connectionId;
+    return listed.value.items.some(row => row.connectionId === card.target) ? card.target + '.' + dependencies.ids.next({}) : card.target;
 }

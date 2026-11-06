@@ -3,7 +3,7 @@ name: om-playbook
 description: Learn Open Marketing workflows and current limitations through its read-only site guide.
 ---
 
-Discover `site_guide` with `search_tools`, inspect it with `describe_tool`, then call it through `execute_tool` with a fresh operation ID:
+When the owner asks how OM works or what it can do, discover `site_guide` with `search_tools`, then call it through `execute_tool` with a fresh operation ID. Search returns full schemas; use `describe_tool` only if a schema is missing. For actions, search the capability directly with a short query (every word must match) and execute the returned schema:
 
 - Start with `{"operation":"overview"}`.
 - Read `{"operation":"explain","topic":"<id>"}` for the relevant topic before proposing work.

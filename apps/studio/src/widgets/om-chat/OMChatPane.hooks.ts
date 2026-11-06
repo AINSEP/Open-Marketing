@@ -1,11 +1,12 @@
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
+import { formatUsageCost } from '@jini-ai/chat';
 import type { AgentEvent, ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { createExtEventRendererRegistry, useChatSettingsDialog } from '@jini-ai/chat/react';
-import type { ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
+import type { ConversationListProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
-import { chatAttachmentSchema, addonListSchema, parseBoundary } from '@open-marketing/contracts';
+import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AddonSummary } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
@@ -17,7 +18,6 @@ import { A2uiSurface } from './A2uiSurface.js';
 import { useStudioChartProviders } from '../../features/chart-providers/index.js';
 import type { StudioChartHost, ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
-import { useHeaderActionsMenu } from '@jini-ai/ui';
 import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/chat/react';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { useTokenPaste } from './token-paste.hooks.js';
@@ -91,7 +91,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (!event.currentTarget.contains(event.target as Node)) return;
     // A modal dialog closes itself on Escape; the key must not close the dock behind it.
     if ((event.target as Element).closest('dialog')) return;
-    if (history.open) { event.stopPropagation(); history.close(); history.containerRef.current?.querySelector('button')?.focus(); return; }
     if (event.currentTarget.querySelector('.jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu')) return;
     event.stopPropagation(); draft.toggle();
   };
@@ -114,7 +113,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     disabled: !required.available || !(runtime.ready || runtime.checking),
     placeholder: 'Ask the assistant to do something…', toolCallDisplay: display.display.tools, showUsageLine: display.display.done, showThinking: display.display.thinking,
     runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
-    composerSlots: { discoveryGroups, onDiscoverySelect, ...(required.api.attachments && !required.sample && !addons.length ? {
+    composerSlots: { discoveryGroups, onDiscoverySelect, plusMenuItems: [{ id: 'connect-account', label: 'Connect an account', onSelect: () => { window.location.hash = '#/addons/agent-plugins'; } }], ...(required.api.attachments && !required.sample && !addons.length ? {
       footerLeadingAccessory: createElement(ChatAttachments, { panelRef, disabled: !required.available || !(runtime.ready || runtime.checking) || busy }),
     } : {}) },
     ...(required.api.attachments && !required.sample ? {
@@ -154,16 +153,17 @@ function validateImageFiles(required: { files: File[] }): void {
   }
 }
 
-/** Adapt existing session actions to Jini's menu lifecycle; unsupported rename/delete are omitted. */
+/** Jini's positional callback ABI wraps the session's object-shaped history commands. */
 function useOMChatHistory(required: { state: ChatState; session: ChatSession; busy: boolean }) {
-  const menu = useHeaderActionsMenu([]);
-  useLayoutEffect(() => { if (menu.open) menu.containerRef.current?.querySelector<HTMLElement>('[role="dialog"] button')?.focus(); }, [menu.open, menu.containerRef]);
-  const select = (input: { conversationId: string }): void => { if (required.busy) return; menu.close(); void required.session.selectConversation(input); };
-  const create = (): void => { if (required.busy) return; menu.close(); void required.session.newConversation(); };
-  const items = required.state.conversations.map(item => ({ id: item.conversationId, label: item.title || 'Untitled',
-    selected: item.conversationId === required.state.conversationId, onClick: () => select({ conversationId: item.conversationId }) }));
-  return { ...menu, items, create };
+  const items = required.state.conversations.map(conversationItem);
+  const select: ConversationListProps['onSelect'] = id => { if (!required.busy) void required.session.selectConversation({ conversationId: id }); };
+  const create: ConversationListProps['onCreate'] = async () => { if (!required.busy) await required.session.newConversation(); };
+  const rename: ConversationListProps['onRename'] = async (id, title) => { if (!required.busy) await required.session.renameConversation({ conversationId: id, title }); };
+  const remove: ConversationListProps['onDelete'] = async id => { if (!required.busy) await required.session.deleteConversation({ conversationId: id }); };
+  const search: NonNullable<ConversationListProps['onSearch']> = async query => (await required.session.searchConversations({ query })).map(conversationItem);
+  return { items, select, create, rename, remove, search };
 }
+function conversationItem(item: ChatState['conversations'][number]) { return { id: item.conversationId, title: item.title, updatedAt: item.updatedAt }; }
 /** Share the existing chart host, including its table fallback, across every surface. */
 export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNullable<OMChatPaneProps['charts']> }): OMChatPaneModel {
   const snapshot = useStudioChartProviders(required.charts);
@@ -223,8 +223,16 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: (input, init) => window.fetch(input, init) }, { path: '/api/frontend-sessions/mcp-ui/tool-calls' }),
   }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }, { slotKey: slotIdentity }),
-    required.registry.register({ name: 'om.usage-evidence', renderer: () => createElement('small', { className: 'om-usage-evidence' }, 'Estimated cost / incomplete usage; totals include reported amounts only.') }),
+    required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement('small', { className: 'om-usage-evidence' }, usageEvidence({ data: render.events.at(-1) })) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement('small', { className: 'om-usage-evidence' }, 'Sample timing and cost · no vendor call') }),
     required.registry.register({ name: 'om.surface', renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];
   return () => { dispose.forEach(unregister => unregister()); };
+}
+
+function usageEvidence(required: { data: unknown }): string {
+ const parsed = assistantUsageSchema.pick({ costBasis: true, complete: true, totalCostUsdMicros: true }).safeParse(required.data);
+ const data = parsed.success ? parsed.data : undefined;
+ const text = data?.costBasis === 'reported' ? 'Cost reported by the CLI' : data?.costBasis === 'unavailable' ? 'Cost unknown' : 'Estimated cost / incomplete usage; totals include reported amounts only.';
+ const total = data?.totalCostUsdMicros === undefined ? '' : ' · total ' + formatUsageCost({ costUsd: Number(data.totalCostUsdMicros) / 1e6 });
+ return text + total + (data?.costBasis !== 'estimated' && data?.complete === false ? ' · Partial total' : '');
 }

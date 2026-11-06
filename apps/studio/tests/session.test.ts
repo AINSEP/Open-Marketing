@@ -35,7 +35,7 @@ it("navigation failures are acknowledged as failures rather than requested-as-co
 it("owner cancellation stops observation and distinguishes requested from acknowledged cancellation", async () => {
   const host = testRuntime();
   const { session } = setup({ override: { async *events(input) { await host.runtime.timers.wait({ delayMs: 60000, signal: input.signal }); }, async cancel(input) { return { ok: true, value: { runId: input.runId, status: "requested" } }; } } });
-  const sending = session.send({ text: "a brief" }); await Promise.resolve();
+  const sending = session.send({ text: "a brief" }); await vi.waitFor(() => expect(session.getSnapshot().status).toBe("running"));
   expect(session.getSnapshot().status).toBe("running"); await session.cancel(); await sending;
   expect(session.getSnapshot().status).toBe("cancelling");
   expect(session.getSnapshot().notice).toBe("Cancellation requested; remote completion is unconfirmed."); session.dispose();
@@ -43,7 +43,7 @@ it("owner cancellation stops observation and distinguishes requested from acknow
 it("expiry aborts observation and sends the typed expiry reason without claiming a refund", async () => {
   const fixture = testRuntime(); const cancelled: string[] = [];
   const { session, host } = setup({ override: { async *events(input) { await fixture.runtime.timers.wait({ delayMs: 60000, signal: input.signal }); }, async cancel(input) { cancelled.push(input.reason); return { ok: true, value: { runId: input.runId, status: "cancelled" } }; } } });
-  const sending = session.send({ text: "a brief" }); await Promise.resolve(); host.advance({ ms: 10000 }); await sending;
+  const sending = session.send({ text: "a brief" }); await vi.waitFor(() => expect(session.getSnapshot().status).toBe("running")); host.advance({ ms: 10000 }); await sending;
   expect(session.getSnapshot().status).toBe("expired"); expect(cancelled).toEqual(["expired"]);
   expect(session.getSnapshot().notice).toBe("Run expired. External outcomes remain unconfirmed."); session.dispose();
 });
@@ -68,7 +68,7 @@ it("recognizable credentials are rejected before outgoing transcript insertion",
 it("a repeated stop cannot convert pending server cancellation into local success", async () => {
   const fixture = testRuntime(); let count = 0;
   const { session } = setup({ override: { async *events(input) { await fixture.runtime.timers.wait({ delayMs: 60000, signal: input.signal }); }, async cancel(input) { count += 1; return { ok: true, value: { runId: input.runId, status: "requested" } }; } } });
-  const sending = session.send({ text: "a brief" }); await Promise.resolve(); await session.cancel(); await sending; await session.cancel();
+  const sending = session.send({ text: "a brief" }); await vi.waitFor(() => expect(session.getSnapshot().status).toBe("running")); await session.cancel(); await sending; await session.cancel();
   expect(count).toBe(1); expect(session.getSnapshot().status).toBe("cancelling");
   expect(session.getSnapshot().notice).toBe("Cancellation requested; remote completion is unconfirmed."); session.dispose();
 });
@@ -212,4 +212,53 @@ it('HTTP token ingress uses only a POST body and keeps it out of every run reque
     expect(JSON.stringify(calls.filter(call => !call.url.endsWith('/token-paste')))).not.toContain(token);
     expect(JSON.stringify([events, calls.map(call => call.url), session.getSnapshot()])).not.toContain(token);
   } finally { session.dispose(); }
+});
+
+it('waits for discovery before issuing exactly one run request', async () => {
+  let pending = true;
+  const start = vi.fn(async () => ({ ok: false as const, error: { code: 'conflict' as const, message: 'Fixture', retryable: false } }));
+  const fixture = setup({ override: { start, settings: async () => ({ ok: true, value: { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: !pending, status: pending ? 'unavailable' : 'sandbox', runtimes: [{ id: 'cli', runtimeId: 'cli', name: 'CLI', mode: 'cli', available: !pending, models: [], reasoningOptions: [], installed: true, authStatus: 'ok', modelsSource: 'live', discoveryPending: pending }] } }) } });
+  await fixture.session.refresh();
+  const sending = fixture.session.send({ text: 'Keep this draft' });
+  await vi.waitFor(() => expect(fixture.session.getSnapshot().notice).toContain('will send when ready'));
+  expect(start).not.toHaveBeenCalled(); pending = false;
+  fixture.host.advance({ ms: 1000 }); await sending;
+  expect(start).toHaveBeenCalledTimes(1); fixture.session.dispose();
+});
+
+it('times out discovery without posting or inserting the draft and honors disposal', async () => {
+ const start = vi.fn();
+ const config = { settings: { mode: 'sandbox' as const, model: 'sandbox', connectionId: null }, ready: false, status: 'unavailable' as const, runtimes: [{ id: 'cli', name: 'CLI', available: false, authStatus: 'unknown' as const, models: [], reasoningOptions: [], discoveryPending: true }] };
+ const f = setup({ override: { start, settings: async () => ({ ok: true, value: config }) } });
+ await f.session.refresh();
+ const sending = f.session.send({ text: 'Retain this draft' });
+ for (let tick = 0; tick < 20; tick += 1) {
+  await vi.waitFor(() => expect(f.host.pending()).toBeGreaterThan(0)); f.host.advance({ ms: 1000 });
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+ }
+ await sending;
+ expect(start).not.toHaveBeenCalled(); expect(f.session.getSnapshot().messages).toHaveLength(0);
+ expect(f.session.getSnapshot().secureRefused).toBe(true); expect(f.session.getSnapshot().notice).toContain('draft is still here');
+ const waiting = f.session.send({ text: 'Still waiting' }); await Promise.resolve(); f.session.dispose(); await waiting;
+ expect(f.host.pending()).toBe(0);
+});
+
+it('preserves a definite server runtime refusal instead of claiming an unknown write', async () => {
+ const host = testRuntime();
+ const api = createHttpStudioApi({ baseUrl: 'http://localhost', runtime: host.runtime, observer: { observe() {} }, fetch: async () => new Response(JSON.stringify({ ok: false, error: { code: 'conflict', message: 'Selected runtime is not ready.', retryable: false } }), { status: 409 }) });
+ expect(await api.start({ message: { id: 'message', role: 'user', text: 'Hello' }, signal: host.runtime.abort().signal })).toMatchObject({ ok: false, error: { code: 'conflict', message: 'Selected runtime is not ready.' } });
+});
+
+it('retains the confirmed title and shows a safe reason when rename fails', async () => {
+ const f = setup({ override: {
+  conversations: async () => ({ ok: true, value: { items: [{ conversationId: 'saved', title: 'Confirmed title', createdAt: 1000, updatedAt: 1000 }], cursor: null } }),
+  renameConversation: async () => ({ ok: false, error: { code: 'unavailable', message: 'private-fixture-diagnostic', retryable: false } }),
+ } });
+ try {
+  await f.session.refresh();
+  await expect(f.session.renameConversation({ conversationId: 'saved', title: 'Unconfirmed title' })).rejects.toThrow('Chat rename failed');
+  expect(f.session.getSnapshot().conversations[0].title).toBe('Confirmed title');
+  expect(f.session.getSnapshot().secureNotice).toBe('Chat rename failed. Try again.');
+  expect(JSON.stringify(f.session.getSnapshot())).not.toContain('private-fixture-diagnostic');
+ } finally { f.session.dispose(); }
 });

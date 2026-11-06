@@ -20,7 +20,7 @@ export const mcpRequestSchema = z.strictObject({ jsonrpc: z.literal("2.0"), id: 
 export type OmMcpRequest = z.infer<typeof mcpRequestSchema>;
 const micros = metricValuesSchema.shape.spend.unwrap().unwrap();
 /** Flat usage projection. USD as canonical integer micros strings; absent money is unknown, never zero. */
-export const assistantUsageSchema = z.strictObject({ kind: z.literal('usage'), inputTokens: z.number().int().nonnegative().optional(), outputTokens: z.number().int().nonnegative().optional(), costUsdMicros: micros.optional(), durationMs: z.number().nonnegative().optional(), totalCostUsdMicros: micros.optional(), complete: z.boolean(), costBasis: z.enum(['estimated', 'unavailable']) });
+export const assistantUsageSchema = z.strictObject({ kind: z.literal('usage'), inputTokens: z.number().int().nonnegative().optional(), outputTokens: z.number().int().nonnegative().optional(), costUsdMicros: micros.optional(), durationMs: z.number().nonnegative().optional(), totalCostUsdMicros: micros.optional(), complete: z.boolean(), costBasis: z.enum(['estimated', 'reported', 'unavailable']) });
 export type AssistantUsage = z.infer<typeof assistantUsageSchema>;
 export const assistantProviderSchema = idSchema;
 export type AssistantProvider = z.infer<typeof assistantProviderSchema>;
