@@ -34,6 +34,22 @@ CredentialBrokerPortSuite({ create: async () => {
 } });
 
 describe("persistent boundary failures", () => {
+  it("allows the replacement reader and stores only the next version", async () => {
+    const repo = createSqlCredentialRepo({ db: database({}), clock });
+    const secretSealer = sealer({});
+    const secret = value({ outcome: await secretSealer.seal({ reference, plaintext: "initial-fixture-token" }) });
+    value({ outcome: await repo.store({ context, reference, secret, pluginId: "plugin" }) });
+    const reader = { ...context, principal: { kind: "service" as const, serviceId: "credentials.replace" } };
+    const current = value({ outcome: await repo.getSecret({ context: reader, connectionId: reference.connectionId }) })!;
+    const next = { ...current.reference, version: current.reference.version + 1 };
+    const replacement = value({ outcome: await secretSealer.seal({ reference: next, plaintext: "replacement-fixture-token" }) });
+    value({ outcome: await repo.store({ context, reference: next, secret: replacement, pluginId: "plugin" }) });
+    const saved = value({ outcome: await repo.getSecret({ context: reader, connectionId: reference.connectionId }) })!;
+    expect(saved.reference).toEqual(next);
+    expect(await secretSealer.open({ reference: saved.reference, secret: saved.secret })).toEqual({ ok: true, value: "replacement-fixture-token" });
+    expect(await repo.store({ context, reference: next, secret: replacement, pluginId: "plugin" })).toMatchObject({ ok: false, error: { code: "conflict" } });
+  });
+
   it("redacts database exceptions and rejects tainted rows", async () => {
     const throwing: CredentialSqlPort = { async query() { throw new Error("secret-database-password"); } };
     const failed = await createSqlCredentialRepo({ db: throwing, clock }).get({ context, connectionId: "connection" });
