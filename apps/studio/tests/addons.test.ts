@@ -11,7 +11,7 @@ import { useConversionSettings } from '../src/pages/addons/model/integrations.ho
 import { act, cleanup, fireEvent, render, renderHook, screen, within, waitFor } from '@testing-library/react';
 import { createHttpStudioApi, createSampleStudioApi, parseStudioSnapshot, oauthChallengeSchema } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
-import { PluginsPage, IntegrationsPage } from '../src/pages/addons/index.js';
+import { PluginsPage, AgentPluginsPage as IntegrationsPage } from '../src/pages/addons/index.js';
 import { packageUpload } from '../src/pages/addons/model/packages.hooks.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
@@ -172,7 +172,7 @@ it.each(['refused', 'thrown'] as const)('saves/clears the From address and resto
   expect(within(screen.getByRole('region', { name: 'Mail provider' })).queryByText(/verified/i)).toBeNull();
   view.unmount(); expect(host.pending()).toBe(0);
 });
-it('blocks every-field-blank optional credential forms and omits plugins with no cards', async () => {
+it('blocks every-field-blank optional credential forms and keeps installed services with no cards visible', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime }); let secrets = 0; let connections = 0;
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!,
     async list(input) {
@@ -194,7 +194,8 @@ it('blocks every-field-blank optional credential forms and omits plugins with no
   await openIntegrationForms();
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save secret' }) as HTMLButtonElement).disabled).toBe(false));
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
-  expect(screen.queryByRole('region', { name: 'Empty service integration' })).toBeNull();
+  expect(await screen.findByRole('listitem', { name: 'Empty service' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Connect Empty service' })).toBeDefined();
   fireEvent.submit((screen.getByLabelText('Service key') as HTMLInputElement).form!);
   fireEvent.submit((screen.getByLabelText('Application ID') as HTMLInputElement).form!);
   await screen.findByText('Enter valid secret fields.'); await screen.findByText('Enter valid credentials and whole-number integer fields.');
@@ -224,8 +225,16 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: true })).toBeDefined());
   fireEvent.click(screen.getByRole('switch', { name: /^Enable /, checked: true }));
   await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: false })).toBeDefined());
+  const uninstall = vi.spyOn(api.addons!, 'uninstall');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByRole('button', { name: /^Uninstall / }));
+  expect(screen.getByRole('button', { name: /^Uninstall / })).toBeDefined();
+  expect(uninstall).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name: /^Uninstall / }));
+  confirm.mockRestore();
   await waitFor(() => expect(screen.getByText('Installed add-ons will appear here. Upload a ZIP or folder to add one.')).toBeDefined());
+  expect(uninstall).toHaveBeenCalledTimes(1); uninstall.mockRestore();
 });
 it('clears the token before a failed response and redacts tainted errors from the form', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
@@ -248,7 +257,6 @@ it.each([
   { route: '/addons/plugins', label: 'Plugins', kind: 'plugin' },
   { route: '/addons/agent-plugins', label: 'Agent Plugins', kind: 'agent-plugin' },
   { route: '/addons/skills', label: 'Skills', kind: 'skill' },
-  { route: '/addons/integrations', label: 'Integrations', kind: null },
 ])('mounts $label from an ADD-ONS link and restores the hash route', async ({ route, label, kind }) => {
   const host = testStudio();
   window.location.hash = '/addons/plugins';
@@ -256,7 +264,9 @@ it.each([
   try {
     const view = render(createElement(Shell, { ...host.props, navigation }));
     const group = screen.getByRole('region', { name: 'ADD-ONS' });
-    expect(group.querySelectorAll('a')).toHaveLength(4);
+    expect(group.querySelectorAll('a')).toHaveLength(3);
+    expect(screen.queryByRole('link', { name: 'Integrations' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Connections' })).toBeNull();
     const link = screen.getByRole('link', { name: label });
     expect(link.getAttribute('href')).toBe('#' + route);
     fireEvent.click(link);
@@ -269,6 +279,17 @@ it.each([
     expect(restored.getSnapshot()).toBe(route); restored.dispose();
     fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeDefined();
+  } finally { navigation.dispose(); host.dispose(); window.location.hash = ''; }
+});
+
+it.each(['connections', '/addons/integrations'])('redirects the legacy %s link to Agent Plugins', async route => {
+  const host = testStudio(); window.location.hash = route;
+  const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
+  try {
+    render(createElement(Shell, { ...host.props, navigation, doc: document }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agent Plugins' })).toBeDefined();
+    await waitFor(() => expect(navigation.getSnapshot()).toBe('/addons/agent-plugins'));
+    expect(screen.getByRole('link', { name: 'Agent Plugins' }).getAttribute('aria-current')).toBe('page');
   } finally { navigation.dispose(); host.dispose(); window.location.hash = ''; }
 });
 
@@ -291,7 +312,7 @@ it('renders declared OAuth extras and posts them while clearing private inputs b
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, setOAuthClient: input => { requests.push(input.request); return pending.promise; } } };
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
-  const service = within(await screen.findByRole('region', { name: 'Sample OAuth service integration' }));
+  const service = within(await screen.findByRole('listitem', { name: 'Sample OAuth service' }));
   await waitFor(() => expect(service.getByText('Client configuration required')).toBeDefined());
   fireEvent.click(service.getByText('OAuth client configuration'));
   fireEvent.change(service.getByLabelText('Client ID'), { target: { value: 'fixture-client' } });
@@ -322,7 +343,7 @@ it('starts sign-in through one policy card and reads its operation before offeri
   };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
-  const service = within(await screen.findByRole('region', { name: 'Sample OAuth service integration' }));
+  const service = within(await screen.findByRole('listitem', { name: 'Sample OAuth service' }));
   await waitFor(() => expect((service.getByRole('button', { name: 'Sign in with Sample OAuth service' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(service.getByRole('button', { name: 'Sign in with Sample OAuth service' }));
   await waitFor(() => expect(service.getByRole('article', { name: 'Review tool call' })).toBeDefined());
@@ -354,7 +375,7 @@ it.each(['cancelled', 'interrupted', 'completed'] as const)('blocks another OAut
   };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
-  const service = within(await screen.findByRole('region', { name: 'Sample OAuth service integration' }));
+  const service = within(await screen.findByRole('listitem', { name: 'Sample OAuth service' }));
   const signIn = await service.findByRole('button', { name: 'Sign in with Sample OAuth service' }) as HTMLButtonElement;
   await waitFor(() => expect(signIn.disabled).toBe(false));
   fireEvent.click(signIn);
@@ -400,7 +421,7 @@ it.each(['valid', 'wrong-operation', 'wrong-card'] as const)('recovers a failed 
   };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
-  const service = within(await screen.findByRole('region', { name: 'Sample OAuth service integration' }));
+  const service = within(await screen.findByRole('listitem', { name: 'Sample OAuth service' }));
   const signIn = await service.findByRole('button', { name: 'Sign in with Sample OAuth service' }) as HTMLButtonElement;
   await waitFor(() => expect(signIn.disabled).toBe(false)); fireEvent.click(signIn);
   await waitFor(() => expect(service.getByRole('alert').textContent).toContain('Sign-in approval unavailable.'));
@@ -432,7 +453,7 @@ it('shows boolean plugin-secret status and clears private inputs before the save
   } };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
-  const service = within(await screen.findByRole('region', { name: 'Sample key service integration' }));
+  const service = within(await screen.findByRole('listitem', { name: 'Sample key service' }));
   await waitFor(() => expect(reads).toBe(1)); expect(service.getByText('Status unavailable')).toBeDefined();
   await waitFor(() => expect((service.getByRole('button', { name: 'Refresh secret status' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(service.getByRole('button', { name: 'Refresh secret status' }));
@@ -510,8 +531,8 @@ it('loads non-secret declared conversion fields and parses textarea mappings as 
   const onOpenChat = vi.fn();
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime, onOpenChat }));
   await openIntegrationForms();
-  const service = within(await screen.findByRole('region', { name: 'Sample key service integration' }));
-  fireEvent.click(await service.findByText('Advanced', { selector: 'summary' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Advanced' }));
+  const service = within(await screen.findByRole('region', { name: 'Sample key service conversion sharing' }));
   fireEvent.click(service.getByRole('button', { name: 'Ask the assistant to configure conversions' }));
   expect(onOpenChat).toHaveBeenCalledTimes(1);
   expect(service.queryByRole('textbox', { name: /^Definition targets/ })).toBeNull();
@@ -578,7 +599,7 @@ it('adapts lazy title controls to Jini tooltips and updates changed titles', asy
 
 /** Follow the public service controls before asserting the unchanged private forms. */
 async function openIntegrationForms() {
-  fireEvent.click(screen.getByRole('tab', { name: 'Connect' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Installed' }));
   await screen.findByRole('button', { name: 'Connect Sample key service' });
   for (const button of screen.getAllByRole('button', { name: /^Connect Sample / })) {
     if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button);

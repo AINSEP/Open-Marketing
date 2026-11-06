@@ -41,7 +41,9 @@ it("left navigation changes the center canvas and labels every route as sample d
     expect(screen.getByRole("heading", { name: "Workspace overview", level: 2 })).toBeDefined();
     expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
     expect(screen.getByRole("main", { name: "Workspace canvas" })).toBeDefined();
-    for (const label of ["Creative", "Media", "Campaigns", "Measure", "Connections", "Plugins", "Activity", "Settings"]) expect(screen.getByRole("link", { name: label })).toBeDefined();
+    for (const label of ["Creative", "Media", "Campaigns", "Measure", "Agent Plugins", "Skills", "Plugins", "Activity", "Settings"]) expect(screen.getByRole("link", { name: label })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Connections" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Integrations" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "Campaigns" }));
     const heading = screen.getByRole("heading", { name: "Campaigns", level: 1 });
     expect(document.activeElement).toBe(heading);

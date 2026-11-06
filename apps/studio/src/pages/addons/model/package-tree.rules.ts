@@ -1,0 +1,20 @@
+/** Read-only directory structure derived from the bounded server file listing. */
+export interface PackageFileNode { path: string; name: string; folder: boolean; children: PackageFileNode[] }
+/** O(sum of squared path depths) time and O(total path segments) nodes, within the inspection limit. */
+export function packageTree(required: { paths: readonly string[] }): PackageFileNode[] {
+  const nodes = new Map<string, PackageFileNode>();
+  const roots: PackageFileNode[] = [];
+  for (const path of required.paths) {
+    const parts = path.split('/');
+    for (let index = 0; index < parts.length; index++) addNode({ nodes, roots, parts, index });
+  }
+  return roots;
+}
+function addNode(required: { nodes: Map<string, PackageFileNode>; roots: PackageFileNode[]; parts: string[]; index: number }): void {
+  const path = required.parts.slice(0, required.index + 1).join('/');
+  if (required.nodes.has(path)) return;
+  const node = { path, name: required.parts[required.index], folder: required.index < required.parts.length - 1, children: [] };
+  required.nodes.set(path, node);
+  const parent = required.nodes.get(required.parts.slice(0, required.index).join('/'));
+  (parent?.children ?? required.roots).push(node);
+}

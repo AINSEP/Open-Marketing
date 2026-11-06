@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ConfirmationCard, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
-import { IntegrationsPage } from '../src/pages/addons/index.js';
+import { AgentPluginsPage as IntegrationsPage } from '../src/pages/addons/index.js';
 import { MessageComposer } from '../src/pages/addons/ui/MessageComposer.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
@@ -92,8 +92,10 @@ it('shows each messaging connection callback URL and copies it', async () => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   const tool = vi.fn<ToolFn>(async () => ({ ok: true as const, value: { status: 'completed' as const, output: { items: [connection, { ...connection, accountId: 'other', inboundWebhookUrl: null }] } } }));
   const api: StudioApiPort = { ...sample, tool, addons: { ...sample.addons!,
+    async list() { return { ok: true, value: { items: [{ id: 'fixture-messaging', kind: 'agent-plugin', name: 'Fixture messaging', description: 'Messaging fixture', version: '1.0.0', revision: '1', enabled: false }], cursor: null } }; },
     async integrations() { return { ok: true, value: { items: [{ connectionId: 'connection', pluginId: 'fixture-messaging', status: 'saved' }], cursor: null } }; } } };
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Connect Fixture messaging' }));
   await screen.findByText(connection.inboundWebhookUrl);
   expect(screen.getByText('Webhook URL unavailable: set OM_PUBLIC_ORIGIN / bind the account')).toBeTruthy();
   expect(tool.mock.calls.filter(([input]) => input.call.name === 'om_message_connections')).toHaveLength(1);

@@ -7,7 +7,7 @@ export function MeasurePage(props: MeasureProps) {
   const measure = useMeasure(props);
   return <section className="measure-panel" aria-label="Campaign results" aria-busy={measure.busy}>
     <p>Compare platform-reported results with leads verified by Open Marketing.</p>
-    {measure.emptyConnections && <p className="measure-notice">No connections available. <a href="#/addons/integrations">Open Integrations</a> to connect an account, then return here.</p>}
+    {measure.emptyConnections && <p className="measure-notice">No connections available. <a href="#/addons/agent-plugins">Open Agent Plugins</a> to connect an account, then return here.</p>}
     <fieldset className="measure-fields measure-filters" disabled={measure.busy}>
       <legend className="sr-only">Results filters</legend>
       <div className="measure-form-grid">
@@ -21,8 +21,8 @@ export function MeasurePage(props: MeasureProps) {
       <p id="measure-range-help" className="measure-help">Choose 1–31 days; the end date is not included. Load shows saved results. Refresh requests a new report.</p>
       <div className="measure-actions"><button className="primary-button" type="button" onClick={measure.load}>Load</button><button type="button" onClick={measure.refresh}>Refresh</button></div>
     </fieldset>
-    {measure.reconnect && <p className="measure-notice measure-warning">Reconnect required. <a href="#/addons/integrations">Open Integrations</a></p>}
-    {measure.disconnected && <p className="measure-notice measure-warning">Connection disconnected. <a href="#/addons/integrations">Open Integrations</a></p>}
+    {measure.reconnect && <p className="measure-notice measure-warning">Reconnect required. <a href="#/addons/agent-plugins">Open Agent Plugins</a></p>}
+    {measure.disconnected && <p className="measure-notice measure-warning">Connection disconnected. <a href="#/addons/agent-plugins">Open Agent Plugins</a></p>}
     {measure.busy && <p className="measure-notice" role="status">Loading…</p>}
     {measure.status && <p className="measure-notice" role="status">{measure.status}</p>}
     {measure.error && <p className="error-notice" role="alert">{measure.error}</p>}

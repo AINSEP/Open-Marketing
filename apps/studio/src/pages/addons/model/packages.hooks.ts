@@ -1,13 +1,17 @@
 /** Package page state and native upload boundary; components contain markup only. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { packageTree } from './package-tree.rules.js';
+import { useFileDropzone } from '@jini-ai/ui';
+import type { ReactNode } from 'react';
+import type { OAuthVendorProps, useIntegrations, useMailProvider } from './integrations.hooks.js';
 import { addonName, addonDescription } from './presentation.rules.js';
 import type { ChangeEvent, MouseEvent, KeyboardEvent } from 'react';
 import { installAddonSchema } from '@open-marketing/contracts';
 import type { AddonKind, AddonSummary, AddonPackageFiles, InstallAddon, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
-export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind }
-export interface PackageRowProps { addon: AddonSummary; busy: boolean; setEnabled(required: { addon: AddonSummary }): Promise<void>; uninstall(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
+export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; onOpenChat?: () => void; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
+export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionActions?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled(required: { addon: AddonSummary }): Promise<void>; uninstall(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.
  * @example await packageUpload({ files: [...input.files], kind: 'plugin' });
@@ -51,6 +55,7 @@ export function usePackages(required: PackagePageProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [staged, setStaged] = useState<File[]>([]);
   const mounted = useRef(false);
   const readEpoch = useRef(0);
   const lock = useRef(false);
@@ -79,26 +84,32 @@ export function usePackages(required: PackagePageProps) {
       const result = await input.run();
       if (!mounted.current) return;
       if (!result.ok) { setError(result.error.message); return; }
-      setNotice(input.message); await load({ preserveOrder: true });
+      setNotice(input.message); await load({ preserveOrder: true }); required.integrations?.refresh();
     } catch { if (mounted.current) setError('Response unavailable. Refresh before another submission.'); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   };
-  const upload = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const files = Array.from(event.currentTarget.files ?? []);
-    event.currentTarget.value = '';
-    await mutate({ message: 'Installed disabled. Enable when you want to use it.', run: async () => {
-      const request = await packageUpload({ files, kind: required.kind });
-      if (!request.ok) return request;
-      return required.api.addons ? required.api.addons.install({ request: request.value }) : uploadFailure();
-    } });
+  const stageFiles = (input: { files: File[] }): void => { if (!lock.current) { setStaged(input.files); setError(''); setNotice(''); } };
+  // Jini callback ABI supplies the flat file list.
+  const drop = useFileDropzone({ onFiles: files => stageFiles({ files }) });
+  const upload = (event: ChangeEvent<HTMLInputElement>): void => {
+    stageFiles({ files: Array.from(event.currentTarget.files ?? []) }); event.currentTarget.value = '';
   };
+  const install = (): void => { void mutate({ message: 'Installed disabled. Enable when you want to use it.', run: async () => {
+    const request = await packageUpload({ files: staged, kind: required.kind });
+    if (!request.ok) return request;
+    const result = required.api.addons ? await required.api.addons.install({ request: request.value }) : uploadFailure();
+    if (result.ok && mounted.current) setStaged([]);
+    return result;
+  } }); };
+  const clearStage = (): void => { if (!lock.current) setStaged([]); };
+  const addSkill = (): void => { window.location.hash = '/addons/skills?tab=add'; };
   const setEnabled = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: input.addon.enabled ? 'Disabled.' : 'Enabled.', run: () => required.api.addons!.setEnabled({ request: { kind: required.kind, id: input.addon.id, enabled: !input.addon.enabled } }) });
   const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: 'Uninstalled.', run: () => required.api.addons!.uninstall({ request: { kind: required.kind, id: input.addon.id } }) });
-  const refresh = (): void => { setError(''); void load(); };
+  const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   const visible = items.map(addon => ({ ...addon, name: addonName({ name: addon.name }), description: addonDescription({ description: addon.description }) }))
     .filter(addon => (addon.name + ' ' + addon.description).toLowerCase().includes(search.trim().toLowerCase()));
-  return { inspection, search, changeSearch, items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
+  return { inspection, loading, staged, stagedLabel: stagedSummary({ files: staged }), drop, install, clearStage, addSkill, search, changeSearch, items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
 }
 /** Sort fresh pages once; mutation refreshes retain existing positions and append new rows.
  * O(n log n) time/O(n) space for at most 100 rows from the existing list request.
@@ -112,7 +123,8 @@ function orderPackages(required: { items: readonly AddonSummary[]; previous: rea
 }
 /** React/native click wrappers bind one row, never define callbacks inside TSX. */
 export function usePackageRow(required: PackageRowProps) {
-  return { inspect: () => required.inspect({ addon: required.addon }), toggle: () => { void required.setEnabled({ addon: required.addon }); }, remove: () => { void required.uninstall({ addon: required.addon }); } };
+  const [expanded, setExpanded] = useState(false);
+  return { expanded, expand: () => setExpanded(value => !value), inspect: () => required.inspect({ addon: required.addon }), toggle: () => { if (required.addon.kind === 'agent-plugin' && required.addon.enabled && !window.confirm('Disable ' + required.addon.name + '?')) return; void required.setEnabled({ addon: required.addon }); }, remove: () => { if (window.confirm('Uninstall ' + required.addon.name + '? This removes the installed package.')) void required.uninstall({ addon: required.addon }); } };
 }
 
 /** One abortable read per selected package; closing or changing pages discards late responses. */
@@ -121,6 +133,9 @@ function usePackageInspection(required: PackagePageProps) {
   const [listing, setListing] = useState<AddonPackageFiles | null>(null);
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState('');
+  const [wrap, setWrap] = useState(true);
+  const toggleWrap = (): void => { setWrap(value => !value); };
+  const tree = useMemo(() => packageTree({ paths: listing?.files.map(file => file.relativePath) ?? [] }), [listing]);
   useEffect(() => {
     if (!addon) return;
     const controller = required.runtime.abort();
@@ -135,7 +150,7 @@ function usePackageInspection(required: PackagePageProps) {
   const open = (input: { addon: AddonSummary }): void => { setAddon(input.addon); };
   const close = (): void => { setAddon(null); setListing(null); };
   const select = (event: MouseEvent<HTMLButtonElement>): void => { setSelected(event.currentTarget.value); };
-  return { addon, listing, status, open, close, select, selected, file: listing?.files.find(file => file.relativePath === selected) };
+  return { addon, listing, status, open, close, select, selected, tree, wrap, toggleWrap, file: listing?.files.find(file => file.relativePath === selected) };
 }
 
 /** Uses the authenticated API port; a host without inspection fails visibly. */
@@ -169,4 +184,13 @@ export function usePackageModal() {
     (event.shiftKey ? controls[controls.length - 1] : controls[0]).focus();
   };
   return { ref, keyDown };
+}
+
+/** Review labels are derived from native file metadata; bytes are read only after Install. */
+function stagedSummary(required: { files: readonly File[] }): string {
+  const first = required.files[0];
+  if (!first) return '';
+  const name = first.webkitRelativePath?.split('/')[0] || first.name;
+  const bytes = required.files.reduce((total, file) => total + file.size, 0);
+  return name + ' · ' + required.files.length + ' file(s) · ' + bytes.toLocaleString() + ' bytes';
 }

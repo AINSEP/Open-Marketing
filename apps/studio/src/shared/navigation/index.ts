@@ -109,6 +109,6 @@ export function isAddonTarget(required: { target: StudioNavigationTarget }): req
 /** Navigation stays literal and preview links remain reachable, including SOON rows. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
   { label: "WORKSPACE", targets: ["workspaces", "creative", "media-library", "campaigns", "measure", "activity"] },
-  { label: "ADD-ONS", targets: ["/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/addons/integrations"] },
-  { label: "SYSTEM", targets: ["connections", "settings"] },
+  { label: "ADD-ONS", targets: ["/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },
+  { label: "SYSTEM", targets: ["settings"] },
 ];
