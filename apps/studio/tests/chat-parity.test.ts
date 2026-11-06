@@ -128,7 +128,7 @@ it('persists vendor/model/effort through the existing server write and clears a 
   } finally { host.dispose(); }
 });
 
-it('blocks overlapping selection writes and run acceptance until the selected runtime is saved', async () => {
+it('blocks overlapping selection writes and holds a send until the save settles; a failed save does not send', async () => {
   const host = testStudio(), pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.setSettings>>>>();
   let writes = 0, starts = 0;
   host.props.api.settings = async () => ({ ok: true, value: status() });
@@ -139,11 +139,32 @@ it('blocks overlapping selection writes and run acceptance until the selected ru
     const selecting = host.props.session.selectRuntime({ provider: 'sample-provider-b', model: 'sample-balanced', effort: 'high' });
     expect(host.props.session.getSnapshot().settingsPending).toBe(true);
     await host.props.session.selectRuntime({ provider: 'sample-provider-c', model: 'sample-fast' });
-    await host.props.session.send({ text: 'Do not start with the previous model' });
+    const sending = host.props.session.send({ text: 'Do not start with the previous model' });
+    await Promise.resolve();
     expect(writes).toBe(1); expect(starts).toBe(0);
-    pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: false } }); await selecting;
+    pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: false } }); await selecting; await sending;
+    expect(starts).toBe(0);
     expect(host.props.session.getSnapshot().settingsPending).toBe(false);
+    expect(host.props.session.getSnapshot().notice).toBe('Assistant selection could not be saved.');
     expect(host.props.session.getSnapshot().settings?.settings.provider).toBe('sample-provider-a');
+  } finally { host.dispose(); }
+});
+
+it('sends a message written during a model save once the save finishes', async () => {
+  const host = testStudio(), pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.setSettings>>>>();
+  const order: string[] = [];
+  host.props.api.settings = async () => ({ ok: true, value: status() });
+  host.props.api.setSettings = async () => pending.promise;
+  host.props.api.start = async () => { order.push('start'); return { ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: false } }; };
+  try {
+    await host.props.session.refresh();
+    const selecting = host.props.session.selectRuntime({ provider: 'sample-provider-b', model: 'sample-balanced', effort: 'high' });
+    const sending = host.props.session.send({ text: 'Use the new model' });
+    await Promise.resolve();
+    expect(order).toEqual([]);
+    order.push('saved'); pending.resolve({ ok: true, value: status() }); await selecting; await sending;
+    expect(order).toEqual(['saved', 'start']);
+    expect(host.props.session.getSnapshot().messages.at(-1)?.text).toBe('Use the new model');
   } finally { host.dispose(); }
 });
 
