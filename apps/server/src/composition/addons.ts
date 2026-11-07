@@ -295,7 +295,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     async function credentialManifest(input: { plugin: InstalledAgentPlugin }): Promise<string> {
         const raw = Buffer.from(await credentialFile({ plugin: input.plugin, path: 'plugin.json', maxBytes: 65536 })).toString('utf8');
         const overlay = await hostOverlay({ pluginId: input.plugin.pluginId });
-        return overlay ? JSON.stringify(projectHostManifest({ manifest: JSON.parse(raw), overlay })) : raw;
+        if (!overlay) return raw;
+        // Only overlay plugins pay the mcp.json read: their server list and auth mode come from it.
+        const mcpJson: unknown = JSON.parse(Buffer.from(await credentialFile({ plugin: input.plugin, path: 'mcp.json', maxBytes: 65536 })).toString('utf8'));
+        return JSON.stringify(projectHostManifest({ manifest: JSON.parse(raw), mcpJson, overlay }));
     }
 
     /** Missing declarations grant no capabilities; present but invalid metadata still fails closed. */
