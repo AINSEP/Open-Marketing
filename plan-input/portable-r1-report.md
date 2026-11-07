@@ -40,3 +40,4 @@ Setup: `corepack pnpm install --frozen-lockfile && corepack pnpm --filter "@open
 (vitest 2.1.9 rejects --maxWorkers=2 alone; add --minWorkers=1.)
 
 - 02:45Z | PAUSED: waiting for coordinator message lifting the no-OM-tests rule. B0b NOT STARTED. Gates: canary passed; Base passed; B0a not reached (written, not run); B0b not reached.
+- 03:33Z | STOPPED BY OWNER ("not doing anything with open marketing right now"). Final token tally ~425k of 900k (coordinator ~98k, Base 128k, B0a 199k). No OM tests run after the 02:29Z baseline; B0b not started; no further builds. Gates: canary passed; Base passed; B0a not reached (written, pushed d03e9f2, tests not run); B0b not reached. All work pushed: Jini cloud/portable-r1 b747e4b8c; Tovu cloud/portable-r1 6a084b8db; OM om/seed-fix-1106 d03e9f2; om/portable-r1 not pushed (B0b not started). ROUND 1 STOPPED BY OWNER.
