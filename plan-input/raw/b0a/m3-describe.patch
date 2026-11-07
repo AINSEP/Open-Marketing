@@ -1,0 +1,13 @@
+diff --git a/apps/server/src/composition/addons.ts b/apps/server/src/composition/addons.ts
+index 5778508..83309b1 100644
+--- a/apps/server/src/composition/addons.ts
++++ b/apps/server/src/composition/addons.ts
+@@ -356,7 +356,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
+             async describe(input) {
+                 const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: input.addon.id });
+                 if (activation.verdict !== 'active') throw new Error('Agent plugin inactive');
+-                const plugin = await credentialPackage({ pluginId: input.addon.id, catalog: input.addon });
++                const plugin = (await lifecycle.listInstalledPlugins({ workspaceRoot: world.root })).find(row => row.pluginId === input.addon.id)!;
+                 const manifest = JSON.parse(await lifecycle.readTrustedPluginFile({ plugin, filename: 'plugin.json' }));
+                 const effects = await agentEffects({ plugin, manifest });
+                 const skills = plugin.skills.map(skill => ({ name: skill.name, description: 'Load instructions for ' + skill.name }));

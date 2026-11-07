@@ -1,0 +1,206 @@
+
+> open-marketing@0.0.0 om:lint /home/user/Open-Marketing
+> node development/scripts/lint.mjs
+
+apps/server/dist/addon-tools.d.ts: stale or invalid generated source provenance
+apps/server/dist/addon-tools.js: stale or invalid generated source provenance
+apps/server/dist/addon-upload.d.ts: stale or invalid generated source provenance
+apps/server/dist/addon-upload.js: stale or invalid generated source provenance
+apps/server/dist/addons.d.ts: stale or invalid generated source provenance
+apps/server/dist/addons.js: stale or invalid generated source provenance
+apps/server/dist/cli-runtimes.d.ts: stale or invalid generated source provenance
+apps/server/dist/cli-runtimes.js: stale or invalid generated source provenance
+apps/server/dist/conversations.d.ts: stale or invalid generated source provenance
+apps/server/dist/conversations.js: stale or invalid generated source provenance
+apps/server/dist/external-mcp.d.ts: stale or invalid generated source provenance
+apps/server/dist/external-mcp.js: stale or invalid generated source provenance
+apps/server/dist/index.d.ts: stale or invalid generated source provenance
+apps/server/dist/index.js: stale or invalid generated source provenance
+apps/server/dist/integration-connection-card.d.ts: stale or invalid generated source provenance
+apps/server/dist/integration-connection-card.js: stale or invalid generated source provenance
+apps/server/dist/integration-credential-cards.d.ts: stale or invalid generated source provenance
+apps/server/dist/integration-credential-cards.js: stale or invalid generated source provenance
+apps/server/dist/integration-oauth-contracts.d.ts: stale or invalid generated source provenance
+apps/server/dist/integration-oauth-contracts.js: stale or invalid generated source provenance
+apps/server/dist/integration-oauth-vendors.d.ts: stale or invalid generated source provenance
+apps/server/dist/integration-oauth-vendors.js: stale or invalid generated source provenance
+apps/server/dist/integrations.d.ts: stale or invalid generated source provenance
+apps/server/dist/integrations.js: stale or invalid generated source provenance
+apps/server/dist/lead-route-schema.d.ts: stale or invalid generated source provenance
+apps/server/dist/lead-route-schema.js: stale or invalid generated source provenance
+apps/server/dist/model-protocols.d.ts: stale or invalid generated source provenance
+apps/server/dist/model-protocols.js: stale or invalid generated source provenance
+apps/server/dist/model-providers.d.ts: stale or invalid generated source provenance
+apps/server/dist/model-providers.js: stale or invalid generated source provenance
+apps/server/dist/model-usage.d.ts: stale or invalid generated source provenance
+apps/server/dist/model-usage.js: stale or invalid generated source provenance
+apps/server/dist/om-tool-coverage.d.ts: stale or invalid generated source provenance
+apps/server/dist/om-tool-coverage.js: stale or invalid generated source provenance
+apps/server/dist/om-tool-schema.d.ts: stale or invalid generated source provenance
+apps/server/dist/om-tool-schema.js: stale or invalid generated source provenance
+apps/server/dist/om-tool-types.d.ts: stale or invalid generated source provenance
+apps/server/dist/om-tool-types.js: stale or invalid generated source provenance
+apps/server/dist/om-tools.d.ts: stale or invalid generated source provenance
+apps/server/dist/om-tools.js: stale or invalid generated source provenance
+apps/server/dist/plugin-host.d.ts: stale or invalid generated source provenance
+apps/server/dist/plugin-host.js: stale or invalid generated source provenance
+apps/server/dist/ports.d.ts: stale or invalid generated source provenance
+apps/server/dist/ports.js: stale or invalid generated source provenance
+apps/server/dist/recent-events.d.ts: stale or invalid generated source provenance
+apps/server/dist/recent-events.js: stale or invalid generated source provenance
+apps/server/dist/run-limits.d.ts: stale or invalid generated source provenance
+apps/server/dist/run-limits.js: stale or invalid generated source provenance
+apps/server/dist/runs.d.ts: stale or invalid generated source provenance
+apps/server/dist/runs.js: stale or invalid generated source provenance
+apps/server/dist/site-guide.d.ts: stale or invalid generated source provenance
+apps/server/dist/site-guide.js: stale or invalid generated source provenance
+apps/server/dist/tool-operations.d.ts: stale or invalid generated source provenance
+apps/server/dist/tool-operations.js: stale or invalid generated source provenance
+apps/server/dist/ui-tools.d.ts: stale or invalid generated source provenance
+apps/server/dist/ui-tools.js: stale or invalid generated source provenance
+apps/server/dist/agent-client/index.d.ts: stale or invalid generated source provenance
+apps/server/dist/agent-client/index.js: stale or invalid generated source provenance
+apps/server/dist/alerts/email.d.ts: stale or invalid generated source provenance
+apps/server/dist/alerts/email.js: stale or invalid generated source provenance
+apps/server/dist/alerts/index.d.ts: stale or invalid generated source provenance
+apps/server/dist/alerts/index.js: stale or invalid generated source provenance
+apps/server/dist/alerts/jobs.d.ts: stale or invalid generated source provenance
+apps/server/dist/alerts/jobs.js: stale or invalid generated source provenance
+apps/server/dist/alerts/provider-settings.d.ts: stale or invalid generated source provenance
+apps/server/dist/alerts/provider-settings.js: stale or invalid generated source provenance
+apps/server/dist/alerts/rules.d.ts: stale or invalid generated source provenance
+apps/server/dist/alerts/rules.js: stale or invalid generated source provenance
+apps/server/dist/alerts/store.d.ts: stale or invalid generated source provenance
+apps/server/dist/alerts/store.js: stale or invalid generated source provenance
+apps/server/dist/cli/addons.d.ts: stale or invalid generated source provenance
+apps/server/dist/cli/addons.js: stale or invalid generated source provenance
+apps/server/dist/cli/approval.d.ts: stale or invalid generated source provenance
+apps/server/dist/cli/approval.js: stale or invalid generated source provenance
+apps/server/dist/cli/folder.d.ts: stale or invalid generated source provenance
+apps/server/dist/cli/folder.js: stale or invalid generated source provenance
+apps/server/dist/cli/http.d.ts: stale or invalid generated source provenance
+apps/server/dist/cli/http.js: stale or invalid generated source provenance
+apps/server/dist/cli/index.d.ts: stale or invalid generated source provenance
+apps/server/dist/cli/index.js: stale or invalid generated source provenance
+apps/server/dist/cli/types.d.ts: stale or invalid generated source provenance
+apps/server/dist/cli/types.js: stale or invalid generated source provenance
+apps/server/dist/composition/account-binding.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/account-binding.js: stale or invalid generated source provenance
+apps/server/dist/composition/addon-federation-node.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/addon-federation-node.js: stale or invalid generated source provenance
+apps/server/dist/composition/addon-federation.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/addon-federation.js: stale or invalid generated source provenance
+apps/server/dist/composition/addons.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/addons.js: stale or invalid generated source provenance
+apps/server/dist/composition/agent-plugin-backends.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/agent-plugin-backends.js: stale or invalid generated source provenance
+apps/server/dist/composition/agent-plugin-overlay.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/agent-plugin-overlay.js: stale or invalid generated source provenance
+apps/server/dist/composition/agent.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/agent.js: stale or invalid generated source provenance
+apps/server/dist/composition/alerts.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/alerts.js: stale or invalid generated source provenance
+apps/server/dist/composition/campaigns.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/campaigns.js: stale or invalid generated source provenance
+apps/server/dist/composition/catalog.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/catalog.js: stale or invalid generated source provenance
+apps/server/dist/composition/cli.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/cli.js: stale or invalid generated source provenance
+apps/server/dist/composition/conversions.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/conversions.js: stale or invalid generated source provenance
+apps/server/dist/composition/creative.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/creative.js: stale or invalid generated source provenance
+apps/server/dist/composition/database.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/database.js: stale or invalid generated source provenance
+apps/server/dist/composition/forms.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/forms.js: stale or invalid generated source provenance
+apps/server/dist/composition/identity.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/identity.js: stale or invalid generated source provenance
+apps/server/dist/composition/index.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/index.js: stale or invalid generated source provenance
+apps/server/dist/composition/local-auth.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/local-auth.js: stale or invalid generated source provenance
+apps/server/dist/composition/migrations.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/migrations.js: stale or invalid generated source provenance
+apps/server/dist/composition/privacy.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/privacy.js: stale or invalid generated source provenance
+apps/server/dist/composition/reporting.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/reporting.js: stale or invalid generated source provenance
+apps/server/dist/composition/serve.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/serve.js: stale or invalid generated source provenance
+apps/server/dist/composition/subject-lane.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/subject-lane.js: stale or invalid generated source provenance
+apps/server/dist/composition/tracking.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/tracking.js: stale or invalid generated source provenance
+apps/server/dist/composition/workers.d.ts: stale or invalid generated source provenance
+apps/server/dist/composition/workers.js: stale or invalid generated source provenance
+apps/server/dist/inbound/addons.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/addons.js: stale or invalid generated source provenance
+apps/server/dist/inbound/chart-assets.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/chart-assets.js: stale or invalid generated source provenance
+apps/server/dist/inbound/consent-limit.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/consent-limit.js: stale or invalid generated source provenance
+apps/server/dist/inbound/frontend.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/frontend.js: stale or invalid generated source provenance
+apps/server/dist/inbound/http.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/http.js: stale or invalid generated source provenance
+apps/server/dist/inbound/integrations.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/integrations.js: stale or invalid generated source provenance
+apps/server/dist/inbound/media.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/media.js: stale or invalid generated source provenance
+apps/server/dist/inbound/messaging-webhooks.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/messaging-webhooks.js: stale or invalid generated source provenance
+apps/server/dist/inbound/model.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/model.js: stale or invalid generated source provenance
+apps/server/dist/inbound/om.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/om.js: stale or invalid generated source provenance
+apps/server/dist/inbound/owner.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/owner.js: stale or invalid generated source provenance
+apps/server/dist/inbound/provider-settings.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/provider-settings.js: stale or invalid generated source provenance
+apps/server/dist/inbound/public.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/public.js: stale or invalid generated source provenance
+apps/server/dist/inbound/sandbox-proxy.d.ts: stale or invalid generated source provenance
+apps/server/dist/inbound/sandbox-proxy.js: stale or invalid generated source provenance
+apps/server/dist/platform/jini-compat/db/src/index.d.ts: stale or invalid generated source provenance
+apps/server/dist/platform/jini-compat/db/src/index.js: stale or invalid generated source provenance
+apps/server/dist/platform/jini-compat/db/src/migrations.d.ts: stale or invalid generated source provenance
+apps/server/dist/platform/jini-compat/db/src/migrations.js: stale or invalid generated source provenance
+/home/user/Open-Marketing/apps/desktop/tests/electron-host.test.ts:124: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/server/tests/owner-api.test.ts:332: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/studio/tests/addons.test.ts:669: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/studio/tests/browser-tools.test.ts:380: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/studio/tests/media-library.test.ts:17: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/studio/tests/media-library.test.ts:33: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/studio/tests/media-library.test.ts:81: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/server/src/composition/index.ts:279: sonarjs/cognitive-complexity: Refactor this function to reduce its Cognitive Complexity from 12 to the 10 allowed.
+/home/user/Open-Marketing/content/plugins/charts-chartjs/src/provider.ts:66: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-chartjs/src/provider.ts:78: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-chartjs/src/provider.ts:79: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-chartjs/src/provider.ts:81: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-chartjs/src/provider.ts:91: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-chartjs/src/provider.ts:108: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-chartjs/src/provider.ts:125: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-chartjs/tests/provider.test.ts:13: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-chartjs/tests/provider.test.ts:18: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:75: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:86: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:87: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:95: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:106: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:106: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:112: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:112: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:113: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:115: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:128: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/src/provider.ts:147: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/content/plugins/charts-echarts/tests/provider.test.ts:12: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/studio/src/app/shell/Shell.tsx:43: om/no-functions-in-component-body: No function definitions inside TSX component bodies; extract to hooks/rules.
+/home/user/Open-Marketing/apps/studio/src/app/shell/Shell.tsx:53: om/no-functions-in-component-body: No function definitions inside TSX component bodies; extract to hooks/rules.
+/home/user/Open-Marketing/content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/campaign-translation.ts:115: sonarjs/cognitive-complexity: Refactor this function to reduce its Cognitive Complexity from 24 to the 10 allowed.
+/home/user/Open-Marketing/apps/studio/src/widgets/workspace-canvas/ui/MediaLibrary.hooks.ts:129: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/studio/src/widgets/workspace-canvas/ui/MediaLibrary.hooks.ts:133: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/studio/src/widgets/workspace-canvas/ui/MediaLibrary.hooks.ts:144: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+/home/user/Open-Marketing/apps/studio/src/widgets/workspace-canvas/ui/MediaLibrary.hooks.ts:145: om/two-object-arguments: Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.
+ ELIFECYCLE  Command failed with exit code 1.
