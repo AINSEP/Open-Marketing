@@ -191,7 +191,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             for (const id of chartIds) { builtInCharts.add(id); await seedChartPlugin({ id }); }
             await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
                 registryPackages: required.registryPackages, sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
-            const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
+            // Retained digests list unsorted; the ledger written by the seed above narrows each bundled id to this build's digest.
+            const installed = lifecycle.preferBundledAgentPluginDigests({
+                installed: await lifecycle.listInstalledPlugins({ workspaceRoot: world.root }),
+                bundled: await lifecycle.readBundledAgentPluginDigests({ workspaceRoot: world.root }) });
             const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
             for (const plugin of installed) await seedSummary({ plugin, enabled: activation.plugins[plugin.pluginId]?.enabled === true });
             for (const addon of await repo.list({ context: required.context })) await restore({ addon });
@@ -261,15 +264,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         if (scopeKey(input) !== scopeId) throw new Error('Add-on scope mismatch');
     }
 
-    /** Jini resolves immutable packages; metadata and skills never expose their package roots. */
-    async function installedPlugin(input: { id: string }): Promise<InstalledAgentPlugin> {
-        const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
-        const found = installed.find(plugin => plugin.pluginId === input.id);
-        if (!found) throw new Error('Agent plugin missing');
-        return found;
-    }
-
     /** Resolve the catalog's current revision, including uploads. Old digest directories cannot win.
+     * Jini resolves immutable packages; metadata and skills never expose their package roots.
      * @complexity One bounded catalog read when no row was supplied, <=1000 rows; no activation or module loading.
      */
     async function credentialPackage(input: { pluginId: string; catalog?: AddonSummary }): Promise<InstalledAgentPlugin> {
@@ -345,9 +341,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             },
             async setEnabled(input) {
                 if (!input.enabled) checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId: input.addon.id, enabled: false }) });
-                const installed = await installedPlugin({ id: input.addon.id });
+                // Only enabling needs bytes; a missing catalog revision must not wedge the disable/failure path.
+                const installed = input.enabled ? await credentialPackage({ pluginId: input.addon.id, catalog: input.addon }) : undefined;
                 await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: input.addon.id, enabled: input.enabled, actor: actorId({ context: input.context }) });
-                if (input.enabled) {
+                if (installed) {
                     await provisionInstalled({ installed });
                     checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId: input.addon.id, enabled: true }) });
                 }
@@ -359,7 +356,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             async describe(input) {
                 const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: input.addon.id });
                 if (activation.verdict !== 'active') throw new Error('Agent plugin inactive');
-                const plugin = await installedPlugin({ id: input.addon.id });
+                const plugin = await credentialPackage({ pluginId: input.addon.id, catalog: input.addon });
                 const manifest = JSON.parse(await lifecycle.readTrustedPluginFile({ plugin, filename: 'plugin.json' }));
                 const effects = await agentEffects({ plugin, manifest });
                 const skills = plugin.skills.map(skill => ({ name: skill.name, description: 'Load instructions for ' + skill.name }));
