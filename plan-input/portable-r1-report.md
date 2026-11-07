@@ -14,3 +14,11 @@ Start: 2026-11-07T02:28:01Z. Cap: 06:28:01Z (4 h).
   - Jini frozen install OK at side A. Raw: raw/canary-jini-install.txt.
   - Canary gate: PASSED.
 - 02:31Z | correction received: no OM tests here until lifted. B0a will be written and pushed as NOT RUN; B0b not started; Base proceeds.
+- 02:39Z | Base DONE | tokens: coordinator ~75k + Base 128k = ~203k | reds below
+  - Gate: PASSED (all 5 items). Public-safe report: Tovu `cloud/reports/portable-r1.md` @ 6a084b8db.
+  - Pushed: Jini `cloud/portable-r1` 7b162ec98 (merge 7935d01e4 into 40d14a972, clean), b747e4b8c (catalog regen: cloudflare digests only). Tovu `cloud/portable-r1` f85923a7e (merge 73fa8a730 into cdbc6ccef, exactly the 2 expected conflicts, conflict rule applied; FROZEN Tovu SHA), 6a084b8db (report + raw).
+  - Higgsfield grants byte-identical to side A (plugin.json/mcp.json diff empty; mcpServers.higgsfield hash equal).
+  - Reds, none merge-caused, none fixed:
+    - Jini `scripts/__tests__/plugin-release-consistency.test.ts` > "imports the release preparation path in Node without running a release": SyntaxError, no export `preparePluginRelease` (tsx loads publish-pending.ts as CJS from stdin). Files unchanged from side A.
+    - Tovu `unit/bundled-higgsfield-media-package.unit.test.ts`: "SKILL.md forbids inventing a cause for an absent or refused federated tool"; "SKILL.md is honest that the cold start leaves chat — the enable step, and TOVU_PUBLIC_URL"; "SKILL.md forbids the two wrong recoveries — silent media_generate_asset, and re-attaching by hand". Side A's Jini SKILL.md lacks the strings; side B's has them. Fails on unmerged side A too. Not in full-tests.md.
+  - Deviation: vitest 2.1.9 refuses `--maxWorkers=2` alone (minThreads/maxThreads conflict); Base added `--minWorkers=1`.
