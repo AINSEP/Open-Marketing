@@ -1,10 +1,11 @@
 /** D2 written-only fixtures: native SQLite and published Jini hosts; no vendors or real credentials. */
 import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
+import type { Dirent } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
 import { createAgentPluginLayout } from '@jini-ai/agent-plugins/lifecycle';
@@ -745,4 +746,203 @@ it('loads the registry Higgsfield payload unchanged and projects its cards/tool 
         expect(described.instructions).toContain('OM host guidance:');
         expect(f.sessionEvents).toContain('reload:agent-plugin:higgsfield-media:higgsfield');
     } finally { await binding.dispose(); await f.dispose(); }
+});
+
+/** B0a fixtures: one plugin id retained under two digests. Sorting the package listing both ways
+ * gives both disk orders whatever the hashes are; recorders see every catalog/MCP write and session effect. */
+type DigestOrder = 'ascending' | 'descending';
+type FixtureVersion = { version: string; url: string; marker: string };
+const oldVersion: FixtureVersion = { version: '1.0.0', url: 'https://old.fixture.invalid/mcp', marker: 'Old fixture marker.' };
+const newVersion: FixtureVersion = { version: '2.0.0', url: 'https://new.fixture.invalid/mcp', marker: 'New fixture marker.' };
+const nativeReaddir = fs.readdir as unknown as (path: string, options?: unknown) => Promise<(Dirent | string)[]>;
+
+function versionFiles(required: { version: FixtureVersion }): Record<string, string> {
+    return { 'plugin.json': JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'fixture-agent', version: required.version.version,
+        description: 'Fixture agent package', extensions: { 'io.github.ainsep.openmarketing': { capabilities: [{ effects: ['read'] }] } } }),
+        'skills/fixture-skill/SKILL.md': markdown + '\n' + required.version.marker,
+        'mcp.json': JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers: { fixture: { type: 'streamable-http', url: required.version.url } } }) };
+}
+
+function entryName(required: { entry: Dirent | string }): string {
+    return typeof required.entry === 'string' ? required.entry : required.entry.name;
+}
+
+async function digestFixture(required: { order: DigestOrder }) {
+    const f = await fixture({});
+    const writes: { table: string; values: unknown[] }[] = [];
+    const reloads: ExternalMcpConnection[] = [];
+    const closes: string[] = [];
+    const listings: number[] = [];
+    const readdir = async (path: string, options?: unknown) => {
+        const entries = await nativeReaddir(path, options);
+        if (!String(path).endsWith(join('package', 'sha256'))) return entries;
+        listings.push(entries.length);
+        const sorted = [...entries].sort((left, right) => entryName({ entry: left }).localeCompare(entryName({ entry: right })));
+        return required.order === 'ascending' ? sorted : sorted.reverse();
+    };
+    const db: CredentialSqlPort = { async query<Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) {
+        const table = /^\s*(?:INSERT INTO|UPDATE|DELETE FROM)\s+(\w+)/.exec(input.text)?.[1];
+        if (table) writes.push({ table, values: input.values ?? [] });
+        return f.db.query<Row>(input);
+    } };
+    const sessions = { async reload(input: { connection: ExternalMcpConnection }) { reloads.push(input.connection); },
+        async close(input: { connectionId: string }) { closes.push(input.connectionId); } };
+    const filesystem = { ...f.dependencies.effects.filesystem, readdir: readdir as unknown as typeof fs.readdir };
+    const dependencies = { ...f.dependencies, db, sessions, effects: { ...f.dependencies.effects, filesystem } };
+    let binding = bindServerAddons(dependencies);
+    return { f, writes, reloads, closes, listings, current: () => binding,
+        /** A restart is a fresh binding over the same state; the recorders then hold only that boot. */
+        async boot() {
+            await binding.dispose();
+            binding = bindServerAddons(dependencies);
+            writes.length = 0; reloads.length = 0; closes.length = 0;
+            return binding.start();
+        },
+        async dispose() { await binding.dispose(); await f.dispose(); } };
+}
+type DigestFixture = Awaited<ReturnType<typeof digestFixture>>;
+
+async function onlyRow(required: { h: DigestFixture }): Promise<AddonSummary> {
+    const items = value({ result: await required.h.current().addons.list({ context, query: { limit: 100 } }) }).items;
+    expect(items).toHaveLength(1);
+    return items[0];
+}
+
+/** Catalog, MCP row and session, live state, describe and package bytes all name one digest. */
+async function expectAgreement(required: { h: DigestFixture; enabled: boolean; version: FixtureVersion; stale: string }): Promise<void> {
+    const binding = required.h.current();
+    const catalog = await onlyRow(required);
+    expect(catalog).toMatchObject({ id: 'fixture-agent', version: required.version.version, enabled: required.enabled });
+    expect(catalog.revision).not.toBe(required.stale);
+    const directory = await binding.addons.packageDirectory!({ context, query: { kind: 'agent-plugin', id: catalog.id } });
+    expect(basename(directory.rootDir)).toBe(catalog.revision);
+    expect(await fs.readFile(join(directory.rootDir, 'skills/fixture-skill/SKILL.md'), 'utf8')).toContain(required.version.marker);
+    const rows = value({ result: await binding.externalMcp.list({ context }) });
+    expect(rows).toEqual([expect.objectContaining({ revision: catalog.revision, enabled: required.enabled, server: expect.objectContaining({ url: required.version.url }) })]);
+    expect(required.h.writes.filter(write => write.table === 'addon_external_mcp').map(write => write.values[4])).not.toContain(required.stale);
+    expect(required.h.reloads.map(connection => connection.revision)).toEqual(required.h.reloads.map(() => catalog.revision));
+    const described = await binding.addons.describe({ context, kind: 'agent-plugin', id: catalog.id, revision: catalog.revision, skill: 'fixture-skill' });
+    const state = await binding.agentPluginState({ context, pluginId: catalog.id });
+    if (!required.enabled) {
+        expect(state).toBeNull();
+        expect(described).toMatchObject({ ok: false });
+        expect(required.h.reloads).toEqual([]);
+        return;
+    }
+    expect(required.h.reloads[required.h.reloads.length - 1]).toMatchObject({ revision: catalog.revision, server: { url: required.version.url } });
+    expect(state?.revision).toBe(catalog.revision);
+    expect(value({ result: described }).instructions).toContain(required.version.marker);
+}
+
+/** Normal restore effects only (external-mcp saveRow): enabled 2 writes/1 close/1 reload, disabled 1 write/1 close. */
+function expectRestartEffects(required: { h: DigestFixture; enabled: boolean }): void {
+    const tables = required.h.writes.map(write => write.table);
+    expect(tables.filter(table => table === 'addon_package')).toEqual([]);
+    expect(tables.filter(table => table === 'addon_external_mcp')).toHaveLength(required.enabled ? 2 : 1);
+    expect(required.h.closes).toHaveLength(1);
+    expect(required.h.reloads).toHaveLength(required.enabled ? 1 : 0);
+}
+
+for (const order of ['ascending', 'descending'] as const) {
+    for (const enabled of [true, false]) it(`upgrades then restarts a bundled plugin on the ledger digest only (${order} digests, enabled=${enabled})`, async () => {
+        const h = await digestFixture({ order });
+        try {
+            await writeBundledFixture({ root: h.f.root, files: versionFiles({ version: oldVersion }) });
+            value({ result: await h.boot() });
+            const stale = (await onlyRow({ h })).revision;
+            if (enabled) value({ result: await h.current().addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: true } }) });
+            await writeBundledFixture({ root: h.f.root, files: versionFiles({ version: newVersion }) });
+            value({ result: await h.boot() });
+            expect(h.listings).toContain(2);
+            await expectAgreement({ h, enabled, version: newVersion, stale });
+            const upgraded = await onlyRow({ h });
+            value({ result: await h.boot() });
+            expectRestartEffects({ h, enabled });
+            expect(await onlyRow({ h })).toEqual(upgraded);
+            await expectAgreement({ h, enabled, version: newVersion, stale });
+        } finally { await h.dispose(); }
+    });
+}
+
+type RowSnapshot = Record<string, Record<string, unknown>[]>;
+function snapshotRows(required: { h: DigestFixture; tables: string[] }): RowSnapshot {
+    return Object.fromEntries(required.tables.map(table => [table, required.h.f.native.prepare('SELECT * FROM ' + table).all() as Record<string, unknown>[]]));
+}
+/** Rewind tables to an earlier boot's rows, as a build before B0a could have left them. */
+function rewindRows(required: { h: DigestFixture; rows: RowSnapshot }): void {
+    for (const [table, rows] of Object.entries(required.rows)) {
+        required.h.f.native.prepare('DELETE FROM ' + table).run();
+        for (const row of rows) {
+            const columns = Object.keys(row);
+            required.h.f.native.prepare(`INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map(column => '@' + column).join(',')})`).run(row);
+        }
+    }
+}
+
+for (const order of ['ascending', 'descending'] as const) {
+    for (const catalog of ['old', 'new'] as const) it(`heals ${catalog} catalog with an old MCP row onto the ledger digest in one boot (${order} digests)`, async () => {
+        const h = await digestFixture({ order });
+        try {
+            await writeBundledFixture({ root: h.f.root, files: versionFiles({ version: oldVersion }) });
+            value({ result: await h.boot() });
+            const stale = (await onlyRow({ h })).revision;
+            value({ result: await h.current().addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: true } }) });
+            const old = snapshotRows({ h, tables: catalog === 'old' ? ['addon_package', 'addon_external_mcp'] : ['addon_external_mcp'] });
+            await writeBundledFixture({ root: h.f.root, files: versionFiles({ version: newVersion }) });
+            value({ result: await h.boot() });
+            rewindRows({ h, rows: old });
+            expect((await onlyRow({ h })).revision === stale).toBe(catalog === 'old');
+            value({ result: await h.boot() });
+            expect(h.listings).toContain(2);
+            await expectAgreement({ h, enabled: true, version: newVersion, stale });
+        } finally { await h.dispose(); }
+    });
+}
+
+/** Uploads carry archive hex as catalog revision; the installed digest is its SHA-256. */
+function uploadDigest(required: { revision: string }): string {
+    return createHash('sha256').update(Buffer.from(required.revision, 'hex')).digest('hex');
+}
+
+async function installEnabledUploads(required: { h: DigestFixture }): Promise<AddonSummary[]> {
+    const installed: AddonSummary[] = [];
+    for (const version of [oldVersion, newVersion]) {
+        const addons = required.h.current().addons;
+        const row = value({ result: await addons.install({ context, request: { upload: filesUpload({ files: versionFiles({ version }) }) } }) });
+        installed.push(value({ result: await addons.setEnabled({ context, request: { kind: 'agent-plugin', id: row.id, enabled: true } }) }));
+    }
+    return installed;
+}
+
+for (const order of ['ascending', 'descending'] as const) it(`keeps an uploaded plugin with two digests on its catalog revision (${order} digests)`, async () => {
+    const h = await digestFixture({ order });
+    try {
+        const [, current] = await installEnabledUploads({ h });
+        value({ result: await h.boot() });
+        expect(h.listings).toContain(2);
+        expect(await onlyRow({ h })).toMatchObject({ revision: current.revision, version: newVersion.version, enabled: true });
+        const digest = uploadDigest(current);
+        expect(h.reloads).toEqual([expect.objectContaining({ revision: digest, server: expect.objectContaining({ url: newVersion.url }) })]);
+        const directory = await h.current().addons.packageDirectory!({ context, query: { kind: 'agent-plugin', id: current.id } });
+        expect(basename(directory.rootDir)).toBe(digest);
+        expect((await h.current().agentPluginState({ context, pluginId: current.id }))?.revision).toBe(digest);
+        const described = value({ result: await h.current().addons.describe({ context, kind: 'agent-plugin', id: current.id, revision: current.revision, skill: 'fixture-skill' }) });
+        expect(described.instructions).toContain(newVersion.marker);
+    } finally { await h.dispose(); }
+});
+
+it('refuses a catalog revision missing on disk, runs no other digest and closes the catalog', async () => {
+    const h = await digestFixture({ order: 'ascending' });
+    try {
+        const [first, current] = await installEnabledUploads({ h });
+        const missing = (await fs.readdir(join(h.f.root, 'addons'), { recursive: true })).find(path => path.endsWith(join('package', 'sha256', uploadDigest(current))));
+        await removeStateRoot({ path: join(h.f.root, 'addons', missing!) });
+        expect(await h.boot()).toMatchObject({ ok: false });
+        expect(await onlyRow({ h })).toMatchObject({ revision: current.revision, enabled: false });
+        expect(await h.current().addons.setEnabled({ context, request: { kind: 'agent-plugin', id: current.id, enabled: true } })).toMatchObject({ ok: false });
+        expect(await onlyRow({ h })).toMatchObject({ revision: current.revision, enabled: false });
+        expect(h.reloads).toEqual([]);
+        expect(h.writes.filter(write => write.table === 'addon_external_mcp').map(write => write.values[4])).not.toContain(uploadDigest(first));
+        expect(value({ result: await h.current().externalMcp.list({ context }) }).every(row => !row.enabled)).toBe(true);
+    } finally { await h.dispose(); }
 });
