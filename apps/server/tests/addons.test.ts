@@ -754,7 +754,6 @@ type DigestOrder = 'ascending' | 'descending';
 type FixtureVersion = { version: string; url: string; marker: string };
 const oldVersion: FixtureVersion = { version: '1.0.0', url: 'https://old.fixture.invalid/mcp', marker: 'Old fixture marker.' };
 const newVersion: FixtureVersion = { version: '2.0.0', url: 'https://new.fixture.invalid/mcp', marker: 'New fixture marker.' };
-const nativeReaddir = fs.readdir as unknown as (path: string, options?: unknown) => Promise<(Dirent | string)[]>;
 
 function versionFiles(required: { version: FixtureVersion }): Record<string, string> {
     return { 'plugin.json': JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'fixture-agent', version: required.version.version,
@@ -766,6 +765,10 @@ function versionFiles(required: { version: FixtureVersion }): Record<string, str
 function entryName(required: { entry: Dirent | string }): string {
     return typeof required.entry === 'string' ? required.entry : required.entry.name;
 }
+function sortEntries(required: { entries: (Dirent | string)[]; order: DigestOrder }): (Dirent | string)[] {
+    const sorted = [...required.entries].sort((left, right) => entryName({ entry: left }).localeCompare(entryName({ entry: right })));
+    return required.order === 'ascending' ? sorted : sorted.reverse();
+}
 
 async function digestFixture(required: { order: DigestOrder }) {
     const f = await fixture({});
@@ -773,13 +776,13 @@ async function digestFixture(required: { order: DigestOrder }) {
     const reloads: ExternalMcpConnection[] = [];
     const closes: string[] = [];
     const listings: number[] = [];
-    const readdir = async (path: string, options?: unknown) => {
-        const entries = await nativeReaddir(path, options);
-        if (!String(path).endsWith(join('package', 'sha256'))) return entries;
+    // The proxy keeps fs.readdir's overloads; only Jini's per-plugin digest listings are reordered.
+    const readdir = new Proxy(fs.readdir, { async apply(target, thisArg, args) {
+        const entries: (Dirent | string)[] = await Reflect.apply(target, thisArg, args);
+        if (!String(args[0]).endsWith(join('package', 'sha256'))) return entries;
         listings.push(entries.length);
-        const sorted = [...entries].sort((left, right) => entryName({ entry: left }).localeCompare(entryName({ entry: right })));
-        return required.order === 'ascending' ? sorted : sorted.reverse();
-    };
+        return sortEntries({ entries, order: required.order });
+    } });
     const db: CredentialSqlPort = { async query<Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) {
         const table = /^\s*(?:INSERT INTO|UPDATE|DELETE FROM)\s+(\w+)/.exec(input.text)?.[1];
         if (table) writes.push({ table, values: input.values ?? [] });
@@ -787,7 +790,7 @@ async function digestFixture(required: { order: DigestOrder }) {
     } };
     const sessions = { async reload(input: { connection: ExternalMcpConnection }) { reloads.push(input.connection); },
         async close(input: { connectionId: string }) { closes.push(input.connectionId); } };
-    const filesystem = { ...f.dependencies.effects.filesystem, readdir: readdir as unknown as typeof fs.readdir };
+    const filesystem = { ...f.dependencies.effects.filesystem, readdir };
     const dependencies = { ...f.dependencies, db, sessions, effects: { ...f.dependencies.effects, filesystem } };
     let binding = bindServerAddons(dependencies);
     return { f, writes, reloads, closes, listings, current: () => binding,
