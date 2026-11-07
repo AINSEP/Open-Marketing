@@ -1,0 +1,99 @@
+
+ RUN  v3.2.4 /home/user/Open-Marketing/apps/server
+
+ ✓ tests/addon-federation.test.ts (18 tests) 145ms
+ ✓ tests/cli/addons.test.ts (78 tests) 186ms
+ ❯ tests/addons.test.ts (55 tests | 1 failed) 2380ms
+   ✓ preserves structured boundary failures ('unavailable', retryable=false) 4ms
+   ✓ preserves structured boundary failures ('conflict', retryable=true) 0ms
+   ✓ maps unstructured boundary throws to the redacted retryable default 0ms
+   ✓ fixture installs plugin disabled, reinstalls after disable, and removes its source 290ms
+   ✓ composed installs plugin disabled, reinstalls after disable, and removes its source 54ms
+   ✓ fixture installs agent-plugin disabled, reinstalls after disable, and removes its source 4ms
+   ✓ composed installs agent-plugin disabled, reinstalls after disable, and removes its source 139ms
+   ✓ fixture installs skill disabled, reinstalls after disable, and removes its source 5ms
+   ✓ composed installs skill disabled, reinstalls after disable, and removes its source 31ms
+   ✓ installs a different executable-plugin version after disable and replays that version 51ms
+   ✓ refuses changed bytes at an installed executable-plugin version after disable 23ms
+   ✓ refuses changed installed skills before closing the enabled runtime 16ms
+   × refuses bundled Agent Plugin replacement before closing the enabled runtime 89ms
+     → expected [ { id: 'fixture-agent', …(7) } ] to deeply equal [ { id: 'fixture-agent', …(6) } ]
+   ✓ loads executable contributions through the injected loader only after enable 38ms
+   ✓ restores executable contributions and retains standalone activation across binding restart 44ms
+   ✓ seeds bundled agent plugins disabled and preserves an operator disable across restart 110ms
+   ✓ seeds enabled model-only data without capabilities.json and preserves admission true 50ms
+   ✓ seeds enabled model-only data without capabilities.json and preserves admission false 37ms
+   ✓ omits missing capability metadata without granting executable authority for skill 38ms
+   ✓ omits missing capability metadata without granting executable authority for site-guide 43ms
+   ✓ omits missing capability metadata without granting executable authority for tools 48ms
+   ✓ seeds portable content and declared bindings, excluding dependency and build trees 118ms
+   ✓ skips extraction on unchanged restart and snapshots only changed package content 113ms
+   ✓ recreates a missing digest snapshot while keeping the same catalog revision 73ms
+   ✓ fails boot on invalid or missing declared binding ../outside.json 17ms
+   ✓ fails boot on invalid or missing declared binding ./node_modules/binding.json 14ms
+   ✓ fails boot on invalid or missing declared binding ./dist/binding.json 16ms
+   ✓ fails boot on invalid or missing declared binding ./.git/binding.json 15ms
+   ✓ fails boot on invalid or missing declared binding ./missing.json 18ms
+   ✓ removes frozen state and leaves symlink targets untouched, including repeated cleanup 7ms
+   ✓ rejects wrong-kind and ambiguous root uploads before any package publication 14ms
+   ✓ replaces changed agent-plugin bytes disabled and crosses neither owner nor workspace storage 99ms
+   ✓ uses the injected archive reader, retains binary assets and always closes the ZIP 1ms
+   ✓ rejects duplicate normalized ZIP paths, links and observed expansion overflow and closes each archive 1ms
+   ✓ refuses ZIP traversal before installation and closes the archive 5ms
+   ✓ accepts 4096 ZIP entries and refuses 4097 before installation, counting directories 11ms
+   ✓ refuses ZIP expansion over 32 MiB before installation with each file within 16 MiB 20ms
+   ✓ authenticates before reading the large install body and rejects plaintext management fields 11ms
+   ✓ failed enable removes partial contributions and leaves durable activation disabled 23ms
+   ✓ memory catalog preserves revision/activation, isolates scope and removes rows 1ms
+   ✓ sqlite catalog preserves revision/activation, isolates scope and removes rows 1ms
+   ✓ installs a real yauzl-decoded plugin ZIP through the same upload flow 17ms
+   ✓ installs a real yauzl-decoded agent-plugin ZIP through the same upload flow 33ms
+   ✓ installs a real yauzl-decoded skill ZIP through the same upload flow 10ms
+   ✓ real plugin adapter retains bytes during activity and job-start races 28ms
+   ✓ real agent-plugin adapter retains bytes during activity and job-start races 82ms
+   ✓ real skill adapter retains bytes during activity and job-start races 23ms
+   ✓ real composition refuses audit failure before package effects or closing an enabled runtime 24ms
+   ✓ Jini replacement pins the resolved old package and publishes the new revision disabled 120ms
+   ✓ files a committed Agent Plugin update journal at startup before accepting another revision 104ms
+   ✓ failed catalog disable still closes real executable resources before returning 21ms
+   ✓ merges scoped conversion settings into live plugin metadata without disabling state on a corrupt override 64ms
+   ✓ package inspection rejects traversal and non-owner callers before directory resolution 4ms
+   ✓ package inspection hides secrets and escaping symlinks and bounds text and binary content 11ms
+   ✓ loads the registry Higgsfield payload unchanged and projects its cards/tool lists through one host adapter 142ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/addons.test.ts > refuses bundled Agent Plugin replacement before closing the enabled runtime
+AssertionError: expected [ { id: 'fixture-agent', …(7) } ] to deeply equal [ { id: 'fixture-agent', …(6) } ]
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[33m@@ -1,7 +1,8 @@[39m
+[2m  [[22m
+[2m    {[22m
+[31m+     "builtIn": true,[39m
+[2m      "description": "Fixture agent package",[22m
+[2m      "enabled": true,[22m
+[2m      "id": "fixture-agent",[22m
+[2m      "kind": "agent-plugin",[22m
+[2m      "name": "fixture-agent",[22m
+
+ ❯ tests/addons.test.ts:189:106
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 2 passed (3)
+      Tests  1 failed | 150 passed (151)
+   Start at  02:29:33
+   Duration  5.03s (transform 1.54s, setup 0ms, collect 5.14s, tests 2.71s, environment 0ms, prepare 184ms)
+
+undefined
+/home/user/Open-Marketing/apps/server:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run tests/addons.test.ts tests/addon-federation.test.ts tests/cli/addons.test.ts --maxWorkers=2
+
+real	0m5.691s
+user	0m7.040s
+sys	0m2.135s
