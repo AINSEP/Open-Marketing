@@ -1,0 +1,8 @@
+== lockfile diff after install vs hand edit:
+lockfile unchanged by install
+apps/server -> /root/om-packed/node_modules/.pnpm/@jini-ai+agent-plugins@file+..+jini-tgz+jini-ai-agent-plugins-0.6.24.tgz_@cfworker+json_86718fdd45e43073e0a581dc2d6a6fa0/node_modules/@jini-ai/agent-plugins version 0.6.24
+features/plugins -> /root/om-packed/node_modules/.pnpm/@jini-ai+agent-plugins@file+..+jini-tgz+jini-ai-agent-plugins-0.6.24.tgz_@cfworker+json_86718fdd45e43073e0a581dc2d6a6fa0/node_modules/@jini-ai/agent-plugins version 0.6.24
+== zod versions resolved for mcp-ui (should match original tree)
+@mcp-ui+client@7.1.1_@cfworker+json-schema@4.1.6_react-dom@19.2.0_react@19.2.0__react@19.2.0
+zod@3.25.76
+zod@4.1.13

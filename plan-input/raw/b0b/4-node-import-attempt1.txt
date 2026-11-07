@@ -1,0 +1,18 @@
+readAgentPluginPortableExtension function
+parseAgentPluginMcpConfig function
+resolve higgsfield-media file:///root/om-packed/node_modules/.pnpm/@jini-ai+agent-plugins@file+..+jini-tgz+jini-ai-agent-plugins-0.6.24.tgz_@cfworker+json_86718fdd45e43073e0a581dc2d6a6fa0/node_modules/@jini-ai/agent-plugins/higgsfield-media/plugin.json
+node:fs:433
+    return binding.readFileUtf8(path, stringToFlags(options.flag));
+                   ^
+
+Error: ENOTDIR: not a directory, open '/root/om-packed/node_modules/.pnpm/@jini-ai+agent-plugins@file+..+jini-tgz+jini-ai-agent-plugins-0.6.24.tgz_@cfworker+json_86718fdd45e43073e0a581dc2d6a6fa0/node_modules/@jini-ai/agent-plugins/higgsfield-media/plugin.json/plugin.json'
+    at readFileSync (node:fs:433:20)
+    at file:///root/om-packed/apps/server/[eval1]:7:29 {
+  errno: -20,
+  code: 'ENOTDIR',
+  syscall: 'open',
+  path: '/root/om-packed/node_modules/.pnpm/@jini-ai+agent-plugins@file+..+jini-tgz+jini-ai-agent-plugins-0.6.24.tgz_@cfworker+json_86718fdd45e43073e0a581dc2d6a6fa0/node_modules/@jini-ai/agent-plugins/higgsfield-media/plugin.json/plugin.json'
+}
+
+Node.js v24.2.0
+exit 1

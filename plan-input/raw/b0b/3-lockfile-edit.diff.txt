@@ -1,0 +1,69 @@
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index deab37f..0b1b620 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -4,6 +4,9 @@ settings:
+   autoInstallPeers: true
+   excludeLinksFromLockfile: false
+ 
++overrides:
++  '@jini-ai/agent-plugins': file:/root/jini-tgz/jini-ai-agent-plugins-0.6.24.tgz
++
+ pnpmfileChecksum: sha256-8kf2Wdy/jonyvnIwUd2rkrsgi0YzxzkERMqDqmP1Q4w=
+ 
+ importers:
+@@ -117,8 +120,8 @@ importers:
+   apps/server:
+     dependencies:
+       '@jini-ai/agent-plugins':
+-        specifier: 0.6.23
+-        version: 0.6.23(@cfworker/json-schema@4.1.6)(@jini-ai/core@0.6.23)(@jini-ai/platform@0.6.23(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(semver@7.8.5)(yauzl@3.4.0)
++        specifier: file:/root/jini-tgz/jini-ai-agent-plugins-0.6.24.tgz
++        version: file:../jini-tgz/jini-ai-agent-plugins-0.6.24.tgz(@cfworker/json-schema@4.1.6)(@jini-ai/core@0.6.23)(@jini-ai/platform@0.6.23(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(semver@7.8.5)(yauzl@3.4.0)
+       '@jini-ai/agentic':
+         specifier: 0.6.23
+         version: 0.6.23(@jini-ai/core@0.6.23)(@jini-ai/protocol@0.6.19)
+@@ -627,8 +630,8 @@ importers:
+   features/plugins:
+     dependencies:
+       '@jini-ai/agent-plugins':
+-        specifier: 0.6.23
+-        version: 0.6.23(@cfworker/json-schema@4.1.6)(@jini-ai/core@0.6.23)(@jini-ai/platform@0.6.23(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(semver@7.8.5)(yauzl@3.4.0)
++        specifier: file:/root/jini-tgz/jini-ai-agent-plugins-0.6.24.tgz
++        version: file:../jini-tgz/jini-ai-agent-plugins-0.6.24.tgz(@cfworker/json-schema@4.1.6)(@jini-ai/core@0.6.23)(@jini-ai/platform@0.6.23(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(semver@7.8.5)(yauzl@3.4.0)
+       '@open-marketing/contracts':
+         specifier: workspace:*
+         version: link:../../packages/contracts
+@@ -1321,10 +1324,12 @@ packages:
+     resolution: {integrity: sha512-+Sg6GCR/wy1oSmQDFq4LQDAhm3ETKnorxN+y5nbLULOR3P0c14f2Wurzj3/xqPXtasLFfHd5iRFQ7AJt4KH2cw==}
+     engines: {node: '>=8'}
+ 
+-  '@jini-ai/agent-plugins@0.6.23':
+-    resolution: {integrity: sha512-rY6deK92zYS9OFsWQDZONtunorJrtiSIr8lBJ/x8WL275Wxp4iVYYx4FRMEkNL7Qgy0MeQpi83Z3pTuN6MKATA==}
++  '@jini-ai/agent-plugins@file:../jini-tgz/jini-ai-agent-plugins-0.6.24.tgz':
++    resolution: {integrity: sha512-GsCQkkJuIAJL4o8qunstj6BQOH9o++QGOm/XYW+Mbc1tyczymjkczz/eb/jMUIKlPq9Q9ouFDWW3mur5LZ+gxw==, tarball: file:../jini-tgz/jini-ai-agent-plugins-0.6.24.tgz}
++    version: 0.6.24
+     peerDependencies:
+       '@cfworker/json-schema': ^4.1.1
++      '@jini-ai/commerce': ^0.6.19
+       '@jini-ai/core': ^0.6.10
+       '@jini-ai/platform': ^0.6.10
+       semver: ^7.6.2
+@@ -1332,6 +1337,8 @@ packages:
+     peerDependenciesMeta:
+       '@cfworker/json-schema':
+         optional: true
++      '@jini-ai/commerce':
++        optional: true
+       '@jini-ai/platform':
+         optional: true
+       semver:
+@@ -5223,7 +5230,7 @@ snapshots:
+ 
+   '@istanbuljs/schema@0.1.6': {}
+ 
+-  '@jini-ai/agent-plugins@0.6.23(@cfworker/json-schema@4.1.6)(@jini-ai/core@0.6.23)(@jini-ai/platform@0.6.23(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(semver@7.8.5)(yauzl@3.4.0)':
++  '@jini-ai/agent-plugins@file:../jini-tgz/jini-ai-agent-plugins-0.6.24.tgz(@cfworker/json-schema@4.1.6)(@jini-ai/core@0.6.23)(@jini-ai/platform@0.6.23(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(semver@7.8.5)(yauzl@3.4.0)':
+     dependencies:
+       '@jini-ai/core': 0.6.23
+     optionalDependencies:

@@ -1,0 +1,42 @@
+Scope: all 26 workspace projects
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +802
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 802, reused 798, downloaded 0, added 164
+Progress: resolved 802, reused 798, downloaded 1, added 802, done
+
+devDependencies:
++ @jini-ai/mcp 0.6.23
++ @jini-ai/platform 0.6.23
++ @open-marketing/contracts 0.0.0 <- packages/contracts
++ @testing-library/react 16.3.0
++ @testing-library/user-event 14.6.1
++ @types/node 24.10.1
++ @typescript-eslint/parser 8.48.1
++ @vitest/coverage-v8 3.2.4
++ csv-parse 7.0.3
++ dependency-cruiser 17.3.2
++ esbuild 0.25.12
++ eslint 9.39.1
++ eslint-plugin-sonarjs 3.0.5
++ fast-glob 3.3.3
++ fflate 0.8.3
++ jsdom 27.2.0
++ oauth-1.0a 2.2.6
++ tsx 4.20.6
++ typescript 5.9.3
++ vitest 3.2.4
++ yaml 2.8.1
++ zod 4.1.13
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: electron-winstaller.                                │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Done in 3s using pnpm v10.24.0
+exit 0
