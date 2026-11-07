@@ -1,0 +1,1 @@
+d12e53c feat(addons): read the portable plugin manifest through Jini's selectors (B0b; tests NOT RUN: owner rule; does not typecheck against pinned 0.6.23 by design)

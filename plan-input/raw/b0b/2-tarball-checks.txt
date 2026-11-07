@@ -1,0 +1,62 @@
+== workspace: specifiers in package.json
+none
+== @jini-ai/cms in dependencies/peerDependencies
+dependencies (no @jini-ai)
+dependencies has cms: false
+peerDependencies @jini-ai/core@^0.6.10 @jini-ai/platform@^0.6.10 @jini-ai/commerce@^0.6.19
+peerDependencies has cms: false
+optionalDependencies (no @jini-ai)
+optionalDependencies has cms: false
+== required files
+present higgsfield-media/plugin.json
+present higgsfield-media/mcp.json
+present higgsfield-media/skills/higgsfield-media/SKILL.md
+present dist/lifecycle/index.js
+present dist/lifecycle/manifest.js
+present dist/lifecycle/index.d.ts
+== dist/lifecycle file count: 173
+== higgsfield files
+higgsfield-media/mcp.json
+higgsfield-media/plugin.json
+higgsfield-media/skills/higgsfield-media/SKILL.md
+higgsfield-media/skills/higgsfield-media/references/failure-modes.md
+higgsfield-media/skills/higgsfield-media/references/models-and-plan-gates.md
+== version
+0.6.24
+== exports readAgentPluginPortableExtension in dist/lifecycle/index.d.ts
+dist/lifecycle/index.d.ts:0
+dist/lifecycle/manifest.d.ts:1
+18:export * from './manifest.js';
+148:        readonly server: Parameters<(server: Pick<import("./manifest.js").McpServerConfig, "type">) => "auto-admit" | "requires-confirmation">[0];
+165:    }) => Promise<Readonly<Record<string, import("./manifest.js").McpServerConfig>>>;
+== 0.6.23 installed peers
+{"yauzl":"^3.4.0","@jini-ai/core":"^0.6.10","@jini-ai/platform":"^0.6.10","@cfworker/json-schema":"^4.1.1","semver":"^7.6.2"} {}
+== tarball deps
+{}
+{
+ "peerDependencies": {
+  "yauzl": "^3.4.0",
+  "@jini-ai/core": "^0.6.10",
+  "@jini-ai/platform": "^0.6.10",
+  "@cfworker/json-schema": "^4.1.1",
+  "semver": "^7.6.2",
+  "@jini-ai/commerce": "^0.6.19"
+ },
+ "peerDependenciesMeta": {
+  "yauzl": {
+   "optional": true
+  },
+  "@jini-ai/platform": {
+   "optional": true
+  },
+  "@cfworker/json-schema": {
+   "optional": true
+  },
+  "semver": {
+   "optional": true
+  },
+  "@jini-ai/commerce": {
+   "optional": true
+  }
+ }
+}

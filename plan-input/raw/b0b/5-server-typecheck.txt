@@ -1,0 +1,5 @@
+
+> @open-marketing/server@0.0.0 typecheck /root/om-packed/apps/server
+> tsc --noEmit && tsc -p tsconfig.tests.json
+
+exit 0

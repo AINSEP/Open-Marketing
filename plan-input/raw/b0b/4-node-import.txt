@@ -1,0 +1,6 @@
+readAgentPluginPortableExtension function
+parseAgentPluginMcpConfig function
+resolve higgsfield-media file:///root/om-packed/node_modules/.pnpm/@jini-ai+agent-plugins@file+..+jini-tgz+jini-ai-agent-plugins-0.6.24.tgz_@cfworker+json_86718fdd45e43073e0a581dc2d6a6fa0/node_modules/@jini-ai/agent-plugins/higgsfield-media/plugin.json
+version 1.1.1 portable keys vendorAliases,summary,mcpServers,id,provides,credentialCards,toolKeywords
+parsed {"ok":true,"config":{"serverIds":["higgsfield"],"servers":{"higgsfield":{"type":"streamable-http","url":"https://mcp.higgsfield.ai/mcp","authMode":"oauth","defaultTools":{"allow":["generate_image","generate_video","models_explore","job_status","jobs_wait","show_generations","reveal_generation","show_generation_by_ids"],"write":["generate_image","generate_video","reveal_generation"],"read":["models_explore","job_status","jobs_wait","show_generations","show_generation_by_ids"]}}}}}
+exit 0
