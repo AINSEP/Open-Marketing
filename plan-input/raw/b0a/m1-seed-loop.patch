@@ -1,0 +1,15 @@
+diff --git a/apps/server/src/composition/addons.ts b/apps/server/src/composition/addons.ts
+index 5778508..f58e3e4 100644
+--- a/apps/server/src/composition/addons.ts
++++ b/apps/server/src/composition/addons.ts
+@@ -192,9 +192,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
+             await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
+                 registryPackages: required.registryPackages, sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
+             // Retained digests list unsorted; the ledger written by the seed above narrows each bundled id to this build's digest.
+-            const installed = lifecycle.preferBundledAgentPluginDigests({
+-                installed: await lifecycle.listInstalledPlugins({ workspaceRoot: world.root }),
+-                bundled: await lifecycle.readBundledAgentPluginDigests({ workspaceRoot: world.root }) });
++            const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
+             const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
+             for (const plugin of installed) await seedSummary({ plugin, enabled: activation.plugins[plugin.pluginId]?.enabled === true });
+             for (const addon of await repo.list({ context: required.context })) await restore({ addon });

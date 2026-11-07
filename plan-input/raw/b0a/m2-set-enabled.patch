@@ -1,0 +1,13 @@
+diff --git a/apps/server/src/composition/addons.ts b/apps/server/src/composition/addons.ts
+index 5778508..d7d6d52 100644
+--- a/apps/server/src/composition/addons.ts
++++ b/apps/server/src/composition/addons.ts
+@@ -342,7 +342,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
+             async setEnabled(input) {
+                 if (!input.enabled) checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId: input.addon.id, enabled: false }) });
+                 // Only enabling needs bytes; a missing catalog revision must not wedge the disable/failure path.
+-                const installed = input.enabled ? await credentialPackage({ pluginId: input.addon.id, catalog: input.addon }) : undefined;
++                const installed = input.enabled ? (await lifecycle.listInstalledPlugins({ workspaceRoot: world.root })).find(plugin => plugin.pluginId === input.addon.id) : undefined;
+                 await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: input.addon.id, enabled: input.enabled, actor: actorId({ context: input.context }) });
+                 if (installed) {
+                     await provisionInstalled({ installed });

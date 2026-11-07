@@ -1,0 +1,9 @@
+
+> open-marketing@0.0.0 om:boundaries /home/user/Open-Marketing
+> node development/scripts/boundaries.mjs
+
+OM graph/specifier boundaries PASS
+
+real	0m7.785s
+user	0m10.506s
+sys	0m0.918s
