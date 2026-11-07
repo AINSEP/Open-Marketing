@@ -780,7 +780,7 @@ async function digestFixture(required: { order: DigestOrder }) {
     const readdir = new Proxy(fs.readdir, { async apply(target, thisArg, args) {
         const entries: (Dirent | string)[] = await Reflect.apply(target, thisArg, args);
         if (!String(args[0]).endsWith(join('package', 'sha256'))) return entries;
-        listings.push(entries.length);
+        listings.push(entries.filter(entry => /^[0-9a-f]{64}$/.test(entryName({ entry }))).length);
         return sortEntries({ entries, order: required.order });
     } });
     const db: CredentialSqlPort = { async query<Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) {
