@@ -13,6 +13,8 @@ import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/in
 import type { AddonKind, AddonSummary, AddonUpload, AppError, CallContext, Outcome, ObserverPort } from '@open-marketing/contracts';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
+import { hostOverlaySchema, projectHostManifest } from '../src/composition/agent-plugin-overlay.js';
+import type { HostOverlay } from '../src/composition/agent-plugin-overlay.js';
 import { readAddonYaml, loadAddonModule } from '../src/composition/serve.js';
 import { createSqlAddonRepository } from '../src/addons.js';
 import { addonBoundary, createMemoryPluginRepo, createPluginService } from '@open-marketing/plugins';
@@ -729,7 +731,7 @@ it('loads the registry Higgsfield payload unchanged and projects its cards/tool 
         await fs.copyFile(new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url), join(f.root, 'content/agent-plugin-overlays/higgsfield-media.json'));
         value({ result: await binding.start() });
         const row = value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items.find(item => item.id === 'higgsfield-media')!;
-        expect(row).toMatchObject({ enabled: false, builtIn: true, version: '1.1.0' });
+        expect(row).toMatchObject({ enabled: false, builtIn: true, version: (await higgsfieldForms({})).installed.version });
         const cards = value({ result: await binding.readCredentialCards({ context, pluginId: row.id }) });
         expect(cards.credentialCards[0]).toMatchObject({ title: 'Connect Higgsfield', saveKind: 'oauth', pluginId: row.id });
         expect(JSON.parse(value({ result: await binding.readOAuthMetadata({ context, pluginId: row.id }) })!)).toMatchObject({ provider: { clientAuth: 'none', usesPkce: true } });
@@ -770,12 +772,13 @@ function sortEntries(required: { entries: (Dirent | string)[]; order: DigestOrde
     return required.order === 'ascending' ? sorted : sorted.reverse();
 }
 
-async function digestFixture(required: { order: DigestOrder }) {
+async function digestFixture(required: { order: DigestOrder }, optional: { yaml?: boolean } = {}) {
     const f = await fixture({});
     const writes: { table: string; values: unknown[] }[] = [];
     const reloads: ExternalMcpConnection[] = [];
     const closes: string[] = [];
     const listings: number[] = [];
+    const reads: string[] = [];
     // The proxy keeps fs.readdir's overloads; only Jini's per-plugin digest listings are reordered.
     const readdir = new Proxy(fs.readdir, { async apply(target, thisArg, args) {
         const entries: (Dirent | string)[] = await Reflect.apply(target, thisArg, args);
@@ -791,9 +794,13 @@ async function digestFixture(required: { order: DigestOrder }) {
     const sessions = { async reload(input: { connection: ExternalMcpConnection }) { reloads.push(input.connection); },
         async close(input: { connectionId: string }) { closes.push(input.connectionId); } };
     const filesystem = { ...f.dependencies.effects.filesystem, readdir };
-    const dependencies = { ...f.dependencies, db, sessions, effects: { ...f.dependencies.effects, filesystem } };
+    const skill = f.dependencies.effects.skillFilesystem;
+    const skillFilesystem = { ...skill, readFile: (input: { path: string; maxBytes: number }) => { reads.push(input.path); return skill.readFile(input); } };
+    // Registry payloads carry YAML skill front matter; the B0a fixtures keep the JSON reader.
+    const yamlReader = optional.yaml ? { yamlReader: { read: ({ yaml }: { yaml: string }) => readAddonYaml({ yaml }) } } : {};
+    const dependencies = { ...f.dependencies, ...yamlReader, db, sessions, effects: { ...f.dependencies.effects, filesystem, skillFilesystem } };
     let binding = bindServerAddons(dependencies);
-    return { f, writes, reloads, closes, listings, current: () => binding,
+    return { f, writes, reloads, closes, listings, reads, current: () => binding,
         /** A restart is a fresh binding over the same state; the recorders then hold only that boot. */
         async boot() {
             await binding.dispose();
@@ -947,5 +954,127 @@ it('refuses a catalog revision missing on disk, runs no other digest and closes 
         expect(h.reloads).toEqual([]);
         expect(h.writes.filter(write => write.table === 'addon_external_mcp').map(write => write.values[4])).not.toContain(uploadDigest(first));
         expect(value({ result: await h.current().externalMcp.list({ context }) }).every(row => !row.enabled)).toBe(true);
+    } finally { await h.dispose(); }
+});
+
+/** B0b: one Higgsfield payload in both manifest forms. 0.6.23 ships extensions.tovu with tovu-prefixed
+ * server keys; later releases ship extensions.jini. Each form is derived from whichever one is installed. */
+type PluginExtension = Record<string, unknown> & { mcpServers: Record<string, Record<string, unknown>> };
+type HiggsfieldManifest = Record<string, unknown> & { version: string; extensions: Record<string, PluginExtension> };
+const higgsfieldUpstream = new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/', import.meta.url);
+const higgsfieldOverlay = new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url);
+const legacyServerKeys: Record<string, string> = { authMode: 'tovuAuthMode', defaultTools: 'tovuDefaultTools' };
+const portableServerKeys = Object.fromEntries(Object.entries(legacyServerKeys).map(([key, legacy]) => [legacy, key]));
+const legacyMarker = 'Legacy 0.6.23 payload marker.';
+
+function renameServerKeys(required: { extension: PluginExtension; keys: Record<string, string> }): PluginExtension {
+    return { ...required.extension, mcpServers: Object.fromEntries(Object.entries(required.extension.mcpServers).map(([id, server]) =>
+        [id, Object.fromEntries(Object.entries(server).map(([key, entry]) => [required.keys[key] ?? key, entry]))])) };
+}
+async function higgsfieldForms(_required: Record<string, never>) {
+    const installed = JSON.parse(await fs.readFile(new URL('plugin.json', higgsfieldUpstream), 'utf8')) as HiggsfieldManifest;
+    const { jini, tovu, ...others } = installed.extensions;
+    const portable = jini ?? renameServerKeys({ extension: tovu, keys: portableServerKeys });
+    const legacy = tovu ?? renameServerKeys({ extension: jini, keys: legacyServerKeys });
+    return { installed, mcpJson: JSON.parse(await fs.readFile(new URL('mcp.json', higgsfieldUpstream), 'utf8')) as unknown,
+        portable: { ...installed, extensions: { ...others, jini: portable } }, legacy: { ...installed, extensions: { ...others, tovu: legacy } } };
+}
+function projectedHost(required: { manifest: Record<string, unknown>; mcpJson: unknown; overlay: HostOverlay }): unknown {
+    return (projectHostManifest(required).extensions as Record<string, unknown>)['io.github.ainsep.openmarketing'];
+}
+async function readOverlay(_required: Record<string, never>): Promise<HostOverlay> {
+    return hostOverlaySchema.parse(JSON.parse(await fs.readFile(higgsfieldOverlay, 'utf8')));
+}
+
+it('projects legacy and portable Higgsfield manifests identically', async () => {
+    const forms = await higgsfieldForms({});
+    const overlay = await readOverlay({});
+    const portable = projectedHost({ manifest: forms.portable, mcpJson: forms.mcpJson, overlay });
+    expect(portable).toMatchObject({ servers: { higgsfield: { authMode: 'oauth', defaultTools: { write: ['generate_image', 'generate_video', 'reveal_generation'] } } },
+        credentialCards: [expect.objectContaining({ target: 'higgsfield-media', title: 'Connect Higgsfield' })] });
+    expect(projectedHost({ manifest: forms.legacy, mcpJson: forms.mcpJson, overlay })).toEqual(portable);
+});
+
+const portableCorruptions: [string, (required: { extension: PluginExtension }) => unknown][] = [
+    ['server metadata', ({ extension }) => ({ ...extension, mcpServers: { higgsfield: { ...extension.mcpServers.higgsfield, authMode: 'bogus' } } })],
+    ['credential cards', ({ extension }) => ({ ...extension, credentialCards: 'not-a-list' })],
+    ['extension', () => 'not-an-object'],
+];
+for (const [name, corrupt] of portableCorruptions) it(`refuses malformed portable ${name} instead of falling back to legacy values`, async () => {
+    const forms = await higgsfieldForms({});
+    const overlay = await readOverlay({});
+    expect(projectedHost({ manifest: forms.legacy, mcpJson: forms.mcpJson, overlay })).toBeDefined();
+    const manifest = { ...forms.legacy, extensions: { ...forms.legacy.extensions, jini: corrupt({ extension: forms.portable.extensions.jini }) } };
+    expect(() => projectedHost({ manifest, mcpJson: forms.mcpJson, overlay })).toThrow();
+});
+
+/** Bundled Higgsfield source plus OM's overlay: the installed payload, or its 0.6.23 form (legacy keys, version 1.1.0, marked skill).
+ * Rewritten files are replaced, not edited, because store copies can be read-only. */
+async function writeHiggsfieldSource(required: { root: string; legacy: boolean }): Promise<void> {
+    const source = join(required.root, 'content/agent-plugins/higgsfield-media');
+    await fs.rm(source, { recursive: true, force: true });
+    for (const path of ['plugin.json', 'mcp.json', 'skills']) await fs.cp(new URL(path, higgsfieldUpstream), join(source, path), { recursive: true });
+    await fs.mkdir(join(required.root, 'content/agent-plugin-overlays'), { recursive: true });
+    await fs.copyFile(higgsfieldOverlay, join(required.root, 'content/agent-plugin-overlays/higgsfield-media.json'));
+    if (!required.legacy) return;
+    const skill = join(source, 'skills/higgsfield-media/SKILL.md');
+    const text = await fs.readFile(skill, 'utf8');
+    await fs.rm(skill); await fs.writeFile(skill, text + '\n' + legacyMarker + '\n');
+    await fs.rm(join(source, 'plugin.json'));
+    await fs.writeFile(join(source, 'plugin.json'), JSON.stringify({ ...(await higgsfieldForms({})).legacy, version: '1.1.0' }));
+}
+
+/** B0a agreement for Higgsfield, plus both inputs of the saved sign-in lookup
+ * (addon-federation credentialConnection): the MCP row's pluginId and the projected server authMode. */
+async function expectHiggsfieldAgreement(required: { h: DigestFixture; stale: string }): Promise<void> {
+    const binding = required.h.current();
+    const catalog = await onlyRow(required);
+    expect(catalog).toMatchObject({ id: 'higgsfield-media', version: (await higgsfieldForms({})).installed.version, enabled: true });
+    expect(catalog.revision).not.toBe(required.stale);
+    const directory = await binding.addons.packageDirectory!({ context, query: { kind: 'agent-plugin', id: catalog.id } });
+    expect(basename(directory.rootDir)).toBe(catalog.revision);
+    expect(await fs.readFile(join(directory.rootDir, 'plugin.json'))).toEqual(await fs.readFile(new URL('plugin.json', higgsfieldUpstream)));
+    const rows = value({ result: await binding.externalMcp.list({ context }) });
+    expect(rows).toEqual([expect.objectContaining({ pluginId: catalog.id, revision: catalog.revision, enabled: true })]);
+    expect(required.h.writes.filter(write => write.table === 'addon_external_mcp').map(write => write.values[4])).not.toContain(required.stale);
+    expect(required.h.reloads.map(connection => connection.revision)).toEqual(required.h.reloads.map(() => catalog.revision));
+    expect(required.h.reloads.at(-1)).toMatchObject({ pluginId: catalog.id, revision: catalog.revision });
+    const state = await binding.agentPluginState({ context, pluginId: catalog.id });
+    expect(state).toMatchObject({ revision: catalog.revision, admitted: true, metadata: { servers: { higgsfield: { authMode: 'oauth' } } } });
+    const described = value({ result: await binding.addons.describe({ context, kind: 'agent-plugin', id: catalog.id, revision: catalog.revision, skill: 'higgsfield-media' }) });
+    expect(described.instructions).toContain('OM host guidance:');
+    expect(described.instructions).not.toContain(legacyMarker);
+}
+
+for (const order of ['ascending', 'descending'] as const) it(`upgrades the 0.6.23 Higgsfield payload to the installed one on one revision with sign-in found (${order} digests)`, async () => {
+    const h = await digestFixture({ order }, { yaml: true });
+    try {
+        await writeHiggsfieldSource({ root: h.f.root, legacy: true });
+        value({ result: await h.boot() });
+        const stale = (await onlyRow({ h })).revision;
+        value({ result: await h.current().addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'higgsfield-media', enabled: true } }) });
+        expect(await h.current().agentPluginState({ context, pluginId: 'higgsfield-media' })).toMatchObject({ revision: stale, metadata: { servers: { higgsfield: { authMode: 'oauth' } } } });
+        await writeHiggsfieldSource({ root: h.f.root, legacy: false });
+        value({ result: await h.boot() });
+        expect(h.listings).toContain(2);
+        await expectHiggsfieldAgreement({ h, stale });
+        value({ result: await h.boot() });
+        expectRestartEffects({ h, enabled: true });
+        await expectHiggsfieldAgreement({ h, stale });
+    } finally { await h.dispose(); }
+});
+
+it('reads mcp.json once per state check for an overlay plugin and never for a plugin without one', async () => {
+    const h = await digestFixture({ order: 'ascending' }, { yaml: true });
+    try {
+        await writeHiggsfieldSource({ root: h.f.root, legacy: false });
+        await writeBundledFixture({ root: h.f.root, files: versionFiles({ version: newVersion }) });
+        value({ result: await h.boot() });
+        for (const [id, expected] of [['higgsfield-media', 1], ['fixture-agent', 0]] as const) {
+            value({ result: await h.current().addons.setEnabled({ context, request: { kind: 'agent-plugin', id, enabled: true } }) });
+            h.reads.length = 0;
+            expect(await h.current().agentPluginState({ context, pluginId: id })).toMatchObject({ enabled: true });
+            expect(h.reads.filter(path => basename(path) === 'mcp.json')).toHaveLength(expected);
+        }
     } finally { await h.dispose(); }
 });
