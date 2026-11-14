@@ -110,7 +110,12 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
  async function inventory(input: { refresh?: boolean }): Promise<Outcome<CliInventory>> {
-  if (input.refresh || !detected && !discoveryFailed) void scan({ force: input.refresh });
+  const first = !detected && !discoveryFailed;
+  if (input.refresh || first) {
+   const scanning = scan({ force: input.refresh });
+   // The first request after startup waits for discovery (bounded), so the picker is not empty until Rescan.
+   if (first) await Promise.race([scanning, new Promise(resolve => setTimeout(resolve, 12000))]);
+  }
   return snapshot();
  }
  return { inventory,
