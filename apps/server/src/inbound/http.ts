@@ -46,7 +46,8 @@ function requestMetadata(required: { incoming: IncomingMessage; signal: AbortSig
 /** GET/POST everywhere; DELETE only for the exact public withdrawal path. @complexity O(1). */
 function allowedMethod(required: { method: string | undefined; url: string | undefined }): boolean {
     if (required.method === 'GET' || required.method === 'POST') return true;
-    return required.method === 'DELETE' && required.url === '/c';
+    // Owner routes such as DELETE /api/conversations/:id are matched by the router; it refuses unknown ones.
+    return required.method === 'DELETE' && (required.url === '/c' || (required.url ?? '').startsWith('/api/'));
 }
 
 /** Raw image uploads and image-bearing model requests have explicit bounds; ordinary JSON stays at 128 KiB. */
