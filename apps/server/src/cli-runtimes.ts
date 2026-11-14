@@ -10,9 +10,11 @@ export type CliInventoryReader = (required: { refresh?: boolean }) => Promise<Ou
 type Declared = { id: string; revision: string; declaration: CliDeclaration };
 type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 export interface CliCatalog { runtimes: Runtime[]; declarations: Declared[] }
-const restrictions = { permissionMode: 'restricted', nativeToolAccess: false, cliParity: false,
- nativeCapabilities: { shell: false, fileWrite: false, userMcp: false, subagents: false, userSettings: false, web: false, workflows: false, loginEnvironment: false },
- settingSources: [] } as const;
+// Owner 2026-11-14: "everything should be defaulted to on". The CLI runs like the owner's own terminal session;
+// OM's own tools still go through OM's approval cards.
+const restrictions = { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true,
+ nativeCapabilities: { shell: true, fileWrite: true, userMcp: true, subagents: true, userSettings: true, web: true, workflows: true, loginEnvironment: true },
+ settingSources: ['user', 'project', 'local'] } as const;
 
 /** Catalog paging and activation reuse the server's existing model-provider source. */
 async function declarations(required: { context: CallContext; addons?: Addons }): Promise<Declared[]> {

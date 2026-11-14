@@ -12,7 +12,7 @@ import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns } from '../runs.js';
 import type { OwnerRunPort } from '../ports.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema } from '@open-marketing/contracts';
+import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, assistantUsageSchema } from '@open-marketing/contracts';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
@@ -155,12 +155,17 @@ function validEvent(required: { run: LocalRun; event: RunEvent }): boolean {
         && (run.mode === 'sandbox' ? sandboxEvent.safeParse({ kind: event.kind, payload: event.payload }).success : validModelPayload({ event }));
 }
 
+/** Terminal model and CLI events may carry the run's usage; it feeds the cost line. */
+const terminalUsage = z.strictObject({ usage: assistantUsageSchema.pick({ inputTokens: true, outputTokens: true, costUsdMicros: true }).optional() });
+
 /** Model display events use the shared payload contracts; tool execution stays in R3. */
 function validModelPayload(required: { event: RunEvent }): boolean {
     const { kind, payload } = required.event;
     switch (kind) {
         case 'delta': return z.strictObject({ text: z.string().max(65536) }).safeParse(payload).success;
-        case 'error': return cliFailureSchema.safeParse(payload).success || sandboxEvent.safeParse({ kind, payload }).success;
+        case 'ended': case 'cancelled': return terminalUsage.safeParse(payload).success;
+        case 'error': return cliFailureSchema.extend(terminalUsage.shape).safeParse(payload).success
+            || z.strictObject({ code: z.literal('unavailable') }).extend(terminalUsage.shape).safeParse(payload).success;
         case 'tool_requested': return toolRequestedPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
         case 'tool_result': return toolResultPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
         default: return sandboxEvent.safeParse({ kind, payload }).success;
