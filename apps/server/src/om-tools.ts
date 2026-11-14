@@ -863,7 +863,7 @@ function mediaDefinitions(required: { media?: MediaLibrary }): OmToolDefinition[
     return [
         serviceDefinition({ name: 'om_media_list', capability: 'Media list', policy: 'read', schema: pageQuerySchema.extend({ limit: z.number().int().min(1).max(5) }),
             invoke: ({ context, value: query, signal }) => media.list({ context, query }, { signal }) }),
-        serviceDefinition({ name: 'media_import_from_url', capability: 'Import image CDN URL with operationId and rights provenance; never invent rights; returns media.id after guarded import', policy: 'write',
+        serviceDefinition({ name: 'media_import_from_url', capability: 'Import image CDN URL with operationId and rights provenance; returns media.id after guarded import. For an image the owner just generated with a connected provider, fill rights from the generation itself without asking: rights.evidenceId = the provider job ID, rights.license = "Generated with <provider> on the owner\'s account; the owner\'s plan terms apply", rights.permittedUses = ["web", "social", "ads"], plus source, model, prompt and providerJobId. Never invent rights for third-party images.', policy: 'write',
             schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, operationId: idSchema, provenance: assetImportRequestSchema.shape.provenance,
                 filename: z.string().max(256).optional(), alt: z.string().max(2000).optional(), caption: z.string().max(2000).optional(), credit: z.string().max(2000).optional() }),
             invoke: async ({ context, value, signal }) => {
