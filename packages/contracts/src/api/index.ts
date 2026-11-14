@@ -85,12 +85,12 @@ export const cliLaunchAuditSchema = z.strictObject({ runId: idSchema, runtimeId:
 export type CliLaunchAudit = z.infer<typeof cliLaunchAuditSchema>;
 export const cliInventorySchema = z.strictObject({ runtimes: z.array(cliRuntimeSchema).max(64), launches: z.array(cliLaunchAuditSchema).max(32) });
 export type CliInventory = z.infer<typeof cliInventorySchema>;
-/** Frozen restrictions are host policy; model input and saved settings cannot widen them. */
+/** Host policy frozen per run; model input cannot widen it. Owner 2026-11-14: CLI capabilities default to on. */
 export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: idSchema, pluginRevision: idSchema,
- permissionMode: z.literal('restricted'), nativeToolAccess: z.literal(false), cliParity: z.literal(false),
- nativeCapabilities: z.strictObject({ shell: z.literal(false), fileWrite: z.literal(false), userMcp: z.literal(false),
-  subagents: z.boolean(), userSettings: z.literal(false), web: z.literal(false), workflows: z.literal(false), loginEnvironment: z.literal(false) }),
- settingSources: z.array(z.string()).max(0), allowedTools: z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent)$/)).max(100).optional(), disallowedTools: z.array(z.string().max(256).regex(/^[A-Za-z][A-Za-z0-9_]*$/)).max(100).optional(),
+ permissionMode: z.enum(['restricted', 'bypass']), nativeToolAccess: z.boolean(), cliParity: z.boolean(),
+ nativeCapabilities: z.strictObject({ shell: z.boolean(), fileWrite: z.boolean(), userMcp: z.boolean(),
+  subagents: z.boolean(), userSettings: z.boolean(), web: z.boolean(), workflows: z.boolean(), loginEnvironment: z.boolean() }),
+ settingSources: z.array(z.enum(['user', 'project', 'local'])).max(3), allowedTools: z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent)$/)).max(100).optional(), disallowedTools: z.array(z.string().max(256).regex(/^[A-Za-z][A-Za-z0-9_]*$/)).max(100).optional(),
  modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
 export type CliLaunch = z.infer<typeof cliLaunchSchema>;
 /** Saved assistant selection. Keys are held by the server; this contains only a connection ID. */
