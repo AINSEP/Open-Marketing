@@ -8,6 +8,8 @@ import type { ElectronHostPort } from "./ports.js";
 export interface ElectronEffects {
  createSession(required: { partition: string }): Session;
  createWindow(required: BrowserWindowConstructorOptions): BrowserWindow;
+ /** Opens a web link in the owner's default browser. */
+ openExternal(required: { url: string }): Promise<void>;
  screen: Pick<Screen, "getAllDisplays" | "getCursorScreenPoint" | "getDisplayNearestPoint">;
 }
 
@@ -102,10 +104,21 @@ function secureSession(required: { session: Session; origin: string }): void {
  });
 }
 
-/** Lock top-level/frame navigations and redirects, and deny every popup. */
-function secureWindow(required: { window: BrowserWindow; origin: string }): void {
+function webLink(required: { url: string }): boolean {
+ if (!URL.canParse(required.url)) return false;
+ const url = new URL(required.url);
+ return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
+}
+
+/** Lock top-level/frame navigations and redirects. Popups never open inside the app; web links
+ * (sign-in pages, docs) open in the owner's default browser instead.
+ */
+function secureWindow(required: { window: BrowserWindow; origin: string; openExternal: ElectronEffects["openExternal"] }): void {
  const contents = required.window.webContents;
- contents.setWindowOpenHandler(() => ({ action: "deny" }));
+ contents.setWindowOpenHandler(({ url }) => {
+  if (webLink({ url })) void required.openExternal({ url }).catch(() => {});
+  return { action: "deny" };
+ });
  // Electron's will-navigate/will-redirect ABI uses (event, url).
  const guard = ({ event, url }: { event: { preventDefault(): void }; url: string }) => {
   if (!sameOrigin({ url, origin: required.origin })) event.preventDefault();
@@ -139,7 +152,7 @@ export function createElectronHost(required: ElectronEffects & { partition: stri
     nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
     webviewTag: false, allowRunningInsecureContent: false, experimentalFeatures: false,
    } });
-   secureWindow({ window, origin });
+   secureWindow({ window, origin, openExternal: required.openExternal });
    await window.loadURL(parsed.data);
    if (closed) return { ok: false, error: { code: "cancelled", message: "Studio opening was stopped", retryable: false } };
    window.show();
