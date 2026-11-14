@@ -104,7 +104,9 @@ export function createChatSession(required: Dependencies): ChatSession {
       state = { ...state, status: 'unavailable', notice: 'Display event limit reached. Reconnect to reconcile.' }; clearRun(); finishDisplay(); return;
     }
     displayEvents.push(event);
-    if (holdRender) heldEvents.push(event); else display?.handlers.onEvent(event);
+    // A page's last event clears holdRender before it is accepted; it must still queue behind the
+    // held events, or it renders first ("aker setup.Bullhorns amplify…").
+    if (holdRender || heldEvents.length > 0) heldEvents.push(event); else display?.handlers.onEvent(event);
   };
   // Frontend-session deliveries use the same slots as run events, once per identity.
   const extensionIds = new Set<string>();
