@@ -47,8 +47,9 @@ function fixture(input: { partition?: string; load?: Promise<void>; bounds?: Rec
  };
  const createSession = vi.fn(() => session as unknown as Session);
  const createWindow = vi.fn((_options: BrowserWindowConstructorOptions) => window as unknown as BrowserWindow);
- const host = createElectronHost({ partition: input.partition ?? "om-fixture", createSession, createWindow, screen });
- return { host, session, contents, window, createSession, createWindow, screen, calls };
+ const openExternal = vi.fn(async (_input: { url: string }) => {});
+ const host = createElectronHost({ partition: input.partition ?? "om-fixture", createSession, createWindow, openExternal, screen });
+ return { host, session, contents, window, createSession, createWindow, openExternal, screen, calls };
 }
 
 it("is inert and applies secure preferences and session guards before loading", async () => {

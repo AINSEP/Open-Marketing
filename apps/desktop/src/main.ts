@@ -1,5 +1,5 @@
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
-import { app, BrowserWindow, dialog, screen, session } from "electron";
+import { app, BrowserWindow, dialog, screen, session, shell } from "electron";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
@@ -77,6 +77,7 @@ async function start(): Promise<void> {
    screen,
    createSession: required => session.fromPartition(required.partition, { cache: false }),
    createWindow: required => new BrowserWindow({ ...required, ...initialWindowBounds({ workArea: screen.getPrimaryDisplay().workArea }) }),
+   openExternal: required => shell.openExternal(required.url),
   },
  });
  if (!composed.ok) { showError({ message: composed.error.message }); requestQuit(); return; }
