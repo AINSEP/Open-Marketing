@@ -138,16 +138,19 @@ function guardedEffects(required: { dependencies: Dependencies; binding: Binding
     async openStdio(input) { await check(); input.signal?.throwIfAborted(); return required.dependencies.effects.openStdio(input); } };
 }
 
+/** A server's whole tool list, bounded like Jini's MCP responses (4 MiB). Single values elsewhere keep the 64 KiB bound. */
+const toolListJson = z.json().refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 4 * 1024 * 1024, 'MCP tool list exceeds 4 MiB');
+
 /** Bounded descriptors join the same catalog. An unadmitted vendor is skipped before discovery.
  * Cached discovery is connection-owned and discarded by reload/close; invocation checks fresh schemas.
- * @complexity <=100 connections, <=100 tools/connection, <=1000 total. One discovery per revision.
+ * @complexity <=100 connections, <=500 tools/connection, <=2000 total. One discovery per revision.
  */
 async function federationDefinitions(required: { dependencies: Dependencies; context: CallContext; bindings: Map<string, Binding>; transport: McpTransportPort }): Promise<Outcome<readonly OmToolDefinition[]>> {
   if (!sameScope({ context: required.context, expected: required.dependencies.context })) return denied();
   const definitions: OmToolDefinition[] = [];
   for (const binding of required.bindings.values()) {
     const tools = await bindingDefinitions({ ...required, binding });
-    if (definitions.length + tools.length > 1000) return { ok: false, error: { code: 'limit_exceeded', message: 'MCP catalog cap', retryable: false } };
+    if (definitions.length + tools.length > 2000) return { ok: false, error: { code: 'limit_exceeded', message: 'MCP catalog cap', retryable: false } };
     definitions.push(...tools);
   }
   return { ok: true, value: definitions };
@@ -268,8 +271,7 @@ async function discover(required: { dependencies: Dependencies; context: CallCon
     await client.connect(transport, { signal, timeout: 15000 });
     const result = await client.listTools({}, { signal, timeout: 15000 });
     if (result.nextCursor) throw new RangeError('MCP catalog pagination cap');
-    return z.array(z.object({ name: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/), description: z.string().max(4096).optional(),
-      inputSchema: toolDescriptorSchema.shape.inputSchema, outputSchema: toolDescriptorSchema.shape.inputSchema.optional() })).max(100).parse(boundedJsonSchema.parse(result.tools));
+    return remoteTools({ tools: toolListJson.parse(result.tools) });
   } finally { await client.close(); required.binding.discovery.delete(client); }
 }
 
@@ -304,7 +306,8 @@ async function credentialConnection(required: { connection: ExternalMcpConnectio
   const serverId = connection.connectionId.split(':').at(-1)!;
   if (!servers.success || servers.data[serverId]?.authMode !== 'oauth') return connection.credentialConnectionId;
   if (!required.integrations.list) throw new Error('MCP credential unavailable');
-  const saved = await required.integrations.list({ context: required.context, query: { limit: 100 } });
+  // Same service identity as the credential read below: an agent principal may not list saved integrations.
+  const saved = await required.integrations.list({ context: { ...required.context, principal: { kind: 'service', serviceId: 'om-addon-federation' } }, query: { limit: 100 } });
   if (!saved.ok) throw new Error('MCP credential unavailable');
   const current = saved.value.items.find(item => item.pluginId === connection.pluginId && item.status === 'saved');
   if (!current) throw new Error('MCP credential unavailable');
@@ -329,6 +332,23 @@ async function discoverHttp(required: { dependencies: Dependencies; context: Cal
       if (!secret.ok) throw new Error('MCP credential unavailable');
       return secret.value.accessToken;
     } });
-  return z.array(z.object({ name: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/), description: z.string().max(4096).optional(),
-    inputSchema: toolDescriptorSchema.shape.inputSchema, outputSchema: toolDescriptorSchema.shape.inputSchema.optional() })).max(100).parse(boundedJsonSchema.parse(JSON.parse(JSON.stringify(tools))));
+  return remoteTools({ tools: toolListJson.parse(JSON.parse(JSON.stringify(tools))) });
+}
+
+const remoteToolSchema = z.object({ name: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/),
+  description: z.string().max(65536).optional().transform(value => value?.slice(0, 4096)),
+  inputSchema: toolDescriptorSchema.shape.inputSchema, outputSchema: toolDescriptorSchema.shape.inputSchema.optional() });
+/** One tool outside OM's descriptor rules is skipped, not the whole server: long descriptions are
+ * trimmed, an unusable output schema is dropped, and a tool whose input schema is unusable is left out.
+ * @complexity O(n) for n <= 500 tools. */
+function remoteTools(required: { tools: unknown }): RemoteTool[] {
+  const list = z.array(z.unknown()).max(500).parse(required.tools);
+  const tools: RemoteTool[] = [];
+  for (const item of list) {
+    const parsed = remoteToolSchema.safeParse(item);
+    if (parsed.success) { tools.push(parsed.data); continue; }
+    const withoutOutput = remoteToolSchema.safeParse(typeof item === 'object' && item !== null ? { ...item, outputSchema: undefined } : item);
+    if (withoutOutput.success) tools.push(withoutOutput.data);
+  }
+  return tools;
 }

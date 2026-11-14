@@ -181,14 +181,15 @@ async function closeActive(required: { active: ActiveCall }): Promise<Outcome<vo
 }
 
 /** Discover hosted tools with Jini's bearer supplier and protocol adapter; always close the session.
- * @complexity <=100 tools; bounded exchange is supplied by the caller, no registration or retry.
+ * @complexity <=500 tools; bounded exchange is supplied by the caller, no registration or retry.
  */
 export async function listJiniHttpMcpTools(required: Pick<JiniHttpTransportDependencies, 'spec' | 'exchange' | 'bearerToken'>): Promise<unknown[]> {
   const session = await connectMcpHttpSession({ ...required, requestTimeoutMs: 15000,
     clientInfo: { name: 'Open Marketing', version: '0.0.0' }, messages: defaultFederationMessages });
   try {
     const tools = await session.listTools();
-    if (tools.length > 100) throw new RangeError('MCP catalog cap');
+    // Hosted servers such as Higgsfield list more than 100 tools.
+    if (tools.length > 500) throw new RangeError('MCP catalog cap');
     return tools;
   } finally { await session.close({}); }
 }
