@@ -132,10 +132,18 @@ function normalizePayload(required: { event: RunEvent }): unknown {
   const text = z.strictObject({ text: z.string().max(65536) }).safeParse(event.payload);
   return text.success ? { type: 'text_delta', text: text.data.text } : event.payload;
  }
- if (['started', 'ended', 'cancelled'].includes(event.kind) && z.strictObject({}).safeParse(event.payload).success) return { type: 'status', text: '' };
- if (event.kind === 'error' && cliFailureSchema.safeParse(event.payload).success) return { type: 'status', text: '' };
- if (event.kind === 'error' && z.strictObject({ code: z.string().max(100) }).safeParse(event.payload).success) return { type: 'status', text: '' };
+ // Terminal events may carry the run's usage for the cost line; the cost line reads it from the server.
+ const terminal = withoutUsage({ payload: event.payload });
+ if (['started', 'ended', 'cancelled'].includes(event.kind) && z.strictObject({}).safeParse(terminal).success) return { type: 'status', text: '' };
+ if (event.kind === 'error' && cliFailureSchema.safeParse(terminal).success) return { type: 'status', text: '' };
+ if (event.kind === 'error' && z.strictObject({ code: z.string().max(100) }).safeParse(terminal).success) return { type: 'status', text: '' };
  return event.payload;
+}
+function withoutUsage(required: { payload: unknown }): unknown {
+ const payload = required.payload;
+ if (typeof payload !== 'object' || payload === null || Array.isArray(payload) || !('usage' in payload)) return payload;
+ const { usage: _usage, ...rest } = payload as Record<string, unknown>;
+ return rest;
 }
 
 /** Plugin identity and declared client extras are generic; vendor rules stay on the server. */
