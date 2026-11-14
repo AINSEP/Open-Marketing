@@ -9,6 +9,7 @@ import type { Integrations } from './integrations.js';
 import { readModelProviders, selectedModel } from './model-providers.js';
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
 import { readUsage } from './model-usage.js';
+import { sql } from 'kysely';
 import { localFailure } from './composition/local-auth.js';
 
 /** History/settings are owner HTTP capabilities, not recursive agent tools. */
@@ -94,6 +95,8 @@ export function createConversations(required: Dependencies): Conversations {
    return renamed ? { ok: true, value: summary({ conversation: renamed }) } : localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
   } }),
   delete: input => boundary({ ...input, operation: 'assistant.conversations.delete', work: async () => {
+   const removed = await removeRunRecords({ kernel: required.kernel, context: input.context, conversationId: input.conversationId });
+   if (!removed.ok) return removed;
    await store(input).delete({ id: input.conversationId });
    return { ok: true, value: { deleted: true as const } };
   } }),
@@ -210,4 +213,19 @@ async function contextCli(required: { context: CallContext; settings: AssistantS
  const catalog = await readCliRuntimes(required);
  const selected = selectedCli({ settings: required.settings, catalog, requireReady: true });
  return selected.ok ? { ok: true, value: selected.value.launch } : selected;
+}
+
+/** OM's run rows reference the chat without ON DELETE CASCADE, so SQLite refused every delete of a chat
+ * that had runs. Remove them first, children before parents, in owner scope; a chat with a running
+ * run is left alone. No schema change (no live migrations).
+ * @complexity O(runs in one chat). */
+async function removeRunRecords(required: { kernel: Parameters<typeof readUsage>[0]['kernel']; context: CallContext; conversationId: string }): Promise<{ ok: true } | ReturnType<typeof localFailure>> {
+ const { ownerId, workspaceId } = required.context.scope;
+ const running = await required.kernel.query(sql<{ n: number }>`SELECT COUNT(*) AS n FROM om_assistant_runs WHERE conversation_id = ${required.conversationId} AND owner_id = ${ownerId} AND workspace_id = ${workspaceId} AND status = 'running'`);
+ if (Number(running[0]?.n ?? 0) > 0) return localFailure({ code: 'conflict', message: 'Stop the running reply before deleting this chat' });
+ const runs = sql`SELECT run_id FROM om_assistant_runs WHERE conversation_id = ${required.conversationId} AND owner_id = ${ownerId} AND workspace_id = ${workspaceId}`;
+ await required.kernel.query(sql`DELETE FROM om_assistant_events WHERE run_id IN (${runs})`);
+ await required.kernel.query(sql`DELETE FROM om_model_usage WHERE run_id IN (${runs})`);
+ await required.kernel.query(sql`DELETE FROM om_assistant_runs WHERE conversation_id = ${required.conversationId} AND owner_id = ${ownerId} AND workspace_id = ${workspaceId}`);
+ return { ok: true };
 }
