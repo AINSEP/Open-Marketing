@@ -23,6 +23,8 @@ export function createNodeFederationEffects(required: { fetch: typeof fetch; std
   };
 }
 
+/** Same bound as Jini's MCP HTTP adapter (4 MiB). Hosted servers such as Higgsfield list tools above 256 KiB. */
+const mcpResponseByteCap = 4 * 1024 * 1024;
 /** Bound streamed HTTP bytes before decoding; close the body even on oversize/invalid UTF-8. */
 async function readResponse(required: { response: Response }): Promise<string> {
   const reader = required.response.body?.getReader();
@@ -34,7 +36,7 @@ async function readResponse(required: { response: Response }): Promise<string> {
       const chunk = await reader.read();
       if (chunk.done) return text + decoder.decode();
       size += chunk.value.byteLength;
-      if (size > 262144) throw new RangeError('MCP response byte cap');
+      if (size > mcpResponseByteCap) throw new RangeError('MCP response byte cap');
       text += decoder.decode(chunk.value, { stream: true });
     }
   } finally { await reader.cancel(); reader.releaseLock(); }
