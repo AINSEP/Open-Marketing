@@ -2,6 +2,7 @@ import { z } from "zod";
 import { capabilityCatalog, metricBatchSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, CampaignStatusOutput, CapabilityInput, CapabilityOutput, ClockPort, Outcome, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, TrackingTagInput } from "@open-marketing/contracts";
 import { createAudienceCapabilities } from "./audiences.js";
+import { campaignIdFilter, createCampaignControlCapabilities, metaCurrencyExponent } from "./campaign-controls.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import { vendorIdSchema } from "./commands.js";
 import { boundContext } from "./evidence.js";
@@ -18,8 +19,6 @@ const pagingSchema = z.object({ next: z.string().min(1).max(8192).optional(), cu
 const issue = z.object({ error_message: z.string().min(1).max(1000).optional(), error_summary: z.string().min(1).max(1000).optional() });
 const budgetAmountSchema = z.union([z.literal("0"), z.string().regex(/^[1-9][0-9]{0,17}$/)]);
 const metaTimeSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{4}|Z)$/);
-// Meta's minimum denomination differs from ISO currency exponents (including HUF and TWD).
-const offsetOneCurrencies = ["CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND"];
 const campaignSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, effective_status: z.string().min(1).max(100), issues_info: z.array(issue).max(20).nullish(),
   daily_budget: budgetAmountSchema.optional().catch(undefined), lifetime_budget: budgetAmountSchema.optional().catch(undefined), start_time: metaTimeSchema.optional().catch(undefined), stop_time: metaTimeSchema.optional().catch(undefined),
 });
@@ -34,18 +33,20 @@ type ReadCall = (required: { edge: string; parameters: Record<string, string> })
  * @complexity O(1) setup; handlers share the bounded reader's per-invocation limits.
  * @example createCapabilities({ fetch, credentials, clock, observer, wait, configuration })
  */
-export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & PluginCapabilities => {
+export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & PluginCapabilities & ReturnType<typeof createCampaignControlCapabilities> => {
   const configured = createConfiguredDispatch(required);
   const audiences = createAudienceCapabilities({ configured });
+  const controls = createCampaignControlCapabilities({ configured, clock: required.clock });
   if (!configured.ok) return {
     "report.metrics.v1": async () => configured,
     "campaign.status.v1": async () => configured,
     "tracking.tag.v1": async () => configured,
     ...audiences,
+    ...controls,
   };
   const { configuration, dispatch } = configured.value;
   const { scope, connectionId, accountId } = configuration;
-  return { ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences };
+  return { ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls };
 }) satisfies PluginCapabilitiesFactory;
 
 /** Bind the three inert read capabilities to server-owned dependencies; discovery grants no authority.
@@ -149,13 +150,12 @@ async function readMetrics(required: { dependencies: Dependencies; read: ReadCal
   if (!rows.ok) return rows;
   return decodeMetrics({ rows: rows.value, ...binding, currency: metadata.value.currency, timezone: metadata.value.timezone_name, input: required.input, retrievedAt: required.dependencies.clock.now({}) });
 }
-function filterIds({ ids }: { ids: string[] }): string { return JSON.stringify([{ field: "campaign.id", operator: "IN", value: ids }]); }
 /** Read account facts and complete campaign/ad edges within the existing request/row bounds. */
 async function readStatus(required: { dependencies: Dependencies; read: ReadCall; ids: string[] }): Promise<Outcome<unknown>> {
   if (required.ids.some(id => !vendorIdSchema.safeParse(id).success)) return failure({ code: "invalid_input", message: "Invalid Meta campaign ID" });
   const metadata = await readAccount(required);
   if (!metadata.ok) return metadata;
-  const parameters = { filtering: filterIds({ ids: required.ids }), fields: "id,account_id,effective_status,issues_info,daily_budget,lifetime_budget,start_time,stop_time" };
+  const parameters = { filtering: campaignIdFilter({ ids: required.ids }), fields: "id,account_id,effective_status,issues_info,daily_budget,lifetime_budget,start_time,stop_time" };
   const campaigns = await pages({ read: required.read, edge: "/campaigns", parameters, schema: campaignSchema });
   if (!campaigns.ok) return campaigns;
   const ads = await pages({ read: required.read, edge: "/ads", parameters: { filtering: parameters.filtering, fields: "id,account_id,campaign_id,effective_status,ad_review_feedback" }, schema: adSchema });
@@ -183,7 +183,7 @@ function currentBudget({ campaign, currency }: { campaign: z.infer<typeof campai
   const daily = campaign.daily_budget === "0" ? undefined : campaign.daily_budget;
   const lifetime = campaign.lifetime_budget === "0" ? undefined : campaign.lifetime_budget;
   if (Boolean(daily) === Boolean(lifetime)) return undefined;
-  const amountMicros = (daily ?? lifetime) + (offsetOneCurrencies.includes(currency) ? "000000" : "0000");
+  const amountMicros = (daily ?? lifetime) + "0".repeat(6 - metaCurrencyExponent({ currency }));
   const candidate = daily ? { kind: "daily", amountMicros, currency } : { kind: "lifetime", amountMicros, currency, flight: {
     start: Date.parse(campaign.start_time?.replace(/([+-]\d{2})(\d{2})$/, "$1:$2") ?? ""),
     end: Date.parse(campaign.stop_time?.replace(/([+-]\d{2})(\d{2})$/, "$1:$2") ?? ""),
@@ -211,7 +211,7 @@ async function readTag(required: { dependencies: Dependencies; read: ReadCall; i
   const { campaignKey, destinationUrl } = required.input;
   if (campaignKey.pluginId !== "meta-ads" || campaignKey.accountId !== required.dependencies.binding.accountId) return failure({ code: "forbidden", message: "Meta tracking key mismatch" });
   if (!vendorIdSchema.safeParse(campaignKey.vendorCampaignId).success) return failure({ code: "invalid_input", message: "Invalid Meta campaign ID" });
-  const adsets = await pages({ read: required.read, edge: "/adsets", parameters: { fields: "id,account_id,campaign_id,promoted_object", filtering: filterIds({ ids: [campaignKey.vendorCampaignId] }) }, schema: adsetSchema });
+  const adsets = await pages({ read: required.read, edge: "/adsets", parameters: { fields: "id,account_id,campaign_id,promoted_object", filtering: campaignIdFilter({ ids: [campaignKey.vendorCampaignId] }) }, schema: adsetSchema });
   if (!adsets.ok) return adsets;
   if (adsets.value.some(row => row.account_id !== campaignKey.accountId || row.campaign_id !== campaignKey.vendorCampaignId)) return failure({ code: "forbidden", message: "Foreign Meta tracking ad set" });
   const pixelIds = new Set(adsets.value.map(row => row.promoted_object?.pixel_id));

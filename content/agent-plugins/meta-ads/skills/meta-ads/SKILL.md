@@ -1,13 +1,13 @@
 ---
 name: meta-ads
-description: Discover Meta accounts and deploy reviewed paused image campaigns through server Open Marketing tools.
+description: Discover Meta accounts and deploy or control reviewed campaigns through server Open Marketing tools.
 ---
 
-Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This plugin is disabled by default. Account discovery, setup checks, paused deployment, scheduled metrics reads and campaign status are admitted; activation, stop-only, organic publishing and conversions remain unadmitted. Installation grants no execution authority.
+Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This plugin is disabled by default. Account discovery, setup checks, paused deployment, scheduled metrics reads, campaign status and live campaign controls are admitted. Organic publishing and conversions remain unadmitted. Installation grants no execution authority.
 
 ## Paused sandbox campaign sequence
 
-The owner must start the server with `OM_CAMPAIGN_WRITES=paused`; otherwise vendor writes stay read-only. The flag permits paused deployment only. It does not identify sandbox accounts: have the owner check the spend card's account ID against Meta's sandbox Tools account. Never request or accept a token in chat; use the connection card or Add-ons page.
+For the paused sandbox flow, the owner starts the server with `OM_CAMPAIGN_WRITES=paused`. The flag permits paused deployment. Have the owner check the spend card's account ID against Meta's sandbox Tools account. Collect tokens through the connection card or Add-ons page.
 
 A Meta sandbox ad account needs its own access token, created where the sandbox account is made: App Dashboard > Use cases > Customize > Tools > Get Token. A real-account token cannot see the sandbox account and gets `(#200) Ad account owner has NOT grant ads_management or ads_read` even with those scopes. A sandbox token sees only the sandbox account. That token still can't create ads: the creative step is refused with `(#10)` subcode `1341012`, "No permission to access this profile", even with the Page associated on the sandbox row. Use a system user token instead. The owner adds a system user in Business Settings, assigns it the Page with Ads and Content access and the app with Develop access, grants it the sandbox account with the briefcase icon on the Tools page's sandbox row, then generates its token with `ads_management`, `ads_read`, `business_management`, `pages_manage_ads` and `pages_read_engagement`. This worked end to end on 2026-11-06. Only one Meta token is saved at a time; replacing it switches accounts, so every report must say which account the saved token reaches.
 
@@ -23,15 +23,20 @@ If `(#200)` names a sandbox account, ask for its sandbox token through the secur
 
 Each new attempt needs a new `operationId`. An ambiguous attempt must reconcile read-only first; a later separately approved attempt can leave orphan paused objects, which must be stated in the reply. Never retry creation automatically. Messaging, activation, publishing and conversions are unavailable in this mode.
 
-Create paused drafts, then require complete configured-status readback for the campaign, ad sets and ads. An acknowledgement alone does not prove PAUSED. Activation and pause happen in Meta Ads Manager until M5. Future OM activation, budget or cap increases need exact spend approval. Ad spend offers no Always allow, chat-wide waiver, reusable budget envelope or automatic reallocation.
+Create paused drafts, then require complete configured-PAUSED readback for the campaign, ad sets and ads. Use the live controls only when the server exposes them for the bound account.
 
 Daily budgets are averages. A campaign spending cap is cumulative. Neither establishes a hard daily ceiling. If the required platform control or its readback is unsupported or unverified, explain that the operation is unavailable and show the server's connect or evidence action.
-
-Halt locally first and pause remote objects in Ads Manager. This plugin has no admitted remote halt executor. A future typed halt exception cannot activate delivery, change budgets or invoke arbitrary updater fields.
 
 Conversion delivery is a typed server worker job under current measurement consent; it is not an agent tool. Do not send identifiers through chat tools or request vendor credentials. Production ad mutations and conversions require the always-on server; desktop local sandbox mode does not authorize production writes.
 
 On timeout, interruption or an ambiguous acknowledgement, show unknown outcome and use read-only reconciliation. Do not repeat creation or activation because an acknowledgement was lost. Reconnect through the generic server connection flow; neither connection nor refresh restores expired exact approval.
+
+## Live campaign controls
+
+- Use `om_campaign_activate` to activate or resume a whole OM campaign. Review the exact spend card and wait for the owner to allow it. The bound account needs a spending limit set in Meta Ads Manager. Report configured activation separately from delivery.
+- Use `om_campaign_cut` to pause one object or lower an ad set's daily budget. A cut can run without a card only under the owner's active cut mandate for that account. **End** means pause in v1.
+- `om_cut_mandate_set` and `om_ad_spend_cap_get` / `om_ad_spend_cap_set` are owner-only. The OM ad-spend cap and the spending limit configured in Meta Ads Manager are separate controls.
+- `om_halt_account` halts OM dispatch and requests vendor pauses. Report the vendor stop as confirmed when configured-PAUSED readback covers every target.
 
 ## Paused image ads and setup checks
 
@@ -47,7 +52,7 @@ Plugin-owned target options:
 
 Payment and Instagram-link blockers stop preparation before the approval card. Unknown setup evidence also stops preparation. Automatic placements remain in use. The image creative sends `instagram_user_id` beside `page_id` and an explicit CTA whose link matches the destination. Reviewed names are preserved; references and checkpoints identify objects.
 
-Activation and pause happen in Meta Ads Manager until M5. If deployment fails partway, list the returned paused object IDs for the owner to archive in Ads Manager; never retry creation automatically or reuse leftovers. Reconcile uncertain outcomes with the top-level deployment operationId first.
+If deployment fails partway, list the returned paused object IDs for the owner to archive in Ads Manager. Reconcile uncertain outcomes with the top-level deployment operationId first. Each approved deployment needs its own objects.
 
 Results come from OM's database (`om_measure_results`), not live API reads. The scheduled sync uses the admitted read-only metrics capability; use the database tool for owner reports. Preserve account, currency, timezone, period and attribution context.
 
@@ -69,9 +74,9 @@ Field references checked on 2026-11-30 (public documentation only; no account ca
    - an HTTPS link and a rights-cleared JPEG/PNG
    - CTA `LEARN_MORE`
 5. **Deploy paused.** Review the exact card and click Allow. In Ads Manager, check that the campaign, ad set and ad are PAUSED, carry the draft's name and show the Instagram identity.
-6. **Activate in Ads Manager**, until M5 exists. A daily budget is an average, not a hard ceiling: Meta can spend more than $10 on a given day.
+6. **Activate.** Set an account spending limit in Ads Manager, then use the exact spend card for `om_campaign_activate`. Meta can spend more than the average $10 budget on a given day.
 7. **Next day:** "show yesterday's spend, impressions and clicks for this campaign". OM reads its database, filled by the 15-minute sync. Compare with Ads Manager in the account's timezone.
-8. **Stop:** pause in Ads Manager, then ask OM for the campaign status.
+8. **Pause.** Use `om_campaign_cut`, then check the configured status.
 
 Reports distinguish platform spend from OM-attributed verified conversions. Preserve account, currency, timezone, period and attribution window. Do not add together platform-attributed totals or divide mixed-currency spend. Late/restated observations append lineage in the server.
 
