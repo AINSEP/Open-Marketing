@@ -1,0 +1,111 @@
+# Runs every test suite with coverage in the cloud. Tests never run on the owner's machine.
+# Failing logs and coverage summaries are uploaded as artifacts so a Codex fix job can read them.
+name: tests
+on:
+  push:
+    branches: [main, 'om/**']
+    paths-ignore: ['ADS-memory/**', 'AI-Dev-Shop/**', '**/*.md']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm om:lint 2>&1 | tee lint.log
+      - name: Boundaries
+        if: ${{ !cancelled() }}
+        run: pnpm om:boundaries 2>&1 | tee boundaries.log
+      - name: Typecheck
+        if: ${{ !cancelled() }}
+        run: pnpm om:typecheck 2>&1 | tee typecheck.log
+      - name: Gate tests
+        if: ${{ !cancelled() }}
+        run: pnpm om:gate-tests 2>&1 | tee gate-tests.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: checks-logs
+          path: '*.log'
+          retention-days: 7
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - { name: server, filter: '@open-marketing/server' }
+          - { name: studio, filter: '@open-marketing/studio' }
+          - { name: agent, filter: '@open-marketing/agent' }
+          - { name: desktop, filter: '@open-marketing/desktop' }
+          - { name: features, filter: './features/**' }
+          - { name: packages, filter: './packages/**' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Test with coverage
+        run: >
+          pnpm --filter "${{ matrix.project.filter }}" --no-bail --workspace-concurrency=1 run test
+          --coverage.enabled --coverage.reporter=json-summary --coverage.reporter=text-summary
+          2>&1 | tee test.log; exit "${PIPESTATUS[0]}"
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: node development/scripts/ci-coverage-summary.mjs "${{ matrix.project.name }}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: unit-${{ matrix.project.name }}
+          path: |
+            test.log
+            **/coverage/coverage-summary.json
+            !**/node_modules/**
+          retention-days: 7
+
+  plugins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm om:build-plugins
+      - name: Agent plugin tests
+        run: |
+          status=0
+          for dir in content/agent-plugins/*/; do
+            tests=$(find "$dir" -maxdepth 3 -type d -name tests -not -path '*/node_modules/*' | head -1)
+            [ -n "$tests" ] || continue
+            echo "::group::$dir"
+            (cd "$dir" && npx --no-install vitest run "${tests#"$dir"}" --maxWorkers=2) 2>&1 | tee -a plugins.log || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: plugins-logs
+          path: plugins.log
+          retention-days: 7
