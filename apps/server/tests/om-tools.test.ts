@@ -241,6 +241,7 @@ function at1Fixture() {
     const f = fixture({});
     const native = new Database(':memory:');
     native.exec(readFileSync(new URL('../migrations/0001_assistant.sql', import.meta.url), 'utf8'));
+    native.exec(readFileSync(new URL('../migrations/0006_alerts.sql', import.meta.url), 'utf8'));
     native.exec(readFileSync(new URL('../migrations/0008_chat_store_compatibility.sql', import.meta.url), 'utf8'));
     const database = bindServerDatabase({ native, context: owner, observer: f.observer });
     const kernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
