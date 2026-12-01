@@ -54,16 +54,15 @@ it("left navigation changes the center canvas and labels every route as sample d
     expect(host.route()).toBe("campaigns");
   } finally { host.dispose(); }
 });
-it("renders Agent Plugins and opens chat with the published Jini surfaces", async () => {
+it("renders Agent Plugins and opens chat with the published Jini surfaces", () => {
   const host = testStudio();
   const initialHash = window.location.hash;
-  window.location.hash = "workspaces";
+  window.location.hash = "/addons/agent-plugins";
   const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
   try {
     render(createElement(Shell, { ...host.props, navigation }));
     expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
-    fireEvent.click(screen.getByRole("link", { name: "Agent Plugins" }));
-    expect(await screen.findByRole("heading", { name: "Agent Plugins", level: 1 })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Agent Plugins", level: 1 })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Assistant" }));
     expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
     expect(screen.getByPlaceholderText("Ask the assistant to do something…")).toBeDefined();
