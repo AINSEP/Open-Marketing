@@ -34,6 +34,7 @@ export const campaignDeploymentPlanSchema = z.strictObject({
 });
 const referencesSchema = z.strictObject({ image: z.string().min(1).max(256).optional(), creative: vendorIdSchema.optional(), campaign: vendorIdSchema.optional(), adset: vendorIdSchema.optional(), ad: vendorIdSchema.optional() });
 type References = z.infer<typeof referencesSchema>;
+const adsetDispatchSchema = z.strictObject({ adsetName: z.string().max(256).regex(/ \[om:[a-f0-9]{40}\]$/) });
 export type MetaDeploymentResult = CampaignDeploymentReceipt & { references: References; hierarchy: unknown[] };
 const inputSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, connectionId: idSchema, accountId: vendorIdSchema, plan: campaignDeploymentPlanSchema });
 type Checked = z.infer<typeof inputSchema> & { dependencies: { dispatch: MetaInstagramDispatch } };
@@ -103,8 +104,8 @@ async function createStep(required: { input: Checked & Pick<CampaignDeploymentRe
   return { ok: true, value: undefined };
 }
 
-/** Reconcile saved IDs using GET only. Missing IDs/foreign parents/config drift remain unknown.
- * @complexity At most three bounded reads; no discovery, write, retry or continuation.
+/** Reconcile saved IDs and a marked, attempted ad set using GET only.
+ * @complexity At most four bounded reads; never retries or continues creation.
  */
 export async function readCampaignDeployment(required: CampaignDeploymentRequired, optional?: CallOptions): Promise<Outcome<MetaDeploymentResult>> {
   const checked = checkInput({ input: required });
@@ -115,24 +116,51 @@ export async function readCampaignDeployment(required: CampaignDeploymentRequire
   const references = refs.value;
   const hierarchy: unknown[] = [];
   for (const step of ["campaign", "adset", "ad"] as const) {
-    const row = await readStep({ input, step, references }, optional);
+    const row = step === "adset" && !references.adset
+      ? await recoverAdset({ input, references, record: required.saved.record }, optional)
+      : await readStep({ input, step, references }, optional);
     if (!row.ok) return receipt({ references, hierarchy });
+    references[step] = row.value.id;
     hierarchy.push(row.value);
   }
   return receipt({ references, hierarchy, status: "acknowledged" });
 }
 
+const incompleteReadback = { ok: false as const, error: {
+  code: "protocol_mismatch" as const, message: "Meta deployment readback incomplete", retryable: false,
+} };
+const adsetPageLimit = 25;
+const adsetPageSchema = z.object({
+  data: z.array(z.object({ id: vendorIdSchema, name: z.string().max(256) })).max(adsetPageLimit),
+  paging: z.object({ next: z.never().optional() }).optional(),
+  error: z.never().optional(),
+});
+
+/** Search the verified campaign's bounded child list, then check the unique match against the exact plan. */
+async function recoverAdset(required: { input: Checked; references: References; record: unknown }, optional?: CallOptions) {
+  const { input, references } = required;
+  const dispatch = adsetDispatchSchema.safeParse(required.record);
+  if (!dispatch.success || !references.campaign || dispatch.data.adsetName !== input.plan.adset.name) return incompleteReadback;
+  const response = await graph({ input, method: "GET", path: references.campaign + "/adsets", parameters: { fields: "id,name", limit: String(adsetPageLimit) } }, optional);
+  if (!response.ok) return incompleteReadback;
+  const page = adsetPageSchema.safeParse(response.value);
+  if (!page.success) return incompleteReadback;
+  const matches = page.data.data.filter(row => row.name === dispatch.data.adsetName);
+  if (matches.length !== 1 || Object.values(references).includes(matches[0].id)) return incompleteReadback;
+  return readStep({ input, step: "adset", references: { ...references, adset: matches[0].id } }, optional);
+}
+
 /** Verify one scoped row against its fixed creation payload; missing evidence denies. O(b). */
-async function readStep(required: { input: Checked; step: "campaign" | "adset" | "ad"; references: References }, optional?: CallOptions): Promise<Outcome<unknown>> {
+async function readStep(required: { input: Checked; step: "campaign" | "adset" | "ad"; references: References }, optional?: CallOptions): Promise<Outcome<z.infer<typeof rowSchema>>> {
   const { input, step, references } = required;
   const id = references[step];
-  if (!id || optional?.signal?.aborted) return failure({ code: "protocol_mismatch", message: "Meta deployment readback incomplete" });
+  if (!id || optional?.signal?.aborted) return incompleteReadback;
   const expected = observedFields({ body: creationBody({ input, step, references }) });
   const response = await graph({ input, method: "GET", path: id, parameters: { fields: ["id", "account_id", "configured_status", ...Object.keys(expected)].join(",") } }, optional);
-  if (!response.ok) return failure({ code: "protocol_mismatch", message: "Meta deployment readback incomplete" });
+  if (!response.ok) return incompleteReadback;
   const row = rowSchema.safeParse(response.value);
-  if (!row.success || row.data.id !== id || row.data.account_id !== input.accountId) return failure({ code: "protocol_mismatch", message: "Meta deployment readback incomplete" });
-  if (!Object.entries(expected).every(([key, value]) => isDeepStrictEqual(row.data[key as keyof typeof row.data], value))) return failure({ code: "protocol_mismatch", message: "Meta deployment readback incomplete" });
+  if (!row.success || row.data.id !== id || row.data.account_id !== input.accountId) return incompleteReadback;
+  if (!Object.entries(expected).every(([key, value]) => isDeepStrictEqual(row.data[key as keyof typeof row.data], value))) return incompleteReadback;
   return { ok: true, value: row.data };
 }
 
@@ -166,7 +194,10 @@ function creationBody(required: { input: Checked; step: keyof References; refere
 }
 /** Redact thrown journal faults; an append failure always stops creation. O(1) I/O. */
 async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: string; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
-  try { return (await required.input.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; }
+  const { input, step, phase, references } = required;
+  const marker = adsetDispatchSchema.safeParse({ adsetName: input.plan.adset.name });
+  const record = step === "adset" && phase === "dispatch" && marker.success ? { record: marker.data } : {};
+  try { return (await input.checkpoint({ step, phase, references: { ...references }, ...record })).ok; }
   catch { return false; }
 }
 /** Normalize vendor read fields without accepting absent schedule or creative evidence. O(1). */

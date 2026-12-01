@@ -27,14 +27,19 @@ export function bindDispatch(required: { dependencies: Pick<PluginCapabilityDepe
   return createMetaInstagramFetchDispatch({ fetch: required.dependencies.fetch, pacing: required.dependencies, credentials: {
     async access(input, options) {
       const access = await required.dependencies.credentials.access({ connectionId: input.connectionId, accountId: required.accountId }, options);
-      return access.ok ? { ok: true, value: { accessToken: access.value.accessToken } } : access;
+      return access.ok ? { ok: true, value: { accessToken: access.value.accessToken, requireReconnect: access.value.requireReconnect } } : access;
     },
   } });
 }
 
+type GraphCredential = { accessToken: string; requireReconnect?(required: Record<string, never>): Promise<Outcome<void>> };
+const graphCredentialSchema = z.strictObject({
+  accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/),
+  requireReconnect: z.custom<NonNullable<GraphCredential["requireReconnect"]>>(value => typeof value === 'function').optional(),
+});
 /** Fresh per-call credential resolver; no credential is retained in the dispatch closure. */
 export interface MetaInstagramFetchCredentials {
-  access(required: { context: CallContext; connectionId: string; accountId: string | null }, optional?: CallOptions): Promise<Outcome<{ accessToken: string }>>;
+  access(required: { context: CallContext; connectionId: string; accountId: string | null }, optional?: CallOptions): Promise<Outcome<GraphCredential>>;
 }
 
 /** Create one bounded Graph request with no redirects or retries. The host must recheck authority
@@ -55,14 +60,15 @@ export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch
       const access = await required.credentials.access({ context: input.context, connectionId: input.connectionId, accountId: input.effect.accountId }, { signal });
       if (signal.aborted) return finish({ signal });
       if (!access.ok) return failure({ code: access.error.code, message: 'Instagram credential unavailable' });
-      const credential = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/) }).safeParse(access.value);
+      const credential = graphCredentialSchema.safeParse(access.value);
       if (!credential.success) return failure({ code: 'invalid_input', message: 'Instagram credential invalid' });
-      const response = await required.fetch(inspectedTokenUrl({ url: request.value.url, token: credential.data.accessToken }), {
+      const init: RequestInit & { signal: AbortSignal } = {
         method: input.request.method, headers: { Authorization: 'Bearer ' + credential.data.accessToken, 'Content-Type': 'application/x-www-form-urlencoded' },
         body: request.value.body, redirect: 'error', signal,
-      });
-      const result = await graphResponse({ response, token: credential.data.accessToken, pacing: required.pacing }, { read });
-      return finish({ signal, response, result });
+      };
+      const decoded = await fetchGraphResponse({ fetch: required.fetch, url: inspectedTokenUrl({ url: request.value.url, token: credential.data.accessToken }),
+        init, credential: credential.data, pacing: required.pacing }, { read });
+      return finish({ signal, ...decoded });
     } catch (error) { return finish({ signal, error }); }
   };
 }
@@ -107,7 +113,7 @@ function encodeRequest(required: { input: Parameters<MetaInstagramDispatch>[0] }
   const advertisingPath = /^\/act_([1-9][0-9]{0,31})\/(campaigns|adsets|ads|adcreatives)$/.exec(adsPath);
   const advertising = input.request.method === 'POST' && advertisingPath !== null && advertisingPath[1] === input.effect.accountId;
   const reportingPath = /^\/act_([1-9][0-9]{0,31})(?:\/(?:insights|campaigns|ads|adsets|adspixels))?$/.exec(adsPath);
-  const reporting = isAdsReportingRequest({ input, reportingPath });
+  const reporting = isAdsReportingRequest({ input, reportingPath, adsPath });
   const targetingSearch = input.request.method === 'GET' && adsPath === '/search' && input.effect.effects.length === 1 && input.effect.effects[0] === 'read';
   const audience = input.request.method === 'POST' && /^\/[1-9][0-9]{0,31}\/users$/.test(adsPath) && input.effect.effects.length === 1 && input.effect.effects[0] === 'write';
   const conversion = input.request.method === 'POST' && /^\/[1-9][0-9]{0,31}\/events$/.test(adsPath) && input.effect.effects.length === 1 && input.effect.effects[0] === 'conversion';
@@ -126,8 +132,11 @@ function encodedParameters(required: { input: Parameters<MetaInstagramDispatch>[
     body: input.request.method === 'POST' ? parameters.toString() : undefined } };
 }
 
-function isAdsReportingRequest({ input, reportingPath }: { input: Parameters<MetaInstagramDispatch>[0]; reportingPath: RegExpExecArray | null }): boolean {
-  return input.request.method === 'GET' && reportingPath !== null && reportingPath[1] === input.effect.accountId && input.effect.effects.length === 1 && input.effect.effects[0] === 'read';
+function isAdsReportingRequest(required: { input: Parameters<MetaInstagramDispatch>[0]; reportingPath: RegExpExecArray | null; adsPath: string }): boolean {
+  const { input, reportingPath, adsPath } = required;
+  const accountId = input.effect.accountId;
+  const campaignChildren = accountId !== null && /^\/[1-9][0-9]{0,31}\/adsets$/.test(adsPath);
+  return input.request.method === 'GET' && input.effect.effects.join() === 'read' && (reportingPath?.[1] === accountId || campaignChildren);
 }
 
 /** Stream counting bounds allocation even without Content-Length. Parsing does not grant authority. */
@@ -196,8 +205,19 @@ function graphThrottle(required: { code?: number }): boolean {
   return [4, 17, 32, 613].includes(required.code) || (Number.isInteger(required.code) && required.code >= 80000 && required.code <= 80014);
 }
 
+/** Decode one bounded Graph reply inside the host lane when supported. */
+export async function fetchGraphResponse(required: { fetch: typeof fetch; url: string;
+  init: RequestInit & { signal: AbortSignal }; credential: GraphCredential; pacing?: GraphPacing }, optional?: { read: boolean }) {
+  const { url, init, credential, pacing } = required;
+  const classify = async ({ response }: { response: Response }) => ({
+    response, result: await graphResponse({ response, token: credential.accessToken, requireReconnect: credential.requireReconnect, pacing }, optional),
+  });
+  if (pacing?.pace?.fetch) return pacing.pace.fetch({ url, init, classify });
+  return classify({ response: await required.fetch(url, init) });
+}
+
 /** Read pressure on every reply before decoding; creates remain single attempts, even on throttling. */
-export async function graphResponse(required: { response: Response; token: string; pacing?: GraphPacing }, optional?: { read: boolean }): Promise<Outcome<unknown>> {
+export async function graphResponse(required: { response: Response; token: string; requireReconnect?: GraphCredential["requireReconnect"]; pacing?: GraphPacing }, optional?: { read: boolean }): Promise<Outcome<unknown>> {
   const { response, token } = required;
   const pressure = graphPressure({ response });
   deferGraph({ pacing: required.pacing, delayMs: pressure.delayMs });
@@ -209,19 +229,21 @@ export async function graphResponse(required: { response: Response; token: strin
   if (graphLimited) deferGraph({ pacing: required.pacing, delayMs: Math.max(pressure.delayMs, pressure.regainMs || throttleDelayMs) });
   const throttled = response.status === 429 || graphLimited;
   const clientError = response.status >= 400 && response.status < 500;
-  if (clientError || throttled) return graphRejection({ status: response.status, token, error: graphError, throttled, clientError }, optional);
+  if (clientError || throttled) return graphRejection({ status: response.status, token, requireReconnect: required.requireReconnect, error: graphError, throttled, clientError }, optional);
   if (response.ok) return body;
   return failure({ code: "unavailable", message: "Meta outcome unknown" });
 }
-/** Keep reads retryable on throttling and preserve sanitized write refusal diagnostics. */
-function graphRejection(required: { status: number; token: string; throttled: boolean; clientError: boolean; error?: { code?: number; error_subcode?: number; message?: string; error_user_title?: string; error_user_msg?: string } }, optional?: { read: boolean }): Outcome<never> {
+/** Keep reads retryable on throttling, ask for reconnect on an expired token, and preserve sanitized write refusal diagnostics. */
+async function graphRejection(required: { status: number; token: string; requireReconnect?: GraphCredential["requireReconnect"]; throttled: boolean; clientError: boolean; error?: { code?: number; error_subcode?: number; message?: string; error_user_title?: string; error_user_msg?: string } }, optional?: { read: boolean }): Promise<Outcome<never>> {
   const { status, token, error } = required;
   if (required.throttled && optional?.read) return { ok: false, error: { code: 'limit_exceeded', message: 'Meta throttled this read. Wait before retrying.', retryable: true } };
   if (!required.clientError) return failure({ code: 'limit_exceeded', message: 'Meta asked OM to wait before another request' });
   const code = required.throttled ? 'limit_exceeded' : 'invalid_input';
+  const expired = error?.code === 190 && error.error_subcode === 463;
+  if (expired) await required.requireReconnect?.({}).catch(() => undefined);
   const message = error ? [error.message, error.error_user_title, error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected";
   const vendorError = { httpStatus: status, code: error?.code, subcode: error?.error_subcode,
-    message: error?.code === 190 && error.error_subcode === 463 ? "Reconnect Meta using the secure connection card"
+    message: expired ? "Reconnect Meta using the secure connection card"
       : message.split(token).join("[redacted]").replace(/Bearer\s+\S+|(?:access|input)_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
   return failure({ code, message: JSON.stringify({ vendorError }) });
 }

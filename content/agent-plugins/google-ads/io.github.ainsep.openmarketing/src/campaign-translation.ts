@@ -10,7 +10,7 @@ import type { AccountBinding, SearchPlan } from "./types.ts";
 /** Canonical schema-validated v2 intent; plugins depend only on contracts. */
 export interface CampaignTranslationInput {
   campaign: NeutralCampaignLaunch;
-  target: Pick<NeutralCampaignLaunch["targets"][number], "accountId" | "connectionId" | "dailyBudget">;
+  target: Pick<NeutralCampaignLaunch["targets"][number], "accountId" | "connectionId" | "dailyBudget" | "options">;
   resolved: unknown;
 }
 const postalCodeSchema = z.strictObject({
@@ -46,6 +46,8 @@ const resolvedSchema = object({ properties: {
 export function translateCampaign(required: CampaignTranslationInput): Outcome<SearchPlan> {
   const { campaign, target } = required;
   if (campaign.ads.length > 3) return failure({ code: "not_implemented", message: "Google supports at most three responsive search ads" });
+  if (campaign.audience.ageRange || Object.keys(target.options ?? {}).length > 0)
+    return failure({ code: "not_implemented", message: "Google Search does not support custom placement, call-to-action, age range, or other target overrides" });
   const parsed = parse<Resolved>({ schema: resolvedSchema, input: required.resolved });
   if (!parsed.ok) return parsed;
   const resolved = parsed.value;

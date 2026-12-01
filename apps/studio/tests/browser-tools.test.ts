@@ -4,11 +4,12 @@ import { createElement } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createLabCatalog, parseAgentToRendererMessage } from '@jini-ai/protocol/a2ui';
+import { ChatSurfacesProvider } from '@jini-ai/chat/react';
 import { executePageCapability } from '@jini-ai/agentic';
 import type { A2uiSurfacePayload, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import { A2uiSurface } from '../src/widgets/om-chat/A2uiSurface.js';
 import { MeasurePage } from '../src/pages/measure/ui/MeasurePage.js';
-import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
+import { chatSurfaces, OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
 import { dispatchSurfaceAction, surfaceRenderStatus } from '../src/widgets/om-chat/A2uiSurface.hooks.js';
 import { bindPageActions, createStudioPageDriver, createChatSession, checkedFrontendFrame } from '../src/features/chat-run/index.js';
@@ -32,10 +33,13 @@ function browserFixture() {
         async acknowledgeSurface({ result }) { acknowledgements.push(result); return { ok: true, value: { status: 'recorded' } }; } };
     return { host, api, acknowledgements };
 }
+function renderSurface(props: Parameters<typeof A2uiSurface>[0]) {
+    return render(createElement(ChatSurfacesProvider, { surfaces: chatSurfaces, children: createElement(A2uiSurface, props) }));
+}
 it('uses the published surface card and reports browser mount evidence', async () => {
     const f = browserFixture(); const payload = surface();
     for (const raw of payload.messages) expect(parseAgentToRendererMessage({ raw }).ok).toBe(true);
-    const mounted = render(createElement(A2uiSurface, { surface: payload, api: f.api, runtime: f.host.runtime, streaming: true, succeeded: false }));
+    const mounted = renderSurface({ surface: payload, api: f.api, runtime: f.host.runtime, streaming: true, succeeded: false });
     await waitFor(() => expect(screen.getByText('Fixture surface')).toBeTruthy());
     f.host.advance({ ms: 50 });
     await waitFor(() => expect(f.acknowledgements.map(ack => ack.status)).toContain('rendered'));
@@ -44,15 +48,15 @@ it('uses the published surface card and reports browser mount evidence', async (
 });
 it('renders neutral charts as a table without a chart plugin', async () => {
     const f = browserFixture();
-    render(createElement(A2uiSurface, { surface: surface({ components: [{ id: 'root', component: 'recharts.bar-chart', data: [{ name: 'Alpha', count: 7 }], categoryKey: 'name', valueKey: 'count' }] }),
-        api: f.api, runtime: f.host.runtime, streaming: false, succeeded: true }));
+    renderSurface({ surface: surface({ components: [{ id: 'root', component: 'recharts.bar-chart', data: [{ name: 'Alpha', count: 7 }], categoryKey: 'name', valueKey: 'count' }] }),
+        api: f.api, runtime: f.host.runtime, streaming: false, succeeded: true });
     await waitFor(() => expect(screen.getByRole('table')).toBeTruthy());
     expect(screen.getByText('Alpha')).toBeTruthy(); expect(screen.getByText('7')).toBeTruthy();
 });
 it('does not acknowledge renderer refusals as rendered', async () => {
     const f = browserFixture();
-    const mounted = render(createElement(A2uiSurface, { surface: surface({ components: [{ id: 'root', component: 'Text', text: 42 }] }),
-        api: f.api, runtime: f.host.runtime, streaming: false, succeeded: false }));
+    const mounted = renderSurface({ surface: surface({ components: [{ id: 'root', component: 'Text', text: 42 }] }),
+        api: f.api, runtime: f.host.runtime, streaming: false, succeeded: false });
     await waitFor(() => expect(mounted.container.querySelector('.a2ui-surface-refused')).toBeTruthy());
     f.host.advance({ ms: 50 });
     await waitFor(() => expect(f.acknowledgements.map(ack => ack.status)).toContain('failed'));

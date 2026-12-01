@@ -58,6 +58,19 @@ test("neutral shape produces the existing Search plan and an entirely PAUSED ser
   assert.equal(JSON.stringify(operations).includes('"ENABLED"'), false);
   assert.equal(JSON.stringify(input), before);
 });
+test("refuses explicit Display placement, call-to-action and age constraints before resolving metadata", () => {
+  const cases: Omit<CampaignTranslationInput, "resolved">[] = [
+    { campaign, target: { ...target, options: { placements: "display" } } },
+    { campaign, target: { ...target, options: { callToAction: "CONTACT_US" } } },
+    { campaign: { ...campaign, audience: { ...campaign.audience, ageRange: { min: 35, max: 44 } } }, target },
+  ];
+  for (const candidate of cases) {
+    const result = translateCampaign({ ...candidate, get resolved() { throw new Error("Unsupported intent must not resolve"); } });
+    assert.deepEqual(result, { ok: false, error: { code: "not_implemented", retryable: false,
+      message: "Google Search does not support custom placement, call-to-action, age range, or other target overrides" } });
+  }
+});
+
 test("the selected ad destination wins over the URL in resolved metadata", () => {
   const destinationUrl = "https://example.test/requested?campaign=explicit";
   const result = translateCampaign({ ...input, campaign: { ...campaign, ads: [{ ...campaign.ads[0], destinationUrl }] } });
