@@ -314,6 +314,29 @@ describe('real feature catalog composition', () => {
             expect(f.native.prepare('SELECT id FROM job').all()).toEqual(before);
         } finally { await f.close(); }
     });
+    it('rejects a connection ID used as a plugin ID before reviewing a neutral draft', async () => {
+        const f = await fixture();
+        const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture denied', retryable: false } });
+        const addon = { id: 'fixture-ads', kind: 'agent-plugin' as const, name: 'Fixture Ads', description: '', version: '1', revision: 'fixture-revision', enabled: false };
+        const addons = { observer: { observe() {} }, addons: {
+            async list() { return { ok: true as const, value: { items: [addon], cursor: null } }; },
+            describe: unavailable, install: unavailable, setEnabled: unavailable, uninstall: unavailable,
+        }, integrations: { list: unavailable, disconnect: unavailable } };
+        const now = 1792000000123;
+        const tools = createOmTools({ definitions: input => buildOmToolDefinitions({ ...input, services: f.services, addons }),
+            clock: { now: () => now }, observer: addons.observer, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }) });
+        try {
+            const campaign = { schemaVersion: 2, operationId: 'draft', name: 'Traffic', objective: 'traffic', schedule: { window: { start: now, end: now + 86400000 }, timezone: 'UTC' },
+                audience: { countries: ['US'] }, creativeDigest: 'a'.repeat(64), ads: [{ creativeId: 'asset', destinationUrl: 'https://fixture.invalid/offer' }] };
+            const budget = { currency: 'USD', minorUnits: 500 };
+            const target = { connectionId: 'fixture-connection', accountId: '123', dailyBudget: budget, expectedExposure: budget };
+            const call = { name: 'om_campaign_save_local', operationId: 'swapped-id', input: { ...campaign, targets: [{ ...target, pluginId: target.connectionId }] } };
+            expect(await tools.dispatch({ context: f.owner, call })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('targets.pluginId') } });
+            expect(await tools.card({ context: f.owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+            const corrected = { ...call, operationId: 'correct-id', input: { ...campaign, targets: [{ ...target, pluginId: addon.id }] } };
+            expect(await tools.dispatch({ context: f.owner, call: corrected })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        } finally { await tools.dispose({}); await f.close(); }
+    });
     it('closes the feature composition gaps, retaining only the separately optional add-on routes', async () => {
         const f = await fixture();
         try {

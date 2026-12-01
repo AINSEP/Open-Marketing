@@ -69,6 +69,17 @@ for (const kind of ["memory", "sql"] as const) {
       expect(await service.submitPublic({ context, slug: "lead", publicationId: "publication-one", attemptId: "attempt-one", body })).toMatchObject({ ok: false, error: { code: "unavailable" } });
       expect(fixture.counts()).toEqual({ submissions: 0, jobs: 0, receipts: 0, accepted: 0 });
     });
+    it("requires an explicit messaging purpose on new forms and preserves an exact legacy replay", async () => {
+      const next = publication({ version: 2, publicationId: "publication-two" });
+      const generic = { ...next, consent: [{ ...next.consent[0], target: "email", purpose: "marketing" }] };
+      const service = fixture.service();
+      await expect(service.publish({ context, publication: generic })).resolves.toMatchObject({ ok: false, error: { code: "invalid_input", message: expect.stringContaining("marketing_email") } });
+      const seeded = await fixture.unitOfWork.transaction({ work: ({ session }) => fixture.publications.append({ context, publication: generic, session }) });
+      expect(seeded).toMatchObject({ ok: true });
+      await expect(service.publish({ context, publication: generic })).resolves.toEqual({ ok: true, value: generic });
+      const explicit = { ...next, version: 3, publicationId: "publication-three", consent: [{ ...generic.consent[0], purpose: "marketing_email" }] };
+      await expect(service.publish({ context, publication: explicit })).resolves.toEqual({ ok: true, value: explicit });
+    });
     it("older publications remain usable after publication and live definition edits", async () => {
       const newer = publication({ version: 2, publicationId: "publication-two" });
       const changed: FormPublication = { ...newer, fields: [...newer.fields, { id: "company", label: "Company", type: "text", required: true }] };

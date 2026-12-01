@@ -8,7 +8,7 @@ import { conversionSettingsStatusSchema, setConversionSettingsSchema, approvalRe
 import type { AppError, ApproverRef, ApprovalResponse, CallContext, ClockPort, ConfirmationCard, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
 import { digestArguments, mayAnswer } from '@open-marketing/safety';
 import type { DispatchPermit, EffectRequest, FrozenDispatchRequest, ConfirmationExchangePort, SafetyService } from '@open-marketing/safety';
-import { addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool } from './addon-tools.js';
+import { addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool, readAddonCatalog } from './addon-tools.js';
 import type { AddonToolDependencies } from './addon-tools.js';
 import { getMailProviderSettings, putMailProviderSettings, type ProviderReaders } from './alerts/provider-settings.js';
 import { alertQuerySchema } from './alerts/index.js';
@@ -1094,11 +1094,25 @@ function measureDefinitions(required: { measure: MeasureService }): OmToolDefini
 /** Paused creation and launch proposal use owning campaign workflows. Launch requires the
  * verified safety/outbox binding (I-2), so no second generic card wraps its existing approval.
  */
-function campaignDefinitions(required: { campaignWorkflow: CampaignService }): OmToolDefinition[] {
+function campaignDefinitions(required: { campaignWorkflow: CampaignService; addons?: AddonToolDependencies }): OmToolDefinition[] {
     const service = required.campaignWorkflow;
+    const addons = required.addons?.addons;
+    const save = serviceDefinition({ name: 'om_campaign_save_local',
+        capability: 'Neutral campaign local draft. Use addons_list for targets.pluginId and integrations_list for targets.connectionId',
+        policy: 'write', schema: neutralCampaignLaunchSchema,
+        invoke: ({ context, value: campaign, signal }) => service.saveLocal({ context, campaign }, { signal }) });
     return [
-        serviceDefinition({ name: 'om_campaign_save_local', capability: 'Neutral campaign local draft', policy: 'write', schema: neutralCampaignLaunchSchema,
-            invoke: ({ context, value: campaign, signal }) => service.saveLocal({ context, campaign }, { signal }) }),
+        { ...save, async preflight({ context, input, signal }) {
+            if (!addons) return { ok: true, value: undefined };
+            const campaign = parseBoundary({ schema: neutralCampaignLaunchSchema, input });
+            if (!campaign.ok) return campaign;
+            const catalog = await readAddonCatalog({ context: scopedReadContext({ context }), addons, kind: 'agent-plugin' }, { signal });
+            if (!catalog.ok) return catalog;
+            const pluginIds = new Set(catalog.value.filter(addon => addon.kind === 'agent-plugin').map(addon => addon.id));
+            if (campaign.value.targets.some(target => !pluginIds.has(target.pluginId))) return localFailure({ code: 'invalid_input',
+                message: 'Unknown targets.pluginId. Choose an installed agent plugin ID from addons_list. Put the saved connection ID from integrations_list in targets.connectionId.' });
+            return { ok: true, value: undefined };
+        } },
         serviceDefinition({ name: 'om_campaign_get_local', capability: 'Neutral campaign draft lookup', policy: 'read', schema: z.strictObject({ campaignId: idSchema }),
             invoke: ({ context, value, signal }) => service.getLocal({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_campaign_create_paused', capability: 'Paused/draft campaign creation (local sandbox-account / sandbox-campaigns / sandbox-creative)', policy: 'write', schema: z.strictObject({ operationId: idSchema, connectionId: idSchema, accountId: idSchema, name: z.string().min(1).max(200), objective: idSchema, creativeIds: idSchema.array().min(1).max(100), creativeDigest: digestSchema, placements: idSchema.array().min(1).max(100) }),
@@ -1112,7 +1126,7 @@ function campaignDefinitions(required: { campaignWorkflow: CampaignService }): O
 /** Fixed public service bindings; composition can supply existing instances additively.
  * @complexity O(1) bounded declarations; no service factories, I/O or hidden runtime state.
  */
-function featureDefinitions(required: { services: OmFeatureServices }): OmToolDefinition[] {
+function featureDefinitions(required: { services: OmFeatureServices; addons?: AddonToolDependencies }): OmToolDefinition[] {
     const services = required.services;
     const definitions: OmToolDefinition[] = [];
     definitions.push(...brandDefinitions({ brand: services.brand }));
@@ -1125,7 +1139,7 @@ function featureDefinitions(required: { services: OmFeatureServices }): OmToolDe
     definitions.push(...reportingDefinitions({ reporting: services.reporting }));
     if (services.privacy) definitions.push(...privacyDefinitions({ privacy: services.privacy }));
     if (services.measure) definitions.push(...measureDefinitions({ measure: services.measure }));
-    if (services.campaignWorkflow) definitions.push(...campaignDefinitions({ campaignWorkflow: services.campaignWorkflow }));
+    if (services.campaignWorkflow) definitions.push(...campaignDefinitions({ campaignWorkflow: services.campaignWorkflow, addons: required.addons }));
     if (services.campaignDeployment) definitions.push(services.campaignDeployment);
     if (services.accountBindings) definitions.push(serviceDefinition({ name: 'om_account_binding_get', capability: 'Account binding lookup', policy: 'read', schema: z.strictObject({ externalAccountId: idSchema, pluginId: idSchema.optional() }),
         invoke: ({ context, value, signal }) => services.accountBindings!.find({ context, ...value }, { signal }) }));

@@ -179,7 +179,11 @@ async function readiness(required: { context: CallContext; settings: AssistantSe
 /** CLI readiness uses declared membership and the exact saved choice, independently of API keys. */
 function cliReadiness(required: { configured: Pick<AssistantSettingsStatus, 'settings' | 'models' | 'runtimes'>; catalog: CliCatalog }): Outcome<AssistantSettingsStatus> {
  const selection = selectedCli({ settings: required.configured.settings, catalog: required.catalog });
- if (!selection.ok) return selection;
+ if (!selection.ok) {
+  const { settings } = required.configured;
+  const runtime = required.catalog.runtimes.find(item => item.runtimeId === settings.runtimeId && item.provider === settings.provider);
+  return { ok: true, value: { ...required.configured, models: runtime?.models ?? [], ready: false, status: 'unavailable' } };
+ }
  const runtime = selection.value.runtime;
  return { ok: true, value: { ...required.configured, models: runtime.models, ready: runtime.available, status: runtime.available ? 'ready' : 'unavailable' } };
 }
