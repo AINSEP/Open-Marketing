@@ -52,6 +52,20 @@ it("left navigation changes the center canvas and labels every route as sample d
     expect(host.route()).toBe("campaigns");
   } finally { host.dispose(); }
 });
+it("renders Agent Plugins and opens chat with the published Jini surfaces", async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup();
+    render(createElement(Shell, host.props));
+    const navigation = screen.getByRole("navigation", { name: "Features" });
+    expect(navigation).toBeDefined();
+    await user.click(screen.getByRole("link", { name: "Agent Plugins" }));
+    expect(await screen.findByRole("heading", { name: "Agent Plugins", level: 1 })).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Assistant" }));
+    expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
 it("reads subscription-time changes, keeps a stable subscription and releases replaced stores", () => {
   let snapshot = "workspaces";
   const listeners = new Set<() => void>();

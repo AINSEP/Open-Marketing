@@ -67,9 +67,10 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const ad = translatedAd({ input: required, resolved, callToAction: objective.value.callToAction });
   const geography = await translateGeography(required, optional);
   if (!geography.ok) return geography;
+  const adsetMarker = digest({ value: [required.context.scope, target.accountId, target.connectionId, campaign.operationId] }).slice(0, 40);
   const plan = parse({ schema: campaignDeploymentPlanSchema, input: {
     campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, specialAdCategories: resolved.specialAdCategories },
-    adset: { kind: "create-adset", name: campaign.name, campaignId: { from: "campaign" },
+    adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
       targeting: { ...geography.value, age_min: ages?.min ?? resolved.ageMin, age_max: ages?.max ?? resolved.ageMax },
       billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), dailyBudgetMinor: target.dailyBudget.minorUnits, schedule: schedule.data },
     ad: { kind: "create-ad", name: campaign.name, ...ad, adsetId: { from: "adset" }, destinationUrl: campaign.ads[0].destinationUrl },

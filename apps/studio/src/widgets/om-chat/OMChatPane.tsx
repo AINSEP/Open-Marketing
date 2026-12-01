@@ -1,15 +1,29 @@
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
-import { ChatSettingsDialog, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
+import { ChatSettingsDialog, ChatSurfacesProvider, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
+import type { ChatSurfaces } from '@jini-ai/chat/react';
+import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { RemixIcon } from '@jini-ai/ui';
+import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
+import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
+import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
 import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { ChatFab } from './ChatFab.js';
 
+export const chatSurfaces = {
+  mcpUi: { Host: McpUiHost },
+  interactiveUi: { defaultRegistry: DEFAULT_INTERACTIVE_UI_REGISTRY },
+  a2ui: { catalogFromRegistry: buildA2uiCatalogFromRegistry },
+  page: { getModelContext: getAgentModelContext },
+} satisfies ChatSurfaces;
+
 /** Keep the shell's dock/FAB and single session alive across close/reopen and navigation. */
 export function OMChatPane(props: OMChatPaneProps) {
-  return props.charts ? <PluginChatPane {...props} charts={props.charts} /> : <FallbackChatPane {...props} />;
+  return <ChatSurfacesProvider surfaces={chatSurfaces}>
+    {props.charts ? <PluginChatPane {...props} charts={props.charts} /> : <FallbackChatPane {...props} />}
+  </ChatSurfacesProvider>;
 }
 function PluginChatPane(props: OMChatPaneProps & { charts: NonNullable<OMChatPaneProps['charts']> }) {
   const chat = usePluginOMChatPane(props);
