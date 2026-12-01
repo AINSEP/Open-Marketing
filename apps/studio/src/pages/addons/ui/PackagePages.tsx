@@ -52,7 +52,7 @@ function AddPackage({ page, kind }: PackagePanelProps) {
 function renderPackageRow(row: PackageRowProps) { return row.connection ? <ConnectedPackageRow key={row.addon.id} {...row} /> : <PackageRow key={row.addon.id} {...row} />; }
 /** Skills-only plugins declare no credential cards, so they show no connection controls. */
 function ConnectedPackageRow(props: PackageRowProps) {
-  const plugin = useOAuthVendor(props.connection!);
+  const plugin = useOAuthVendor({ ...props.connection!, hasCredentialCards: props.addon.hasCredentialCards });
   if (!plugin.offersConnection) return <PackageRow {...props} />;
   return <PackageRow {...props} connectionExpanded={plugin.expanded}
     connectionActions={<><span className="integration-status">{plugin.connectionStatus}</span><button type="button" onClick={plugin.connect} aria-label={'Connect ' + props.addon.name} aria-expanded={plugin.expanded} data-agent-element="integration-connect" data-addon-id={props.addon.id}>Connect</button></>}

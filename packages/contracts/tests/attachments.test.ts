@@ -1,26 +1,28 @@
 import { expect, it } from 'vitest';
-import { assistantContextSchema, assistantRunRequestSchema, chatAttachmentSchema } from '../src/index.js';
+import { assistantContextSchema, assistantRunRequestSchema, chatAttachmentSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments } from '../src/index.js';
 
 const ref = { path: 'media-id', name: 'image.png', kind: 'image', size: 1048576 };
 const settings = { mode: 'model', model: 'fixture-model', connectionId: 'connection' };
 
 it('keeps text-only requests compatible and bounds attachment counts and sizes', () => {
  expect(assistantRunRequestSchema.parse({ prompt: 'Hello' })).toEqual({ prompt: 'Hello' });
- expect(assistantRunRequestSchema.safeParse({ prompt: 'Look', attachments: Array(4).fill({ ...ref, size: 25_000_000 }) }).success).toBe(true);
- expect(assistantRunRequestSchema.safeParse({ prompt: 'Look', attachments: Array(5).fill(ref) }).success).toBe(false);
- for (const size of [0, -1, 1.5, 25_000_001]) expect(chatAttachmentSchema.safeParse({ ...ref, size }).success).toBe(false);
+ expect(assistantRunRequestSchema.safeParse({ prompt: 'Look', attachments: Array(4).fill({ ...ref, size: chatImageMaxBytes }) }).success).toBe(true);
+ expect(assistantRunRequestSchema.safeParse({ prompt: 'Look', attachments: Array(chatMaxAttachments + 1).fill(ref) }).success).toBe(false);
+ for (const size of [0, -1, 1.5, chatImageMaxBytes + 1]) expect(chatAttachmentSchema.safeParse({ ...ref, size }).success).toBe(false);
 });
-it('rejects unsafe names and non-image references', () => {
+it('validates names and enforces the smaller cap on document references', () => {
  for (const name of ['', 'x'.repeat(256), 'a/b', 'a\\b', 'a\0b', 'a\nb', 'a\x7fb']) {
   expect(chatAttachmentSchema.safeParse({ ...ref, name }).success).toBe(false);
  }
  expect(chatAttachmentSchema.safeParse({ ...ref, name: '商品.png' }).success).toBe(true);
- expect(chatAttachmentSchema.safeParse({ ...ref, kind: 'file' }).success).toBe(false);
+ const document = { ...ref, kind: 'file', name: 'fixture.pdf' };
+ expect(chatAttachmentSchema.safeParse({ ...document, size: chatDocumentMaxBytes }).success).toBe(true);
+ expect(chatAttachmentSchema.safeParse({ ...document, size: chatDocumentMaxBytes + 1 }).success).toBe(false);
 });
 it('allows bounded current-turn image data while preserving the text context limit', () => {
  const image = { mimeType: 'image/png', data: 'AAAA'.repeat(349526) };
  expect(assistantContextSchema.safeParse({ settings, messages: [], attachments: [ref], images: Array(4).fill(image) }).success).toBe(true);
- for (const images of [[{ ...image, data: 'AAAA'.repeat(8_333_335) }], Array(5).fill(image), [{ ...image, data: '!!!!' }], [{ ...image, mimeType: 'image/gif' }]]) {
+ for (const images of [[{ ...image, data: 'AAAA'.repeat(Math.ceil(chatImageMaxBytes / 3) + 1) }], Array(5).fill(image), [{ ...image, data: '!!!!' }], [{ ...image, mimeType: 'image/gif' }]]) {
   expect(assistantContextSchema.safeParse({ settings, messages: [], images }).success).toBe(false);
  }
  expect(assistantContextSchema.safeParse({ settings, messages: Array(3).fill({ id: 'm', role: 'user', text: 'x'.repeat(65536) }) }).success).toBe(false);

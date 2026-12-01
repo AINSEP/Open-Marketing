@@ -13,6 +13,9 @@ it('published ingestion attributes the canonical asset and forwards bounded corr
   const port = createJiniGuardedAssetImport(config, { maxBytes: 1024, timeoutMs: 4000 });
   const result = value({ outcome: await port.import({ context: { ...context, runId: 'run' }, request }, { signal: controller.signal }) });
   expect(result.record.createdBy).toBe('owner'); expect(result.provenance).toEqual(provenance);
+  expect(result.record.captions).toBeNull();
+  const renditions = await config.dependencies.renditionRepo.listByAsset({ workspaceId: context.scope.workspaceId, assetId: result.record.id });
+  expect(renditions).toContainEqual(expect.objectContaining({ transformName: 'original', sha256: result.blob.sha256 }));
   expect(requests).toHaveLength(1);
   expect(requests[0].request).toEqual({ method: 'GET', url: sourceUrl, maxResponseBytes: 1024, timeoutMs: 4000,
     totalDeadlineMs: 4000, signal: controller.signal, headers: { Accept: 'image/png, image/jpeg, image/webp, image/gif, image/avif',
@@ -157,7 +160,9 @@ it('admits guarded documents at 10 MiB and refuses empty, oversized, and renamed
   expect(first.record).toMatchObject({ kind: 'document', originalFilename: 'private.markdown', source: { contentType: 'text/markdown' } });
   expect(second.record.id).not.toBe(first.record.id);
   expect(second.blob.sha256).toBe(first.blob.sha256);
-  expect(await fixture.config.dependencies.blobStore.get({ storageKey: first.blob.storageKey })).toEqual(bytesAtCap);
+  const saved = await fixture.config.dependencies.blobStore.get({ storageKey: first.blob.storageKey });
+  expect(saved?.length).toBe(bytesAtCap.length);
+  expect(Buffer.from(saved!).equals(Buffer.from(bytesAtCap))).toBe(true);
   const media = createJiniMediaAdapter({ scope: context.scope, dependencies: fixture.config.dependencies });
   expect(await media.read({ context, assetId: first.record.id, maxBytes: chatImageMaxBytes })).toMatchObject({ ok: false });
   expect(await media.read({ context: foreignContext, assetId: first.record.id, maxBytes: chatImageMaxBytes, includeDocuments: true })).toMatchObject({ ok: false });

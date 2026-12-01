@@ -24,6 +24,7 @@ export type DraftView = Draft & { readonly approval: ApprovalCardProps | null; r
 interface DeploymentOperation { readonly cardId: string; readonly operationId: string }
 export interface CampaignLaunchReviewProps { readonly operationId: string; readonly approval: ApprovalCardProps | null; readonly api: StudioApiPort; readonly runtime: StudioRuntime }
 export type AllowanceView = Allowance & { readonly dailyText: string; readonly usedText: string; readonly reservedText: string; readonly remainingText: string };
+export type GenerationAllowanceView = { readonly dailyText: string; readonly remainingText: string; readonly timezone: string };
 export type ReportView = Report & { readonly sourceText: string; readonly cacText: string; readonly restatementText: string };
 /** Display models retain API evidence verbatim alongside formatted money and card associations. */
 export interface CreativeMediaModel { readonly generations: readonly GenerationView[]; readonly assets: readonly AssetView[] }
@@ -34,6 +35,7 @@ export interface CanvasEmptyStateModel { readonly message: string; readonly link
 export interface WorkspaceCanvasModel {
   readonly rows: readonly StudioRow[]; readonly metrics: readonly StudioMetric[];
   readonly creative: CreativeMediaModel | null; readonly campaigns: CampaignSafetyModel | null; readonly operations: OperationsModel | null;
+  readonly generationAllowance: GenerationAllowanceView | null;
   readonly emptyState: CanvasEmptyStateModel | null; readonly launches: readonly CampaignLaunchReviewProps[];
 }
 const emptyStates = {
@@ -70,10 +72,15 @@ export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCan
     launches: deployments.filter(item => !draftCards.has(item.cardId)).map(item => ({ operationId: item.operationId, approval: approvalProps({ id: item.cardId, cards, props: required }), api: required.api, runtime: required.runtime })),
     rows: required.snapshot.rows[required.target] ?? [], metrics: required.snapshot.metrics.map(displayMetric),
     emptyState: canvasEmptyState({ target: required.target, pages }),
+    generationAllowance: required.target === "settings" && required.snapshot.mode === "connected" ? generationAllowanceView({ allowance: required.snapshot.allowance }) : null,
     creative: pages ? creativeView({ area: pages.creative, cards, props: required }) : null,
     campaigns: pages ? campaignView({ area: pages.campaigns, cards, operations, props: required }) : null,
     operations: pages ? operationsView({ area: pages.operations }) : null,
   };
+}
+function generationAllowanceView(required: { allowance: StudioSnapshot["allowance"] }): GenerationAllowanceView {
+  return { dailyText: formatMoney({ money: required.allowance.daily }), remainingText: formatMoney({ money: required.allowance.remaining }),
+    timezone: required.allowance.timezone };
 }
 /** Retain identities for outcome reads after a session removes a resolved card; never retain authority.
  * @returns The previous list unchanged when no deployment identity changed.

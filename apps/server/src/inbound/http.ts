@@ -228,6 +228,12 @@ function listen(required: { server: Server; host: string; port: number }): Promi
     });
 }
 
+async function listenLocal(required: { server: Server; host: string; port: number; preferredPort?: number }): Promise<Outcome<void>> {
+    if (required.port !== 0 || !required.preferredPort) return listen(required);
+    const reused = await listen({ ...required, port: required.preferredPort });
+    return reused.ok ? reused : listen(required);
+}
+
 /** Stop admission, drain connections for at most five seconds, then force-close sockets. */
 function closeListener(required: { server: Server; effects: HttpEffects }): Promise<Outcome<void>> {
     return new Promise(resolveResult => {
@@ -246,7 +252,7 @@ function closeListener(required: { server: Server; effects: HttpEffects }): Prom
  * @complexity O(1) factory space; native connections capped at 64, headers 16 KiB, request timeout 15s.
  */
 export function createNodeHttpListener(required: {
-    host: '127.0.0.1'; port: number; effects: HttpEffects; ids: IdPort; observer: ObserverPort; publicOrigin?: string;
+    host: '127.0.0.1'; port: number; preferredPort?: number; effects: HttpEffects; ids: IdPort; observer: ObserverPort; publicOrigin?: string;
 }): NodeHttpListener {
     let server: Server | undefined;
     let origin: string | null = null;
@@ -258,7 +264,7 @@ export function createNodeHttpListener(required: {
                 (incoming, outgoing) => { void dispatchRequest({ incoming, outgoing, listener, handle, observer: required.observer, ids: required.ids, publicOrigin: required.publicOrigin }); });
             server.maxConnections = 64;
             server.maxHeadersCount = 100;
-            const started = await listen({ server, host: required.host, port: required.port });
+            const started = await listenLocal({ ...required, server });
             if (!started.ok) { server.close(); server = undefined; return started; }
             const address = server.address();
             if (!address || typeof address === 'string') return localFailure({ message: 'HTTP address unavailable' });

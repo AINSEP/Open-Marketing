@@ -6,6 +6,7 @@ import './chat.css';
 import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { ChatFab } from './ChatFab.js';
+import { StudioChatSurfaces } from './chat-surfaces.js';
 
 /** Keep the shell's dock/FAB and single session alive across close/reopen and navigation. */
 export function OMChatPane(props: OMChatPaneProps) {
@@ -23,7 +24,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   return <>
     <ChatFab {...chat.fab} open={props.open} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
-      <JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
+      <StudioChatSurfaces><JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
         <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
           emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
           header={<ChatHeader chat={chat} />}
@@ -33,7 +34,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
             {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
           </div>} />
         <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
-      </JiniChatProvider>
+      </JiniChatProvider></StudioChatSurfaces>
     </aside>
   </>;
 }

@@ -203,7 +203,6 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
 async function acceptAttachments(required: { deps: Dependencies; context: CallContext; attachments?: ChatAttachmentRef[]; mode: 'sandbox' | 'model' | 'cli' }): Promise<Outcome<ChatAttachmentRef[]>> {
  const parsed = chatAttachmentsSchema.safeParse(required.attachments ?? []);
  if (!parsed.success) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
- if (parsed.data.length && required.mode === 'sandbox') return localFailure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
  const refs: ChatAttachmentRef[] = [];
  for (const ref of parsed.data) {
   const loaded = await readRunAttachment({ ...required, ref });

@@ -225,7 +225,7 @@ it('refuses bundled Agent Plugin replacement before closing the enabled runtime'
         expect(await f.binding.readOAuthMetadata({ context, pluginId: installed.id })).toEqual({ ok: true, value: null });
         const enabled = value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: installed.id, enabled: true } }) });
         expect(await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([{ ...enabled, admitted: false }]);
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([{ ...enabled, builtIn: true, admitted: false, hasCredentialCards: false }]);
         expect(value({ result: await f.binding.addons.describe({ context, kind: 'agent-plugin', id: installed.id, revision: installed.revision, skill: 'fixture-skill' }) }).instructions).toBe(markdown);
     } finally { await f.dispose(); }
 });
@@ -298,7 +298,7 @@ it('seeds bundled agent plugins disabled and preserves an operator disable acros
             await fs.writeFile(join(source, path), content);
         }
         value({ result: await f.binding.start() });
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: false, builtIn: true });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: false, builtIn: true, hasCredentialCards: false });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: true } }) });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: false } }) });
         value({ result: await bindServerAddons(f.dependencies).start() });
@@ -974,6 +974,7 @@ it('seeds a declared registry package unchanged and retains activation on restar
     const f = await fixture({});
     const dependencies = { ...f.dependencies, yamlReader: { read: ({ yaml }: { yaml: string }) => readAddonYaml({ yaml }) } };
     let binding = bindServerAddons(dependencies);
+    const upstream = new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/', import.meta.url);
     try {
         const source = join(f.root, 'content/agent-plugins/higgsfield-media');
         await fs.mkdir(source);
@@ -982,7 +983,8 @@ it('seeds a declared registry package unchanged and retains activation on restar
         await fs.copyFile(new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url), join(f.root, 'content/agent-plugin-overlays/higgsfield-media.json'));
         value({ result: await binding.start() });
         const row = value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items.find(item => item.id === 'higgsfield-media')!;
-        expect(row).toMatchObject({ name: row.id, enabled: false, builtIn: true, version: '1.1.0' });
+        const { version } = JSON.parse(await fs.readFile(new URL('plugin.json', upstream), 'utf8'));
+        expect(row).toMatchObject({ name: row.id, enabled: false, builtIn: true, version, hasCredentialCards: true });
         const cards = value({ result: await binding.readCredentialCards({ context, pluginId: row.id }) });
         expect(cards.credentialCards[0]).toMatchObject({ title: 'Connect Higgsfield', saveKind: 'oauth', pluginId: row.id });
         expect(JSON.parse(value({ result: await binding.readOAuthMetadata({ context, pluginId: row.id }) })!)).toMatchObject({ provider: { clientAuth: 'none', usesPkce: true } });
@@ -991,7 +993,6 @@ it('seeds a declared registry package unchanged and retains activation on restar
         expect(state).toMatchObject({ admitted: true, capabilities: [], metadata: { servers: { higgsfield: { riskHints: {
             generate_image: ['write', 'generation'], jobs_wait: ['read'], reveal_generation: ['write'], generate_video: ['write', 'generation'] } } } } });
         const directory = await binding.addons.packageDirectory!({ context, query: { kind: 'agent-plugin', id: row.id } });
-        const upstream = new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/', import.meta.url);
         for (const path of ['plugin.json', 'mcp.json', 'skills/higgsfield-media/SKILL.md', 'skills/higgsfield-media/references/failure-modes.md']) {
             expect(await fs.readFile(join(directory.rootDir, path))).toEqual(await fs.readFile(new URL(path, upstream)));
         }

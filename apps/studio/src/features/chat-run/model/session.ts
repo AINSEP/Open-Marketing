@@ -10,8 +10,8 @@ import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/ap
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
-import { runtimeSettings } from './runtime-selection.js';
-import type { AssistantProvider } from '@open-marketing/contracts';
+import { selectedRuntimeSettings } from './runtime-selection.js';
+import type { RuntimeSelection } from './runtime-selection.js';
 
 export interface ChatState {
   /** Changes only on history/reset/hydration, never on run acceptance or stream updates. */
@@ -62,7 +62,6 @@ export interface ChatSession {
   cancel(): Promise<void>;
   dispose(): void;
 }
-type RuntimeSelection = { provider: AssistantProvider; model: string; effort?: string } | { provider?: never; model?: never; effort: string };
 interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string> }
 interface Dependencies { frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
@@ -372,10 +371,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (input.after && !await input.after) return false;
     const previous = state.settings;
     if (disposed || !previous) return false;
-    const current = previous.settings;
-    const provider = input.selection.provider ?? (current.mode === 'cli' ? 'cli:' + current.runtimeId : current.provider);
-    if (!provider) return true;
-    const settings = runtimeSettings({ status: previous, provider, model: input.selection.model ?? current.model, effort: input.selection.effort });
+    const settings = selectedRuntimeSettings({ status: previous, selection: input.selection });
     if (!settings) return true;
     settingsRevision++;
     update({ settingsPending: true, settings: { ...previous, settings } });
@@ -652,7 +648,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     /** Serialize effort changes behind the model receipt; sends wait for the latest admitted write. */
     async selectRuntime(input) {
       if (disposed || isActive({ status: state.status }) || !required.api.setSettings || !state.settings) return;
-      if (settingsSave && input.provider !== undefined) return;
+      if (settingsSave && (input.provider !== undefined || input.sandbox)) return;
       const pending = saveRuntimeSettings({ save: required.api.setSettings, selection: input, after: settingsSave });
       settingsSave = pending;
       try { await pending; }

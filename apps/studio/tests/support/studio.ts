@@ -4,6 +4,14 @@ import { createChatSession } from "../../src/features/chat-run/index.js";
 import { createNavigationController } from "../../src/features/navigate/index.js";
 import type { BrowserRoutePort } from "../../src/features/navigate/index.js";
 import { testRuntime } from "./runtime.js";
+import { createElement } from 'react';
+import type { ReactNode } from 'react';
+import { UiKitProvider } from '@jini-ai/ui';
+import { studioUiKit } from '../../src/shared/ui/index.js';
+
+export function StudioKit({ children }: { children: ReactNode }) {
+  return createElement(UiKitProvider, { kit: studioUiKit, children });
+}
 
 /** Mirrors the production composition while retaining host effects for assertions. */
 export function testStudio() {

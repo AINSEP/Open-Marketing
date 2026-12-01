@@ -2,7 +2,8 @@
 /** Written-only parity regressions: published Jini controls + fixture server boundaries. */
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { act, cleanup, fireEvent, render as renderReact, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef } from '@open-marketing/contracts';
@@ -15,9 +16,14 @@ import { usageEvents } from '../src/features/chat-run/index.js';
 import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import { getAgentDef } from '@jini-ai/agent-runtime';
 import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
-import { testStudio } from './support/studio.js';
+import { StudioKit, testStudio } from './support/studio.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
+
+// Testing Library's render ABI takes the element directly.
+function render(element: ReactElement) {
+  return renderReact(element, { wrapper: StudioKit });
+}
 
 function status(): AssistantSettingsStatus {
   return { settings: { mode: 'model', provider: 'sample-provider-a', model: 'sample-large', connectionId: 'sample-key', effort: 'default' },
@@ -76,26 +82,32 @@ it('normalizes per-model effort without granting an unadvertised model or vendor
   expect(pickerSelection({ settings: config, runtimes: runtimeInventory({ sample: false, settings: config }) })).toEqual({ agentId: 'om-runtime:sample-provider-a', model: 'server-model' });
 });
 
-it('does not treat an unsaved fallback or server preview mode as a ready vendor route', () => {
+it('honors sandbox readiness independently of vendor selection and requires a saved selection for a model', () => {
   const config = status(), choice = { provider: 'sample-provider-a' as const, model: 'sample-large', effort: 'default' };
   config.settings.mode = 'sandbox';
-  expect(runtimeReadiness({ sample: false, status: config, selected: sampleRuntimes[0], choice }).ready).toBe(false);
+  expect(runtimeReadiness({ sample: false, status: config, choice: null }).ready).toBe(true);
   config.settings.mode = 'model';
   expect(runtimeReadiness({ sample: false, status: config, selected: sampleRuntimes[0], choice }).ready).toBe(true);
   expect(runtimeReadiness({ sample: false, status: config, selected: sampleRuntimes[1], choice: { provider: 'sample-provider-b', model: 'sample-balanced' } }).ready).toBe(false);
 });
 
-it('explains how to enable chat and disables Send in sandbox without credentials', async () => {
+it('sends through the ready sandbox without vendor credentials or settled CLI discovery', async () => {
   const host = testStudio();
   host.props.api.settings = async () => ({ ok: true, value: {
-    settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: true, status: 'sandbox', runtimes: [],
+    settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: true, status: 'sandbox',
+    runtimes: [{ ...sampleRuntimes[0], discoveryPending: true }],
   } });
+  const start = vi.spyOn(host.props.api, 'start');
   try {
     await host.props.session.refresh();
+    const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
-    expect((screen.getByPlaceholderText('Ask the assistant to do something…') as HTMLTextAreaElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Chat needs a signed-in CLI or a connected API model.').closest('[role="status"]')).toBeTruthy();
+    const composer = screen.getByPlaceholderText('Ask the assistant to do something…') as HTMLTextAreaElement;
+    expect(composer.disabled).toBe(false);
+    expect(screen.getByText(/Local sandbox · attachments are saved/).closest('[role="status"]')).toBeTruthy();
+    await user.type(composer, 'Fixture message');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ message: expect.objectContaining({ text: 'Fixture message' }) })));
   } finally { host.dispose(); }
 });
 
@@ -501,20 +513,27 @@ it('passes native registry IDs to Jini for its icons and compact model labels', 
  expect(pickerAgents({ runtimes: config.runtimes!, selection }).find(agent => agent.name === 'Codex CLI')?.id).toBe('codex');
  expect(runtimeChoice({ runtimes: config.runtimes!, selection })).toEqual({ provider: 'cli:codex', model: 'offline-model', effort: 'high' });
 });
-it('starts an empty dock on an available CLI once without inference or API credentials', async () => {
+it('keeps sandbox selected with an available CLI and can switch to the CLI and back explicitly', async () => {
  const host = testStudio(); const config = cliStatus(); const writes: AssistantSettings[] = [];
  host.props.api.settings = async () => ({ ok: true, value: config });
  host.props.api.setSettings = async input => { writes.push(input.settings); config.settings = input.settings; config.ready = true; return { ok: true, value: config }; };
  const start = vi.spyOn(host.props.api, 'start');
  try {
   await host.props.session.refresh();
-  const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  const user = userEvent.setup();
+  render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
   expect(screen.getByText('Hello! Ask me to help with your marketing.')).toBeDefined();
   expect(screen.getByRole('heading', { name: 'Open Marketing assistant' })).toBeDefined();
-  await act(async () => {});
-  expect(writes).toEqual([{ mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-model', effort: 'high', connectionId: null }]);
-  view.rerender(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: false, toggle() {} }));
-  expect(writes).toHaveLength(1); expect(start).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
+  const runtimes = screen.getByRole('button', { name: 'Choose AI runtime' });
+  expect(runtimes.title).toContain('Local sandbox');
+  await user.click(runtimes);
+  await user.click(screen.getByRole('radio', { name: /Codex CLI/ }));
+  await waitFor(() => expect(writes).toEqual([{ mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-model', effort: 'high', connectionId: null }]));
+  if (runtimes.getAttribute('aria-expanded') === 'false') await user.click(runtimes);
+  await user.click(screen.getByRole('radio', { name: /Local sandbox/ }));
+  await waitFor(() => expect(writes.at(-1)).toEqual({ mode: 'sandbox', model: 'sandbox', connectionId: null }));
+  expect(start).not.toHaveBeenCalled();
  } finally { start.mockRestore(); host.dispose(); }
 });
 it('persists CLI identity without a server credential and keeps Antigravity OFF until explicitly picked', async () => {
@@ -833,7 +852,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
  const host = testStudio(), files = imageFiles({ count: 4, prefix: 'batch' });
  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.attachments>['upload']>>>();
  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
- host.props.api.attachments = { upload: vi.fn(input => input.file === files[1] ? pending.promise : upload(input)) };
+ host.props.api.attachments = { upload: vi.fn((input: { file: File }) => input.file === files[1] ? pending.promise : upload(input)) };
  try {
   const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
   const controller = new AbortController(), second = { batchId: 'other', signal: new AbortController().signal };
@@ -844,7 +863,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
   pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture upload failed', retryable: false } });
   await expect(incoming).rejects.toThrow('Fixture upload failed');
   const delayed = Promise.withResolvers<Awaited<ReturnType<typeof upload>>>();
-  host.props.api.attachments.upload = vi.fn(input => input.file === files[0] ? delayed.promise : upload(input));
+  host.props.api.attachments.upload = vi.fn((input: { file: File }) => input.file === files[0] ? delayed.promise : upload(input));
   const aborted = uploader(files, { signal: controller.signal, batchId: 'in-flight' });
   const cancelled = expect(aborted).rejects.toThrow(/abort|cancel/i);
   controller.abort();

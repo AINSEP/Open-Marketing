@@ -18,7 +18,7 @@ import { bootServer, type BootedServer, type ServerBootIo } from '../src/composi
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { loadCliEnvironment } from '../src/composition/cli.js';
 import { bindServerDatabase } from '../src/composition/database.js';
-import { localApprover, readLocalOwner } from '../src/composition/local-auth.js';
+import { localApprover, readLocalOwner, writeLocalEndpoint } from '../src/composition/local-auth.js';
 import { runOmCli } from '../src/cli/index.js';
 import { createNodeHttpListener, serveStudioAsset } from '../src/inbound/http.js';
 import { migrationManifest } from '../src/composition/migrations.js';
@@ -207,6 +207,7 @@ it('restarts without migration drift or owner/workspace changes; isolated roots 
         await first.value.stop({});
         const restarted = await fixture.start({});
         if (!restarted.ok) throw new Error(restarted.error.message);
+        expect(new URL(restarted.value.studioUrl).origin).toBe(new URL(first.value.studioUrl).origin);
         expect(await readLocalOwner({ fs, stateRoot: fixture.stateRoot })).toEqual(credentials);
         expect(fixture.handles[1].prepare('SELECT * FROM workspace').all()).toEqual([{ owner_id: credentials.value.ownerId, workspace_id: credentials.value.workspaceId }]);
         expect(fixture.handles[1].prepare('SELECT COUNT(*) AS count FROM om_schema_migrations').get()).toEqual({ count: migrationManifest.length });
@@ -352,6 +353,22 @@ it('bind/readiness failures close SQLite and never publish another readiness lin
         expect(fixture.handles[2].open).toBe(false);
         expect(fixture.ready).toHaveLength(1);
         expect((await fetch(new URL('/health', first.value.studioUrl))).status).toBe(200);
+    } finally { await fixture.close(); }
+});
+
+it('falls back to a new ephemeral port when the remembered loopback port is occupied', async () => {
+    const fixture = await createFixture({});
+    try {
+        const first = await fixture.start({});
+        if (!first.ok) throw new Error(first.error.message);
+        const serverUrl = new URL(first.value.studioUrl).origin;
+        const stateRoot = join(fixture.directory, 'other-endpoint');
+        await fs.mkdir(stateRoot, { mode: 0o700 });
+        await writeLocalEndpoint({ fs, stateRoot, serverUrl });
+        const second = await fixture.start({ env: { OM_STATE_ROOT: stateRoot } });
+        if (!second.ok) throw new Error(second.error.message);
+        expect(new URL(second.value.studioUrl).origin).not.toBe(serverUrl);
+        expect((await fetch(new URL('/health', second.value.studioUrl))).status).toBe(200);
     } finally { await fixture.close(); }
 });
 
