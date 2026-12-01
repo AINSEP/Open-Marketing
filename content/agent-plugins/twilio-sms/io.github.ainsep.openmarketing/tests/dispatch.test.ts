@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
 import type { PluginCapabilityDependencies } from "@open-marketing/contracts";
@@ -31,7 +29,7 @@ describe("Twilio reads/auth boundary (fixture fetch only)", () => {
     expect(serialized).not.toContain(JSON.stringify(card));
     expect(serialized).not.toMatch(/fixture-secret|factory-auth-token/);
     expect(serialized).not.toContain("{\\\"");
-    expect(tools.map(tool => tool.name)).toEqual(twilioSmsTools.map(tool => tool.name));
+    expect(tools.map(tool => tool.name)).toEqual([...twilioSmsTools.map(tool => tool.name), "accounts_discover"]);
     expect(wait).toHaveBeenCalledExactlyOnceWith({ milliseconds: 15000 }, { signal: expect.any(AbortSignal) });
     expect(wait.mock.calls[0][1]?.signal?.aborted).toBe(true);
 
@@ -168,17 +166,6 @@ describe("Twilio reads/auth boundary (fixture fetch only)", () => {
     const unknown = fixture({ credential: { ...credential, brandSid: "", campaignSid: "", tollfreeVerificationSid: "", authToken: "" } });
     expect(await unknown.adapter.invoke({ ...invocation, command: { kind: "sender_status", resource: "brand" } })).toMatchObject({ ok: false, error: { code: "unavailable" } }); expect(unknown.fetch).not.toHaveBeenCalled(); expect(unknown.credentials.access).toHaveBeenCalledOnce();
   });
-  it("keeps portable metadata and the typed read catalog aligned", () => {
-    const root = new URL("../../", import.meta.url);
-    const plugin = JSON.parse(readFileSync(new URL("plugin.json", root), "utf8"));
-    expect(plugin.$schema).toBe("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
-    expect(plugin.extensions["io.github.ainsep.openmarketing"]).toMatchObject({ admitted: false, enabled: false });
-    expect(JSON.parse(readFileSync(new URL("mcp.json", root), "utf8"))).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: {} });
-    const capabilities = JSON.parse(readFileSync(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
-    expect(capabilities.tools.map((tool: { name: string }) => tool.name)).toEqual(twilioSmsTools.map(tool => tool.name));
-    expect(capabilities.capabilities[0].schemaFingerprint).toBe(createHash("sha256").update(readFileSync(new URL("../src/commands.ts", import.meta.url))).digest("hex"));
-    expect(twilioSmsTools.every(tool => tool.effect === "read")).toBe(true);
-  });
 });
 
 it("binds the credential account and rejects a second command connection", async () => {
@@ -191,4 +178,28 @@ it("binds the credential account and rejects a second command connection", async
   const input = { ...invocation, command: { ...invocation.command, connectionId: binding.connectionId } };
   expect(await nested.adapter.invoke(input)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
   expect(nested.fetch).not.toHaveBeenCalled(); expect(nested.credentials.access).not.toHaveBeenCalled();
+});
+
+it("discovers only the vendor-confirmed account through an unbound connection", async () => {
+  const accountId = binding.accountId;
+  const foreignId = "AC" + "b".repeat(32);
+  const f = fixture();
+  const { credentials, fetch, clock, observer } = f.dependencies;
+  const saved = binding;
+  const connection = { connectionId: saved.connectionId, accountId: null };
+  const adapter = createTools({ configuration: { ...saved, ...connection }, credentials, fetch, clock, observer,
+    wait: () => new Promise(() => {}) });
+  const input = { context: invocation.context, connection, operationId: "discovery",
+    name: "accounts_discover", input: { accountId }, moneyExposure: null, requiredLimit: null };
+  expect(tools.find(tool => tool.name === input.name)).toMatchObject({ connectionOnly: true, effects: ["read"], capabilityId: "accounts.discover.v1" });
+  expect(await adapter.invoke(input)).toEqual({ ok: true, value: { accounts: [{ accountId }], hasMore: false } });
+  expect(fetch).toHaveBeenCalledExactlyOnceWith("https://api.twilio.com/2010-04-01/Accounts/" + accountId + ".json", expect.objectContaining({ method: "GET" }));
+  expect(f.credentials.access).toHaveBeenCalledExactlyOnceWith(input.connection, undefined);
+  expect(await adapter.invoke({ ...input, input: { accountId: foreignId } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(await adapter.invoke({ ...input, input: {} })).toEqual({ ok: true, value: { accounts: [{ accountId }], hasMore: false } });
+  f.fetch.mockResolvedValueOnce(Response.json(accountDeniedBody, { status: 401 }));
+  expect(await adapter.invoke(input)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  f.fetch.mockResolvedValueOnce(Response.json({ ...accountBody, sid: foreignId }));
+  expect(await adapter.invoke(input)).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
 });

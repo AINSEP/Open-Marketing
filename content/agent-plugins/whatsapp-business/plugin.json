@@ -1,14 +1,15 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "whatsapp-business", "version": "0.1.0",
-  "description": "WhatsApp status reads, gated template delivery and signed STOP/status webhooks; disabled until host integration.",
+  "description": "WhatsApp account discovery, gated template delivery and signed reply, STOP and status webhooks.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "displayName": "WhatsApp Business",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "c2730e1df6c596773f457cf0a75d1ac41b88f6d588c8a275943bff7302eb4687"},
-      "version": 1, "enabled": false, "admitted": false,
+      "version": 1, "enabled": true, "admitted": true,
       "capabilities": [
+        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "whatsapp-business", "schemaFingerprint": "221477ff70add6205a5234fb6bff9b47d400a862797dd867403aeccc445b1e9b", "admitted": true, "effects": ["read"]},
         {"capabilityId": "whatsapp.read.v1", "version": 1, "pluginId": "whatsapp-business", "schemaFingerprint": "e2c04b3a9d8b4cfd5d0c870ff6db7f0e720fb1af69d7c97b4c43b7d47e8f5101", "admitted": false, "effects": ["read"]}
       ],
       "credentialCards": [
@@ -29,7 +30,7 @@
           "baseUrl": "https://graph.facebook.com",
           "saveKind": "app-credentials", "saveTarget": "whatsapp-business", "icon": "io.github.ainsep.openmarketing/assets/icon.svg",
           "fields": [{"name": "wabaId", "label": "WhatsApp Business Account ID", "required": true, "type": "string"}, {"name": "phoneNumberId", "label": "Phone number ID", "required": true, "type": "string"}],
-          "secretFields": [{"name": "accessToken", "label": "System-user access token", "required": true}, {"name": "appSecret", "label": "Meta app secret (webhook signing)", "required": false}],
+          "secretFields": [{"name": "accessToken", "label": "System-user access token", "required": true}, {"name": "appSecret", "label": "Meta app secret (webhook signing)", "required": false}, {"name": "webhookVerifyToken", "label": "Webhook verify token", "required": false}],
           "permissions": ["whatsapp_business_management", "whatsapp_business_messaging"]
         }
       ]
