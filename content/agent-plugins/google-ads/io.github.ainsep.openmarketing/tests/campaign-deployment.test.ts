@@ -4,10 +4,10 @@ import { createHash } from "node:crypto";
 import { createCapabilities, createGooglePlugin, deployCampaignPaused, readCampaignDeployment } from "../src/index.ts";
 import { campaignDeploymentReceiptSchema, campaignValidateOutputSchema, pluginConfigurationSchema } from "@open-marketing/contracts";
 import type { CampaignDeploymentReceipt } from "@open-marketing/contracts";
-import { createFixtureDependencies, createFixtureTransport, fixtureContext } from "../src/fixture.ts";
+import { createFixtureDependencies, createFixtureTransport, fixtureBinding, fixtureContext } from "../src/fixture.ts";
 import { createMemoryJournal } from "../src/memory.ts";
 import { failure, success } from "../src/schema.ts";
-import { asRecord, planDigest } from "../src/readback.ts";
+import { asRecord, conversionGoalEvidence, planDigest } from "../src/readback.ts";
 import { hostedDeploymentFixture, plan, value } from "./helpers.ts";
 import type { Receipt, SearchPlan } from "../src/index.ts";
 import type { VendorRequest } from "../src/types.ts";
@@ -177,6 +177,27 @@ test("hosted deploy with a saved claim never sends another mutate or checkpoint"
   assert.equal(f.checkpoints.length, checkpointCount);
 });
 
+test("recovers verified entity references after an ambiguous atomic commit", async () => {
+  const f = hostedDeploymentFixture();
+  f.required.plan = { ...optimizedPlan({ objective: "leads" }), additionalAds: multiAdPlan.additionalAds };
+  const fetch = f.required.dependencies.fetch;
+  f.required.dependencies = { ...f.required.dependencies, fetch: async (url, init) => {
+    const response = await fetch(url, init);
+    return String(url).endsWith("googleAds:mutate") ? Response.json({}, { status: 503 }) : response;
+  } };
+  const lost = value<CampaignDeploymentReceipt>({ outcome: await deployCampaignPaused(f.required) });
+  assert.equal(lost.status, "unknown"); assert.deepEqual(lost.entityIds, []);
+  const recovered = value<CampaignDeploymentReceipt>({ outcome: await readCampaignDeployment(f.required) });
+  const expected = [...references.filter(ref => !ref.includes("/campaignCriteria/")), "customers/1234567890/adGroupAds/301~402", "customers/1234567890/adGroupAds/301~403"].sort();
+  assert.equal(recovered.status, "acknowledged"); assert.deepEqual([...recovered.entityIds].sort(), expected);
+  assert.deepEqual(f.checkpoints.map(item => item.phase), ["dispatch", "observation"]);
+  const reloaded = value<CampaignDeploymentReceipt>({ outcome: await readCampaignDeployment({ ...f.required, saved: JSON.parse(JSON.stringify(f.required.saved)) }) });
+  assert.deepEqual(reloaded, recovered);
+  assert.equal(f.checkpoints.length, 2);
+  assert.equal(f.calls.filter(call => call.method === "mutate").length, 1);
+  assert.equal(f.writes(), 1);
+});
+
 test("hosted proximity deployment acknowledges complete readback and ignores Google's address label", async () => {
   const f = hostedDeploymentFixture(); f.required.plan = { ...plan, geoTargetIds: [], proximity };
   const fetch = f.required.dependencies.fetch!;
@@ -255,7 +276,9 @@ test("legacy create_paused rejects empty, mixed or invalid proximity geography b
 function optimizedPlan(required: { objective: "leads" | "sales" }): SearchPlan {
   const candidate = structuredClone(plan);
   delete candidate.cpcBidMicros;
-  return { ...candidate, objective: required.objective };
+  const evidence = value<{ digest: string }>({ outcome: conversionGoalEvidence({ timezone: fixtureBinding.timezone,
+    goals: ["SUBMIT_LEAD_FORM", "PURCHASE", "PAGE_VIEW"].map(category => ({ category, origin: "WEBSITE" })) }) });
+  return { ...candidate, objective: required.objective, conversionGoalDigest: evidence.digest };
 }
 
 test("legacy create_paused rejects objective plus CPC or traffic without CPC before I/O", async () => {
@@ -289,7 +312,7 @@ test(`${objective} deployment selects standard bidding and explicitly sets every
   assert.deepEqual(campaign[field], {}); assert.equal(Object.hasOwn(campaign, "manualCpc"), false);
   const group = asRecord({ value: asRecord({ value: operations[2].adGroupOperation }).create });
   assert.equal(Object.hasOwn(group, "cpcBidMicros"), false);
-  assert.deepEqual(operations.slice(-3), ["SUBMIT_LEAD_FORM", "PURCHASE", "PAGE_VIEW"].map(observed => ({ campaignConversionGoalOperation: {
+  assert.deepEqual(operations.slice(-3), ["PAGE_VIEW", "PURCHASE", "SUBMIT_LEAD_FORM"].map(observed => ({ campaignConversionGoalOperation: {
     update: { resourceName: `customers/1234567890/campaignConversionGoals/-2~${observed}~WEBSITE`, biddable: observed === category }, updateMask: "biddable",
   } })));
   const queries = calls.filter(call => call.method === "search").map(call => String(call.body.query));
@@ -421,12 +444,17 @@ for (const [label, candidate] of [
   ["postal leads", { ...optimizedPlan({ objective: "leads" }), geoTargetIds: ["101", "102"] }],
   ["proximity sales", { ...optimizedPlan({ objective: "sales" }), geoTargetIds: [], proximity }],
 ] as const) {
-  test(`real validate factory uses the identical ${label} creation body without writes or checkpoints`, async () => {
+  test(`real validate factory uses the identical ${label} creation body without writes or checkpoints even if goal rows are shuffled`, async () => {
     const f = hostedDeploymentFixture(); f.required.plan = candidate;
     const fetch = f.required.dependencies.fetch;
+    let goalReads = 0;
     f.required.dependencies = { ...f.required.dependencies, fetch: async (url, init) => {
       const response = await fetch(url, init);
-      return JSON.parse(String(init?.body)).validateOnly === true ? Response.json({}) : response;
+      const body = JSON.parse(String(init?.body));
+      if (body.validateOnly === true) return Response.json({});
+      if (!String(body.query).includes("FROM customer_conversion_goal") || ++goalReads !== 2) return response;
+      const goals = await response.json();
+      return Response.json({ results: goals.results.reverse() });
     } };
     const { scope, connectionId, accountId, pluginDigest, settings } = f.required.dependencies.configuration;
     const dependencies = { ...f.required.dependencies, configuration: pluginConfigurationSchema.parse({ scope, connectionId, accountId, pluginDigest, settings }) };
@@ -442,6 +470,51 @@ for (const [label, candidate] of [
     assert.deepEqual(bodies[0], { ...bodies[1], validateOnly: true });
   });
 }
+
+test("refuses an optimized mutate when validated goal evidence changes", async () => {
+  const f = hostedDeploymentFixture();
+  const candidate = optimizedPlan({ objective: "leads" });
+  f.required.plan = candidate;
+  const fetch = f.required.dependencies.fetch;
+  let changed = false;
+  f.required.dependencies = { ...f.required.dependencies, fetch: async (url, init) => {
+    const response = await fetch(url, init);
+    if (!changed || !String(JSON.parse(String(init?.body)).query).includes("FROM customer_conversion_goal")) return response;
+    const body = await response.json();
+    body.results.push({ customerConversionGoal: { category: "CONTACT", origin: "WEBSITE" } });
+    return Response.json(body);
+  } };
+  const { dependencies, context, connectionId, accountId, operationId } = f.required;
+  const validate = createCapabilities(dependencies)["campaign.validate.v1"];
+  const input = { context, connection: { connectionId, accountId }, input: { operationId, plan: candidate } };
+  const legacy = { ...candidate }; delete legacy.conversionGoalDigest;
+  const unfrozen = await validate({ ...input, input: { ...input.input, plan: legacy } });
+  assert.equal(unfrozen.ok, false);
+  assert.equal((await validate(input)).ok, true);
+  changed = true;
+  const result = await deployCampaignPaused(f.required);
+  assert.ok(!result.ok); assert.equal(result.error.code, "conflict");
+  assert.deepEqual(f.calls.filter(call => call.method === "mutate").map(call => call.body.validateOnly), [true]);
+  assert.deepEqual(f.checkpoints, []); assert.equal(f.writes(), 0);
+});
+
+test("refuses an optimized deployment when the resolved account timezone changes", async () => {
+  const f = hostedDeploymentFixture();
+  f.required.plan = optimizedPlan({ objective: "leads" });
+  const fetch = f.required.dependencies.fetch;
+  f.required.dependencies = { ...f.required.dependencies, fetch: async (url, init) => {
+    const response = await fetch(url, init);
+    const query = String(JSON.parse(String(init?.body)).query);
+    if (!query.includes("customer.time_zone")) return response;
+    const body = await response.json();
+    body.results[0].customer.timeZone = "UTC";
+    return Response.json(body);
+  } };
+  const result = await deployCampaignPaused(f.required);
+  assert.ok(!result.ok); assert.equal(result.error.code, "conflict");
+  assert.equal(f.calls.some(call => call.method === "mutate"), false);
+  assert.deepEqual(f.checkpoints, []);
+});
 
 for (const fault of ["http", "partialFailure", "malformed"] as const) {
   test(`validate ${fault} response fails without exposing credential or vendor text`, async () => {

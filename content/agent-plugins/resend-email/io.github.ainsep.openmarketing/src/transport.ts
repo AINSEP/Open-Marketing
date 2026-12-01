@@ -10,9 +10,6 @@ const pageSchema = z.object({ data: z.array(domainSchema).max(100), has_more: z.
 interface Prepared { input: ResendEmailInvocation; request: ResendEmailRequest; effect: EffectEnvelope }
 
 /** Inert server adapter. Boundary failures are typed, provider errors are never echoed.
- * @param required - Injected broker, fenced gateway, fetch, deadline, clock and observer.
- * @returns Read-only one-request adapter with typed failures and no retries.
- * @example createResendEmailAdapter({ configuration, gateway, credentials, fetch: hostFetch, deadline, clock, observer })
  * @complexity O(b) time/space, input<=64KiB, response<=1MiB, one 10s request.
  */
 export function createResendEmailAdapter(required: ResendEmailDependencies): ResendEmailAdapter {

@@ -21,8 +21,6 @@ import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 /** Load a verified snapshot URL's default export; import errors propagate and plugin cost is unbounded. */ export async function loadAddonModule(required: { moduleUrl: string }): Promise<unknown> { return (await import(required.moduleUrl)).default as unknown; }
-/** Bundled vendor entries expose named exports. Evaluation errors reach the redacted binding boundary. */
-export async function loadAgentPluginModule(required: { moduleUrl: string }): Promise<object> { return import(required.moduleUrl) as Promise<object>; }
 
 /** Bind standard Node effects for boot and its real temporary-file integration test.
  * Paths are supplied by composition, independent of cwd; no resource is opened by this factory.
@@ -34,7 +32,7 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
         addonFederation: createNodeFederationEffects({ fetch, stdio: input => new StdioClientTransport(input) }),
-        agentPlugins: { fetch, loadModule: loadAgentPluginModule,
+        agentPlugins: { fetch, loadModule: async ({ moduleUrl }) => import(moduleUrl) as Promise<object>,
             async moduleDigest({ moduleUrl }) { return createHash('sha256').update(await readLocalFile({ fs, path: fileURLToPath(moduleUrl), maxBytes: 8388608 })).digest('hex'); },
             async wait(input, options) {
             if (!Number.isInteger(input.milliseconds) || input.milliseconds < 0 || input.milliseconds > 60000)

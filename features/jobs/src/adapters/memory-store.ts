@@ -69,7 +69,11 @@ export function createMemoryOutboxStore(required: { maxJobs?: number; initialJob
             validateCompletion({ fence, completion });
             const job = jobs.get(fence.id);
             if (!job || !isFenced({ job, fence })) return false;
-            save({ ...job, ...completion, leaseToken: null, leaseExpiresAt: null });
+            if (completion.state === "deferred" && job.attempts === 0) return false;
+            const update = completion.state === "deferred"
+                ? { state: "retry" as const, availableAt: completion.until, attempts: job.attempts - 1 }
+                : completion;
+            save({ ...job, ...update, leaseToken: null, leaseExpiresAt: null });
             return true;
         },
         async get(input): Promise<OutboxJob | null> {

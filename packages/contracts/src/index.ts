@@ -1,13 +1,13 @@
 /** Pure OM protocol/value public API. */
 export { captureEventSchema, recentEventsSchema } from './telemetry/index.js';
 export type { CaptureEvent, RecentEvents } from './telemetry/index.js';
-export { PROTOCOL_VERSION, runGrantMetadataSchema, startRunSchema, cancelRunSchema, eventCursorSchema, runEventSchema, eventSubscriptionSchema } from "./agent/index.js";
+export { runGrantMetadataSchema, startRunSchema, cancelRunSchema, eventCursorSchema, runEventSchema, eventSubscriptionSchema } from "./agent/index.js";
 export type { RunGrantMetadata, ServiceControlCredential, StartRunRequest, CancelRunRequest, RunEvent, EventSubscription, RunReceipt, CancellationReceipt, AgentHealth } from "./agent/index.js";
 export { navigationTargetSchema, navigationActionSchema, navigationResultSchema, approvalChoiceSchema, confirmationCardSchema, approvalResponseSchema, mcpRequestSchema, chatMessageSchema } from "./api/index.js";
 export type { NavigationTarget, NavigationAction, NavigationResult, ConfirmationCard, ApprovalResponse, OmMcpRequest, ChatMessage } from "./api/index.js";
 export { effectCategorySchema, moneyExposureSchema, dailyLimitRequirementSchema, effectEnvelopeSchema, capabilityEnvelopeSchema, generationCostQuoteSchema, generationAllowanceSettingsSchema, DEFAULT_GENERATION_ALLOWANCE, generationApprovalRequirementSchema, haltStopRequestSchema, measurementGrantSchema } from "./capabilities/index.js";
 export type { EffectCategory, MoneyExposure, DailyLimitRequirement, EffectEnvelope, CapabilityEnvelope, GenerationCostQuote, GenerationAllowanceSettings, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, MeasurementGrant } from "./capabilities/index.js";
-export { idSchema, epochSchema, digestSchema, moneySchema, timeWindowSchema, scopeSchema, principalSchema, appErrorSchema, callContextSchema, pageQuerySchema, notImplemented, parseBoundary } from "./values/index.js";
+export { idSchema, epochSchema, digestSchema, moneySchema, timeWindowSchema, validTimezone, scopeSchema, principalSchema, appErrorSchema, callContextSchema, pageQuerySchema, notImplemented, parseBoundary } from "./values/index.js";
 export type { AppError, Outcome, Scope, Principal, Money, TimeWindow, OperationId, CallContext, ServiceContext, CallOptions, ClockPort, IdPort, ObserverEvent, ObserverPort, PageQuery, Page } from "./values/index.js";
 export { addonNavigationTargetSchema, chatAttachmentSchema, studioNavigationTargetSchema, boundedJsonSchema, assistantSettingsSchema, assistantSettingsStatusSchema, assistantRunRequestSchema, conversationSummarySchema, conversationListSchema, conversationSchema, conversationReadSchema, assistantContextSchema, toolDescriptorSchema, toolSearchSchema, toolCallSchema, toolResultSchema, toolOperationSchema } from "./api/index.js";
 export type { AddonNavigationTarget, ChatAttachmentRef, StudioNavigationTarget, AssistantSettings, AssistantSettingsStatus, AssistantRunRequest, ConversationSummary, ConversationList, Conversation, ConversationRead, AssistantContext, ToolDescriptor, ToolSearch, ToolCall, ToolResult, ToolOperation } from "./api/index.js";
@@ -43,7 +43,7 @@ export interface SqlSession extends UnitOfWork {
 
 export { mediaStatusSchema, mediaItemSchema, mediaPageSchema, mediaDetailsSchema } from './api/index.js';
 export type { MediaItem, MediaPage, MediaDetails } from './api/index.js';
-export { assistantUsageSchema, assistantProviderSchema, assistantRuntimeSchema, modelProtocolSchema } from './api/index.js';
+export { assistantUsageSchema, assistantProviderSchema, modelProtocolSchema } from './api/index.js';
 export type { AssistantProvider, AssistantUsage, ModelProtocol } from './api/index.js';
 export { modelProviderSchema } from './addons/index.js';
 export type { ModelProvider } from './addons/index.js';

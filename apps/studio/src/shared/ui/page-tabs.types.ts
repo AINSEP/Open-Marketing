@@ -8,6 +8,6 @@ export interface PageSection {
 }
 export interface PageTabsProps {
   readonly page: string;
-  readonly tabs: readonly [PageSection, ...PageSection[]];
+  readonly tabs: readonly [PageSection, ...PageSection[], PageSection];
 }
 

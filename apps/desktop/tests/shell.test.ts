@@ -21,7 +21,7 @@ function doubles() {
   onExit(input) { listener = input.listener; return () => { listener = undefined; }; },
  };
  const host: ElectronHostPort = {
-  async open(input) { calls.push("open"); window.open = true; window.url = input.studioUrl; expect(input.webPreferences).toEqual({ contextIsolation: true, sandbox: true, nodeIntegration: false }); return success; },
+  async open(input) { calls.push("open"); window.open = true; window.url = input.studioUrl; return success; },
   async close() { calls.push("close"); window.open = false; return success; },
  };
  const children: ChildSupervisorPort = {

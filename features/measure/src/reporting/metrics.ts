@@ -3,14 +3,12 @@ import { appErrorSchema, callContextSchema, campaignKeySchema, epochSchema, idSc
 import type { AppError, CallContext, CallOptions, CampaignKey, MetricBatch, ObserverPort, Outcome } from "@open-marketing/contracts";
 
 /** Each outbox invocation owns one account/grain and at most 31 calendar days. */
-export const METRICS_SYNC_JOB = "measure.sync_metrics";
 export const reportingDaysSchema = reportMetricsInputSchema.shape.days.refine(days => Date.parse(days.end) - Date.parse(days.start) <= 31 * 86400000);
 // Server-generated ASCII IDs have the same simple tie order in memory and SQLite.
 const syncIdSchema = idSchema.regex(/^[\x21-\x7e]+$/);
 export const metricSyncRequestSchema = z.strictObject({ syncId: syncIdSchema, pluginId: idSchema, connectionId: idSchema, accountId: idSchema, input: reportMetricsInputSchema.extend({ days: reportingDaysSchema }) });
 export type MetricSyncRequest = z.infer<typeof metricSyncRequestSchema>;
-export const metricSyncReceiptSchema = z.strictObject({ syncId: idSchema, status: z.enum(["stored", "existing"]) });
-export type MetricSyncReceipt = z.infer<typeof metricSyncReceiptSchema>;
+export type MetricSyncReceipt = { syncId: string; status: "stored" | "existing" };
 export const campaignResultsQuerySchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema, days: reportingDaysSchema });
 export type CampaignResultsQuery = z.infer<typeof campaignResultsQuerySchema>;
 export const metricsReadSchema = z.strictObject({ context: callContextSchema, query: campaignResultsQuerySchema.extend({ grain: metricGrainSchema }) });

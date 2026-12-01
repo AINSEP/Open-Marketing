@@ -119,7 +119,6 @@ function secureWindow(required: { window: BrowserWindow; origin: string }): void
 
 /** One caller-selected session and window per app instance, with no preload/IPC.
  * Close destroys an in-flight load. Load failures destroy the window and return safe errors.
- * @example host.open({ studioUrl, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
  * @complexity O(1) state, excluding Electron I/O and response header copying.
  */
 export function createElectronHost(required: ElectronEffects & { partition: string }): ElectronHostPort {

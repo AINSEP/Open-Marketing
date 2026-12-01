@@ -63,7 +63,9 @@ async function restRequest(required: { binding: Pick<AccountBinding, "scope" | "
   const headers = credentialHeaders({ credential: credential.value, manager });
   const response = await sendRequest({ ...required, binding: binding.value, headers });
   if (!response.ok) return response;
-  if (!manager && deferQuota({ response: response.value, pacing: required.pacing })) return failure({ code: "limit_exceeded", message: "Google Ads asked OM to wait before another read" });
+  if (!manager && deferQuota({ response: response.value, pacing: required.pacing })) {
+    return { ok: false, error: { code: "limit_exceeded", retryable: true, message: "Google Ads asked OM to wait before another read" } };
+  }
   if (response.value.status < 200 || response.value.status >= 300) return failure({ code: "unavailable", message: "Google request failed; reconciliation may be required" });
   return success({ value: response.value.body });
 }

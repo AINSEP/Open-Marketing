@@ -155,10 +155,10 @@ async function assertCurrent(required: { dependencies: VendorDependencies; conte
 async function guardedFetch(required: { dependencies: VendorDependencies; context: CallContext; pluginId: string; pin: PinnedModule; signal: AbortSignal;
     input: Parameters<typeof fetch>[0]; init?: RequestInit }): Promise<Response> {
     const { dependencies } = required;
-    const raw = required.input instanceof Request ? required.input.url : String(required.input);
+    const request = required.input instanceof Request ? required.input : undefined;
+    const raw = request?.url ?? String(required.input);
     const url = dependencies.http.guard.assertSafeUrl({ raw, label: 'token endpoint' });
     const provider = dependencies.providers.get(required.pluginId);
-    const request = required.input instanceof Request ? required.input : undefined;
     if (!provider || url.origin !== new URL(provider.provider.tokenEndpoint).origin) throw admissionError({});
     const safeUrl = z.object({ username: z.literal(''), password: z.literal(''), hash: z.literal('') }).safeParse(url);
     const safeRequest = z.object({ method: z.literal('GET').default('GET'), requestMethod: z.literal('GET').optional(), body: z.undefined(), requestBody: z.null().optional(), redirect: z.literal('error').optional() })
@@ -167,7 +167,7 @@ async function guardedFetch(required: { dependencies: VendorDependencies; contex
     if (!dependencies.http.pluginExchangeGet) throw admissionError({});
     const headers = new Headers({ 'x-om-correlation-id': required.context.correlationId, 'x-om-trace-id': required.context.traceId });
     if (required.context.runId) headers.set('x-om-run-id', required.context.runId);
-    const signals = [required.signal, required.init?.signal, required.input instanceof Request ? required.input.signal : undefined]
+    const signals = [required.signal, required.init?.signal, request?.signal]
         .filter((signal): signal is AbortSignal => !!signal);
     const signal = AbortSignal.any(signals);
     let succeeded = false;

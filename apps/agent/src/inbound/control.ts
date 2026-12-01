@@ -45,9 +45,8 @@ async function eventControl(required: { request: HttpRequest; runtime: JiniRunti
 }
 /** HTTP query scalars are strings; shared runtime callers may already supply numbers. */
 function convertQuery(required: { input: object }): unknown {
- const query = Object.fromEntries(Object.entries(required.input).map(([key, value]) =>
+ return Object.fromEntries(Object.entries(required.input).map(([key, value]) =>
   [key, (key === 'after' || key === 'limit') && typeof value === 'string' && /^\d{1,16}$/.test(value) ? Number(value) : value]));
- return query;
 }
 /** Acknowledgements reflect runtime outcomes; unavailable runtimes still return their typed error. */
 function runtimeResponse(required: { outcome: Outcome<unknown> }): HttpResponse {
@@ -64,7 +63,6 @@ async function inventoryControl(required: { request: HttpRequest; runtime: JiniR
  return runtimeResponse({ outcome: await required.runtime.inventory?.({ refresh: query.value.refresh === 'true' }) ?? notImplemented({ operation: 'agent.cli.inventory' }) });
 }
 
-/** Validate start payloads at the control boundary before runtime admission. */
 async function startControl(required: { request: HttpRequest; runtime: JiniRuntimePort }): Promise<HttpResponse> {
  const parsed = parseBoundary({ schema: startRunSchema, input: required.request.body });
  if (!parsed.ok) return { status: 400, body: parsed };

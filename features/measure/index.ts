@@ -27,7 +27,7 @@ export type { AttributionSummary, ConversionDispatcher, ConversionDispatchRecord
 export type { Outcome, CallContext, CallOptions, ClockPort, IdPort, Scope, ConfirmationCard, HaltStopRequest, HaltStopPermit, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, MeasurementGrant } from "@open-marketing/contracts";
 export type { MeasurePrivacyPort } from "./src/ports.js";
 export { createMemoryMeasureRepo } from "./src/adapters/memory-repo.js";
-export { METRICS_SYNC_JOB, metricSyncRequestSchema, metricSyncReceiptSchema, campaignResultsQuerySchema, metricDaySchema, verifiedLeadCountsSchema } from "./src/reporting/metrics.js";
+export { metricSyncRequestSchema, campaignResultsQuerySchema, metricDaySchema, verifiedLeadCountsSchema } from "./src/reporting/metrics.js";
 export type { MetricSyncRequest, MetricSyncReceipt, CampaignResultsQuery, MetricDay, MetricsRepoPort, VerifiedLeadCounts, VerifiedLeadCountsPort } from "./src/reporting/metrics.js";
 export { syncMetrics } from "./src/reporting/metrics-sync.js";
 export { campaignResults, campaignResultsSchema } from "./src/reporting/campaign-results.js";

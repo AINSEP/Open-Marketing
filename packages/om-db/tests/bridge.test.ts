@@ -160,7 +160,7 @@ describe('checked SQLite decoding', () => {
 
 describe('kernel ownership and cleanup', () => {
     it('fails closed when a SQLite pool omits its kernel', async () => {
-        const pool: PgPool = { dialect: 'sqlite', async connect() { throw new Error('must not connect'); } };
+        const pool: PgPool = { async connect() { throw new Error('must not connect'); } };
         await expect(withTransaction({ pool, work: async () => 1 })).rejects.toMatchObject({ code: 'kernel_required' });
     });
     it('joins real Jini queries and rolls back both consumers on a root denial', async () => {

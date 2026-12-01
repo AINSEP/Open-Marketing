@@ -1,7 +1,6 @@
-import type { CallContext, ClockPort, IdPort, Outcome } from "@open-marketing/contracts";
+import type { CallContext, ClockPort, IdPort, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import { idSchema } from "@open-marketing/contracts";
 import type { DomainIntentTransactionPort, JobRequest, JobReceipt } from "./types.js";
-import type { JobsSqlDatabase, JobsSqlSession } from "./sql-types.js";
 import { prepareJob, storeFailure } from "./repository.js";
 import { enqueueSqlJob } from "./sql-queries.js";
 import { jobFailure } from "./errors.js";
@@ -10,13 +9,13 @@ import { decodeJob } from "./schema.js";
  * The callback MUST be idempotent for intentId and verify the domain operation identity on existing receipts.
  */
 export interface DomainIntentSqlWriter {
-    write(required: { session: JobsSqlSession; context: CallContext; intentId: string; job: JobRequest; receipt: JobReceipt }): Promise<Outcome<void>>;
+    write(required: { session: SqlSession; context: CallContext; intentId: string; job: JobRequest; receipt: JobReceipt }): Promise<Outcome<void>>;
 }
 /** Domain intent and enqueue use one serialized DB transaction/connection. Failed writer/insert/journal rolls both back.
  * @example createDomainIntentTransaction({ database, writer, clock, ids })
  * @complexity Bounded JSON validation plus enqueue SQL and injected domain SQL in one transaction.
  */
-export function createDomainIntentTransaction(required: { database: JobsSqlDatabase; writer: DomainIntentSqlWriter; clock: ClockPort; ids: IdPort; maxJobs?: number }): DomainIntentTransactionPort {
+export function createDomainIntentTransaction(required: { database: UnitOfWork; writer: DomainIntentSqlWriter; clock: ClockPort; ids: IdPort; maxJobs?: number }): DomainIntentTransactionPort {
     const maxJobs = required.maxJobs ?? 10000;
     if (!Number.isSafeInteger(maxJobs) || maxJobs < 1 || maxJobs > 100000) throw new RangeError("Invalid outbox capacity");
     return {

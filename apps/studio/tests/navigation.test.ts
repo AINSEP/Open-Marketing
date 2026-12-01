@@ -42,14 +42,13 @@ it("a changed target with the same action ID is rejected and a superseded action
   route.rendered({ target: "creative" }); expect(await second).toEqual({ status: "completed", actionId: "second", target: "creative" }); route.dispose();
 });
 
-it("keeps literal grouped destinations, distinct icons, and Creative available without SOON", async () => {
+it("keeps literal grouped destinations and distinct icons", async () => {
   const { NAV_GROUPS, ROUTES, NAV_ICONS } = await import("../src/shared/navigation/index.js");
   expect(NAV_GROUPS.map(group => group.label)).toEqual(["WORKSPACE", "ADD-ONS", "SYSTEM"]);
   const targets = NAV_GROUPS.flatMap(group => group.targets);
   expect(targets).toEqual(["workspaces", "creative", "media-library", "campaigns", "measure", "activity",
     "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "settings", "appearance"]);
   expect(new Set(targets).size).toBe(11);
-  expect(targets.filter(target => ROUTES[target].soon)).toEqual([]);
   expect(new Set(targets.map(target => ROUTES[target].icon)).size).toBe(11);
   expect(NAV_ICONS.assistant).toContain('<path d="M12 8V4H8" />');
   expect(NAV_ICONS.assistant).toContain('<rect width="16" height="12" x="4" y="8" rx="2" />');

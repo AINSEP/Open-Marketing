@@ -50,7 +50,7 @@ export function useLaunchSummary(required: { card: unknown }) {
   };
 }
 /** Currency units are formatted independently; never combine destinations or imply a spending cap. */
-function summaryMoney(required: { money: { currency: string; minorUnits: number } }): string {
+export function summaryMoney(required: { money: { currency: string; minorUnits: number } }): string {
   try {
     const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: required.money.currency });
     return format.format(required.money.minorUnits / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));

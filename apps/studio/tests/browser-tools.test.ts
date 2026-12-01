@@ -411,7 +411,7 @@ it('discovers actual results controls while retaining the business catalog requi
  const root = document.createElement('main'); document.body.append(root);
  const view = render(createElement(MeasurePage, { api, runtime: host.runtime }), { container: root });
  const binding = createStudioPageDriver({ dom: { root, pages: {} },
-  browser: { selection: { candidateSelector: '[data-agent-element]', excludedAncestorSelector: '[data-agent-private], #om-chat, .approval-card' }, reducedMotion: () => true, scroll() {}, timers: host.runtime.timers, highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 100 },
+  browser: { reducedMotion: () => true, scroll() {}, timers: host.runtime.timers, highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 100 },
   runtime: host.runtime, currentRun: () => ({ runId: 'run', expiresAt: 301000 }), localWriteHandles: new Set() });
  try {
   await waitFor(() => expect(root.querySelector('[data-agent-element="measure-on-account"]')).toBeTruthy());

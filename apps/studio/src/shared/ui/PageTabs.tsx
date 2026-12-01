@@ -9,11 +9,6 @@ export type { PageSection, PageTabsProps } from './page-tabs.types.js';
 
 /** Chrome-shaped section tabs. Panels stay mounted so form state survives switching. */
 export function PageTabs(props: PageTabsProps) {
-  if (props.tabs.length === 1) return <>{props.tabs[0].content}</>;
-  return <TabbedPage {...props} />;
-}
-
-function TabbedPage(props: PageTabsProps) {
   const tabs = usePageTabs(props);
   const id = useId();
   const views = sectionViews({ props, state: tabs, id });

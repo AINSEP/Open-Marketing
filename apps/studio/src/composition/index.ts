@@ -63,9 +63,7 @@ function studioPageBinding(required: { frontend: NonNullable<StudioAppDependenci
   const frontend = required.frontend;
   return createStudioPageDriver({ dom: { root: frontend.root, pages: Object.fromEntries(Object.entries(ROUTES).map(([page, route]) =>
     [page, { label: route.label, navigate: () => frontend.navigate({ page: page as StudioNavigationTarget }) }])) },
-    browser: { root: frontend.root, selection: { candidateSelector: '[data-agent-element]', excludedAncestorSelector: '[data-agent-private], #om-chat, .approval-card' },
-      allowPath: input => Object.hasOwn(ROUTES, input.path.slice(1)), navigate: input => frontend.navigate({ page: input.path.slice(1) as StudioNavigationTarget }),
-      reducedMotion: frontend.reducedMotion, scroll: frontend.scroll, timers: required.runtime.timers,
+    browser: { reducedMotion: frontend.reducedMotion, scroll: frontend.scroll, timers: required.runtime.timers,
       highlightClass: 'agent-highlight', fadeAnimationName: 'agent-highlight-fade', cleanupFallbackMs: 3000 },
     runtime: required.runtime, currentRun: required.currentRun, localWriteHandles: new Set(['appearance-mode',
       ...THEMES.map(theme => 'appearance-theme-' + theme.id), ...Object.keys(ACCENTS).map(accent => 'appearance-accent-' + accent)]) });

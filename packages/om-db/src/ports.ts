@@ -22,8 +22,6 @@ export interface PgClient extends PgQueryable {
 }
 /** Caller owns pool construction, connection timeout, shutdown and credentials. */
 export interface PgPool {
-    /** Compatibility name retained; SQLite serializes writers with BEGIN IMMEDIATE. */
-    dialect?: 'sqlite';
     /** Required: composition injects the ONE kernel shared with Jini repositories. */
     kernel?: StorageKernel<unknown>;
     connect(): Promise<PgClient>;

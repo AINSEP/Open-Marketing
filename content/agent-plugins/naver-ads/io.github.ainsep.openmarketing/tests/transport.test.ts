@@ -113,9 +113,3 @@ describe("Naver read transport", () => {
     expect(captured.signal?.aborted).toBe(true); expect(deadline.signal.aborted).toBe(false);
   });
 });
-
-it("reads using configuration without obsolete credential identity or admission fields", async () => {
-  const f = fixture();
-  expect(Object.keys(f.dependencies.configuration).sort()).toEqual(["accountId", "connectionId", "scope"]);
-  expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: true });
-});

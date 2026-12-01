@@ -20,7 +20,7 @@ export interface NodeHttpListener extends HttpListenerPort { origin(required: Re
  */
 function requestMetadata(required: { incoming: IncomingMessage; signal: AbortSignal }): Outcome<HttpRequest> {
     const incoming = required.incoming;
-    if (!allowedMethod({ method: incoming.method, url: incoming.url })) return localFailure({ code: 'invalid_input', message: 'Only GET and POST are supported' });
+    if (!allowedMethod({ method: incoming.method, url: incoming.url })) return localFailure({ code: 'invalid_input', message: 'Only GET, POST and DELETE on supported resources are allowed' });
     if (!incoming.url || incoming.url.length > 4096 || !incoming.url.startsWith('/') || incoming.url.startsWith('//')) {
         return localFailure({ code: 'invalid_input', message: 'Invalid request target' });
     }
@@ -43,10 +43,10 @@ function requestMetadata(required: { incoming: IncomingMessage; signal: AbortSig
     } catch { return localFailure({ code: 'invalid_input', message: 'Invalid request URL' }); }
 }
 
-/** GET/POST everywhere; DELETE only for the exact public withdrawal path. @complexity O(1). */
+/** GET/POST everywhere; DELETE for public withdrawal and individual owner conversations. */
 function allowedMethod(required: { method: string | undefined; url: string | undefined }): boolean {
     if (required.method === 'GET' || required.method === 'POST') return true;
-    return required.method === 'DELETE' && required.url === '/c';
+    return required.method === 'DELETE' && (required.url === '/c' || /^\/api\/conversations\/[^/?#\\]+$/.test(required.url ?? ''));
 }
 
 /** Raw image uploads and image-bearing model requests have explicit bounds; ordinary JSON stays at 128 KiB. */

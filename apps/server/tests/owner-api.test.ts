@@ -170,6 +170,63 @@ it.each([false, true])('rejects forged and missing trusted approvers on catalog=
     } finally { await fixture.close(); }
 });
 
+it('preserves typed expiry over the owner answer endpoint and keeps standalone cards answerable', async () => {
+    const fixture = await ownerFixture({});
+    try {
+        const unused = async () => { throw new Error('Unexpected fixture call'); };
+        const expired = { code: 'expired', message: 'Approval card expired', retryable: false } as const;
+        const unavailable = { code: 'unavailable', message: 'Operation store unavailable', retryable: false } as const;
+        const answer = vi.fn(async () => ({ ok: false as const, error: expired }));
+        fixture.services.tools = {
+            async card({ operationId }) {
+                if (operationId === 'managed') return { ok: true, value: null };
+                if (operationId === 'lookup-error') return { ok: false, error: unavailable };
+                return { ok: false, error: { code: 'forbidden', message: 'Operation unavailable in run scope', retryable: false } };
+            },
+            answer, list: unused, describe: unused, dispatch: unused, operation: unused, restore: unused, cancel: unused, dispose: unused,
+        };
+        const managed = { cardId: 'retained-card', operationId: 'managed', argumentsDigest: 'a'.repeat(64), choice: 'allow' };
+        const path = '/api/safety/approvals/' + managed.cardId + '/answer';
+        const reply = await fixture.post({ path, body: managed });
+        expect(reply.status).toBe(409);
+        expect(await reply.json()).toEqual({ ok: false, error: expired });
+        expect(answer).toHaveBeenCalledExactlyOnceWith({ context: fixture.context, approver: fixture.approver, response: managed });
+        const failed = await fixture.post({ path, body: { ...managed, operationId: 'lookup-error' } });
+        expect(failed.status).toBe(503);
+        expect(await failed.json()).toEqual({ ok: false, error: unavailable });
+        expect(fixture.answers).toEqual([]);
+        const card = value({ result: await fixture.confirmations.present({ context: fixture.context, request: effect({ operationId: 'standalone' }) }) });
+        const standalone = await fixture.post({ path: '/api/safety/approvals/' + card.cardId + '/answer', body: {
+            cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+        } });
+        expect(standalone.status).toBe(200);
+        expect(fixture.answers).toHaveLength(1);
+        expect(answer).toHaveBeenCalledTimes(1);
+    } finally { await fixture.close(); }
+});
+
+it('distinguishes the UTF-8 prompt cap from the JSON body cap', async () => {
+    const fixture = await ownerFixture({});
+    const start = vi.fn(async () => ({ ok: true as const, value: { runId: 'fixture-run', status: 'pending' as const } }));
+    const unused = async () => { throw new Error('Unexpected fixture call'); };
+    fixture.services.runs = { start, events: unused, cancel: unused };
+    try {
+        const path = '/api/runs';
+        for (const prompt of ['a'.repeat(65536), '😀'.repeat(16384)])
+            expect((await fixture.post({ path, body: { prompt } })).status).toBe(200);
+        for (const prompt of ['中'.repeat(21846), ' \t\n']) {
+            const reply = await fixture.post({ path, body: { prompt } });
+            expect(reply.status).toBe(400);
+            expect(await reply.json()).toEqual({ ok: false, error: { code: 'invalid_input',
+                message: 'Prompt must contain text and be at most 65,536 UTF-8 bytes.', retryable: false } });
+        }
+        const tooLarge = await fixture.post({ path, body: { prompt: '\u0000'.repeat(24000) } });
+        expect(tooLarge.status).toBe(413);
+        expect(await tooLarge.json()).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+        expect(start).toHaveBeenCalledTimes(2);
+    } finally { await fixture.close(); }
+});
+
 it('authenticates before reading bodies and records only a local halt while remote stop remains pending', async () => {
     const fixture = await ownerFixture({});
     try {
@@ -325,6 +382,32 @@ async function attachmentRunFixture() {
         cli() { modelContext = { settings: { mode: 'cli', model: 'fixture-model', runtimeId: 'fixture-cli', provider: 'fixture-plugin', connectionId: null }, messages: [] }; },
         sandbox() { modelContext = { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, messages: [] }; } };
 }
+
+it('deletes exactly one scoped conversation through native HTTP', async () => {
+    const fixture = await attachmentRunFixture();
+    fixture.services.conversations = fixture.conversations;
+    try {
+        const collection = '/api/conversations';
+        const created = await fixture.post({ path: collection, body: {} });
+        expect(created.status).toBe(200);
+        const local = (await created.json()).value.conversationId;
+        const foreign = value({ result: await fixture.conversations.create({ context: fixture.otherContext }) });
+        const target = collection + '/' + local;
+        const headers = { authorization: 'Bearer ' + fixture.token };
+        expect((await fetch(fixture.origin + target, { method: 'DELETE' })).status).toBe(401);
+        expect((await fetch(fixture.origin + target, { method: 'DELETE', headers: { ...headers, origin: 'https://foreign.example' } })).status).toBe(403);
+        expect((await fetch(fixture.origin + target + '/rename', { method: 'DELETE', headers })).status).toBe(400);
+        await (await fetch(fixture.origin + collection + '/' + foreign.conversationId, { method: 'DELETE', headers })).json();
+        expect((await fixture.get({ path: target })).status).toBe(200);
+        const deleted = await fetch(fixture.origin + target, { method: 'DELETE', headers });
+        expect(deleted.status).toBe(200);
+        expect(await deleted.json()).toEqual({ ok: true, value: { deleted: true } });
+        expect((await fixture.get({ path: target })).status).toBe(403);
+        expect((await (await fixture.get({ path: collection })).json()).value.items).toEqual([]);
+        const foreignPage = value({ result: await fixture.conversations.list({ context: fixture.otherContext, query: { limit: 10 } }) });
+        expect(foreignPage.items).toEqual([expect.objectContaining({ conversationId: foreign.conversationId })]);
+    } finally { await fixture.close(); }
+});
 it('lets the owner browse, edit, trash, restore and delete media over HTTP', async () => {
     const f = await attachmentRunFixture();
     f.services.mediaLibrary = f.media;

@@ -18,12 +18,17 @@ const MAX_BYTES = 33554432;
 export async function decodeAddonUpload(required: { upload: AddonUpload; archiveReader: ArchiveReaderPort }, optional?: CallOptions): Promise<Outcome<DecodedAddon>> {
     const parsed = parseBoundary({ schema: addonUploadSchema, input: required.upload });
     if (!parsed.ok) return parsed;
-    if (optional?.signal?.aborted) return uploadFailure({ code: 'cancelled' });
+    if (optional?.signal?.aborted) return uploadFailure({ code: 'cancelled', message: 'Add-on upload cancelled' });
     try {
         const files = parsed.value.kind === 'files' ? decodeFiles({ upload: parsed.value })
             : await decodeArchive({ bytes: Buffer.from(parsed.value.base64, 'base64'), archiveReader: required.archiveReader }, optional);
         return detectAddonRoot({ files });
-    } catch { return uploadFailure({ code: 'invalid_input' }); }
+    } catch {
+        if (optional?.signal?.aborted) return uploadFailure({ code: 'cancelled', message: 'Add-on upload cancelled' });
+        return uploadFailure({ code: 'invalid_input', message: parsed.value.kind === 'zip'
+            ? 'Use a valid ZIP with safe paths and files within the upload limits.'
+            : 'Check the uploaded file paths and size limits.' });
+    }
 }
 
 function decodeFiles(required: { upload: Extract<AddonUpload, { kind: 'files' }> }): Map<string, Uint8Array> {
@@ -81,10 +86,10 @@ function appendFile(required: { files: Map<string, Uint8Array>; path: string; by
 function detectAddonRoot(required: { files: Map<string, Uint8Array> }): Outcome<DecodedAddon> {
     const markers = [...required.files.keys()].filter(path => /(^|\/)(jini\.plugin\.json|plugin\.json)$/.test(path));
     const candidates = markers.length ? markers : [...required.files.keys()].filter(path => /(^|\/)SKILL\.md$/.test(path));
-    if (candidates.length !== 1) return uploadFailure({ code: 'invalid_input' });
+    if (candidates.length !== 1) return uploadFailure({ code: 'invalid_input', message: 'Include exactly one add-on package root.' });
     const marker = candidates[0];
     const prefix = marker.slice(0, marker.lastIndexOf('/') + 1);
-    if ([...required.files.keys()].some(path => !path.startsWith(prefix))) return uploadFailure({ code: 'invalid_input' });
+    if ([...required.files.keys()].some(path => !path.startsWith(prefix))) return uploadFailure({ code: 'invalid_input', message: 'Keep all uploaded files inside the add-on package root.' });
     const files = new Map([...required.files].map(([path, bytes]) => [path.slice(prefix.length), bytes]));
     const kind = marker.endsWith('jini.plugin.json') ? 'plugin' : marker.endsWith('plugin.json') ? 'agent-plugin' : 'skill';
     const hash = createHash('sha256');
@@ -106,6 +111,6 @@ export function addonAgentArchiveReader(required: { files: AddonFiles }): AgentP
     } };
 }
 
-function uploadFailure(required: { code: 'invalid_input' | 'cancelled' }): Outcome<never> {
-    return { ok: false, error: { code: required.code, message: 'Invalid or ambiguous add-on upload', retryable: false } };
+function uploadFailure(required: { code: 'invalid_input' | 'cancelled'; message: string }): Outcome<never> {
+    return { ok: false, error: { ...required, retryable: false } };
 }

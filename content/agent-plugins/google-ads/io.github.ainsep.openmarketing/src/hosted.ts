@@ -142,9 +142,8 @@ export async function validateCampaignDeployment(required: { dependencies: Plugi
   if (!configured.ok) return configured;
   const { binding, transport, plan, context: serviceContext } = configured.value;
   const operationId = input.value.operationId;
-  const prepared = await prepareCreation({ dependencies: { binding, transport, clock: required.dependencies.clock,
-    journal: { claim: unavailable, append: unavailable, get: unavailable, findCampaign: unavailable },
-    authority: { dispatch: unavailable, billing: unavailable } }, context: serviceContext, call: { name: "create_paused", arguments: { operationId, plan } } });
+  const prepared = await prepareCreation({ dependencies: { binding, transport, clock: required.dependencies.clock },
+    context: serviceContext, call: { name: "create_paused", arguments: { operationId, plan } } });
   if (!prepared.ok) return prepared;
   const response = await transport.request({ method: "mutate", body: { mutateOperations: prepared.value.operations, partialFailure: false, validateOnly: true }, context: serviceContext, operationId });
   if (!response.ok) return response;

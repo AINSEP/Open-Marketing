@@ -12,7 +12,7 @@ Official [accounts](https://developers.kakao.com/docs/en/kakaomoment/ad-account)
 - Permit null account **only** for Kakao `list_accounts`, retaining scoped plugin/connection ownership. Other reads require the bound account. Recheck live admission and ownership after awaited credential access, at actual egress; append existing audit with run/correlation/trace IDs.
 - Append Kakao to root `om:build-plugins`; resolve workspace/lockfile only if needed. Pins match LinkedIn; no install or shared edit was performed here.
 - Consume `tests/contract/dispatch-suite.ts` from `apps/server/tests/agent-plugin-backends.test.ts` using the real host fixture. The lane consumes it with a synthetic broker; real-host B1 evidence remains pending.
-- Record reporting availability and unsupported deployment in `apps/server/src/om-tool-coverage.ts`. DS2 owns all studio changes. Reuse existing generic HTTP/CLI/MCP surfaces.
+- Assert reporting availability and unsupported deployment during integration. Follow the direct [server catalog assertions](../../../apps/server/tests/catalog-composition.test.ts). DS2 owns all studio changes. Reuse existing generic HTTP/CLI/MCP surfaces.
 - TestRunner must run fixtures, shared host suite, build and om:check after integration. This run writes tests only and runs one package typecheck. No live calls, migrations, commits or pushes.
 
 ## Limits and review notes

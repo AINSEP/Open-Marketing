@@ -4,7 +4,7 @@ import { addonListRequestSchema, addonListSchema, addonSummarySchema, addonUnins
 import type { AddonKind, AddonList, AddonSummary, AddonUninstallReceipt, CallContext, CallOptions,
     InstallAddon, Outcome, SetAddonEnabled, UninstallAddon } from '@open-marketing/contracts';
 import type { AddonDependencies, AddonRepository, PreparedAddon, PluginService } from './types.js';
-import { addonBoundary, addonFailure, attempt, reconciliationFailure } from './results.js';
+import { addonBoundary, addonFailure, attempt, installRefusal, reconciliationFailure } from './results.js';
 
 /** Inert binding. Scope mutation overlap is refused, without another queue or outbox.
  * Every failed enable persists closed state and unregisters runtime resources before returning.
@@ -64,8 +64,10 @@ async function performInstall(required: { context: CallContext; request: Install
     const replay = rows.find(row => row.kind === decoded.value.kind && row.revision === decoded.value.revision);
     if (replay) return { ok: true, value: replay };
     const backend = required.dependencies.packages[decoded.value.kind];
-    const prepared = await backend.prepare({ context: required.context, ...decoded.value }).catch(() => undefined);
-    if (!prepared) return addonFailure({ code: 'conflict' });
+    const preparation = await backend.prepare({ context: required.context, ...decoded.value })
+        .then(value => ({ ok: true as const, value }), error => installRefusal({ error }) ?? addonFailure({ code: 'conflict' }));
+    if (!preparation.ok) return preparation;
+    const prepared = preparation.value;
     const summary = parseBoundary({ schema: addonSummarySchema, input: { ...prepared.summary, enabled: false } });
     if (!summary.ok) return summary;
     if (summary.value.kind !== decoded.value.kind || summary.value.revision !== decoded.value.revision) return addonFailure({ code: 'conflict' });
@@ -78,7 +80,8 @@ async function performInstall(required: { context: CallContext; request: Install
 async function publishInstall(required: { context: CallContext; dependencies: AddonDependencies; rows: AddonSummary[]; prepared: PreparedAddon; addon: AddonSummary }, optional?: CallOptions): Promise<Outcome<AddonSummary>> {
     const { prepared, addon } = required;
     const previous = required.rows.find(row => row.kind === addon.kind && row.id === addon.id);
-    if (previous?.revision === addon.revision) return { ok: true, value: previous };
+    if (addon.kind === 'agent-plugin' && previous?.version === addon.version)
+        return addonFailure({ code: 'conflict', message: 'Change the version to update this plugin.' });
     if (!previous && required.rows.length >= 1000) return addonFailure({ code: 'limit_exceeded' });
     if (optional?.signal?.aborted) return addonFailure({ code: 'cancelled' });
     const operationId = required.dependencies.ids.next({});
@@ -90,7 +93,8 @@ async function publishInstall(required: { context: CallContext; dependencies: Ad
     }
     if (optional?.signal?.aborted) return addonFailure({ code: 'cancelled' });
     return attempt({ run: async () => {
-        await prepared.commit({ previous });
+        try { await prepared.commit({ previous }); }
+        catch (error) { return installRefusal({ error }) ?? reconciliationFailure(); }
         await required.dependencies.repo.save({ context: required.context, addon });
         const completed = await required.dependencies.audit.record({ context: required.context, pluginId: addon.id, operationId, operation: 'install.completed' }, optional);
         return completed.ok ? { ok: true, value: addon } : reconciliationFailure();

@@ -18,7 +18,6 @@ import { runOmSiteGuide, siteGuideInputSchema } from '../src/site-guide.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
-import { generateOmToolCoverage } from '../src/om-tool-coverage.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {
@@ -376,8 +375,7 @@ describe('OM site guide', () => {
             }
             expect(stdout[0]).toContain('site_guide'); expect(stdout[1]).toContain('"effects":["read"]'); expect(stdout[2]).toContain('"operation":"overview"');
             const definitions = value({ outcome: await f.definitions({ context: owner }) });
-            expect(generateOmToolCoverage({ definitions }).find(row => row.tool === 'site_guide')).toMatchObject({ status: 'connected', policy: 'read' });
-            expect(generateOmToolCoverage({ definitions }).find(row => row.mcp === 'jini://site-guide')).toMatchObject({ status: 'connected' });
+            expect(definitions.find(tool => tool.name === 'site_guide')?.policy).toBe('read');
             expect(value({ outcome: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
         } finally { await f.tools.dispose({}); }
     });

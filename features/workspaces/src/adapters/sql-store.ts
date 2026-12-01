@@ -19,15 +19,10 @@ function readBindings(required: { rows: readonly unknown[]; max: number }): Acco
   return rows.map(row => ({ id: row.id, scope: { ownerId: row.owner_id, workspaceId: row.workspace_id }, connectionId: row.connection_id, externalAccountId: row.external_account_id }));
 }
 
-/** Decode at most one binding; malformed SQL output throws to the repository boundary. @complexity O(1). */
-function readBinding(required: { rows: readonly unknown[] }): AccountBinding | null {
-  return readBindings({ rows: required.rows, max: 1 })[0] ?? null;
-}
-
 /** Parameterized account lookup, always qualified by full scope. @complexity O(log n) with indexes. */
 async function findBinding(required: { db: WorkspaceSqlSession; scope: Scope; externalAccountId: string }): Promise<AccountBinding | null> {
   const result = await required.db.query({ text: "SELECT id, owner_id, workspace_id, connection_id, external_account_id FROM workspace_account_binding WHERE owner_id = $1 AND workspace_id = $2 AND external_account_id = $3 LIMIT 1", values: [required.scope.ownerId, required.scope.workspaceId, required.externalAccountId] });
-  return readBinding(result);
+  return readBindings({ rows: result.rows, max: 1 })[0] ?? null;
 }
 
 /** Records that a connection belongs to this workspace, once the caller has proved it can use it. @complexity O(log n). */
@@ -48,31 +43,25 @@ async function bindTransaction(required: { db: WorkspaceSqlSession; binding: Acc
   return { ok: true as const, value: byAccount };
 }
 
-/** SQL store uses only the injected DB-shaped port; does not open a driver, provision authority,
- * migrate or start a service. @complexity O(1) construction, O(log n) indexed operations.
- */
-export function createSqlStore(required: { db: WorkspaceSqlDatabase }): WorkspaceStore {
-  return {
-    async hasWorkspace({ scope }) {
-      const result = await required.db.query({ text: "SELECT 1 AS found FROM workspace WHERE owner_id = $1 AND workspace_id = $2 LIMIT 1", values: [scope.ownerId, scope.workspaceId] });
-      return z.array(existsRowSchema).max(1).parse(result.rows).length === 1;
-    },
-    async bind({ binding }) {
-      return required.db.transaction({ work: ({ session }) => bindTransaction({ db: session, binding }) });
-    },
-    async find(input) { return findBinding({ db: required.db, ...input }); },
-    /** Scope-qualified primary-key seek; decode at most limit rows. @complexity O(log n + p), p <=101. */
-    async list({ scope, after, limit }) {
-      const result = await required.db.query({ text: "SELECT id, owner_id, workspace_id, connection_id, external_account_id FROM workspace_account_binding WHERE owner_id = $1 AND workspace_id = $2 AND ($3 IS NULL OR id > $3) ORDER BY id LIMIT $4", values: [scope.ownerId, scope.workspaceId, after ?? null, limit] });
-      return readBindings({ rows: result.rows, max: limit });
-    },
-  };
-}
-
 /** Persistent adapter for both repository and scoped lookup. Factory is inert; migrations are
  * never applied here. @example createSqlWorkspaceRepo({ db: serverDbAdapter })
  * @complexity O(1) construction, fixed indexed SQL queries per operation.
  */
-export function createSqlWorkspaceRepo(required: { db: WorkspaceSqlDatabase }, optional?: { observer?: ObserverPort }): WorkspaceRepository {
-  return createRepository({ store: createSqlStore({ db: required.db }) }, optional);
+export function createSqlWorkspaceRepo({ db }: { db: WorkspaceSqlDatabase }, optional?: { observer?: ObserverPort }): WorkspaceRepository {
+  const store: WorkspaceStore = {
+    async hasWorkspace({ scope }) {
+      const result = await db.query({ text: "SELECT 1 AS found FROM workspace WHERE owner_id = $1 AND workspace_id = $2 LIMIT 1", values: [scope.ownerId, scope.workspaceId] });
+      return z.array(existsRowSchema).max(1).parse(result.rows).length === 1;
+    },
+    async bind({ binding }) {
+      return db.transaction({ work: ({ session }) => bindTransaction({ db: session, binding }) });
+    },
+    async find(input) { return findBinding({ db, ...input }); },
+    /** Scope-qualified primary-key seek; decode at most limit rows. @complexity O(log n + p), p <=101. */
+    async list({ scope, after, limit }) {
+      const result = await db.query({ text: "SELECT id, owner_id, workspace_id, connection_id, external_account_id FROM workspace_account_binding WHERE owner_id = $1 AND workspace_id = $2 AND ($3 IS NULL OR id > $3) ORDER BY id LIMIT $4", values: [scope.ownerId, scope.workspaceId, after ?? null, limit] });
+      return readBindings({ rows: result.rows, max: limit });
+    },
+  };
+  return createRepository({ store }, optional);
 }

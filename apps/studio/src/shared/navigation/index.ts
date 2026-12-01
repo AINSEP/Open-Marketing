@@ -85,7 +85,7 @@ export const NAV_ICONS = {
 } as const;
 
 /** Explicit routes; agent text and arbitrary URLs never become navigation. */
-export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; description: string; icon: string; soon?: boolean }>> = {
+export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; description: string; icon: string }>> = {
   workspaces: { label: "Overview", description: "A clear view of your marketing workspace.", icon: NAV_ICONS.overview },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
   "media-library": { label: "Media", description: "Your images and their details.", icon: NAV_ICONS.media },
@@ -101,8 +101,6 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/addons/skills": { label: "Skills", description: "Upload and manage instructions for the assistant.", icon: NAV_ICONS.skills },
   "/addons/integrations": { label: "Integrations", description: "Save access tokens and manage connected accounts.", icon: NAV_ICONS.integrations },
 };
-export const NAVIGATION: readonly NavigationTarget[] = ["workspaces", "creative", "media-library", "campaigns", "measure", "connections", "activity", "settings"];
-export const ADDON_NAVIGATION: readonly AddonNavigationTarget[] = addonNavigationTargetSchema.options;
 /** Narrow shared route names without admitting arbitrary paths. */
 export function isAddonTarget(required: { target: StudioNavigationTarget }): required is { target: AddonNavigationTarget } {
   return addonNavigationTargetSchema.safeParse(required.target).success;
@@ -113,7 +111,7 @@ export function isCanvasTarget(required: { target: StudioNavigationTarget }): re
   return navigationTargetSchema.safeParse(required.target).success;
 }
 
-/** Navigation stays literal and preview links remain reachable, including SOON rows. */
+/** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
   { label: "WORKSPACE", targets: ["workspaces", "creative", "media-library", "campaigns", "measure", "activity"] },
   { label: "ADD-ONS", targets: ["/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },

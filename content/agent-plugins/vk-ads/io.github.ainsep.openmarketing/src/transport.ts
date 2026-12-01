@@ -32,7 +32,7 @@ export function createVkAdsAdapter(required: VkDependencies): VkAdsAdapter {
       signal = signal ? AbortSignal.any([signal, deadline]) : deadline;
       const token = await resolveToken(runtime, { signal });
       result = token.ok ? await read(runtime, { signal, token: token.value }) : token;
-    } catch { result = failure({ code: transportFailure({ signal }) }); }
+    } catch { result = failure({ code: signal?.aborted ? "cancelled" : "unavailable" }); }
     observe({ ...runtime, result });
     return result;
   } };
@@ -125,18 +125,14 @@ function rejection(required: { status: number }): AppError["code"] {
   if (required.status === 403) return "forbidden";
   return "unavailable";
 }
-function transportFailure(required: CallOptions): AppError["code"] {
-  return required.signal?.aborted ? "cancelled" : "unavailable";
-}
-
 /** Recheck binding/expiry at each actual egress; host effects own admission, including after async credential access. */
-function preflight(required: Runtime & { token?: VkToken }, optional: CallOptions): Outcome<void> {
+function preflight(required: Runtime & { token: VkToken }, optional: CallOptions): Outcome<void> {
   const { dependencies, prepared, token } = required;
   if (!sameBinding({ first: dependencies.configuration, second: prepared.configuration })) return failure({ code: "forbidden" });
   if (optional.signal?.aborted) return failure({ code: "cancelled" });
   const now = dependencies.clock.now({});
   if (!epochSchema.safeParse(now).success) return failure({ code: "invalid_input" });
-  if (token && !currentToken({ token, now }).ok) return failure({ code: "expired" });
+  if (!currentToken({ token, now }).ok) return failure({ code: "expired" });
   return { ok: true, value: undefined };
 }
 function sameBinding(required: { first: VkConfiguration; second: VkConfiguration }): boolean {

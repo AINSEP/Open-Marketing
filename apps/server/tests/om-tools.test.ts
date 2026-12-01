@@ -21,7 +21,6 @@ import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import { buildOmToolDefinitions, createOmTools, discoveryTools, toolInputSchema, toolPolicy } from '../src/om-tools.js';
 import type { EffectRequest, PlatformLimitEvidence } from '@open-marketing/safety';
 import type { OmFeatureServices, OmToolDefinition } from '../src/om-tools.js';
-import { generateOmToolCoverage, ownerRouteDisposition } from '../src/om-tool-coverage.js';
 import { handleIntegrationRequest } from '../src/inbound/integrations.js';
 import type { Integrations } from '../src/integrations.js';
 import { routes } from '../src/cli/http.js';
@@ -112,7 +111,6 @@ it('exposes tracking setup/readiness as schema-bound read tools through owner HT
         expect(response).toMatchObject({ status: 200, body: { ok: true, value: { status: 'completed', output: { source, campaignUrlTemplates: [] } } } });
         expect(await tools.dispatch({ context: owner, call: { name: 'om_tracking_readiness', input: { destinationUrl: 'https://site.example', fallbackSlug: 'lead' }, operationId: 'tracking-readiness' } }))
             .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'missing', heartbeatAt: null, fallbackUrl: null } } });
-        expect(generateOmToolCoverage({ definitions }).find(row => row.tool === snippet.name)).toMatchObject({ studio: 'Measure setup and chat via execute_tool', cli: 'om tools list/show/call' });
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
@@ -360,7 +358,12 @@ it('binds durable canonical media, crop cache and evidence through all four cata
     f.services.media = bind();
     try {
         const definitions = value({ result: await buildOmToolDefinitions({ context: owner, services: f.services }) });
-        expect(generateOmToolCoverage({ definitions }).filter(row => row.needs === 'MEDIA_DEPENDENCY_COMPOSITION')).toEqual([]);
+        expect(definitions).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: 'om_media_list', policy: 'read' }),
+            expect.objectContaining({ name: 'om_media_import', policy: 'write' }),
+            expect.objectContaining({ name: 'om_media_crop', policy: 'write' }),
+            expect.objectContaining({ name: 'om_media_record_provenance', policy: 'write' }),
+        ]));
         expect(await f.approve({ name: 'om_media_import', input: { request: f.request } })).toMatchObject({ status: 'completed', output: { provenance: f.request.provenance } });
         const asset = value({ result: await f.services.media.list({ context: owner, query: { limit: 5 } }) }).items[0];
         expect(asset.record).toMatchObject({ kind: 'media', originalFilename: 'image.png' });
@@ -452,10 +455,34 @@ it('cancellation and expiry void cards before a late owner answer can execute', 
         const card = value({ result: await f.tools.card({ context: agent, operationId: f.call.operationId }) })!;
         if (interruption === 'cancel') await f.revoke(); else f.advance();
         const result = await f.tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
-        expect(result.ok).toBe(false); expect(f.effects).toEqual([]);
+        expect(result).toMatchObject({ ok: false, error: { code: interruption === 'expiry' ? 'expired' : 'conflict' } });
+        expect(f.effects).toEqual([]);
         expect(value({ result: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
         await f.tools.dispose({});
     }
+});
+
+it('returns expired for a linked managed card after cleanup with zero dispatch', async () => {
+    const f = fixture({});
+    value({ result: await f.tools.dispatch({ context: agent, call: f.call }) });
+    const lookup = { context: owner, operationId: f.call.operationId };
+    const card = value({ result: await f.tools.card(lookup) })!;
+    f.advance();
+    expect(await f.tools.card(lookup)).toEqual({ ok: true, value: null });
+    expect(await f.services.confirmations.get({ context: owner, cardId: card.cardId })).toEqual({ ok: true, value: null });
+
+    const response: ApprovalResponse = { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' };
+    const answer = { context: owner, approver: f.services.approver!, response };
+    expect(await f.tools.answer(answer)).toMatchObject({ ok: false, error: { code: 'expired', retryable: false } });
+    for (const changes of [{ cardId: 'other-card' }, { argumentsDigest: '0'.repeat(64) }]) {
+        expect(await f.tools.answer({ ...answer, response: { ...response, ...changes } }))
+            .toMatchObject({ ok: false, error: { code: 'conflict' } });
+    }
+    expect(await f.tools.answer({ ...answer, response: { ...response, operationId: 'other-operation' } }))
+        .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    expect(f.answers).toEqual([]);
+    expect(f.effects).toEqual([]);
+    await f.tools.dispose({});
 });
 
 it('requires fresh approval after a source revision changes or disappears', async () => {
@@ -560,6 +587,31 @@ it('MCP initializes/lists the declared discovery tools and validates arguments a
     await f.tools.dispose({});
 });
 
+it('hides unavailable tools from agent MCP discovery while keeping the owner catalog', async () => {
+    const f = fixture({});
+    const unavailable = { ...f.definition, name: 'fixture_unavailable', unavailableReason: 'Fixture is disconnected' };
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
+        async definitions() { return { ok: true, value: [unavailable, f.definition] }; } });
+    async function discover(input: { name: string; arguments: unknown }) {
+        const response = await handleOmRequest({ ...f, tools, request: { method: 'POST', path: '/api/agent/v1/mcp',
+            body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call', params: input } } });
+        expect(response.status).toBe(200);
+        const rpc = response.body as { result: { content: { text: string }[] } };
+        return JSON.parse(rpc.result.content[0].text) as Outcome<unknown>;
+    }
+    try {
+        const services = { ...f.services, tools };
+        expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools' } }))
+            .toMatchObject({ status: 200, body: { ok: true, value: [{ name: unavailable.name }, { name: f.definition.name }] } });
+        expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools/describe/' + unavailable.name } }))
+            .toMatchObject({ status: 200, body: { ok: true, value: { name: unavailable.name } } });
+        expect.soft(await discover({ name: 'search_tools', arguments: { query: 'fixture', limit: 1 } }))
+            .toMatchObject({ ok: true, value: [{ name: f.definition.name }] });
+        expect.soft(await discover({ name: 'describe_tool', arguments: { name: unavailable.name } }))
+            .toMatchObject({ ok: false, error: { code: 'not_implemented', message: 'Tool is not connected' } });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
 it('bounds pending operation retention and revokes every retained card on disposal', async () => {
     const f = fixture({}); const results: Outcome<ToolResult>[] = [];
     for (let index = 0; index < 257; index++) results.push(await f.tools.dispatch({ context: agent, call: { ...f.call, operationId: 'bounded-' + index } }));
@@ -575,32 +627,18 @@ it('bounds pending operation retention and revokes every retained card on dispos
     expect((await f.tools.dispatch({ context: agent, call: f.call })).ok).toBe(false);
 });
 
-it('generates checked route/capability coverage from declarations, with explicit future gaps', async () => {
+it('builds valid catalog descriptors, excludes recursive runs and binds mail settings when supplied', async () => {
     const f = fixture({}); const definitions = value({ result: await buildOmToolDefinitions({ context: owner, services: f.services }) });
-    const rows = generateOmToolCoverage({ definitions });
-    expect(Object.keys(ownerRouteDisposition).sort()).toEqual(Object.keys(routes).sort());
-    expect(ownerRouteDisposition).toMatchObject({ integrationPluginSecretStatus: 'catalog', chartProviders: 'catalog', mailProvider: 'catalog', setMailProvider: 'catalog' });
-    expect(rows.filter(row => row.capability === 'Mail provider selection')).toEqual([
-        expect.objectContaining({ access: 'read', policy: 'read', status: 'NEEDS', needs: 'FEATURE_COMPOSITION' }),
-        expect.objectContaining({ access: 'write', policy: 'write', status: 'NEEDS', needs: 'FEATURE_COMPOSITION' }),
-    ]);
-    for (const route of Object.values(routes)) expect(rows.some(row => row.http === route.path)).toBe(true);
-    expect(rows.filter(row => row.tool).map(row => row.tool)).toEqual([...definitions, ...discoveryTools].map(tool => tool.name));
-    expect(definitions.every(tool => toolDescriptorSchema.safeParse({ name: tool.name, description: tool.description, effects: tool.effects, inputSchema: tool.inputSchema }).success)).toBe(true);
-    expect(definitions.some(tool => tool.name === 'om_runs_create' || tool.name === 'om_runs_start')).toBe(false);
-    expect(definitions.map(tool => tool.name)).toEqual(expect.arrayContaining(['om_conversations_list', 'om_conversations_get', 'om_conversations_create', 'om_runs_events', 'om_runs_cancel']));
-    expect(rows.some(row => row.status === 'NEEDS' && row.capability === 'Advertising hosted binding')).toBe(true);
-    expect(rows.find(row => row.capability === 'Paused/draft campaign creation')?.policy).toBe('write');
-    expect(rows.find(row => row.capability === 'Campaign launch')?.policy).toBe('spend');
-    expect(rows.filter(row => row.tool).every(row => row.cli === 'om tools list/show/call')).toBe(true);
-    expect(rows.filter(row => row.status === 'NEEDS').every(row => !!row.needs && !!row.reason)).toBe(true);
+    for (const { name, description, effects, inputSchema } of definitions) {
+        expect(toolDescriptorSchema.safeParse({ name, description, effects, inputSchema }).success, name).toBe(true);
+    }
+    const names = definitions.map(tool => tool.name);
+    for (const name of ['om_runs_create', 'om_runs_start', 'om_mail_provider_get', 'om_mail_provider_set']) expect(names).not.toContain(name);
+    expect(names).toEqual(expect.arrayContaining(['om_conversations_list', 'om_conversations_get', 'om_conversations_create', 'om_runs_events', 'om_runs_cancel']));
     const mailDefinitions = value({ result: await buildOmToolDefinitions({ context: owner, services: f.services,
         providerSettings: { unit: { transaction: vi.fn() }, addons: { list: vi.fn() }, agentPluginState: vi.fn() } }) });
-    expect(mailDefinitions.find(tool => tool.name === 'om_mail_provider_set')!.ownerOnly).toBe(true);
-    expect(generateOmToolCoverage({ definitions: mailDefinitions }).filter(row => row.capability === 'Mail provider selection')).toEqual([
-        expect.objectContaining({ tool: 'om_mail_provider_get', access: 'read', policy: 'read', status: 'connected', http: routes.mailProvider.path }),
-        expect.objectContaining({ tool: 'om_mail_provider_set', access: 'write', policy: 'write', status: 'connected', http: routes.setMailProvider.path }),
-    ]);
+    expect(mailDefinitions.find(tool => tool.name === 'om_mail_provider_get')).toMatchObject({ policy: 'read', ownerRoute: 'mailProvider' });
+    expect(mailDefinitions.find(tool => tool.name === 'om_mail_provider_set')).toMatchObject({ policy: 'write', ownerRoute: 'setMailProvider', ownerOnly: true });
     await f.tools.dispose({});
 });
 
@@ -886,9 +924,6 @@ it('consumes D2 management/source schemas and redacts structured third-party fai
         expect(JSON.stringify(failing)).not.toContain('sk-fixture');
         const badDiscovery = await buildOmToolDefinitions({ context: owner, services: f.services, addons: addonFixture({ failure: true }) });
         expect(JSON.stringify(badDiscovery)).not.toContain('sk-fixture'); expect(badDiscovery.ok).toBe(false);
-        const rows = generateOmToolCoverage({ definitions });
-        expect(rows.find(row => row.tool === source.name)).toMatchObject({ status: 'connected', policy: 'read', cli: 'om tools list/show/call' });
-        expect(rows.filter(row => row.status === 'NEEDS').every(row => !!row.reason && !!row.needs)).toBe(true);
     } finally { await f.tools.dispose({}); }
 });
 
@@ -916,7 +951,6 @@ it('binds contact writes to the public service and requests an exact destructive
         expect(card.classification).toBe('destructive'); expect(card.allowedChoices).toEqual(['allow', 'cancel']);
         value({ result: await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
         expect(value({ result: await contacts.resolve({ context: owner, identifier: { kind: 'email', raw: 'two@example.test' } }) }).subjectId).toBe(subjects[0]);
-        expect(generateOmToolCoverage({ definitions }).some(row => row.capability === 'Contact upsert' && row.status === 'NEEDS')).toBe(false);
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
@@ -1085,13 +1119,13 @@ it('renders only after the one owner approval and returns the real browser ackno
     expect(await f.tools.operation({ context: agent, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'rendered', runId: 'run' } } });
     await f.tools.dispatch({ context: agent, call }); expect(f.delivered).toHaveLength(1); await f.tools.dispose({});
 });
-it('keeps missing browser transport explicit in coverage and never creates a page approval', async () => {
+it('reports missing browser transport and never creates a page approval', async () => {
     const f = fixture({}); const definitions = buildUiToolDefinitions({ runtime: null });
     const tools = createOmTools({ ...f, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>, authorize: () => ({ ok: true, value: undefined }),
         async definitions() { return { ok: true, value: definitions }; } });
     const result = await tools.dispatch({ context: agent, call: { name: 'page.click', input: { handle: 'save' }, operationId: 'page' } });
     expect(result).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
-    expect(generateOmToolCoverage({ definitions }).find(row => row.tool === 'page.click')).toMatchObject({ status: 'NEEDS', needs: 'A5_FRONTEND_COMPOSITION' });
+    expect(definitions.find(tool => tool.name === 'page.click')?.unavailableReason).toContain('no authenticated frontend-session transport');
     expect(value({ result: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
     await tools.dispose({}); await f.tools.dispose({});
 });
@@ -1554,8 +1588,6 @@ it('routes OAuth HTTP and assistant starts through one write card and keeps call
         expect(starts).toHaveLength(2);
         expect(starts[1]).toMatchObject({ principal: owner.principal, runId: agent.runId, scope: agent.scope });
         expect(await tools.dispatch({ context: agent, call: { name: 'integrations_oauth_status', input: { transactionId: 'sign-in' }, operationId: 'status' } })).toMatchObject({ value: { status: 'completed', output: { status: 'pending' } } });
-        expect(generateOmToolCoverage({ definitions }).find(row => row.tool === start.name)).toMatchObject({ http: routes.integrationOAuthStart.path, policy: 'write', status: 'connected' });
-        expect(ownerRouteDisposition.integrationOAuthCallback).toContain('codes never enter assistant');
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
@@ -1621,8 +1653,6 @@ it('shares owner-only measurement grant cards across the HTTP/CLI/assistant disp
         const names = ['om_measure_grants_list', 'om_measure_grant', 'om_measure_revoke_grant'];
         expect(definitions.filter(tool => names.includes(tool.name)).map(tool => tool.name)).toEqual(names);
         for (const name of names.slice(1)) expect(definitions.find(tool => tool.name === name)!.ownerOnly).toBe(true);
-        expect(generateOmToolCoverage({ definitions }).filter(row => row.tool && names.includes(row.tool)).map(row => row.studio))
-            .toEqual(names.map(() => 'Integrations and chat via execute_tool'));
         for (const choice of ['cancel', 'allow'] as const) {
             const operationId = 'grant-' + choice;
             const response = await handleOwnerRequest({ context: owner, services: f.services, request: { method: 'POST', path: '/api/tools/call',
@@ -1652,6 +1682,7 @@ it('exposes conversion settings reads and requires a fresh exact owner card for 
         authorize: () => ({ ok: true, value: undefined }), definitions: input => buildOmToolDefinitions({ ...input, services: f.services, addons }) });
     try {
         const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services, addons }) });
+        expect(definitions.find(tool => tool.name === 'integrations_conversion_settings_get')).toMatchObject({ policy: 'read', ownerRoute: 'integrationConversionSettings' });
         expect(definitions.find(tool => tool.name === 'integrations_conversion_settings_set')).toMatchObject({ ownerOnly: true, policy: 'write', ownerRoute: 'setIntegrationConversionSettings' });
         expect(await tools.dispatch({ context: agent, call: { name: 'integrations_conversion_settings_get', operationId: 'conversion-read', input: { pluginId: status.pluginId } } })).toMatchObject({ ok: true, value: { status: 'completed', output: status } });
         for (const operationId of ['conversion-save-one', 'conversion-save-two']) {
@@ -1664,10 +1695,6 @@ it('exposes conversion settings reads and requires a fresh exact owner card for 
             expect(await tools.answer({ context: owner, approver: f.services.approver!, response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
         }
         expect(writes).toEqual([expect.objectContaining(owner), expect.objectContaining(owner)]);
-        expect(generateOmToolCoverage({ definitions })).toEqual(expect.arrayContaining([
-            expect.objectContaining({ tool: 'integrations_conversion_settings_get', http: routes.integrationConversionSettings.path }),
-            expect.objectContaining({ tool: 'integrations_conversion_settings_set', http: routes.setIntegrationConversionSettings.path }),
-        ]));
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 

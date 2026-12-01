@@ -40,7 +40,7 @@ function projectedEfforts(required: { efforts: readonly RuntimeReasoningOption[]
  return required.efforts.filter(effort => required.supportsEffort || effort.id === 'default').slice(0, 8).map(effort => ({ id: effort.id, label: effort.label.slice(0, 80) }));
 }
 /** Reject a stale/unusable selection before bridge preparation and before any inference spawn. */
-export function validateCliSelection(required: { input: CliInput; inventory: CliInventory; native: NativeAgentRuntime }): void {
+function validateCliSelection(required: { input: CliInput; inventory: CliInventory; native: NativeAgentRuntime }): void {
  const launch = cliLaunchSchema.safeParse(required.input.context.cliLaunch);
  const selection = required.input.context.settings;
  if (!launch.success || launch.data.runtimeId !== selection.runtimeId || launch.data.pluginId !== selection.provider) throw { code: 'unavailable', category: 'unsupported_policy' };

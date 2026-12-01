@@ -40,7 +40,8 @@ type CreateContext = Parameters<MailProviderModule["create"]>[0];
 /** Server holds the subject lane and rechecks current consent, suppression, grant/caps and
  * exact delivery identity through execute. Missing/denied authority never reaches HTTP. */
 type MailAuthority = (required: { input: SesMailRequest; execute: () => Promise<MailerSendResult> }, optional?: MailerOptional) => Promise<MailerSendResult>;
-type ProviderArgs = { clock: ClockPort; configuration: SesMailConfiguration; authority: MailAuthority;
+type SenderArgs = { clock: ClockPort; configuration: SesMailConfiguration; authority: MailAuthority };
+type ProviderArgs = SenderArgs & {
   fetch: typeof globalThis.fetch; deadlineSignal: (required: { timeoutMs: number }) => AbortSignal };
 type FeedbackArgs = ProviderArgs & { certificate: { url: string; value: X509Certificate; expiresAt: number } | null };
 
@@ -58,13 +59,8 @@ export function createAmazonSesMailProvider(required: ProviderArgs): MailProvide
   return { id: "amazon_ses", label: "Amazon SES", credentialKeys: ["token"],
     capabilities: { hosted: true, feedback: true, domainVerification: true,
       rateLimit: { perSecond: configuration.maxSendRate, burst: Math.max(1, Math.floor(configuration.maxSendRate)) } },
-    create(context) {
-      return { capabilities: () => ({ driver: "amazon-ses", supportsIdempotencyKey: false, supportsWebhookFeedback: true, maxBatchSize: 1, supportsAttachments: false }),
-        send: (input, options) => send({ args, context, input }, options),
-        sendBatch: async (input, options) => input.messages.length === 1
-          ? [await send({ args, context, input: { workspaceId: input.workspaceId, idempotencyKey: input.idempotencyKey, sourceContext: input.sourceContext, message: input.messages[0]! } }, options)]
-          : [refusal({ code: "batch_not_supported" })] };
-    }, feedback: feedback(args),
+    create(context) { return createSender({ args: { configuration, clock: args.clock, authority: args.authority }, context }); },
+    feedback: feedback(args),
     prepareFeedback: (input, options) => prepareFeedback({ args, rawBody: input.rawBody }, options),
     async domainRequirements(ctx, input) {
       const result = await readDomain({ args, ctx, domain: input.domain });
@@ -85,7 +81,7 @@ export function createAmazonSesMailProvider(required: ProviderArgs): MailProvide
  * SNS ingest and domain reads await settings-aware Jini callbacks.
  * @example provider.create(createMailAdapterContext({ credential, kit }, { now, settings })).send(input)
  * @returns A refusing mailer when settings or time are missing, without HTTP.
- * @complexity O(k) install keys; delivery reuses the bounded sender above.
+ * @complexity O(k) install keys; delivery reuses the bounded SES sender.
  */
 const provider: MailProviderModule = {
   id: "amazon_ses", label: "Amazon SES", credentialKeys: ["token"],
@@ -100,12 +96,19 @@ const provider: MailProviderModule = {
       send: async () => refusal({ code: "not_configured" }),
       sendBatch: async () => [refusal({ code: "not_configured" })],
     };
-    return createAmazonSesMailProvider({ clock: { now: () => now().getTime() }, configuration: configuration.data,
-      authority: ({ execute }) => execute(), fetch: () => Promise.reject(new TypeError("feedback_unavailable")),
-      deadlineSignal: () => AbortSignal.abort() }).create(context);
+    return createSender({ args: { clock: { now: () => now().getTime() }, configuration: configuration.data,
+      authority: ({ execute }) => execute() }, context });
   },
 };
 export default provider;
+
+function createSender({ args, context }: { args: SenderArgs; context: CreateContext }): ReturnType<MailProviderModule["create"]> {
+  return { capabilities: () => ({ driver: "amazon-ses", supportsIdempotencyKey: false, supportsWebhookFeedback: true, maxBatchSize: 1, supportsAttachments: false }),
+    send: (input, options) => send({ args, context, input }, options),
+    sendBatch: async (input, options) => input.messages.length === 1
+      ? [await send({ args, context, input: { workspaceId: input.workspaceId, idempotencyKey: input.idempotencyKey, sourceContext: input.sourceContext, message: input.messages[0]! } }, options)]
+      : [refusal({ code: "batch_not_supported" })] };
+}
 
 function refusal(required: { code: string; unknown?: boolean }): MailerSendResult {
   return { ok: false, retryable: false, errorCode: required.code, message: "Amazon SES mail " + required.code, ...(required.unknown ? { unknown: true } : {}) };
@@ -143,7 +146,7 @@ function freezeInput(required: { input: SesMailRequest }): SesMailRequest {
   return Object.freeze(input);
 }
 /** Validate before signing; failed/uncertain submissions never request an automatic resend. */
-async function send(required: { args: ProviderArgs; context: CreateContext; input: MailerSendRequired }, optional?: MailerOptional): Promise<MailerSendResult> {
+async function send(required: { args: SenderArgs; context: CreateContext; input: MailerSendRequired }, optional?: MailerOptional): Promise<MailerSendResult> {
   let attempted = false;
   let executed = false;
   try {
@@ -191,7 +194,7 @@ function rateLimited(required: { headers: Readonly<Record<string, string>>; now:
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
 }
 /** SigV4 mutates a new header map. No ambient credentials, custom hosts or time reads. */
-function signedRequest(required: { args: ProviderArgs; credential: string; method: "POST" | "GET"; path: string; body: string }) {
+function signedRequest(required: { args: Pick<SenderArgs, "clock" | "configuration">; credential: string; method: "POST" | "GET"; path: string; body: string }) {
   if (required.credential.length > 8192) throw new TypeError("invalid_credential");
   const credentials = sesCredentialSchema.parse(JSON.parse(required.credential));
   const region = required.args.configuration.region;

@@ -4,7 +4,7 @@ const signatureTypes = createSignatureAnalyzer({ root: process.cwd() });
 const functions = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 const controls = new Set(['IfStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement', 'SwitchStatement', 'TryStatement', 'CatchClause', 'ConditionalExpression']);
 /** A destructured object or structural object annotation is an owned argument object. */
-function objectParameter({ parameter, source, semantic }) {
+function objectParameter({ parameter, semantic }) {
   const node = parameter.type === 'AssignmentPattern' ? parameter.left : parameter;
   const type = node.typeAnnotation?.typeAnnotation;
   if (node.type === 'ObjectPattern' && !type) return true;
@@ -14,14 +14,14 @@ function objectParameter({ parameter, source, semantic }) {
 /** ESLint's listener ABI is one node argument; the owned implementation uses an object. */
 function checkSignature({ node, context }) {
   if (node.params.length === 0) return;
-  if (node.params.length <= 2 && Array.from(node.params).every(parameter => objectParameter({ parameter, source: context.sourceCode, semantic: context.semantic }))) return;
+  if (node.params.length <= 2 && Array.from(node.params).every(parameter => objectParameter({ parameter, semantic: context.semantic }))) return;
   if (context.semantic.foreignCallback({ node })) return;
   context.report({ node, message: 'Owned signatures accept at most two object arguments; wrap foreign ABIs at their callback boundary.' });
 }
 const signatureRule = {
   meta: { type: 'problem', schema: [] },
   create({ sourceCode, report, filename }) {
-    const context = { sourceCode, report, filename, semantic: signatureTypes.forSource({ filename, source: sourceCode.text }) };
+    const context = { report, semantic: signatureTypes.forSource({ filename, source: sourceCode.text }) };
     function checkType({ node }) { checkSignature({ node: { ...node, params: node.params ?? node.parameters ?? [] }, context }); }
     return { ':function'({ ...node }) { checkSignature({ node, context }); }, TSMethodSignature({ ...node }) { checkType({ node }); }, TSFunctionType({ ...node }) { checkType({ node }); } };
   },
@@ -39,10 +39,9 @@ export function nestingDepth({ node }) {
 }
 const nestingRule = {
   meta: { type: 'problem', schema: [] },
-  create({ sourceCode, report, filename }) {
-    const context = { sourceCode, report, filename };
+  create({ report }) {
     return Object.fromEntries([...controls].map(type => [type, ({ ...node }) => {
-      if (nestingDepth({ node }) > 3) context.report({ node, message: 'OM control nesting exceeds 3.' });
+      if (nestingDepth({ node }) > 3) report({ node, message: 'OM control nesting exceeds 3.' });
     }]));
   },
 };
@@ -58,6 +57,6 @@ function checkComponent({ node, context }) {
 export default { rules: {
   'two-object-arguments': signatureRule,
   'control-depth': nestingRule,
-  'no-functions-in-component-body': { meta: { type: 'problem', schema: [] }, create({ sourceCode, report, filename }) {
-    const context = { sourceCode, report, filename }; return { ':function'({ ...node }) { checkComponent({ node, context }); } }; } },
+  'no-functions-in-component-body': { meta: { type: 'problem', schema: [] }, create({ report, filename }) {
+    const context = { report, filename }; return { ':function'({ ...node }) { checkComponent({ node, context }); } }; } },
 } };

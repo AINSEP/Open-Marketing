@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 
-/** Shell-owned sections are slots so this job does not import or edit app/shell. */
 export function MeasureSections(props: { readonly tracking: ReactNode; readonly results: ReactNode }) {
   return <PageTabs page="measure" tabs={[
     { id: 'tracking-setup', label: 'Tracking setup', icon: <PageTabIcon path="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2" />, content: props.tracking },

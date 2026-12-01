@@ -1,8 +1,7 @@
 /** Owner-facing projections over the existing outbox; no payloads or arbitrary transitions. */
 import { z } from "zod";
 import { callContextSchema, idSchema, pageQuerySchema, parseBoundary } from "@open-marketing/contracts";
-import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, Page, PageQuery } from "@open-marketing/contracts";
-import type { JobsSqlDatabase } from "./sql-types.js";
+import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, Page, PageQuery, UnitOfWork } from "@open-marketing/contracts";
 import type { OutboxJob } from "./types.js";
 import { decodeRequest, jobTenant, storeFailure } from "./repository.js";
 import { appendTransition, sqlJob } from "./sql-queries.js";
@@ -44,7 +43,7 @@ export function project(required: { job: OutboxJob }): ScopedJob {
  * and append in one transaction; a concurrent worker claim wins or cancellation wins.
  * @example createSqlScopedJobs({ database, clock, observer });
  * @complexity Indexed get/cancel; list <=101 rows, O(page * bounded payload) validation. */
-export function createSqlScopedJobs(required: { database: JobsSqlDatabase; clock: ClockPort; observer: ObserverPort }): ScopedJobs {
+export function createSqlScopedJobs(required: { database: UnitOfWork; clock: ClockPort; observer: ObserverPort }): ScopedJobs {
     return {
         get(input, optional) { return boundary({ ...required, context: input.context, operation: "jobs.get", work: async () => {
             const parsed = parseBoundary({ schema: getSchema, input });

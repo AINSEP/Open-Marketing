@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { z } from 'zod';
 import { appErrorSchema, campaignKeySchema, epochSchema, idSchema, integrationListSchema, reportMetricsInputSchema, metricValuesSchema } from '@open-marketing/contracts';
-import type { IntegrationSummary } from '@open-marketing/contracts';
+import type { ConfirmationCard, IntegrationSummary, ToolCall } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { metricText, scaledMetricText } from '../../../widgets/workspace-canvas/index.js';
 
@@ -19,18 +19,21 @@ const resultsSchema = z.object({ query: querySchema, currency: z.string().length
   observations: z.array(z.object({ day: z.iso.date(), retrievedAt: epochSchema, dataThrough: epochSchema,
     freshness: z.enum(['fresh', 'stale']), finality: z.enum(['provisional', 'final']), restated: z.boolean() })).max(31) });
 const receiptSchema = z.object({ jobId: idSchema, operationId: idSchema, status: z.enum(['enqueued', 'existing']) });
+const jobSchema = z.object({ jobId: idSchema, operationId: idSchema,
+  state: z.enum(['pending', 'leased', 'dispatching', 'retry', 'succeeded', 'denied', 'failed', 'reconcile', 'cancelled']) });
+const jobStatuses: Record<z.infer<typeof jobSchema>['state'], string> = {
+  pending: 'Refresh queued.', leased: 'Refresh in progress.', dispatching: 'Refresh in progress.', retry: 'Refresh scheduled to retry.',
+  succeeded: 'Refresh completed. Use Load to read saved results.', denied: 'Refresh denied.', failed: 'Refresh failed.',
+  reconcile: 'Interrupted. Check results before requesting a new refresh.', cancelled: 'Refresh cancelled.',
+};
+type RefreshOperation = { kind: 'operation'; operationId: string; cardId?: string };
+type RefreshFollowUp = RefreshOperation | { kind: 'job'; jobId: string; operationId: string };
 
-/** Use the existing bounded HTTP tool call; null acknowledges an enqueue, never data.
- * Throws on failed/pending/malformed replies; the hook displays a fixed error.
- * @complexity One call and O(output bytes) parsing, bounded by the HTTP adapter.
- */
-async function reportingCall(required: MeasureProps & { action: 'load' | 'refresh'; query: z.infer<typeof querySchema>; signal: AbortSignal }): Promise<z.infer<typeof resultsSchema> | null> {
-  const { api, runtime, action, query, signal } = required;
-  const response = await api.tool?.({ call: { name: action === 'load' ? 'om_measure_results' : 'om_measure_refresh',
-    input: { query }, operationId: runtime.ids.next({}) }, signal });
-  if (!response?.ok || response.value.status !== 'completed') throw new Error('Reporting request unavailable');
-  if (action === 'refresh') { receiptSchema.parse(response.value.output); return null; }
-  return resultsSchema.parse(response.value.output);
+/** All reporting actions share the bounded owner tool transport. */
+async function reportingCall(required: { api: StudioApiPort; call: ToolCall; signal: AbortSignal }) {
+  const response = await required.api.tool?.({ call: required.call, signal: required.signal });
+  if (!response?.ok) throw new Error('Reporting request unavailable');
+  return response.value;
 }
 
 /** Exact count or explicit failure; unavailable never becomes a numeric zero. */
@@ -62,6 +65,8 @@ export function useMeasure(required: MeasureProps) {
   const [form, setForm] = useState({ connectionId: '', accountId: '', start: '', end: '' });
   const [report, setReport] = useState<z.infer<typeof resultsSchema> | null>(null);
   const [busy, setBusy] = useState(true), [error, setError] = useState(''), [status, setStatus] = useState('');
+  const [followUp, setFollowUp] = useState<RefreshFollowUp | null>(null);
+  const [card, setCard] = useState<ConfirmationCard | null>(null);
   const controller = useRef<AbortController | null>(null), pending = useRef(false);
   const selected = connections.find(item => item.connectionId === form.connectionId);
 
@@ -79,36 +84,97 @@ export function useMeasure(required: MeasureProps) {
   }
   useEffect(() => {
     const active = runtime.abort(); controller.current = active; pending.current = true; setBusy(true);
-    setConnections([]); setReport(null); setError(''); setStatus('');
+    setConnections([]); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null);
     void initialize({ signal: active.signal });
-    return () => active.abort();
+    return () => controller.current?.abort();
   }, [api, runtime]);
 
-  /** One shared tool transport; malformed/pending results never produce table rows. */
+  /** Share the action lock and the abort signal for the active query. */
+  async function perform(input: { work(required: { signal: AbortSignal }): Promise<void>; error: string }) {
+    if (pending.current || !controller.current || controller.current.signal.aborted) return;
+    const signal = controller.current.signal;
+    pending.current = true; setBusy(true); setError('');
+    try { await input.work({ signal }); }
+    catch { if (!signal.aborted) setError(input.error); }
+    finally { if (!signal.aborted) { pending.current = false; setBusy(false); } }
+  }
+
+  function retainReceipt(input: { output: unknown }) {
+    const { jobId, operationId } = receiptSchema.parse(input.output);
+    setFollowUp({ kind: 'job', jobId, operationId }); setCard(null);
+    setStatus('Refresh queued. Use Load to read persisted results after it completes.');
+  }
+  async function review(input: { operation: RefreshOperation; signal: AbortSignal }) {
+    setFollowUp(input.operation);
+    setStatus('Refresh is awaiting review.');
+    const { cardId, operationId } = input.operation;
+    if (card?.cardId === cardId) return;
+    setCard(null);
+    if (!cardId) return;
+    const response = await api.approvalCard?.({ cardId, signal: input.signal });
+    if (input.signal.aborted) return;
+    if (!response?.ok || response.value.cardId !== cardId || response.value.operationId !== operationId) throw new Error('Approval unavailable');
+    setCard(response.value);
+  }
   async function act(input: { action: 'load' | 'refresh' }) {
-    if (pending.current || !controller.current) return;
+    if (input.action === 'refresh' && followUp?.kind === 'operation') return;
     const query = querySchema.safeParse({ pluginId: selected?.pluginId, connectionId: form.connectionId, accountId: form.accountId,
       days: { start: form.start, end: form.end } });
     if (!query.success) { setError('Choose a connection, account and a period of 1–31 days (end exclusive).'); return; }
-    const signal = controller.current.signal;
-    pending.current = true; setBusy(true); setError(''); setStatus(''); setReport(null);
-    try {
-      const result = await reportingCall({ api, runtime, action: input.action, query: query.data, signal });
+    await perform({ error: input.action === 'refresh' ? 'Refresh response unavailable. Check status before requesting another refresh.' : 'Results unavailable. Check the connection and try again.', work: async ({ signal }) => {
+      const operationId = runtime.ids.next({});
+      setReport(null);
+      if (input.action === 'refresh') {
+        setFollowUp({ kind: 'operation', operationId }); setStatus('');
+      }
+      const response = await reportingCall({ api, call: { name: input.action === 'load' ? 'om_measure_results' : 'om_measure_refresh', input: { query: query.data }, operationId }, signal });
       if (signal.aborted) return;
-      if (result === null) setStatus('Refresh queued. Use Load to read persisted results after it completes.');
-      else setReport(result);
-    } catch { if (!signal.aborted) setError('Results unavailable. Check the connection and any pending approval, then try again.'); }
-    finally { if (!signal.aborted) { pending.current = false; setBusy(false); } }
+      if (response.status === 'completed') {
+        if (input.action === 'refresh') retainReceipt(response);
+        else setReport(resultsSchema.parse(response.output));
+        return;
+      }
+      if (input.action !== 'refresh' || response.operationId !== operationId) throw new Error('Reporting response mismatch');
+      await review({ operation: { kind: 'operation', operationId, cardId: response.cardId }, signal });
+    } });
   }
-  function update(input: Partial<typeof form>) { setForm(current => ({ ...current, ...input })); setReport(null); setStatus(''); setError(''); }
+  function update(input: Partial<typeof form>) {
+    controller.current?.abort(); controller.current = runtime.abort(); pending.current = false; setBusy(false);
+    setForm(current => ({ ...current, ...input })); setReport(null); setStatus(''); setError(''); setFollowUp(null); setCard(null);
+  }
   // React change/click callback ABIs; all derived state and handlers stay outside TSX.
   const onConnection = (event: ChangeEvent<HTMLSelectElement>) => update({ connectionId: event.target.value });
   const onAccount = (event: ChangeEvent<HTMLInputElement>) => update({ accountId: event.target.value });
   const onStart = (event: ChangeEvent<HTMLInputElement>) => update({ start: event.target.value });
   const onEnd = (event: ChangeEvent<HTMLInputElement>) => update({ end: event.target.value });
   const load = () => { void act({ action: 'load' }); }, refresh = () => { void act({ action: 'refresh' }); };
+  const checkStatus = () => {
+    if (!followUp) return;
+    const { operationId } = followUp;
+    void perform({ error: 'Refresh status unavailable. Check status again to confirm the outcome.',
+      work: followUp.kind === 'operation' ? async ({ signal }) => {
+        const result = await api.operation?.({ operationId, signal });
+        if (signal.aborted) return;
+        if (!result?.ok || result.value.operationId !== operationId) throw new Error('Operation unavailable');
+        const value = result.value;
+        switch (value.status) {
+          case 'completed': retainReceipt(value); return;
+          case 'pending': await review({ operation: { ...followUp, cardId: value.cardId ?? followUp.cardId }, signal }); return;
+          case 'unknown': setCard(null); setStatus(''); throw new Error('Outcome unresolved');
+          case 'cancelled': case 'interrupted': setFollowUp(null); setCard(null); setStatus(`Refresh request ${value.status}.`); return;
+        }
+      } : async ({ signal }) => {
+        const { jobId } = followUp;
+        const response = await reportingCall({ api, call: { name: 'om_jobs_get', input: { jobId }, operationId: runtime.ids.next({}) }, signal });
+        if (signal.aborted) return;
+        if (response.status !== 'completed') throw new Error('Job unavailable');
+        const job = jobSchema.parse(response.output);
+        if (job.jobId !== jobId || job.operationId !== operationId) throw new Error('Job identity mismatch');
+        setStatus(jobStatuses[job.state]);
+      } });
+  };
   return { form, connections, busy, error, status, emptyConnections: !busy && !error && connections.length === 0, reconnect: selected?.status === 'reconnect_required',
     disconnected: selected?.status === 'disconnected', display: report ? resultsDisplay({ report }) : null,
-    onConnection, onAccount, onStart, onEnd, load, refresh };
+    onConnection, onAccount, onStart, onEnd, load, refresh, card, checkingAvailable: followUp !== null, awaitingOperation: followUp?.kind === 'operation', checkStatus };
 }
 export type MeasureDisplay = NonNullable<ReturnType<typeof useMeasure>['display']>;

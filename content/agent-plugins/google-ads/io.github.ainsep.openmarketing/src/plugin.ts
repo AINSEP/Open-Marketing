@@ -1,7 +1,7 @@
 import type { CallContext, EffectEnvelope, Outcome } from "@open-marketing/contracts";
 import { failure, parse, protect, success } from "./schema.ts";
 import { bindingSchema, contextSchema, toolSchemas } from "./schemas.ts";
-import { digest, effectFor, objectiveGoal, operationIdentity, validateHierarchy, validatePlan } from "./rules.ts";
+import { digest, effectFor, operationIdentity, validateHierarchy, validatePlan } from "./rules.ts";
 import { budgetOperations, createOperations, statusOperations } from "./mapping.ts";
 import { asRecord, planDigest, readAccount, readConversionGoals, readHierarchy, search } from "./readback.ts";
 import type { AccountBinding, GooglePluginDependencies, Hierarchy, OperationRecord, Receipt, ToolArguments, ToolCall, ToolName } from "./types.ts";
@@ -35,6 +35,16 @@ async function invoke(required: { dependencies: GooglePluginDependencies; contex
   const checked = checkedCall(required);
   if (!checked.ok) return checked;
   const call = checked.value;
+  if (call.name === "create_paused" && "plan" in call.arguments && call.arguments.plan.objective) {
+    const identity = operationIdentity({ binding: required.dependencies.binding, operationId: call.arguments.operationId });
+    const existing = await required.dependencies.journal.get({ key: identity.key });
+    if (!existing.ok) return existing;
+    if (existing.value) return recordedReceipt({ existing: existing.value, digest: digest({ value: call }) });
+    // A new optimized operation must match the prepared evidence before taking a durable claim.
+    const prepared = await prepare({ ...required, call });
+    if (!prepared.ok) return prepared;
+    return write({ ...required, call, prepared: prepared.value });
+  }
   switch (call.name) {
     case "list_accounts": return readAccount({ ...required, operationId: call.arguments.operationId });
     case "read_campaign":
@@ -44,7 +54,7 @@ async function invoke(required: { dependencies: GooglePluginDependencies; contex
     case "create_paused":
     case "activate":
     case "set_budget":
-    case "pause": return write({ ...required, call });
+    case "pause": return write({ ...required, call, prepared: undefined });
     default: { const exhaustive: never = call.name; return exhaustive; }
   }
 }
@@ -80,7 +90,7 @@ async function prepare(required: { dependencies: GooglePluginDependencies; conte
 }
 /** Prepare one paused atomic request; optimized plans require complete selected account-goal evidence.
  * @complexity One account read, plus one <=200-row goal read for optimized plans; no writes here. */
-export async function prepareCreation(required: { dependencies: GooglePluginDependencies; context: CallContext; call: ToolCall }): Promise<Outcome<Prepared>> {
+export async function prepareCreation(required: { dependencies: Pick<GooglePluginDependencies, "binding" | "clock" | "transport">; context: CallContext; call: ToolCall }): Promise<Outcome<Prepared>> {
   if (!("plan" in required.call.arguments)) return failure({ code: "invalid_input", message: "Search plan is required" });
   const { dependencies, call } = required;
   const plan = validatePlan({ plan: required.call.arguments.plan, binding: dependencies.binding });
@@ -88,14 +98,14 @@ export async function prepareCreation(required: { dependencies: GooglePluginDepe
   const account = await readAccount({ ...required, operationId: call.arguments.operationId });
   if (!account.ok) return account;
   if (dependencies.binding.mode === "sandbox" && !account.value.testAccount) return failure({ code: "forbidden", message: "Sandbox creation requires a verified Google test account" });
-  const objective = plan.value.objective;
-  const goals = objective ? await readConversionGoals({ ...required, operationId: call.arguments.operationId }) : success({ value: [] });
+  const { objective, conversionGoalDigest } = plan.value;
+  const goals = objective ? await readConversionGoals({ ...required, operationId: call.arguments.operationId,
+    timezone: account.value.timezone, objective, expectedDigest: conversionGoalDigest }) : success({ value: [] });
   if (!goals.ok) return goals;
-  if (objective && !goals.value.some(goal => goal.category === objectiveGoal[objective].category && goal.origin === objectiveGoal[objective].origin)) return failure({ code: "unavailable", message: `Account has no ${objectiveGoal[objective].category}/WEBSITE conversion goal` });
   const effect = effectFor({ binding: dependencies.binding, call, now: dependencies.clock.now({}) });
   if (!effect.ok) return effect;
   const identity = operationIdentity({ binding: dependencies.binding, operationId: call.arguments.operationId });
-  return success({ value: { effect: effect.value, operations: createOperations({ customerId: dependencies.binding.customerId, plan: plan.value, marker: identity.marker, timezone: dependencies.binding.timezone, conversionGoals: goals.value }) } });
+  return success({ value: { effect: effect.value, operations: createOperations({ customerId: dependencies.binding.customerId, plan: plan.value, marker: identity.marker, timezone: account.value.timezone, conversionGoals: goals.value }) } });
 }
 async function prepareSpend(required: { dependencies: GooglePluginDependencies; context: CallContext; call: ToolCall; hierarchy: Hierarchy }): Promise<Outcome<Prepared>> {
   const { dependencies, call, hierarchy } = required;
@@ -120,15 +130,14 @@ async function prepareSpend(required: { dependencies: GooglePluginDependencies; 
 /** Claim before send; concurrent duplicates return original status. Failed/unknown writes
  * retain their identity and MUST reconcile. Journal failures never authorize retry.
  * @complexity Fixed reads plus one atomic mutation and bounded readback. */
-async function write(required: { dependencies: GooglePluginDependencies; context: CallContext; call: ToolCall }): Promise<Outcome<Receipt>> {
+async function write(required: { dependencies: GooglePluginDependencies; context: CallContext; call: ToolCall; prepared: Prepared | undefined }): Promise<Outcome<Receipt>> {
   const { dependencies, call } = required;
   const identity = operationIdentity({ binding: dependencies.binding, operationId: call.arguments.operationId });
   const record: OperationRecord = { ...identity, accountKey: operationIdentity({ binding: dependencies.binding, operationId: "binding" }).key, operationId: call.arguments.operationId, name: call.name, digest: digest({ value: call }), arguments: call.arguments, receipt: { operationId: call.arguments.operationId, status: "unknown" } };
   const claimed = await dependencies.journal.claim({ record });
   if (!claimed.ok) return claimed;
-  if (claimed.value.record.digest !== record.digest) return failure({ code: "conflict", message: "Operation identity reused with different arguments" });
-  if (!claimed.value.acquired) return success({ value: claimed.value.record.receipt });
-  const prepared = await prepare(required);
+  if (!claimed.value.acquired || claimed.value.record.digest !== record.digest) return recordedReceipt({ existing: claimed.value.record, digest: record.digest });
+  const prepared = required.prepared ? success({ value: required.prepared }) : await prepare(required);
   if (!prepared.ok) return prepared;
   const result = await dependencies.authority.dispatch({ context: required.context, binding: dependencies.binding, effect: prepared.value.effect,
     execute: () => sendMutation({ ...required, record, prepared: prepared.value }),
@@ -139,6 +148,11 @@ async function write(required: { dependencies: GooglePluginDependencies; context
     if (appended.ok) return result;
   } catch { /* A checkpoint fault cannot discard acknowledged vendor references. */ }
   return success({ value: { ...result.value, status: "unknown" } });
+}
+/** Journal lookup and concurrent claim results obey the same immutable identity check. */
+function recordedReceipt(required: { existing: OperationRecord; digest: string }): Outcome<Receipt> {
+  if (required.existing.digest !== required.digest) return failure({ code: "conflict", message: "Operation identity reused with different arguments" });
+  return success({ value: required.existing.receipt });
 }
 /** Checkpoint validated ACK references before readback; returned or thrown journal faults
  * return the accumulated unknown receipt and stop. One mutation plus bounded reads. */
@@ -191,7 +205,16 @@ async function reconcile(required: { dependencies: GooglePluginDependencies; con
   if (!hierarchy.ok) return success({ value: record.receipt });
   const original: ToolCall = { name: record.name, arguments: record.arguments };
   if (!mutationObserved({ call: original, record, hierarchy: hierarchy.value })) return success({ value: record.receipt });
-  const receipt: Receipt = { ...record.receipt, operationId: record.operationId, status: "acknowledged", campaignId: hierarchy.value.campaignId, hierarchy: hierarchy.value };
+  const { customerId, budgetId, childIds } = hierarchy.value;
+  const prefix = `customers/${customerId}/`;
+  const childCollections: Record<string, string> = { group: "adGroups", ad: "adGroupAds", keyword: "adGroupCriteria" };
+  const children = childIds.map(child => {
+    const [kind, id] = child.split(":");
+    return prefix + childCollections[kind] + "/" + id;
+  });
+  const references = [...new Set([...(record.receipt.references ?? []), prefix + "campaigns/" + hierarchy.value.campaignId,
+    prefix + "campaignBudgets/" + budgetId, ...children])].slice(0, 256);
+  const receipt: Receipt = { ...record.receipt, operationId: record.operationId, status: "acknowledged", campaignId: hierarchy.value.campaignId, hierarchy: hierarchy.value, references };
   const appended = await dependencies.journal.append({ record: { ...record, receipt } });
   if (!appended.ok) return appended;
   return success({ value: receipt });

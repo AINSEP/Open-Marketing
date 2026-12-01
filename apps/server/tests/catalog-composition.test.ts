@@ -32,7 +32,26 @@ import { buildOmToolDefinitions, createOmTools } from '../src/om-tools.js';
 import type { OmFeatureServices } from '../src/om-tools.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
 import type { OwnerServices } from '../src/inbound/owner.js';
-import { generateOmToolCoverage } from '../src/om-tool-coverage.js';
+import { routes } from '../src/cli/http.js';
+
+const ownerRouteDisposition = {
+    tools: 'Catalog transport', describeTool: 'Catalog transport', callTool: 'Catalog dispatcher transport', toolOperation: 'Catalog operation transport',
+    addonPackageFiles: 'Owner-only package file inspection in Studio',
+    addons: 'optional add-on', addonInstall: 'optional add-on', addonSetEnabled: 'optional add-on', addonUninstall: 'optional add-on',
+    integrations: 'optional add-on', integrationConnect: 'Owner credential ingress', integrationDisconnect: 'optional add-on',
+    chartProviders: 'catalog', mailProvider: 'catalog', setMailProvider: 'catalog', setLeadStage: 'catalog',
+    integrationPluginSecretStatus: 'optional add-on',
+    integrationConversionSettings: 'optional add-on', setIntegrationConversionSettings: 'optional add-on',
+    integrationOAuthStart: 'optional add-on', integrationOAuthStatus: 'optional add-on',
+    integrationOAuthClient: 'Owner-only sealed OAuth client ingress',
+    integrationOAuthCallback: 'Single-use browser or authenticated CLI continuation',
+    status: 'catalog', snapshot: 'catalog', campaigns: 'catalog', campaign: 'catalog', approvals: 'catalog', approval: 'catalog',
+    answer: 'Authenticated owner approval continuation', halt: 'catalog', acknowledgeAlert: 'catalog', allowance: 'catalog',
+    ask: 'Run transport; no recursive runs', conversations: 'catalog', conversation: 'catalog', createConversation: 'catalog', renameConversation: 'catalog',
+    deleteConversation: 'Human confirmed conversation deletion', uploadAttachment: 'Owner binary image ingress',
+    cliLaunches: 'Owner-only sanitized native launch diagnostics',
+    assistantSettings: 'catalog', setAssistantSettings: 'catalog', runEvents: 'catalog', cancelRun: 'catalog',
+} satisfies Record<keyof typeof routes, string>;
 
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {
@@ -304,13 +323,10 @@ describe('real feature catalog composition', () => {
                 alerts: { list: unavailable, acknowledge: unavailable } } as unknown as typeof f.services;
             const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
             const definitions = value({ result: await buildOmToolDefinitions({ context: f.owner, services, providerSettings }) });
-            const rows = generateOmToolCoverage({ definitions });
-            // Only the add-on boundary stays optional; conversion settings and OAuth/secret status are gated by that same dependency.
-            expect(rows.filter(row => row.status === 'NEEDS' && ['FEATURE_COMPOSITION', 'CREATIVE_DEPENDENCY_I2'].includes(row.needs ?? '')).map(row => row.capability)).toEqual([
-                'Owner route: addons', 'Owner route: addonInstall', 'Owner route: addonSetEnabled', 'Owner route: addonUninstall', 'Owner route: integrations',
-                'Owner route: integrationConversionSettings', 'Owner route: setIntegrationConversionSettings', 'Owner route: integrationPluginSecretStatus', 'Owner route: integrationDisconnect',
-                'Owner route: integrationOAuthStart', 'Owner route: integrationOAuthStatus', 'Conversion settings', 'Conversion settings', 'Account binding',
-            ]);
+            const boundRoutes = definitions.flatMap(tool => tool.ownerRoute === undefined ? [] : [tool.ownerRoute]);
+            const expectedRoutes = Object.entries(ownerRouteDisposition).filter(([, disposition]) => disposition === 'catalog').map(([route]) => route);
+            expect(new Set(boundRoutes)).toEqual(new Set(expectedRoutes));
+            expect(definitions.some(tool => tool.name === 'om_account_bind')).toBe(false);
             for (const name of ['om_contacts_resolve', 'om_forms_publish', 'om_jobs_get', 'om_jobs_list', 'om_jobs_cancel', 'om_workspaces_list', 'om_audit_list', 'om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_measure_report_cac', 'om_paid_sending_allowance_set']) {
                 expect(definitions.some(tool => tool.name === name)).toBe(true);
             }
@@ -362,6 +378,7 @@ describe('real feature catalog composition', () => {
             expect(await f.call({ name: 'om_measure_create_link', input: { destinationUrl: 'https://sandbox.example.test/offer', campaignId, utm: { utm_source: 'fixture' } } })).toMatchObject({ status: 'completed' });
             expect(await f.call({ name: 'om_measure_report_cac', input: { definitionId: 'signup', accountId: 'sandbox-account', attributionWindow: '7d', window: { start: f.clock.now({}) - 1000, end: f.clock.now({}) }, currency: 'USD', timezone: 'UTC', attributionModel: 'last-touch-v1' } })).toMatchObject({ status: 'completed', output: { spend: { minorUnits: 0 }, conversions: 0, cacMinorUnits: null } });
             const definitions = value({ result: await buildOmToolDefinitions({ context: f.owner, services: f.services }) });
+            expect(definitions.find(tool => tool.name === 'om_campaign_create_paused')?.policy).toBe('write');
             expect(definitions.some(tool => tool.name === 'om_campaign_launch')).toBe(false);
             expect(await f.call({ name: 'om_halt_account', input: { accountId: 'sandbox-account' } })).toMatchObject({ output: { remoteStatus: 'pending' } });
             expect(await f.services.campaignWorkflow!.createPaused({ context: f.owner, draft: { ...draft, operationId: 'after-halt' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });

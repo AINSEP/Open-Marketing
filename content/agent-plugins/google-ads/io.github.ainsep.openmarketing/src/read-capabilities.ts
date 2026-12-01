@@ -127,10 +127,10 @@ async function readMetrics(required: { dependencies: Dependencies; context: Call
   let requests = 1;
   while (pending.length > 0 && rows.length < 5000 && requests < 32) {
     const days = pending.shift()!;
-    const response = await metricWindow({ ...required, days }, options);
+    const { response, saturated } = await metricWindow({ ...required, days }, options);
     requests += 1;
     const length = (Date.parse(days.end) - Date.parse(days.start)) / 86400000;
-    if (length > 1 && (response.ok ? !response.value.complete : response.error.code === "limit_exceeded")) {
+    if (length > 1 && saturated) {
       pending.unshift(...dateWindows({ days, maxDays: Math.ceil(length / 2) }));
       continue;
     }
@@ -145,11 +145,16 @@ async function readMetrics(required: { dependencies: Dependencies; context: Call
 /** Validate each fetched window before splitting/retaining it; O(n), at most 1,000 rows.
  * One bounded search; malformed/out-of-window data fails even on a discarded parent page.
  */
-async function metricWindow(required: { dependencies: Dependencies; context: CallContext; input: ReportMetricsInput; days: ReportMetricsInput["days"] }, optional?: CallOptions): Promise<ReturnType<typeof metricSearchRows>> {
+async function metricWindow(required: { dependencies: Dependencies; context: CallContext; input: ReportMetricsInput; days: ReportMetricsInput["days"] }, optional?: CallOptions): Promise<{ response: ReturnType<typeof metricSearchRows>; saturated: boolean }> {
   const response = await search({ ...required, query: metricsQuery({ input: { ...required.input, days: required.days } }) }, optional);
-  if (!response.ok) return response;
-  if (response.value.rows.some(row => !inWindow({ row, days: required.days }))) return failure({ code: "invalid_input", message: "Google row outside requested window" });
-  return response;
+  if (!response.ok) {
+    // Only fixed local decoder limits indicate response volume. Other errors include credential and quota limits.
+    const saturated = response.error.code === "limit_exceeded" && !response.error.retryable
+      && ["Google response exceeds payload bound", "Google response exceeds 1 MiB", "Google row limit exceeded"].includes(response.error.message);
+    return { response, saturated };
+  }
+  if (response.value.rows.some(row => !inWindow({ row, days: required.days }))) return { response: failure({ code: "invalid_input", message: "Google row outside requested window" }), saturated: false };
+  return { response, saturated: !response.value.complete };
 }
 /** A retained row must belong to the window that returned it; constant work, no effects. */
 function inWindow({ row, days }: { row: Record<string, unknown>; days: ReportMetricsInput["days"] }): boolean {

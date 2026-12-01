@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { boundedJsonSchema } from '@open-marketing/contracts';
 import { MeasurePage } from '../src/pages/measure/index.js';
@@ -76,6 +76,7 @@ it('refreshes without a caller syncId and reads persisted results only on Load',
   await choosePeriod();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await screen.findByText(/Refresh queued. Use Load/);
+  expect(screen.getByRole('button', { name: 'Check status' })).toBeTruthy();
   expect(screen.queryByRole('table')).toBeNull();
   expect(f.tool).toHaveBeenCalledOnce();
   expect(f.tool).toHaveBeenLastCalledWith({ call: { name: 'om_measure_refresh', operationId: expect.stringMatching(/^test-/),
@@ -84,7 +85,56 @@ it('refreshes without a caller syncId and reads persisted results only on Load',
   await screen.findByRole('table');
   expect(f.tool).toHaveBeenCalledTimes(2);
   expect(f.tool).toHaveBeenLastCalledWith({ call: { name: 'om_measure_results', input: { query }, operationId: expect.stringMatching(/^test-/) }, signal: expect.any(AbortSignal) });
+  fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: 'other-account' } });
+  expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
   expect(f.pending()).toBe(0);
+});
+
+it('approves one reporting refresh and reads its reconcile status without retrying', async () => {
+  const f = fixture();
+  let operationId = '';
+  f.tool.mockImplementationOnce(async ({ call }) => {
+    operationId = call.operationId;
+    return { ok: true, value: { status: 'pending', operationId, cardId: 'refresh-card' } };
+  });
+  const approvalCard = vi.fn<NonNullable<StudioApiPort['approvalCard']>>().mockImplementation(async () => ({ ok: true, value: {
+    cardId: 'refresh-card', operationId, argumentsDigest: 'a'.repeat(64), arguments: { tool: 'om_measure_refresh', input: { query } },
+    classification: 'write', allowedChoices: ['allow', 'cancel'], expiresAt: 301000,
+  } }));
+  const approve = vi.fn<StudioApiPort['approve']>().mockResolvedValue({ ok: true, value: { status: 'recorded' } });
+  const operation = vi.fn<NonNullable<StudioApiPort['operation']>>().mockImplementation(async () => ({ ok: true, value: {
+    status: 'completed', operationId, output: { jobId: 'job', operationId: 'job-operation', status: 'enqueued' },
+  } }));
+  const api = { ...f.api, approvalCard, approve, operation };
+  const view = render(createElement(MeasurePage, { api, runtime: f.runtime }));
+  await choosePeriod();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  const review = within(await screen.findByRole('article', { name: 'Review tool call' }));
+  expect(approvalCard).toHaveBeenCalledWith({ cardId: 'refresh-card', signal: expect.any(AbortSignal) });
+  expect((screen.getByRole('button', { name: 'Refresh' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(review.getByRole('button', { name: 'Allow' }));
+  await review.findByText(/Choice recorded/);
+  expect(approve).toHaveBeenCalledWith({ response: expect.objectContaining({ cardId: 'refresh-card', operationId, argumentsDigest: 'a'.repeat(64), choice: 'allow' }), signal: expect.any(AbortSignal) });
+  fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+  await screen.findByText(/Refresh queued/);
+  expect(operation).toHaveBeenCalledExactlyOnceWith({ operationId, signal: expect.any(AbortSignal) });
+  expect(screen.queryByRole('article', { name: 'Review tool call' })).toBeNull();
+  const reconciled = { ok: true, value: { status: 'completed', output: { jobId: 'job', operationId: 'job-operation', state: 'reconcile' } } } as const;
+  f.tool.mockResolvedValueOnce(reconciled);
+  fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+  await screen.findByText('Interrupted. Check results before requesting a new refresh.');
+  expect(f.tool.mock.calls.map(([request]) => request.call.name)).toEqual(['om_measure_refresh', 'om_jobs_get']);
+  expect(f.tool.mock.calls[1]?.[0].call.input).toEqual({ jobId: 'job' });
+
+  const late = Promise.withResolvers<typeof reconciled>();
+  f.tool.mockReturnValueOnce(late.promise);
+  fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+  const oldScope = f.tool.mock.lastCall?.[0].signal;
+  view.rerender(createElement(MeasurePage, { api: { ...api }, runtime: f.runtime }));
+  await act(async () => late.resolve(reconciled));
+  expect(oldScope?.aborted).toBe(true);
+  expect(screen.queryByText(/^Interrupted/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
 });
 
 it('rejects malformed output without rendering rows', async () => {

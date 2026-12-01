@@ -442,21 +442,24 @@ it.each(['GET', 'POST'] as const)('returns 404 for removed developer-token %s wi
 
 it.each([false, true])('completes Meta on O1, rejects replay and uses broker reconnect without refresh (non-expiring=%s)', async nonExpiring => {
     const f = fixture({}); let now = 1000; let sequence = 0; let exchanges = 0;
+    const fetchFn = vi.fn(async () => { throw new Error('Unexpected standard OAuth request'); });
     const pluginId = 'meta-ads'; const client = { clientId: '12345', clientSecret: 'fixture-meta-secret', configId: '999' };
     const io = { ...createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot: '/fixture', ready() {} }),
         randomToken: () => (++sequence).toString(16).padStart(2, '0').repeat(32), loadCredentialMaster: async () => ({ ok: true as const, value: new Uint8Array(32).fill(3) }) };
     try {
-        const providers = fixtureOAuthProviders({ pluginIds: [pluginId] }); const scopes = providers.get(pluginId)!.provider.defaultScopes;
+        const providers = fixtureOAuthProviders({ pluginIds: [pluginId] });
+        const { defaultScopes: scopes, tokenEndpoint } = providers.get(pluginId)!.provider;
         const integrations = bindServerIntegrations({ db: f.dependencies.db, clock: { now: () => now }, ids: { next: () => 'meta-' + ++sequence },
             agentPluginState: async () => ({ enabled: true, bundled: false, admitted: true, revision: 'fixture', entryUrl: 'file:///fixture/oauth.mjs', metadata: {} }),
             observer: f.dependencies.observer, stateRoot: '/fixture', providers, readCredentialCards: readInstalledFixtureCards, redirectUri: () => 'http://127.0.0.1:43120' + oauthCallbackPath,
             io: { ...io, agentPlugins: { ...io.agentPlugins!, moduleDigest: async () => 'a'.repeat(64), loadModule: async () => ({
                 createOAuthExchange: (dependencies: Pick<PluginCapabilityDependencies, 'fetch' | 'clock'>) => ({ async exchange(_input: Record<string, unknown>, options?: CallOptions) {
-                    for (const path of ['first', 'second', 'third']) await dependencies.fetch('https://fixture.example/' + path, { signal: options?.signal });
+                    for (const path of ['/first', '/second', '/third']) await dependencies.fetch(new URL(path, tokenEndpoint), { signal: options?.signal });
                     return { ok: true, value: { accessToken: 'fixture-meta-long', refreshToken: null, tokenType: 'Bearer', scopes: [...scopes, 'email'],
                         expiresAt: nonExpiring ? null : new Date(3601000).toISOString() } };
                 } }),
-            }) }, oauth: { guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }), async fetchFn() {
+            }) }, oauth: { guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }), fetchFn, async pluginExchangeGet(_request, init) {
+                expect(init?.method).toBe('GET');
                 exchanges++;
                 return Response.json(exchanges === 3 ? { data: { app_id: client.clientId, type: 'USER', is_valid: true, expires_at: nonExpiring ? 0 : 3601,
                     data_access_expires_at: nonExpiring ? 0 : 3601, scopes: [...scopes, 'email'] } }
@@ -485,6 +488,7 @@ it.each([false, true])('completes Meta on O1, rejects replay and uses broker rec
         const denied = unwrap({ result: await integrations.startOAuth({ context: owner, request: { pluginId } }) });
         expect(await integrations.completeOAuth({ context: owner, response: { state: new URL(denied.authorizationUrl).searchParams.get('state')!, error: 'access_denied', error_description: 'fixture-meta-secret' } })).toMatchObject({ ok: false });
         expect(exchanges).toBe(3);
+        expect(fetchFn).not.toHaveBeenCalled();
         expect(JSON.stringify([saved, callback, f.events, f.native.prepare('SELECT * FROM om_credential_connection').all()])).not.toMatch(/fixture-meta-secret|fixture-meta-code|fixture-meta-short|fixture-meta-long/);
     } finally { f.dispose(); }
 });

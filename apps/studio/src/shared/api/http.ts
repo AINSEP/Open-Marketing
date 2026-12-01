@@ -83,9 +83,10 @@ async function receive<T>(required: { response: Response; parse: (required: { in
 /** A cancelled/deadline-aborted body cannot acknowledge success. Post-dispatch protocol/transport
  * failures do not establish whether an answer committed; the owner must reread before resubmitting.
  */
-function transportResult<T>(required: { result: Outcome<T>; method: 'GET' | 'POST' | 'DELETE'; aborted: boolean; ownerAborted: boolean }): Outcome<T> {
+function transportResult<T>(required: { result: Outcome<T>; method: 'GET' | 'POST' | 'DELETE'; status: number; aborted: boolean; ownerAborted: boolean }): Outcome<T> {
     if (required.aborted) return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable',
         message: required.method !== 'GET' ? 'Write response unavailable; outcome unknown. Refresh before another submission.' : 'Server response interrupted' });
+    if (required.status === 413 && !required.result.ok && required.result.error.code === 'limit_exceeded') return required.result;
     if (!required.result.ok && required.method !== 'GET' && ['protocol_mismatch', 'unavailable', 'limit_exceeded'].includes(required.result.error.code)) {
         return failure({ code: required.result.error.code, message: 'Write response unavailable; outcome unknown. Refresh before another submission.' });
     }
@@ -123,7 +124,7 @@ async function request<T>(required: {
             body: requestBody(required),
         });
         const received = await receive({ response, parse: required.parse });
-        const result = transportResult({ result: received, method: required.method, aborted: controller.signal.aborted, ownerAborted: required.signal?.aborted ?? false });
+        const result = transportResult({ result: received, method: required.method, status: response.status, aborted: controller.signal.aborted, ownerAborted: required.signal?.aborted ?? false });
         outcome = result.ok ? 'succeeded' : result.error.code;
         return result;
     } catch {
@@ -224,9 +225,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             },
         },
         async start(input) {
-            const parsed = parseBoundary({ schema: assistantRunRequestSchema, input: { prompt: input.message.text, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken } });
-            if (!parsed.ok) return parsed;
-            return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.value, signal: input.signal, trace: input.trace,
+            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken });
+            if (!parsed.success) return failure({ code: 'invalid_input', message: parsed.error.issues.find(issue => issue.path[0] === 'prompt')?.message ?? 'Boundary validation failed' });
+            return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.data, signal: input.signal, trace: input.trace,
                 parse: value => parseBoundary({ schema: runReceiptSchema, input: value.input }) });
         },
         runStatus: input => readRunStatus({ dependencies: required, origin, runId: input.runId, after: input.after ?? 0, trace: input.trace, signal: input.signal ?? required.runtime.abort().signal }),

@@ -7,7 +7,6 @@ import { PgFoundationError, type PgClient, type PgPool, type QueryResult } from 
 
 /** An injected native handle; the server composition root opens and closes it explicitly. */
 export interface SqlitePool extends PgPool, UnitOfWork {
-    readonly dialect: 'sqlite';
     readonly kernel: SqliteKernel<unknown>;
 }
 
@@ -154,7 +153,6 @@ export function createSqlitePool(required: { database: Database.Database; kernel
         await new Promise<void>(grant => { waiting.push(grant); });
     };
     const pool: SqlitePool = {
-        dialect: 'sqlite',
         kernel: required.kernel,
         async transaction({ work }) {
             return withTransaction({ pool, work: session => work({ session }) });

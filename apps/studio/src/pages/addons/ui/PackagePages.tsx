@@ -29,7 +29,7 @@ type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePa
 /** Search and refresh stay beside the installed list across all package kinds. */
 function InstalledPackages({ page, kind, integrations, onOpenChat }: PackagePanelProps) {
   return <section className="package-panel" aria-label="Installed add-ons list">
-    <div className="package-toolbar"><label>Search add-ons<input type="search" value={page.search} onChange={page.changeSearch} placeholder="Search by name or description" data-agent-element="addons-search" /></label><button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">Refresh</button>{kind === 'agent-plugin' && <button type="button" onClick={onOpenChat} disabled={!onOpenChat} data-agent-element="integrations-ask-connect">Ask the assistant to connect</button>}</div>
+    <div className="package-toolbar"><label>Search add-ons<input type="search" value={page.search} onChange={page.changeSearch} placeholder="Search by name, description, or package ID" data-agent-element="addons-search" /></label><button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">Refresh</button>{kind === 'agent-plugin' && <button type="button" onClick={onOpenChat} disabled={!onOpenChat} data-agent-element="integrations-ask-connect">Ask the assistant to connect</button>}</div>
     {kind === 'plugin' && <p className="muted">Charts are available only while their provider plugin is enabled.</p>}
     {!page.items.length && !page.loading && !page.error && <div className="package-empty">{kind === 'skill' ? <><h2>No skills installed</h2><p>Add a skill to give the assistant reusable instructions. Enable it, then select it from the chat composer when you need it.</p><button type="button" onClick={page.addSkill} data-agent-element="skills-empty-add">Add a skill</button></> : <p>Installed add-ons will appear here. Upload a ZIP or folder to add one.</p>}</div>}
     {page.items.length > 0 && !page.rows.length && <p>No matching add-ons. Try another search.</p>}
@@ -49,7 +49,6 @@ function AddPackage({ page, kind }: PackagePanelProps) {
     <p className="muted">Upload your own add-on. New installations start disabled.</p>
   </section>;
 }
-/** Map ABI is a narrow markup wrapper; state/handlers remain in hooks. */
 function renderPackageRow(row: PackageRowProps) { return row.connection ? <ConnectedPackageRow key={row.addon.id} {...row} /> : <PackageRow key={row.addon.id} {...row} />; }
 /** Skills-only plugins declare no credential cards, so they show no connection controls. */
 function ConnectedPackageRow(props: PackageRowProps) {

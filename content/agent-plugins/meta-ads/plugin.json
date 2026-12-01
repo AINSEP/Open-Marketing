@@ -198,7 +198,7 @@
           "capabilityId": "instagram.accounts.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "81bd6dc307faa1a7b4596d2a9cadf3ffd7f4c3a3c0548f629fa6d48799487025",
+          "schemaFingerprint": "5cbad85b2c2f49369fd9a18b186a2e0d41848655f101c099edfeac671204c0eb",
           "admitted": true,
           "effects": [
             "read"
@@ -208,7 +208,7 @@
           "capabilityId": "instagram.publish-post.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "81bd6dc307faa1a7b4596d2a9cadf3ffd7f4c3a3c0548f629fa6d48799487025",
+          "schemaFingerprint": "5cbad85b2c2f49369fd9a18b186a2e0d41848655f101c099edfeac671204c0eb",
           "admitted": false,
           "effects": [
             "write"
@@ -218,7 +218,7 @@
           "capabilityId": "instagram.post-status.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "81bd6dc307faa1a7b4596d2a9cadf3ffd7f4c3a3c0548f629fa6d48799487025",
+          "schemaFingerprint": "5cbad85b2c2f49369fd9a18b186a2e0d41848655f101c099edfeac671204c0eb",
           "admitted": false,
           "effects": [
             "read"
@@ -228,7 +228,7 @@
           "capabilityId": "instagram.media-insights.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "81bd6dc307faa1a7b4596d2a9cadf3ffd7f4c3a3c0548f629fa6d48799487025",
+          "schemaFingerprint": "5cbad85b2c2f49369fd9a18b186a2e0d41848655f101c099edfeac671204c0eb",
           "admitted": false,
           "effects": [
             "read"
@@ -278,7 +278,7 @@
           "capabilityId": "setup.check.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "0a9c52d5caf170f450ca38e51b1f2508100bb820615bbbae3738adf9ceb05418",
+          "schemaFingerprint": "14a59f967b15ab0ef67fb866274b3b018740f9040cbfbe8a6a77c3a3614fcd47",
           "admitted": true,
           "effects": [
             "read"

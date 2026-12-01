@@ -14,10 +14,13 @@ export function dispatchSuite(required: { name: string; makeFixture: () => Retur
       expect(f.credentials).toMatchObject([{ connectionId: "meta-connection", accountId: "123" }]);
       expect(f.observations).toEqual([{ operation: "whatsapp-business.get_account_status", outcome: "succeeded", correlationId: "correlation", traceId: "trace", runId: "run" }]);
     });
-    it("broker denial prevents network", async () => {
+    it("broker denial prevents network and redacts sensitive denial text", async () => {
       const f = required.makeFixture(); f.state.credentialsAllowed = false;
-      expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      const result = await f.adapter.invoke(invocation());
+      expect(result).toEqual({ ok: false, error: { code: "forbidden", message: "WhatsApp Business request failed", retryable: false } });
+      expect(JSON.stringify({ result, observations: f.observations })).not.toMatch(/gateway-secret|fixture-secret|15555550100/);
       expect(f.credentials).toHaveLength(1); expect(f.calls).toHaveLength(0);
+      expect(f.deadlines).toHaveLength(0);
     });
     it("rejects foreign owner/workspace and cancellation before I/O", async () => {
       const f = required.makeFixture();

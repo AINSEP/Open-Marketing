@@ -83,6 +83,20 @@ it('does not treat an unsaved fallback or server preview mode as a ready vendor 
   expect(runtimeReadiness({ sample: false, status: config, selected: sampleRuntimes[1], choice: { provider: 'sample-provider-b', model: 'sample-balanced' } }).ready).toBe(false);
 });
 
+it('explains how to enable chat and disables Send in sandbox without credentials', async () => {
+  const host = testStudio();
+  host.props.api.settings = async () => ({ ok: true, value: {
+    settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: true, status: 'sandbox', runtimes: [],
+  } });
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    expect((screen.getByPlaceholderText('Ask the assistant to do something…') as HTMLTextAreaElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Chat needs a signed-in CLI or a connected API model.').closest('[role="status"]')).toBeTruthy();
+  } finally { host.dispose(); }
+});
+
 it('renders real model and effort drop-ups in sample mode and never writes preview selections', async () => {
   const host = testStudio(), writes: unknown[] = [];
   host.props.api.setSettings = async input => { writes.push(input); return { ok: true, value: status() }; };

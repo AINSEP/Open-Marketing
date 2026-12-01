@@ -237,6 +237,77 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   await waitFor(() => expect(screen.getByText('Installed add-ons will appear here. Upload a ZIP or folder to add one.')).toBeDefined());
   expect(uninstall).toHaveBeenCalledTimes(1); uninstall.mockRestore();
 });
+
+it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab return', async kind => {
+  const host = testRuntime();
+  const sample = createSampleStudioApi({ runtime: host.runtime });
+  const installed = await sample.addons!.install({ request: { ...upload, kind } });
+  if (!installed.ok) throw new Error('Missing fixture package');
+  const { id, name } = installed.value;
+  const list = vi.fn<NonNullable<StudioApiPort['addons']>['list']>(sample.addons!.list);
+  const setEnabled = vi.fn<NonNullable<StudioApiPort['addons']>['setEnabled']>(sample.addons!.setEnabled);
+  const api = { ...sample, addons: { ...sample.addons!, list, setEnabled } };
+  const page = kind === 'plugin' ? PluginsPage : IntegrationsPage;
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  const href = window.location.href;
+  try {
+    window.history.replaceState(null, '', kind === 'plugin' ? '#/addons/plugins?tab=installed' : '#/addons/agent-plugins?tab=installed');
+    render(createElement(page, { api, runtime: host.runtime }));
+    const toggle = await screen.findByRole('switch', { name: 'Enable ' + name, checked: false }) as HTMLButtonElement;
+    fireEvent(document, new Event('visibilitychange'));
+    expect(list).toHaveBeenCalledTimes(1);
+    await sample.addons!.setEnabled({ request: { id, kind, enabled: true } });
+    const fresh = await sample.addons!.list({ query: { kind, limit: 100 } });
+    const read = Promise.withResolvers<typeof fresh>();
+    list.mockReturnValueOnce(read.promise);
+    visibility.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(toggle.disabled).toBe(true);
+    fireEvent.click(toggle);
+    expect(setEnabled).not.toHaveBeenCalled();
+    await act(async () => read.resolve(fresh));
+    const refreshed = screen.getByRole('switch', { name: 'Enable ' + name, checked: true }) as HTMLButtonElement;
+    expect(refreshed.disabled).toBe(false);
+    fireEvent.click(refreshed);
+    expect(setEnabled).toHaveBeenCalledExactlyOnceWith({ request: { id, kind, enabled: false } });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(list).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect((screen.getByRole('switch', { name: 'Enable ' + name, checked: false }) as HTMLButtonElement).disabled).toBe(false));
+    expect(list).toHaveBeenCalledTimes(3);
+
+    setEnabled.mockResolvedValueOnce({ ok: false, error: { code: 'conflict', message: 'Another tab updated this add-on.', retryable: false } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable ' + name, checked: false }));
+    fireEvent(document, new Event('visibilitychange'));
+    expect(list).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(4));
+  } finally { window.history.replaceState(null, '', href); visibility.mockRestore(); confirm.mockRestore(); }
+});
+
+it('reports enabled exact replay from the returned installation and labels new installs disabled', async () => {
+  const host = testRuntime();
+  const api = createSampleStudioApi({ runtime: host.runtime });
+  const install = vi.spyOn(api.addons!, 'install');
+  const href = window.location.href;
+  try {
+    window.history.replaceState(null, '', '#/addons/plugins?tab=add');
+    render(createElement(PluginsPage, { api, runtime: host.runtime }));
+    const zip = { name: 'fixture.zip', size: 2, webkitRelativePath: '', async arrayBuffer() { return Uint8Array.from([80, 75]).buffer; } };
+    await waitFor(() => expect((screen.getByLabelText('Upload ZIP') as HTMLInputElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText('Upload ZIP'), { target: { files: [zip] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+    await screen.findByText('Installed disabled. Enable when you want to use it.');
+    const added = await install.mock.results[0]?.value;
+    if (!added?.ok) throw new Error('Missing fixture package');
+    const replay = await api.addons!.setEnabled({ request: { id: added.value.id, kind: 'plugin', enabled: true } });
+    install.mockResolvedValueOnce(replay);
+    await waitFor(() => expect((screen.getByLabelText('Upload ZIP') as HTMLInputElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText('Upload ZIP'), { target: { files: [zip] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+    await screen.findByText('Already installed and enabled.');
+    expect(install.mock.calls[1]).toEqual(install.mock.calls[0]);
+  } finally { window.history.replaceState(null, '', href); }
+});
 it('offers no uninstall on a built-in package and labels its source', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
   const row = { id: 'fixture-built-in', kind: 'plugin' as const, name: 'Fixture built-in', description: 'Fixture', version: '1.0.0', revision: '1', enabled: false, builtIn: true };
@@ -292,6 +363,21 @@ it.each([
     fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeDefined();
   } finally { navigation.dispose(); host.dispose(); window.location.hash = ''; }
+});
+
+it('finds installed agent plugins by name or package ID', async () => {
+  const { runtime } = testRuntime();
+  render(createElement(IntegrationsPage, { api: createSampleStudioApi({ runtime }), runtime }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Installed' }));
+  await screen.findByRole('listitem', { name: 'Sample OAuth Service' });
+  const search = screen.getByRole('searchbox', { name: 'Search add-ons' });
+  fireEvent.change(search, { target: { value: 'SAMPLE OAUTH SERVICE' } });
+  expect(screen.getByRole('listitem', { name: 'Sample OAuth Service' })).toBeDefined();
+  expect(screen.queryByRole('listitem', { name: 'Sample Key Service' })).toBeNull();
+  fireEvent.change(search, { target: { value: 'sample-oauth-service' } });
+  expect(screen.getByRole('listitem', { name: 'Sample OAuth Service' })).toBeDefined();
+  expect(screen.queryByRole('listitem', { name: 'Sample Key Service' })).toBeNull();
+  expect(search.getAttribute('placeholder')).toBe('Search by name, description, or package ID');
 });
 
 it.each(['connections', '/addons/integrations'])('redirects the legacy %s link to Agent Plugins', async route => {

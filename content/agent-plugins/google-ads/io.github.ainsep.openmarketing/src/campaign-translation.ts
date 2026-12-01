@@ -3,6 +3,7 @@ import { z } from "zod";
 import { array, currency, id, micros, numericId, object, parse, failure, success } from "./schema.ts";
 import type { Schema } from "./schema.ts";
 import { bindingSchema, planSchema } from "./schemas.ts";
+import { accountConversionGoalsSchema, conversionGoalEvidence } from "./readback.ts";
 import { validatePlan } from "./rules.ts";
 import type { AccountBinding, SearchPlan } from "./types.ts";
 
@@ -19,6 +20,7 @@ const postalCodeSchema = z.strictObject({
 type Resolved = {
   binding: AccountBinding; currencyExponent: number; creativeId: string; creativeDigest: string;
   locations: { country: string; id: string }[]; postalCodes?: z.infer<typeof postalCodeSchema>[]; cpcBidMicros: string;
+  conversionGoals?: z.infer<typeof accountConversionGoalsSchema>;
   headlines: string[]; descriptions: string[]; finalUrl: string; euPoliticalAdvertising: SearchPlan["euPoliticalAdvertising"];
   additionalCreatives?: (Pick<SearchPlan, "headlines" | "descriptions"> & { creativeId: string })[];
 };
@@ -29,10 +31,11 @@ const resolvedSchema = object({ properties: {
   locations: array({ items: object({ properties: { country: { ...currency, pattern: "^[A-Z]{2}$", maxLength: 2 }, id: numericId } }), min: 1, max: 20 }),
   postalCodes: array({ items: z.toJSONSchema(postalCodeSchema) as Schema, min: 0, max: 200 }),
   cpcBidMicros: micros, ...creativeCopy,
+  conversionGoals: z.toJSONSchema(accountConversionGoalsSchema) as Schema,
   additionalCreatives: array({ items: object({ properties: { creativeId: id, ...creativeCopy } }), min: 1, max: 2 }),
   finalUrl: { type: "string", minLength: 8, maxLength: 2048, pattern: "^https://" },
   euPoliticalAdvertising: { type: "string", enum: ["CONTAINS_EU_POLITICAL_ADVERTISING", "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"] },
-}, optional: ["postalCodes", "additionalCreatives"] });
+}, optional: ["postalCodes", "additionalCreatives", "conversionGoals"] });
 
 /** Translate parsed neutral intent and validated account/assets into the existing Search plan.
  * @param required - Parsed v2 intent, selected target, and server-resolved metadata (no I/O).
@@ -50,14 +53,17 @@ export function translateCampaign(required: CampaignTranslationInput): Outcome<S
   if (binding.customerId !== target.accountId || binding.connectionId !== target.connectionId) return failure({ code: "conflict", message: "Google target differs from account binding" });
   if (target.dailyBudget.currency !== binding.currency || campaign.schedule.timezone !== binding.timezone) return failure({ code: "conflict", message: "Google currency or timezone differs from account" });
   if (resolved.creativeId !== campaign.ads[0].creativeId || resolved.creativeDigest !== campaign.creativeDigest) return failure({ code: "conflict", message: "Google creative resolution differs from intent" });
-  return translateSearch({ campaign, target, resolved });
+  if (campaign.objective === "traffic") return translateSearch({ campaign, target, resolved, bidding: { cpcBidMicros: resolved.cpcBidMicros } });
+  const evidence = conversionGoalEvidence({ goals: resolved.conversionGoals, timezone: binding.timezone });
+  if (!evidence.ok) return evidence;
+  return translateSearch({ campaign, target, resolved, bidding: { objective: campaign.objective, conversionGoalDigest: evidence.value.digest } });
 }
 
 /** Preserve the selected ad destination, exact-match terms, geography and units;
  * missing mappings reject the whole plan.
  * @complexity O(g+k) time/space, g<=200 locations and k<=50 terms; pure.
  */
-function translateSearch(required: { campaign: CampaignTranslationInput["campaign"]; target: CampaignTranslationInput["target"]; resolved: Resolved }): Outcome<SearchPlan> {
+function translateSearch(required: CampaignTranslationInput & { resolved: Resolved; bidding: Pick<SearchPlan, "objective" | "cpcBidMicros" | "conversionGoalDigest"> }): Outcome<SearchPlan> {
   const { campaign, target, resolved } = required;
   if (new Intl.NumberFormat("en", { style: "currency", currency: target.dailyBudget.currency }).resolvedOptions().maximumFractionDigits !== resolved.currencyExponent) return failure({ code: "invalid_input", message: "Google currency exponent differs from account currency units" });
   const geography = translateGeography({ audience: campaign.audience, resolved });
@@ -70,7 +76,7 @@ function translateSearch(required: { campaign: CampaignTranslationInput["campaig
   const plan = parse<SearchPlan>({ schema: planSchema, input: {
     name: campaign.name, currency: target.dailyBudget.currency,
     averageDailyBudgetMicros: (BigInt(target.dailyBudget.minorUnits) * 10n ** BigInt(6 - resolved.currencyExponent)).toString(),
-    ...(campaign.objective === "traffic" ? { cpcBidMicros: resolved.cpcBidMicros } : { objective: campaign.objective }),
+    ...required.bidding,
     startsAt: campaign.schedule.window.start, endsAt: campaign.schedule.window.end,
     ...geography.value, keywords: terms.map(text => ({ text, matchType: "EXACT" })),
     headlines: resolved.headlines, descriptions: resolved.descriptions, finalUrl: campaign.ads[0].destinationUrl, euPoliticalAdvertising: resolved.euPoliticalAdvertising,

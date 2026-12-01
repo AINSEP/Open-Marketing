@@ -424,18 +424,15 @@ it('delivers contacts digests through the plugin once and never resends a delive
 
 it('refuses conversion egress when halt commits after an earlier unhalted snapshot', async () => {
     const f = await fixture(); const c = await conversions({ f }); const service = safety({ f, requests: [] });
-    const captured = Promise.withResolvers<void>(); const resume = Promise.withResolvers<void>();
-    const snapshot = f.repo.snapshot; let first = true;
-    f.repo.snapshot = async (input, options) => {
-        const result = await snapshot(input, options);
-        if (first) { first = false; captured.resolve(); await resume.promise; }
-        return result;
-    };
-    const delivering = c.dispatcher.dispatch(conversionRequest);
+    const entered = Promise.withResolvers<void>(); const resume = Promise.withResolvers<void>();
+    let delivering: ReturnType<typeof c.dispatcher.dispatch> | undefined;
     try {
-        await captured.promise;
+        expect(value({ result: await f.repo.snapshot({ context, accountId: '123' }) }).halted).toBe(false);
+        f.onToken({ async callback() { entered.resolve(); await resume.promise; } });
+        delivering = c.dispatcher.dispatch(conversionRequest);
+        expect(await Promise.race([entered.promise, delivering])).toBeUndefined();
         expect(await service.haltAccount({ context, adAccountId: '123' })).toMatchObject({ ok: true });
-        expect(value({ result: await snapshot({ context, accountId: '123' }) }).halted).toBe(true);
+        expect(value({ result: await f.repo.snapshot({ context, accountId: '123' }) }).halted).toBe(true);
         resume.resolve();
         expect(await delivering).toEqual({ ok: true, value: { status: 'not_sent', reason: 'forbidden' } });
         expect(f.calls).toEqual([]);

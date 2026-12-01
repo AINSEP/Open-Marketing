@@ -18,13 +18,7 @@ import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
  * @complexity O(tagged controls), Jini owns bounds; handles are resolved, never caller selectors.
  */
 export function createStudioPageDriver(required: {
-    dom: DomPageDriverRequired; browser: PageEffectsRequired & Partial<{
-        // Accept existing composition inputs without retaining navigation/directive machinery.
-        root: Pick<ParentNode, 'querySelectorAll'>;
-        selection: { candidateSelector: string; excludedAncestorSelector: string };
-        allowPath: (input: { path: string }) => boolean;
-        navigate: (input: { path: string }) => void;
-    }>; runtime: StudioRuntime;
+    dom: DomPageDriverRequired; browser: PageEffectsRequired; runtime: StudioRuntime;
     currentRun(): { runId: string; expiresAt: number } | null;
     localWriteHandles: ReadonlySet<string>;
 }): { driver: PageDriver; dispose(): void } {

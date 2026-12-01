@@ -10,6 +10,7 @@ const completionSchema = z.discriminatedUnion("state", [
     z.strictObject({ state: z.literal("failed") }), z.strictObject({ state: z.literal("reconcile") }),
     z.strictObject({ state: z.literal("cancelled") }),
     z.strictObject({ state: z.literal("retry"), availableAt: epochSchema }),
+    z.strictObject({ state: z.literal("deferred"), until: epochSchema }),
 ]);
 const resolutionSchema = z.strictObject({ tenantId: tenantSchema, id: idSchema, now: epochSchema,
     state: z.enum(["succeeded", "denied", "failed"]), evidenceId: nonblankIdSchema });
@@ -68,9 +69,9 @@ export function validateTime(required: { now: number }): void {
 export function validateCompletion(required: { fence: LeaseFence; completion: Completion }): void {
     validateFence(required.fence);
     if (!completionSchema.safeParse(required.completion).success) throw invalidStoreInput();
-    if (required.completion.state !== "retry") return;
-    validateTime({ now: required.completion.availableAt });
-    if (required.completion.availableAt < required.fence.now) throw invalidStoreInput();
+    const { completion, fence } = required;
+    if (completion.state === "deferred" && completion.until <= fence.now) throw invalidStoreInput();
+    if (completion.state === "retry" && completion.availableAt < fence.now) throw invalidStoreInput();
 }
 /** Fence identity is parsed before either adapter touches state. @throws JobStoreError for invalid input. @complexity O(1). */
 export function validateFence(required: LeaseFence): void {

@@ -15,12 +15,11 @@ export const plan: SearchPlan = {
   descriptions: ["Plan bounded Search campaigns.", "Review every exact spend operation."],
   finalUrl: "https://example.test/landing", euPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
 };
-export interface Harness { plugin: Pick<GooglePlugin, "invoke">; close(): Promise<void> }
-export async function memoryHarness(): Promise<Harness> {
-  return { plugin: createGooglePlugin(createFixtureDependencies({})), async close() {} };
+export function memoryHarness(): GooglePlugin {
+  return createGooglePlugin(createFixtureDependencies({}));
 }
 /** Real REST codec with an injected local fixture HTTP service; no vendor/network I/O. */
-export async function restHarness(): Promise<Harness> {
+export function restHarness(): GooglePlugin {
   const fixture = createFixtureTransport({});
   const dependencies = createFixtureDependencies({});
   const transport = createGoogleRestTransport({ binding: dependencies.binding,
@@ -32,7 +31,7 @@ export async function restHarness(): Promise<Harness> {
       return success({ value: { status: 200, body: response.value } });
     } },
   });
-  return { plugin: createGooglePlugin({ ...dependencies, transport }), async close() {} };
+  return createGooglePlugin({ ...dependencies, transport });
 }
 export function value<T>(required: { outcome: Outcome<unknown> }): T {
   if (!required.outcome.ok) throw new Error(required.outcome.error.code + ": " + required.outcome.error.message);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { callContextSchema, digestSchema, epochSchema, idSchema, parseBoundary, scopeSchema } from "@open-marketing/contracts";
+import { callContextSchema, digestSchema, epochSchema, idSchema, parseBoundary, scopeSchema, validTimezone } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, Outcome, Scope, ServiceContext } from "@open-marketing/contracts";
 import type { DestinationIdentifiers, Identifier, IdentifierInput, IdentifierKind, Subject } from "./types.js";
 import { destinationIdentifierHash, normalizeEmail, normalizePhoneE164 } from "./normalize.js";
@@ -19,12 +19,6 @@ export const purgeSchema = getSchema.extend({ context: callContextSchema });
 export const mergeSchema = z.strictObject({ context: callContextSchema, sourceSubjectId: idSchema, targetSubjectId: idSchema, mergedAt: epochSchema });
 export const findSchema = z.strictObject({ context: callContextSchema, kind: kindSchema, identifierDigest: digestSchema });
 export const projectionSchema = z.strictObject({ context: contextSchema, subjectId: idSchema, destination: idSchema, purpose: idSchema });
-
-/** ICU validates zone names without reading a clock; Zod wraps its scalar callback. */
-function validTimezone({ value }: { value: string }): boolean {
-  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
-  catch { return false; }
-}
 
 /** Redacted typed errors shared by service and repository boundaries. */
 export function failure(required: { code: AppError["code"]; message: string }): Outcome<never> {

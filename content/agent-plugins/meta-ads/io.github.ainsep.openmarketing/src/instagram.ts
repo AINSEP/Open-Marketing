@@ -48,7 +48,7 @@ export type MetaInstagramResult = MetaInstagramPublishResult
  * are the tool arguments (publish takes the post directly); the host adds context/connection/operation.
  */
 const declarations = [
-  { name: "setup_check", description: "Check token, payment, Page, Instagram link and permissions for a paused image ad. App Live mode requires manual confirmation. Call again after fixing setup.", inputSchema: setupCheckInput, effects: ["read"] },
+  { name: "setup_check", description: "Check token, ad account status, payment, Page, Instagram link and permissions for a paused image ad. App Live mode requires manual confirmation. Call again after fixing setup.", inputSchema: setupCheckInput, effects: ["read"] },
   { name: "accounts_discover", description: "Discover advertising accounts, or read an explicit numeric accountId including a sandbox account.", inputSchema: accountDiscoveryInput, effects: ["read"] },
   { name: "token_access", description: "Read what the saved Meta token can reach: validity, expiry, app, scopes and each scope's target IDs. Use it when Meta refuses an account. Never returns the token.", inputSchema: tokenAccessInput, effects: ["read"] },
   { name: "instagram_accounts", description: "Discover Instagram professional accounts connected to Facebook Pages.", inputSchema: accountsInput, effects: ["read"] },

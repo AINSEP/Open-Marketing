@@ -1,6 +1,7 @@
 import { useMeasure } from '../model/measure.hooks.js';
 import type { IntegrationSummary } from '@open-marketing/contracts';
 import type { MeasureDisplay, MeasureProps } from '../model/measure.hooks.js';
+import { ApprovalCard } from '../../../features/approve/index.js';
 
 /** Persisted vendor observations beside frozen OM creation cohorts, without mixed totals. */
 export function MeasurePage(props: MeasureProps) {
@@ -19,8 +20,9 @@ export function MeasurePage(props: MeasureProps) {
         <label>End date (exclusive)<input data-agent-element="measure-on-end" type="date" value={measure.form.end} onChange={measure.onEnd} aria-describedby="measure-range-help" /></label>
       </div>
       <p id="measure-range-help" className="measure-help">Choose 1–31 days; the end date is not included. Load shows saved results. Refresh requests a new report.</p>
-      <div className="measure-actions"><button data-agent-element="measure-load" className="primary-button" type="button" onClick={measure.load}>Load</button><button data-agent-element="measure-refresh" type="button" onClick={measure.refresh}>Refresh</button></div>
+      <div className="measure-actions"><button data-agent-element="measure-load" className="primary-button" type="button" onClick={measure.load}>Load</button><button data-agent-element="measure-refresh" type="button" onClick={measure.refresh} disabled={measure.awaitingOperation}>Refresh</button>{measure.checkingAvailable && <button data-agent-element="measure-check-status" type="button" onClick={measure.checkStatus}>Check status</button>}</div>
     </fieldset>
+    {measure.card && <ApprovalCard key={measure.card.cardId} card={measure.card} api={props.api} runtime={props.runtime} sample={false} />}
     {measure.reconnect && <p className="measure-notice measure-warning">Reconnect required. <a href="#/addons/agent-plugins">Open Agent Plugins</a></p>}
     {measure.disconnected && <p className="measure-notice measure-warning">Connection disconnected. <a href="#/addons/agent-plugins">Open Agent Plugins</a></p>}
     {measure.busy && <p className="measure-notice" role="status">Loading…</p>}

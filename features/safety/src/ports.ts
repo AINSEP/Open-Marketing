@@ -41,7 +41,9 @@ export interface PlatformLimitEvidencePort {
 }
 /** Shared server barrier. Cancellation fails acquisition; release never releases another scope's lock. */
 export interface AccountDispatchLockPort {
- acquire(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<{ readonly lockId: string }>>;
+ /** True from validated halt acquisition through cancellation or release, scoped to this account. */
+ hasPendingHalt(required: { context: CallContext; accountId: string }): boolean;
+ acquire(required: { context: CallContext; accountId: string; purpose: "dispatch" | "halt" }, optional?: CallOptions): Promise<Outcome<{ readonly lockId: string }>>;
  release(required: { lockId: string }, optional?: CallOptions): Promise<Outcome<void>>;
 }
 export interface SafetyAuditPort {

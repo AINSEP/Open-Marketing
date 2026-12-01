@@ -113,14 +113,17 @@ it('returns a preparation card after a simulated 20s tools/call under its 120s d
     } finally { vi.useRealTimers(); }
 });
 
-it.each(['context', 'events', 'operations', 'card', 'tools/list'] as const)('keeps %s at a simulated 15s deadline', async operation => {
+it.each<{ name: string; invoke(required: { client: ReturnType<typeof createOmModelClient>; run: StartRunRequest; signal: AbortSignal }): Promise<unknown> }>([
+    { name: 'context', invoke: ({ client, ...input }) => client.load(input) },
+    { name: 'events', invoke: ({ client, ...input }) => client.publish({ ...input, event: { protocolVersion: 1, eventId: 'event', runId: 'run', sequence: 1, correlationId: 'correlation', traceId: 'trace', kind: 'ended', payload: {} } }) },
+    { name: 'operations', invoke: ({ client, ...input }) => client.operation!({ ...input, operationId: 'deploy' }) },
+    { name: 'card', invoke: ({ client, ...input }) => client.readCard!({ ...input, operationId: 'deploy' }) },
+    { name: 'tools/list', invoke: ({ client, ...input }) => client.loadTools!(input) },
+])('keeps $name at a simulated 15s deadline', async ({ invoke }) => {
     vi.useFakeTimers();
     try {
-        const f = delayedCallback(); const input = { run, signal: new AbortController().signal };
-        const pending = operation === 'context' ? f.client.load(input)
-            : operation === 'events' ? f.client.publish({ ...input, event: { protocolVersion: 1, eventId: 'event', runId: 'run', sequence: 1, correlationId: 'correlation', traceId: 'trace', kind: 'ended', payload: {} } })
-            : operation === 'operations' ? f.client.operation!({ ...input, operationId: 'deploy' })
-            : operation === 'card' ? f.client.readCard!({ ...input, operationId: 'deploy' }) : f.client.loadTools!(input);
+        const f = delayedCallback();
+        const pending = invoke({ client: f.client, run, signal: new AbortController().signal });
         await vi.advanceTimersByTimeAsync(15000);
         expect(await pending).toMatchObject({ ok: false, error: { code: 'unavailable' } });
         expect(f.deadlines).toEqual([15000]); expect(f.dispose).toHaveBeenCalledTimes(1);

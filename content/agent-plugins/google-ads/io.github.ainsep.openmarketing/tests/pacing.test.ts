@@ -65,6 +65,18 @@ for (const [delay, milliseconds] of [['0s', 0], ['0.000000001s', 1], ['1.5s', 15
     assert.deepEqual(f.deferred, [fixtureTime + milliseconds]);
   });
 }
+test('distinguishes retryable Ads quota from an oversized response in one query', async () => {
+  const quota = fixture({ status: 429, body: exhausted({ delay: '12s' }) });
+  const oversized = fixture({ status: 200, body: { data: 'x'.repeat(1048576) } });
+  for (const row of [{ fixture: quota, retryable: true }, { fixture: oversized, retryable: false }]) {
+    const result = await row.fixture.transport.request(request());
+    assert.ok(!result.ok);
+    assert.deepEqual({ code: result.error.code, retryable: result.error.retryable }, { code: 'limit_exceeded', retryable: row.retryable });
+    assert.equal(row.fixture.calls.length, 1);
+  }
+  assert.deepEqual(quota.deferred, [fixtureTime + 12000]);
+  assert.deepEqual(oversized.deferred, []);
+});
 test('uses the latest valid delay; malformed evidence cannot erase it', async () => {
   const body = { error: { status: 'RESOURCE_EXHAUSTED', details: [
     ...exhausted({ kind: 'quota', delay: '120s' }).error.details,
