@@ -7,7 +7,7 @@ import { decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withS
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import { chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
+import { chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, AssistantContext, CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
@@ -126,7 +126,12 @@ async function prepareRun(required: { deps: Dependencies; context: CallContext; 
 
    const settings = await deps.conversations.settings({ context });
    if (!settings.ok) return settings;
-   if (!settings.value.ready) return localFailure({ code: 'conflict', message: 'Selected runtime is not ready. Review its availability and sign-in status in the picker.' });
+   if (!settings.value.ready) {
+    const selected = settings.value.settings;
+    const pending = settings.value.runtimes?.find(item => item.runtimeId === selected.runtimeId && item.provider === selected.provider)?.discoveryPending;
+    return { ok: false, error: { code: 'conflict', retryable: pending === true, message: pending
+     ? 'Checking local CLI availability and sign-in status. Try again in a moment.' : 'Selected runtime is not ready. Review its availability and sign-in status in the picker.' } };
+   }
    const conversation = requestedConversationId ? await deps.conversations.store({ context }).get({ id: requestedConversationId }) : null;
    if (requestedConversationId && !conversation) return localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
    const created = conversation ? { ok: true as const, value: { conversationId: conversation.id } } : await deps.conversations.create({ context });
@@ -141,8 +146,12 @@ async function prepareRun(required: { deps: Dependencies; context: CallContext; 
  */
 async function acceptRun(required: { deps: Dependencies; context: CallContext; prompt: string; conversationId: string; modelContext: AssistantContext }): Promise<LaunchInput> {
  const { deps, context, prompt, conversationId, modelContext } = required;
+   const runId = deps.ids.next({});
+   // Keep the server-minted identity unique. The Studio trace only makes this turn findable in history.
+   const historyId = idSchema.safeParse(context.correlationId + ':' + runId);
+   const userMessageId = context.correlationId.startsWith('om-chat-send-') && historyId.success ? historyId.data : deps.ids.next({});
    let dispatch: LaunchInput | undefined;
-   const acceptance = createRunAcceptance({ store: deps.durable, now: () => deps.clock.now({}), mintRunId: () => deps.ids.next({}),
+   const acceptance = createRunAcceptance({ store: deps.durable, now: () => deps.clock.now({}), mintRunId: () => runId,
     sanitizeContextRef: value => value.contextRef, attach() {}, async launch({ run }) {
      const expiresAt = deps.clock.now({}) + runDeadlineMs;
      await deps.kernel.run(db => db.insertInto('om_assistant_runs').values({ run_id: run.runId, owner_id: context.scope.ownerId,
@@ -160,7 +169,7 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
     .where('kind', '=', 'media').where('record_key', 'in', refs.map(ref => ref.path))
     .where(sql`json_extract(payload,'$.chatBatch')`, 'is not', null).execute());
    await acceptance.accept({ principalId: context.scope.ownerId, workspaceId: context.scope.workspaceId, conversationId,
-    messageId: deps.ids.next({}), request: { agentId: 'om', contextRef: JSON.stringify({ userMessage: { id: deps.ids.next({}), role: 'user', content: prompt, attachments: modelContext.attachments, createdAt: deps.clock.now({}) } }) } });
+    messageId: deps.ids.next({}), request: { agentId: 'om', contextRef: JSON.stringify({ userMessage: { id: userMessageId, role: 'user', content: prompt, attachments: modelContext.attachments, createdAt: deps.clock.now({}) } }) } });
    if (!dispatch) throw new Error('Run metadata acceptance failed');
    });
    return dispatch!;

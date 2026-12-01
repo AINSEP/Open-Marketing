@@ -21,6 +21,10 @@ export interface CampaignTranslationInput {
 }
 /** Fixed parent slots accept only earlier acknowledged IDs; these are not executable commands. */
 export type MetaPausedPlan = z.infer<typeof campaignDeploymentPlanSchema>;
+type ReviewedPlan = Outcome<MetaPausedPlan> & { review?: {
+  state: "paused"; dailyBudget: CampaignTranslationInput["target"]["dailyBudget"];
+  window: MetaPausedPlan["adset"]["schedule"]; ages: { min: number; max: number }; geography: string;
+} };
 const resolvedSchema = z.strictObject({
   accountId: vendorIdSchema, currency: z.literal("USD"), currencyExponent: z.literal(2), timezone: idSchema,
   creativeId: idSchema, creativeDigest: digestSchema, vendorCreativeId: vendorIdSchema,
@@ -42,9 +46,10 @@ const targetOptionsSchema = z.strictObject({
  * @example await translateCampaign({ campaign: parsedLaunch, target, resolved: accountAndCreative, context, dependencies })
  * @complexity ≤23 sequential GETs, ≤15 s/GET, ≤1 MiB each; postal batch ≤30 s; O(p log p) sorting, O(p) keys; one image read ≤8 MiB; no writes.
  */
-export async function translateCampaign(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<MetaPausedPlan>> {
+export async function translateCampaign(required: CampaignTranslationInput, optional?: CallOptions): Promise<ReviewedPlan> {
   const { campaign, target } = required;
   if (campaign.ads.length !== 1 || campaign.audience.searchTerms !== undefined) return failure({ code: "not_implemented", message: "Meta supports one single-link image ad" });
+  const ages = campaign.audience.ageRange;
   const options = targetOptionsSchema.safeParse(target.options);
   if (!options.success) return failure({ code: "invalid_input", message: options.error.issues[0].message });
   const schedule = campaignDeploymentPlanSchema.shape.adset.shape.schedule.safeParse(campaign.schedule.window);
@@ -54,7 +59,7 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   }
   const objective = await objectiveOptions(required, optional);
   if (!objective.ok) return objective;
-  const metadata = required.resolved === null ? await liveMetadata(required, optional) : parse({ schema: resolvedSchema, input: required.resolved });
+  const metadata = await campaignMetadata(required, optional);
   if (!metadata.ok) return metadata;
   const resolved = metadata.value;
   if (target.accountId !== resolved.accountId || target.dailyBudget.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) return failure({ code: "conflict", message: "Meta account, currency or timezone differs" });
@@ -62,13 +67,19 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const ad = translatedAd({ input: required, resolved, callToAction: objective.value.callToAction });
   const geography = await translateGeography(required, optional);
   if (!geography.ok) return geography;
-  return parse({ schema: campaignDeploymentPlanSchema, input: {
+  const plan = parse({ schema: campaignDeploymentPlanSchema, input: {
     campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, specialAdCategories: resolved.specialAdCategories },
     adset: { kind: "create-adset", name: campaign.name, campaignId: { from: "campaign" },
-      targeting: { ...geography.value, age_min: resolved.ageMin, age_max: resolved.ageMax },
+      targeting: { ...geography.value, age_min: ages?.min ?? resolved.ageMin, age_max: ages?.max ?? resolved.ageMax },
       billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), dailyBudgetMinor: target.dailyBudget.minorUnits, schedule: schedule.data },
     ad: { kind: "create-ad", name: campaign.name, ...ad, adsetId: { from: "adset" }, destinationUrl: campaign.ads[0].destinationUrl },
   } });
+  if (!plan.ok) return plan;
+  const { dailyBudgetMinor, schedule: window, targeting } = plan.value.adset;
+  const radius = targeting.custom_locations?.map(location => `${location.radius} km around ${location.latitude}, ${location.longitude}`).join(", ");
+  const effectiveGeography = radius ?? targeting.countries?.join(", ") ?? `Postal keys ${targeting.zips!.map(zip => zip.key).join(", ")}`;
+  return { ...plan, review: { state: "paused", dailyBudget: { minorUnits: dailyBudgetMinor, currency: resolved.currency },
+    window, ages: { min: targeting.age_min, max: targeting.age_max }, geography: effectiveGeography } };
 }
 
 /** Existing-creative fixtures keep their codec; live image plans freeze identity and CTA. */
@@ -77,7 +88,8 @@ function translatedAd(required: { input: CampaignTranslationInput; resolved: z.i
   if (required.input.resolved !== null) return { creativeId: required.resolved.vendorCreativeId };
   return { assetId: campaign.ads[0].creativeId, digest: campaign.creativeDigest, pageId: required.resolved.pageId,
     instagramUserId: required.resolved.instagramUserId, callToAction: required.callToAction,
-    message: target.options?.primaryText ?? campaign.name, headline: target.options?.headline, link: campaign.ads[0].destinationUrl };
+    message: target.options?.primaryText ?? campaign.name,
+    ...(target.options?.headline === undefined ? {} : { headline: target.options.headline }), link: campaign.ads[0].destinationUrl };
 }
 
 /** Local criteria replace countries; postal lookup binds the selected scope/account before I/O.
@@ -182,8 +194,9 @@ async function objectiveOptions(required: CampaignTranslationInput, optional?: C
     : "Assign the selected pixel to this ad account in Meta Business Settings" });
 }
 
-/** Verify account, Page and reviewed image during preparation, before any approval card or creation. */
-async function liveMetadata(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<z.infer<typeof resolvedSchema> & { pageId: string; instagramUserId: string }>> {
+/** Parse fixture metadata or verify the live account, Page and reviewed image before approval. */
+async function campaignMetadata(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<z.infer<typeof resolvedSchema> & { pageId?: string; instagramUserId?: string }>> {
+  if (required.resolved !== null) return parse({ schema: resolvedSchema, input: required.resolved });
   const read = metadataRead(required, optional);
   if (!read.ok) return read;
   const account = await read.value({ path: `act_${required.target.accountId}`, fields: "account_id,currency,timezone_name,account_status,funding_source" });
@@ -199,10 +212,10 @@ async function liveMetadata(required: CampaignTranslationInput, optional?: CallO
   const { creativeDigest, ads } = required.campaign;
   const signal = AbortSignal.any([AbortSignal.timeout(60000), ...(optional?.signal ? [optional.signal] : [])]);
   const image = await readReviewedAdImage({ assets: required.assets, assetId: ads[0].creativeId, digest: creativeDigest }, { signal });
-  if (!image.ok) return failure({ code: image.error.code, message: image.error.code === "invalid_input"
-    ? "Select or re-upload the campaign image as JPEG or PNG" : "Select or re-upload the campaign image" });
-  return { ok: true, value: { accountId: facts.value.account_id, currency: facts.value.currency, currencyExponent: 2, timezone: facts.value.timezone_name,
+  if (image.ok) return { ok: true, value: { accountId: facts.value.account_id, currency: facts.value.currency, currencyExponent: 2, timezone: facts.value.timezone_name,
     creativeId: ads[0].creativeId, creativeDigest, vendorCreativeId: "1", ageMin: 18, ageMax: 65, specialAdCategories: [], ...page.value } };
+  return failure({ code: image.error.code, message: image.error.code === "invalid_input"
+    ? "Select or re-upload the campaign image as JPEG or PNG" : "Select or re-upload the campaign image" });
 }
 
 /** Select exactly one Page and bind its linked Instagram identity; discard raw Page metadata. */

@@ -43,6 +43,27 @@ export function CredentialRepoPortSuite(required: { create: () => CredentialRepo
       expect(value({ outcome: await port.getSecret({ context: hostContext, connectionId: "connection" }) })).toBeNull();
       expect(await port.get({ context, connectionId: "" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     });
+    it("fences reconnect by scope, plugin and sealed version and preserves revocation", async () => {
+      const port = required.create();
+      const pluginId = "plugin";
+      const connectionId = reference.connectionId;
+      const attempt = { context: hostContext, connectionId, expected: { pluginId, version: 1 } };
+      value({ outcome: await port.store({ context, reference, secret: storedSecret, pluginId }) });
+      value({ outcome: await port.store({ context, reference: { ...reference, version: 2 }, secret: { ...storedSecret, version: 2 }, pluginId }) });
+      const current = { ...attempt, expected: { pluginId, version: 2 } };
+      const otherOwner = { ...hostContext, scope: { ...context.scope, ownerId: "other-owner" } };
+      const otherWorkspace = { ...hostContext, scope: { ...context.scope, workspaceId: "other-workspace" } };
+      for (const stale of [attempt, { ...current, expected: { pluginId: "other-plugin", version: 2 } },
+        { ...current, context: otherOwner }, { ...current, context: otherWorkspace }, { ...current, connectionId: "other" }]) {
+        expect(await port.requireReconnect(stale)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      }
+      expect(value({ outcome: await port.getSecret({ context: hostContext, connectionId }) })?.reference.version).toBe(2);
+      expect(value({ outcome: await port.requireReconnect(current) }).status).toBe("reconnect_required");
+      expect(value({ outcome: await port.getSecret({ context: hostContext, connectionId }) })).toBeNull();
+      value({ outcome: await port.revoke({ context, connectionId }) });
+      expect(await port.requireReconnect(current)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      expect(value({ outcome: await port.get({ context, connectionId }) })?.status).toBe("revoked");
+    });
   });
 }
 

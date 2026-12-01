@@ -1,6 +1,6 @@
 import { documentContentType, rollbackUploadedMedia, tombstoneBlobIfUnreferenced, uploadMedia } from '@jini-ai/cms/media';
 import { chatImageMaxBytes } from '@open-marketing/contracts';
-import type { AssetBlobRecord, AssetBlobRepoPort, BlobStorePort as JiniBlobStorePort, MediaRecord, MediaRepoPort as JiniMediaRepoPort } from '@jini-ai/cms/media';
+import type { AssetBlobRecord, AssetBlobRepoPort, BlobStorePort as JiniBlobStorePort, MediaProvenance, MediaRecord, MediaRepoPort as JiniMediaRepoPort } from '@jini-ai/cms/media';
 import type { CallContext, CallOptions, Outcome, ObserverPort } from '@open-marketing/contracts';
 import type { Asset } from './types.js';
 import type { JiniMediaDependencies } from './ports.js';
@@ -9,7 +9,7 @@ import { createJiniBlobStore } from './blob-adapter.js';
 import { createJiniMediaAdapter } from './jini-media.js';
 import { blobSchema, checkContext, fail, recordSchema, success } from './validation.js';
 
-type Upload = { context: CallContext; deps: JiniMediaDependencies; bytes: Uint8Array; filename: string; options?: CallOptions }
+type Upload = { context: CallContext; deps: JiniMediaDependencies; bytes: Uint8Array; filename: string; options?: CallOptions; origin?: MediaProvenance }
   & ({ kind: 'document'; contentType?: never } | { kind?: 'media'; contentType: string });
 type Attempt = { media?: MediaRecord; blob?: AssetBlobRecord };
 
@@ -27,7 +27,7 @@ export async function uploadCanonical(required: Upload, optional?: { observer?: 
   try {
     const uploaded = await uploadMedia({ deps, input: { workspaceId: required.context.scope.workspaceId,
       bytes: required.bytes.slice(), contentType, filename, kind: required.kind,
-      createdByPrincipal: principalReference(required) } }, { maxUploadBytes: chatImageMaxBytes, allowedMimeTypes: new Set([contentType]) });
+      createdByPrincipal: principalReference(required), provenance: required.origin } }, { maxUploadBytes: chatImageMaxBytes, allowedMimeTypes: new Set([contentType]) });
     const media = createJiniMediaAdapter({ scope: required.context.scope, dependencies: required.deps });
     const asset = await media.get({ context: required.context, assetId: uploaded.media.id }, required.options);
     if (!asset.ok) throw new MediaBoundaryFailure({ error: asset.error });

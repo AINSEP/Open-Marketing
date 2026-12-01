@@ -5,7 +5,7 @@ import { ApprovalCard } from '../../../features/approve/index.js';
 import { ConversionGrants } from './ConversionGrants.js';
 import { MessageComposer } from './MessageComposer.js';
 
-/** Advanced tools are composed into Agent Plugins only when a connected capability is usable. */
+/** Advanced tools and saved mail selection are composed into Agent Plugins. */
 export function AdvancedIntegrations(props: IntegrationsPageProps & { page: ReturnType<typeof useIntegrations>; mail: ReturnType<typeof useMailProvider> }) {
   return <section aria-label="Advanced" data-agent-element="integrations-advanced">
     <MailProviderCard mail={props.mail} />
@@ -23,24 +23,23 @@ function ConversionTools(props: OAuthVendorProps) {
 }
 /** Labels and connection readiness come from the server's plugin declarations. */
 function MailProviderCard({ mail }: { mail: ReturnType<typeof useMailProvider> }) {
-  if (!mail.settings?.candidates.some(isConnectedMail)) return null;
+  if (!mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
   return <section className="settings-card" aria-label="Mail provider"><h2>Mail provider</h2>
     <label>Mail provider<select value={mail.selected} onChange={mail.change} disabled={mail.busy || !mail.settings}>
       <option value="">None</option>
-      {mail.stale && <option value={mail.settings?.selected ?? ''}>{mail.settings?.selected} (Unavailable)</option>}
+      {mail.stale && <option value={mail.settings?.selected ?? ''} disabled>{mail.settings?.selected} (Unavailable)</option>}
       {mail.settings?.candidates.map(renderMailCandidate)}
     </select></label>
     <label>From address<input type="email" maxLength={254} value={mail.alertFrom} onChange={mail.changeFrom} placeholder="Default from plugin" aria-describedby="mail-from-hint" disabled={mail.busy || !mail.settings} /></label>
     <p id="mail-from-hint" className="muted">Default from plugin when empty.</p>
     <button type="button" onClick={mail.resetFrom} disabled={mail.busy || !mail.settings}>Use plugin default</button>
-    <div className="integration-actions"><button type="button" onClick={mail.save} disabled={mail.busy || !mail.settings}>Save mail provider</button><button type="button" onClick={mail.refresh} disabled={mail.busy}>Refresh mail providers</button></div>
+    <div className="integration-actions"><button type="button" onClick={mail.save} disabled={mail.busy || !mail.canSave}>Save mail provider</button><button type="button" onClick={mail.refresh} disabled={mail.busy}>Refresh mail providers</button></div>
     {mail.status && <p role="status">{mail.status}</p>}
   </section>;
 }
-function isConnectedMail(row: NonNullable<ReturnType<typeof useMailProvider>['settings']>['candidates'][number]) { return row.status === 'connected'; }
 /** Native option rendering ABI; no provider-specific labels or connection policy. */
 function renderMailCandidate(row: NonNullable<ReturnType<typeof useMailProvider>['settings']>['candidates'][number]) {
-  return <option key={row.pluginId} value={row.pluginId}>{row.label} ({row.status === 'connected' ? 'Connected' : 'Not connected'})</option>;
+  return <option key={row.pluginId} value={row.pluginId} disabled={row.status !== 'connected'}>{row.label} ({row.status === 'connected' ? 'Connected' : 'Unavailable'})</option>;
 }
 /** Narrow list-render ABI; no credential fields exist in the list contract. */
 function renderConnection(row: ConnectionRowProps) { return <ConnectionRow key={row.connection.connectionId} {...row} />; }
@@ -75,9 +74,9 @@ function renderCard(row: PluginCardRow) {
 function renderCardAction(row: PluginCardRow) {
   switch (row.credential.saveKind) {
     case 'oauth': return <div>
-      <p>{row.configured === null ? 'Client status unavailable' : row.configured ? 'Client configured' : 'Client configuration required'}</p>
+      {row.requiresClient && <p>{row.configured === null ? 'Client status unavailable' : row.configured ? 'Client configured' : 'Client configuration required'}</p>}
       {row.guidance && <p>{row.guidance}</p>}
-      <div className="integration-actions"><button type="button" className="primary-button" onClick={row.signIn} disabled={row.busy || !row.configured || row.awaitingOperation}>Sign in with {row.label}</button><button type="button" onClick={row.refresh} disabled={row.busy}>Check {row.label} sign-in status</button>
+      <div className="integration-actions"><button type="button" className="primary-button" onClick={row.signIn} disabled={row.busy || !row.canSignIn || row.awaitingOperation}>Sign in with {row.label}</button><button type="button" onClick={row.refresh} disabled={row.busy}>Check {row.label} sign-in status</button>
         {row.challenge && <a href={row.challenge.authorizationUrl} target="_blank" rel="noopener noreferrer">Continue to {row.label}</a>}</div>
       {row.card && <ApprovalCard key={row.card.cardId} card={row.card} api={row.api} runtime={row.runtime} sample={false} />}
     </div>;

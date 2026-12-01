@@ -9,6 +9,7 @@ import { readAddonCatalog } from '../addon-tools.js';
 import { alertFailure } from './rules.js';
 
 const alertSenderSchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, alertFrom: z.unknown() });
+const alertFromSchema = mailProviderSelectionSchema.shape.alertFrom.unwrap().unwrap();
 const alertFromSettingKey = 'mail.alertFrom';
 const upsertSettingSql = `INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4)
     ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=excluded.value_json`;
@@ -48,7 +49,7 @@ async function readSelection(required: { context: CallContext; unit: UnitOfWork 
         const from = await session.query({ text: 'SELECT value_json FROM om_owner_settings WHERE owner_id=$1 AND workspace_id=$2 AND key=$3',
             values: [required.context.scope.ownerId, required.context.scope.workspaceId, alertFromSettingKey] });
         return { selected: parseStored({ raw: result.rows[0]?.value_json, schema: idSchema.nullable() }),
-            alertFrom: parseStored({ raw: from.rows[0]?.value_json, schema: mailProviderSelectionSchema.shape.alertFrom.unwrap() }) };
+            alertFrom: parseStored({ raw: from.rows[0]?.value_json, schema: alertFromSchema }) };
     } });
 }
 
@@ -88,7 +89,7 @@ export async function getMailProviderSettings(required: ProviderReaders & { cont
 /** Store a current candidate and an optional owner/workspace From override in one transaction.
  * Null clears the override; omission preserves it across provider changes. Fixed failures never echo input.
  * @example await putMailProviderSettings({ context, selected: null, unit, addons, agentPluginState });
- * @complexity One bounded catalog read followed by at most two scoped upserts; clearing skips the catalog.
+ * @complexity One installed-state read and bounded connection query, at most two scoped upserts.
  */
 export async function putMailProviderSettings(required: ProviderReaders & { context: CallContext } & MailProviderSelection): Promise<Outcome<MailProviderSelection>> {
     if (!isScopedOwner(required)) return alertFailure({ code: 'forbidden', message: 'Mail provider settings require the scoped owner' });
@@ -96,10 +97,11 @@ export async function putMailProviderSettings(required: ProviderReaders & { cont
     if (!parsed.ok) return parsed;
     try {
         if (parsed.value.selected !== null) {
-            const current = await getMailProviderSettings(required);
-            if (!current.ok) return current;
-            if (!current.value.candidates.some(candidate => candidate.pluginId === parsed.value.selected))
-                return alertFailure({ code: 'invalid_input', message: 'Mail provider is not a current candidate' });
+            const alertFrom = parsed.value.alertFrom === undefined ? (await readSelection(required)).alertFrom : parsed.value.alertFrom;
+            const sender = await readAlertSender({ ...required, pluginId: parsed.value.selected, alertFrom });
+            if (!sender.ok) return sender;
+            if (!sender.value || !alertFromSchema.safeParse(sender.value.alertFrom).success)
+                return alertFailure({ code: 'invalid_input', message: 'Mail provider requires one saved connection and a valid From address' });
         }
         await required.unit.transaction({ work: async ({ session }) => {
             await session.query({ text: upsertSettingSql,
@@ -120,10 +122,16 @@ export async function resolveAlertSender(required: SenderReaders): Promise<Outco
     try {
         const { selected: pluginId, alertFrom } = await readSelection(required);
         if (pluginId === null) return { ok: true, value: null };
-        const current = { state: await required.agentPluginState({ context: required.context, pluginId }) };
-        if (!mailCandidate(current)) return { ok: true, value: null };
-        const connection = await singleConnection({ ...required, pluginId });
-        if (!connection.ok) return connection;
-        return { ok: true, value: connection.value === null ? null : { pluginId, connectionId: connection.value, alertFrom: alertFrom ?? current.state.metadata.alertFrom } };
+        return await readAlertSender({ ...required, pluginId, alertFrom });
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert sender unavailable' }); }
+}
+
+/** Resolve the same scoped connection and effective From for a draft save or a stored selection. */
+async function readAlertSender(required: SenderReaders & { pluginId: string; alertFrom: MailProviderSelection['alertFrom'] }): Promise<Outcome<AlertSender | null>> {
+    const { pluginId, alertFrom } = required;
+    const current = { state: await required.agentPluginState({ context: required.context, pluginId }) };
+    if (!mailCandidate(current)) return { ok: true, value: null };
+    const connection = await singleConnection(required);
+    if (!connection.ok) return connection;
+    return { ok: true, value: connection.value === null ? null : { pluginId, connectionId: connection.value, alertFrom: alertFrom ?? current.state.metadata.alertFrom } };
 }

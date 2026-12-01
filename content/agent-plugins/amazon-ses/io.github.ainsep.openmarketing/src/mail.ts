@@ -3,7 +3,7 @@ import { z } from "zod";
 import { signSigV4 } from "@jini-ai/platform";
 import type { CallOptions, Outcome, ClockPort } from "@open-marketing/contracts";
 import type { MailProviderModule, MailProviderCallContext, MailFeedbackParser, MailerSendRequired, MailerSendResult, MailerOptional, OutboundEmail } from "@jini-ai/platform/mail";
-import { configurationSchema, identitySchema, sesCredentialSchema } from "./commands.js";
+import { configurationSchema, identitySchema, sesCredentialSchema, type SesCredentials } from "./commands.js";
 import { domainReady } from "./transport.js";
 
 const address = z.strictObject({ email: z.email().max(254), name: z.string().max(200).regex(/^[^\r\n<>]*$/).optional() });
@@ -18,6 +18,11 @@ export const sesMailRequestSchema = z.strictObject({
   sourceContext: z.strictObject({ module: z.string().min(1).max(256), ref: z.string().max(256).optional() }),
 }).refine(v => v.workspaceId === v.message.workspaceId && (v.message.html !== undefined || v.message.text !== undefined));
 export type SesMailRequest = z.infer<typeof sesMailRequestSchema>;
+const sendConfigurationSchema = z.object({ region: configurationSchema.shape.region.optional(),
+  senderDomain: configurationSchema.shape.domainIdentity.optional() });
+const savedCredential = z.string().max(8192).transform((value): unknown => {
+  try { return JSON.parse(value); } catch { return undefined; }
+}).pipe(sesCredentialSchema);
 /** Trusted host configuration, standard AWS partition only. Quota is observed, never inferred. */
 export const sesMailConfigurationSchema = z.strictObject({ region: configurationSchema.shape.region,
   senderDomain: configurationSchema.shape.domainIdentity, snsTopicArn: z.string().regex(/^arn:aws:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]{1,256}$/),
@@ -40,8 +45,8 @@ type CreateContext = Parameters<MailProviderModule["create"]>[0];
 /** Server holds the subject lane and rechecks current consent, suppression, grant/caps and
  * exact delivery identity through execute. Missing/denied authority never reaches HTTP. */
 type MailAuthority = (required: { input: SesMailRequest; execute: () => Promise<MailerSendResult> }, optional?: MailerOptional) => Promise<MailerSendResult>;
-type SenderArgs = { clock: ClockPort; configuration: SesMailConfiguration; authority: MailAuthority };
-type ProviderArgs = SenderArgs & {
+type SenderArgs = { clock: ClockPort; configuration: z.infer<typeof sendConfigurationSchema> | SesMailConfiguration; authority: MailAuthority };
+type ProviderArgs = SenderArgs & { configuration: SesMailConfiguration;
   fetch: typeof globalThis.fetch; deadlineSignal: (required: { timeoutMs: number }) => AbortSignal };
 type FeedbackArgs = ProviderArgs & { certificate: { url: string; value: X509Certificate; expiresAt: number } | null };
 
@@ -80,16 +85,14 @@ export function createAmazonSesMailProvider(required: ProviderArgs): MailProvide
 /** Installed send module; settings and time belong to this call, and the host gates HTTP.
  * SNS ingest and domain reads await settings-aware Jini callbacks.
  * @example provider.create(createMailAdapterContext({ credential, kit }, { now, settings })).send(input)
- * @returns A refusing mailer when settings or time are missing, without HTTP.
+ * @returns A sender using the saved credential region and explicit From, subject to configured restrictions.
  * @complexity O(k) install keys; delivery reuses the bounded SES sender.
  */
 const provider: MailProviderModule = {
   id: "amazon_ses", label: "Amazon SES", credentialKeys: ["token"],
   capabilities: { hosted: true, feedback: false, domainVerification: false },
   create(context) {
-    const settings = z.record(z.string(), z.unknown()).safeParse(context.settings);
-    const { region, senderDomain, snsTopicArn, maxSendRate } = settings.success ? settings.data : {};
-    const configuration = sesMailConfigurationSchema.safeParse({ region, senderDomain, snsTopicArn, maxSendRate });
+    const configuration = sendConfigurationSchema.safeParse(context.settings ?? {});
     const now = context.now;
     if (!now || !configuration.success) return {
       capabilities: () => ({ driver: "amazon-ses", supportsIdempotencyKey: false, supportsWebhookFeedback: false, maxBatchSize: 1, supportsAttachments: false }),
@@ -103,7 +106,7 @@ const provider: MailProviderModule = {
 export default provider;
 
 function createSender({ args, context }: { args: SenderArgs; context: CreateContext }): ReturnType<MailProviderModule["create"]> {
-  return { capabilities: () => ({ driver: "amazon-ses", supportsIdempotencyKey: false, supportsWebhookFeedback: true, maxBatchSize: 1, supportsAttachments: false }),
+  return { capabilities: () => ({ driver: "amazon-ses", supportsIdempotencyKey: false, supportsWebhookFeedback: "snsTopicArn" in args.configuration, maxBatchSize: 1, supportsAttachments: false }),
     send: (input, options) => send({ args, context, input }, options),
     sendBatch: async (input, options) => input.messages.length === 1
       ? [await send({ args, context, input: { workspaceId: input.workspaceId, idempotencyKey: input.idempotencyKey, sourceContext: input.sourceContext, message: input.messages[0]! } }, options)]
@@ -152,15 +155,18 @@ async function send(required: { args: SenderArgs; context: CreateContext; input:
   try {
     const input = sesMailRequestSchema.safeParse(required.input);
     if (!input.success) return refusal({ code: "invalid_input" });
+    const { region, senderDomain } = required.args.configuration;
+    const credentials = savedCredential.safeParse(required.context.credential.token);
+    if (!credentials.success || (region !== undefined && credentials.data.region !== region)) return refusal({ code: "not_configured" });
     const m = input.data.message;
-    if (m.from.email.split("@")[1]?.toLowerCase() !== required.args.configuration.senderDomain) return refusal({ code: "invalid_sender" });
+    if (senderDomain !== undefined && m.from.email.split("@")[1]?.toLowerCase() !== senderDomain) return refusal({ code: "invalid_sender" });
     if (!validHeaders({ message: m, purpose: optional?.purpose })) return refusal({ code: "invalid_unsubscribe" });
     const body = payload({ message: m });
     if (Buffer.byteLength(body) > 65536) return refusal({ code: "payload_too_large" });
     return await required.args.authority({ input: freezeInput({ input: input.data }), execute: async () => {
       if (executed) return refusal({ code: "conflict" });
       executed = true;
-      const request = signedRequest({ args: required.args, credential: required.context.credential.token, method: "POST", path: "/v2/email/outbound-emails", body });
+      const request = signedRequest({ clock: required.args.clock, credentials: credentials.data, method: "POST", path: "/v2/email/outbound-emails", body });
       attempted = true;
       const response = await required.context.kit.httpClient.send({ request });
       return receipt({ response, now: required.args.clock.now({}) });
@@ -194,12 +200,10 @@ function rateLimited(required: { headers: Readonly<Record<string, string>>; now:
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }) };
 }
 /** SigV4 mutates a new header map. No ambient credentials, custom hosts or time reads. */
-function signedRequest(required: { args: Pick<SenderArgs, "clock" | "configuration">; credential: string; method: "POST" | "GET"; path: string; body: string }) {
-  if (required.credential.length > 8192) throw new TypeError("invalid_credential");
-  const credentials = sesCredentialSchema.parse(JSON.parse(required.credential));
-  const region = required.args.configuration.region;
-  if (credentials.region !== region) throw new TypeError("credential_region_mismatch");
-  const now = required.args.clock.now({});
+function signedRequest(required: { clock: ClockPort; credentials: SesCredentials; method: "POST" | "GET"; path: string; body: string }) {
+  const { credentials } = required;
+  const { region } = credentials;
+  const now = required.clock.now({});
   if (!Number.isSafeInteger(now) || now < 0 || now > 8640000000000000) throw new TypeError("invalid_clock");
   const host = "email." + region + ".amazonaws.com";
   const headers: Record<string, string> = { host, "content-type": "application/json" };
@@ -210,7 +214,9 @@ function signedRequest(required: { args: Pick<SenderArgs, "clock" | "configurati
 async function readDomain(required: { args: ProviderArgs; ctx: MailProviderCallContext; domain: string }) {
   try {
     if (required.domain !== required.args.configuration.senderDomain) return domainRefusal();
-    const request = signedRequest({ args: required.args, credential: required.ctx.credential.token, method: "GET", path: "/v2/email/identities/" + required.domain, body: "" });
+    const credentials = savedCredential.parse(required.ctx.credential.token);
+    if (credentials.region !== required.args.configuration.region) throw new TypeError("credential_region_mismatch");
+    const request = signedRequest({ clock: required.args.clock, credentials, method: "GET", path: "/v2/email/identities/" + required.domain, body: "" });
     const response = await required.ctx.httpClient.send({ request });
     if (response.status !== 200 || Buffer.byteLength(response.bodyText) > 1048576) return domainRefusal();
     const parsed = identitySchema.safeParse(JSON.parse(response.bodyText));

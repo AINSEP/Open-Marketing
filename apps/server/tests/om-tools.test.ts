@@ -42,6 +42,7 @@ import { createLocalAgent } from '../src/composition/agent.js';
 import { bindCatalogMedia, createCatalogMediaEffects } from '../src/composition/catalog.js';
 import { bindMeasurementGrants } from '../src/composition/conversions.js';
 import { bindAccountTool } from '../src/composition/account-binding.js';
+import { zeroHandoffCampaignHalt } from '../src/composition/agent-plugin-backends.js';
 import { createMemoryWorkspaceRepo } from '@open-marketing/workspaces';
 import { createAuditService, createMemoryAuditRepo, createMemoryAuditRedactor } from '@open-marketing/audit';
 import { createConversations } from '../src/conversations.js';
@@ -431,7 +432,7 @@ it('binds durable canonical media, crop cache and evidence through all four cata
     } finally { await f.close(); await fs.rm(directory, { recursive: true, force: true }); }
 });
 
-it('uses guarded production ingress to reject a private destination before canonical storage', async () => {
+it('media rejects invalid URLs before approval and reports definite import refusals', async () => {
     const f = at1Fixture(); const directory = await fs.mkdtemp(join(tmpdir(), 'om-at1-guard-'));
     f.native.exec(readFileSync(new URL('../../../features/media-library/migrations/0001_media_evidence.sql', import.meta.url), 'utf8'));
     f.native.exec(readFileSync(new URL('../migrations/0004_media.sql', import.meta.url), 'utf8'));
@@ -440,11 +441,33 @@ it('uses guarded production ingress to reject a private destination before canon
     const audit = createAuditService({ ...f, repo: createMemoryAuditRepo(f), redactor: createMemoryAuditRedactor({}) });
     f.services.media = bindCatalogMedia({ ...f, db, context: owner, audit, effects: createCatalogMediaEffects({ stateRoot: directory, clock: f.clock }) });
     try {
-        expect(await f.services.media.importAsset({ context: owner, request: { ...f.request, sourceUrl: 'https://127.0.0.1/image.png' } })).toMatchObject({ ok: false });
+        for (const sourceUrl of ['invalid', 'http://example.com/image.png', 'https://user:secret@example.com/image.png']) {
+            expect(await f.call({ name: 'om_media_import', input: { request: { ...f.request, sourceUrl } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+            expect(await f.call({ name: 'media_import_from_url', input: { url: sourceUrl, operationId: f.request.operationId, provenance: f.request.provenance } }))
+                .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        }
+        expect(value({ result: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
+        expect(await f.approve({ name: 'om_media_import', input: { request: { ...f.request, sourceUrl: 'https://127.0.0.1/image.png' } } }))
+            .toMatchObject({ status: 'failed', error: { code: 'forbidden', message: 'Image source blocked by outbound policy', retryable: false } });
         expect(await f.services.media.list({ context: owner, query: { limit: 5 } })).toEqual({ ok: true, value: { items: [], cursor: null } });
         expect(f.native.prepare('SELECT COUNT(*) AS count FROM server_media_record').get()).toEqual({ count: 0 });
         expect(await fs.readdir(directory)).toEqual([]);
     } finally { await f.close(); await fs.rm(directory, { recursive: true, force: true }); }
+});
+
+it('keeps an unverified media storage or post-publication failure uncertain', async () => {
+    const f = at1Fixture();
+    const media = f.services.media!;
+    try {
+        const ingest = media.importAsset;
+        media.importAsset = async () => ({ ok: false, error: { code: 'limit_exceeded', message: 'Storage limit reached', retryable: false } });
+        expect(await f.approve({ name: 'om_media_import', input: { request: f.request } })).toMatchObject({ status: 'unknown', error: { code: 'limit_exceeded' } });
+        media.importAsset = ingest;
+        media.updateDetails = async () => ({ ok: false, error: { code: 'invalid_input', message: 'Metadata update refused', retryable: false } });
+        expect(await f.approve({ name: 'media_import_from_url', input: { url: f.request.sourceUrl, operationId: f.request.operationId, provenance: f.request.provenance } }))
+            .toMatchObject({ status: 'unknown', error: { code: 'invalid_input' } });
+        expect(value({ result: await media.list({ context: owner, query: { limit: 5 } }) }).items).toHaveLength(1);
+    } finally { await f.close(); }
 });
 
 for (const surface of ['direct', 'owner-http', 'mcp'] as const) describe('one OM dispatcher / ' + surface, () => {
@@ -714,6 +737,52 @@ it('dispatches the existing status read without a card and refuses caller-suppli
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
+it('saved results Load completes while external discovery is stalled', async () => {
+    const directory = await fs.mkdtemp(join(tmpdir(), 'om-saved-results-'));
+    const studioRoot = join(directory, 'studio');
+    await fs.mkdir(studioRoot);
+    await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Saved results fixture</title>');
+    const nativeIo = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot, ready() {} });
+    const discovery = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const io = { ...nativeIo, addonFederation: { ...nativeIo.addonFederation!, exchange: { async send() {
+        discovery.resolve();
+        await release.promise;
+        throw new Error('Unrelated fixture MCP unavailable');
+    } } } };
+    const booted = await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io, clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } });
+    let catalog: Promise<Response> | undefined;
+    try {
+        const { studioUrl } = value({ result: booted });
+        const origin = new URL(studioUrl).origin;
+        const bootstrap = await fetch(studioUrl, { redirect: 'manual' });
+        const headers = { cookie: bootstrap.headers.get('set-cookie')!.split(';')[0], origin, 'content-type': 'application/json' };
+        const pluginId = 'fixture-slow-mcp';
+        const files = Object.entries({
+            'plugin.json': { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: pluginId, version: '1.0.0',
+                extensions: { 'io.github.ainsep.openmarketing': { hostedMcp: true, admitted: true } } },
+            'mcp.json': { $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+                mcpServers: { fixture: { type: 'streamable-http', url: 'https://slow.fixture.invalid/mcp' } } },
+        }).map(([path, body]) => ({ path, base64: Buffer.from(JSON.stringify(body)).toString('base64') }));
+        const install = await fetch(origin + '/api/addons/v1/install', { method: 'POST', headers, body: JSON.stringify({ upload: { kind: 'files', files } }) });
+        expect(install.status).toBe(200);
+        const enable = await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers, body: JSON.stringify({ kind: 'agent-plugin', id: pluginId, enabled: true }) });
+        expect(enable.status).toBe(200);
+        catalog = fetch(origin + '/api/tools?limit=1', { headers, signal: AbortSignal.timeout(8000) });
+        await Promise.race([discovery.promise, catalog.then(() => { throw new Error('Fixture catalog did not wait for MCP discovery'); })]);
+        const query = { pluginId, connectionId: 'fixture-connection', accountId: 'fixture-account', days: { start: '2026-11-01', end: '2026-11-02' } };
+        const response = await fetch(origin + '/api/tools/call', { method: 'POST', headers, signal: AbortSignal.timeout(3000),
+            body: JSON.stringify({ name: 'om_measure_results', input: { query }, operationId: 'saved-results-load' }) });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ ok: true, value: { status: 'completed', output: { query, campaigns: [], observations: [] } } });
+    } finally {
+        release.resolve();
+        await catalog?.catch(() => undefined);
+        if (booted.ok) await booted.value.stop({});
+        await removeStateRoot({ path: directory });
+    }
+}, 15000);
+
 it('lists a seeded bundled agent-plugin source in the catalog after real boot restores its enabled state', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-a3-'));
     const studioRoot = join(directory, 'studio'); const stateRoot = join(directory, 'state');
@@ -897,6 +966,21 @@ it('rechecks the current financial backend after approval and refuses a halted a
             expect(f.effects).toEqual([]);
         } finally { await f.tools.dispose({}); }
     }
+});
+
+it('records a proven zero-handoff denial and keeps an unverified refusal unknown', async () => {
+    const f = financialFixture({ policy: 'spend', amounts: [300, 300] });
+    const outcomes = [['failed', zeroHandoffCampaignHalt], ['unknown', { ...zeroHandoffCampaignHalt }]] as const;
+    try {
+        for (const [index, [status, refused]] of outcomes.entries()) {
+            const call = f.calls[index];
+            f.definition.invoke = async () => refused;
+            expect(value({ result: await f.tools.dispatch({ context: agent, call }) }).status).toBe('pending');
+            value({ result: await f.answer({ call }) });
+            expect(value({ result: await f.tools.operation({ context: agent, operationId: call.operationId }) }))
+                .toMatchObject({ status, error: refused.error });
+        }
+    } finally { await f.tools.dispose({}); }
 });
 
 it('one exact owner continuation sets the allowance and records local halt without claiming a remote stop', async () => {

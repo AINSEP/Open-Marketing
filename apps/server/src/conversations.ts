@@ -185,8 +185,11 @@ function cliReadiness(required: { configured: Pick<AssistantSettingsStatus, 'set
 function connectionReadiness(required: { configured: Pick<AssistantSettingsStatus, 'settings' | 'models' | 'runtimes'>; provider: string; items: IntegrationSummary[] }): AssistantSettingsStatus {
  const { configured, provider, items } = required;
  const settings = configured.settings;
- const candidates = items.filter(item => item.pluginId === provider && (settings.connectionId === null ? item.status === 'saved' : item.connectionId === settings.connectionId));
- const connection = candidates.length === 1 ? candidates[0] : undefined;
+ const candidates = items.filter(item => item.pluginId === provider && item.status !== 'disconnected' &&
+  (settings.connectionId === null || item.connectionId === settings.connectionId));
+ const saved = candidates.filter(item => item.status === 'saved');
+ const eligible = saved.length ? saved : candidates;
+ const connection = eligible.length === 1 ? eligible[0] : undefined;
  const status = connection?.status === 'saved' ? 'ready' : connection?.status === 'reconnect_required' ? 'reconnect_required' : 'disconnected';
  const frozen = status === 'ready' ? { ...settings, provider, connectionId: connection!.connectionId } : settings;
  return { ...configured, settings: frozen, ready: status === 'ready', status };

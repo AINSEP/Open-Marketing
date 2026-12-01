@@ -13,7 +13,7 @@ import { bindServerAddons, type AddonEffects } from './addons.js';
 import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
-import { buildOmToolDefinitions, createOmTools, toolInputSchema } from '../om-tools.js';
+import { buildOmToolDefinitions, createOmTools, savedResultsToolName, toolInputSchema } from '../om-tools.js';
 import { runOmSiteGuide, siteGuideInputSchema } from '../site-guide.js';
 import type { OmTools, OmToolDefinition } from '../om-tools.js';
 import type { YamlReaderPort } from '@jini-ai/agentic/skills/install';
@@ -41,7 +41,7 @@ import type { KeyringConfiguration, OAuthClientPort, CredentialBrokerPort } from
 import { createPendingAuthorizationStore, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { oauthChallengeRules, oauthCallbackPath, oauthMetadataSchema, type IntegrationOAuthProvider } from '../integration-oauth-contracts.js';
 import { createVendorOAuthBindings } from '../integration-oauth-vendors.js';
-import { createIntegrations, type Integrations, type IntegrationDependencies } from '../integrations.js';
+import { createIntegrations, modelBrokerServiceId, type Integrations, type IntegrationDependencies } from '../integrations.js';
 import { ownerQuestionMs } from '../run-limits.js';
 import { handleIntegrationRequest, handleOAuthBrowserCallback } from '../inbound/integrations.js';
 import { handleProviderSettingsRequest } from '../inbound/provider-settings.js';
@@ -328,6 +328,7 @@ export async function bootServer(required: {
         const services: OwnerServices & OmFeatureServices = {
             recentEvents: resources.recentEvents = createRecentEvents({}),
             campaigns: createSqlCampaignRepo({ db: campaignDb }, { observer: required.observer }),
+            campaignDeployments: bindAgentPluginJobs({ ...required, unit: database.unit }).campaignDeployments,
             safety: createSqlSafetyRepo({ db: safetyDb, clock: required.clock, ids: required.ids, ownerTimezone: config.value.timezone, observer: required.observer }),
             confirmations: resources.confirmations, integrations, approver: localApprover({ credentials: credentials.value }),
             campaignWrites: required.env.OM_CAMPAIGN_WRITES === 'paused' ? 'paused' : 'off',
@@ -420,12 +421,14 @@ export async function bootServer(required: {
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer } : undefined });
-                if (!base.ok) return base;
+                if (!base.ok || input.name === savedResultsToolName) return base;
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
                 const extra = await bootExtraDefinitions({ sources: [pluginBackends, resources.addons?.federation], input });
                 if (!extra.ok) return extra;
+                if (extra.value.some(tool => tool.name === savedResultsToolName))
+                    return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
                 value.push(...extra.value.map(tool => tool.name.startsWith('vendor_') && tool.name.endsWith('_' + deploymentName)
                     ? { ...tool, unavailableReason: deploymentRedirect } : tool));
                 return { ok: true, value };
@@ -442,14 +445,9 @@ export async function bootServer(required: {
             studioRoot: assets.value, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) });
         const started = await resources.app.start({});
         if (!started.ok) { await stopResources({ resources }); return started; }
-        const origin = listener.origin({});
-        if (!origin) { await stopResources({ resources }); return localFailure({ message: 'Local server address unavailable' }); }
-        phase = 'sandbox agent';
-        const agentStarted = await agent.start({ serverUrl: origin });
-        if (!agentStarted.ok) { await stopResources({ resources }); return agentStarted; }
-        phase = 'add-ons';
-        const addonsStarted = await startBootAddons({ resources });
-        if (!addonsStarted.ok) { await stopResources({ resources }); return addonsStarted; }
+        const runtime = await startBootRuntime({ listener, agent, resources, setPhase: input => { phase = input.phase; } });
+        if (!runtime.ok) { await stopResources({ resources }); return runtime; }
+        const origin = runtime.value;
         (await loadOAuthProviders({ context, addons: resources.addons, observer: required.observer })).forEach((value, key) => providers.set(key, value));
         phase = 'creative recovery';
         await recoverBootCreative({ creative: services.creative, context, observer: required.observer });
@@ -464,6 +462,18 @@ export async function bootServer(required: {
     } catch {
         return failedBoot({ resources, context, observer: required.observer, phase });
     }
+}
+
+/** Start runtime integrations after HTTP binds, retaining the failure phase for boot diagnostics. */
+async function startBootRuntime(required: { listener: NodeHttpListener; agent: ReturnType<typeof createLocalAgent>; resources: BootResources; setPhase: (input: { phase: string }) => void }): Promise<Outcome<string>> {
+    const origin = required.listener.origin({});
+    if (!origin) return localFailure({ message: 'Local server address unavailable' });
+    required.setPhase({ phase: 'sandbox agent' });
+    const agent = await required.agent.start({ serverUrl: origin });
+    if (!agent.ok) return agent;
+    required.setPhase({ phase: 'add-ons' });
+    const addons = await startBootAddons({ resources: required.resources });
+    return addons.ok ? { ok: true, value: origin } : addons;
 }
 
 /** Local environment, optional recipient and HTTPS public origin, validated before resources; never echoed. */
@@ -633,13 +643,13 @@ async function readOAuthProvider(required: { context: CallContext; observer: Obs
  * @example bindModelCredentials({ integrations, persistence, addons });
  * @complexity One scoped context read, one selected-plugin read, then one credential access; no catalog scan/cache.
  */
-export function bindModelCredentials(required: { integrations: Pick<Integrations, 'access'>; persistence: AssistantRuns; addons?: Parameters<typeof readModelProviders>[0]['addons'] }): ModelCredentials {
+export function bindModelCredentials(required: { integrations: Pick<Integrations, 'access'>; persistence: Pick<AssistantRuns, 'context'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }): ModelCredentials {
  return { async resolveProviderKey({ grant, signal }) {
   const current = await required.persistence.context({ grant });
   if (!current.ok) return current;
   if (!('settings' in current.value) || current.value.settings.mode !== 'model') return localFailure({ code: 'forbidden', message: 'Model configuration unavailable' });
   const settings = current.value.settings;
-  const context: CallContext = { scope: grant.scope, principal: { kind: 'service', serviceId: 'om-model-broker' }, runId: grant.runId, correlationId: grant.grantId, traceId: grant.grantId };
+  const context: CallContext = { scope: grant.scope, principal: { kind: 'service', serviceId: modelBrokerServiceId }, runId: grant.runId, correlationId: grant.grantId, traceId: grant.grantId };
   if (!settings.connectionId || !settings.provider) return localFailure({ code: 'forbidden', message: 'Run credential was not frozen' });
   const provider = settings.provider;
   const state = await required.addons?.agentPluginState({ context, pluginId: provider });
@@ -650,7 +660,7 @@ export function bindModelCredentials(required: { integrations: Pick<Integrations
   if (!selection.ok) return selection;
   const secret = await required.integrations.access({ context, pluginId: provider, connectionId: settings.connectionId }, { signal });
   if (!secret.ok) return secret;
-  return { ok: true, value: { apiKey: secret.value.accessToken, settings, declaration: declaration.data } };
+  return { ok: true, value: { apiKey: secret.value.accessToken, settings, declaration: declaration.data, requireReconnect: secret.value.requireReconnect } };
  } };
 }
 /** Host-only provider I/O. Broker fixes the URL and rechecks run authority before every request. */

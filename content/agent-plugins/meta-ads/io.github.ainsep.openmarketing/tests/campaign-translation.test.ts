@@ -284,6 +284,18 @@ it("accepts matching JPEG bytes with the whole-second schedule and no vendor mut
   expect(readImage).toHaveBeenCalledOnce();
   expect(reads.map(read => read.method)).toEqual(["GET", "GET"]);
 });
+it("prepares and serializes a live plan without a headline", async () => {
+  const { candidate, reads } = liveFixture();
+  const result = await translateCampaign(candidate);
+  if (!result.ok) throw new Error(result.error.message);
+  expect(Object.hasOwn(result.value.ad, "headline")).toBe(false);
+  expect(JSON.parse(JSON.stringify(result.value))).toEqual(result.value);
+  expect(result.review).toMatchObject({ state: "paused", ages: { min: 18, max: 65 }, geography: "US" });
+  expect(reads.map(read => read.method)).toEqual(["GET", "GET"]);
+});
+it.each([{ min: 17, max: 55 }, { min: 25, max: 66 }, { min: 55, max: 25 }])("refuses unsupported targeting ages %j", async ageRange => {
+  expect(await translateCampaign({ ...input, campaign: { ...campaign, audience: { ...campaign.audience, ageRange } } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+});
 it.each([
   { objective: "traffic" as const, expected: "OUTCOME_TRAFFIC", cta: "LEARN_MORE" },
   { objective: "leads" as const, expected: "OUTCOME_LEADS", cta: "SIGN_UP" },

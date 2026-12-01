@@ -24,11 +24,14 @@ import { createMemoryConfirmationExchange, createMemorySafetyRepo, createMemoryA
     createMemorySpendPolicy, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
 import type { SafetyService, EffectRequest, ConfirmationExchangePort } from '@open-marketing/safety';
 import { bindAgentPluginBackends, bindAgentPluginJobs } from '../src/composition/agent-plugin-backends.js';
+import { bindAccountTool } from '../src/composition/account-binding.js';
+import { createMemoryWorkspaceRepo } from '@open-marketing/workspaces';
 import type { AgentPluginState } from '../src/composition/agent-plugin-backends.js';
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { createOmTools, toolPolicy } from '../src/om-tools.js';
+import type { OmToolDefinition } from '../src/om-tools.js';
 import { createMemoryConversionDeliveryState, createMemoryConversionVerification, createMemoryMeasurementGrant } from '@open-marketing/measure';
 import { createSqlJobRepo } from '@open-marketing/jobs';
 import { formRetryPolicy } from '../src/composition/forms.js';
@@ -50,6 +53,25 @@ const pluginIds = ['google-ads', 'linkedin-ads', 'tiktok-ads', 'meta-ads'] as co
 const clock = { now: () => 1000 };
 const observer = { observe() {} };
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error(required.result.error.message); return required.result.value; }
+
+it('same verified account bind returns the original ID', async () => {
+    const connections = ['connection', 'other-connection'];
+    const workspace = createMemoryWorkspaceRepo({ workspaces: [context.scope], connections: connections.map(connectionId => ({ scope: context.scope, connectionId })) });
+    const reading = vi.fn(async () => ({ ok: true as const, value: { accounts: [{ accountId: '123' }], hasMore: false } }));
+    const discovery: OmToolDefinition = { name: 'vendor_fixture_accounts_discover', capability: 'Discover accounts', description: 'Fixture proof',
+        effects: ['read'], policy: 'read', revision: '1', inputSchema: {}, connectionOnly: true, parse: input => ({ ok: true, value: input.input }), invoke: reading };
+    const tool = bindAccountTool({ context, observer, clock, ids: { next: () => randomUUID() }, repo: { ...workspace, async rememberConnection() {} },
+        plugins: { async definitions() { return { ok: true, value: [discovery] }; } } });
+    const input = { context, input: { pluginId: 'fixture', connectionId: connections[0], accountId: '123' } };
+    expect(await tool.preflight!(input)).toMatchObject({ ok: true });
+    expect(reading).not.toHaveBeenCalled();
+    const [first, concurrent] = await Promise.all([tool.invoke(input), tool.invoke(input)]);
+    expect(first).toMatchObject({ ok: true, value: { id: expect.any(String), connectionId: 'connection' } });
+    expect(concurrent).toEqual(first);
+    expect(await tool.invoke(input)).toEqual(first);
+    expect(await tool.invoke({ ...input, input: { ...input.input, connectionId: connections[1] } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(reading).toHaveBeenCalledTimes(4);
+});
 
 /** Load verifier-built entries with literal specifiers; only serve.ts owns computed imports.
  * Node 24 supports require(ESM). These inert bundles have no top-level await or vendor I/O.
@@ -645,7 +667,7 @@ function tikTokDeploymentResponse(required: { uri: URL; init?: RequestInit; rows
 }
 const socialCampaign: NeutralCampaignLaunch = { schemaVersion: 2, operationId: 'social-draft', name: 'Traffic', objective: 'traffic',
     schedule: { window: { start: 1791849600000, end: 1792022400000 }, timezone: 'UTC' }, audience: { countries: ['US'] }, ads: [{ creativeId: 'creative', destinationUrl: 'https://example.test/landing' }], creativeDigest: 'a'.repeat(64),
-    targets: ['meta-ads', 'linkedin-ads'].map(pluginId => ({ pluginId, connectionId: 'connection', accountId: '123', dailyBudget: { minorUnits: 4321, currency: 'USD' }, expectedExposure: { minorUnits: 10000, currency: 'USD' } })) }; // stored (parsed) key order
+    targets: ['meta-ads', 'linkedin-ads'].map(pluginId => ({ pluginId, connectionId: 'connection', accountId: '123', dailyBudget: { minorUnits: 4321, currency: 'USD' }, expectedExposure: { minorUnits: 8642, currency: 'USD' } })) }; // stored (parsed) key order
 function socialMetadata(required: { pluginId: string }) {
     const common = { accountId: '123', currency: 'USD', currencyExponent: 2, timezone: 'UTC', creativeId: 'creative', creativeDigest: 'a'.repeat(64) };
     return { scope: context.scope, connectionId: 'connection', resolved: required.pluginId === 'meta-ads'
@@ -1558,14 +1580,14 @@ it('validates tracking campaign scope before constructing the plugin and accepts
 
 /** Real source factories receive server-built configuration and the broker's JSON-card envelope. */
 it.each([
-    { pluginId: 'twilio-sms', source: twilioSource, accountId: 'AC' + 'a'.repeat(32), command: { kind: 'account_status' },
+    { pluginId: 'twilio-sms', capabilityId: 'sms.read.v1', source: twilioSource, accountId: 'AC' + 'a'.repeat(32), command: { kind: 'account_status' },
         tool: 'vendor_twilio_sms_om_twilio_account_status',
         url: 'https://api.twilio.com/2010-04-01/Accounts/AC' + 'a'.repeat(32) + '.json',
         card: { accountSid: 'AC' + 'a'.repeat(32), apiKeySid: 'SK' + 'a'.repeat(32), apiKeySecret: 'fixture-twilio-secret' },
         authorization: 'Basic ' + Buffer.from('SK' + 'a'.repeat(32) + ':fixture-twilio-secret').toString('base64'),
         body: { sid: 'AC' + 'a'.repeat(32), status: 'active', type: 'Trial', auth_token: 'tainted-secret' },
         projected: { operationId: 'messaging-read', status: 'succeeded', sendReadiness: 'unknown', data: { sid: 'AC' + 'a'.repeat(32), status: 'active', type: 'Trial' } } },
-    { pluginId: 'whatsapp-business', source: whatsAppSource, accountId: '123', command: { kind: 'get_account_status' },
+    { pluginId: 'whatsapp-business', capabilityId: 'whatsapp.read.v1', source: whatsAppSource, accountId: '123', command: { kind: 'get_account_status' },
         tool: 'vendor_whatsapp_business_get_account_status',
         url: 'https://graph.facebook.com/v26.0/123?fields=id,name,business_verification_status,account_review_status',
         card: { accessToken: 'fixture-whatsapp-token', wabaId: '123', phoneNumberId: '456', appSecret: 'fixture-app-secret' },
@@ -1577,7 +1599,7 @@ it.each([
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/' + row.pluginId + '/plugin.json', import.meta.url), 'utf8'));
     f.states.set(row.pluginId, { enabled: true, admitted: true, bundled: true, revision: 'a'.repeat(64),
         metadata: manifest.extensions['io.github.ainsep.openmarketing'],
-        capabilities: row.source.tools.map(tool => capabilityRow({ pluginId: row.pluginId, capabilityId: tool.name, effects: tool.effects })),
+        capabilities: [capabilityRow({ pluginId: row.pluginId, capabilityId: row.capabilityId })],
         entryUrl: pathToFileURL(join(f.ports.projectRoot, 'content/agent-plugins', row.pluginId, 'io.github.ainsep.openmarketing/dist/index.mjs')).href });
     const binding = bindAgentPluginBackends({ ...f.ports,
         // A pending deadline: the fixture's default wait resolves at once, which would expire the plugin's 15s read deadline before fetch.
@@ -1768,7 +1790,7 @@ it.each([{ state: 'draft', mode: 'sandbox' }, { state: 'paused', mode: 'sandbox'
                 connectionId: 'connection', accountId: '123', pluginDigest: expect.any(String), settings: { installOption: 'kept' } });
             expect(Object.keys(input.dependencies).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'pace', 'wait']);
             expect(options?.signal).toBe(controller.signal);
-            return { ok: true, value: { label: 'fixture-plan' } };
+            return { ok: true, value: { label: 'fixture-plan' }, review: { state, dailyBudget: input.target.dailyBudget, window: input.campaign.schedule.window, geography: 'US' } };
         },
         async deployCampaignPaused(input: CampaignDeploymentRequired) {
             expect(await input.assets?.readImage({ assetId: 'image', maxBytes: 100 })).toMatchObject({ ok: true, value: { bytes: new Uint8Array([1]) } });

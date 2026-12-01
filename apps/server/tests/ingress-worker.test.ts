@@ -215,11 +215,11 @@ it('public lead acceptance is async, exact, linked to a landing, visible in stud
         expect(JSON.stringify(f.native.prepare('SELECT payload FROM job').all())).not.toContain('Example.test');
         await f.drain();
         expect(count({ fixture: f, table: 'contact_subject' })).toBe(1);
-        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(2);
+        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(1);
         const evidence = f.native.prepare('SELECT payload FROM policy_evidence ORDER BY kind').all();
         expect(JSON.stringify(evidence)).toContain('wordingDigest');
         expect(JSON.stringify(evidence)).toContain('wordingVersion');
-        expect(JSON.stringify(evidence)).toContain('withdrawn');
+        expect(JSON.stringify(evidence)).toContain('granted');
         const binding = f.adapters();
         const subject = await binding.identity.contacts.resolve({ context: f.context, identifier: { kind: 'email', raw: 'lead@example.test' } });
         if (!subject.ok) throw new Error('Missing contact');
@@ -240,7 +240,7 @@ it('public lead acceptance is async, exact, linked to a landing, visible in stud
         expect(await submit({ fixture: f, fields, cookie: replayCookie })).toEqual(receipt);
         const replay = await f.adapters().forms.accept({ context: f.context, ...receipt });
         expect(replay).toMatchObject({ ok: true, value: { subjectId: subject.value.subjectId } });
-        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(2);
+        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(1);
     } finally { await f.close(); }
 });
 
@@ -521,7 +521,8 @@ it.each(['unchecked', 'withdrawn'] as const)('keeps sandbox measurement consent 
                 subjectId, kind: 'withdrawal', recordedAt: f.clock.now({}), sourceId: 'owner',
                 consent: { scope: 'destination', target: conversion.destination, purpose: 'measurement', status: 'withdrawn', start: f.clock.now({}), end: f.clock.now({}) + 1000 } } })).toMatchObject({ ok: true });
         }
-        expect(await policy.assess({ context: f.context, event: conversion })).toEqual({ ok: true, value: { allowed: false, reason: 'consent_withdrawn' } });
+        expect(await policy.assess({ context: f.context, event: conversion })).toEqual({ ok: true, value: { allowed: false,
+            reason: sharing === 'unchecked' ? 'consent_missing' : 'consent_withdrawn' } });
         expect(await binding.forms.accept({ context: f.context, ...receipt })).toEqual(accepted);
         expect(count({ fixture: f, table: 'om_form_subject_receipts' })).toBe(1);
         expect(f.native.prepare('SELECT state FROM job WHERE id=?').get(receipt.jobId)).toEqual({ state: 'succeeded' });
@@ -551,7 +552,7 @@ it('worker failure rolls back contact/evidence/visit; retry and lost acknowledge
         // Commit happened but the caller lost the acknowledgement: retry reads the durable receipt.
         expect(await binding.forms.accept({ context: f.context, ...receipt })).toEqual(accepted);
         expect(count({ fixture: f, table: 'contact_subject' })).toBe(1);
-        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(2);
+        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(1);
         expect(count({ fixture: f, table: 'om_form_subject_receipts' })).toBe(1);
     } finally { await f.close(); }
 });
@@ -725,7 +726,7 @@ it('holds form withdrawal outside SQLite until the active subject attempt finish
         const binding = f.adapters();
         const subject = await binding.identity.contacts.upsert({ context: f.context, identifiers: [{ kind: 'email', raw: 'withdraw@example.test' }] });
         if (!subject.ok) throw new Error('Missing subject');
-        const receipt = await submit({ fixture: f, fields: { ...page.fields, email: 'withdraw@example.test' } });
+        const receipt = await submit({ fixture: f, fields: { ...page.fields, email: 'withdraw@example.test', marketing: 'false' } });
         attempt = binding.subjectLane.run({ context: f.context, subjectIds: [subject.value.subjectId], work: async () => { entered.resolve(); await resume.promise; return { ok: true, value: undefined }; } });
         await entered.promise;
         acceptance = binding.forms.accept({ context: f.context, ...receipt });
@@ -759,8 +760,94 @@ it('rolls back identity drift in acceptance and retries once under the newly res
         expect(await binding.forms.accept({ context: f.context, ...receipt })).toEqual({ ok: true, value: { subjectId: createdId } });
         expect(families).toEqual([[], [createdId]]);
         expect(count({ fixture: f, table: 'contact_subject' })).toBe(1);
-        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(2);
+        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(0);
         expect(count({ fixture: f, table: 'om_form_subject_receipts' })).toBe(1);
+    } finally { await f.close(); }
+});
+
+it('resolves the captured email and phone to one consented contact', async () => {
+    const f = await fixture({});
+    try {
+        const { forms, identity, subjectLane } = f.adapters();
+        const original = await forms.publications.findBySlug({ context: f.context, slug: 'lead' });
+        if (!original.ok || !original.value) throw new Error('Missing fixture publication');
+        const wording = 'Send campaign updates to my messaging number.';
+        const messaging = { fieldId: 'messaging', target: 'whatsapp', purpose: 'marketing_whatsapp', topic: 'product', wordingVersion: 'v2',
+            wording, wordingDigest: createHash('sha256').update(wording).digest('hex') };
+        const publication = { ...original.value, publicationId: 'phone-publication', version: 2,
+            fields: [...original.value.fields, { id: 'callback_number', label: 'Callback number', type: 'phone' as const, required: false },
+                { id: messaging.fieldId, label: wording, type: 'checkbox' as const, required: false }],
+            consent: [...original.value.consent, messaging] };
+        expect(await forms.forms.publish({ context: f.context, publication })).toMatchObject({ ok: true });
+        const phone = { kind: 'phone' as const, raw: '+12025550123' };
+        const known = await identity.contacts.upsert({ context: f.context, identifiers: [phone] });
+        if (!known.ok) throw new Error('Missing fixture contact');
+        const { subjectId } = known.value;
+        const lane = vi.spyOn(subjectLane, 'run');
+        const send = async (input: { email: string; phone: string }) => {
+            const page = await form({ fixture: f });
+            return submit({ fixture: f, fields: { ...page.fields, email: input.email, callback_number: input.phone, messaging: 'on', marketing: 'on' } });
+        };
+
+        const captured = await send({ email: 'captured@example.test', phone: '+1 (202) 555-0123' });
+        expect(await forms.accept({ context: f.context, ...captured })).toEqual({ ok: true, value: { subjectId } });
+        expect(lane.mock.calls[0][0].subjectIds).toEqual([subjectId]);
+        expect(await identity.contacts.resolve({ context: f.context, identifier: { kind: 'email', raw: 'captured@example.test' } }))
+            .toMatchObject({ ok: true, value: { subjectId } });
+        expect(await identity.contacts.resolve({ context: f.context, identifier: phone })).toMatchObject({ ok: true, value: { subjectId } });
+        expect(await identity.policy.snapshot({ context: f.context, subjectId })).toMatchObject({ ok: true, value: { consents: expect.arrayContaining([
+            { scope: 'channel', target: messaging.target, purpose: messaging.purpose, status: 'granted', topic: messaging.topic,
+                wordingVersion: messaging.wordingVersion, wordingDigest: messaging.wordingDigest, start: f.clock.now({}), end: Number.MAX_SAFE_INTEGER },
+        ]) } });
+
+        const malformed = await send({ email: 'email-only@example.test', phone: 'not a phone' });
+        const emailOnly = await forms.accept({ context: f.context, ...malformed });
+        if (!emailOnly.ok) throw new Error('Email-only enquiry failed');
+        expect(emailOnly.value.subjectId).not.toBe(subjectId);
+        const policy = await identity.policy.snapshot({ context: f.context, subjectId: emailOnly.value.subjectId });
+        expect(policy).toMatchObject({ ok: true, value: { consents: [{ scope: 'channel', purpose: 'marketing_email', status: 'granted' }] } });
+
+        lane.mockClear();
+        const conflicting = await send({ email: 'email-only@example.test', phone: phone.raw });
+        expect(await forms.accept({ context: f.context, ...conflicting })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(lane.mock.calls[0][0].subjectIds).toEqual(expect.arrayContaining([subjectId, emailOnly.value.subjectId]));
+        expect(count({ fixture: f, table: 'contact_subject' })).toBe(2);
+        expect(count({ fixture: f, table: 'om_form_subject_receipts' })).toBe(2);
+    } finally { await f.close(); }
+});
+
+it('an omitted checkbox preserves the grant and explicit false withdraws it', async () => {
+    const f = await fixture({});
+    try {
+        const { forms, identity } = f.adapters();
+        const send = async (required: { marketing?: string }) => {
+            const page = await form({ fixture: f });
+            return submit({ fixture: f, fields: { ...page.fields, email: 'choices@example.test',
+                ...(required.marketing === undefined ? {} : { marketing: required.marketing }) } });
+        };
+        const granted = await send({ marketing: 'on' });
+        const accepted = await forms.accept({ context: f.context, ...granted });
+        if (!accepted.ok) throw new Error('Missing granted enquiry');
+        const { subjectId } = accepted.value;
+        f.advance({ ms: 1 });
+        const omitted = await send({});
+        expect(await forms.accept({ context: f.context, ...omitted })).toEqual(accepted);
+        expect((await forms.submissions.findById({ workspaceId: f.context.scope.workspaceId, id: omitted.submissionId }))?.data).not.toHaveProperty('marketing');
+        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(1);
+        expect(await identity.policy.snapshot({ context: f.context, subjectId })).toMatchObject({ ok: true, value: { consents: [{ status: 'granted' }] } });
+
+        f.advance({ ms: 1 });
+        const withdrawn = await send({ marketing: 'false' });
+        expect(await forms.accept({ context: f.context, ...withdrawn })).toEqual(accepted);
+        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(2);
+        const publication = await forms.publications.find({ context: f.context, publicationId: withdrawn.publicationId });
+        if (!publication.ok || !publication.value) throw new Error('Missing consent publication');
+        const choice = publication.value.consent[0];
+        expect(await identity.policy.snapshot({ context: f.context, subjectId })).toMatchObject({ ok: true, value: { consents: expect.arrayContaining([
+            expect.objectContaining({ status: 'granted' }),
+            expect.objectContaining({ status: 'withdrawn', purpose: choice.purpose, target: choice.target,
+                wordingDigest: choice.wordingDigest, wordingVersion: choice.wordingVersion }),
+        ]) } });
     } finally { await f.close(); }
 });
 

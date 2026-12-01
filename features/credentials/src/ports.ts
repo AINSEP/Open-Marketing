@@ -1,5 +1,11 @@
 import type { Outcome, CallContext, CallOptions } from "@open-marketing/contracts";
+import { z } from "zod";
+import { lookupSchema, referenceSchema, summarySchema } from "./rules.js";
 import type { ConnectRequest, ConnectChallenge, VerifiedOAuthCallback, ConnectionSummary, RevocationReceipt, SealedSecret, KeyringConfiguration, CredentialReference, CredentialRecord } from "./types.js";
+
+export const requireReconnectSchema = lookupSchema.extend({
+  expected: z.strictObject({ pluginId: summarySchema.shape.pluginId, version: referenceSchema.shape.version }).optional(),
+});
 
 /** Server-owned repository. Stores advance one version; revocation is terminal for an ID. */
 export interface CredentialRepoPort {
@@ -7,7 +13,8 @@ export interface CredentialRepoPort {
   getSecret(required: { context: CallContext; connectionId: string }, optional?: CallOptions): Promise<Outcome<CredentialRecord | null>>;
   store(required: { context: CallContext; reference: CredentialReference; secret: SealedSecret; pluginId: string }, optional?: CallOptions): Promise<Outcome<ConnectionSummary>>;
   revoke(required: { context: CallContext; connectionId: string }, optional?: CallOptions): Promise<Outcome<RevocationReceipt>>;
-  requireReconnect(required: { context: CallContext; connectionId: string }, optional?: CallOptions): Promise<Outcome<ConnectionSummary>>;
+  /** Supply the plugin and opened version when recording an in-flight provider rejection. */
+  requireReconnect(required: z.input<typeof requireReconnectSchema>, optional?: CallOptions): Promise<Outcome<ConnectionSummary>>;
 }
 /** Encryption binds owner, workspace, connection and key version using authenticated data. */
 export interface SecretSealerPort {

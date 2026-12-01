@@ -8,10 +8,13 @@ import { credentialPluginSecretStatus, setCredentialPluginSecret, readCredential
 import { oauthClientSetSchema, oauthCallbackSchema, oauthStartSchema, oauthStatusQuerySchema, oauthStatusSchema } from './integration-oauth-contracts.js';
 import type { ConnectionSummary, CredentialAuditPort, CredentialBrokerPort, CredentialLockPort,
     CredentialRepoPort, CredentialService, CredentialSqlPort, SecretSealerPort } from '@open-marketing/credentials';
-import { credentialCardAction, credentialConnectionValues, credentialIcon, credentialOAuthClientFields } from './integration-credential-cards.js';
+import { credentialCardAction, credentialConnectionValues, credentialIcon, credentialOAuthClientFields, nonblankCredentialSchema } from './integration-credential-cards.js';
 import type { CredentialCardManifest } from './integration-credential-cards.js';
 
 const reservedPurposeId = /^(oauth-client|developer-token|plugin-secret)\./;
+export const modelBrokerServiceId = 'om-model-broker';
+type CredentialAccess = { accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>>;
+    requireReconnect?: (required: Record<string, never>) => Promise<Outcome<ConnectionSummary>> };
 
 /** Concrete ports are supplied once by server composition; no vendor parsing or I/O construction here. */
 export interface IntegrationDependencies {
@@ -46,7 +49,7 @@ export interface Integrations {
     connect(required: { context: CallContext; request: ConnectIntegrationToken }, optional?: CallOptions): Promise<Outcome<IntegrationSummary>>;
     list(required: { context: CallContext; query: PageQuery & { pluginId?: string } }, optional?: CallOptions): Promise<Outcome<IntegrationList>>;
     disconnect(required: { context: CallContext; request: DisconnectIntegration }, optional?: CallOptions): Promise<Outcome<IntegrationSummary>>;
-    access(required: { context: CallContext; pluginId: string; connectionId: string }, optional?: CallOptions): Promise<Outcome<{ accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>> }>>;
+    access(required: { context: CallContext; pluginId: string; connectionId: string }, optional?: CallOptions): Promise<Outcome<CredentialAccess>>;
 }
 
 /** Inert binding to the existing credential lifecycle/sealing; operations use injected I/O, without caches.
@@ -120,6 +123,7 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
             const { pluginId, connectionId, plaintext } = parsed.value;
             if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId || reservedPurposeId.test(connectionId))
                 return integrationFailure({ code: 'forbidden' });
+            if (!nonblankCredentialSchema.safeParse(plaintext).success) return integrationFailure({ code: 'invalid_input' });
             const manifest = await required.readCredentialCards?.({ context, pluginId });
             const cards = manifest?.ok ? manifest.value.credentialCards.filter(card =>
                 card.pluginId === pluginId && (card.saveKind === 'api-key' || card.saveKind === 'app-credentials')) : [];
@@ -346,7 +350,7 @@ async function disconnect(required: { dependencies: IntegrationDependencies; con
  */
 export async function accessCredential(required: {
     context: CallContext; pluginId: string; connectionId: string; dependencies: IntegrationDependencies;
-}, optional?: CallOptions): Promise<Outcome<{ accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>> }>> {
+}, optional?: CallOptions): Promise<Outcome<CredentialAccess>> {
     return integrationBoundary({ ...required, operation: 'integrations.access', run: async () => {
         const parsed = z.strictObject({ context: callContextSchema, pluginId: idSchema, connectionId: idSchema }).safeParse({ context: required.context, pluginId: required.pluginId, connectionId: required.connectionId });
         if (!parsed.success) return integrationFailure({ code: 'invalid_input' });
@@ -375,12 +379,12 @@ async function declaredSecrets(required: {
     return readCredentialPluginSecrets({ ...dependencies, context, pluginId, secretFields }, optional);
 }
 
-/** Only matching plugin records reach the broker. The broker's secret.version reflects refresh.
+/** Only matching plugin records reach the broker. Model rejection is bound to the version actually opened after refresh.
  * @complexity Fixed repository/broker calls, at most one refresh and O(b) decryption, <=64 KiB.
  */
 async function accessCurrent(required: {
     context: CallContext; pluginId: string; connectionId: string; dependencies: IntegrationDependencies;
-}, optional?: CallOptions): Promise<Outcome<{ accessToken: string; expiresAt?: number; scopes?: readonly string[] }>> {
+}, optional?: CallOptions): Promise<Outcome<CredentialAccess>> {
     const { dependencies, context, connectionId, pluginId } = required;
     if (reservedPurposeId.test(connectionId)) return integrationFailure({ code: 'forbidden' });
     const loaded = await dependencies.repo.getSecret({ context, connectionId }, optional);
@@ -392,7 +396,10 @@ async function accessCurrent(required: {
     const reference = { scope: context.scope, connectionId, version: used.value.version };
     const opened = await dependencies.sealer.open({ reference, secret: used.value }, optional);
     if (!opened.ok) return opened;
-    return readCredentialAccess({ plaintext: opened.value });
+    const access = readCredentialAccess({ plaintext: opened.value });
+    if (!access.ok || context.principal.kind !== 'service' || context.principal.serviceId !== modelBrokerServiceId) return access;
+    return { ok: true, value: { ...access.value, requireReconnect: () => integrationBoundary({ dependencies, context, operation: 'integrations.model.require-reconnect',
+        run: () => dependencies.repo.requireReconnect({ context, connectionId, expected: { pluginId, version: reference.version } }) }) } };
 }
 
 /** Fixed diagnostics sanitize thrown/returned foreign errors; observer receives correlation only.

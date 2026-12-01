@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
-import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { credentialIcon, credentialOAuthClientFields, parseCredentialCardManifest } from '../src/integration-credential-cards.js';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
+import { bindServerDatabase } from '../src/composition/database.js';
 import { bindServerIntegrations } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { handleIntegrationRequest } from '../src/inbound/integrations.js';
@@ -113,13 +113,10 @@ async function readerFixture(required: { mode: string; icon: typeof icons[number
     const root = await fs.mkdtemp(join(tmpdir(), 'om-vc1-'));
     const native = new Database(':memory:');
     native.exec(await fs.readFile(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8'));
-    const db: CredentialSqlPort = { async query<Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) {
-        const statement = native.prepare(input.text); const parameters = Object.fromEntries((input.values ?? []).map((entry, index) => [String(index + 1), entry]));
-        if (statement.reader) { const rows = statement.all(parameters) as Row[]; return { rows, rowCount: rows.length }; }
-        return { rows: [], rowCount: statement.run(parameters).changes };
-    } };
+    const observer = { observe() {} };
+    const { workspace: db, unit } = bindServerDatabase({ native, context, observer });
     const clock = { now: () => 1000 }; const ids = { next: () => 'fixture' };
-    const binding = bindServerAddons({ context, db, stateRoot: root, projectRoot: root, clock, observer: { observe() {} },
+    const binding = bindServerAddons({ context, db, unit, stateRoot: root, projectRoot: root, clock, observer,
         audit: { async record() { return { ok: true as const, value: undefined }; } }, async runningJobs() { return { ok: true as const, value: 0 }; },
         effects: createNodeAddonEffects({ clock, ids, async loadModule() { throw new Error('Cards must never import modules'); } }),
         yamlReader: { read: ({ yaml }) => JSON.parse(yaml) }, sessions: { async reload() {}, async close() {} } });

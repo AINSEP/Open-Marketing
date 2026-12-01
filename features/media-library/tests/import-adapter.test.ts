@@ -25,19 +25,21 @@ it('MIME comes from actual bytes, ignoring a hostile header and filename', async
   expect(imported.record.title).toBe('page');
   expect(await fixture.config.dependencies.blobStore.get({ storageKey: imported.blob.storageKey })).toEqual(bytes);
 });
-it('rejects oversized, missing, truncated and HTML bytes before any canonical publication', async () => {
+it('reports confirmed 404, size and format refusals before any canonical publication', async () => {
   const responses = [
-    { ...imageResponse, bodyBytes: undefined }, { ...imageResponse, bodyBytesTruncated: true },
-    { ...imageResponse, bodyBytes: Uint8Array.from(Buffer.from('<html>not an image</html>')), headers: { 'content-type': 'image/png' } },
+    { response: { ...imageResponse, status: 404, bodyText: 'opaque-remote-body' }, code: 'invalid_input', message: 'Image source returned HTTP 404. Request a fresh URL.' },
+    { response: { ...imageResponse, bodyBytes: undefined }, code: 'invalid_input', message: 'Image source did not return a supported image' },
+    { response: { ...imageResponse, bodyBytesTruncated: true }, code: 'limit_exceeded', message: 'Image exceeds the import size limit' },
+    { response: { ...imageResponse, bodyBytes: Uint8Array.from(Buffer.from('<html>not an image</html>')) }, code: 'invalid_input', message: 'Image source did not return a supported image' },
   ];
-  for (const response of responses) {
+  for (const { response, code, message } of responses) {
     const fixture = importFixture(); fixture.reply({ response });
-    expect(await fixture.port.import({ context, request })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect(await fixture.port.import({ context, request })).toMatchObject({ ok: false, error: { code, message, retryable: false } });
     expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: 'workspace' })).toEqual([]);
     expect(await fixture.config.dependencies.blobRepo.list({ workspaceId: 'workspace' })).toEqual([]);
   }
   const fixture = importFixture(); const port = createJiniGuardedAssetImport(fixture.config, { maxBytes: bytes.byteLength - 1 });
-  expect(await port.import({ context, request })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  expect(await port.import({ context, request })).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: 'Image exceeds the import size limit' } });
   expect(await fixture.config.dependencies.blobStore.exists({ storageKey: `ws/workspace/blobs/${digest.slice(0, 2)}/${digest}` })).toBe(false);
 });
 it('precise byte completeness accepts intact binary despite clipped unused text', async () => {
@@ -194,4 +196,19 @@ it('imports a CDN URL without an agent-known digest and deduplicates computed co
   expect(second.record.id).toBe(first.record.id);
   expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: 'workspace' })).toHaveLength(1);
   expect(await fixture.port.import({ context, request: { ...request, expectedDigest: 'f'.repeat(64) } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+});
+
+it('first URL import records canonical URL origin and dedupe preserves the existing source', async () => {
+  const fixture = importFixture();
+  const { expectedDigest: _digest, ...unknownDigest } = request;
+  fixture.reply({ response: { ...imageResponse, finalUrl: 'https://cdn.example.com/first.png?signature=secret-one#private' } });
+  const first = value({ outcome: await fixture.port.import({ context, request: unknownDigest }) });
+  expect(first.record.source.provenance).toEqual({ kind: 'url', url: 'https://cdn.example.com/first.png' });
+  expect(first.provenance).toEqual(provenance);
+  fixture.reply({ response: { ...imageResponse, finalUrl: 'https://cdn.example.com/second.png?signature=secret-two' } });
+  const differentRights = { ...provenance, operationId: 'second-import', rights: { ...provenance.rights, evidenceId: 'other-rights' } };
+  const second = value({ outcome: await fixture.port.import({ context, request: { ...unknownDigest, operationId: 'second-import', provenance: differentRights } }) });
+  expect(second.record).toEqual(first.record);
+  expect(second.provenance).toEqual(differentRights);
+  expect(fixture.requests).toHaveLength(2);
 });

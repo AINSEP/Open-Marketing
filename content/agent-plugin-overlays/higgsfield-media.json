@@ -32,6 +32,12 @@
       "generation"
     ]
   },
+  "toolArgumentConstraints": {
+    "generate_image": {
+      "path": ["params", "count"],
+      "equals": 1
+    }
+  },
   "cardDefaults": {
     "helpUrl": "https://higgsfield.ai/creator-hub/help-center/integrations/what-is-the-higgsfield-api",
     "helpLabel": "Authentication and setup",

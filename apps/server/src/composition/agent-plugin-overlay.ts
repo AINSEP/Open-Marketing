@@ -2,8 +2,13 @@
 import { z } from 'zod';
 import { addonToolEffectsSchema, boundedJsonSchema } from '@open-marketing/contracts';
 
+const argumentKey = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+export const toolArgumentConstraintsSchema = z.record(argumentKey, z.strictObject({
+  path: z.tuple([argumentKey, argumentKey]), equals: z.number().int(),
+}));
 export const hostOverlaySchema = z.object({ hostedMcp: z.literal(true), admitted: z.boolean(), capabilities: z.array(z.unknown()).max(100),
   oauth: boundedJsonSchema, toolEffects: z.record(z.string(), addonToolEffectsSchema), cardDefaults: z.record(z.string(), boundedJsonSchema),
+  toolArgumentConstraints: toolArgumentConstraintsSchema.optional(),
   toolUnavailable: z.record(z.string(), z.string().max(512)), guidance: z.string().max(8192) });
 export type HostOverlay = z.infer<typeof hostOverlaySchema>;
 const toolsSchema = z.object({ allow: z.array(z.string()).max(100), read: z.array(z.string()).max(100), write: z.array(z.string()).max(100) });
@@ -17,6 +22,7 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
     mcpServers: z.record(z.string(), z.object({ tovuAuthMode: z.enum(['oauth', 'none']), tovuDefaultTools: toolsSchema })) }).parse(extensions.tovu);
   const servers = Object.fromEntries(Object.entries(source.mcpServers).map(([id, server]) => [id, {
     authMode: server.tovuAuthMode, unavailableTools: required.overlay.toolUnavailable, defaultTools: server.tovuDefaultTools,
+    argumentConstraints: required.overlay.toolArgumentConstraints,
     riskHints: Object.fromEntries(server.tovuDefaultTools.allow.map(tool => [tool,
       required.overlay.toolEffects[tool] ?? (server.tovuDefaultTools.read.includes(tool) ? ['read'] : ['write'])])),
   }]));

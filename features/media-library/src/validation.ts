@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { callContextSchema, digestSchema, epochSchema, idSchema, moneySchema, pageQuerySchema } from '@open-marketing/contracts';
 import type { AppError, CallContext, CallOptions, Outcome, Scope } from '@open-marketing/contracts';
 import { computeBlobStorageKey } from '@jini-ai/cms/media';
+import { parseImportUrl } from '@jini-ai/cms/media/import';
 
 /** Marketing evidence is bounded and separate from Jini editorial records. */
 export const provenanceSchema = z.strictObject({
@@ -11,7 +12,11 @@ export const provenanceSchema = z.strictObject({
   rights: z.strictObject({ evidenceId: idSchema, license: z.string().min(1).max(1024), permittedUses: z.array(idSchema).max(100) }),
   generationId: idSchema.optional(), quoteId: idSchema.optional(), providerJobId: idSchema.optional(), reservationId: idSchema.optional(),
 });
-export const importSchema = z.strictObject({ sourceUrl: z.url().max(2048), operationId: idSchema, expectedDigest: digestSchema.optional(), provenance: provenanceSchema })
+const importUrlSchema = z.url({ protocol: /^https$/ }).max(2048).refine(raw => {
+  try { parseImportUrl({ raw }); return true; }
+  catch { return false; }
+}, 'Image source must be an HTTPS URL without embedded credentials');
+export const importSchema = z.strictObject({ sourceUrl: importUrlSchema, operationId: idSchema, expectedDigest: digestSchema.optional(), provenance: provenanceSchema })
   .refine(value => value.operationId === value.provenance.operationId);
 const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();

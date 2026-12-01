@@ -132,7 +132,12 @@ it.each(['refused', 'thrown'] as const)('saves/clears the From address and resto
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
   const requests: unknown[] = []; let refuse = false; let reads = 0;
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!,
-    mailProviderSettings(input) { reads++; return sample.addons!.mailProviderSettings(input); },
+    async mailProviderSettings(input) {
+      reads++;
+      const result = await sample.addons!.mailProviderSettings(input);
+      if (result.ok) for (const candidate of result.value.candidates) candidate.status = 'connected';
+      return result;
+    },
     async setMailProviderSettings(input) {
       requests.push(input.request);
       if (refuse && mode === 'thrown') throw new Error('synthetic-secret');
@@ -148,11 +153,10 @@ it.each(['refused', 'thrown'] as const)('saves/clears the From address and resto
   const save = screen.getByRole('button', { name: 'Save mail provider' }) as HTMLButtonElement;
   const from = screen.getByRole('textbox', { name: 'From address' }) as HTMLInputElement;
   const useDefault = screen.getByRole('button', { name: 'Use plugin default' }) as HTMLButtonElement;
-  // Connected metadata is required before this section exposes its editable controls.
   expect(from.disabled).toBe(false); expect(useDefault.disabled).toBe(false);
   await waitFor(() => expect(save.disabled).toBe(false));
   expect(screen.getByRole('option', { name: 'Sample mail service (Connected)' })).toBeDefined();
-  expect(screen.getByRole('option', { name: 'Sample mail relay (Not connected)' })).toBeDefined();
+  expect(screen.getByRole('option', { name: 'Sample mail relay (Connected)' })).toBeDefined();
   expect(from.type).toBe('email'); expect(from.maxLength).toBe(254); expect(from.placeholder).toBe('Default from plugin');
   fireEvent.change(select, { target: { value: 'sample-mail-relay' } });
   fireEvent.change(from, { target: { value: 'owner-from@example.test' } }); fireEvent.click(save);
@@ -171,6 +175,34 @@ it.each(['refused', 'thrown'] as const)('saves/clears the From address and resto
   expect(from.value).toBe(''); expect(reads).toBe(1);
   expect(within(screen.getByRole('region', { name: 'Mail provider' })).queryByText(/verified/i)).toBeNull();
   view.unmount(); expect(host.pending()).toBe(0);
+});
+it('keeps None available and clears a stale mail choice after the last provider disappears', async () => {
+  const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
+  const requests: unknown[] = [];
+  let removed = false;
+  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!,
+    async mailProviderSettings() {
+      return { ok: true, value: { selected: 'sample-mail-relay', alertFrom: null, candidates: removed ? [] : [sampleMailCandidates[1]!] } };
+    },
+    async setMailProviderSettings({ request }) { requests.push(request); return { ok: true, value: request }; },
+  } };
+  render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Advanced' }));
+  const section = within(await screen.findByRole('region', { name: 'Mail provider' }));
+  const select = section.getByRole('combobox', { name: 'Mail provider' }) as HTMLSelectElement;
+  expect(select.value).toBe('sample-mail-relay');
+  expect((section.getByRole('option', { name: 'Sample mail relay (Unavailable)' }) as HTMLOptionElement).disabled).toBe(true);
+  expect((section.getByRole('button', { name: 'Save mail provider' }) as HTMLButtonElement).disabled).toBe(true);
+  removed = true;
+  fireEvent.click(section.getByRole('button', { name: 'Refresh mail providers' }));
+  const stale = await screen.findByRole('option', { name: 'sample-mail-relay (Unavailable)' }) as HTMLOptionElement;
+  expect(stale.disabled).toBe(true);
+  const refreshed = within(screen.getByRole('region', { name: 'Mail provider' }));
+  const refreshedSelect = refreshed.getByRole('combobox', { name: 'Mail provider' }) as HTMLSelectElement;
+  expect(refreshedSelect.value).toBe('sample-mail-relay');
+  fireEvent.change(refreshedSelect, { target: { value: '' } });
+  fireEvent.click(refreshed.getByRole('button', { name: 'Save mail provider' }));
+  await waitFor(() => expect(requests).toEqual([{ selected: null, alertFrom: null }]));
 });
 it('blocks every-field-blank optional credential forms and keeps installed services with no cards visible', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime }); let secrets = 0; let connections = 0;
@@ -444,6 +476,43 @@ it('renders declared OAuth extras and posts them while clearing private inputs b
   await act(async () => pending.resolve({ ok: false, error: { code: 'unavailable', message: 'fixture-private-client', retryable: false } }));
   expect(service.getByRole('alert').textContent).not.toContain('fixture-private-client');
 });
+it.each(['first visit', 'reconnect', 'manual client'] as const)(
+  'dynamic OAuth can sign in while manual-client OAuth waits for configuration (%s)', async mode => {
+    const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
+    const pluginId = 'sample-oauth-service';
+    const connections = mode === 'reconnect' ? [{ pluginId, connectionId: 'old-oauth', status: 'reconnect_required' as const }] : [];
+    const credentialCards = sampleCredentialCards.filter(card => card.pluginId === pluginId && (mode === 'manual client' || card.saveKind === 'oauth'));
+    const starts: unknown[] = [];
+    const api: StudioApiPort = { ...sample, addons: { ...sample.addons!,
+      async integrations() { return { ok: true, value: { items: connections, cursor: null } }; },
+      async oauthStatus(input) {
+        if ('pluginId' in input.query && input.query.pluginId === pluginId) {
+          return { ok: true, value: { configured: false, credentialCards, connections, connectionsCursor: null } };
+        }
+        return sample.addons!.oauthStatus(input);
+      },
+    }, async tool(input) {
+      if (input.call.name !== 'integrations_oauth_start') return sample.tool!(input);
+      starts.push(input.call.input);
+      return { ok: true, value: { status: 'completed', output: {
+        transactionId: 'fixture-auth', authorizationUrl: 'https://accounts.example.test/authorize', expiresAt: 61000,
+      } } };
+    } };
+    render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+    await openIntegrationForms();
+    const service = within(await screen.findByRole('listitem', { name: 'Sample OAuth service' }));
+    const signIn = await service.findByRole('button', { name: 'Sign in with Sample OAuth service' }) as HTMLButtonElement;
+    await waitFor(() => expect(signIn.disabled).toBe(mode === 'manual client'));
+    fireEvent.click(signIn);
+    if (mode === 'manual client') {
+      expect(service.getByText('Client configuration required')).toBeDefined();
+      expect(starts).toEqual([]);
+      return;
+    }
+    expect(await service.findByRole('link', { name: 'Continue to Sample OAuth service' })).toBeDefined();
+    expect(starts).toEqual([{ pluginId }]);
+  });
+
 it('starts sign-in through one policy card and reads its operation before offering an expiring HTTPS link', async () => {
   const challenge = { transactionId: 'challenge', authorizationUrl: 'https://accounts.example.test/authorize', expiresAt: 8640000000000000 };
   expect(oauthChallengeSchema.safeParse(challenge).success).toBe(true);

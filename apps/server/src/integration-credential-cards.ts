@@ -12,6 +12,7 @@ import { cardSchema, conversionSettingsDeclarationSchema, digestSchema, idSchema
 import type { ConversionSettingsDeclaration, CredentialCard, Outcome } from '@open-marketing/contracts';
 
 const assetPath = cardSchema.shape.icon.unwrap();
+export const nonblankCredentialSchema = z.string().refine(value => /\S/.test(value));
 export type CredentialCardManifest = { pluginId: string; credentialCards: CredentialCard[]; credentialAssets: Record<string, string>; conversionSettings?: ConversionSettingsDeclaration | null };
 const extensionSchema = z.object({ credentialCards: z.array(cardSchema).max(32).default([]),
     credentialAssets: z.record(assetPath, digestSchema).refine(value => Object.keys(value).length <= 96).default({}) });
@@ -64,7 +65,7 @@ export function credentialConnectionValues(required: { card: CredentialCard } & 
     const fields = [...(card.fields ?? []), ...(card.secretFields ?? [])];
     const shape = Object.fromEntries(fields.map(field => {
         const scalar = card.saveKind === 'app-credentials' && 'type' in field && field.type === 'integer'
-            ? z.number().int().safe() : z.string().min(1).max(8192);
+            ? z.number().int().safe() : nonblankCredentialSchema.max(8192);
         return [field.name, field.required ? scalar : scalar.optional()];
     }));
     try {

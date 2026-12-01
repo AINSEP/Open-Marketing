@@ -3,6 +3,7 @@ import { z } from "zod";
 import { callContextSchema, idSchema, pageQuerySchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, IdPort, Outcome, Page, PageQuery } from "@open-marketing/contracts";
 import type { CredentialAuditPort, CredentialRepoPort } from "./ports.js";
+import { requireReconnectSchema } from "./ports.js";
 import type { ConnectionSummary, CredentialRecord } from "./types.js";
 import { boundary, failure, lookupSchema, recordSchema, sameScope, storeSchema, summarySchema } from "./rules.js";
 
@@ -102,8 +103,11 @@ export function createSqlCredentialRepo(required: { db: CredentialSqlPort; clock
     },
     async requireReconnect(input, options) {
       return boundary({ run: async () => {
-        if (!lookupSchema.safeParse(input).success) return failure({ code: "invalid_input" });
-        const result = await required.db.query({ text: `UPDATE om_credential_connection SET status = 'reconnect_required' WHERE ${identityWhere} AND status <> 'revoked' RETURNING ${summaryColumns}`, values: identityValues(input) });
+        if (!requireReconnectSchema.safeParse(input).success) return failure({ code: "invalid_input" });
+        const { expected } = input;
+        const fence = expected ? { where: " AND plugin_id = $4 AND version = $5", values: [expected.pluginId, expected.version] } : { where: "", values: [] };
+        const result = await required.db.query({ text: `UPDATE om_credential_connection SET status = 'reconnect_required' WHERE ${identityWhere} AND status <> 'revoked'${fence.where} RETURNING ${summaryColumns}`,
+          values: [...identityValues(input), ...fence.values] });
         if (!result.rows.length) return failure({ code: "forbidden" });
         return parseSummary({ row: result.rows[0] });
       } }, options);

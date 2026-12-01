@@ -1,9 +1,20 @@
 /** Fixture-only broker/Node transport assertions. Written for Coordinator execution. */
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import Database from 'better-sqlite3';
 import { modelProviderSchema } from '@open-marketing/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import type { Outcome, RunGrantMetadata } from '@open-marketing/contracts';
+import type { AssistantSettings, CallContext, Outcome, RunGrantMetadata } from '@open-marketing/contracts';
+import { bindServerDatabase } from '../src/composition/database.js';
+import { bindModelCredentials, bindServerIntegrations } from '../src/composition/index.js';
+import { createNodeBootIo } from '../src/composition/serve.js';
+import { createConversations } from '../src/conversations.js';
+import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../src/inbound/model.js';
 import type { HttpResponse } from '../src/ports.js';
@@ -243,12 +254,15 @@ for (const transport of ['memory', 'http'] as const) describe('model broker / ' 
         } finally { await f.dispose(); }
     });
 
-    it('maps provider errors to opaque failures without forwarding their bodies or retrying', async () => {
+    it.each([403, 429])('keeps provider %s opaque without marking the key or retrying', async status => {
         const f = await fixture({ transport });
+        const requireReconnect = vi.fn();
+        f.credentials.mockResolvedValue({ ok: true, value: { ...credentialsFixture({ provider: 'anthropic', model: message.model }), requireReconnect } });
         try {
-            f.send.mockImplementation(async input => { f.upstreamRequests.push(input); return new Response(secret + token, { status: 401 }); });
+            f.send.mockImplementation(async input => { f.upstreamRequests.push(input); return new Response(secret + token, { status }); });
             const response = await f.request({}); expect(response.status).toBe(502);
             expect(await response.json()).toMatchObject({ ok: false, error: { code: 'unavailable', retryable: false } });
+            expect(requireReconnect).not.toHaveBeenCalled();
             expect(f.send).toHaveBeenCalledTimes(1); expect(f.upstreamRequests[0].signal.aborted).toBe(true);
         } finally { await f.dispose(); }
     });
@@ -288,6 +302,98 @@ for (const transport of ['memory', 'http'] as const) describe('model broker / ' 
             expect(f.send).toHaveBeenCalledTimes(2);
         } finally { await f.dispose(); }
     });
+});
+
+/** Reopen the same credential and settings database with fresh server bindings. */
+function reconnectState(required: { directory: string; context: CallContext; provider: string }) {
+    const { directory, context, provider } = required;
+    const root = new URL('../../../', import.meta.url);
+    const manifest = readFileSync(new URL(`content/agent-plugins/${provider}/plugin.json`, root), 'utf8');
+    const { declaration } = credentialsFixture({ provider });
+    const native = new Database(join(directory, 'state.sqlite'));
+    const observer = { observe() {} };
+    const database = bindServerDatabase({ native, observer, context });
+    const db = database.workspace;
+    const clock = { now: () => 1000 };
+    const ids = { next: () => randomUUID() };
+    const io = { ...createNodeBootIo({ projectRoot: fileURLToPath(root), studioRoot: directory, ready() {} }),
+        oauth: undefined, loadCredentialMaster: async () => ({ ok: true as const, value: new Uint8Array(32).fill(9) }) };
+    const integrations = bindServerIntegrations({ db, clock, ids, observer, io, stateRoot: directory,
+        readCredentialCards: async ({ pluginId }) => parseCredentialCardManifest({ raw: manifest, pluginId }) });
+    const addons: NonNullable<Parameters<typeof createConversations>[0]['addons']> = {
+        addons: { async list() { return { ok: true, value: { items: [{ id: provider, kind: 'agent-plugin', name: declaration.label,
+            description: '', version: '1', enabled: true, revision: 'fixture-revision' }], cursor: null } }; } },
+        async agentPluginState() { return { enabled: true, admitted: true, bundled: false, revision: 'fixture-revision',
+            metadata: { provides: ['model'], modelProvider: declaration } }; },
+    };
+    const conversations = createConversations({ addons, db, ids, observer, integrations,
+        kernel: database.kernel as unknown as Parameters<typeof createConversations>[0]['kernel'],
+        stores() { throw new Error('History is unused by model readiness'); } });
+    return { native, integrations, addons, conversations };
+}
+
+it.each([
+    { provider: 'anthropic', path, body: message, frames: stopped },
+    { provider: 'openai', path: '/api/agent/v1/model/openai/chat/completions',
+        body: { model: 'gpt-5.2', stream: true, stream_options: { include_usage: true }, max_completion_tokens: 4096, messages: message.messages },
+        frames: 'data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n' },
+    { provider: 'google', path: '/api/agent/v1/model/google/v1beta/models/gemini-2.5-flash:streamGenerateContent',
+        body: { contents: [{ role: 'user', parts: [{ text: 'fixture' }] }], generationConfig: { maxOutputTokens: 4096 } },
+        frames: 'data: {"candidates":[{"finishReason":"STOP"}]}\n\n' },
+])('rejected model key requires reconnect and a stale 401 leaves the replacement usable ($provider)', async wire => {
+    const f = await fixture({ transport: 'memory' });
+    const directory = await mkdtemp(join(tmpdir(), 'om-model-reconnect-'));
+    const context: CallContext = { scope: f.grant.scope, principal: { kind: 'owner', ownerId: f.grant.scope.ownerId }, correlationId: 'fixture', traceId: 'fixture' };
+    const { settings } = credentialsFixture({ provider: wire.provider, model: 'model' in wire.body ? wire.body.model : undefined });
+    const implicit = { ...settings, connectionId: null };
+    const stateInput = { directory, context, provider: wire.provider };
+    const request = { path: wire.path, body: wire.body, headers: { authorization: 'Bearer ' + token, 'x-goog-api-key': token } };
+    const rejection = { ok: false, error: { code: 'unauthenticated', message: 'Reconnect the selected model provider in Integrations.', retryable: false } };
+    let state = reconnectState(stateInput);
+    let frozen: AssistantSettings = settings;
+    f.credentials.mockImplementation(input => bindModelCredentials({ ...state,
+        persistence: { async context() { return { ok: true, value: { settings: frozen, messages: [] } }; } },
+    }).resolveProviderKey(input));
+    try {
+        for (const migration of ['../../../features/credentials/migrations/0001_credentials.sql', '../migrations/0001_assistant.sql']) {
+            state.native.exec(readFileSync(new URL(migration, import.meta.url), 'utf8'));
+        }
+        const tokenInput = { pluginId: wire.provider, connectionId: settings.connectionId, plaintext: secret };
+        value({ result: await state.integrations.connect({ context, request: tokenInput }) });
+        expect(await state.conversations.setSettings({ context, settings: implicit })).toMatchObject({ value: { status: 'ready' } });
+        f.send.mockResolvedValueOnce(new Response(secret + token, { status: 401 }));
+        const rejected = await f.request(request);
+        expect(rejected.status).toBe(401); expect(await rejected.json()).toEqual(rejection);
+        expect(await (await f.request(request)).json()).toEqual(rejection);
+        expect(f.send).toHaveBeenCalledTimes(1);
+
+        state.native.close();
+        state = reconnectState(stateInput);
+        expect(await state.conversations.settings({ context })).toMatchObject({ value: { status: 'reconnect_required', ready: false } });
+        const replacement = { ...tokenInput, connectionId: 'replacement', plaintext: 'fixture-replacement' };
+        value({ result: await state.integrations.connect({ context, request: replacement }) });
+        expect(await state.conversations.setSettings({ context, settings })).toMatchObject({ value: { status: 'reconnect_required', ready: false } });
+        const ready = value({ result: await state.conversations.setSettings({ context, settings: implicit }) });
+        expect(ready).toMatchObject({ status: 'ready', settings: { connectionId: replacement.connectionId } });
+        frozen = ready.settings;
+
+        const rotated = 'fixture-rotated-key';
+        f.send.mockImplementationOnce(async () => {
+            value({ result: await state.integrations.connect({ context, request: { ...replacement, plaintext: rotated, replace: true } }) });
+            return new Response(replacement.plaintext, { status: 401 });
+        });
+        expect(await (await f.request(request)).json()).toEqual(rejection);
+        expect(await state.conversations.settings({ context })).toMatchObject({ value: { status: 'ready', settings: { connectionId: replacement.connectionId } } });
+        f.send.mockResolvedValueOnce(new Response(wire.frames, { headers: { 'content-type': 'text/event-stream' } }));
+        const successful = await f.request(request);
+        expect(successful.status).toBe(200); expect(await successful.text()).toBe(wire.frames);
+        expect(JSON.stringify(f.send.mock.calls.at(-1)?.[0].headers)).toContain(rotated);
+        expect(f.send).toHaveBeenCalledTimes(3);
+    } finally {
+        if (state.native.open) state.native.close();
+        await f.dispose();
+        await rm(directory, { recursive: true, force: true });
+    }
 });
 
 it('the HTTP body increase applies only to the exact model route', async () => {

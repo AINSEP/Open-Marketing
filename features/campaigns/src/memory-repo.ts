@@ -47,11 +47,13 @@ export function createMemoryCampaignRepo(required: { maxEntries?: number }): Cam
       const cancelled = checkCancelled({ options });
       if (!cancelled.ok) return cancelled;
       const { context, query } = parsed.value;
-      const candidates = [...records.values()].filter(record => record.scope.ownerId === context.scope.ownerId
-        && record.scope.workspaceId === context.scope.workspaceId && record.receipt.campaignId > (query.cursor ?? ""));
-      candidates.sort((left, right) => left.receipt.campaignId < right.receipt.campaignId ? -1 : 1);
-      const items = candidates.slice(0, query.limit);
-      return success({ value: structuredClone({ items, cursor: candidates.length > query.limit ? items.at(-1)!.receipt.campaignId : null }) });
+      const candidates = [...records.values(), ...neutral.values()].map(record => ({ record,
+        id: "campaignId" in record ? record.campaignId : record.receipt.campaignId }))
+        .filter(({ record, id }) => record.scope.ownerId === context.scope.ownerId
+          && record.scope.workspaceId === context.scope.workspaceId && id > (query.cursor ?? ""));
+      candidates.sort((left, right) => left.id < right.id ? -1 : 1);
+      const page = candidates.slice(0, query.limit);
+      return success({ value: structuredClone({ items: page.map(item => item.record), cursor: candidates.length > query.limit ? page.at(-1)!.id : null }) });
     },
     async save(input, options) {
       const parsed = parseBoundary({ schema: createInputSchema, input });

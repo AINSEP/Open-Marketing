@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { campaignValidationEvidenceSchema, confirmationCardSchema, neutralCampaignLaunchSchema, parseBoundary } from "@open-marketing/contracts";
+import { campaignValidationEvidenceSchema, confirmationCardSchema, moneySchema, neutralCampaignLaunchSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ApprovalResponse, ConfirmationCard, Outcome } from "@open-marketing/contracts";
 import { isSafeUiValue } from "../../../shared/api/index.js";
 
@@ -28,8 +28,12 @@ export function prepareApproval(required: { card: unknown; choice: ApprovalRespo
 
 const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_paused'),
   campaign: neutralCampaignLaunchSchema,
-  calls: z.array(z.unknown()).min(1).max(4), validation: z.array(campaignValidationEvidenceSchema).max(4) });
-export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly budget: string; readonly exposure: string; readonly validation: string }
+  calls: z.array(z.unknown()).min(1).max(4), validation: z.array(campaignValidationEvidenceSchema).max(4),
+  destinationReviews: z.array(z.object({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema,
+    ages: z.object({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
+    geography: z.string().min(1).max(1400) }).nullable()).max(4) });
+export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly budget: string;
+  readonly exposure: string; readonly state: string; readonly ages?: string; readonly geography?: string; readonly validation: string }
 /** Display an optional grouped summary without replacing or altering the complete frozen arguments.
  * Invalid/oversized/secret-bearing cards yield no summary and remain subject to readApprovalCard.
  * @example useLaunchSummary({ card });
@@ -40,13 +44,18 @@ export function useLaunchSummary(required: { card: unknown }) {
   if (!card.ok) return null;
   const parsed = groupedLaunchSchema.safeParse(card.value.arguments);
   if (!parsed.success) return null;
-  const { campaign, calls, validation } = parsed.data;
+  const { campaign, calls, validation, destinationReviews } = parsed.data;
   return { name: campaign.name, objective: campaign.objective, creatives: campaign.ads.map(ad => ad.creativeId).join(', '),
     schedule: new Date(campaign.schedule.window.start).toISOString() + ' → ' + new Date(campaign.schedule.window.end).toISOString() + ' · ' + campaign.schedule.timezone,
     callCount: calls.length, expires: card.value.expiresAt <= 8640000000000000 ? new Date(card.value.expiresAt).toISOString() : String(card.value.expiresAt),
-    destinations: campaign.targets.map((target, index) => ({ key: String(index), vendor: target.pluginId, account: target.connectionId + ' / ' + target.accountId,
-      budget: summaryMoney({ money: target.dailyBudget }), exposure: summaryMoney({ money: target.expectedExposure }),
-      validation: validation[index]?.status === 'validated' ? 'Vendor validated · ' + validation[index].evidenceDigest.slice(0, 12) : 'Not vendor-validated' })),
+    destinations: campaign.targets.map((target, index) => {
+      const review = destinationReviews[index];
+      return { key: String(index), vendor: target.pluginId, account: target.connectionId + ' / ' + target.accountId,
+        budget: summaryMoney({ money: review?.dailyBudget ?? target.dailyBudget }), exposure: summaryMoney({ money: target.expectedExposure }),
+        state: review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving',
+        ages: review?.ages ? review.ages.min + '–' + review.ages.max : undefined, geography: review?.geography,
+        validation: validation[index]?.status === 'validated' ? 'Vendor validated · ' + validation[index].evidenceDigest.slice(0, 12) : 'Not vendor-validated' };
+    }),
   };
 }
 /** Currency units are formatted independently; never combine destinations or imply a spending cap. */

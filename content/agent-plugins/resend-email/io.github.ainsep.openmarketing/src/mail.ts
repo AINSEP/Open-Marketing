@@ -21,7 +21,13 @@ export const resendMailEventSchema = z.object({ type: z.string().max(100), creat
 export type ResendMailEvent = z.infer<typeof resendMailEventSchema>;
 const domain = z.object({ id: z.uuid(), name: z.string().min(1).max(253), status: z.string().max(64),
   records: z.array(z.object({ type: z.enum(["TXT", "MX", "CNAME"]), name: z.string().max(253), value: z.string().min(1).max(4096), priority: z.number().int().nonnegative().optional() })).max(100) });
-const credential = z.object({ token: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/) });
+const bearerToken = z.string().min(1).max(4096).regex(/^[A-Za-z0-9_-]+$/);
+const credentialBundle = z.strictObject({ token: bearerToken, webhookSecret: z.string().min(1).max(8192).optional() });
+const credential = z.object({ token: z.preprocess(value => {
+  // The host places sealed application plaintext in the credential token field.
+  if (typeof value !== "string" || value.length > 65536 || !value.trimStart().startsWith("{")) return value;
+  try { return credentialBundle.parse(JSON.parse(value)).token; } catch { return undefined; }
+}, bearerToken) });
 type CreateContext = Parameters<MailProviderModule["create"]>[0];
 /** Server holds the subject lane and rechecks current consent, suppression, grant/caps and
  * exact delivery identity through execute. Missing/denied authority never reaches HTTP. */

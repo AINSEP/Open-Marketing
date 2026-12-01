@@ -3,6 +3,7 @@ import { afterEach, it, expect, vi } from "vitest";
 import { createElement, StrictMode } from "react";
 import { render, screen, cleanup, within, act, renderHook } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
+import type { ConfirmationCard } from "@open-marketing/contracts";
 import { ApprovalCard } from "../src/features/approve/index.js";
 import { sampleCards } from "../src/shared/api/sample-data.js";
 import { createNoopObservabilityPort } from "@jini-ai/diagnostics/observability";
@@ -36,12 +37,17 @@ it("choices record honestly and expire at the injected clock deadline", async ()
 /** Mirrors the frozen server campaign envelope; the large call remains complete in the review. */
 function groupedCard(required: { runtime: ReturnType<typeof testRuntime>['runtime'] }) {
   const card = sampleCards({ clock: required.runtime.clock })[1];
+  const destinationReviews: ConfirmationCard['arguments'][string] = [
+    { state: 'paused', dailyBudget: { minorUnits: 2000, currency: 'USD' }, ages: { min: 25, max: 55 }, geography: 'US' },
+    { state: 'draft', dailyBudget: { minorUnits: 3000, currency: 'EUR' }, geography: '5 km around 48, 2' },
+  ];
   return { ...card, arguments: { tool: 'om_campaign_deploy_paused',
-    campaign: { schemaVersion: 2, operationId: 'launch', audience: { countries: ['US'] }, creativeDigest: 'a'.repeat(64), name: 'Autumn traffic', objective: 'traffic', schedule: { window: { start: 1000, end: 301000 }, timezone: 'America/Los_Angeles' }, ads: [{ creativeId: 'creative-one', destinationUrl: 'https://example.test/landing' }],
+    campaign: { schemaVersion: 2, operationId: 'launch', audience: { countries: ['US'] }, creativeDigest: 'a'.repeat(64), name: 'Autumn traffic', objective: 'traffic', schedule: { window: { start: 1000, end: 432001000 }, timezone: 'America/Los_Angeles' }, ads: [{ creativeId: 'creative-one', destinationUrl: 'https://example.test/landing' }],
       targets: [
         { pluginId: 'google-ads', connectionId: 'google-one', accountId: 'account-us', dailyBudget: { minorUnits: 2000, currency: 'USD' }, expectedExposure: { minorUnits: 10000, currency: 'USD' } },
         { pluginId: 'linkedin-ads', connectionId: 'linkedin-one', accountId: 'account-eu', dailyBudget: { minorUnits: 3000, currency: 'EUR' }, expectedExposure: { minorUnits: 15000, currency: 'EUR' } },
       ] }, calls: [{ arguments: { text: 'x'.repeat(40000) } }, { arguments: { text: 'Keep the entire second call' } }],
+    destinationReviews,
     validation: ['validated', 'unsupported'].map((status, index) => ({ pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64), argumentsDigest: 'c'.repeat(64), status, evidenceDigest: String(index + 1).repeat(64) })),
   } };
 }
@@ -53,8 +59,13 @@ it.each(['traffic', 'leads', 'sales'])('shows %s validation on one grouped exact
   expect(screen.getByText('Autumn traffic')).toBeDefined();
   expect(screen.getByText('Vendor validated · 111111111111')).toBeDefined();
   expect(screen.getByText('Not vendor-validated')).toBeDefined();
-  expect(screen.getByText('Daily budget: $20.00 · Expected flight exposure: $100.00')).toBeDefined();
-  expect(screen.getByText('Daily budget: €30.00 · Expected flight exposure: €150.00')).toBeDefined();
+  expect(screen.getByText('Daily budget: $20.00 · Nominal flight estimate: $100.00')).toBeDefined();
+  expect(screen.getByText('Daily budget: €30.00 · Nominal flight estimate: €150.00')).toBeDefined();
+  expect(screen.getByText('Paused · non-serving')).toBeDefined();
+  expect(screen.getByText('Draft · non-serving')).toBeDefined();
+  expect(screen.getByText('Ages 25–55')).toBeDefined();
+  expect(screen.getByText('Geography: US')).toBeDefined();
+  expect(screen.getByText('Geography: 5 km around 48, 2')).toBeDefined();
   expect(screen.getByLabelText('Exact arguments').textContent).toBe(JSON.stringify(card.arguments, null, 2));
   expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
   expect(screen.getByRole<HTMLFieldSetElement>('group', { name: 'Approval choices' }).disabled).toBe(false);

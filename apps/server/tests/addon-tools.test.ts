@@ -7,12 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { createCredentialService, createMemoryCredentialRepo, createMemorySecretSealer, createMemoryCredentialLock,
     createMemoryCredentialAudit, createMemoryCredentialBroker, createMemoryKeyring, createMemoryOAuthClient } from '@open-marketing/credentials';
 import { createIntegrations } from '../src/integrations.js';
 import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
+import { bindServerDatabase } from '../src/composition/database.js';
 import { loadAddonModule } from '../src/composition/serve.js';
 import { addonManagementTools, addonToolSchemas, integrationConnectHelp, invokeAddonManagementTool, invokeAddonTool, loadAddonToolSources, readAddonCatalog } from '../src/addon-tools.js';
 import { listOmTools } from '../src/om-tools.js';
@@ -113,17 +113,12 @@ it('seeds the existing runtime entry with bundled metadata without copying other
 function sqlFixture(_required: Record<string, never>) {
     const native = new Database(':memory:');
     native.exec(readFileSync(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8'));
-    const db: CredentialSqlPort = { async query<Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) {
-        const statement = native.prepare(input.text);
-        const parameters = Object.fromEntries((input.values ?? []).map((entry, index) => [String(index + 1), entry]));
-        if (statement.reader) { const rows = statement.all(parameters) as Row[]; return { rows, rowCount: rows.length }; }
-        return { rows: [], rowCount: statement.run(parameters).changes };
-    } };
-    return { native, db };
+    const { workspace: db, unit } = bindServerDatabase({ native, context, observer: { observe() {} } });
+    return { native, db, unit };
 }
 
 async function fixture(_required: Record<string, never>) {
-    const { native, db } = sqlFixture({});
+    const { native, db, unit } = sqlFixture({});
     const root = await fs.mkdtemp(join(tmpdir(), 'om-addons-d2-'));
     await fs.mkdir(join(root, 'content/agent-plugins'), { recursive: true });
     let id = 0;
@@ -134,7 +129,7 @@ async function fixture(_required: Record<string, never>) {
     const effects = createNodeAddonEffects({ clock, ids: { next: () => 'fixture-id-' + ++id }, loadModule: loadAddonModule });
     const sessions = { async reload(input: { connection: ExternalMcpConnection }) { sessionEvents.push('reload:' + input.connection.connectionId); },
         async close(input: { connectionId: string }) { sessionEvents.push('close:' + input.connectionId); } };
-    const dependencies = { context, db, stateRoot: root, projectRoot: root, clock, effects, observer,
+    const dependencies = { context, db, unit, stateRoot: root, projectRoot: root, clock, effects, observer,
         audit: { async record() { return { ok: true as const, value: undefined }; } },
         async runningJobs() { return { ok: true as const, value: 0 }; },
         yamlReader: { read({ yaml }: { yaml: string }) { return JSON.parse(yaml); } }, sessions };
@@ -232,6 +227,48 @@ it('finds an enabled package by embedded skill metadata and refuses disabled or 
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: addon.kind, id: addon.id, enabled: false } }) });
         expect(await invokeAddonTool({ context, dependencies, sourceId: source.id, revision: source.revision, input: { skill: 'fixture-skill' } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
         expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toEqual([]);
+    } finally { await f.dispose(); }
+});
+
+it('enabled package lookup matches installed name and ID', async () => {
+    const f = await fixture({});
+    try {
+        const files = agentFiles({});
+        delete files['skills/fixture-skill/SKILL.md'];
+        files['plugin.json'] = JSON.stringify({ ...JSON.parse(files['plugin.json']), displayName: 'Reporting Companion', description: 'Summarizes saved data.' });
+        const dependencies = tools({ addons: f.binding.addons });
+        const addon = value({ result: await dependencies.addons.install({ context, request: { upload: filesUpload({ files }) } }) });
+        expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toEqual([]);
+        value({ result: await dependencies.addons.setEnabled({ context, request: { kind: addon.kind, id: addon.id, enabled: true } }) });
+        const [source] = value({ result: await loadAddonToolSources({ context, dependencies }) });
+        const definitions = [{ ...source, capability: source.name, policy: 'read' as const, parse: vi.fn(), invoke: vi.fn() }];
+        for (const query of ['Reporting-Companion', 'fixture agent']) {
+            expect(value({ result: listOmTools({ definitions, query, limit: 1 }) })).toMatchObject([{ name: source.name,
+                description: expect.stringContaining('Reporting Companion (fixture-agent)') }]);
+        }
+    } finally { await f.dispose(); }
+});
+
+it('selected package guidance is attributed separately from standalone prose', async () => {
+    const f = await fixture({});
+    try {
+        const dependencies = tools({ addons: f.binding.addons });
+        const files = filesUpload({ files: { 'SKILL.md': markdown.replace('Fixture instructions', 'Advice about fixture-agent') } });
+        const skill = value({ result: await dependencies.addons.install({ context, request: { upload: files } }) });
+        const plugin = value({ result: await dependencies.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin' }) } }) });
+        for (const { kind, id } of [skill, plugin])
+            value({ result: await dependencies.addons.setEnabled({ context, request: { kind, id, enabled: true } }) });
+        const sources = value({ result: await loadAddonToolSources({ context, dependencies }) });
+        const standalone = sources.find(source => source.kind === 'skill')!;
+        const embedded = sources.find(source => source.kind === 'agent-plugin')!;
+        const definitions = [standalone, embedded].map(source => ({ ...source, capability: source.name, policy: 'read' as const, parse: vi.fn(), invoke: vi.fn() }));
+        const found = value({ result: listOmTools({ definitions, query: 'fixture agent', limit: 2 }) });
+        expect(found.map(tool => tool.name)).toEqual([embedded.name, standalone.name]);
+        expect(found[1].description).toContain('Standalone skill: fixture-skill (skill_fixture-skill)');
+        for (const source of [embedded, standalone]) {
+            expect(await invokeAddonTool({ context, dependencies, sourceId: source.id, revision: source.revision, input: { skill: 'fixture-skill' } }))
+                .toMatchObject({ ok: true, value: { source: { id: source.addonId, kind: source.kind }, instructions: expect.stringContaining('Fixture-only instructions') } });
+        }
     } finally { await f.dispose(); }
 });
 

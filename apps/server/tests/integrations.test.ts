@@ -125,6 +125,27 @@ it('token route rejects malformed structured credentials and absent save cards b
     } finally { seal.mockRestore(); f.dispose(); }
 });
 
+it('refuses whitespace-only token and credential fields before sealing', async () => {
+    const pluginId = 'fixture-bundle';
+    const tokenCard = { ...fixtureCard, saveKind: 'api-key', secretFields: [{ name: 'token', label: 'Token', required: true }] };
+    const f = fixture({ readCredentialCards: async input => declaredCards({ ...input, cards: [input.pluginId === pluginId ? bundleCard : tokenCard] }) });
+    const seal = vi.spyOn(f.dependencies.sealer, 'seal');
+    const path = '/api/addons/v1/integrations/token';
+    const blank = ' \t\n\u00a0';
+    const bundle = { clientId: 'fixture-client', accessToken: 'fixture-key', expiresAt: 123 };
+    try {
+        expect(await f.http({ method: 'POST', path, body: { ...request, plaintext: blank } })).toMatchObject({ status: 400, body: { error: { code: 'invalid_input' } } });
+        for (const field of ['clientId', 'accessToken', 'region']) {
+            const response = await f.http({ method: 'POST', path, body: { pluginId, connectionId: pluginId, plaintext: JSON.stringify({ ...bundle, [field]: blank }) } });
+            expect(response).toMatchObject({ status: 400, body: { error: { code: 'invalid_input' } } });
+        }
+        expect(seal).not.toHaveBeenCalled();
+        const plaintext = ' fixture-key\t';
+        expect(await f.http({ method: 'POST', path, body: { ...request, plaintext } })).toMatchObject({ status: 200 });
+        expect(await f.integrations.access({ context: host, pluginId: request.pluginId, connectionId: request.connectionId })).toMatchObject({ ok: true, value: { accessToken: plaintext } });
+    } finally { f.dispose(); }
+});
+
 function unwrap<T>(required: { result: Outcome<T> }): T {
     if (!required.result.ok) throw new Error(required.result.error.code);
     return required.result.value;

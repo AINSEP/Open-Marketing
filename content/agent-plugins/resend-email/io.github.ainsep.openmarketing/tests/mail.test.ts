@@ -181,14 +181,36 @@ it("complaints suppress bulk without blocking transactional sign-in mail", async
 });
 
 /** Ordinary HTTP has no policy checks: only the provider's authority callback prevents egress. */
-function direct(required: { authority: ProviderArgs["authority"] }) {
+function direct(required: { authority: ProviderArgs["authority"]; token?: string }) {
   const requests: unknown[] = [];
-  const mailer = createResendMailProvider({ clock: { now: () => now }, domainId, ...required }).create({ credential: { token: "synthetic-full-access-token" }, kit: { httpClient: { async send(input) {
+  const mailer = createResendMailProvider({ clock: { now: () => now }, domainId, authority: required.authority }).create({ credential: { token: required.token ?? "synthetic-full-access-token" }, kit: { httpClient: { async send(input) {
     requests.push(input);
     return { status: 200, bodyText: JSON.stringify({ id: "fixture-message" }), headers: {} };
   } } } });
   return { mailer, requests };
 }
+it("sends only the declared bearer from a saved mail bundle and refuses malformed credentials", async () => {
+  let reservations = 0;
+  const token = "fixture-bearer";
+  const webhookSecret = "fixture-webhook-signing-secret";
+  const authority: ProviderArgs["authority"] = async ({ execute }) => { reservations++; return execute(); };
+  const saved = direct({ authority, token: JSON.stringify({ token, webhookSecret }) });
+  expect(await saved.mailer.send(mailInput)).toMatchObject({ ok: true });
+  expect(saved.requests).toHaveLength(1);
+  expect(saved.requests[0]).toMatchObject({ request: { headers: { Authorization: "Bearer " + token } } });
+  expect(JSON.stringify(saved.requests)).not.toContain(webhookSecret);
+
+  for (const malformed of [
+    '{"token":', JSON.stringify({ webhookSecret }), JSON.stringify({ token, webhookSecret: 42 }),
+    JSON.stringify({ token, webhookSecret, extra: "undeclared" }), JSON.stringify({ token: "bad token" }),
+    JSON.stringify({ token: JSON.stringify({ token, webhookSecret }) }), "a".repeat(4097),
+  ]) {
+    const refused = direct({ authority, token: malformed });
+    expect(await refused.mailer.send(mailInput)).toMatchObject({ ok: false, errorCode: "invalid_input", retryable: false });
+    expect(refused.requests).toHaveLength(0);
+  }
+  expect(reservations).toBe(1);
+});
 it("requires authority on both send and single-message sendBatch with an ordinary HTTP client", async () => {
   let checks = 0;
   const denied = { ok: false as const, errorCode: "consent_withdrawn", message: "Denied", retryable: false };

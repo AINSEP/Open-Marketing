@@ -102,10 +102,11 @@ for (const kind of ["memory", "sql"] as const) {
       await fixture.worker({ receipt });
       expect(fixture.captures()[0]).not.toHaveProperty("visitToken");
     });
-    it("native checked and omitted consent boxes become true and false independently", async () => {
+    it("records explicit consent and leaves omitted choices absent", async () => {
       const receipt = acceptedReceipt({ result: await submit({ body: { email: body.email, marketing: "on" } }) });
       expect(await fixture.worker({ receipt })).toMatchObject({ ok: true });
-      expect(fixture.captures()[0].consent).toEqual(publication().consent.map(({ wording: _wording, ...item }, index) => ({ ...item, choice: index === 0 })));
+      const { wording: _wording, ...marketing } = publication().consent[0];
+      expect(fixture.captures()[0].consent).toEqual([{ ...marketing, choice: true }]);
     });
     it("bounded opaque tokens round-trip beyond identifier length, and oversized tokens deny writes", async () => {
       const token = "signed-" + "x".repeat(1000);

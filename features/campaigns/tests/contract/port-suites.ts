@@ -1,47 +1,59 @@
 import { describe, it, expect } from "vitest";
-import type { CampaignRepoPort, CampaignCapabilityPort, CampaignAssetPort, CampaignSafetyPort, CampaignJobPort, CampaignAuditPort, MemoryCampaignAsset, MemoryCampaignSafety, MemoryCampaignAudit, MemoryCampaignObserver, LaunchProposal } from "../../index.js";
+import type { CampaignRecord, CampaignRepoPort, CampaignCapabilityPort, CampaignAssetPort, CampaignSafetyPort, CampaignJobPort, CampaignAuditPort, MemoryCampaignAsset, MemoryCampaignSafety, MemoryCampaignAudit, MemoryCampaignObserver, LaunchProposal, NeutralCampaignLaunch, NeutralCampaignRecord } from "../../index.js";
 import { context, otherContext, draft, flight, proposal, request, value, revisionDigest } from "../fixtures.js";
 import { createHash } from "node:crypto";
+
+const neutral: NeutralCampaignLaunch = { schemaVersion: 2, operationId: 'neutral-local', name: 'Traffic', objective: 'traffic',
+  schedule: { window: { start: 1000, end: 5000 }, timezone: 'UTC' }, audience: { countries: ['US'] },
+  ads: [{ creativeId: 'creative', destinationUrl: 'https://example.test/landing' }], creativeDigest: revisionDigest,
+  targets: [{ pluginId: 'fixture', connectionId: 'connection', accountId: 'account', dailyBudget: { minorUnits: 500, currency: 'USD' }, expectedExposure: { minorUnits: 2000, currency: 'USD' } }] };
+
+function recordId(record: CampaignRecord | NeutralCampaignRecord): string {
+  return 'campaignId' in record ? record.campaignId : record.receipt.campaignId;
+}
 
 /** B1: identical behavioral suite runs against memory and real portable SQL repository. */
 export function CampaignRepoPortSuite(required: { create: () => CampaignRepoPort | Promise<CampaignRepoPort> }) {
   describe("CampaignRepoPort behavior", () => {
     it("persists one neutral local draft, deduplicates exact reuse and rejects changed/cross-scope reads", async () => {
       const port = await required.create();
-      const campaign = { schemaVersion: 2 as const, operationId: 'neutral-local', name: 'Traffic', objective: 'traffic' as const,
-        schedule: { window: { start: 1000, end: 5000 }, timezone: 'UTC' }, audience: { countries: ['US'] },
-        ads: [{ creativeId: 'creative', destinationUrl: 'https://example.test/landing' }], creativeDigest: revisionDigest,
-        targets: [{ pluginId: 'fixture', connectionId: 'connection', accountId: 'account', dailyBudget: { minorUnits: 500, currency: 'USD' }, expectedExposure: { minorUnits: 2000, currency: 'USD' } }] };
+      const campaign = { ...neutral };
       const first = value({ outcome: await port.saveNeutral({ context, campaign }) });
       expect(value({ outcome: await port.saveNeutral({ context, campaign }) })).toEqual(first);
       expect(await port.saveNeutral({ context, campaign: { ...campaign, name: 'Changed' } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
       campaign.name = 'Mutated caller';
       expect(value({ outcome: await port.getNeutral({ context, campaignId: first.campaignId }) })).toEqual(first);
       expect(value({ outcome: await port.getNeutral({ context: otherContext, campaignId: first.campaignId }) })).toBeNull();
-      expect(value({ outcome: await port.list({ context, query: { limit: 100 } }) })).toEqual({ items: [], cursor: null });
-      expect(await port.get({ context, campaignId: first.campaignId })).not.toMatchObject({ ok: true, value: { draft: expect.anything() } });
+      expect(value({ outcome: await port.list({ context, query: { limit: 100 } }) })).toEqual({ items: [first], cursor: null });
+      expect(value({ outcome: await port.get({ context, campaignId: first.campaignId }) })).toBeNull();
       expect(await port.saveNeutral({ context, campaign }, { signal: AbortSignal.abort() })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
     });
-    it("lists bounded scoped keyset pages with latest observations and no duplicates", async () => {
+    it("lists mixed neutral and legacy scoped keyset pages with latest observations and no duplicates", async () => {
       const port = await required.create();
       const receipts = [];
       for (const operationId of ['list-c', 'list-a', 'list-b']) receipts.push(value({ outcome: await port.save({ context, draft: { ...draft, operationId } }) }));
+      const savedNeutral = value({ outcome: await port.saveNeutral({ context, campaign: neutral }) });
       value({ outcome: await port.save({ context: otherContext, draft: { ...draft, operationId: 'foreign-list' } }) });
+      value({ outcome: await port.saveNeutral({ context: otherContext, campaign: neutral }) });
       const observed = receipts[0];
+      expect(value({ outcome: await port.getNeutral({ context, campaignId: observed.campaignId }) })).toBeNull();
       value({ outcome: await port.observe({ context, state: { campaignId: observed.campaignId, state: 'active', observedAt: 1000, providerReference: 'fixture' } }) });
       const first = value({ outcome: await port.list({ context, query: { limit: 2 } }) });
       expect(first.items).toHaveLength(2);
-      expect(first.cursor).toBe(first.items[1].receipt.campaignId);
-      const second = value({ outcome: await port.list({ context, query: { limit: 2, cursor: first.cursor! } }) });
-      expect(second.items).toHaveLength(1);
+      expect(first.cursor).toBe(recordId(first.items[1]));
+      const second = value({ outcome: await port.list({ context, query: { limit: 3, cursor: first.cursor! } }) });
+      expect(second.items).toHaveLength(2);
       expect(second.cursor).toBeNull();
       const items = [...first.items, ...second.items];
-      expect(items.map(record => record.receipt.campaignId)).toEqual(receipts.map(receipt => receipt.campaignId).sort());
-      expect(items.find(record => record.receipt.campaignId === observed.campaignId)?.observation?.state).toBe('active');
+      expect(items.map(recordId)).toEqual([...receipts.map(receipt => receipt.campaignId), savedNeutral.campaignId].sort());
+      expect(items).toContainEqual(savedNeutral);
+      expect(items.find(record => recordId(record) === observed.campaignId)).toMatchObject({ observation: { state: 'active' } });
       expect(await port.list({ context, query: { limit: 101 } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
       expect(await port.list({ context, query: { limit: 1 } }, { signal: AbortSignal.abort() })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
-      (first.items[0].draft.creativeIds as string[]).push('mutated');
-      expect(value({ outcome: await port.list({ context, query: { limit: 100 } }) }).items.every(record => record.draft.creativeIds.length === 1)).toBe(true);
+      const legacy = items.find(record => 'draft' in record);
+      if (!legacy) throw new Error('legacy draft missing');
+      (legacy.draft.creativeIds as string[]).push('mutated');
+      expect(value({ outcome: await port.get({ context, campaignId: legacy.receipt.campaignId }) })?.draft.creativeIds).toEqual(['creative-1']);
     });
     it("persists immutable unknown paused intent and rejects altered operation reuse", async () => {
       const port = await required.create();

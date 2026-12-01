@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { z } from 'zod';
 import { appErrorSchema, campaignKeySchema, epochSchema, idSchema, integrationListSchema, reportMetricsInputSchema, metricValuesSchema } from '@open-marketing/contracts';
-import type { ConfirmationCard, IntegrationSummary, ToolCall } from '@open-marketing/contracts';
+import type { ConfirmationCard, IntegrationSummary, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { metricText, scaledMetricText } from '../../../widgets/workspace-canvas/index.js';
 
@@ -116,6 +116,17 @@ export function useMeasure(required: MeasureProps) {
     if (!response?.ok || response.value.cardId !== cardId || response.value.operationId !== operationId) throw new Error('Approval unavailable');
     setCard(response.value);
   }
+  async function receiveRefresh(input: { result: Outcome<ToolResult>; operationId: string; signal: AbortSignal }) {
+    const { result, operationId, signal } = input;
+    if (!result.ok && result.error.code === 'forbidden') {
+      setFollowUp(null); setError(result.error.message); return;
+    }
+    if (!result.ok) throw new Error('Reporting request unavailable');
+    const response = result.value;
+    if (response.status === 'completed') { retainReceipt(response); return; }
+    if (response.operationId !== operationId) throw new Error('Reporting response mismatch');
+    await review({ operation: { kind: 'operation', operationId, cardId: response.cardId }, signal });
+  }
   async function act(input: { action: 'load' | 'refresh' }) {
     if (input.action === 'refresh' && followUp?.kind === 'operation') return;
     const query = querySchema.safeParse({ pluginId: selected?.pluginId, connectionId: form.connectionId, accountId: form.accountId,
@@ -129,18 +140,12 @@ export function useMeasure(required: MeasureProps) {
       }
       const result = await reportingCall({ api, call: { name: input.action === 'load' ? 'om_measure_results' : 'om_measure_refresh', input: { query: query.data }, operationId }, signal });
       if (signal.aborted) return;
-      if (!result.ok && input.action === 'refresh' && result.error.code === 'forbidden') {
-        setFollowUp(null); setError(result.error.message); return;
+      if (input.action === 'refresh') { await receiveRefresh({ result, operationId, signal }); return; }
+      if (!result.ok && result.error.code === 'expired') {
+        setError(result.error.message); return;
       }
-      if (!result.ok) throw new Error('Reporting request unavailable');
-      const response = result.value;
-      if (response.status === 'completed') {
-        if (input.action === 'refresh') retainReceipt(response);
-        else setReport(resultsSchema.parse(response.output));
-        return;
-      }
-      if (input.action !== 'refresh' || response.operationId !== operationId) throw new Error('Reporting response mismatch');
-      await review({ operation: { kind: 'operation', operationId, cardId: response.cardId }, signal });
+      if (!result.ok || result.value.status !== 'completed') throw new Error('Reporting request unavailable');
+      setReport(resultsSchema.parse(result.value.output));
     } });
   }
   function update(input: Partial<typeof form>) {

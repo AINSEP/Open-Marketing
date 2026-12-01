@@ -18,9 +18,10 @@ import { addonBoundary } from '@open-marketing/plugins';
 import type { ObserverPort } from '@open-marketing/contracts';
 import { readCard } from './cli/approval.js';
 import type { OwnerServices } from './inbound/owner.js';
-import { readStudioSnapshot, readCampaigns, readApprovals, campaignRow } from './inbound/owner.js';
+import { readStudioSnapshot, readCampaign, readCampaigns, readApprovals } from './inbound/owner.js';
 import { routes } from './cli/http.js';
 import { localFailure } from './composition/local-auth.js';
+import { zeroHandoffCampaignHalt } from './composition/agent-plugin-backends.js';
 import type { ContactService, Subject } from '@open-marketing/contacts';
 import { publicationSchema } from '@open-marketing/forms';
 import type { FormsService } from '@open-marketing/forms';
@@ -53,7 +54,7 @@ export type { OmTools } from './om-tool-types.js';
 import type { OmToolDefinition, OmToolPolicy } from './om-tool-types.js';
 export type { OmToolDefinition, OmToolPolicy } from './om-tool-types.js';
 
-type Dependencies = { definitions(required: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>>;
+type Dependencies = { definitions(required: { context: CallContext; name?: string }): Promise<Outcome<readonly OmToolDefinition[]>>;
     confirmations: ConfirmationExchangePort; clock: ClockPort; observer: ObserverPort;
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
@@ -64,6 +65,14 @@ const answerInputSchema = z.strictObject({ context: callContextSchema, response:
 const toolOutputSchema = boundedJsonSchema.refine(value => Buffer.byteLength(JSON.stringify(value)) <= 64512,
     'Tool output exceeds the envelope allowance');
 
+// Only these fixed ingress refusals establish that the import reached no asset publication.
+const mediaIngressRefusals = new Set([
+    'forbidden:Image source blocked by outbound policy',
+    'invalid_input:Image source returned HTTP 404. Request a fresh URL.',
+    'invalid_input:Image source did not return a supported image',
+    'limit_exceeded:Image exceeds the import size limit',
+]);
+
 export { toolPolicy } from './om-tool-types.js';
 
 /** Wire projection deliberately omits invocation callbacks and server configuration. */
@@ -72,16 +81,29 @@ function descriptor(required: { definition: OmToolDefinition }): ToolDescriptor 
     return toolDescriptorSchema.parse({ name, description, inputSchema, effects });
 }
 
-/** Pure bounded substring search; no search registry or caller-supplied regular expression.
- * @complexity O(n * q) time, O(limit) output; n <=1100 definitions, query <=1024 characters.
+/** Bounded substring search with exact installed-package matches first, preserving catalog order within each group.
+ * @complexity O(n * q) time, O(n) references; n <=1100 definitions, query <=1024 characters.
  */
 export function listOmTools(required: { definitions: readonly OmToolDefinition[]; query?: string; limit: number }): Outcome<readonly ToolDescriptor[]> {
     const parsed = parseBoundary({ schema: toolSearchSchema, input: { query: required.query, limit: required.limit } });
     if (!parsed.ok) return parsed;
-    const words = parsed.value.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-    const items = required.definitions.filter(tool => words.every(word => (tool.name + ' ' + tool.description).toLowerCase().includes(word)))
-        .slice(0, parsed.value.limit).map(definition => descriptor({ definition }));
+    const query = searchText({ value: parsed.value.query ?? '' });
+    const words = query.split(' ').filter(Boolean);
+    const exact: OmToolDefinition[] = [];
+    const matching: OmToolDefinition[] = [];
+    for (const tool of required.definitions) {
+        const source = tool.sourcePackage;
+        const text = searchText({ value: [tool.name, tool.description, source?.id, source?.name].join(' ') });
+        if (!words.every(word => text.includes(word))) continue;
+        const ranked = source && [source.id, source.name].some(value => searchText({ value }) === query) ? exact : matching;
+        ranked.push(tool);
+    }
+    const items = [...exact, ...matching].slice(0, parsed.value.limit).map(definition => descriptor({ definition }));
     return { ok: true, value: items };
+}
+
+function searchText(required: { value: string }): string {
+    return required.value.toLowerCase().replace(/[\s-]+/g, ' ').trim();
 }
 
 /** Frozen declaration fingerprint binds the reviewed schema/effects and implementation revision. */
@@ -237,7 +259,7 @@ export function createOmTools(required: Dependencies): OmTools {
         const parsed = callContextSchema.safeParse(input.context);
         return parsed.success ? required.authorize(input) : localFailure({ code: 'invalid_input', message: 'Invalid tool context' });
     }
-    async function catalog(input: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> {
+    async function catalog(input: { context: CallContext; name?: string }): Promise<Outcome<readonly OmToolDefinition[]>> {
         const authority = admitted(input);
         if (!authority.ok) return authority;
         const result = await required.definitions(input);
@@ -331,17 +353,22 @@ export function createOmTools(required: Dependencies): OmTools {
                 correlationId: operation.context.correlationId, traceId: operation.context.traceId };
             if (input.definition.preflight && !await checkPreflight({ ...input, context })) return;
             const result = await invokeDefinition({ ...input, context });
-            if (operation.state.status !== 'pending') return;
-            const parsed = result.ok ? parseBoundary({ schema: toolOutputSchema, input: result.value }) : result;
-            const operationId = operation.call.operationId;
-            if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
-            const refused = input.definition.preflight && parsed.error.code === 'forbidden';
-            operation.state = refused ? { status: 'failed', operationId, error: parsed.error } : unknownState({ operation, error: parsed.error });
+            settleInvocation({ ...input, result });
         } catch {
-            if (operation.state.status !== 'pending') return;
-            operation.state = unknownState({ operation,
-                error: { code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' } });
+            settleInvocation({ ...input, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });
         } finally { await persist({ operation }); operation.executing = false; }
+    }
+    function settleInvocation(input: { operation: Operation; definition: OmToolDefinition; result: Outcome<unknown> }): void {
+        const { operation, result } = input;
+        if (operation.state.status !== 'pending') return;
+        const parsed = result.ok ? parseBoundary({ schema: toolOutputSchema, input: result.value }) : result;
+        const operationId = operation.call.operationId;
+        if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
+        const mediaImport = operation.call.name === 'om_media_import' || operation.call.name === 'media_import_from_url';
+        const refused = parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
+            || (mediaImport && mediaIngressRefusals.has(parsed.error.code + ':' + parsed.error.message));
+        operation.state = refused || (operation.policy === 'read' && !result.ok)
+            ? { status: 'failed', operationId, error: parsed.error } : unknownState({ operation, error: parsed.error });
     }
     /** Financial classification uses the owning service's verified quote and current allowance.
      * The binding must review the same tool/input/operation; no model-supplied cost is trusted.
@@ -414,7 +441,7 @@ export function createOmTools(required: Dependencies): OmTools {
     async function execute(input: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
         const parsed = parseBoundary({ schema: toolCallSchema, input: input.call });
         if (!parsed.ok) return parsed;
-        const found = await catalog(input);
+        const found = await catalog({ ...input, name: parsed.value.name });
         if (!found.ok) return found;
         const authority = admitted(input);
         if (!authority.ok) return authority;
@@ -654,7 +681,11 @@ export const discoveryTools: readonly ToolDescriptor[] = [
  * A failed package description marks only that source unavailable; catalog-list failures propagate.
  * @complexity Fixed read bindings plus D2's bounded source loading; no second plugin registry.
  */
-export async function buildOmToolDefinitions(required: { context: CallContext; services: OwnerServices & OmFeatureServices; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
+export async function buildOmToolDefinitions(required: { context: CallContext; name?: string; services: OwnerServices & OmFeatureServices; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
+    if (required.name === savedResultsToolName) {
+        const reporting = required.services.reporting;
+        return { ok: true, value: reporting ? [savedResultsDefinition({ reporting })] : [] };
+    }
     const definitions: OmToolDefinition[] = ownerReadDefinitions(required);
     if (required.siteGuide) definitions.push(required.siteGuide);
     definitions.push(ownerSettingsDefinition(required), ...mailProviderDefinitions({ readers: required.providerSettings }), ...conversionSettingsDefinitions({ integrations: required.addons?.integrations }), ...assistantDefinitions(required), ...mediaDefinitions({ media: required.services.media }), ...coreDefinitions(required), ...featureDefinitions(required),
@@ -693,9 +724,9 @@ function ownerReadDefinitions(required: { services: OwnerServices; chartProvider
             invoke: ({ context, value: query, signal }) => readCampaigns({ context, services, query }, { signal }) }),
         serviceDefinition({ name: 'om_campaigns_get', capability: 'Campaign read', schema: id, policy: 'read', ownerRoute: 'campaign', outputSchema: routes.campaign.schema,
             invoke: async ({ context, value, signal }) => {
-                const found = await services.campaigns.get({ context, campaignId: value.id }, { signal });
+                const found = await readCampaign({ context, services, campaignId: value.id }, { signal });
                 if (!found.ok) return found;
-                return found.value ? { ok: true, value: campaignRow({ record: found.value }) } : localFailure({ code: 'forbidden', message: 'Campaign unavailable in scope' });
+                return found.value ? { ok: true, value: found.value } : localFailure({ code: 'forbidden', message: 'Campaign unavailable in scope' });
             } }),
         serviceDefinition({ name: 'om_approvals_list', capability: 'Scoped pending approvals', schema: pageQuerySchema, policy: 'read', ownerRoute: 'approvals', outputSchema: routes.approvals.schema,
             invoke: ({ context, value: query, signal }) => readApprovals({ context, services, query }, { signal }) }),
@@ -1014,20 +1045,26 @@ function measurementGrantDefinitions(required: { grants?: OmFeatureServices['mea
  * Refresh is a normal write, without spend authority or a plugin-specific gate.
  * @complexity O(1) declarations; one bounded service call per invocation.
  */
+export const savedResultsToolName = 'om_measure_results';
+const reportingQuerySchema = z.strictObject({ query: campaignResultsQuerySchema });
+
+function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
+    return serviceDefinition({ name: savedResultsToolName, capability: 'Per-campaign results', policy: 'read',
+        schema: reportingQuerySchema, outputSchema: campaignResultsSchema,
+        invoke: ({ context, value, signal }) => required.reporting.results({ context, query: value.query }, { signal }) });
+}
+
 function reportingDefinitions(required: { reporting?: OmFeatureServices['reporting'] }): OmToolDefinition[] {
     const service = required.reporting;
     if (!service) return [];
-    const schema = z.strictObject({ query: campaignResultsQuerySchema });
     return [
-        serviceDefinition({ name: 'om_measure_results', capability: 'Per-campaign results', policy: 'read',
-            schema, outputSchema: campaignResultsSchema,
-            invoke: ({ context, value, signal }) => service.results({ context, query: value.query }, { signal }) }),
-        { ...serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results', policy: 'write', schema,
+        savedResultsDefinition({ reporting: service }),
+        { ...serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results', policy: 'write', schema: reportingQuerySchema,
             invoke: ({ context, value: { query }, signal }) => service.enqueue({ context, request: {
                 pluginId: query.pluginId, connectionId: query.connectionId, accountId: query.accountId,
                 input: { grain: 'campaign', days: query.days } } }, { signal }) }),
             async preflight(input) {
-                const parsed = parseBoundary({ schema, input: input.input });
+                const parsed = parseBoundary({ schema: reportingQuerySchema, input: input.input });
                 if (!parsed.ok) return parsed;
                 return service.preflight?.({ context: input.context, query: parsed.value.query }, { signal: input.signal })
                     ?? localFailure({ code: 'unavailable', message: 'Reporting preflight unavailable' });

@@ -7,7 +7,7 @@ import type { WhatsAppBusinessAdapter, WhatsAppConfiguration, WhatsAppDependenci
 
 /** Pure discovery and parsing over the existing read schemas; declarations grant no authority. */
 export const { tools, parseTool } = definePluginTools({ tools: whatsappBusinessTools.map(tool => ({
-  name: tool.name, description: "WhatsApp Business " + tool.name, effects: ["read"], inputSchema: tool.inputSchema,
+  name: tool.name, description: "WhatsApp Business " + tool.name, effects: ["read"], capabilityId: "whatsapp.read.v1", inputSchema: tool.inputSchema,
 })) });
 
 /** Bind standard host invocations to the existing read adapter, with call-local wait cleanup.

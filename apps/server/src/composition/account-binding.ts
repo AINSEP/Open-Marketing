@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, ObserverPort } from '@open-marketing/contracts';
 import { createWorkspaceService } from '@open-marketing/workspaces';
-import type { WorkspaceRepoPort } from '@open-marketing/workspaces';
+import type { AccountBindingLookupPort, WorkspaceRepoPort } from '@open-marketing/workspaces';
 import { toolInputSchema } from '../om-tools.js';
 import type { OmToolDefinition } from '../om-tools.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
@@ -16,45 +16,47 @@ const discoverySchema = z.object({ accounts: z.array(z.object({ accountId: idSch
  * The workspace service resolves and rechecks the local identity; no login or second approval.
  * @complexity One bounded plugin read (<=100 accounts), then scoped workspace service calls.
  */
-export function bindAccountTool(required: { context: CallContext; repo: WorkspaceRepoPort & { rememberConnection(input: { scope: CallContext['scope']; connectionId: string }): Promise<void> }; clock: ClockPort; ids: IdPort;
+export function bindAccountTool(required: { context: CallContext; repo: WorkspaceRepoPort & AccountBindingLookupPort & { rememberConnection(input: { scope: CallContext['scope']; connectionId: string }): Promise<void> }; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; plugins?: Pick<ReturnType<typeof bindAgentPluginBackends>, 'definitions'> }): OmToolDefinition {
     const ownerId = required.context.scope.ownerId;
     const service = createWorkspaceService({ ...required, identity: { async verify({ session }) {
         return session.sessionId === ownerId ? { ok: true, value: { ownerId, sessionId: session.sessionId } }
             : localFailure({ code: 'unauthenticated', message: 'Local workspace identity unavailable' });
     } } }, { observer: required.observer });
-    async function discovery(input: { context: CallContext; pluginId: string }) {
+    async function discovery(input: { context: CallContext; input: unknown }) {
+        const selection = parseBoundary({ schema: inputSchema, input: input.input });
+        if (!selection.ok) return selection;
+        if (!isDeepStrictEqual(input.context.scope, required.context.scope)) return localFailure<never>({ code: 'forbidden', message: 'Local owner workspace required' });
         const definitions = await required.plugins?.definitions({ context: input.context });
-        if (!definitions) return localFailure<OmToolDefinition>({ code: 'unavailable', message: 'Plugin account discovery unavailable' });
+        if (!definitions) return localFailure<never>({ code: 'unavailable', message: 'Plugin account discovery unavailable' });
         if (!definitions.ok) return definitions;
-        const name = 'vendor_' + input.pluginId.replaceAll('-', '_') + '_accounts_discover';
+        const name = 'vendor_' + selection.value.pluginId.replaceAll('-', '_') + '_accounts_discover';
         const [tool, duplicate] = definitions.value.filter(tool => tool.name === name);
         if (!tool || duplicate || tool.unavailableReason || !tool.connectionOnly || tool.effects.join() !== 'read')
-            return localFailure<OmToolDefinition>({ code: 'forbidden', message: 'Admitted plugin account discovery required' });
-        return { ok: true as const, value: tool };
+            return localFailure<never>({ code: 'forbidden', message: 'Admitted plugin account discovery required' });
+        return { ok: true as const, value: { tool, selection: selection.value } };
+    }
+    async function existing(input: z.infer<typeof inputSchema> & { context: CallContext; signal?: AbortSignal }) {
+        const result = await required.repo.find({ context: input.context, pluginId: input.pluginId, externalAccountId: input.accountId }, { signal: input.signal });
+        if (result.ok && result.value && result.value.connectionId !== input.connectionId)
+            return localFailure<never>({ code: 'conflict', message: 'Account is linked through a different connection' });
+        return result;
     }
     return { name: 'om_account_bind', capability: 'Account binding', description: 'Bind a plugin account returned by its account discovery to this workspace.',
         effects: ['write'], policy: 'write', ownerOnly: true, revision: '1', inputSchema: toolInputSchema({ schema: inputSchema }),
         parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
         async preflight(input) {
-            const parsed = parseBoundary({ schema: inputSchema, input: input.input });
-            if (!parsed.ok) return parsed;
-            if (!isDeepStrictEqual(input.context.scope, required.context.scope))
-                return localFailure({ code: 'forbidden', message: 'Local owner workspace required' });
-            const tool = await discovery({ context: input.context, pluginId: parsed.value.pluginId });
+            const tool = await discovery(input);
             return tool.ok ? { ok: true, value: undefined } : tool;
         },
         async invoke(input) {
-            const parsed = parseBoundary({ schema: inputSchema, input: input.input });
-            if (!parsed.ok) return parsed;
             const context = input.context;
-            if (!isDeepStrictEqual({ scope: context.scope, principal: context.principal },
-                { scope: required.context.scope, principal: { kind: 'owner', ownerId } }))
+            if (!isDeepStrictEqual(context.principal, { kind: 'owner', ownerId }))
                 return localFailure({ code: 'forbidden', message: 'Local owner workspace required' });
-            const value = parsed.value;
-            const tool = await discovery({ context, pluginId: value.pluginId });
-            if (!tool.ok) return tool;
-            const discovered = await tool.value.invoke({ context, signal: input.signal, input: { connectionId: value.connectionId,
+            const discoveryTool = await discovery(input);
+            if (!discoveryTool.ok) return discoveryTool;
+            const { tool, selection: value } = discoveryTool.value;
+            const discovered = await tool.invoke({ context, signal: input.signal, input: { connectionId: value.connectionId,
                 accountId: null, operationId: required.ids.next({}), arguments: { accountId: value.accountId } } });
             if (!discovered.ok) return discovered;
             const accounts = parseBoundary({ schema: discoverySchema, input: discovered.value });
@@ -63,9 +65,15 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
                 return localFailure({ code: 'forbidden', message: 'Account was not returned by plugin discovery' });
             const resolved = await service.resolveContext({ session: { sessionId: ownerId }, workspaceId: context.scope.workspaceId }, { signal: input.signal });
             if (!resolved.ok) return resolved;
+            const lookup = { ...value, context: resolved.value, signal: input.signal };
+            const found = await existing(lookup);
+            if (!found.ok || found.value) return found;
             // Discovery above just used this connection in the owner's scope, which proves it belongs here.
             await required.repo.rememberConnection({ scope: resolved.value.scope, connectionId: value.connectionId });
-            return service.bindAccount({ context: resolved.value, binding: { id: required.ids.next({}), scope: resolved.value.scope,
+            const bound = await service.bindAccount({ context: resolved.value, binding: { id: required.ids.next({}), scope: resolved.value.scope,
                 connectionId: value.connectionId, externalAccountId: value.accountId, pluginId: value.pluginId } }, { signal: input.signal });
+            if (bound.ok || bound.error.code !== 'conflict') return bound;
+            const settled = await existing(lookup);
+            return settled.ok && !settled.value ? bound : settled;
         } };
 }

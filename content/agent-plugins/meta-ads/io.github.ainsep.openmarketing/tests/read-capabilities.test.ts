@@ -271,6 +271,25 @@ it("the real fetch adapter rejects foreign-account reporting paths before creden
   expect(credentialCalls).toBe(0);
 });
 
+it("account read timeouts and 5xx use read diagnostics", async () => {
+  const scenarios = [
+    { fetch: async () => { throw new DOMException("fixture", "TimeoutError"); }, code: "unavailable", message: "Meta read timed out", retryable: true },
+    { fetch: async () => new Response("upstream unavailable", { status: 503 }), code: "unavailable", message: "Meta read temporarily unavailable (HTTP 503)", retryable: true },
+    { fetch: async () => new Response("invalid JSON"), code: "protocol_mismatch", message: "Invalid Meta read response", retryable: false },
+    { fetch: async () => Response.json({ error: { code: 4 } }, { status: 503 }), code: "limit_exceeded", message: "Meta asked OM to wait before another request", retryable: false },
+  ];
+  for (const { fetch, ...expected } of scenarios) {
+    const dispatch = createMetaInstagramFetchDispatch({ fetch, credentials: { async access() { return { ok: true, value: { accessToken: "fixture" } }; } } });
+    const reads = createReadCapabilities({ binding, dispatch, clock: { now: () => now } });
+    expect(await reads["report.metrics.v1"]!({ context, connection, input: { grain: "account", days } })).toMatchObject({ ok: false, error: expected });
+  }
+  const abort = new AbortController();
+  const dispatch = createMetaInstagramFetchDispatch({ async fetch() { abort.abort(); throw abort.signal.reason; },
+    credentials: { async access() { return { ok: true, value: { accessToken: "fixture" } }; } } });
+  const reads = createReadCapabilities({ binding, dispatch, clock: { now: () => now } });
+  expect(await reads["campaign.status.v1"]!({ context, connection, input: { vendorCampaignIds: ["201"] } }, { signal: abort.signal })).toMatchObject({ ok: false, error: { code: "cancelled", message: "Meta read cancelled", retryable: false } });
+});
+
 for (const real of [false, true]) {
   for (const grain of ["campaign", "ad_group", "ad"] as const) it(`${real ? "fetch" : "double"}: requests deleted/archived ${grain} spend and retains account totals`, async () => {
     const fixture = harness({ real, respond: input => {

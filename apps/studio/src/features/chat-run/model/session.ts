@@ -5,7 +5,7 @@ import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contra
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
 import { cliFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
-import type { ChatAttachmentRef, AssistantSettingsStatus, ConversationSummary, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
+import type { ChatAttachmentRef, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
@@ -329,7 +329,12 @@ export function createChatSession(required: Dependencies): ChatSession {
     return saved;
   }
   /** Discovery is a read-only wait before accepting a message; never retry run POSTs. */
-  function runtimePending(): boolean { return state.settings?.runtimes?.some(runtime => runtime.discoveryPending) ?? false; }
+  function runtimePending(): boolean {
+    const settings = state.settings?.settings;
+    if (settings?.mode !== 'cli') return false;
+    const runtime = state.settings?.runtimes?.find(item => item.runtimeId === settings.runtimeId && item.provider === settings.provider);
+    return runtime?.discoveryPending === true;
+  }
   async function readRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean }): Promise<boolean> {
     if (state.settingsPending) return settingsSettled();
     const revision = settingsRevision;
@@ -380,37 +385,97 @@ export function createChatSession(required: Dependencies): ChatSession {
     update({ settings: parsed.data, notice: parsed.data.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
     return true;
   }
-  /** Acceptance ends at the receipt; the existing consumer owns the sole subscription. */
+  function sendBlocked(input: { signal?: AbortSignal }): boolean {
+    return disposed || input.signal?.aborted === true || isActive({ status: state.status });
+  }
+  /** Acceptance ends at the receipt or the saved turn; the existing consumer owns the subscription. */
   async function start(input: { text: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> {
-      if (disposed) return null;
-      clearRefusal();
-      if (mayHoldToken({ text: input.text })) {
-        const secured = await secureMessage({ text: input.text });
-        if (!secured.ok) return null;
-        input = { ...input, text: secured.value.text };
+    if (disposed) return null;
+    clearRefusal();
+    if (mayHoldToken({ text: input.text })) {
+      const secured = await secureMessage({ text: input.text });
+      if (!secured.ok) return null;
+      input = { ...input, text: secured.value.text };
+    }
+    // A send right after a model change waits for the save, so it runs on the chosen model.
+    if (!(await settingsSettled()) || sendBlocked(input)) return null;
+    if (runtimePending() && !(await runtimeSettled(input))) return null;
+    if (settingsSave && !await settingsSettled()) return null;
+    return startMessage(input);
+  }
+  function startMessage(input: { text: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> | null {
+    if (sendBlocked(input)) return null;
+    const text = input.text || (input.attachments?.length ? 'Please review the attached files.' : '');
+    const message = prepareMessage({ text: redactChatText({ text }).text, id: required.runtime.ids.next({}) });
+    if (!message.ok) { secureFailure({ message: message.error.message }); return null; }
+    display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
+    historyController?.abort(); frontendRun = null;
+    frontendCardIds.clear();
+    update({ messages: mergeMessage({ messages: state.messages, message: { ...message.value, attachments: input.attachments } }), mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…" });
+    return requestStart({ message: message.value, attachments: input.attachments });
+  }
+  async function requestStart(input: { message: ChatMessage; attachments?: ChatAttachmentRef[] }): Promise<ActiveRun | null> {
+    const controller = required.runtime.abort(); pendingController = controller;
+    const deadline = required.runtime.abort();
+    const signal = controller.signal;
+    const timedOut = Promise.withResolvers<undefined>();
+    pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { timedOut.resolve(undefined); deadline.abort(); } });
+    const frontendSessionId = required.frontendSessionId?.();
+    const conversationId = state.conversationId ?? undefined;
+    const known = new Set(state.conversations.map(row => row.conversationId));
+    const result = await Promise.race([timedOut.promise, required.api.start({ ...input, conversationId, frontendSessionId,
+      frontendBindToken: required.frontendBindToken?.(), signal: AbortSignal.any([signal, deadline.signal]) })]);
+    if (signal.aborted) return null;
+    required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
+    const receipt = result ?? await recoverStart({ messageId: input.message.id, conversationId, known, signal });
+    return acceptStartReceipt({ result: receipt, controller, frontendSessionId });
+  }
+  /** Re-read history for the original send. The same request is never posted twice here. */
+  async function recoverStart(input: { messageId: string; conversationId?: string; known: ReadonlySet<string>; signal: AbortSignal }): Promise<Outcome<StudioRun>> {
+    const deadline = required.runtime.abort();
+    const signal = AbortSignal.any([input.signal, deadline.signal]);
+    const timer = required.runtime.timers.schedule({ delayMs: 45000, callback: () => deadline.abort() });
+    update({ notice: 'Sending… Checking saved chat for your message.', secureNotice: 'Sending… Checking saved chat for your message.' });
+    try {
+      while (!signal.aborted) {
+        const recovered = await findAcceptedStart({ ...input, signal });
+        if (recovered && !signal.aborted) return { ok: true, value: recovered };
+        await required.runtime.timers.wait({ delayMs: 3000, signal });
       }
-      // A send right after a model change waits for the save, so it runs on the chosen model; a failed save stops it.
-      if (!(await settingsSettled()) || disposed || input.signal?.aborted || isActive({ status: state.status })) return null;
-      if (runtimePending() && !(await runtimeSettled(input))) return null;
-      if (settingsSave && !await settingsSettled()) return null;
-      if (disposed || input.signal?.aborted || isActive({ status: state.status })) return null;
-      const message = prepareMessage({ text: redactChatText({ text: input.text || (input.attachments?.length ? 'Please review the attached files.' : '') }).text, id: required.runtime.ids.next({}) });
-      if (!message.ok) { secureFailure({ message: message.error.message }); return null; }
-      display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
-      historyController?.abort(); frontendRun = null;
-      frontendCardIds.clear();
-      update({ messages: mergeMessage({ messages: state.messages, message: { ...message.value, attachments: input.attachments } }), mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…" });
-      const controller = required.runtime.abort(); pendingController = controller;
-      const startDeadline = required.runtime.timers.schedule({ delayMs: 15000, callback: () => {
-        if (pendingController !== controller) return;
-        clearPending(); update({ status: "unavailable", notice: "Run start timed out. Server outcome is unconfirmed." });
-      } });
-      pendingTimer = startDeadline;
-      const frontendSessionId = required.frontendSessionId?.();
-      const frontendBindToken = required.frontendBindToken?.();
-      const result = await required.api.start({ message: message.value, attachments: input.attachments, signal: controller.signal, conversationId: state.conversationId ?? undefined, frontendSessionId, frontendBindToken });
-      required.runtime.timers.cancel({ handle: startDeadline });
-      return acceptStartReceipt({ result, controller, frontendSessionId });
+    } finally {
+      required.runtime.timers.cancel({ handle: timer });
+      if (!input.signal.aborted) update({ secureNotice: undefined });
+    }
+    return { ok: false, error: { code: 'unavailable', message: 'Your message may already have started. Check the saved chat before you select Retry.', retryable: true } };
+  }
+  async function findAcceptedStart(input: { messageId: string; conversationId?: string; known: ReadonlySet<string>; signal: AbortSignal }): Promise<StudioRun | undefined> {
+    const match = { prefix: 'om-chat-send-' + input.messageId + ':', signal: input.signal };
+    if (input.conversationId) return acceptedInHistory({ ...match, conversationId: input.conversationId });
+    const list = await required.api.conversations?.({ signal: input.signal });
+    const rows = list?.ok && conversationListSchema.safeParse(list.value);
+    if (!rows || !rows.success) return;
+    const recent = rows.data.items.filter(row => !input.known.has(row.conversationId)).slice(0, 5);
+    const receipts = await Promise.all(recent.map(row => acceptedInHistory({ ...match, conversationId: row.conversationId })));
+    return receipts.find(receipt => receipt !== undefined);
+  }
+  async function acceptedInHistory(input: { conversationId: string; prefix: string; signal: AbortSignal }): Promise<StudioRun | undefined> {
+    let cursor: string | undefined;
+    for (let page = 0; page < 10 && !input.signal.aborted; page++) {
+      const saved = await readConversation({ conversationId: input.conversationId, signal: input.signal, cursor });
+      if (!saved) return;
+      const user = saved.messages.find(message => message.role === 'user' && message.id.startsWith(input.prefix));
+      const runId = idSchema.safeParse(user?.id.slice(input.prefix.length));
+      if (runId.success) return { runId: runId.data, status: 'pending', conversationId: input.conversationId,
+        expiresAt: frontendRun?.expiresAt ?? required.runtime.clock.now({}) + reattachObservationMs };
+      if (!saved.cursor) return;
+      cursor = saved.cursor;
+    }
+  }
+  async function readConversation(input: { conversationId: string; signal: AbortSignal; cursor?: string }): Promise<Conversation | undefined> {
+    const result = await required.api.conversation?.(input);
+    const parsed = result?.ok && conversationSchema.safeParse(result.value);
+    if (!parsed || !parsed.success || parsed.data.conversation.conversationId !== input.conversationId) return;
+    if (isSafeUiValue({ value: parsed.data, maxCharacters: 262144 })) return parsed.data;
   }
   /** Validate the acknowledged receipt before admitting observation or scheduling expiry. */
   function acceptStartReceipt(input: { result: Outcome<StudioRun>; controller: AbortController; frontendSessionId?: string }): ActiveRun | null {
@@ -541,13 +606,12 @@ export function createChatSession(required: Dependencies): ChatSession {
     async selectConversation(input) {
       if (disposed || isActive({ status: state.status }) || !required.api.conversation) return;
       historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
-      const result = await required.api.conversation({ conversationId: input.conversationId, signal: controller.signal });
+      const saved = await readConversation({ conversationId: input.conversationId, signal: controller.signal });
       if (controller.signal.aborted || disposed) return;
-      const parsed = result.ok ? parseBoundary({ schema: conversationSchema, input: result.value }) : result;
-      if (!parsed.ok || !isSafeUiValue({ value: parsed.ok ? parsed.value : null, maxCharacters: 262144 }) || parsed.value.conversation.conversationId !== input.conversationId) { update({ notice: 'Conversation could not be safely loaded.' }); return; }
+      if (!saved) { update({ notice: 'Conversation could not be safely loaded.' }); return; }
       const cached = state.activeConversation?.conversationId === input.conversationId ? state.activeConversation : state.conversations.find(row => row.conversationId === input.conversationId);
-      update({ transcriptVersion: state.transcriptVersion + 1, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: parsed.value.conversation }), mcpSurfaces: [], surfaces: [], messages: parsed.value.messages, cards: [], tools: [], status: 'idle', mode: null,
-        notice: parsed.value.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
+      update({ transcriptVersion: state.transcriptVersion + 1, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null,
+        notice: saved.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
     },
     async searchConversations(input) {
       const result = await required.api.conversations?.(input);

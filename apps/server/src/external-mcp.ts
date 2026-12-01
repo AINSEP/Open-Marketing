@@ -16,30 +16,38 @@ export interface ExternalMcpSessions {
     close(required: { context: CallContext; connectionId: string }): Promise<void>;
 }
 export interface ExternalMcpStore {
-    list(required: { context: CallContext }): Promise<Outcome<ExternalMcpConnection[]>>;
+    list(required: { context: CallContext; pluginId?: string }): Promise<Outcome<ExternalMcpConnection[]>>;
     save(required: { context: CallContext; connection: ExternalMcpConnection }): Promise<Outcome<void>>;
     provision(required: { context: CallContext; pluginId: string; revision: string; configuration: unknown }): Promise<Outcome<void>>;
+    replacePlugin(required: { context: CallContext; pluginId: string; connections: readonly ExternalMcpConnection[] }): Promise<void>;
     setPluginEnabled(required: { context: CallContext; pluginId: string; enabled: boolean }): Promise<Outcome<void>>;
     removePlugin(required: { context: CallContext; pluginId: string }): Promise<Outcome<void>>;
     dispose(required: { context: CallContext }): Promise<Outcome<void>>;
 }
 
+export const mcpSessionUnavailable = 'Agent Plugin MCP session unavailable.';
+
 /** Persistent configuration and activation with one injected federation owner.
  * Save closes the old session before changing bytes; failures leave closed, disabled rows.
  * @example const externalMcp = createExternalMcpStore({ db, observer, sessions });
- * @complexity <=100 rows/scope, <=64 KiB JSON/configuration. Sequential cleanup, no hidden retries.
+ * @complexity <=100 rows/scope and <=64 KiB JSON/configuration. No hidden retries.
  */
 export function createExternalMcpStore(required: { db: CredentialSqlPort; observer: ObserverPort; sessions: ExternalMcpSessions }): ExternalMcpStore {
     const boundary = <T>(input: { context: CallContext; operation: string; run: () => Promise<Outcome<T>> }) => addonBoundary({ ...input, dependencies: required });
 
     /** Strict row boundary validates transport declarations with Jini before session use. */
-    async function listRows(input: { context: CallContext }): Promise<ExternalMcpConnection[]> {
+    async function listRows(input: { context: CallContext; pluginId?: string }): Promise<ExternalMcpConnection[]> {
         callContextSchema.parse(input.context);
-        const result = await required.db.query({ text: 'SELECT connection_id,plugin_id,revision,enabled,configuration FROM addon_external_mcp WHERE owner_id=$1 AND workspace_id=$2 ORDER BY connection_id LIMIT 101', values: [input.context.scope.ownerId, input.context.scope.workspaceId] });
+        const filter = input.pluginId === undefined ? '' : ' AND plugin_id=$3';
+        const values = [input.context.scope.ownerId, input.context.scope.workspaceId];
+        if (input.pluginId !== undefined) values.push(input.pluginId);
+        const result = await required.db.query({ text: 'SELECT connection_id,plugin_id,revision,enabled,configuration FROM addon_external_mcp WHERE owner_id=$1 AND workspace_id=$2' + filter + ' ORDER BY connection_id LIMIT 101', values });
         if (result.rows.length > 100) throw new RangeError('MCP connection cap');
-        return result.rows.map(row => parseExternalMcpConnection({ value: { connectionId: row.connection_id, pluginId: row.plugin_id,
-            revision: row.revision, enabled: z.union([z.literal(0), z.literal(1)]).parse(row.enabled) === 1,
-            ...z.record(z.string(), z.unknown()).parse(JSON.parse(z.string().max(65536).parse(row.configuration))) } }));
+        return result.rows.map(row => parseExternalMcpConnection({ value: {
+            ...z.record(z.string(), z.unknown()).parse(JSON.parse(z.string().max(65536).parse(row.configuration))),
+            connectionId: row.connection_id, pluginId: row.plugin_id, revision: row.revision,
+            enabled: z.union([z.literal(0), z.literal(1)]).parse(row.enabled) === 1,
+        } }));
     }
 
     async function writeRow(input: { context: CallContext; connection: ExternalMcpConnection }): Promise<void> {
@@ -65,35 +73,58 @@ export function createExternalMcpStore(required: { db: CredentialSqlPort; observ
         }
     }
 
+    /** SQL-only publication. The caller owns the transaction and closes the previous sessions first. */
+    async function replacePlugin(input: Parameters<ExternalMcpStore['replacePlugin']>[0]): Promise<void> {
+        const { ownerId, workspaceId } = input.context.scope;
+        const keys = await required.db.query({ text: 'SELECT connection_id,plugin_id FROM addon_external_mcp WHERE owner_id=$1 AND workspace_id=$2 LIMIT 101', values: [ownerId, workspaceId] });
+        const other = new Set(keys.rows.filter(row => row.plugin_id !== input.pluginId).map(row => row.connection_id));
+        if (keys.rows.length > 100 || other.size + input.connections.length > 100) throw new RangeError('MCP connection cap');
+        if (input.connections.some(row => row.pluginId !== input.pluginId || other.has(row.connectionId))) throw new Error('MCP roster identity conflict');
+        const previous = await listRows(input);
+        await required.db.query({ text: 'DELETE FROM addon_external_mcp WHERE owner_id=$1 AND workspace_id=$2 AND plugin_id=$3', values: [ownerId, workspaceId, input.pluginId] });
+        for (const row of input.connections) {
+            const retained = previous.find(old => old.connectionId === row.connectionId && old.revision === row.revision);
+            await writeRow({ context: input.context, connection: { ...row, enabled: false,
+                credentialConnectionId: row.credentialConnectionId ?? retained?.credentialConnectionId } });
+        }
+    }
+
     return {
         list: input => boundary({ ...input, operation: 'addons.mcp.list', run: async () => ({ ok: true, value: await listRows(input) }) }),
         save: input => boundary({ ...input, operation: 'addons.mcp.save', run: async () => { await saveRow(input); return { ok: true, value: undefined }; } }),
         provision: input => boundary({ ...input, operation: 'addons.mcp.provision', run: async () => {
-            const parsed = parseAgentPluginMcpConfig({ value: boundedJsonSchema.parse(input.configuration), extensionNamespace: 'io.github.ainsep.openmarketing' });
-            if (!parsed.ok || parsed.config.serverIds.length !== Object.keys(parsed.config.servers).length) return addonFailure({ code: 'invalid_input' });
-            const existing = await listRows(input);
-            for (const [name, server] of Object.entries(parsed.config.servers)) {
-                const connectionId = 'agent-plugin:' + input.pluginId + ':' + name;
-                const previous = existing.find(row => row.connectionId === connectionId);
-                if (previous && previous.revision === input.revision) continue;
-                await saveRow({ context: input.context, connection: { connectionId, pluginId: input.pluginId, revision: input.revision, enabled: false, server } });
+            let connections: ExternalMcpConnection[];
+            try { connections = parseAgentPluginRoster({ ...input, pluginManifest: undefined }); }
+            catch { return addonFailure({ code: 'invalid_input', message: invalidAgentRoster }); }
+            const existing = await listRows({ context: input.context });
+            for (const connection of connections) {
+                if (existing.some(row => row.connectionId === connection.connectionId && row.revision === connection.revision)) continue;
+                await saveRow({ context: input.context, connection });
             }
             return { ok: true, value: undefined };
         } }),
+        replacePlugin,
         setPluginEnabled: input => boundary({ ...input, operation: 'addons.mcp.set_enabled', run: async () => {
-            const rows = (await listRows(input)).filter(row => row.pluginId === input.pluginId);
+            if (!input.enabled) {
+                await disablePlugin(input);
+                return { ok: true, value: undefined };
+            }
+            const rows = await listRows(input);
             try {
-                for (const row of rows) await saveRow({ context: input.context, connection: { ...row, enabled: input.enabled } });
+                for (const row of rows) await required.sessions.reload({ context: input.context, connection: { ...row, enabled: true } });
             } catch {
-                // One failed server must not leave a partially enabled plugin roster.
-                await disableRows({ context: input.context, rows });
-                throw new Error('MCP plugin activation failed');
+                await disablePlugin(input);
+                return addonFailure({ code: 'unavailable', message: mcpSessionUnavailable });
+            }
+            try { await writePluginEnabled(input); }
+            catch (error) {
+                await disablePlugin(input);
+                throw error;
             }
             return { ok: true, value: undefined };
         } }),
         removePlugin: input => boundary({ ...input, operation: 'addons.mcp.remove', run: async () => {
-            const rows = (await listRows(input)).filter(row => row.pluginId === input.pluginId);
-            await disableRows({ context: input.context, rows });
+            await disablePlugin(input);
             await required.db.query({ text: 'DELETE FROM addon_external_mcp WHERE owner_id=$1 AND workspace_id=$2 AND plugin_id=$3', values: [input.context.scope.ownerId, input.context.scope.workspaceId, input.pluginId] });
             return { ok: true, value: undefined };
         } }),
@@ -103,14 +134,44 @@ export function createExternalMcpStore(required: { db: CredentialSqlPort; observ
         } }),
     };
 
-    /** Cleanup attempts every row even when one session's disposal fails. Authority closes first. */
-    async function disableRows(input: { context: CallContext; rows: ExternalMcpConnection[] }): Promise<void> {
-        let failed = false;
-        for (const row of input.rows) {
-            try { await saveRow({ context: input.context, connection: { ...row, enabled: false } }); }
-            catch { failed = true; }
+    async function writePluginEnabled(input: { context: CallContext; pluginId: string; enabled: boolean }): Promise<void> {
+        const { ownerId, workspaceId } = input.context.scope;
+        await required.db.query({ text: 'UPDATE addon_external_mcp SET enabled=$4 WHERE owner_id=$1 AND workspace_id=$2 AND plugin_id=$3',
+            values: [ownerId, workspaceId, input.pluginId, Number(input.enabled)] });
+    }
+
+    /** Close every session even when one close fails or the stored declaration cannot be parsed. */
+    async function disablePlugin(input: { context: CallContext; pluginId: string }): Promise<void> {
+        const { ownerId, workspaceId } = input.context.scope;
+        const result = await required.db.query({ text: 'SELECT connection_id FROM addon_external_mcp WHERE owner_id=$1 AND workspace_id=$2 AND plugin_id=$3 LIMIT 101',
+            values: [ownerId, workspaceId, input.pluginId] });
+        if (result.rows.length > 100) throw new RangeError('MCP connection cap');
+        try { await writePluginEnabled({ ...input, enabled: false }); }
+        finally {
+            const closed = await Promise.allSettled(result.rows.map(async row => required.sessions.close({ context: input.context, connectionId: idSchema.parse(row.connection_id) })));
+            if (closed.some(result => result.status === 'rejected')) throw new Error('MCP cleanup incomplete');
         }
-        if (failed) throw new Error('MCP cleanup incomplete');
+    }
+}
+
+const invalidAgentRoster = 'Check mcp.json. Use valid declarations for every server and keep the file within 64 KiB.';
+
+/** Check every declared server and its derived roster row before touching package or SQL state. */
+export function parseAgentPluginRoster(required: { pluginId: string; revision: string; configuration: unknown; pluginManifest: unknown }): ExternalMcpConnection[] {
+    if (required.configuration === undefined) return [];
+    const bytes = required.configuration instanceof Uint8Array ? required.configuration : undefined;
+    if (bytes && bytes.byteLength > 65536) throw addonFailure({ code: 'invalid_input', message: invalidAgentRoster }).error;
+    try {
+        const configuration = bytes ? JSON.parse(Buffer.from(bytes).toString('utf8')) : required.configuration;
+        const parsed = parseAgentPluginMcpConfig({ value: boundedJsonSchema.parse(configuration), extensionNamespace: 'io.github.ainsep.openmarketing' },
+            { pluginManifest: required.pluginManifest });
+        if (!parsed.ok || parsed.config.serverIds.length > 100 || parsed.config.serverIds.length !== Object.keys(parsed.config.servers).length)
+            throw new Error('MCP declarations refused');
+        return Object.entries(parsed.config.servers).map(([name, server]) => parseExternalMcpConnection({ value: {
+            connectionId: 'agent-plugin:' + required.pluginId + ':' + name, pluginId: required.pluginId, revision: required.revision, enabled: false, server,
+        } }));
+    } catch {
+        throw addonFailure({ code: 'invalid_input', message: invalidAgentRoster }).error;
     }
 }
 

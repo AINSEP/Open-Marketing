@@ -28,9 +28,12 @@ export function createWebEventService(required: { repo: WebEventRepoPort; tokens
         const touch = mapTouch({ event, touchId: required.ids.next({}) });
         const saved = await required.repo.recordTouch({ context: structuredClone(context), event, touch }, options);
         if (!saved.ok) return saved;
-        if (saved.value.eventId !== event.eventId) return failure({ code: "unavailable" });
-        const projected = await attributedTouches({ context, touches: [saved.value], observedCampaigns: required.observedCampaigns }, options);
-        return projected.ok ? { ok: true, value: projected.value[0] } : projected;
+        const stored = touchSchema.safeParse(saved.value);
+        if (!stored.success || stored.data.eventId !== event.eventId) return failure({ code: "unavailable" });
+        const projected = await boundary({ options, work: () => attributedTouches({ context, touches: [stored.data], observedCampaigns: required.observedCampaigns }, options) });
+        if (projected.ok) return { ok: true, value: projected.value[0] };
+        // Service ingestion has already committed. Keep unverifiable credit out of its acknowledgement.
+        return context.principal.kind === "service" ? { ok: true, value: { ...stored.data, campaignId: null } } : projected;
       } });
     },
     async bindVisitor(input, options) {

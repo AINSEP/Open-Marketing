@@ -100,17 +100,33 @@ it('turns a signed STOP into durable suppression in read_only mode and accepts e
         expect(f.ports.fetch).not.toHaveBeenCalled();
     } finally { f.close(); }
 });
-it('acknowledges unknown contacts, deliveries and phone-less preferences without evidence or contact creation', async () => {
+it('signed unknown and phone-less STOPs refuse explicitly while mixed known STOPs persist once', async () => {
     const f = await fixture({});
     try {
-        expect(await f.handle(request())).toMatchObject({ status: 204 });
+        const unresolved = { status: 422, body: { ok: false, error: { code: 'invalid_input', message: 'STOP subject unresolved', retryable: false } } };
+        expect(await f.handle(request())).toEqual(unresolved);
+        expect(await f.handle(request({ fields: { From: '+10000000000' } }))).toEqual(unresolved);
         expect(await f.handle(request({ fields: { MessageStatus: 'delivered', From: '+12133734252', To: phone, Body: '' } }))).toMatchObject({ status: 204 });
-        f.loadModule.mockResolvedValue({ ingestWebhook: async () => ({ ok: true, value: { events: [{ kind: 'stop', eventId: 'preference', channel: 'fixture-channel', userId: 'opaque-user' }] } }) });
-        expect(await f.handle(request())).toMatchObject({ status: 204 });
+        const preference = { kind: 'stop', eventId: 'preference', channel: 'fixture-channel', userId: 'opaque-user' };
+        f.loadModule.mockResolvedValue({ async ingestWebhook(input: Parameters<typeof realWebhook>[0], options?: Parameters<typeof realWebhook>[1]) {
+            const verified = await realWebhook(input, options);
+            if (!verified.ok) return verified;
+            return { ok: true, value: { events: [preference, ...verified.value.events] } };
+        } });
+        expect(await f.handle(request({ fields: { Body: 'HELP' } }))).toEqual(unresolved);
         expect(f.native.prepare('SELECT * FROM policy_evidence').all()).toEqual([]);
         expect(await f.identity.contacts.resolve({ context, identifier: { kind: 'phone', raw: phone } })).toMatchObject({ ok: false });
+
+        const subject = value({ result: await f.identity.contacts.upsert({ context, identifiers: [{ kind: 'phone', raw: phone }] }) });
+        expect(await f.handle(request())).toEqual(unresolved);
+        f.advance();
+        expect(await f.handle(request())).toEqual(unresolved);
+        const rows = f.native.prepare('SELECT * FROM policy_evidence').all();
+        expect(rows).toEqual([expect.objectContaining({ id: evidenceId({ eventId: 'SM' + 'c'.repeat(32) + ':stop' }), subject_id: subject.subjectId })]);
+        expect(value({ result: await f.identity.policy.snapshot({ context, subjectId: subject.subjectId }) }).suppressions)
+            .toEqual([{ channel: 'sms', start: 1000, end: 253402300799999 }]);
         expect(f.events).toContainEqual({ operation: 'server.messaging.webhook.unmapped_count', outcome: '1', correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
-        expect(JSON.stringify(f.events)).not.toMatch(/12133734250|opaque-user|fixture-auth-token/);
+        expect(JSON.stringify({ rows, events: f.events })).not.toMatch(/12133734250|opaque-user|fixture-auth-token/);
     } finally { f.close(); }
 });
 it.each(['unknown', 'disabled', 'unadmitted', 'mismatch', 'credential', 'exportless'])('returns the same 404 for %s plugins with lifecycle, binding and credential gates', async mode => {

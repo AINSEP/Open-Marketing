@@ -222,10 +222,15 @@ export async function requestDeployment(required: { dependencies: AmazonDependen
     return decoded.ok ? { ok: true, value: { status: response.status, body: decoded.value } } : decoded;
   } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }); }
   finally {
-    const { correlationId, traceId, runId } = required.context;
-    try { dependencies.observer.observe({ operation: "amazon-ads.deployment." + resource, outcome: "attempted", correlationId, traceId, runId }); }
-    catch { /* Host durable egress audit owns the authoritative outcome. */ }
+    observeDeploymentAttempt({ dependencies, context: required.context, resource });
   }
+}
+
+function observeDeploymentAttempt(required: { dependencies: AmazonDependencies; context: AmazonInvocation["context"]; resource: string }): void {
+  const { dependencies, resource } = required;
+  const { correlationId, traceId, runId } = required.context;
+  try { dependencies.observer.observe({ operation: "amazon-ads.deployment." + resource, outcome: "attempted", correlationId, traceId, runId }); }
+  catch { /* Host durable egress audit owns the authoritative outcome. */ }
 }
 
 /** No canonical reads are implemented yet; construction performs no I/O.

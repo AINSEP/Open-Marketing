@@ -66,7 +66,7 @@ export function createOmModelClient(required: {
  const origin = new URL(required.serverOrigin);
  if (origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || origin.pathname !== '/' || origin.username || origin.password || origin.hash || origin.search) throw new Error('OM loopback origin required');
  return {
-  brokerBaseUrl: origin.origin + '/api/agent/v1/model', system: 'You are the Open Marketing assistant. search_tools returns full schemas; call execute_tool directly and use describe_tool only if a schema is missing. Use a short capability query; every search word must match. Use only connected OM tools. Never claim an action completed without its tool result. Inspect the bound studio page with page.find_elements and use its actual handles. For appearance, navigate to Settings and inspect appearance-mode before page.select_option. Discover installed skills and add-on instructions with search_tools and load only the selected instructions. Business actions use catalog tools through server policy. Ask for connections through integrations_request_connection; never ask for secrets in chat. Approval answers belong to the human; never answer your own card. Self-cancellation may end this turn before a tool result returns; run cancellation events are the evidence.\n\nOnly when the owner asks how Open Marketing works or what it can do, discover site_guide, read {"operation":"overview"}, then explain the relevant topic through execute_tool with a fresh operation ID. The same overview is available at jini://site-guide. Use its current caller-scoped facts and stated limitations before proposing actions; help never grants authority or proves vendor readiness.', tools: [],
+  brokerBaseUrl: origin.origin + '/api/agent/v1/model', system: 'You are the Open Marketing assistant. search_tools returns full schemas; call execute_tool directly and use describe_tool only if a schema is missing. Use a short capability query; every search word must match. Use only connected OM tools. Never claim an action completed without its tool result. Inspect the bound studio page with page.find_elements and use its actual handles. For appearance, navigate to Settings and inspect appearance-mode before page.select_option. Discover installed skills and add-on instructions with search_tools. When using a package, load only guidance attributed to that package ID. Load a standalone skill only when you select that skill itself. Business actions use catalog tools through server policy. Ask for connections through integrations_request_connection; never ask for secrets in chat. Approval answers belong to the human; never answer your own card. Self-cancellation may end this turn before a tool result returns; run cancellation events are the evidence.\n\nOnly when the owner asks how Open Marketing works or what it can do, discover site_guide, read {"operation":"overview"}, then explain the relevant topic through execute_tool with a fresh operation ID. The same overview is available at jini://site-guide. Use its current caller-scoped facts and stated limitations before proposing actions; help never grants authority or proves vendor readiness.', tools: [],
   deadline: required.deadline,
   async load(input) {
    const context = await modelRequest({ ...required, ...input, operation: 'context', schema: assistantContextSchema });
@@ -141,9 +141,7 @@ async function readRunDocument(required: ModelTransport & { ref: { path: string;
   const reader = response.body.getReader();
   let offset = 0;
   try {
-   while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
+   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
     bytes.set(chunk.value, offset);
     offset += chunk.value.byteLength;
    }

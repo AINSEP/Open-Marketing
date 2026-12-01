@@ -8,7 +8,7 @@ import { createGoogleBusinessProfilePlugin } from "../src/plugin.ts";
 import { failure } from "../src/transport.ts";
 import { binding, context, days, fixture } from "./fixtures.ts";
 
-test("portable manifests declare backend publishing while stdio tools remain read-only", async () => {
+test("portable manifests declare backend publishing and leave the read-only stdio tools unregistered", async () => {
   const root = new URL("../../", import.meta.url);
   const manifest = JSON.parse(await readFile(new URL("plugin.json", root), "utf8"));
   const mcp = JSON.parse(await readFile(new URL("mcp.json", root), "utf8"));
@@ -17,8 +17,7 @@ test("portable manifests declare backend publishing while stdio tools remain rea
   const extension = manifest.extensions["io.github.ainsep.openmarketing"];
   assert.match(manifest.$schema, /1\.0\.0/); assert.equal(extension.admitted, false); assert.equal(extension.enabled, false);
   assert.equal(extension.servers["google-business-profile"].authMode, "host");
-  assert.deepEqual(Object.keys(mcp.mcpServers["google-business-profile"]).sort(), ["args", "command", "cwd", "type"]);
-  assert.equal(mcp.mcpServers["google-business-profile"].command, "node");
+  assert.deepEqual(mcp.mcpServers, {});
   assert.equal(oauth.provider.providerId, manifest.name); assert.deepEqual(oauth.provider.defaultScopes, ["https://www.googleapis.com/auth/business.manage"]);
   assert.equal(oauth.provider.usesPkce, true); assert.equal(oauth.extraAuthorizationParams.access_type, "offline");
   assert.equal(capabilities.admitted, false);
