@@ -2,13 +2,15 @@ import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { ChatSettingsDialog, ChatSurfacesProvider, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
 import type { ChatSurfaces } from '@jini-ai/chat/react';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
-import { RemixIcon } from '@jini-ai/ui';
+import { Icon, RemixIcon, UiKitProvider } from '@jini-ai/ui';
+import type { KitSecretInputProps } from '@jini-ai/ui/react-kit';
+import { secretControlAttrs } from '@jini-ai/core/agent-handles';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
 import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
-import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
+import { chatPermissions, useOMChatPane, usePluginOMChatPane, useStudioSecretReveal } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { ChatFab } from './ChatFab.js';
 
@@ -34,7 +36,7 @@ function FallbackChatPane(props: OMChatPaneProps) {
   return <ChatPaneView props={props} chat={chat} />;
 }
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
-  return <>
+  return <UiKitProvider kit={{ components: { SecretInput: StudioSecretInput }, hooks: { useOverlayContainer: chat.overlayContainer, useSecretReveal: useStudioSecretReveal } }}>
     <ChatFab {...chat.fab} open={props.open} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
       <JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
@@ -49,8 +51,20 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
         <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
       </JiniChatProvider>
     </aside>
-  </>;
+  </UiKitProvider>;
 }
+
+/** Native control for Jini's host kit. Jini's attribute filter keeps it out of agent addressing. */
+function StudioSecretInput({ label, toggleLabels, toggleAttrs, revealed, onRevealedChange, ...input }: KitSecretInputProps) {
+  const reveal = useStudioSecretReveal({ value: input.value, labels: toggleLabels ?? { show: `Show ${label}`, hide: `Hide ${label}` } }, { revealed, onRevealedChange });
+  return <span className="jini-secret">
+    <input {...secretControlAttrs({ attrs: input })} aria-label={input['aria-label'] ?? label} type={reveal.inputType} autoComplete="new-password" spellCheck={false} />
+    <button {...secretControlAttrs({ attrs: toggleAttrs ?? {} })} type="button" className="jini-secret-toggle" aria-label={reveal.toggleLabel} title={reveal.toggleLabel} disabled={input.disabled} onClick={reveal.toggle}>
+      <Icon name={reveal.revealed ? 'eye-off' : 'eye'} size={18} />
+    </button>
+  </span>;
+}
+
 function ChatHeader({ chat }: { chat: OMChatPaneModel }) {
   return <header className="jini-chat-pane__header om-chat-header">
     <div className="jini-chat-pane__heading"><h2 className="jini-chat-pane__title" title={chat.title}>{chat.state.conversationId

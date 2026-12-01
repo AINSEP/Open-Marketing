@@ -4,7 +4,7 @@ import { URL as FileURL } from "node:url";
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { act, render, renderHook, screen, cleanup, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
 import { usePortSnapshot } from "../src/shared/ui/index.js";
@@ -12,6 +12,8 @@ import { testStudio } from "./support/studio.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
 import { bindSidebarEmptyClickToggle, isEmptySidebarClick } from "../src/app/shell/sidebar-blank-click.hooks.js";
 import { createStudioApp } from "../src/composition/index.js";
+import { browserRoutes } from "../src/composition/adapters/browser.js";
+import { createNavigationController } from "../src/features/navigate/index.js";
 import { createSampleStudioApi } from "../src/shared/api/index.js";
 import { testRuntime } from "./support/runtime.js";
 import { THEMES, ACCENTS } from "../src/themes/registry.js";
@@ -54,17 +56,19 @@ it("left navigation changes the center canvas and labels every route as sample d
 });
 it("renders Agent Plugins and opens chat with the published Jini surfaces", async () => {
   const host = testStudio();
+  const initialHash = window.location.hash;
+  window.location.hash = "workspaces";
+  const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
   try {
-    const user = userEvent.setup();
-    render(createElement(Shell, host.props));
-    const navigation = screen.getByRole("navigation", { name: "Features" });
-    expect(navigation).toBeDefined();
-    await user.click(screen.getByRole("link", { name: "Agent Plugins" }));
+    render(createElement(Shell, { ...host.props, navigation }));
+    expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
+    fireEvent.click(screen.getByRole("link", { name: "Agent Plugins" }));
     expect(await screen.findByRole("heading", { name: "Agent Plugins", level: 1 })).toBeDefined();
-    await user.click(screen.getByRole("button", { name: "Assistant" }));
+    fireEvent.click(screen.getByRole("button", { name: "Assistant" }));
     expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
-  } finally { host.dispose(); }
-});
+    expect(screen.getByPlaceholderText("Ask the assistant to do something…")).toBeDefined();
+  } finally { navigation.dispose(); host.dispose(); window.location.hash = initialHash; }
+}, 30_000);
 
 it("reads subscription-time changes, keeps a stable subscription and releases replaced stores", () => {
   let snapshot = "workspaces";

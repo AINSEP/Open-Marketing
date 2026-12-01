@@ -25,6 +25,14 @@ it('describes Google Ads guidance separately from parked vendor actions', () => 
   );
 });
 
+it('guides Meta account selection through saved connection IDs', () => {
+  const skill = read({ path: 'meta-ads/skills/meta-ads/SKILL.md' });
+  expect(skill).not.toContain('Only one Meta token is saved at a time');
+  expect(skill).toContain('Separate Meta tokens can be saved under distinct connection IDs');
+  expect(skill).toContain('Use `integrations_list` to find the saved `connectionId`');
+  expect(skill).toContain('Use that same `connectionId` and the bound `accountId`');
+});
+
 it.each(topicPlugins)('keeps %s provenance reachable inside the installed skills tree', name => {
   const skillPath = `${name}/skills/${name}/SKILL.md`;
   const link = read({ path: skillPath }).match(/\[[^\]]+\]\(([^) ]*PROVENANCE\.md)\)/);
