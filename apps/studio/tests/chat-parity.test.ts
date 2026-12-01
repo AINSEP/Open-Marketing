@@ -394,38 +394,43 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
   return { ...host, completion, usageRequests };
 }
 
-// Jini parity request #1: release the existing duration precedence correction (unreleased).
-it.fails.each([
+const serverUsageScenarios = [
   { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
   { name: 'unavailable cost', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, line: 'Done · 21s' },
   { name: 'partial cancellation', cancelled: true, durationMs: 23000, costBasis: 'estimated', costUsdMicros: '110000', complete: false, line: 'Stopped · 23s · $0.11 · total $0.11' },
-] as const)('renders server usage through Jini for $name without sample prices or false success', async scenario => {
-  const usage: AssistantUsage = { kind: 'usage', durationMs: scenario.durationMs, costBasis: scenario.costBasis,
-    complete: scenario.complete, ...('costUsdMicros' in scenario ? { costUsdMicros: scenario.costUsdMicros } : {}) };
-  const host = serverUsageFixture({ usage, cancelled: scenario.cancelled });
-  try {
-    await host.props.session.refresh();
-    const user = userEvent.setup();
-    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Report progress');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-    const reply = (await screen.findByText('Server reply')).closest<HTMLElement>('.jini-message-assistant')!;
-    expect(within(reply).queryByRole('button', { name: 'Copy message' })).toBeNull();
-    expect(reply.querySelector('.jini-message-usage')).toBeNull();
-    await act(async () => { host.completion.resolve(); });
-    const line = await screen.findByRole('note');
-    const finishedReply = line.closest<HTMLElement>('.jini-message-assistant')!;
-    expect(line.textContent?.replace('●', '').trim()).toBe(scenario.line);
-    expect(within(finishedReply).getByRole('button', { name: 'Copy message' })).toBeDefined();
-    expect(within(finishedReply).getByText('Estimated cost / incomplete usage; totals include reported amounts only.')).toBeDefined();
-    expect(host.usageRequests).toEqual(['server-run']);
-    expect(host.props.session.getSnapshot().mode).toBe('model');
-    expect(host.props.session.getSnapshot().status).toBe(scenario.cancelled ? 'cancelled' : 'complete');
-    expect(view.container.textContent).not.toMatch(/Sample timing|\$0\.07/);
-    if (scenario.cancelled) expect(line.textContent).not.toContain('Done');
-    if (scenario.costBasis === 'unavailable') expect(line.textContent).not.toContain('$');
-  } finally { host.completion.resolve(); host.dispose(); }
-});
+] as const;
+
+for (const scenario of serverUsageScenarios) {
+  // The no-cost Jini usage parity case still has an open assertion.
+  const check = scenario.costBasis === 'unavailable' ? it.fails : it;
+  check('renders server usage through Jini for ' + scenario.name + ' without sample prices or false success', async () => {
+    const usage: AssistantUsage = { kind: 'usage', durationMs: scenario.durationMs, costBasis: scenario.costBasis,
+      complete: scenario.complete, ...('costUsdMicros' in scenario ? { costUsdMicros: scenario.costUsdMicros } : {}) };
+    const host = serverUsageFixture({ usage, cancelled: scenario.cancelled });
+    try {
+      await host.props.session.refresh();
+      const user = userEvent.setup();
+      const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+      await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Report progress');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      const reply = (await screen.findByText('Server reply')).closest<HTMLElement>('.jini-message-assistant')!;
+      expect(within(reply).queryByRole('button', { name: 'Copy message' })).toBeNull();
+      expect(reply.querySelector('.jini-message-usage')).toBeNull();
+      await act(async () => { host.completion.resolve(); });
+      const line = await screen.findByRole('note');
+      const finishedReply = line.closest<HTMLElement>('.jini-message-assistant')!;
+      expect(line.textContent?.replace('●', '').trim()).toBe(scenario.line);
+      expect(within(finishedReply).getByRole('button', { name: 'Copy message' })).toBeDefined();
+      expect(within(finishedReply).getByText('Estimated cost / incomplete usage; totals include reported amounts only.')).toBeDefined();
+      expect(host.usageRequests).toEqual(['server-run']);
+      expect(host.props.session.getSnapshot().mode).toBe('model');
+      expect(host.props.session.getSnapshot().status).toBe(scenario.cancelled ? 'cancelled' : 'complete');
+      expect(view.container.textContent).not.toMatch(/Sample timing|\$0\.07/);
+      if (scenario.cancelled) expect(line.textContent).not.toContain('Done');
+      if (scenario.costBasis === 'unavailable') expect(line.textContent).not.toContain('$');
+    } finally { host.completion.resolve(); host.dispose(); }
+  });
+}
 
 // Jini parity request #1: release the existing duration precedence correction (unreleased).
 it.fails('a server run keeps streaming while the dock is closed and reopened', async () => {
