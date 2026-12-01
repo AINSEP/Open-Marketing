@@ -4,7 +4,7 @@ import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { formatUsageCost } from '@jini-ai/chat';
 import type { AgentEvent, ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { clampChatFabToViewport, createExtEventRendererRegistry, useChatFabDrag, useChatSettingsDialog } from '@jini-ai/chat/react';
-import type { ConversationListProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
+import type { ConversationListProps, ConversationTitleProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
@@ -299,7 +299,7 @@ function useOMChatHistory(required: { state: ChatState; session: ChatSession; bu
   const select: ConversationListProps['onSelect'] = id => { if (!required.busy) void required.session.selectConversation({ conversationId: id }); };
   const create: ConversationListProps['onCreate'] = async () => { if (!required.busy) await required.session.newConversation(); };
   const rename: ConversationListProps['onRename'] = async (id, title) => { if (!required.busy) await required.session.renameConversation({ conversationId: id, title }); };
-  const renameActive = async (title: string) => {
+  const renameActive: ConversationTitleProps['onRename'] = async title => {
     if (required.state.conversationId) await rename(required.state.conversationId, title);
   };
   const remove: ConversationListProps['onDelete'] = async id => { if (!required.busy) await required.session.deleteConversation({ conversationId: id }); };

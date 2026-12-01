@@ -178,7 +178,7 @@ it.each([
         await initial.stop({});
         f.restart();
         const reopened = f.binding(), worker = workers({ fixture: f, reporting: reopened });
-        expect(f.native.prepare("SELECT event_type, state, attempt FROM job_attempt WHERE job_id=? AND event_type='defer'").all(blocked.jobId))
+        expect(f.native.prepare("SELECT event_type, state, attempt FROM job_attempt WHERE job_id=? AND event_type IN ('dispatch','defer')").all(blocked.jobId))
             .toEqual([{ event_type: 'defer', state: 'retry', attempt: 0 }]);
         f.advance({ ms: 29999 });
         expect(await worker.processOne()).toEqual({ kind: 'idle' });
@@ -195,6 +195,40 @@ it.each([
         expect(calls).toEqual([request.accountId, 'other', request.accountId, request.accountId, request.accountId]);
         expect(await worker.processOne()).toEqual({ kind: 'idle' });
         await worker.stop({});
+    } finally { f.close(); }
+});
+
+it('defers a fresh same-account refresh at zero attempts after restarting the reporting worker', async () => {
+    const f = fixture({});
+    const until = now + 30000;
+    const throttled = { ok: false, error: { code: 'limit_exceeded', message: 'Fixture quota', retryable: true } } as const;
+    f.invokeCapability.mockImplementationOnce(async input => {
+        Object.assign(input.egress!, { reachedWire: true, cooldownUntil: until });
+        return throttled;
+    });
+    try {
+        const reporting = f.binding();
+        const original = value({ result: await reporting.enqueue({ context, request }) });
+        const initial = workers({ fixture: f, reporting });
+        expect(await initial.processOne()).toMatchObject({ jobId: original.jobId, state: 'retry' });
+        await initial.stop({});
+        f.restart();
+
+        const reopened = f.binding();
+        const worker = workers({ fixture: f, reporting: reopened });
+        const fresh = value({ result: await reopened.enqueue({ context, request: { ...request, syncId: 'fresh-after-restart',
+            input: { ...request.input, days: { start: '2026-10-02', end: '2026-10-03' } } } }) });
+        expect(await worker.processOne()).toMatchObject({ jobId: fresh.jobId, state: 'retry' });
+        expect(f.native.prepare('SELECT attempts, available_at FROM job WHERE id=?').get(fresh.jobId)).toEqual({ attempts: 0, available_at: until });
+        expect(f.invokeCapability).toHaveBeenCalledTimes(1);
+
+        const other = value({ result: await reopened.enqueue({ context, request: { ...request, syncId: 'other-account', accountId: 'other' } }) });
+        f.invokeCapability.mockResolvedValueOnce({ ok: false, error: { code: 'forbidden', message: 'Fixture account', retryable: false } });
+        expect(await worker.processOne()).toMatchObject({ jobId: other.jobId, state: 'failed' });
+        expect(f.invokeCapability).toHaveBeenCalledTimes(2);
+        f.advance({ ms: 30000 });
+        expect(await worker.processOne()).toMatchObject({ jobId: original.jobId, state: 'succeeded' });
+        expect(f.invokeCapability).toHaveBeenCalledTimes(3);
     } finally { f.close(); }
 });
 

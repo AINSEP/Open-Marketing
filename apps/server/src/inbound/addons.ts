@@ -45,7 +45,7 @@ async function list(required: { request: HttpRequest; context: CallContext; addo
 
 async function mutation<T>(required: { request: HttpRequest; schema: z.ZodType<T>; invoke(input: { value: T }): Promise<Outcome<unknown>> }): Promise<HttpResponse> {
     const body = required.request.readBody ? await required.request.readBody({}) : { ok: true as const, value: required.request.body };
-    if (!body.ok) return respond({ outcome: body });
+    if (!body.ok) return respond({ outcome: body, path: required.request.path });
     const parsed = parseBoundary({ schema: required.schema, input: body.value });
     return respond({ outcome: parsed.ok ? await required.invoke({ value: parsed.value }) : addonFailure({ code: 'invalid_input' }),
         path: required.request.path });

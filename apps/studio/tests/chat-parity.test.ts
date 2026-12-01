@@ -248,7 +248,7 @@ it('saves a back-to-back model and effort on the latest model before sending', a
   } finally { host.dispose(); }
 });
 
-it('keeps a search-only active title and applies the durable rename despite stale history', async () => {
+it('renames the active conversation through Jini’s title callback despite stale history', async () => {
   const host = testStudio(), user = userEvent.setup();
   const saved = { conversationId: 'found', title: 'Search-only chat', createdAt: 100, updatedAt: 100 };
   const other = { ...saved, conversationId: 'other', title: 'Other chat' };
@@ -275,7 +275,7 @@ it('keeps a search-only active title and applies the durable rename despite stal
     fireEvent.change(title, { target: { value: 'My requested title' } });
     fireEvent.keyDown(title, { key: 'Enter' });
     expect(await screen.findByText(renamed.title)).toBeDefined();
-    expect(host.props.api.renameConversation).toHaveBeenCalledWith({ conversationId: saved.conversationId, title: 'My requested title' });
+    expect(host.props.api.renameConversation).toHaveBeenCalledExactlyOnceWith({ conversationId: saved.conversationId, title: 'My requested title' });
     expect(host.props.session.getSnapshot().conversations.find(row => row.conversationId === saved.conversationId)?.title).toBe(renamed.title);
     await act(async () => { await host.props.session.deleteConversation({ conversationId: saved.conversationId }); });
     expect(host.props.session.getSnapshot().activeConversation).toBeNull();

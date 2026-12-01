@@ -13,16 +13,28 @@ import { addonToolEffectsSchema } from '@open-marketing/contracts';
 import { dirname } from 'node:path';
 import type { ChartAssets } from './inbound/chart-assets.js';
 
+// Match only Jini 0.7.4's leading validation reason; none of its input values reach the response.
+const manifestDiagnostics = [
+    [/^(?:missing required manifest field 'id'|'id' must|id ')/, 'Use a valid id in jini.plugin.json.'],
+    [/^(?:missing required manifest field 'version'|version ')/, 'Use a semantic version such as 1.0.0 in jini.plugin.json.'],
+    [/^(?:missing required manifest field 'engine'|'engine' must|engine [0-9])/, 'Use a supported plugin engine in jini.plugin.json.'],
+] as const;
+
 /** Translate only recognized destination and package checks, whose messages can contain input. */
 function refuseExecutableInstall(required: { error: unknown }): never {
-    if (!(required.error instanceof PluginInstallError)) throw required.error;
-    switch (required.error.code) {
-        case 'PLUGIN_MANIFEST_INVALID': throw addonFailure({ code: 'invalid_input', message: 'Check jini.plugin.json, including name and SDK range.' }).error;
+    const { error } = required;
+    if (!(error instanceof PluginInstallError)) throw error;
+    switch (error.code) {
+        case 'PLUGIN_MANIFEST_INVALID': {
+            const message = manifestDiagnostics.find(([pattern]) => pattern.test(error.message))?.[1]
+                ?? 'Check jini.plugin.json for valid fields, including name and SDK range.';
+            throw addonFailure({ code: 'invalid_input', message }).error;
+        }
         case 'PLUGIN_INTEGRITY_INVALID': throw addonFailure({ code: 'invalid_input', message: 'Update jini.plugin.json integrity to match the packaged files.' }).error;
         case 'PLUGIN_ENABLED': throw addonFailure({ code: 'conflict', message: 'Turn off the plugin in every workspace before upgrading.' }).error;
         case 'PLUGIN_DOWNGRADE': throw addonFailure({ code: 'conflict', message: 'Choose a newer plugin version. Downgrades are refused.' }).error;
         case 'PLUGIN_VERSION_EXISTS': throw addonFailure({ code: 'conflict', message: 'Change the version to update this plugin.' }).error;
-        default: throw required.error;
+        default: throw error;
     }
 }
 

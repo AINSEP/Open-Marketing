@@ -46,26 +46,28 @@ export async function appendUsage(required: { db: CampaignSqlPort; grant: RunGra
    JSON.stringify({ provider: required.provider, model: required.model, source, observedOn, rates: required.pricing && rates, usage: required.usage, costUsdMicros: cost })] });
  if (written.rowCount !== 1) throw new Error('Model request limit reached');
 }
-/** One scoped conversation-prefix query; CLI reports remain separate from charge evidence. */
+/** Read scoped turn usage and the conversation prefix when its transcript still exists. */
 export async function readUsage(required: { kernel: Pick<KyselyKernel<unknown>, 'query'>; runId: string; ownerId: string; workspaceId: string }): Promise<AssistantUsage> {
  const rows = await required.kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, json_extract(r.settings_json,'$.settings.mode') AS mode,
  COUNT(CASE WHEN u.kind='intent' THEN 1 END) AS intents, COUNT(CASE WHEN u.kind='completion' THEN 1 END) AS receipts,
  COUNT(json_extract(u.evidence_json,'$.costUsdMicros')) AS priced, SUM(u.input_tokens) AS input_tokens, SUM(u.output_tokens) AS output_tokens,
  CAST(SUM(CAST(json_extract(u.evidence_json,'$.costUsdMicros') AS INTEGER)) AS TEXT) AS cost,
- m.ended_at-COALESCE(m.started_at,m.created_at) AS duration,
+ m.position AS transcript_position, m.ended_at-COALESCE(m.started_at,m.created_at) AS duration,
  (SELECT e.event_json FROM om_assistant_events e WHERE e.run_id=r.run_id AND json_extract(e.event_json,'$.kind') IN ('ended','cancelled','error') ORDER BY e.sequence DESC LIMIT 1) AS terminal
- FROM om_assistant_runs r JOIN ai_chat_messages m ON m.id=r.message_id
+ FROM om_assistant_runs r LEFT JOIN ai_chat_messages m ON m.id=r.message_id
  LEFT JOIN om_model_usage u ON u.run_id=r.run_id AND u.owner_id=r.owner_id AND u.workspace_id=r.workspace_id
  WHERE r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId}
  AND r.conversation_id=(SELECT conversation_id FROM om_assistant_runs WHERE run_id=${required.runId} AND owner_id=${required.ownerId} AND workspace_id=${required.workspaceId})
- AND m.position <= (SELECT position FROM ai_chat_messages WHERE run_id=${required.runId} AND role='assistant')
+ AND (m.position <= (SELECT position FROM ai_chat_messages WHERE run_id=${required.runId} AND role='assistant')
+   OR (m.id IS NULL AND r.run_id=${required.runId}))
  GROUP BY r.run_id,m.position ORDER BY m.position`);
  const turns = rows.filter(row => row.mode !== 'sandbox').map(usageTurn);
  const current = turns.find(turn => turn.runId === required.runId);
+ const hasTranscript = rows[0]?.transcript_position != null;
  const known = turns.flatMap(turn => turn.costUsdMicros === undefined ? [] : [BigInt(turn.costUsdMicros)]);
- return { kind: 'usage', costBasis: current?.costBasis ?? 'unavailable', complete: turns.length > 0 && turns.every(turn => turn.costUsdMicros !== undefined),
+ return { kind: 'usage', costBasis: current?.costBasis ?? 'unavailable', complete: hasTranscript && turns.length > 0 && turns.every(turn => turn.costUsdMicros !== undefined),
   ...current?.usage, costUsdMicros: current?.costUsdMicros,
-  totalCostUsdMicros: known.length ? String(known.reduce((sum, cost) => sum + cost, 0n)) : undefined };
+  totalCostUsdMicros: hasTranscript && known.length ? String(known.reduce((sum, cost) => sum + cost, 0n)) : undefined };
 }
 /** Malformed/absent reports never become zero dollars or server charge evidence. */
 function cliUsage(required: { terminal: unknown }): z.infer<typeof reportedUsageSchema> {

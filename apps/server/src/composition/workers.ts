@@ -1,8 +1,8 @@
 /** One bounded host loop over the existing jobs outbox, with acceptance registered before start. */
 import { z } from 'zod';
-import { haltStopRequestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { epochSchema, haltStopRequestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, HaltStopPermit, HaltStopRequest, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
-import { createJobHandlerRegistry, createJobService, createSqlJobRepo, failureCompletion, retryDelay, JobStoreError, type ClaimedJob, type Completion, type JobRepoPort, type JobHandler, type JobHandlerRegistry, type JobRequest, type ProcessResult, type TransportResult } from '@open-marketing/jobs';
+import { appendJobEvidence, createJobHandlerRegistry, createJobService, createSqlJobRepo, failureCompletion, retryDelay, JobStoreError, type ClaimedJob, type Completion, type JobRepoPort, type JobHandler, type JobHandlerRegistry, type JobRequest, type ProcessResult, type TransportResult } from '@open-marketing/jobs';
 import { digestArguments } from '@open-marketing/safety';
 import { metricSyncRequestSchema } from '@open-marketing/measure';
 import type { AccountDispatchLockPort, HaltReceipt, SafetyService } from '@open-marketing/safety';
@@ -85,6 +85,59 @@ function observe(required: { observer: ObserverPort; context: CallContext; outco
         correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
     catch { /* Diagnostics cannot change a durable acknowledgement. */ }
 }
+const reportingCooldownEvent = 'reporting.cooldown';
+
+/** Job evidence distinguishes account pressure from ordinary per-job retry backoff. */
+async function runReportingClaim(required: {
+    claim: ClaimedJob; reporting: Pick<ReturnType<typeof bindReporting>, 'sync'>; outbox: JobRepoPort['outbox'];
+    unit: UnitOfWork; clock: ClockPort; observer: ObserverPort;
+}, options?: Parameters<JobHandler['handle']>[1]): Promise<Outcome<boolean>> {
+    const { claim: { context, job, lease }, reporting, outbox, clock, unit } = required;
+    const request = metricSyncRequestSchema.parse(job.payload);
+    const fence = { id: lease.id, tenantId: lease.tenantId, token: lease.leaseToken! };
+    const storedUntil = await unit.transaction({ work: async ({ session }) => {
+        const { rows } = await session.query({ text: `SELECT MAX(json_extract(a.evidence_id,'$.until')) AS until_ms
+            FROM job j JOIN job_attempt a ON a.job_id=j.id AND a.tenant_id=j.tenant_id
+            WHERE j.tenant_id=$1 AND j.operation='measure.sync_metrics' AND a.event_type=$2
+            AND json_extract(j.payload,'$.payload.pluginId')=$3 AND json_extract(j.payload,'$.payload.accountId')=$4`,
+            values: [lease.tenantId, reportingCooldownEvent, request.pluginId, request.accountId] });
+        return epochSchema.nullable().parse(rows[0]?.until_ms) ?? 0;
+    } });
+    const beforeDispatch = clock.now({});
+    if (storedUntil > beforeDispatch) {
+        const settled = await outbox.complete({ ...fence, now: beforeDispatch }, { state: 'deferred', until: storedUntil });
+        return { ok: true, value: settled };
+    }
+    const live = await outbox.beginDispatch({ ...fence, now: beforeDispatch });
+    if (!live || clock.now({}) >= lease.leaseExpiresAt!) return localFailure({ code: 'conflict', message: 'Reporting lease is stale' });
+    const egress: EgressAttempt = { reachedWire: false, refused: false };
+    const result = await reporting.sync({ context, request, egress }, options).catch(() => null);
+    observe({ ...required, context, outcome: result?.ok ? 'metrics_stored' : result?.error.code ?? 'reconcile' });
+    const now = clock.now({});
+    const until = egress.cooldownUntil ?? 0;
+    if (egress.reachedWire && until > now) {
+        const saved = await appendJobEvidence({ database: unit, clock, context, jobId: lease.id, event: reportingCooldownEvent, evidence: { until } });
+        if (!saved.ok) return saved;
+    }
+    const completion = reportingCompletion({ result, egress, now, attempt: lease.attempts, until });
+    const settled = await outbox.complete({ ...fence, now: clock.now({}) }, completion);
+    return { ok: true, value: settled };
+}
+
+/** Only an admission refusal before egress can refund the claimed attempt. */
+function reportingCompletion(required: { result: Outcome<unknown> | null; egress: EgressAttempt; now: number; attempt: number; until: number }): Completion {
+    const { result, egress, now, attempt, until } = required;
+    if (result?.ok) return { state: 'succeeded' };
+    const code = result?.error.code;
+    if (code === 'limit_exceeded' && egress.refused && !egress.reachedWire)
+        return { state: 'deferred', until: until > now ? until : now + retryDelay({ attempt, policy: formRetryPolicy }) };
+    const retry = ['unavailable', 'expired', 'cancelled', 'limit_exceeded'].includes(code ?? '');
+    const kind = retry ? 'transient' : 'permanent';
+    const completion = failureCompletion({ kind: result ? kind : 'unknown', attempt, now, policy: formRetryPolicy, idempotent: false });
+    return code === 'limit_exceeded' && completion.state === 'retry'
+        ? { ...completion, availableAt: Math.max(completion.availableAt, until) } : completion;
+}
+
 /** Register at most eight inert handlers in order; throw before polling if registration fails.
  * Unbound email fails permanently without quota reservation; each handler retains its retry policy.
  * @complexity O(1) time and space: at most eight entries, no I/O until dispatch. */
@@ -99,31 +152,8 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
         } },
         ...(reporting ? [{ name: 'measure.sync_metrics',
             async handle(): Promise<TransportResult> { return { kind: 'failure', classification: 'unknown' }; },
-            async handleClaim({ context, job, lease }: ClaimedJob, options?: Parameters<JobHandler['handle']>[1]) {
-                const { outbox, clock } = required;
-                const fence = { id: lease.id, tenantId: lease.tenantId, token: lease.leaseToken! };
-                const live = await outbox.beginDispatch({ ...fence, now: clock.now({}) });
-                if (!live || clock.now({}) >= lease.leaseExpiresAt!) return localFailure({ code: 'conflict', message: 'Reporting lease is stale' });
-                const egress: EgressAttempt = { reachedWire: false, refused: false };
-                const result = await reporting.sync({ context, request: metricSyncRequestSchema.parse(job.payload), egress }, options)
-                    .catch(() => null);
-                const outcome = result?.ok ? 'metrics_stored' : result?.error.code ?? 'reconcile';
-                observe({ ...required, context, outcome });
-                const now = clock.now({});
-                const cooldown = egress.cooldownUntil ?? 0;
-                const code = result && !result.ok ? result.error.code : undefined;
-                const retry = ['unavailable', 'expired', 'cancelled', 'limit_exceeded'].includes(code ?? '');
-                let completion: Completion = result?.ok ? { state: 'succeeded' } : failureCompletion({
-                    kind: !result ? 'unknown' : retry ? 'transient' : 'permanent', attempt: lease.attempts, now, policy: formRetryPolicy, idempotent: false,
-                });
-                if (code === 'limit_exceeded' && egress.refused && !egress.reachedWire) {
-                    completion = { state: 'deferred', until: cooldown > now ? cooldown : now + retryDelay({ attempt: lease.attempts, policy: formRetryPolicy }) };
-                } else if (code === 'limit_exceeded' && completion.state === 'retry') {
-                    completion = { ...completion, availableAt: Math.max(completion.availableAt, cooldown) };
-                }
-                const settled = await outbox.complete({ ...fence, now }, completion);
-                return { ok: true as const, value: settled };
-            },
+            handleClaim: (claim: ClaimedJob, options?: Parameters<JobHandler['handle']>[1]) =>
+                runReportingClaim({ ...required, claim, reporting }, options),
         }, { name: 'alerts.weekly_report', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
             const payload = weeklyReportPayloadSchema.parse(input.job.payload);
             const result = await generateWeeklyReport({ ...required, context: input.context, ...payload, results: reporting.results });

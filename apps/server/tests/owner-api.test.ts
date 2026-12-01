@@ -512,6 +512,30 @@ it('deletes exactly one scoped conversation through native HTTP', async () => {
         expect(foreignPage.items).toEqual([expect.objectContaining({ conversationId: foreign.conversationId })]);
     } finally { await fixture.close(); }
 });
+it('deletes a completed chat after upgrading while retaining its scoped run events', async () => {
+    const f = await attachmentRunFixture();
+    f.sandbox();
+    f.services.conversations = f.conversations;
+    try {
+        const run = value({ result: await f.runs.start({ context: f.context, prompt: 'Private transcript', launch: f.launch }) });
+        const path = '/api/conversations/' + run.conversationId;
+        const remove = () => fetch(f.origin + path, { method: 'DELETE', headers: { authorization: 'Bearer ' + f.token } });
+        expect((await remove()).status).toBe(409);
+        const ended = { protocolVersion: 1, eventId: 'finished-turn', sequence: 1, runId: run.runId,
+            correlationId: f.context.correlationId, traceId: f.context.traceId, kind: 'ended', payload: {} } as const;
+        value({ result: await f.runs.record({ context: f.context, event: ended }) });
+        f.native.exec(await fs.readFile(new URL('../migrations/0009_assistant_run_retention.sql', import.meta.url), 'utf8'));
+
+        expect((await remove()).status).toBe(200);
+        expect((await f.get({ path })).status).toBe(403);
+        expect((await (await f.get({ path: '/api/conversations' })).json()).value.items).toEqual([]);
+        expect(f.native.prepare('SELECT id FROM ai_chat_messages WHERE conversation_id=?').all(run.conversationId)).toEqual([]);
+        expect(value({ result: await f.runs.events({ context: f.context, runId: run.runId, after: 0 }) }))
+            .toMatchObject({ status: 'completed', events: [ended] });
+        expect(await f.runs.events({ context: f.otherContext, runId: run.runId, after: 0 })).toMatchObject({ ok: false });
+        expect(f.native.pragma('foreign_key_check')).toEqual([]);
+    } finally { await f.close(); }
+});
 it('lets the owner browse, edit, trash, restore and delete media over HTTP', async () => {
     const f = await attachmentRunFixture();
     f.services.mediaLibrary = f.media;
