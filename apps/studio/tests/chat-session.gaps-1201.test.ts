@@ -1,0 +1,331 @@
+// @vitest-environment jsdom
+import { createElement } from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { RunHandlers } from '@jini-ai/chat';
+import type { ChatAttachmentRef, ConversationSummary, RunEvent } from '@open-marketing/contracts';
+import { createHttpStudioApi } from '../src/shared/api/index.js';
+import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
+import { testStudio } from './support/studio.js';
+
+afterEach(cleanup);
+
+const runId = 'run-original';
+const draft = 'Review the campaign summary.';
+const conversation: ConversationSummary = {
+  conversationId: 'chat-saved', title: 'Campaign review', createdAt: 1000, updatedAt: 1000,
+};
+const lostReceipt = {
+  ok: false, acceptanceUnknown: true,
+  error: { code: 'unavailable', message: 'Start receipt unavailable', retryable: true },
+} as const;
+
+function receipt(required: { runId: string }) {
+  return { runId: required.runId, status: 'pending' as const, expiresAt: 61000, mode: 'model' as const };
+}
+
+function runEvent(required: { sequence: number; text?: string; runId?: string }): RunEvent {
+  return {
+    protocolVersion: 1, eventId: 'event-' + required.sequence, runId: required.runId ?? runId,
+    sequence: required.sequence, correlationId: 'correlation', traceId: 'trace',
+    kind: required.text === undefined ? 'ended' : 'delta',
+    payload: required.text === undefined ? {} : { type: 'text_delta', text: required.text },
+  };
+}
+
+function turn(required: { text: string }) {
+  return {
+    history: [{ id: 'draft', role: 'user' as const, content: required.text }],
+    signal: new AbortController().signal,
+  };
+}
+
+function displayRecorder() {
+  const deltas: string[] = [];
+  const onDone = vi.fn<RunHandlers['onDone']>();
+  const onError = vi.fn<RunHandlers['onError']>();
+  const handlers: RunHandlers = {
+    onEvent(event) { if (event.kind === 'text') deltas.push(event.text); },
+    onDone,
+    onError,
+  };
+  return { deltas, onDone, onError, handlers };
+}
+
+it('delivers two live pages in order and ignores a replay at the page boundary', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const nextPage = Promise.withResolvers<void>();
+  const replay = runEvent({ sequence: 2, text: 'second ' });
+  api.start = async () => ({ ok: true, value: receipt({ runId }) });
+  api.events = async function* () {
+    yield { ok: true, value: runEvent({ sequence: 1, text: 'First, ' }), more: true };
+    yield { ok: true, value: replay };
+    await nextPage.promise;
+    yield { ok: true, value: replay, more: true };
+    yield { ok: true, value: runEvent({ sequence: 3, text: 'and third.' }) };
+    yield { ok: true, value: runEvent({ sequence: 4 }) };
+  };
+  try {
+    await session.transport.startRun(turn({ text: draft }), display.handlers);
+    await vi.waitFor(() => expect(display.deltas).toEqual(['First, ', 'second ']));
+    expect(session.getSnapshot().status).toBe('running');
+    expect(display.onDone).not.toHaveBeenCalled();
+    nextPage.resolve();
+    await vi.waitFor(() => expect(display.onDone).toHaveBeenCalledTimes(1));
+    expect(display.deltas).toEqual(['First, ', 'second ', 'and third.']);
+    expect(session.getSnapshot().messages.at(-1)).toMatchObject({ role: 'assistant', text: 'First, second and third.' });
+    expect(session.getSnapshot().status).toBe('complete');
+  } finally { nextPage.resolve(); host.dispose(); }
+});
+
+it('keeps earlier text and refuses an entire later HTTP page with a sequence gap', async () => {
+  const host = testStudio();
+  const { api, session, runtime } = host.props;
+  const display = displayRecorder();
+  const cursors: (string | null)[] = [];
+  const http = createHttpStudioApi({
+    baseUrl: 'https://fixture.test', runtime, observer: { observe() {} },
+    async fetch(url) {
+      const after = new URL(String(url)).searchParams.get('after');
+      cursors.push(after);
+      const events = after === '0'
+        ? [runEvent({ sequence: 1, text: 'Earlier text.' })]
+        : [runEvent({ sequence: 2, text: 'Partial next page.' }), runEvent({ sequence: 4 })];
+      return Response.json({ ok: true, value: { runId, status: after === '0' ? 'running' : 'completed', events } });
+    },
+  });
+  api.start = async () => ({ ok: true, value: receipt({ runId }) });
+  api.events = http.events;
+  try {
+    await session.transport.startRun(turn({ text: draft }), display.handlers);
+    await vi.waitFor(() => {
+      expect(display.deltas).toEqual(['Earlier text.']);
+      expect(host.timer.pending()).toBe(2); // Run deadline and next page poll.
+    });
+    host.timer.advance({ ms: 1000 });
+    await vi.waitFor(() => expect(display.onDone).toHaveBeenCalledTimes(1));
+    expect(cursors).toEqual(['0', '1']);
+    expect(display.deltas).toEqual(['Earlier text.']);
+    expect(display.onError).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot()).toMatchObject({ status: 'unavailable', notice: expect.stringContaining('unconfirmed') });
+    expect(session.getSnapshot().messages.at(-1)?.text).toBe('Earlier text.');
+  } finally { host.dispose(); }
+});
+
+it('recovers a lost receipt by message ID on a later page of the selected chat', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const read = vi.fn<NonNullable<typeof api.conversation>>();
+  const start = vi.fn<typeof api.start>().mockResolvedValue(lostReceipt);
+  api.start = start;
+  api.conversation = read;
+  read.mockResolvedValueOnce({ ok: true, value: { conversation, cursor: null, messages: [] } });
+  read.mockImplementation(async ({ cursor }) => {
+    const messageId = start.mock.calls[0][0].message.id;
+    return { ok: true, value: { conversation, cursor: cursor ? null : 'next-history-page', messages: [
+      { role: 'user', id: cursor ? 'om-chat-send-' + messageId + ':' + runId : 'om-chat-send-other:run-decoy', text: draft },
+    ] } };
+  });
+  const watched: string[] = [];
+  api.events = async function* (input) {
+    watched.push(input.runId);
+    yield { ok: true, value: runEvent({ sequence: 1, text: 'Recovered reply.' }) };
+    yield { ok: true, value: runEvent({ sequence: 2 }) };
+  };
+  try {
+    await session.selectConversation({ conversationId: conversation.conversationId });
+    read.mockClear();
+    expect(await session.transport.startRun(turn({ text: draft }), display.handlers)).toEqual({ runId });
+    await vi.waitFor(() => expect(display.onDone).toHaveBeenCalledTimes(1));
+    expect(read.mock.calls.map(([input]) => [input.conversationId, input.cursor])).toEqual([
+      [conversation.conversationId, undefined], [conversation.conversationId, 'next-history-page'],
+    ]);
+    expect(watched).toEqual([runId]);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().messages.map(message => message.text)).toEqual([draft, 'Recovered reply.']);
+  } finally { host.dispose(); }
+});
+
+it('reports an unconfirmed start when history matches the text and an assistant ID only', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const start = vi.fn<typeof api.start>().mockResolvedValue(lostReceipt);
+  const list = vi.fn<NonNullable<typeof api.conversations>>().mockResolvedValue({ ok: true, value: { items: [conversation], cursor: null } });
+  const events = vi.fn(api.events);
+  api.start = start;
+  api.conversations = list;
+  api.events = events;
+  api.conversation = async () => ({ ok: true, value: { conversation, cursor: null, messages: [
+    { role: 'user', id: 'om-chat-send-other:run-decoy', text: draft },
+    { role: 'assistant', id: 'om-chat-send-' + start.mock.calls[0][0].message.id + ':' + runId, text: draft },
+  ] } });
+  try {
+    const refusal = expect(session.transport.startRun(turn({ text: draft }), display.handlers))
+      .rejects.toThrow(/couldn't confirm your message/i);
+    await vi.waitFor(() => {
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(host.timer.pending()).toBe(2); // Recovery deadline and next history read.
+    });
+    host.timer.advance({ ms: 45000 });
+    await refusal;
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(events).not.toHaveBeenCalled();
+    expect(session.getSnapshot()).toMatchObject({
+      status: 'unavailable', conversationId: null, transcriptNotice: expect.stringContaining('Check saved chat'),
+    });
+  } finally { host.dispose(); }
+});
+
+it('ignores a late terminal event while the server is acknowledging cancellation', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const late = Promise.withResolvers<void>();
+  const observeSignal = Promise.withResolvers<AbortSignal>();
+  const acknowledgement = Promise.withResolvers<Awaited<ReturnType<typeof api.cancel>>>();
+  const cancel = vi.fn<typeof api.cancel>().mockReturnValue(acknowledgement.promise);
+  api.start = async () => ({ ok: true, value: receipt({ runId }) });
+  api.cancel = cancel;
+  api.events = async function* ({ signal }) {
+    yield { ok: true, value: runEvent({ sequence: 1, text: 'Visible before Stop.' }) };
+    observeSignal.resolve(signal);
+    await late.promise;
+    yield { ok: true, value: runEvent({ sequence: 2, text: 'Late text.' }) };
+    yield { ok: true, value: runEvent({ sequence: 3 }) };
+  };
+  try {
+    await session.transport.startRun(turn({ text: draft }), display.handlers);
+    const signal = await observeSignal.promise;
+    const stopping = session.cancel();
+    expect(signal.aborted).toBe(true);
+    expect(session.getSnapshot().status).toBe('cancelling');
+    expect(cancel).toHaveBeenCalledExactlyOnceWith({ runId, reason: 'owner' });
+    await session.cancel();
+    late.resolve();
+    acknowledgement.resolve({ ok: true, value: { runId, status: 'requested' } });
+    await stopping;
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot()).toMatchObject({ status: 'cancelling', notice: expect.stringContaining('unconfirmed') });
+    expect(display.deltas).toEqual(['Visible before Stop.']);
+    expect(display.onDone).not.toHaveBeenCalled();
+  } finally { late.resolve(); acknowledgement.resolve({ ok: true, value: { runId, status: 'requested' } }); host.dispose(); }
+});
+
+it('does not attach a recovered run after the owner cancels the unconfirmed start', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const historyRead = Promise.withResolvers<void>();
+  const saved = Promise.withResolvers<void>();
+  const start = vi.fn<typeof api.start>().mockResolvedValue(lostReceipt);
+  const events = vi.fn(api.events);
+  api.start = start;
+  api.events = events;
+  api.conversations = async () => ({ ok: true, value: { items: [conversation], cursor: null } });
+  api.conversation = async () => {
+    historyRead.resolve();
+    await saved.promise;
+    return { ok: true, value: { conversation, cursor: null, messages: [
+      { role: 'user', id: 'om-chat-send-' + start.mock.calls[0][0].message.id + ':' + runId, text: draft },
+    ] } };
+  };
+  try {
+    const refusal = expect(session.transport.startRun(turn({ text: draft }), display.handlers))
+      .rejects.toThrow('Local request cancelled.');
+    await historyRead.promise;
+    await session.cancel();
+    saved.resolve();
+    await refusal;
+    expect(session.getSnapshot().status).toBe('cancelled');
+    expect(session.currentRun()).toBeNull();
+    expect(events).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledTimes(1);
+  } finally { saved.resolve(); host.dispose(); }
+});
+
+function submitDraft(required: { text: string; user: ReturnType<typeof userEvent.setup> }) {
+  fireEvent.change(screen.getByPlaceholderText('Ask the assistant to do something…'), { target: { value: required.text } });
+  return required.user.click(screen.getByRole('button', { name: 'Send' }));
+}
+
+it('removes a cancelled queued draft and sends the replacement once after completion', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const first = Promise.withResolvers<void>();
+  const starts: string[] = [];
+  api.start = async ({ message }) => {
+    starts.push(message.text);
+    return { ok: true, value: receipt({ runId: 'run-' + starts.length }) };
+  };
+  api.events = async function* (input) {
+    yield { ok: true, value: runEvent({ sequence: 1, runId: input.runId, text: 'Reply from ' + input.runId }) };
+    if (input.runId === 'run-1') await first.promise;
+    yield { ok: true, value: runEvent({ sequence: 2, runId: input.runId }) };
+  };
+  try {
+    const user = userEvent.setup();
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    await submitDraft({ text: 'Start the review', user });
+    await screen.findByText('Reply from run-1');
+    await submitDraft({ text: 'Discard this draft', user });
+    const queued = await screen.findByTestId('chat-pane-queued');
+    expect(queued.textContent).toContain('Discard this draft');
+    await user.click(within(queued).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('chat-pane-queued')).toBeNull();
+    await submitDraft({ text: 'Send this replacement', user });
+    expect((await screen.findByTestId('chat-pane-queued')).textContent).toContain('Send this replacement');
+    expect(starts).toEqual(['Start the review']);
+    await act(async () => { first.resolve(); });
+    await screen.findByText('Reply from run-2');
+    expect(starts).toEqual(['Start the review', 'Send this replacement']);
+    expect(session.getSnapshot().messages.map(message => message.text)).not.toContain('Discard this draft');
+  } finally { first.resolve(); cleanup(); host.dispose(); }
+});
+
+function fiveImages(): ChatAttachmentRef[] {
+  return Array.from({ length: 5 }, (_, index) => ({
+    path: 'image-' + index, name: 'shot-' + index + '.png', kind: 'image', size: 10,
+  }));
+}
+
+it('rejects a malformed attachment before reporting the image count or add-on selection', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const start = vi.fn(api.start);
+  api.start = start;
+  const images = fiveImages();
+  images[4] = { ...images[4], size: 0 };
+  try {
+    await expect(session.transport.startRun({
+      ...turn({ text: draft }), attachments: images, context: { pluginInstructions: ['x'.repeat(401)] },
+    }, display.handlers)).rejects.toThrow('Invalid attachment.');
+    expect(start).not.toHaveBeenCalled();
+    expect(session.getSnapshot()).toMatchObject({ status: 'idle', messages: [] });
+  } finally { host.dispose(); }
+});
+
+it('reports the image limit before add-on validation or secure token ingress', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const tokenPaste = vi.fn<NonNullable<typeof api.tokenPaste>>();
+  const start = vi.fn(api.start);
+  api.start = start;
+  api.tokenPaste = tokenPaste;
+  try {
+    const payload = { ...turn({ text: 'fixture' + 'A'.repeat(60) }), attachments: fiveImages() };
+    await expect(session.transport.startRun({
+      ...payload, context: { pluginInstructions: ['x'.repeat(401)] },
+    }, display.handlers)).rejects.toThrow('Send at most four images per turn.');
+    await expect(session.transport.startRun(payload, display.handlers)).rejects.toThrow('Send at most four images per turn.');
+    expect(tokenPaste).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(session.getSnapshot()).toMatchObject({ status: 'idle', messages: [] });
+  } finally { host.dispose(); }
+});
