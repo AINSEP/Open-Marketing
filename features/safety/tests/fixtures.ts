@@ -2,10 +2,11 @@ import { createSqliteFixture } from "@open-marketing/om-db/testing";
 import { readFileSync } from "node:fs";
 import type { Outcome, CallContext, ClockPort, IdPort, ConfirmationCard, GenerationCostQuote } from "@open-marketing/contracts";
 import { createMemorySafetyRepo, createSqlSafetyRepo, createMemoryConfirmationExchange, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from "../index.js";
-import type { ApprovalAnswer, SafetyRepoPort, EffectRequest, FrozenDispatchRequest, FrozenGenerationRequest, VerifiedStopFixture, SafetyService, PlatformLimitEvidence } from "../index.js";
+import type { AdSpendCapSettings, ApprovalAnswer, SafetyRepoPort, EffectRequest, FrozenDispatchRequest, FrozenGenerationRequest, VerifiedStopFixture, SafetyService, PlatformLimitEvidence } from "../index.js";
 export const context: CallContext = { scope: { ownerId: "owner", workspaceId: "workspace" }, principal: { kind: "owner", ownerId: "owner" }, correlationId: "correlation", traceId: "trace", runId: "run" };
 export const approver = { kind: "local_token" as const, ownerId: context.scope.ownerId, deviceId: "fixture-device", tokenId: "fixture-token-reference" };
 export const otherContext: CallContext = { ...context, scope: { ownerId: "other", workspaceId: "workspace" }, principal: { kind: "owner", ownerId: "other" } };
+export const agentContext: CallContext = { ...context, principal: { kind: "agent", agentInstanceId: "agent", runId: "run" } };
 export const NOW = Date.parse("2026-10-01T19:00:00Z");
 export const pluginDigest = "b".repeat(64);
 export const schemaFingerprint = "c".repeat(64);
@@ -29,15 +30,18 @@ export function timing(required: { now?: number; prefix?: string } = {}) {
  return { clock, ids, answers, recordAnswer, ownerTimezone: "America/Los_Angeles", setNow(input: { now: number }) { now = input.now; } };
 }
 /** One precise activation call and conservative platform cap. */
-export function spendRequest(required: { operationId?: string; amount?: number; arguments?: Record<string, unknown>; now?: number } = {}): EffectRequest {
+export function spendRequest(required: { operationId?: string; amount?: number; arguments?: Record<string, unknown>; now?: number; accountId?: string; window?: PlatformLimitEvidence["window"] } = {}): EffectRequest {
  const args = required.arguments ?? { action: "activate", campaignId: "campaign", budget: required.amount ?? 600 };
  const now = required.now ?? NOW;
- return { arguments: args, pluginDigest, schemaFingerprint, operationScope: "campaign-activation.v1", envelope: { operationId: required.operationId ?? "operation", connectionId: "connection", accountId: "account", effects: ["write", "ad_spend"], argumentsDigest: unwrap({ outcome: digestArguments({ arguments: args }) }), moneyExposure: { amount: { minorUnits: required.amount ?? 600, currency: "USD" }, window: { start: now - 1000, end: now + 86_400_000 } }, requiredLimit: { evidenceId: "evidence", amount: { minorUnits: 1000, currency: "USD" }, timezone: "America/Los_Angeles", semantics: "hard_limit" } } };
+ return { arguments: args, pluginDigest, schemaFingerprint, operationScope: "campaign-activation.v1", envelope: { operationId: required.operationId ?? "operation", connectionId: "connection", accountId: required.accountId ?? "account", effects: ["write", "ad_spend"], argumentsDigest: unwrap({ outcome: digestArguments({ arguments: args }) }), moneyExposure: { amount: { minorUnits: required.amount ?? 600, currency: "USD" }, window: required.window ?? { start: now - 1000, end: now + 86_400_000 } }, requiredLimit: { evidenceId: "evidence", amount: { minorUnits: 1000, currency: "USD" }, timezone: "America/Los_Angeles", semantics: "hard_limit" } } };
 }
 /** Evidence is independently stored; it is never inferred from the approval. */
 export function capEvidence(required: { request?: EffectRequest; now?: number } = {}): PlatformLimitEvidence {
  const request = required.request ?? spendRequest(required);
- return { evidenceId: "evidence", accountId: "account", amount: { minorUnits: 1000, currency: "USD" }, window: request.envelope.moneyExposure!.window, observedAt: required.now ?? NOW, semantics: "hard_limit", pluginDigest };
+ return { evidenceId: "evidence", accountId: request.envelope.accountId!, amount: { minorUnits: 1000, currency: "USD" }, window: request.envelope.moneyExposure!.window, observedAt: required.now ?? NOW, semantics: "hard_limit", pluginDigest };
+}
+export function capSettings(required: { daily: number; monthly: number; expectedRevision?: number }): AdSpendCapSettings {
+ return { daily: { minorUnits: required.daily, currency: "USD" }, monthly: { minorUnits: required.monthly, currency: "USD" }, expectedRevision: required.expectedRevision ?? 0 };
 }
 /** Quote carries matching configuration and exact arguments, not an arbitrary zero charge. */
 export function generationRequest(required: { operationId?: string; amount?: number; now?: number; status?: GenerationCostQuote["status"] } = {}): EffectRequest & { generation: { request: FrozenGenerationRequest; quote: GenerationCostQuote } } {

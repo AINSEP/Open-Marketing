@@ -1,11 +1,106 @@
 import { describe, it, expect } from "vitest";
 import type { AccountDispatchLockPort, ConfirmationExchangePort, PlatformLimitEvidencePort, SafetyAuditPort, SafetyRepoPort, SpendPolicyPort, VerifiedEffectResolverPort } from "../../index.js";
-import { approver, context, otherContext, spendRequest, capEvidence, timing, unwrap, generationRequest, NOW } from "../fixtures.js";
+import { agentContext, approver, context, otherContext, spendRequest, capEvidence, capSettings, timing, unwrap, generationRequest, NOW } from "../fixtures.js";
 import { digestArguments } from "../../index.js";
 import type { CampaignConstituent, EffectRequest, FrozenDispatchRequest } from "../../index.js";
 /** B1 behavioral suite; both memory and SQL MUST preserve the same accounting semantics. */
 export function SafetyRepoPortSuite(required: { create: () => { repo: SafetyRepoPort; time: ReturnType<typeof timing>; close: () => void } }) {
  describe("SafetyRepoPort B1", () => {
+  it("scopes cut mandates to the exact connection and account, and only lets the owner edit them", async () => {
+   const fixture = required.create();
+   try {
+    const { repo } = fixture;
+    const target = { connectionId: "connection", accountId: "account" };
+    const use = { ...target, context: agentContext, operationId: "cut-1" };
+    const denied = { ok: false, error: { code: "forbidden", message: "No cut mandate for this account" } };
+    expect(await repo.listCutMandates({ context })).toEqual({ ok: true, value: [] });
+    expect(await repo.useCutMandate(use)).toMatchObject(denied);
+    expect(await repo.setCutMandate({ ...target, context: agentContext, granted: true })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    unwrap({ outcome: await repo.setCutMandate({ ...target, context, granted: true }) });
+    expect(await repo.listCutMandates({ context })).toEqual({ ok: true, value: [{ ...target, granted: true, updatedAt: NOW }] });
+    expect(await repo.listCutMandates({ context: otherContext })).toEqual({ ok: true, value: [] });
+    expect(await repo.useCutMandate({ ...use, connectionId: "another-connection" })).toMatchObject(denied);
+    expect(await repo.useCutMandate({ ...use, accountId: "another-account" })).toMatchObject(denied);
+    unwrap({ outcome: await repo.useCutMandate(use) });
+    expect(await repo.setCutMandate({ ...target, context: agentContext, granted: false })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    unwrap({ outcome: await repo.setCutMandate({ ...target, context, granted: false }) });
+    expect(await repo.listCutMandates({ context })).toEqual({ ok: true, value: [] });
+    expect(await repo.useCutMandate(use)).toMatchObject(denied);
+    unwrap({ outcome: await repo.setCutMandate({ ...target, context, granted: true }) });
+    unwrap({ outcome: await repo.halt({ context, adAccountId: target.accountId }) });
+    expect(await repo.useCutMandate(use)).toMatchObject(denied);
+   } finally { fixture.close(); }
+  });
+  it("defaults to no cap and validates owner-only revisioned cap settings", async () => {
+   const fixture = required.create();
+   try {
+    const { repo } = fixture;
+    const settings = capSettings({ daily: 300, monthly: 900 });
+    expect(await repo.getAdSpendCap({ context })).toEqual({ ok: true, value: null });
+    unwrap({ outcome: await repo.assessAdSpend({ context, exposure: spendRequest().envelope.moneyExposure! }) });
+    expect(await repo.setAdSpendCap({ context: agentContext, settings })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(await repo.setAdSpendCap({ context, settings })).toEqual({ ok: true, value: { daily: settings.daily, monthly: settings.monthly, revision: 1 } });
+    expect(await repo.getAdSpendCap({ context: otherContext })).toEqual({ ok: true, value: null });
+    expect(await repo.setAdSpendCap({ context, settings })).toMatchObject({ ok: false, error: { code: "conflict" } });
+    for (const daily of [{ minorUnits: 0, currency: "USD" }, { minorUnits: 1.5, currency: "USD" }, { minorUnits: 300, currency: "EUR" },
+     { minorUnits: Number.MAX_SAFE_INTEGER + 1, currency: "USD" }, { minorUnits: 901, currency: "USD" }]) {
+     expect(await repo.setAdSpendCap({ context, settings: { ...settings, daily, expectedRevision: 1 } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    }
+    expect(await repo.getAdSpendCap({ context })).toMatchObject({ ok: true, value: { daily: settings.daily, revision: 1 } });
+   } finally { fixture.close(); }
+  });
+  it("atomically gives one of two accounts the last daily room and retains unknown reservations after permit expiry", async () => {
+   const fixture = required.create();
+   try {
+    const { repo, time } = fixture;
+    const settings = capSettings({ daily: 300, monthly: 900 });
+    unwrap({ outcome: await repo.setAdSpendCap({ context, settings }) });
+    const first = { ...spendRequest({ operationId: "first" }), approvalId: "approval-first", policyRevision: 0 };
+    const second = { ...spendRequest({ operationId: "second", accountId: "second-account" }), approvalId: "approval-second", policyRevision: 0 };
+    const admission = { maximum: { minorUnits: 1000, currency: "USD" }, window: capEvidence().window, expiresAt: NOW + 30_000 };
+    const [accepted, rejected] = await Promise.all([repo.reserve({ context, request: first, admission }), repo.reserve({ context, request: second, admission })]);
+    expect(accepted.ok).toBe(true);
+    const breach = { ok: false, error: { code: "limit_exceeded", message: "Workspace daily ad-spend cap: 0.00 USD left on 2026-10-01; this needs 3.00 USD" } };
+    expect(rejected).toMatchObject(breach);
+    expect(await repo.reserve({ context, request: first, admission })).toEqual(accepted);
+    time.setNow({ now: NOW + 30_001 });
+    expect(await repo.assessAdSpend({ context, exposure: second.envelope.moneyExposure! })).toMatchObject(breach);
+    expect(await repo.getAdSpendCap({ context })).toMatchObject({ ok: true, value: { usedToday: { minorUnits: 300, currency: "USD" }, usedThisMonth: { minorUnits: 600, currency: "USD" } } });
+   } finally { fixture.close(); }
+  });
+  it("checks the current cap against an existing reservation after the owner lowers it", async () => {
+   const fixture = required.create();
+   try {
+    const { repo } = fixture;
+    const request = { ...spendRequest(), approvalId: "approval", policyRevision: 0 };
+    const admission = { maximum: { minorUnits: 1000, currency: "USD" }, window: capEvidence().window, expiresAt: NOW + 30_000 };
+    unwrap({ outcome: await repo.reserve({ context, request, admission }) });
+    unwrap({ outcome: await repo.setAdSpendCap({ context, settings: capSettings({ daily: 299, monthly: 900 }) }) });
+    expect(await repo.reserve({ context, request, admission })).toMatchObject({ ok: false, error: { code: "limit_exceeded" } });
+   } finally { fixture.close(); }
+  });
+  it("accounts for a month-boundary flight in owner-local days and rejects a different currency", async () => {
+   const fixture = required.create();
+   try {
+    const { repo, time } = fixture;
+    const now = Date.parse("2026-10-31T07:00:00Z");
+    time.setNow({ now });
+    const prior = spendRequest({ amount: 100, operationId: "prior", accountId: "second-account", window: { start: now - 86_400_000, end: now } });
+    const split = spendRequest({ window: { start: now, end: Date.parse("2026-11-02T08:00:00Z") } });
+    const settings = capSettings({ daily: 200, monthly: 300 });
+    unwrap({ outcome: await repo.setAdSpendCap({ context, settings }) });
+    for (const request of [prior, split]) {
+     const { amount, window } = request.envelope.moneyExposure!;
+     expect(await repo.assessAdSpend({ context, exposure: { amount, window } })).toMatchObject({ ok: true });
+     unwrap({ outcome: await repo.reserve({ context, request: { ...request, approvalId: "approval", policyRevision: 0 }, admission: { maximum: amount, window, expiresAt: now + 30_000 } }) });
+    }
+    expect(await repo.getAdSpendCap({ context })).toMatchObject({ ok: true, value: { usedToday: { minorUnits: 200 }, usedThisMonth: { minorUnits: 300 } } });
+    time.setNow({ now: Date.parse("2026-11-01T12:00:00Z") });
+    expect(await repo.getAdSpendCap({ context })).toMatchObject({ ok: true, value: { usedToday: { minorUnits: 200 }, usedThisMonth: { minorUnits: 200 } } });
+    const exposure = { ...split.envelope.moneyExposure!, amount: { minorUnits: 50, currency: "EUR" } };
+    expect(await repo.assessAdSpend({ context, exposure })).toMatchObject({ ok: false, error: { code: "limit_exceeded", message: expect.stringContaining("currency mismatch") } });
+   } finally { fixture.close(); }
+  });
   it("reads balances with unresolved commitments across midnight and scoped settlement", async () => {
    const fixture = required.create();
    try {

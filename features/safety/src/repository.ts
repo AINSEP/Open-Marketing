@@ -1,9 +1,12 @@
 import type { CallContext, Outcome, Money } from "@open-marketing/contracts";
+import { idSchema, moneyExposureSchema } from "@open-marketing/contracts";
 import type { SafetyRepoPort } from "./ports.js";
-import type { DispatchPermit, DispatchAdmission, FrozenDispatchRequest, FrozenGenerationRequest, GenerationReservation, SafetySnapshot } from "./types.js";
-import type { RepositoryDependencies, SafetyState, StateStore } from "./state.js";
+import type { AdSpendCap, CutMandate, DispatchPermit, DispatchAdmission, FrozenDispatchRequest, FrozenGenerationRequest, GenerationReservation, SafetySnapshot } from "./types.js";
+import type { RepositoryDependencies, ReservationRecord, SafetyState, StateStore } from "./state.js";
 import { activeCycle, appendJournal, assessInState, generationUsage, recordKey, sameGeneration, settleInState, validTimezone } from "./state.js";
 import { allowanceEditSchema, dispatchRequestSchema, failure, generationAssessmentSchema, sameValue, settlementSchema, success, validContext } from "./rules.js";
+import { adSpendCapEditSchema, cutMandateKeySchema } from "./state-schema.js";
+import { adSpendCapView, capDecision } from "./ad-spend-cap.js";
 type RepoDependencies = RepositoryDependencies & { store: StateStore };
 /** Sum unresolved account exposure only across overlapping approved windows. @complexity O(r), O(r) scan, r <=10,000. */
 function accountReserved(required: { state: SafetyState; accountId: string; amount: Money; window: { start: number; end: number } }): number {
@@ -30,14 +33,26 @@ function reserveInState(required: { state: SafetyState; request: FrozenDispatchR
  const request = required.request;
  const accountId = request.envelope.accountId;
  if (accountId && required.state.halts[recordKey({ id: accountId })] && request.envelope.effects.some(effect => effect !== "read")) return failure({ message: "Account is halted" });
- if (required.admission.expiresAt <= required.dependencies.clock.now({})) return failure({ code: "expired", message: "Admission expired" });
+ const now = required.dependencies.clock.now({});
+ if (required.admission.expiresAt <= now) return failure({ code: "expired", message: "Admission expired" });
  const key = recordKey({ id: request.envelope.operationId });
  const existing = required.state.reservations[key];
- if (existing) return existingPermit({ existing, request, now: required.dependencies.clock.now({}) });
- if (!fitsAdmission(required)) return failure({ code: "limit_exceeded", message: "Reserved exposure exceeds verified authority" });
+ const prior = existing ? existingPermit({ existing, request, now }) : undefined;
+ if (prior && !prior.ok) return prior;
+ if (!prior && !fitsAdmission(required)) return failure({ code: "limit_exceeded", message: "Reserved exposure exceeds verified authority" });
+ const cap = assessSpendInState({ state: required.state, exposure: request.envelope.moneyExposure, timezone: required.dependencies.ownerTimezone, now, existing });
+ if (!cap.ok) return cap;
+ if (prior) return prior;
  const permit: DispatchPermit = { operationId: request.envelope.operationId, argumentsDigest: request.envelope.argumentsDigest, approvalId: request.approvalId, expiresAt: required.admission.expiresAt, reservationId: required.dependencies.ids.next({}) };
  required.state.reservations[key] = { request: structuredClone(request), permit, amount: request.envelope.moneyExposure?.amount ?? null, window: request.envelope.moneyExposure?.window ?? null };
  return success({ value: permit });
+}
+/** Card preparation and atomic admission share the same cap decision. A retry counts its reservation once. */
+function assessSpendInState(required: { state: SafetyState; exposure: FrozenDispatchRequest["envelope"]["moneyExposure"]; timezone: string; now: number; existing?: ReservationRecord }): Outcome<void> {
+ const { state, exposure, timezone, now, existing } = required;
+ const decision = capDecision({ cap: state.adSpendCap, candidate: exposure, timezone, now,
+  reservations: state.adSpendCap && exposure ? Object.values(state.reservations).filter(record => record !== existing) : [] });
+ return decision.allowed ? success({ value: undefined }) : failure({ code: "limit_exceeded", message: decision.message });
 }
 /** An expired permit is not silently renewed; outcome must be reconciled. @complexity O(n log n), bounded DTO. */
 function existingPermit(required: { existing: SafetyState["reservations"][string]; request: FrozenDispatchRequest; now: number }): Outcome<DispatchPermit> {
@@ -103,6 +118,27 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
     return halt ? success({ value: halt }) : failure({ message: "No local halt in scope" });
    } });
   },
+  async setCutMandate(input, options) { return editCutMandate({ input, dependencies: required }, options); },
+  async listCutMandates(input, options) {
+   if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
+   if (options?.signal?.aborted) return failure({ code: "cancelled", message: "Cut mandate read cancelled" });
+   return required.store.read({ context: input.context, change: ({ state }) => success({ value: grantedMandates({ state }) }) });
+  },
+  async useCutMandate(input, options) { return admitMandatedCut({ input, dependencies: required }, options); },
+  async getAdSpendCap(input, options) {
+   if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
+   if (options?.signal?.aborted) return failure({ code: "cancelled", message: "Ad-spend cap read cancelled" });
+   return required.store.read({ context: input.context, change: ({ state }) => adSpendCapView({ cap: state.adSpendCap,
+    reservations: Object.values(state.reservations), timezone: required.ownerTimezone, now: required.clock.now({}) }) });
+  },
+  async setAdSpendCap(input, options) { return editAdSpendCap({ input, dependencies: required }, options); },
+  async assessAdSpend(input, options) {
+   const exposure = moneyExposureSchema.safeParse(input.exposure);
+   if (!validContext(input) || !exposure.success) return failure({ code: "invalid_input", message: "Invalid ad-spend exposure or context" });
+   if (options?.signal?.aborted) return failure({ code: "cancelled", message: "Ad-spend cap assessment cancelled" });
+   return required.store.read({ context: input.context, change: ({ state }) => assessSpendInState({ state, exposure: exposure.data,
+    timezone: required.ownerTimezone, now: required.clock.now({}) }) });
+  },
   async getGenerationAllowance(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
    return required.store.transact({ context: input.context, change: ({ state }) => success({ value: state.settings }) });
@@ -138,6 +174,57 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
    } });
   },
  };
+}
+/** Grants and revocations are both durable and audited under the exact connection and account. */
+async function editCutMandate(required: { input: Parameters<SafetyRepoPort["setCutMandate"]>[0]; dependencies: RepoDependencies }, optional?: Parameters<SafetyRepoPort["setCutMandate"]>[1]): Promise<Outcome<void>> {
+ const { input, dependencies } = required;
+ const { context, connectionId, accountId, granted } = input;
+ if (!validContext({ context, ownerOnly: true })) return failure({ code: "forbidden", message: "Cut mandate setting requires scoped owner" });
+ if (!cutMandateKeySchema.safeParse([connectionId, accountId]).success || typeof granted !== "boolean") return failure({ code: "invalid_input", message: "Invalid cut mandate setting" });
+ if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Cut mandate setting cancelled" });
+ return dependencies.store.transact({ context, change: ({ state }) => {
+  const mandate = { granted, updatedAt: dependencies.clock.now({}) };
+  state.cutMandates[recordKey({ id: [connectionId, accountId] })] = mandate;
+  appendJournal({ state, context, clock: dependencies.clock, kind: granted ? "cut_mandate_granted" : "cut_mandate_revoked",
+   operationId: dependencies.ids.next({}), value: { connectionId, accountId, ...mandate } });
+  return success({ value: undefined });
+ } });
+}
+function grantedMandates(required: { state: SafetyState }): CutMandate[] {
+ return Object.entries(required.state.cutMandates).filter(([, mandate]) => mandate.granted).map(([key, mandate]) => {
+  const [connectionId, accountId] = cutMandateKeySchema.parse(JSON.parse(key));
+  return { connectionId, accountId, ...mandate };
+ });
+}
+/** The authenticated caller establishes that the operation only reduces spend. This check binds current account authority. */
+async function admitMandatedCut(required: { input: Parameters<SafetyRepoPort["useCutMandate"]>[0]; dependencies: RepoDependencies }, optional?: Parameters<SafetyRepoPort["useCutMandate"]>[1]): Promise<Outcome<void>> {
+ const { input, dependencies } = required;
+ const { context, connectionId, accountId, operationId } = input;
+ if (!validContext({ context }) || !cutMandateKeySchema.safeParse([connectionId, accountId]).success || !idSchema.safeParse(operationId).success) return failure({ code: "forbidden", message: "No cut mandate for this account" });
+ if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Cut mandate use cancelled" });
+ return dependencies.store.transact({ context, change: ({ state }) => {
+  const key = recordKey({ id: [connectionId, accountId] });
+  if (!state.cutMandates[key]?.granted || state.halts[recordKey({ id: accountId })]) return failure({ code: "forbidden", message: "No cut mandate for this account" });
+  appendJournal({ state, context, clock: dependencies.clock, kind: "mandate_cut", operationId, value: { connectionId, accountId } });
+  return success({ value: undefined });
+ } });
+}
+/** Owner-only compare-and-set; reservations survive edits and are compared to the current ceiling. */
+async function editAdSpendCap(required: { input: Parameters<SafetyRepoPort["setAdSpendCap"]>[0]; dependencies: RepoDependencies }, optional?: Parameters<SafetyRepoPort["setAdSpendCap"]>[1]): Promise<Outcome<AdSpendCap>> {
+ const { input, dependencies } = required;
+ if (!validContext({ context: input.context, ownerOnly: true })) return failure({ code: "forbidden", message: "Ad-spend cap setting requires scoped owner" });
+ const parsed = adSpendCapEditSchema.safeParse(input.settings);
+ if (!parsed.success) return failure({ code: "invalid_input", message: "Ad-spend caps require positive amounts in one currency, with daily at most monthly" });
+ if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Ad-spend cap setting cancelled" });
+ const { daily, monthly, expectedRevision } = parsed.data;
+ return dependencies.store.transact({ context: input.context, change: ({ state }) => {
+  const before = state.adSpendCap;
+  if (expectedRevision !== (before?.revision ?? 0)) return failure({ code: "conflict", message: "Stale ad-spend cap revision" });
+  const after = { daily, monthly, revision: expectedRevision + 1 };
+  state.adSpendCap = after;
+  appendJournal({ state, context: input.context, clock: dependencies.clock, kind: "ad_spend_cap_changed", operationId: `ad-spend-cap:${after.revision}`, value: { before, after } });
+  return success({ value: after });
+ } });
 }
 /** Reuse dispatch accounting on a private read snapshot. Pending bounds survive expiry/midnight;
  * incomparable totals or disputed charges fail closed rather than display a fictional balance.
