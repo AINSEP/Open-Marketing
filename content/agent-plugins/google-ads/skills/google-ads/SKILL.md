@@ -3,7 +3,7 @@ name: google-ads
 description: Plan and inspect bounded Google Search campaigns through the OM server host; includes platform-specific campaign planning/review guidance.
 ---
 
-The plugin starts disabled and unadmitted. Connection credentials and plugin configuration belong to the OM server. When admitted, the agent can use `list_accounts`, `read_campaign`, `read_budget`, `report` and `search_terms_report`. `add_negative_keyword` adds one EXACT exclusion through the same generic OM tools catalog; each call requires its own exact Allow/Cancel card, with no Always allow or retained grant. Local vendor account mode remains read-only, so this write needs an admitted always-on server.
+An enabled plugin provides planning and review guidance. Vendor actions require separate host admission and are parked in the bundled configuration. Connection credentials and plugin configuration belong to the OM server. When the host admits vendor actions, use `list_accounts`, `read_campaign`, `read_budget`, `report` and `search_terms_report` only if they appear in the current OM tool catalog. `add_negative_keyword` adds one EXACT exclusion through the same catalog. Each call requires its own exact Allow/Cancel card, with no Always allow or retained grant. Local vendor account mode remains read-only, so this write needs an admitted always-on server.
 
 Use scoped account/campaign/budget reads and reports first. A Search plan has a finite flight, explicit geography, exact/phrase keywords, a responsive Search ad, and a non-shared average daily budget. Search partners and Display are excluded. Google automatically determines Search languages; do not add manual language criteria.
 

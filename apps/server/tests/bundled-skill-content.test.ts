@@ -8,6 +8,23 @@ const commonRevision = '7868cb9251fad80a73d26e488a5ad5f6c4a9f335';
 // Content fixtures only; Node and Vitest callbacks retain their native signatures.
 const read = ({ path }: { path: string }): string => readFileSync(new URL(path, bundledRoot), 'utf8');
 
+it('describes the Playbook enabled default in its main skill', () => {
+  const manifest = JSON.parse(read({ path: 'om-playbook/plugin.json' }));
+  expect(manifest.extensions['io.github.ainsep.openmarketing'].enabled).toBe(true);
+  expect(read({ path: 'om-playbook/skills/om-playbook/SKILL.md' })).toContain('This package is enabled by default.');
+});
+
+it('describes Google Ads guidance separately from parked vendor actions', () => {
+  const manifest = JSON.parse(read({ path: 'google-ads/plugin.json' }));
+  const capabilities = JSON.parse(read({ path: 'google-ads/io.github.ainsep.openmarketing/capabilities.json' }));
+  expect(manifest.extensions['io.github.ainsep.openmarketing'].admitted).toBe(false);
+  expect(capabilities.admitted).toBe(false);
+  expect(manifest.description).toContain('Vendor actions require separate host admission.');
+  expect(read({ path: 'google-ads/skills/google-ads/SKILL.md' })).toContain(
+    'An enabled plugin provides planning and review guidance. Vendor actions require separate host admission',
+  );
+});
+
 it.each(topicPlugins)('keeps %s provenance reachable inside the installed skills tree', name => {
   const skillPath = `${name}/skills/${name}/SKILL.md`;
   const link = read({ path: skillPath }).match(/\[[^\]]+\]\(([^) ]*PROVENANCE\.md)\)/);

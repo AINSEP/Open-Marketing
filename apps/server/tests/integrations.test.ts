@@ -146,6 +146,29 @@ it('refuses whitespace-only token and credential fields before sealing', async (
     } finally { f.dispose(); }
 });
 
+it('enforces the selected API-key pattern before sealing a token', async () => {
+    const pluginId = 'fixture-patterned';
+    const tokenCard = { ...fixtureCard, saveKind: 'api-key', secretFields: [{ name: 'token', label: 'Token', required: true }], tokenPattern: '^general-[a-z]+$' };
+    const cards = [tokenCard, { ...tokenCard, target: 'fixture-card.restricted', tokenPattern: '^private-[a-z]+$' }];
+    const f = fixture({ readCredentialCards: async input => declaredCards({ ...input, cards }) });
+    const seal = vi.spyOn(f.dependencies.sealer, 'seal');
+    const path = '/api/addons/v1/integrations/token';
+    const connectionId = 'fixture-card.restricted.reconnect';
+    try {
+        for (const input of [
+            { connectionId, plaintext: 'general-valid' },
+            { connectionId: 'custom-id', plaintext: 'wrong-prefix' },
+        ]) {
+            const response = await f.http({ method: 'POST', path, body: { pluginId, ...input } });
+            expect(response).toMatchObject({ status: 400, body: { error: { code: 'invalid_input' } } });
+            expect(JSON.stringify(response)).not.toContain(input.plaintext);
+        }
+        expect(seal).not.toHaveBeenCalled();
+        expect(await f.http({ method: 'POST', path, body: { pluginId, connectionId, plaintext: 'private-valid' } }))
+            .toMatchObject({ status: 200, body: { ok: true, value: { connectionId, status: 'saved' } } });
+    } finally { seal.mockRestore(); f.dispose(); }
+});
+
 function unwrap<T>(required: { result: Outcome<T> }): T {
     if (!required.result.ok) throw new Error(required.result.error.code);
     return required.result.value;

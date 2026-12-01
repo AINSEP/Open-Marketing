@@ -35,29 +35,31 @@ function awaitReadiness(required: { child: ChildProcess; runtime: HttpRuntime })
         let output = '';
         function finish({ result }: { result: Outcome<{ origin: string; pid: number }> }) {
             deadline.dispose({}); deadline.signal.removeEventListener('abort', expired);
-            required.child.stdout?.off('data', data); required.child.off('error', expired); required.child.off('exit', expired);
+            required.child.stdout?.off('data', data); required.child.off('error', stopped); required.child.off('exit', stopped);
             resolve(result);
         }
-        function expired() { finish({ result: failure({ code: 'unavailable', message: 'Sandbox agent did not become ready' }) }); }
+        function expired() { finish({ result: failure({ code: 'unavailable', message: 'Sandbox agent readiness timed out' }) }); }
+        function stopped() { finish({ result: failure({ code: 'unavailable', message: 'Sandbox agent process stopped before readiness' }) }); }
+        function invalid() { finish({ result: failure({ code: 'unavailable', message: 'Sandbox agent sent an invalid readiness message' }) }); }
         function readData({ chunk }: { chunk: Buffer }) {
             output += chunk.toString('utf8');
-            if (Buffer.byteLength(output) > 8192) { expired(); return; }
+            if (Buffer.byteLength(output) > 8192) { invalid(); return; }
             const newline = output.indexOf('\n');
             if (newline < 0) return;
             const line = output.slice(0, newline);
             try {
-                if (!line.startsWith('OM_AGENT_READY ')) { expired(); return; }
+                if (!line.startsWith('OM_AGENT_READY ')) { invalid(); return; }
                 const parsed = z.strictObject({ origin: z.url(), pid: z.number().int().positive() }).safeParse(JSON.parse(line.slice(15)) as unknown);
-                if (!parsed.success || parsed.data.pid !== required.child.pid) { expired(); return; }
+                if (!parsed.success || parsed.data.pid !== required.child.pid) { invalid(); return; }
                 const url = new URL(parsed.data.origin);
-                if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.username || url.password || url.search || url.hash || url.pathname !== '/') { expired(); return; }
+                if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.username || url.password || url.search || url.hash || url.pathname !== '/') { invalid(); return; }
                 finish({ result: { ok: true, value: { origin: url.origin, pid: parsed.data.pid } } });
-            } catch { expired(); }
+            } catch { invalid(); }
         }
         // Node's data listener is retained for exact unsubscription during readiness cleanup.
         const data: Parameters<NonNullable<ChildProcess['stdout']>['on']>[1] = chunk => readData({ chunk });
         required.child.stdout?.on('data', data);
-        required.child.once('error', expired); required.child.once('exit', expired);
+        required.child.once('error', stopped); required.child.once('exit', stopped);
         deadline.signal.addEventListener('abort', expired, { once: true });
     });
 }

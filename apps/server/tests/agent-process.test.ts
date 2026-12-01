@@ -23,6 +23,16 @@ import type { AssistantRuns } from '../src/runs.js';
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const sandboxText = 'Sandbox response: OM agent subprocess is connected. No model or business action was executed.';
 
+it('reports an agent process exit before readiness', async () => {
+    const emptyRoot = await fs.mkdtemp(join(tmpdir(), 'om-agent-missing-entry-'));
+    const effects = createNodeAgentEffects({ projectRoot: emptyRoot, ids: { next: () => randomUUID() } });
+    try {
+        const result = await effects.launch({ serverUrl: 'http://127.0.0.1:31000', instanceId: 'fixture',
+            controlToken: 'fixture-control', grantKey: 'fixture-grant', exited() {} });
+        expect(result).toMatchObject({ ok: false, error: { code: 'unavailable', message: 'Sandbox agent process stopped before readiness' } });
+    } finally { await fs.rmdir(emptyRoot); }
+});
+
 function value<T>(required: { result: Outcome<T> }): T {
     if (!required.result.ok) throw new Error(required.result.error.message);
     return required.result.value;
