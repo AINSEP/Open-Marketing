@@ -60,7 +60,7 @@ export type SyncAddonOAuth = (required: { context: CallContext; pluginId: string
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
     clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort;
-    runningJobs: AddonDependencies['runningJobs']; syncOAuth?: SyncAddonOAuth }) {
+    runningJobs: AddonDependencies['runningJobs']; syncOAuthProvider?: SyncAddonOAuth }) {
     const scopeId = scopeKey({ context: required.context });
     const root = join(required.stateRoot, 'addons', scopeId);
     const repo = createSqlAddonRepository({ db: required.db });
@@ -121,16 +121,17 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     };
     // A binding cannot operate on another owner's catalog while retaining this scope's byte paths.
     const scopedRepo = { list: async (input: { context: CallContext }) => { assertScope(input); return repo.list(input); },
-        async save(input: Parameters<typeof repo.save>[0]) {
+        save: async (input: Parameters<typeof repo.save>[0]) => {
             assertScope(input);
             await repo.save(input);
             if (input.addon.kind === 'agent-plugin' && input.addon.enabled)
-                await required.syncOAuth?.({ context: input.context, pluginId: input.addon.id });
+                await required.syncOAuthProvider?.({ context: input.context, pluginId: input.addon.id });
         },
-        async remove(input: Parameters<typeof repo.remove>[0]) {
+        remove: async (input: Parameters<typeof repo.remove>[0]) => {
             assertScope(input);
             await repo.remove(input);
-            if (input.kind === 'agent-plugin') await required.syncOAuth?.({ context: input.context, pluginId: input.id, removed: true });
+            if (input.kind === 'agent-plugin')
+                await required.syncOAuthProvider?.({ context: input.context, pluginId: input.id, removed: true });
         } };
     const service = createPluginService({ repo: scopedRepo, packages, ids: { next: () => required.effects.ids.newId() }, observer: required.observer, audit: required.audit, runningJobs: required.runningJobs,
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
@@ -351,12 +352,16 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     /** One SQL commit for the catalog revision and its complete disabled roster. */
-    async function publishAgent(input: { context: CallContext; addon: AddonSummary; connections: readonly ExternalMcpConnection[] }, optional?: { syncOAuth: true }): Promise<void> {
+    async function publishAgent(input: { context: CallContext; addon: AddonSummary; connections: readonly ExternalMcpConnection[] }): Promise<void> {
         await required.unit.transaction({ work: async ({ session }) => {
             await createExternalMcpStore({ ...required, db: session }).replacePlugin({ ...input, pluginId: input.addon.id });
             await createSqlAddonRepository({ db: session }).save(input);
         } });
-        if (optional?.syncOAuth) await required.syncOAuth?.({ context: input.context, pluginId: input.addon.id });
+    }
+
+    async function publishAgentAndSyncOAuth(input: Parameters<typeof publishAgent>[0]): Promise<void> {
+        await publishAgent(input);
+        await required.syncOAuthProvider?.({ context: input.context, pluginId: input.addon.id });
     }
 
     async function commitFreshAgent(input: { args: Parameters<AgentPluginLifecycle['installAgentPlugin']>[0];
@@ -374,7 +379,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 const installed = await publish();
                 await lifecycle.setAgentPluginActivation({ workspaceRoot: world.root, pluginId, enabled: false,
                     actor: actorId({ context: input.publication.context }) });
-                await publishAgent(input.publication, { syncOAuth: true });
+                await publishAgentAndSyncOAuth(input.publication);
                 canCompensate = false;
                 return installed;
             } });
@@ -399,10 +404,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         publishUpdate = async ({ installed }) => {
             if (installed.pluginId !== previous.id) throw new Error('Agent Plugin identity changed');
             if (installed.archiveDigest === args.expectedSha256) {
-                await publishAgent(publication, { syncOAuth: true });
+                await publishAgentAndSyncOAuth(publication);
                 published = true;
             } else if (installed.archiveDigest === current.archiveDigest && published) {
-                await publishAgent({ context, addon: { ...previous, enabled: false }, connections }, { syncOAuth: true });
+                await publishAgentAndSyncOAuth({ context, addon: { ...previous, enabled: false }, connections });
                 published = false;
             }
         };
@@ -417,7 +422,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             const expectedRevision = published ? publication.addon.revision : previous.revision;
             if (catalog?.revision !== expectedRevision || matching.length !== 1 || matching[0].archiveDigest !== current.archiveDigest)
                 refuseAgentInstall({ error });
-            if (published) await publishAgent({ context, addon: { ...previous, enabled: false }, connections }, { syncOAuth: true });
+            if (published) await publishAgentAndSyncOAuth({ context, addon: { ...previous, enabled: false }, connections });
             await restoreAgent({ addon: previous, plugin: matching[0] });
             refuseAgentInstall({ error });
         } finally { publishUpdate = undefined; }
