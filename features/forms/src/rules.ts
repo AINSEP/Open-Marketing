@@ -18,7 +18,9 @@ const fieldSchema = z.strictObject({
   checkboxValue: z.string().max(200).optional(), className: z.string().max(300).optional(),
   attributes: z.record(z.string().max(100), z.string().max(300)).refine(value => Object.keys(value).length <= 12).optional(),
 });
-const wordingSchema = z.strictObject({ fieldId: idSchema, purpose: idSchema, topic: idSchema, target: idSchema,
+const wordingSchema = z.strictObject({ fieldId: idSchema,
+  purpose: idSchema.describe("For a messaging opt-in use marketing_<channel>, for example marketing_email or marketing_sms. Match the exact disclosed channel."),
+  topic: idSchema, target: idSchema.describe("For messaging, use the exact channel ID that will be used to send, such as email or sms."),
   wording: z.string().min(1).max(5000), wordingVersion: idSchema, wordingDigest: digestSchema });
 /** Full bounded publication wire schema; publish additionally checks scope, CMS fields and independent consent wording. */
 export const publicationSchema = z.strictObject({ scope: scopeSchema, publicationId: idSchema, formDefinitionId: idSchema,

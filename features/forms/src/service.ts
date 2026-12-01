@@ -5,7 +5,7 @@ import { isHoneypotTripped } from "@jini-ai/cms/forms";
 import type { FormSubmissionRecord } from "@jini-ai/cms/forms";
 import type { FormAcceptancePort, FormDefinitionRepoPort, FormJobsPort, FormPublicationPort, FormReceiptPort, FormSubmissionRepoPort } from "./ports.js";
 import type { FormPublication, FormsService, PublicSubmissionResult } from "./types.js";
-import { boundedJson, checkContext, definitionView, deny, parseBody, parsePublication, parseReceipt, submissionDigest, submissionPageSchema, visitTokenSchema } from "./rules.js";
+import { boundedJson, checkContext, definitionView, deny, parseBody, parsePublication, parseReceipt, samePublication, submissionDigest, submissionPageSchema, visitTokenSchema } from "./rules.js";
 import { formsBoundary, renderPublication, submitWithJini, unwrap } from "./jini.js";
 
 /** Require a present, valid snapshot from the injected port. */
@@ -30,6 +30,11 @@ export function createFormsService(required: { definitions: FormDefinitionRepoPo
     publish(input, optional) { return formsBoundary<FormPublication>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
       const publication = unwrap({ outcome: parsePublication({ value: input.publication, context: input.context }) });
+      if (publication.consent.some(item => item.purpose === "marketing")) {
+        const prior = unwrap({ outcome: await required.publications.find({ context: input.context, publicationId: publication.publicationId }, optional) });
+        if (prior && samePublication({ left: prior, right: publication })) return { ok: true, value: prior };
+        return deny({ code: "invalid_input", message: "Use an explicit consent purpose such as marketing_email or marketing_sms and the matching channel ID." });
+      }
       return required.unitOfWork.transaction({ work: async ({ session }): Promise<Outcome<FormPublication>> => {
         const existing = await required.definitions.findById({ workspaceId: input.context.scope.workspaceId, id: publication.formDefinitionId });
         if (existing && (existing.slug !== publication.slug || existing.id !== publication.formDefinitionId || existing.workspaceId !== input.context.scope.workspaceId)) return deny({ code: "conflict", message: "Definition identity conflict" });

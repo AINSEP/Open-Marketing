@@ -25,7 +25,18 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
   </section>;
 }
 function CanvasContent({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
-  return <>{props.target === "workspaces" ? canvas.rows.length > 0 && <><div className="section-heading"><h2>Workspace overview</h2><span className="muted">{props.snapshot.mode === "sample" ? "SAMPLE CONTENT" : "WORKSPACE CONTENT"}</span></div><div className="canvas-grid">{canvas.rows.map(renderRow)}</div></> : canvas.emptyState ? props.target === "campaigns" && canvas.launches.length > 0 ? null : <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target={props.target} />}</>;
+  const { target } = props;
+  if (target === "workspaces") {
+    return <>{canvas.rows.length > 0 && <>
+      <div className="section-heading"><h2>Workspace overview</h2><span className="muted">{props.snapshot.mode === "sample" ? "SAMPLE CONTENT" : "WORKSPACE CONTENT"}</span></div>
+      <div className="canvas-grid">{canvas.rows.map(renderRow)}</div>
+    </>}</>;
+  }
+  if (target === "campaigns" && canvas.rows.length > 0 && (!canvas.campaigns || canvas.emptyState)) return <div className="canvas-grid">{canvas.rows.map(renderRow)}</div>;
+  if (target === "measure" && props.snapshot.mode === "connected" && !canvas.operations) return null;
+  if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} />;
+  if (target === "campaigns" && canvas.launches.length > 0) return null;
+  return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
 }
 function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
   return <PageTabs page="creative" tabs={[

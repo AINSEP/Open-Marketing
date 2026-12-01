@@ -67,6 +67,7 @@ const uploadRefusalCodes = new Set(['invalid_input', 'limit_exceeded']);
 function respond<T>(required: { outcome: Outcome<T>; schema: z.ZodType<T> }): HttpResponse {
     const result = required.outcome.ok ? parseBoundary({ schema: required.schema, input: required.outcome.value }) : required.outcome;
     if (result.ok) return { status: 200, body: result };
+    if (result.error.code === 'limit_exceeded' && result.error.retryable) return { status: 429, body: result };
     const status = { invalid_input: 400, unauthenticated: 401, forbidden: 403, expired: 409, conflict: 409,
         limit_exceeded: 413, unavailable: 503, not_implemented: 503, cancelled: 409, protocol_mismatch: 502 }[result.error.code];
     return { status, body: result };
