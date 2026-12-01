@@ -498,6 +498,41 @@ it('keeps an installed Agent Plugin version immutable and replays identical byte
     } finally { await f.dispose(); }
 });
 
+it('names the invalid executable-plugin manifest field without echoing its value', async () => {
+    const f = await fixture({});
+    try {
+        const original = upload({ kind: 'plugin' });
+        if (original.kind !== 'files') throw new Error('Expected fixture files');
+        const cases = [
+            { edit: { id: undefined }, hint: /valid id/ },
+            { edit: { version: undefined }, hint: /semantic version/ },
+            { edit: { version: 'private-fixture-value' }, hint: /semantic version/ },
+            { edit: { engine: 99 }, hint: /supported plugin engine/ },
+        ];
+        for (const { edit, hint } of cases) {
+            const files = original.files.map(file => file.path === 'jini.plugin.json' ? { ...file,
+                base64: Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(file.base64, 'base64').toString('utf8')), ...edit })).toString('base64'),
+            } : file);
+            const result = await handleAddonRequest({ context, addons: f.binding.addons,
+                request: { method: 'POST', path: '/api/addons/v1/install', body: { upload: { ...original, files } } } });
+            expect(result).toMatchObject({ status: 400, body: { error: { code: 'invalid_input', message: expect.stringMatching(hint) } } });
+            expect(JSON.stringify(result)).not.toContain('private-fixture-value');
+        }
+    } finally { await f.dispose(); }
+});
+
+it('returns the typed JSON body limit on the add-on install route before decoding', async () => {
+    const f = await fixture({});
+    try {
+        const install = vi.spyOn(f.binding.addons, 'install');
+        const error = { code: 'limit_exceeded', message: 'Request body exceeds route limit', retryable: false } as const;
+        const result = await handleAddonRequest({ context, addons: f.binding.addons,
+            request: { method: 'POST', path: '/api/addons/v1/install', readBody: async () => ({ ok: false, error }) } });
+        expect(result).toMatchObject({ status: 413, body: { ok: false, error } });
+        expect(install).not.toHaveBeenCalled();
+    } finally { await f.dispose(); }
+});
+
 it('reports safe ZIP, manifest, integrity, active upgrade and downgrade refusals', async () => {
     const f = await fixture({});
     try {

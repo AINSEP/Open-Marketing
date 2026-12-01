@@ -168,6 +168,34 @@ it('approves one reporting refresh and reads its reconcile status without retryi
   expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
 });
 
+it('restores the scoped refresh receipt after remount and only reads job status', async () => {
+  const f = fixture();
+  const storage = new Map<string, string>();
+  const props: Parameters<typeof MeasurePage>[0] = { api: f.api, runtime: f.runtime, storage: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => { storage.set(key, value); },
+  } };
+  const first = render(createElement(MeasurePage, props));
+  await choosePeriod();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByText(/Refresh queued/);
+  first.unmount();
+
+  f.tool.mockResolvedValueOnce({ ok: true, value: { status: 'completed',
+    output: { jobId: 'job', operationId: 'job-operation', state: 'reconcile' } } });
+  const reopened = render(createElement(MeasurePage, props));
+  fireEvent.click(await screen.findByRole('button', { name: 'Check status' }));
+  await screen.findByText('Interrupted. Check results before requesting a new refresh.');
+  expect(f.tool.mock.calls.map(([input]) => input.call.name)).toEqual(['om_measure_refresh', 'om_jobs_get']);
+  expect(f.tool.mock.lastCall?.[0].call.input).toEqual({ jobId: 'job' });
+  reopened.unmount();
+
+  f.integrations.mockResolvedValueOnce({ ok: true, value: { items: [], cursor: null } });
+  render(createElement(MeasurePage, props));
+  await screen.findByText(/No connections available/);
+  expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
+});
+
 it('rejects malformed output without rendering rows', async () => {
   const f = fixture({ malformed: true });
   render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
