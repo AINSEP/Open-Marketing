@@ -1,4 +1,4 @@
-import { createNoopObservabilityPort } from "@jini-ai/diagnostics/observability";
+import { createNoopObservabilityPort } from "@jini-ai/core/contracts/observability";
 import { StudioErrorBoundary } from "../app/shell/StudioErrorBoundary.js";
 import { createElement } from "react";
 import type { Root } from "react-dom/client";

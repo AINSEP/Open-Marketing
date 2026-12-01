@@ -8,7 +8,7 @@ const handles: Database.Database[] = [];
 function fixture() {
     const database = new Database(':memory:');
     handles.push(database);
-    return { database, pool: createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) }) };
+    return { database, pool: createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) }) };
 }
 afterEach(() => { for (const database of handles.splice(0)) database.close(); });
 

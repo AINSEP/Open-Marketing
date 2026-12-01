@@ -1,15 +1,17 @@
 /** Offline structural CLI pipes + real Jini executor seam. Never invokes an installed CLI. */
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import type { ChildProcess, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createNativeAgentRuntime } from '@jini-ai/agent-runtime';
+import { createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
 import type { DetectedAgent } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
 import type { CliLaunch, RunEvent, StartRunRequest } from '@open-marketing/contracts';
+import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
+import { createNodeCliExecutorPorts } from '../../src/composition/serve.js';
 import { createCliRuntime } from '../../src/runtime/cli.js';
 import { createModelRuntime, type ModelClient } from '../../src/runtime/model.js';
 
@@ -49,24 +51,37 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const child = Object.assign(new EventEmitter(), { pid: 123456, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
   exitCode: null as number | null, signalCode: null as NodeJS.Signals | null, killed: false });
  const finishProcess = ({ code }: { code: number }): void => { child.exitCode = code; child.stdout.end(); child.stderr.end(); child.emit('exit', code, null); child.emit('close', code, null); };
- const spawnDouble = ((command: string, argv: readonly string[], options: { env?: NodeJS.ProcessEnv }) => {
-  launches.push({ command, argv, env: options.env ?? {} }); queueMicrotask(() => { child.emit('spawn'); entered.resolve(); });
-  return child as unknown as ChildProcess;
- }) as typeof spawn;
+ const ports = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
+ const executorRuntime: AgentExecutorRuntimePorts = { ...ports,
+  spawn({ command, args: argv }, options) {
+   launches.push({ command, argv, env: options?.env ?? {} }); queueMicrotask(() => { child.emit('spawn'); entered.resolve(); });
+   return child as unknown as ChildProcess;
+  },
+  processes: {
+   async listProcessSnapshots() { return [{ pid: child.pid, ppid: 1, command: 'offline parent' }, { pid: child.pid + 1, ppid: child.pid, command: 'offline descendant' }]; },
+   async stopProcesses({ pids }) {
+    const ids = pids.map(Number); stopped.push(ids); finishProcess({ code: 1 });
+    return { alreadyStopped: false, forcedPids: [], matchedPids: ids, remainingPids: [], stoppedPids: ids };
+   },
+   async waitForProcessExit() { return true; },
+  },
+ };
  const bridge = { url: 'http://127.0.0.1:39999/mcp', token: 'offline-endpoint-only', async close() { bridgeClosed++; } };
  const catalog = { models: [{ id: model, label: model, identityKind: 'concrete' as const }], source: 'offline-fallback' as const,
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
- const cli = createCliRuntime({ native, lifecycle, attachmentFiles: { mkdtemp, writeFile, rm }, cwd: root, system: 'Use OM tools.', spawn: spawnDouble,
-  resolveModel: async () => ({ model, catalog, resolution: { status: 'resolved', id: model, source: 'offline-fallback', resolvedAt: catalog.fetchedAt, launchFingerprint: 'offline' } }),
+ const bindings = createAgentRuntimeBindings({ runtime: native });
+ const cli = createCliRuntime({ native, lifecycle, attachmentFiles: { mkdtemp, writeFile, rm }, cwd: root, system: 'Use OM tools.', executorRuntime,
+  agentRuntime: { ...bindings,
+   defs: { ...bindings.defs, async ensureCapabilities() {} },
+   filesystem: { ...bindings.filesystem, async assertSupport() { return true; } },
+   models: { ...bindings.models, async resolveForLaunch() {
+    return { model, catalog, resolution: { status: 'resolved', id: model, source: 'offline-fallback', resolvedAt: catalog.fetchedAt, launchFingerprint: 'offline' } };
+   } },
+  },
   async prepareBridge() { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return bridge; },
   createExecutor(input, options) {
    factories++;
-   if (required.adapter === 'jini') return createAgentExecutor(input, { ...options, ensureAgentCapabilities: async () => {}, assertClaudeFilesystemSupport: async () => true,
-    listProcessSnapshots: async () => [{ pid: child.pid, ppid: 1, command: 'offline parent' }, { pid: child.pid + 1, ppid: child.pid, command: 'offline descendant' }],
-    collectProcessTreePids: ({ rootPids }) => [Number(rootPids[0]), child.pid + 1],
-    async stopProcesses({ pids }) { const ids = pids.map(Number); stopped.push(ids); finishProcess({ code: 1 });
-     return { alreadyStopped: false, forcedPids: [], matchedPids: ids, remainingPids: [], stoppedPids: ids }; },
-   });
+   if (required.adapter === 'jini') return createAgentExecutor(input, options);
    return { async run(run) {
     input.lifecycle.onCancelRequested({ runId: run.runId, listener: () => {
      stopped.push([child.pid, child.pid + 1]); void input.lifecycle.finish({ runId: run.runId, status: 'cancelled', code: null, signal: null, resumable: false });

@@ -43,7 +43,7 @@ function prepareMigration(migration: Migration): PreparedMigration {
     if (!migration.sql.trim() || Buffer.byteLength(migration.sql) > 1024 * 1024) {
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration SQL must contain 1 byte to 1 MiB' });
     }
-    return { ...migration, checksum: sourceChecksum(migration.sql) };
+    return { ...migration, checksum: sourceChecksum({ text: migration.sql }) };
 }
 interface AppliedMigration extends Record<string, unknown> {
     version: string;

@@ -8,7 +8,7 @@ export function A2uiSurface(props: A2uiSurfaceProps) {
     return <div ref={model.root} data-agent-private>
         <A2uiSurfaceCard key={model.cardKey} name="a2ui" events={props.surface.messages} runId={props.surface.runId}
             runStreaming={props.streaming} runSucceeded={props.succeeded}
-            registry={model.registry} onAgentAction={model.onAgentAction} />
+            clock={model.clock} registry={model.registry} onAgentAction={model.onAgentAction} />
         {model.notice && <p role="status">{model.notice}</p>}
     </div>;
 }

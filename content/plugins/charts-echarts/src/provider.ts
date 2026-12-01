@@ -4,7 +4,8 @@ import type { ECharts, EChartsOption, TooltipComponentOption } from 'echarts';
 import { LineChart, BarChart, FunnelChart, HeatmapChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, TitleComponent, LegendComponent, VisualMapComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import { chartSpecSchema, type ChartInstance, type ChartMountOptions, type ChartRenderInput, type ChartSpec } from '@jini-ai/ui/charts';
+import { chartSpecSchema } from '@jini-ai/ui/charts';
+import type { ChartInstance, ChartMountOptions, ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
 import { applyChartTheme } from '@jini-ai/ui/charts/browser';
 
 use([LineChart, BarChart, FunnelChart, HeatmapChart, GridComponent, TooltipComponent, TitleComponent, LegendComponent, VisualMapComponent, CanvasRenderer]);

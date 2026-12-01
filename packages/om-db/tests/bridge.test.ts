@@ -45,7 +45,7 @@ function sqliteHarness(): Harness & { pool: ReturnType<typeof createSqlitePool> 
     const database = new Database(':memory:');
     database.exec('CREATE TABLE items (value TEXT)');
     return {
-        pool: createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) }),
+        pool: createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) }),
         rows: () => database.prepare('SELECT value FROM items ORDER BY rowid').all().map(row => (row as { value: string }).value),
         close: () => database.close(),
     };
@@ -137,7 +137,7 @@ transactionSuite({ name: 'SQLite', create: sqliteHarness });
 describe('checked SQLite decoding', () => {
     it('decodes safe integer endpoints and preserves non-integer cells', async () => {
         const database = new Database(':memory:');
-        const pool = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         try {
             const result = await pool.transaction({ work: ({ session }) => session.query({
                 text: 'SELECT $1 AS minimum, $2 AS maximum, 42 AS count, 1.5 AS real, $3 AS text, $4 AS blob, NULL AS empty',
@@ -148,7 +148,7 @@ describe('checked SQLite decoding', () => {
     });
     it.each([9007199254740992n, -9007199254740992n])('rejects overflow %s without losing its typed code', async amount => {
         const database = new Database(':memory:');
-        const pool = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         try {
             const client = await pool.connect();
             await expect(client.query({ text: 'SELECT $1 AS amount', values: [amount] })).rejects.toMatchObject({ code: 'unsafe_integer' });
@@ -165,7 +165,7 @@ describe('kernel ownership and cleanup', () => {
     });
     it('joins real Jini queries and rolls back both consumers on a root denial', async () => {
         const database = new Database(':memory:');
-        const kernel = sqliteKernel(createCheckedSqliteClient({ database }));
+        const kernel = sqliteKernel({ source: createCheckedSqliteClient({ database }) });
         const pool = createSqlitePool({ database, kernel });
         database.exec('CREATE TABLE items (value TEXT)');
         const denied = { ok: false, error: { code: 'denied' } };
@@ -183,7 +183,7 @@ describe('kernel ownership and cleanup', () => {
     it('applies the same checked integer rule to actual Kysely reads and native iteration', async () => {
         const database = new Database(':memory:');
         const client = createCheckedSqliteClient({ database });
-        const kernel = sqliteKernel(client);
+        const kernel = sqliteKernel({ source: client });
         try {
             expect(await kernel.query(sql`SELECT ${BigInt(Number.MAX_SAFE_INTEGER)} AS maximum, 42 AS count`)).toEqual([{ maximum: Number.MAX_SAFE_INTEGER, count: 42 }]);
             await expect(kernel.query(sql`SELECT ${9007199254740992n} AS overflow`)).rejects.toMatchObject({ code: 'unsafe_integer' });
@@ -200,7 +200,7 @@ describe('kernel ownership and cleanup', () => {
         const nativeExec = database.exec.bind(database);
         const rollbackFailure = new Error('rollback failed');
         const original = mode === 'denial' ? { ok: false, error: { code: 'denied' } } : new Error('body failed');
-        const pool = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         const spy = vi.spyOn(database, 'exec').mockImplementation(source => {
             if (source === 'ROLLBACK') throw rollbackFailure;
             return nativeExec(source);
@@ -215,7 +215,7 @@ describe('kernel ownership and cleanup', () => {
     });
     it('commits the returned value on one lease and releases it once', async () => {
         const database = new Database(':memory:');
-        const base = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const base = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         const release = vi.fn();
         const connect = vi.fn(async () => {
             const client = await base.connect();
@@ -235,7 +235,7 @@ describe('kernel ownership and cleanup', () => {
     it.each(['denial', 'throw', 'commit'])('preserves %s precedence when release also fails', async mode => {
         const database = new Database(':memory:');
         database.exec('CREATE TABLE items (value TEXT)');
-        const base = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const base = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         const original = mode === 'throw' ? new Error('body failed') : { ok: false, error: { code: 'denied' } };
         const cleanup = new Error('release failed');
         const release = vi.fn();
@@ -260,7 +260,7 @@ describe('kernel ownership and cleanup', () => {
     });
     it('rejects timeout overrides before acquiring a lease', async () => {
         const database = new Database(':memory:');
-        const base = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const base = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         const connect = vi.spyOn(base, 'connect');
         const work = vi.fn(async () => 1);
         try {
@@ -275,7 +275,7 @@ describe('kernel ownership and cleanup', () => {
         const database = new Database(':memory:');
         database.exec('CREATE TABLE items (value TEXT)');
         const nativeExec = database.exec.bind(database);
-        const pool = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         const spy = vi.spyOn(database, 'exec').mockImplementation(source => {
             nativeExec(source);
             if (source === 'COMMIT') throw new Error('connection lost after commit');
@@ -296,7 +296,7 @@ describe('kernel ownership and cleanup', () => {
     it('recovers after a failed BEGIN without running or retrying its body', async () => {
         const database = new Database(':memory:');
         const nativeExec = database.exec.bind(database);
-        const pool = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         const spy = vi.spyOn(database, 'exec').mockImplementation(source => {
             if (source === 'BEGIN IMMEDIATE') { spy.mockRestore(); throw new Error('begin failed'); }
             return nativeExec(source);
@@ -314,7 +314,7 @@ describe('kernel ownership and cleanup', () => {
         const nativeExec = database.exec.bind(database);
         const commitFailure = new Error('commit failed');
         const rollbackFailure = new Error('rollback failed');
-        const pool = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         const spy = vi.spyOn(database, 'exec').mockImplementation(source => {
             if (source === 'COMMIT') throw commitFailure;
             if (source === 'ROLLBACK') throw rollbackFailure;
@@ -328,7 +328,7 @@ describe('kernel ownership and cleanup', () => {
     it('rolls back a Kysely write whose result contains an unsafe rowid', async () => {
         const database = new Database(':memory:');
         database.exec('CREATE TABLE items (value TEXT)');
-        const kernel = sqliteKernel(createCheckedSqliteClient({ database }));
+        const kernel = sqliteKernel({ source: createCheckedSqliteClient({ database }) });
         const pool = createSqlitePool({ database, kernel });
         try {
             await expect(pool.transaction({ work: () => kernel.execute(sql`INSERT INTO items (rowid, value) VALUES (${9007199254740992n}, ${'discarded'})`) })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'unsafe_integer' } });
@@ -341,7 +341,7 @@ describe('single-handle contention (B3 regression)', () => {
     /** Two roots held open by gates; the second must wait its turn, never fail or join the first. */
     it('queues concurrent roots FIFO on one handle, commits each alone, and fails a nested root fast', async () => {
         const database = new Database(':memory:');
-        const kernel = sqliteKernel(createCheckedSqliteClient({ database }));
+        const kernel = sqliteKernel({ source: createCheckedSqliteClient({ database }) });
         const pool = createSqlitePool({ database, kernel });
         database.exec('CREATE TABLE items (value TEXT)');
         const entered = Promise.withResolvers<void>();
@@ -376,7 +376,7 @@ describe('single-handle contention (B3 regression)', () => {
     });
     it('drains queued roots with connection_unavailable when the holder quarantines the handle', async () => {
         const database = new Database(':memory:');
-        const pool = createSqlitePool({ database, kernel: sqliteKernel(createCheckedSqliteClient({ database })) });
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
         try {
             const client = await pool.connect();
             const queued = [pool.connect(), withTransaction({ pool, work: async () => 'never' })];

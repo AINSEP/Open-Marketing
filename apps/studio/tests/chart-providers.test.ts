@@ -5,7 +5,8 @@ import { createElement } from 'react';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { InteractiveUiRegistry } from '@jini-ai/ui/interactive-ui';
 import { createChartInteractiveRegistry } from '@jini-ai/ui/charts/react';
-import type { ChartMountOptions, ChartProvider, ChartProviderRegistry, ChartSpec } from '@jini-ai/ui/charts';
+import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
+import type { ChartMountOptions, ChartProvider, ChartSpec } from '@jini-ai/core/contracts/charts';
 import type { ChartProviderDescriptor, Outcome } from '@open-marketing/contracts';
 import { createBrowserChartHost, useStudioChartProviders, loadStudioChartProviders, mountChart } from '../src/features/chart-providers/index.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
@@ -25,7 +26,7 @@ function registry(required: { result: Outcome<ChartProviderRegistry> }): ChartPr
 function fixture(required: { ready?: Promise<void>; failUpdate?: boolean } = {}) {
     const abort = new AbortController(); const release = vi.fn(); const update = vi.fn(); const destroy = vi.fn();
     let options: ChartMountOptions | undefined;
-    const mount = vi.fn<ChartProvider['mount']>((input, nextOptions) => {
+    const mount = vi.fn<ChartProvider<HTMLElement>['mount']>((input, nextOptions) => {
         options = nextOptions;
         input.element.textContent = 'provider-rendered-fixture';
         return { ready: required.ready, update(next) { update(next); if (required.failUpdate) throw new Error('fixture update failure'); },

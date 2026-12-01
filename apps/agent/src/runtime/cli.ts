@@ -1,12 +1,13 @@
 /** Native CLI transport for OM's existing run owner. Jini owns argv, parsing and process cleanup. */
 import { z } from 'zod';
-import type { spawn, SpawnOptions, ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { decimalToMicros, cliHostEnvironmentSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
 import type { AssistantSettings, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
-import type { NativeAgentRuntime, DetectedAgent, RuntimeReasoningOption } from '@jini-ai/agent-runtime';
+import type { NativeAgentRuntime, DetectedAgent } from '@jini-ai/agent-runtime';
+import type { RuntimeReasoningOption } from '@jini-ai/core/contracts/agents';
 import type { AgentExecutor, createAgentExecutor, RunLifecycle, CreateAgentExecutorOptions } from '@jini-ai/daemon';
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
@@ -17,7 +18,7 @@ type CliInput = Parameters<CliTurnRunner['run']>[0];
 interface Dependencies {
  native: NativeAgentRuntime; lifecycle: RunLifecycle; cwd: string; system: string;
  attachmentFiles?: AttachmentFiles;
- createExecutor: typeof createAgentExecutor; spawn: typeof spawn; resolveModel: NonNullable<CreateAgentExecutorOptions['resolveModelForLaunch']>;
+ createExecutor: typeof createAgentExecutor; executorRuntime: CreateAgentExecutorOptions['runtime']; agentRuntime: CreateAgentExecutorOptions['agentRuntime'];
  prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
 }
 /** Facts are projected without executable paths, native diagnostics or configuration values. */
@@ -90,7 +91,7 @@ function launchFailure(required: { error: unknown }): { code: 'unavailable'; cat
  return { code: 'unavailable', category: code.success ? categories[code.data.code as keyof typeof categories] ?? 'cli_failed' : 'cli_failed' };
 }
 /** One instance owns detection and bounded, safe launch receipts. Construction performs no I/O.
- * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, createExecutor, spawn, prepareBridge });
+ * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, createExecutor, executorRuntime, agentRuntime, prepareBridge });
  * @complexity <=32 retained launches; native state and executor resources disposed by composition.
  */
 export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean }): Promise<Outcome<CliInventory>> } {
@@ -190,33 +191,36 @@ async function nativeExecutor(required: { deps: Dependencies; input: CliInput; l
  const { deps, input, bridge } = required;
  const started = await deps.lifecycle.get({ runId: input.run.runId });
  if (!started) throw { code: 'unavailable', category: 'cli_failed' };
- // Jini 0.6.23 detaches its close callback without a rejection handler. Remove when upstream guards finish.
+ // Jini's detached close callback can still reject if finish fails. Remove when upstream guards finish.
  const lifecycle: RunLifecycle = { ...deps.lifecycle, async finish(args, options) {
   try { return await deps.lifecycle.finish(args, options); }
   catch { required.failed({ category: 'cli_failed' }); return { ...started, state: 'failed' }; }
  } };
- return deps.createExecutor({ lifecycle }, {
-  getAgentDef: deps.native.getAgentDef, resolveAgentLaunch: deps.native.resolveAgentLaunch,
-  resolveModelForLaunch: async args => {
-   const selection = await deps.resolveModel(args, { signal: input.signal });
+ const agentRuntime: CreateAgentExecutorOptions['agentRuntime'] = { ...deps.agentRuntime, models: {
+  ...deps.agentRuntime.models,
+  async resolveForLaunch(args, options) {
+   const selection = await deps.agentRuntime.models.resolveForLaunch(args, { ...options, signal: input.signal });
    if (selection.model !== input.context.settings.model) throw new Error('Frozen CLI model differs');
    return selection;
   },
-  runtimeState: deps.native.state, hostEnv: deps.native.hostEnv, codexDisablePlugins: deps.native.codexDisablePlugins,
+ } };
+ const runtime: CreateAgentExecutorOptions['runtime'] = { ...deps.executorRuntime,
+  spawn({ command, args: argv }, options) {
+    if (input.signal.aborted) throw new Error('OM run interrupted');
+    if (!frozenCliArgv({ argv, settings: input.context.settings, launch: cliLaunchSchema.parse(input.context.cliLaunch) })) {
+     required.failed({ category: 'unsupported_model' }); throw new Error('Frozen CLI selection differs from argv');
+    }
+    const audit = cliLaunchAuditSchema.parse({ runId: input.run.runId, runtimeId: input.context.settings.runtimeId,
+     executable: basename(command), argv: safeCliArgv({ argv: Array.from(argv ?? []) }) });
+    const child = deps.executorRuntime.spawn({ command, args: argv }, options);
+    child.once('spawn', () => { required.launches.push(audit); if (required.launches.length > 32) required.launches.shift(); });
+    boundNativeOutput({ child, failed: required.failed });
+    return child;
+  },
+ };
+ return deps.createExecutor({ lifecycle, hostEnv: deps.native.hostEnv, runtime, agentRuntime }, {
   bufferedStdoutMaxBytes: 2097152,
   mcpJsonInjection: { command: '', daemonUrl: 'http://127.0.0.1', prepareHttp: async () => bridge, probeOnFailure: false, toolApprovalOwner: 'host' },
-  spawn: ((command: string, argv: readonly string[], options: SpawnOptions) => {
-   if (input.signal.aborted) throw new Error('OM run interrupted');
-   if (!frozenCliArgv({ argv, settings: input.context.settings, launch: cliLaunchSchema.parse(input.context.cliLaunch) })) {
-    required.failed({ category: 'unsupported_model' }); throw new Error('Frozen CLI selection differs from argv');
-   }
-   const audit = cliLaunchAuditSchema.parse({ runId: input.run.runId, runtimeId: input.context.settings.runtimeId,
-    executable: basename(command), argv: safeCliArgv({ argv: Array.from(argv ?? []) }) });
-   const child = deps.spawn(command, argv, options);
-   child.once('spawn', () => { required.launches.push(audit); if (required.launches.length > 32) required.launches.shift(); });
-   boundNativeOutput({ child, failed: required.failed });
-   return child;
-  }) as typeof spawn,
   onCleanupFailure() { required.failed({ category: 'cli_failed' }); },
  });
 }

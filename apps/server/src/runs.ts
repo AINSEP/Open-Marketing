@@ -2,7 +2,7 @@
 import { createRunAcceptance } from '@jini-ai/chat/server/durable-runs';
 import type { DurableRunStore } from '@jini-ai/chat/server/durable-runs';
 import type { ChatRunLedger, ChatDatabase as JiniDatabase } from '@jini-ai/chat/store/runtime';
-import type { StorageKernel } from '@jini-ai/db/kernel';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
@@ -34,7 +34,7 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment'>>; kernel: StorageKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
+interface Dependencies { media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 
 /** Stored authority is scope-bound on every read. Tokens are never persisted. */

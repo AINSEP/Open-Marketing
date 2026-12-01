@@ -3,7 +3,8 @@ import { request as httpRequest } from 'node:http';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createSqlCampaignRepo } from '@open-marketing/campaigns';
-import { createNoopTracker, type Tracker } from '@jini-ai/diagnostics/observability';
+import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -134,12 +135,13 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         const native = fixture.handles[0];
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-5)).toEqual([
+        expect(migrationManifest.slice(-6)).toEqual([
             { version: 26, feature: 'brand', local: 1, path: 'features/brand/migrations/0001_brand.sql' },
             { version: 27, feature: 'measure', local: 4, path: 'features/measure/migrations/0004_metrics_membership.sql' },
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
+            { version: 31, feature: 'server', local: 8, path: 'apps/server/migrations/0008_chat_store_compatibility.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current']) {

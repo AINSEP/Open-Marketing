@@ -1,7 +1,7 @@
 /** Chart snapshot and actual browser acknowledgements; A2uiSurfaceCard owns interpretation. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { parseRendererToAgentMessage } from '@jini-ai/agentic/a2ui';
+import { parseRendererToAgentMessage } from '@jini-ai/protocol/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY, InteractiveUiRegistry } from '@jini-ai/ui/interactive-ui';
 import { createChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
@@ -67,7 +67,7 @@ async function showSurfaceApproval(required: { props: A2uiSurfaceProps; result: 
 export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: ChartProviderRegistry }): {
     root: RefObject<HTMLDivElement | null>; registry: InteractiveUiRegistry;
     onAgentAction: NonNullable<A2uiSurfaceCardProps['onAgentAction']>;
-    notice: string; cardKey: number;
+    notice: string; cardKey: number; clock: A2uiSurfaceCardProps['clock'];
 } {
     const root = useRef<HTMLDivElement>(null);
     const [notice, setNotice] = useState('');
@@ -108,5 +108,7 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
     }, [surface, required.props.api, required.props.runtime, registry]);
     const onAgentAction = useMemo<NonNullable<A2uiSurfaceCardProps['onAgentAction']>>(() => (runId, message) =>
         dispatchSurfaceAction({ props: required.props, runId, message }), [required.props.api, required.props.runtime, required.props.streaming, required.props.succeeded, required.props.onPendingApproval, surface]);
-    return { root, registry, onAgentAction, notice, cardKey };
+    const sourceClock = required.props.runtime.clock;
+    const clock = useMemo(() => ({ nowMs: () => sourceClock.now({}) }), [sourceClock]);
+    return { root, registry, onAgentAction, notice, cardKey, clock };
 }

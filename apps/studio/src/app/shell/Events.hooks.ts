@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatTimestamp } from '@jini-ai/ui/panel-kit';
+import { formatTimestamp } from '@jini-ai/core/text';
 import { recentEventsSchema } from '@open-marketing/contracts';
 import type { CaptureEvent } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
@@ -35,7 +35,7 @@ export function eventFields(required: { event: CaptureEvent }): string {
 export function eventTime(required: { event: CaptureEvent }): { text: string; iso?: string } {
   if (required.event.at <= 8640000000000000) {
     const iso = new Date(required.event.at).toISOString();
-    return { text: formatTimestamp({ iso }, { timeZone: 'local' }), iso };
+    return { text: formatTimestamp({ iso }, { viewerTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }), iso };
   }
   return { text: String(required.event.at) };
 }

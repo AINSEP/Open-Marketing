@@ -79,7 +79,7 @@ export async function createSpikeFixture(_required: Record<string, never>) {
 
     /** Build every consumer over the SAME checked kernel; no adapter maps workspace IDs. */
     function bind({ native }: { native: Database.Database }) {
-        const kernel = sqliteKernel(createCheckedSqliteClient({ database: native }));
+        const kernel = sqliteKernel({ source: createCheckedSqliteClient({ database: native }) });
         const pool = createSqlitePool({ database: native, kernel });
         const tables = { definitions: 'om_form_definitions', submissions: 'om_form_submissions' };
         return { native, kernel, pool, definitions: formDefinitionRepoFor({ kernel, tables }), submissions: formSubmissionRepoFor({ kernel, tables }) };
@@ -148,7 +148,7 @@ export async function createSpikeFixture(_required: Record<string, never>) {
             let receipt: SubmissionReceipt | undefined;
             const repo = createSqlJobRepo({ database: session, clock, ids, retryPolicy });
             await submitForm({ input: { workspaceId: input.context.scope.workspaceId, slug: 'lead', body: input.body, sourceIp: '192.0.2.1' }, deps: {
-                definitionRepo: binding.definitions, submissionRepo: binding.submissions,
+                definitionRepo: binding.definitions, submissionRepo: binding.submissions, crypto: globalThis.crypto,
                 clock: { nowMs: () => now }, idGen: { newId: () => ids.next({}) }, rateLimiter: { check: () => ({ allowed: true }) }, logger: { warn() {} },
                 dispatcher: { async dispatch() {} }, // Worker runs explicitly after the committed response, never in Jini's background hook.
                 transaction: work => binding.submissions.transaction(work),

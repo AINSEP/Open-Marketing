@@ -2,7 +2,8 @@
 import { chartProviderListSchema } from '@open-marketing/contracts';
 import type { ChartProviderDescriptor, Outcome } from '@open-marketing/contracts';
 import { createChartProviderRegistry } from '@jini-ai/ui/charts';
-import type { ChartInstance, ChartProvider, ChartProviderRegistry } from '@jini-ai/ui/charts';
+import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
+import type { ChartInstance, ChartProvider } from '@jini-ai/core/contracts/charts';
 import { loadChartProvider } from '@jini-ai/ui/charts/browser';
 
 export interface StudioChartDependencies {
@@ -27,7 +28,7 @@ export async function loadStudioChartProviders(required: { descriptors: unknown;
     if (new Set(descriptors.map(row => row.id)).size !== descriptors.length) return invalidInventory();
     if (descriptors.some(row => !row.javascript.startsWith('/api/addons/v1/chart-assets/' + row.digest + '/'))) return invalidInventory();
     const providers = descriptors.map(descriptor => {
-        let pending: Promise<ChartProvider> | undefined;
+        let pending: Promise<ChartProvider<HTMLElement>> | undefined;
         return { id: descriptor.id, kinds: descriptor.kinds, enabled: true,
             load: () => pending ??= loadProvider({ ...required, descriptor }) };
     });
@@ -35,7 +36,7 @@ export async function loadStudioChartProviders(required: { descriptors: unknown;
 }
 
 /** A stylesheet is released on load failure or snapshot abort; late completions cannot mount. */
-async function loadProvider(required: ProviderInput): Promise<ChartProvider> {
+async function loadProvider(required: ProviderInput): Promise<ChartProvider<HTMLElement>> {
     const { signal } = required.dependencies;
     assertActive({ signal });
     let release: (() => void) | undefined;
@@ -57,7 +58,7 @@ async function loadProvider(required: ProviderInput): Promise<ChartProvider> {
 /** Foreign mount/update/destroy ABI is wrapped once. Revocation reports through Jini's onError
  * so mounted charts reveal the table immediately; a disabled snapshot cannot mount again.
  */
-function revocableProvider(required: { provider: ChartProvider; signal: AbortSignal }): ChartProvider {
+function revocableProvider(required: { provider: ChartProvider<HTMLElement>; signal: AbortSignal }): ChartProvider<HTMLElement> {
     return { mount(input, options) {
         assertActive(required);
         const instance = required.provider.mount(input, options);

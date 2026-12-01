@@ -3,7 +3,7 @@
 import { createElement } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createLabCatalog, parseAgentToRendererMessage } from '@jini-ai/agentic/a2ui';
+import { createLabCatalog, parseAgentToRendererMessage } from '@jini-ai/protocol/a2ui';
 import { executePageCapability } from '@jini-ai/agentic';
 import type { A2uiSurfacePayload, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import { A2uiSurface } from '../src/widgets/om-chat/A2uiSurface.js';

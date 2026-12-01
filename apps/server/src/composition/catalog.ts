@@ -14,6 +14,7 @@ import { digestArguments } from '@open-marketing/safety';
 import type { bindServerDatabase } from './database.js';
 import { localFailure } from './local-auth.js';
 import { bindMeasurementGrants } from './conversions.js';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -26,7 +27,7 @@ import { canonicalMediaRecordSchema as mediaRecord, createMediaLibrary, createSq
 import type { JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 
-type MediaEffects = Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer'>
+type MediaEffects = Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash'>
     & Pick<JiniAssetImportDependencies, 'httpClient' | 'outboundGuard'>
     & Pick<Parameters<typeof createImageInspectionAdapter>[0], 'decode'>;
 
@@ -166,6 +167,16 @@ function catalogMediaRepos(required: MediaSql & { batchId?: string; publishedOnl
                 await saveMediaRow({ ...required, kind: 'media', key: record.id,
                     record: required.batchId && !previous ? { ...canonical, chatBatch: required.batchId } : canonical });
             },
+            async saveIfVersion({ record, ifVersion }) {
+                checkMediaWorkspace({ context: required.context, workspaceId: record.workspaceId });
+                // Keep the provisional chat marker while comparing the persisted record and version in one write.
+                const result = await required.db.query({ text: `UPDATE server_media_record
+                    SET payload=json_patch($4,json_object('chatBatch',json_extract(payload,'$.chatBatch')))
+                    WHERE owner_id=$1 AND workspace_id=$2 AND kind='media' AND record_key=$3
+                    AND json_extract(payload,'$.version')=$5 AND json_extract(payload,'$.source.sha256')=$6 RETURNING record_key`,
+                    values: [required.context.scope.ownerId, record.workspaceId, record.id, JSON.stringify(mediaRecord.parse(record)), ifVersion, record.source.sha256] });
+                return { applied: result.rows.length === 1 };
+            },
             remove: input => removeMediaRows({ ...required, ...input, kind: 'media', where: 'AND record_key=$4', values: [input.id] }),
         },
         blobRepo: {
@@ -236,7 +247,7 @@ export function createCatalogMediaEffects(required: { stateRoot: string; clock: 
     const httpClient = createHttpClient({ ...ports, clock: { ...ports.clock, nowMs: () => required.clock.now({}) }, userAgent: 'Open-Marketing',
         policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 3,
             connectTimeoutMs: 10000, maxResponseBytes: 10000000, maxDecompressedBytes: 10000000 } });
-    return { blobStore: new LocalFsBlobStore({ rootDir: join(required.stateRoot, 'media') }), httpClient,
+    return { createHash, blobStore: new LocalFsBlobStore({ rootDir: join(required.stateRoot, 'media') }), httpClient,
         outboundGuard: { send: ({ request }) => httpClient.send({ request }) }, decode: inspectCatalogImage,
         imageTransformer: { async transform({ bytes, params }) {
             const pipeline = catalogImagePipeline({ bytes, maxPixels: 40000000 });

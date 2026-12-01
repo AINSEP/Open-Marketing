@@ -11,9 +11,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createDurableRunStore, createChatRunLedger } from '@jini-ai/chat/store/runtime';
-import type { ChatStore, ChatStoreFactory, ChatConversation } from '@jini-ai/chat/store';
+import type { ChatConversation } from '@jini-ai/chat/store';
 import type { ChatMessage as JiniMessage } from '@jini-ai/chat';
-import type { StorageKernel } from '@jini-ai/db/kernel';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { CallContext, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import { assistantSettingsStatusSchema, modelProviderSchema } from '@open-marketing/contracts';
 import { readCliRuntimes, selectedCli } from '../src/cli-runtimes.js';
@@ -46,13 +46,15 @@ function modelAddons(required: { providers: Record<string, ModelProvider> }): No
   } };
 }
 
+type ConversationStoreFactory = Parameters<typeof createConversations>[0]['stores'];
+
 /** Owner-bound in-memory transcript double. The same suite below exercises the real Jini SQLite adapter. */
-function memoryStores(required: { now(): number }): ChatStoreFactory {
+function memoryStores(required: { now(): number }): ConversationStoreFactory {
  const conversations = new Map<string, { scope: string; conversation: ChatConversation; messages: JiniMessage[] }>();
  return ({ scope }) => {
   const key = JSON.stringify(scope);
   const owned = (input: { id: string }) => { const row = conversations.get(input.id); return row?.scope === key ? row : undefined; };
-  const store: ChatStore = {
+  const store: ReturnType<ConversationStoreFactory> = {
    async list() { return [...conversations.values()].filter(row => row.scope === key).map(row => row.conversation); },
    async get(input) { return owned(input)?.conversation ?? null; },
    async create(input) {
@@ -71,7 +73,7 @@ function memoryStores(required: { now(): number }): ChatStoreFactory {
    },
    async pageConversations(_input, options) { return { items: (await store.list()).slice(0, options?.limit ?? 50) }; },
    async pageMessages(input, options) { return { items: (await store.messages(input)).slice(0, options?.limit ?? 50) }; },
-   history: { async list() { return []; }, async read(input, options) {
+   history: { async list() { return { items: [], nextCursor: null }; }, async read(input, options) {
     const messages = await store.messages({ conversationId: input.chatId });
     return { messages: messages.slice(-(options?.limit ?? 50)).map((message, position) => ({ ...message, position })), hasMore: messages.length > (options?.limit ?? 50) };
    } },
@@ -79,21 +81,34 @@ function memoryStores(required: { now(): number }): ChatStoreFactory {
   return store;
  };
 }
-async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory'] } = {}) {
+async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; beforeChatUpgrade?(required: { native: Database.Database }): void } = {}) {
  const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0001_assistant.sql'), 'utf8'));
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0005_chat_backend.sql'), 'utf8'));
+ required.beforeChatUpgrade?.({ native });
+ native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0008_chat_store_compatibility.sql'), 'utf8'));
  let now = 1000; const clock = { now: () => now }; let id = 0; const ids = { next: () => 'id-' + ++id }; const observer = { observe() {} };
  const db = bindServerDatabase({ native, context, observer });
  const sql: Parameters<typeof createConversations>[0]['db'] = { query: input => db.unit.transaction({ work: ({ session }) => session.query(input) }) };
- const kernel = db.kernel as unknown as StorageKernel<AssistantDatabase>;
+ const kernel = db.kernel as unknown as KyselyKernel<AssistantDatabase>;
  const addons = required.addons === null ? undefined : required.addons ?? modelAddons({ providers: providerDeclarations });
- const conversations = createConversations({ addons, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope }, { clock: { nowMs: () => 1000 } }),
+ const conversations = createConversations({ addons, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
   db: { query: input => db.unit.transaction({ work: ({ session }) => session.query(input) }) }, kernel, ids, observer,
   integrations: required.integrations ?? { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
  const runs = createAssistantRuns({ kernel, conversations, clock, ids, observer, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) }, durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
  return { conversations, runs, kernel, native, sql, addons, advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
 }
+
+it('lists conversations saved before the Jini 0.7.4 schema upgrade', async () => {
+ const f = await fixture({ beforeChatUpgrade({ native }) {
+  native.prepare(`INSERT INTO ai_chats (id, scope_id, owner_kind, owner_id, title, title_source, created_at, updated_at)
+    VALUES ('legacy-chat', ?, 'user', ?, 'Existing chat', 'manual', 1000, 1000)`).run(context.scope.workspaceId, context.scope.ownerId);
+ } });
+ try {
+  const list = value({ result: await f.conversations.list({ context, query: { limit: 50 } }) });
+  expect(list.items).toMatchObject([{ conversationId: 'legacy-chat', title: 'Existing chat' }]);
+ } finally { f.close(); }
+});
 
 for (const adapter of ['memory', 'sqlite'] as const) describe('owner transcript / ' + adapter, () => {
  it('history is scoped, and repeated stable message IDs replace one turn', async () => {

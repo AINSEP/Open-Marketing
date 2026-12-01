@@ -1,6 +1,6 @@
 import { createHash, hkdfSync } from "node:crypto";
 import { AesGcmSecretSealer } from "@jini-ai/platform/secrets";
-import type { KeyringPort as JiniKeyringPort, SealedSecret as JiniSealedSecret } from "@jini-ai/platform/secrets";
+import type { KeyringPort as JiniKeyringPort, SealedSecret as JiniSealedSecret } from "@jini-ai/core/contracts/vault";
 import { z } from "zod";
 import type { CallOptions, Outcome } from "@open-marketing/contracts";
 import type { KeyringPort, SecretSealerPort } from "./ports.js";

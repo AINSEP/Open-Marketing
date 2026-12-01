@@ -8,11 +8,14 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { AgentPluginHostIncompatibleError, AgentPluginInstallError, AgentPluginUpdateError, createAgentPluginLayout, createAgentPluginLifecycle, isAgentPluginName, PackagePathViolation, parseAgentPluginManifest, planAgentPluginUpdate } from '@jini-ai/agent-plugins/lifecycle';
 import type { AgentPluginLayout, AgentPluginLifecycleRequired, InstalledAgentPlugin } from '@jini-ai/agent-plugins/lifecycle';
-import { createNodeAgentPluginEffects } from '@jini-ai/agent-plugins/lifecycle/node';
+import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
+import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { createNodeSkillFilesystem, createSkillInstaller, createSkillLayout, createYauzlSkillArchiveReader, SkillInputError, validateSkillMarkdown, validateSkillPath } from '@jini-ai/agentic/skills/install';
 import type { SkillZipSdkPort, YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import { createPluginContributionRegistry } from '@jini-ai/plugins/host';
-import type { DefinedPlugin, ManifestHostPorts, PluginActivationRepoPort, PluginTierPolicy } from '@jini-ai/plugins/host';
+import type { ManifestHostPorts, PluginActivationRepoPort, PluginTierPolicy } from '@jini-ai/plugins/host';
+import type { DefinedPlugin } from '@jini-ai/core/contracts/plugin-sdk';
 import { sitePluginRoot, snapshotPluginModuleGraph, snapshotSitePluginPackage } from '@jini-ai/plugins/host/node';
 import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
@@ -41,7 +44,7 @@ import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.j
  * @complexity Constant adapter work; evaluated plugin code has owner-defined cost.
  */
 export function createNodeAddonEffects(required: { clock: ClockPort; ids: IdPort; loadModule(required: { moduleUrl: string }): Promise<unknown> }) {
-    const native = createNodeAgentPluginEffects({}, { filesystem: fs });
+    const native = createNodeAgentPluginEffects({ readBootIdentity, withFileLock, writeJsonFileAtomicAsync }, { filesystem: fs });
     const yauzl = createRequire(import.meta.url)('yauzl') as SkillZipSdkPort;
     return { ...native, filesystem: fs, skillFilesystem: createNodeSkillFilesystem({}),
         archiveReader: createYauzlSkillArchiveReader({ yauzl }),

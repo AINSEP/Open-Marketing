@@ -1,5 +1,5 @@
 import type { SqlSession } from '@open-marketing/contracts';
-import type { StorageKernel } from '@jini-ai/db/kernel';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { PgFoundationError, type PgClient, type PgEvent, type PgObserver, type PgPool, type PgQueryable, type QueryResult } from './ports.js';
 /** SQLite's sync driver cannot enforce statement deadlines here: configure native busy_timeout
  * at composition and bound trusted SQL/body work.
@@ -139,7 +139,7 @@ class OutcomeRollback {
  * Foreign kernel callbacks are positional by StorageKernel ABI. A failed cleanup keeps both causes.
  * @complexity O(q) body queries; O(1) wrapper space. Nested repository calls use the same kernel.
  */
-async function kernelTransaction<T>(required: { kernel: StorageKernel<unknown>; queryable: PgQueryable & SqlSession; work: (tx: PgQueryable & SqlSession) => Promise<T> }): Promise<T> {
+async function kernelTransaction<T>(required: { kernel: KyselyKernel<unknown>; queryable: PgQueryable & SqlSession; work: (tx: PgQueryable & SqlSession) => Promise<T> }): Promise<T> {
     let denial: OutcomeRollback | undefined;
     const state: { failure?: unknown } = {};
     try {

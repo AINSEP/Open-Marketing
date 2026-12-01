@@ -4,7 +4,8 @@ import { createIntegrationConnectionCard, createTokenPaste } from '../integratio
 import { digestArguments } from '@open-marketing/safety';
 import { bindSandboxCreative } from './creative.js';
 import { bindAccountTool } from './account-binding.js';
-import { createNoopTracker, type Tracker } from '@jini-ai/diagnostics/observability';
+import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy } from './campaigns.js';
 import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from './catalog.js';
@@ -25,7 +26,7 @@ import type { AddonFederationEffects } from './addon-federation.js';
 /** Sole server resource composition. Imports and factories are inert; boot is explicitly effectful. */
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createChatRunLedger, createDurableRunStore } from '@jini-ai/chat/store/runtime';
-import type { StorageKernel } from '@jini-ai/db/kernel';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { createAssistantRuns, type AssistantDatabase, type AssistantRuns } from '../runs.js';
 import { createConversations } from '../conversations.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
@@ -361,9 +362,9 @@ export async function bootServer(required: {
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),
         });
         // Migration 17 supplies these table types on the existing kernel; this assertion opens no second kernel.
-        const chatKernel = database.kernel as unknown as StorageKernel<AssistantDatabase>;
+        const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const conversations = createConversations({ db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh }),
-            stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope }, { clock: { nowMs: () => required.clock.now({}) } }) });
+            stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const persistence = createAssistantRuns({ kernel: chatKernel, conversations, media, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });

@@ -145,7 +145,7 @@ export function bindForms(required: {
             receipt: { submissionId: request.submissionId, publicationId: request.publicationId, subjectId: subject.value.subjectId, acceptedAt: capturedAt } });
         return receipt.ok ? { ok: true, value: { subjectId: receipt.value.subjectId } } : receipt;
     }
-    const forms = createFormsService({ definitions, submissions, ...storage, acceptance, unitOfWork: required.database.unit, clock: required.clock, ids: required.ids,
+    const forms = createFormsService({ definitions, submissions, ...storage, acceptance, unitOfWork: required.database.unit, clock: required.clock, ids: required.ids, crypto: globalThis.crypto,
         jobs: { async enqueue(input) {
             const repo = createSqlJobRepo({ database: input.session, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
             const payload = { submissionId: input.submissionId, publicationId: input.publicationId };

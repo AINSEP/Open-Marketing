@@ -36,7 +36,7 @@ import type { AddonToolDependencies } from '../src/addon-tools.js';
 import { removeStateRoot } from './state-root.js';
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createDurableRunStore, createChatRunLedger } from '@jini-ai/chat/store/runtime';
-import type { StorageKernel } from '@jini-ai/db/kernel';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
 import { createLocalAgent } from '../src/composition/agent.js';
 import { bindCatalogMedia, createCatalogMediaEffects } from '../src/composition/catalog.js';
@@ -241,10 +241,11 @@ function at1Fixture() {
     const f = fixture({});
     const native = new Database(':memory:');
     native.exec(readFileSync(new URL('../migrations/0001_assistant.sql', import.meta.url), 'utf8'));
+    native.exec(readFileSync(new URL('../migrations/0008_chat_store_compatibility.sql', import.meta.url), 'utf8'));
     const database = bindServerDatabase({ native, context: owner, observer: f.observer });
-    const kernel = database.kernel as unknown as StorageKernel<AssistantDatabase>;
+    const kernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
     const conversations = createConversations({ ...f, kernel: database.kernel, db: { query: input => database.unit.transaction({ work: ({ session }) => session.query(input) }) },
-        stores: ({ scope }) => createSqliteChatStore({ kernel, scope }, { clock: { nowMs: () => 1000 } }), integrations: addonFixture().integrations });
+        stores: ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }), integrations: addonFixture().integrations });
     const persistence = createAssistantRuns({ ...f, kernel, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
     const dependencies = createMemoryJiniDependencies(f);

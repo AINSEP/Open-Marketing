@@ -1,7 +1,8 @@
 /** Standalone Chart.js adapter: category-spaced lines and bars, with no date adapter. */
 import { Chart, LineController, BarController, LineElement, PointElement, BarElement, CategoryScale, LinearScale, Title, SubTitle, Legend, Tooltip } from 'chart.js';
 import type { ChartConfiguration, ChartType, TickOptions } from 'chart.js';
-import { chartSpecSchema, type ChartInstance, type ChartMountOptions, type ChartRenderInput, type ChartSpec } from '@jini-ai/ui/charts';
+import { chartSpecSchema } from '@jini-ai/ui/charts';
+import type { ChartInstance, ChartMountOptions, ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
 import { applyChartTheme } from '@jini-ai/ui/charts/browser';
 
 Chart.register(LineController, BarController, LineElement, PointElement, BarElement, CategoryScale, LinearScale, Title, SubTitle, Legend, Tooltip);

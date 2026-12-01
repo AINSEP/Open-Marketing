@@ -92,9 +92,9 @@ it('chained foreign callbacks resolve the whole call span', async () => {
 it.each([
  'import { createServer } from "node:http"; createServer((request, response) => { response.end(); });',
  'import type { Session } from "electron"; function register(required: { session: Session }) { required.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false)); }',
- 'import type { SqliteClient } from "@jini-ai/db/sqlite"; function adapter(required: { native: SqliteClient }): SqliteClient { return { ...required.native, prepare: source => required.native.prepare(source) }; }',
+ 'import type { SqliteClient } from "@jini-ai/core/contracts/storage"; function adapter(required: { native: SqliteClient }): SqliteClient { return { ...required.native, prepare: source => required.native.prepare(source) }; }',
  'new Promise<void>((resolve, reject) => { resolve(); });',
- 'import type { SqliteClient } from "@jini-ai/db/sqlite"; function adapter(required: { native: SqliteClient }): SqliteClient { return { ...required.native, exec(source) { required.native.exec(source); } }; }',
+ 'import type { SqliteClient } from "@jini-ai/core/contracts/storage"; function adapter(required: { native: SqliteClient }): SqliteClient { return { ...required.native, exec(source) { required.native.exec(source); } }; }',
  'import { useState } from "react"; function state() { const [value, setValue] = useState(0); setValue(current => current + 1); }',
  'const transport: typeof fetch = async (input, init) => fetch(input, init);',
  'import { vi } from "vitest"; import type { Database } from "better-sqlite3"; function adapter(required: { database: Database }) { vi.spyOn(required.database, "exec").mockImplementation(source => required.database); }',

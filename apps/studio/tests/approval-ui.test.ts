@@ -6,7 +6,7 @@ import { userEvent } from "@testing-library/user-event";
 import type { ConfirmationCard } from "@open-marketing/contracts";
 import { ApprovalCard } from "../src/features/approve/index.js";
 import { sampleCards } from "../src/shared/api/sample-data.js";
-import { createNoopObservabilityPort } from "@jini-ai/diagnostics/observability";
+import { createNoopObservabilityPort } from "@jini-ai/core/contracts/observability";
 import { useApprovalCard } from "../src/features/approve/ui/ApprovalCard.hooks.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
 import { createSampleStudioApi, instrumentStudioApi } from "../src/shared/api/index.js";

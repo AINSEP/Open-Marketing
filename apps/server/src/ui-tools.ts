@@ -1,8 +1,9 @@
 /** Jini component/page tools; transport is injected by server composition, policy by om-tools. */
 import { z } from 'zod';
-import { PAGE_CAPABILITIES, findCapabilityInputError } from '@jini-ai/agentic';
-import { createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/agentic/a2ui';
-import type { Catalog, ComponentInstance } from '@jini-ai/agentic/a2ui';
+import { PAGE_CAPABILITIES } from '@jini-ai/agentic';
+import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
+import { createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
+import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema, toolDescriptorSchema } from '@open-marketing/contracts';

@@ -18,5 +18,5 @@ export function isSandboxProxyRequest(required: { request: HttpRequest; origin: 
 export function sandboxProxyResponse(required: { origin: string }): HttpResponse {
     const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors " + required.origin;
     return { status: 200, contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy },
-        body: buildIsolatedSandboxProxyHtml(required.origin) };
+        body: buildIsolatedSandboxProxyHtml({ hostOrigin: required.origin }) };
 }
