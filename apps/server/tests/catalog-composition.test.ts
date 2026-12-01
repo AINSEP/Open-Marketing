@@ -128,6 +128,25 @@ async function fixture() {
         async close() { tools.dispose({}); await workers.stop({}); privacy.participants.dispose({}); native.close(); await removeStateRoot({ path: stateRoot }); } };
 }
 
+it('stores a Jini 0.7.4 image upload and original rendition through the SQL media boundary', async () => {
+    const f = await fixture();
+    try {
+        const media = f.reopenMedia();
+        const digest = createHash('sha256').update(imageBytes).digest('hex');
+        const input = { context: f.owner, bytes: imageBytes, filename: 'attachment.png', kind: 'media' as const, contentTypes: ['image/png'] };
+        const staged = value({ result: await media.uploadAttachment({ ...input, batchId: 'fixture-selection' }) });
+        expect(staged.record).toMatchObject({ captions: null });
+        const stored = f.native.prepare("SELECT payload FROM server_media_record WHERE kind='rendition' AND json_extract(payload,'$.assetId')=?")
+            .get(staged.record.id) as { payload: string };
+        expect(JSON.parse(stored.payload)).toMatchObject({ transformName: 'original', sha256: digest });
+        value({ result: await media.rollbackAttachments({ context: f.owner, batchId: 'fixture-selection' }) });
+        const uploaded = value({ result: await media.uploadAttachment(input) });
+        const read = value({ result: await f.reopenMedia().readAttachment({ context: f.owner, assetId: uploaded.record.id, maxBytes: 1024 }) });
+        expect(read.asset.blob.sha256).toBe(digest);
+        expect(Buffer.from(read.bytes)).toEqual(imageBytes);
+    } finally { await f.close(); }
+});
+
 /** Synthetic persisted provider observation; no tools/list or vendor acceptance is implied. */
 async function unknownCreative(required: { fixture: Awaited<ReturnType<typeof fixture>>; generationId: string; prompt?: string }): Promise<GenerationStatus> {
     const f = required.fixture;

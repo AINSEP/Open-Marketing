@@ -35,12 +35,17 @@ function awaitReadiness(required: { child: ChildProcess; runtime: HttpRuntime })
         let output = '';
         function finish({ result }: { result: Outcome<{ origin: string; pid: number }> }) {
             deadline.dispose({}); deadline.signal.removeEventListener('abort', expired);
-            required.child.stdout?.off('data', data); required.child.off('error', stopped); required.child.off('exit', stopped);
+            required.child.stdout?.off('data', data); required.child.off('error', spawnFailed); required.child.off('exit', stopped);
             resolve(result);
         }
-        function expired() { finish({ result: failure({ code: 'unavailable', message: 'Sandbox agent readiness timed out' }) }); }
-        function stopped() { finish({ result: failure({ code: 'unavailable', message: 'Sandbox agent process stopped before readiness' }) }); }
-        function invalid() { finish({ result: failure({ code: 'unavailable', message: 'Sandbox agent sent an invalid readiness message' }) }); }
+        function refuse({ message }: { message: string }) { finish({ result: failure({ code: 'unavailable', message }) }); }
+        function expired() { refuse({ message: 'Sandbox agent readiness timed out after 5 seconds' }); }
+        function invalid() { refuse({ message: 'Sandbox agent emitted an invalid readiness record' }); }
+        function spawnFailed() { refuse({ message: 'Sandbox agent could not be started' }); }
+        function stopped() {
+            const { exitCode, signalCode } = required.child;
+            refuse({ message: 'Sandbox agent exited before readiness' + (signalCode ? ' (' + signalCode + ')' : ' (exit code ' + exitCode + ')') });
+        }
         function readData({ chunk }: { chunk: Buffer }) {
             output += chunk.toString('utf8');
             if (Buffer.byteLength(output) > 8192) { invalid(); return; }
@@ -59,7 +64,7 @@ function awaitReadiness(required: { child: ChildProcess; runtime: HttpRuntime })
         // Node's data listener is retained for exact unsubscription during readiness cleanup.
         const data: Parameters<NonNullable<ChildProcess['stdout']>['on']>[1] = chunk => readData({ chunk });
         required.child.stdout?.on('data', data);
-        required.child.once('error', stopped); required.child.once('exit', stopped);
+        required.child.once('error', spawnFailed); required.child.once('exit', stopped);
         deadline.signal.addEventListener('abort', expired, { once: true });
     });
 }
@@ -84,7 +89,7 @@ function waitForExit(required: { child: ChildProcess; runtime: HttpRuntime; time
 /** SIGTERM first, SIGKILL only after five seconds; await reaping before scratch cleanup. */
 async function stopChild(required: { child: ChildProcess; directory: string; runtime: HttpRuntime }): Promise<Outcome<void>> {
     required.child.kill('SIGTERM');
-    let stopped = await waitForExit({ ...required, timeoutMs: 5000 });
+    let stopped = !required.child.pid || await waitForExit({ ...required, timeoutMs: 5000 });
     if (!stopped) { required.child.kill('SIGKILL'); stopped = await waitForExit({ ...required, timeoutMs: 1000 }); }
     if (!stopped) return failure({ code: 'unavailable', message: 'Sandbox agent could not be reaped' });
     try { await rm(required.directory, { recursive: true, force: true }); }

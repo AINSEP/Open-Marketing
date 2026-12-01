@@ -7,7 +7,7 @@ import type { ConfirmationCard, IntegrationSummary, Outcome, ToolCall, ToolResul
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { metricText, scaledMetricText } from '../../../widgets/workspace-canvas/index.js';
 
-export type MeasureProps = { api: StudioApiPort; runtime: StudioRuntime };
+export type MeasureProps = { api: StudioApiPort; runtime: StudioRuntime; storage?: Pick<Storage, 'getItem' | 'setItem'> | null };
 const querySchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema,
   days: reportMetricsInputSchema.shape.days.refine(days => Date.parse(days.end) - Date.parse(days.start) <= 31 * 86400000) });
 const leadSchema = z.discriminatedUnion('status', [z.object({ status: z.literal('available'), count: epochSchema }),
@@ -19,6 +19,8 @@ const resultsSchema = z.object({ query: querySchema, currency: z.string().length
   observations: z.array(z.object({ day: z.iso.date(), retrievedAt: epochSchema, dataThrough: epochSchema,
     freshness: z.enum(['fresh', 'stale']), finality: z.enum(['provisional', 'final']), restated: z.boolean() })).max(31) });
 const receiptSchema = z.object({ jobId: idSchema, operationId: idSchema, status: z.enum(['enqueued', 'existing']) });
+const savedReceiptSchema = z.strictObject({ receipt: receiptSchema, query: querySchema });
+const receiptKey = 'om.measure.refresh.v1';
 const jobSchema = z.object({ jobId: idSchema, operationId: idSchema,
   state: z.enum(['pending', 'leased', 'dispatching', 'retry', 'succeeded', 'denied', 'failed', 'reconcile', 'cancelled']) });
 const jobStatuses: Record<z.infer<typeof jobSchema>['state'], string> = {
@@ -60,7 +62,7 @@ function resultsDisplay(required: { report: z.infer<typeof resultsSchema> }) {
  * @complexity <=100 connections, <=5,000 campaign rows and <=31 evidence dates.
  */
 export function useMeasure(required: MeasureProps) {
-  const { api, runtime } = required;
+  const { api, runtime, storage } = required;
   const [connections, setConnections] = useState<IntegrationSummary[]>([]);
   const [form, setForm] = useState({ connectionId: '', accountId: '', start: '', end: '' });
   const [report, setReport] = useState<z.infer<typeof resultsSchema> | null>(null);
@@ -69,6 +71,8 @@ export function useMeasure(required: MeasureProps) {
   const [card, setCard] = useState<ConfirmationCard | null>(null);
   const controller = useRef<AbortController | null>(null), pending = useRef(false);
   const selected = connections.find(item => item.connectionId === form.connectionId);
+  const query = querySchema.safeParse({ pluginId: selected?.pluginId, connectionId: form.connectionId, accountId: form.accountId,
+    days: { start: form.start, end: form.end } });
 
   /** API response is validated before any selector or readiness state is accepted. */
   async function initialize(input: { signal: AbortSignal }) {
@@ -79,6 +83,12 @@ export function useMeasure(required: MeasureProps) {
       if (input.signal.aborted) return;
       setConnections(page.items);
       setForm(current => ({ ...current, connectionId: page.items[0]?.connectionId ?? '' }));
+      const saved = readReceipt({ storage, connections: page.items });
+      if (!saved) return;
+      const { connectionId, accountId, days } = saved.query;
+      setForm({ connectionId, accountId, ...days });
+      const { jobId, operationId } = saved.receipt;
+      setFollowUp({ kind: 'job', jobId, operationId });
     } catch { if (!input.signal.aborted) setError('Connections unavailable. Open Agent Plugins to check your setup.'); }
     finally { if (!input.signal.aborted) { pending.current = false; setBusy(false); } }
   }
@@ -87,7 +97,7 @@ export function useMeasure(required: MeasureProps) {
     setConnections([]); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null);
     void initialize({ signal: active.signal });
     return () => controller.current?.abort();
-  }, [api, runtime]);
+  }, [api, runtime, storage]);
 
   /** Share the action lock and the abort signal for the active query. */
   async function perform(input: { work(required: { signal: AbortSignal }): Promise<void>; error: string }) {
@@ -100,7 +110,10 @@ export function useMeasure(required: MeasureProps) {
   }
 
   function retainReceipt(input: { output: unknown }) {
-    const { jobId, operationId } = receiptSchema.parse(input.output);
+    const receipt = receiptSchema.parse(input.output);
+    const { jobId, operationId } = receipt;
+    try { if (query.success) storage?.setItem(receiptKey, JSON.stringify({ receipt, query: query.data })); }
+    catch { /* A blocked browser store still permits Check status in the mounted view. */ }
     setFollowUp({ kind: 'job', jobId, operationId }); setCard(null);
     setStatus('Refresh queued. Use Load to read persisted results after it completes.');
   }
@@ -129,8 +142,6 @@ export function useMeasure(required: MeasureProps) {
   }
   async function act(input: { action: 'load' | 'refresh' }) {
     if (input.action === 'refresh' && followUp?.kind === 'operation') return;
-    const query = querySchema.safeParse({ pluginId: selected?.pluginId, connectionId: form.connectionId, accountId: form.accountId,
-      days: { start: form.start, end: form.end } });
     if (!query.success) { setError('Choose a connection, account and a period of 1–31 days (end exclusive).'); return; }
     await perform({ error: input.action === 'refresh' ? 'Refresh response unavailable. Check status before requesting another refresh.' : 'Results unavailable. Check the connection and try again.', work: async ({ signal }) => {
       const operationId = runtime.ids.next({});
@@ -188,4 +199,16 @@ export function useMeasure(required: MeasureProps) {
     disconnected: selected?.status === 'disconnected', display: report ? resultsDisplay({ report }) : null,
     onConnection, onAccount, onStart, onEnd, load, refresh, card, checkingAvailable: followUp !== null, awaitingOperation: followUp?.kind === 'operation', checkStatus };
 }
+/** Restore a receipt only for a connection visible in the current owner scope. */
+function readReceipt(required: { storage: MeasureProps['storage']; connections: IntegrationSummary[] }) {
+  try {
+    const stored = required.storage?.getItem(receiptKey);
+    if (!stored || stored.length > 4096) return null;
+    const parsed = savedReceiptSchema.safeParse(JSON.parse(stored));
+    if (!parsed.success) return null;
+    const { pluginId, connectionId } = parsed.data.query;
+    return required.connections.some(item => item.connectionId === connectionId && item.pluginId === pluginId) ? parsed.data : null;
+  } catch { return null; }
+}
+
 export type MeasureDisplay = NonNullable<ReturnType<typeof useMeasure>['display']>;

@@ -12,6 +12,22 @@ import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
+it('mounts the connected Studio shell with the assistant closed', async () => {
+  const host = testStudio();
+  const api = { ...host.props.api, async snapshot(input: Parameters<typeof host.props.api.snapshot>[0]) {
+    const result = await host.props.api.snapshot(input);
+    return result.ok ? { ok: true as const, value: { ...result.value, mode: 'connected' as const } } : result;
+  } };
+  try {
+    render(createElement(Shell, { ...host.props, api }));
+    expect(await screen.findByText('Server connected')).toBeDefined();
+    expect(screen.getByRole('navigation', { name: 'Features' })).toBeDefined();
+    expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    expect(screen.getByRole('complementary', { name: 'Assistant' })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
 it("a sample chat requests native navigation and acknowledges only the rendered canvas", async () => {
   const host = testStudio();
   try {

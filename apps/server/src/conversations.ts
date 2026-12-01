@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { sql } from 'kysely';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
 import { deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatStoreFactory, ChatConversation } from '@jini-ai/chat/store';
@@ -27,7 +29,7 @@ export interface Conversations {
  setSettings(required: { context: CallContext; settings: AssistantSettings }): Promise<Outcome<AssistantSettingsStatus>>;
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }): Promise<Outcome<AssistantContext>>;
 }
-interface Dependencies { cliInventory?: CliInventoryReader; stores(required: Parameters<ChatStoreFactory>[0]): ConversationStore; db: CampaignSqlPort; kernel: Parameters<typeof readUsage>[0]['kernel']; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+interface Dependencies { cliInventory?: CliInventoryReader; stores(required: Parameters<ChatStoreFactory>[0]): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 function modelChoices(required: { declaration?: ModelProvider }) {
  return (required.declaration?.models ?? []).map(model => ({ id: model.id, label: model.label.slice(0, 80), reasoning: model.efforts.map(({ id, label }) => ({ id, label: label.slice(0, 80) })) }));
@@ -95,10 +97,14 @@ export function createConversations(required: Dependencies): Conversations {
    const renamed = await store(input).rename({ id: input.conversationId, title: title.data });
    return renamed ? { ok: true, value: summary({ conversation: renamed }) } : localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
   } }),
-  delete: input => boundary({ ...input, operation: 'assistant.conversations.delete', work: async () => {
+  delete: input => boundary({ ...input, operation: 'assistant.conversations.delete', work: () => required.kernel.transaction(async () => {
+   const { ownerId, workspaceId } = input.context.scope;
+   const running = await required.kernel.query(sql`SELECT run_id FROM om_assistant_runs WHERE owner_id=${ownerId}
+    AND workspace_id=${workspaceId} AND conversation_id=${input.conversationId} AND status='running' LIMIT 1`);
+   if (running.length) return localFailure({ code: 'conflict', message: 'Stop the active run before deleting this chat' });
    await store(input).delete({ id: input.conversationId });
    return { ok: true, value: { deleted: true as const } };
-  } }),
+  }) }),
   list: input => boundary({ ...input, operation: 'assistant.conversations.list', work: async () => {
    const owned = store(input);
    if (input.query.query?.trim()) {

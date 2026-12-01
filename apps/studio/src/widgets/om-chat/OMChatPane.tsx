@@ -38,15 +38,15 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
     <ChatFab {...chat.fab} open={props.open} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
       <JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
-        <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
-          emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
-          header={<ChatHeader chat={chat} />}
-          leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
-          footer={<div className="om-chat-status" role="status">
-            {chat.attachmentNotice && <div className="jini-chat-pane__error" role="alert">{chat.attachmentNotice}</div>}
-            {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
-          </div>} />
-        <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
+          <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
+            emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
+            header={<ChatHeader chat={chat} />}
+            leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
+            footer={<div className="om-chat-status" role="status">
+              {chat.attachmentNotice && <div className="jini-chat-pane__error" role="alert">{chat.attachmentNotice}</div>}
+              {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
+            </div>} />
+          <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
       </JiniChatProvider>
     </aside>
   </>;
