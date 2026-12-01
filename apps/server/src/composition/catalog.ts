@@ -22,7 +22,7 @@ import { idSchema, digestSchema } from '@open-marketing/contracts';
 import { mimeForTransformFormat, preserveMediaCreator, MediaConflictError, MediaValidationError, withSha256Lock } from '@jini-ai/cms/media';
 import { LocalFsBlobStore } from '@jini-ai/cms/media/node';
 import { createHttpClient, createNodeGuardedHttpPorts } from '@jini-ai/platform/http/guarded';
-import { canonicalMediaRecordSchema as mediaRecord, createMediaLibrary, createSqlMediaRepo, createJiniMediaAdapter,
+import { canonicalMediaRecordSchema as mediaRecord, canonicalMediaRenditionSchema as mediaRendition, createMediaLibrary, createSqlMediaRepo, createJiniMediaAdapter,
     createJiniGuardedAssetImport, createJiniImageTransform, createImageInspectionAdapter } from '@open-marketing/media-library';
 import type { JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
@@ -139,8 +139,6 @@ async function rollbackChatRows(required: MediaSql & { batchId: string }): Promi
 const mediaIso = z.iso.datetime({ offset: true });
 const mediaBlob = z.strictObject({ id: idSchema, workspaceId: idSchema, sha256: digestSchema, storageKey: z.string().max(1024),
     createdByPrincipal: idSchema, createdAt: mediaIso, status: z.enum(['active', 'tombstoned']), tombstonedAt: mediaIso.optional(), documentOwned: z.boolean().optional() });
-const mediaRendition = z.strictObject({ id: idSchema, workspaceId: idSchema, assetId: idSchema, transformName: idSchema,
-    version: z.number().int().positive(), storageKey: z.string().max(1024), createdAt: mediaIso });
 const mediaTransform = z.strictObject({ id: idSchema, workspaceId: idSchema, name: idSchema, version: z.number().int().positive(),
     params: z.strictObject({ width: z.number().int().positive().max(8000).optional(), height: z.number().int().positive().max(8000).optional(),
         fit: z.enum(['cover', 'contain', 'fill', 'inside', 'outside']).optional(), format: z.enum(['jpeg', 'png', 'webp', 'gif']), quality: z.number().int().min(1).max(100).optional() }),

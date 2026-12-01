@@ -2,7 +2,7 @@ import { useCampaignOutcome } from "./WorkspaceCanvas.hooks.js";
 import type { LaunchOutcomeRow } from "./WorkspaceCanvas.hooks.js";
 import type { ReactElement } from "react";
 import { ApprovalCard } from "../../../features/approve/index.js";
-import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
+import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchReviewProps, GenerationAllowanceView } from "./WorkspaceCanvas.hooks.js";
 
 /** Show server draft review, separate halt receipts, or allowance settings without mutations. */
 export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyModel; readonly target: "campaigns" | "settings" }): ReactElement {
@@ -45,6 +45,15 @@ function AllowanceCard(props: { readonly item: AllowanceView }): ReactElement {
   return <section className="settings-card" aria-label={props.item.title}><h2>{props.item.title}</h2>
     <dl><div><dt>Daily allowance</dt><dd>{props.item.dailyText}/day</dd></div><div><dt>Used</dt><dd>{props.item.usedText}</dd></div><div><dt>Reservations</dt><dd>{props.item.reservedText}</dd></div><div><dt>Remaining</dt><dd>{props.item.remainingText}</dd></div><div><dt>Owner timezone</dt><dd>{props.item.timezone}</dd></div></dl>
     <p>{props.item.reset}</p><p>Revision outcome: {props.item.revision}</p>
+  </section>;
+}
+/** The connected snapshot supplies these three values even without the optional allowance ledger. */
+export function GenerationAllowanceCard(props: { readonly allowance: GenerationAllowanceView }): ReactElement {
+  return <section className="settings-card" aria-label="Generation allowance">
+    <h2>Generation allowance</h2>
+    <dl><div><dt>Daily allowance</dt><dd>{props.allowance.dailyText}/day</dd></div>
+      <div><dt>Remaining</dt><dd>{props.allowance.remainingText}</dd></div>
+      <div><dt>Owner timezone</dt><dd>{props.allowance.timezone}</dd></div></dl>
   </section>;
 }
 // Render scalar lists outside component bodies without defining nested callbacks.

@@ -20,4 +20,4 @@ export type { ImageInspectionPort } from './src/ports.js';
 export type { ImageInspection, ImageInspectionLimits } from './src/types.js';
 
 /** Shared canonical CMS record boundary for host persistence and media adapters. */
-export { recordSchema as canonicalMediaRecordSchema } from './src/validation.js';
+export { recordSchema as canonicalMediaRecordSchema, renditionSchema as canonicalMediaRenditionSchema } from './src/validation.js';

@@ -4,6 +4,9 @@ import type { AssistantSettingsStatus } from '@open-marketing/contracts';
 
 const pickerPrefix = 'om-runtime:';
 const unselectedRuntime = pickerPrefix + 'unselected';
+const sandboxRuntime = { id: 'om-local-sandbox', name: 'Local sandbox', available: true, authStatus: 'ok' as const,
+  models: [{ id: 'sandbox', label: 'Sandbox' }], reasoningOptions: [], version: 'No model or vendor calls' };
+export const sandboxSelection: ChatPaneAgentSelection = { agentId: sandboxRuntime.id, model: 'sandbox' };
 export type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 /** Native registry identity lets Jini own icons and compact model labels. API IDs stay opaque. */
 function pickerId(required: { runtime: Runtime }): string {
@@ -32,11 +35,12 @@ export function runtimeInventory(required: { sample: boolean; settings: Assistan
 /** Use Jini's inventory picker for server selections; availability gates sending, not browsing.
  * @complexity O(r*m), r <=32 providers and m <=64 models per server DTO. Pure, no failures/effects.
  */
-export function pickerAgents(required: { runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection }): ChatPaneAgent[] {
-  const agents = required.runtimes.map(runtime => ({ id: pickerId({ runtime }), name: runtime.name,
+export function pickerAgents(required: { runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection; includeSandbox?: boolean }): ChatPaneAgent[] {
+  const agents: ChatPaneAgent[] = required.runtimes.map(runtime => ({ id: pickerId({ runtime }), name: runtime.name,
     available: true, discoveryPending: runtime.discoveryPending, authStatus: runtime.mode === 'cli' && !runtime.discoveryPending ? runtime.authStatus : 'unknown', diagnostic: runtime.diagnostic,
     version: runtime.discoveryPending ? 'Scanning…' : [runtimeFactLabel({ runtime }), runtime.diagnostic].filter(Boolean).join(' · '), fullCliAccessOnly: runtime.fullAccessOnly, fullCliAccessNote: runtime.notice,
     models: runtime.models, reasoningOptions: runtime.models.find(model => model.id === required.selection.model)?.reasoning ?? runtime.reasoningOptions }));
+  if (required.includeSandbox) agents.unshift(sandboxRuntime);
   if (required.selection.agentId !== unselectedRuntime) return agents;
   return [{ id: unselectedRuntime, name: 'Choose a runtime', available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: 'Not selected' }, ...agents];
 }
@@ -54,7 +58,7 @@ export function runtimeChoice(required: { selection: ChatPaneAgentSelection; run
 /** Map server-owned settings into Jini's controlled, data-only selection. */
 export function pickerSelection(required: { settings: AssistantSettingsStatus | null; runtimes: readonly Runtime[] }): ChatPaneAgentSelection {
   const settings = required.settings?.settings;
-  if (settings?.mode === 'sandbox') return { agentId: unselectedRuntime };
+  if (settings?.mode === 'sandbox') return sandboxSelection;
   const provider = settings?.mode === 'cli' ? 'cli:' + settings.runtimeId : settings?.provider;
   const runtime = required.runtimes.find(item => item.id === provider) ?? required.runtimes.find(item => !item.fullAccessOnly);
   const model = runtime?.models.find(item => item.id === required.settings?.settings.model) ?? runtime?.models[0];
@@ -67,16 +71,19 @@ export function pickerSelection(required: { settings: AssistantSettingsStatus | 
  * Runtime warnings live in the picker's tooltip; the footer only says why sending is blocked. */
 export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice> }) {
   if (required.sample) return { ready: true, notice: 'Sample · no vendor calls' };
+  if (required.status?.settings.mode === 'sandbox') return { ready: required.status.ready,
+    notice: required.status.ready ? 'Local sandbox · attachments are saved with the conversation. No model or vendor calls.' : 'Local sandbox is unavailable.' };
   if (!required.status || required.status.runtimes?.some(runtime => runtime.discoveryPending)) return { ready: false, checking: true, notice: 'Checking your AI tools…' };
   const configured = required.status.settings;
-  if (configured.mode === 'sandbox') return { ready: false, notice: 'Chat needs a signed-in CLI or a connected API model.' };
   if (!required.selected?.available || !required.status?.ready) return { ready: false,
     notice: required.selected ? required.selected.name + " can't run in chat yet. Choose another runtime." : 'Select an available runtime before sending.' };
-  const selectedId = configured.mode === 'cli' ? 'cli:' + configured.runtimeId : configured.provider;
-  const matches = required.choice?.provider === selectedId && required.choice?.model === configured.model
-    && (configured.effort === undefined || required.choice?.effort === configured.effort);
-  if (!matches) return { ready: false, notice: 'Select a model to start chatting.' };
+  if (!matchesSavedRuntime({ settings: configured, choice: required.choice })) return { ready: false, notice: 'Select a model to start chatting.' };
   return { ready: true, notice: '' };
+}
+function matchesSavedRuntime(required: { settings: AssistantSettingsStatus['settings']; choice: ReturnType<typeof runtimeChoice> }): boolean {
+  const { settings, choice } = required;
+  const provider = settings.mode === 'cli' ? 'cli:' + settings.runtimeId : settings.provider;
+  return choice?.provider === provider && choice?.model === settings.model && (settings.effort === undefined || choice.effort === settings.effort);
 }
 
 /** Facts stay distinct even when authentication cannot be probed by a CLI. */

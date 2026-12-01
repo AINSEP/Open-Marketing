@@ -12,7 +12,7 @@ import { copyToClipboard } from '@jini-ai/ui';
 import { readMessageConnections } from './message-composer.hooks.js';
 import type { MessageConnection } from './message-composer.hooks.js';
 
-export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void }
+export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void; reconnectVersion?: number }
 /** Owner mail selection; server acknowledgements alone update saved state. No write retries.
  * @example useMailProvider({ api, runtime });
  * @complexity O(c) render time/space for c <=1000 candidates; one bounded request per action.
@@ -117,15 +117,15 @@ export function useIntegrations(required: IntegrationsPageProps) {
         return settings?.ok && settings.value.declaration ? plugin.id : null;
       }));
       if (current()) setConversionPlugins(conversions.filter((id): id is string => id !== null));
-    } catch { if (mounted.current) { setPlugins([]); setError('Integrations could not be loaded.'); } }
+    } catch { if (current()) { setPlugins([]); setError('Integrations could not be loaded.'); } }
     finally { if (mounted.current && epoch === readEpoch.current) setLoading(false); }
   };
   useEffect(() => {
     mounted.current = true;
     const controller = required.runtime.abort();
-    void load({ signal: controller.signal });
+    setError(''); void load({ signal: controller.signal });
     return () => { mounted.current = false; readEpoch.current++; controller.abort(); };
-  }, [required.api, required.runtime]);
+  }, [required.api, required.runtime, required.reconnectVersion]);
   const submitFor = (input: { pluginId: string; card: CredentialCard }) => async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     const form = readCardForm({ event, card: input.card });
     if (lock.current) return;
@@ -174,6 +174,7 @@ export function useConnectionRow(required: ConnectionRowProps) {
 }
 export interface OAuthVendorProps extends IntegrationsPageProps {
   pluginId: string; label: string; connections: readonly IntegrationSummary[];
+  hasCredentialCards?: boolean;
   submitFor: ReturnType<typeof useIntegrations>['pluginRows'][number]['submitFor']; busy: boolean;
 }
 
@@ -271,9 +272,9 @@ export function useOAuthVendor(required: OAuthVendorProps) {
   } }); };
   useEffect(() => {
     const active = required.runtime.abort(); controller.current = active; lock.current = false;
-    void perform({ work: readStatus });
+    if (required.hasCredentialCards === undefined) void perform({ work: readStatus });
     return () => { active.abort(); required.runtime.timers.cancel({ handle: expiry.current }); };
-  }, [required.api, required.runtime, required.pluginId]);
+  }, [required.api, required.runtime, required.pluginId, required.hasCredentialCards]);
   /** Save and clear share one private ingress; fixed notices never reflect supplied fields. */
   const setClient = (input: { client: unknown }): void => { void perform({ work: async () => {
     const signal = controller.current?.signal;
@@ -298,8 +299,11 @@ export function useOAuthVendor(required: OAuthVendorProps) {
     await applyOperation({ id, value: result.value });
   } }); };
   const [expanded, setExpanded] = useState(false);
-  const connect = (): void => { setExpanded(value => !value); };
-  return { busy, expanded, connect, offersConnection: cards.length > 0 || error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
+  const connect = (): void => {
+    if (!expanded && required.hasCredentialCards !== undefined) refresh();
+    setExpanded(!expanded);
+  };
+  return { busy, expanded, connect, offersConnection: (required.hasCredentialCards ?? cards.length > 0) || error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
     cardRows: cards.map(credential => ({ ...required, credential, configured, requiresClient, canSignIn, guidance, busy: busy || required.busy, card, challenge,
       awaitingOperation: operationId.current !== null, saveClient: saveClientFor({ card: credential }), clearClient, signIn, refresh,
       submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: busy || required.busy }),

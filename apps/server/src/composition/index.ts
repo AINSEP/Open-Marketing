@@ -74,7 +74,7 @@ import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type Htt
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { loadMigrations } from './migrations.js';
 import { runMigrations } from '../platform/jini-compat/db/src/index.js';
-import { createLocalAuth, localApprover, localFailure, parseLocalEnvironment, provisionLocalOwner, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
+import { createLocalAuth, localApprover, localFailure, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
 
 /** Retain the inert grant-authenticated shell; boot supplies its concrete HTTP dispatcher.
  * @example const app = createServerApp({ listener, handle }); await app.start({});
@@ -304,7 +304,8 @@ export async function bootServer(required: {
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
         phase = 'HTTP listener';
-        const listener = createNodeHttpListener({ ...config.value, effects: required.io, ids: required.ids, observer: required.observer });
+        const preferredPort = await previousHttpPort({ ...config.value, fs: required.io.fs });
+        const listener = createNodeHttpListener({ ...config.value, preferredPort, effects: required.io, ids: required.ids, observer: required.observer });
         const auth = createLocalAuth({ credentials: credentials.value, clock: required.clock, bootstrapToken: required.io.randomToken({}) });
         const safetyDb: SafetySqlDatabase = database.unit;
         resources.confirmations = createSqlConfirmationExchange({ db: safetyDb, clock: required.clock, ids: required.ids,
@@ -463,6 +464,13 @@ export async function bootServer(required: {
     } catch {
         return failedBoot({ resources, context, observer: required.observer, phase });
     }
+}
+
+/** An automatically selected port can be reused when the same workspace restarts. */
+async function previousHttpPort(required: { port: number; stateRoot: string; fs: LocalFilesystem }): Promise<number | undefined> {
+    if (required.port !== 0) return undefined;
+    const endpoint = await readLocalEndpoint(required);
+    return endpoint.ok ? Number(new URL(endpoint.value).port) : undefined;
 }
 
 /** Start runtime integrations after HTTP binds, retaining the failure phase for boot diagnostics. */

@@ -52,6 +52,83 @@ it("left navigation changes the center canvas and labels every route as sample d
     expect(host.route()).toBe("campaigns");
   } finally { host.dispose(); }
 });
+
+it("renders a recorded paused campaign from the connected snapshot without richer page data", async () => {
+  const host = testStudio();
+  const original = await host.props.api.snapshot({});
+  if (!original.ok) throw new Error("Expected snapshot fixture");
+  const { pages: _pages, ...snapshot } = original.value;
+  const campaign = { id: "campaign", title: "Fixture campaign", status: "paused", detail: "Paused readback received" };
+  const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { ...snapshot, mode: "connected", rows: { ...snapshot.rows, campaigns: [campaign] } } } as const) };
+  try {
+    const user = userEvent.setup(); render(createElement(Shell, { ...host.props, api }));
+    await user.click(screen.getByRole("link", { name: "Campaigns" }));
+    expect(await screen.findByRole("heading", { name: campaign.title })).toBeDefined();
+    expect(screen.getByText(campaign.detail)).toBeDefined();
+    expect(screen.queryByText("Your campaigns and draft reviews will appear here.")).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it("renders the connected allowance and activity rows without optional page data", async () => {
+  const host = testStudio();
+  const original = await host.props.api.snapshot({});
+  if (!original.ok) throw new Error("Expected snapshot fixture");
+  const { pages: _pages, ...snapshot } = original.value;
+  const activity = { id: "submission", title: "Sandbox lead accepted", status: "accepted", detail: "Subject fixture" };
+  const allowance = { daily: { currency: "USD", minorUnits: 1100 }, remaining: { currency: "USD", minorUnits: 900 }, timezone: "UTC" };
+  const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { ...snapshot, mode: "connected", allowance, rows: { ...snapshot.rows, activity: [activity] } } } as const) };
+  try {
+    const user = userEvent.setup(); render(createElement(Shell, { ...host.props, api }));
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Generation allowance" })).toBeDefined();
+    expect(screen.getByText("$11.00/day")).toBeDefined();
+    expect(screen.getByText("$9.00")).toBeDefined();
+    expect(screen.getByText("UTC")).toBeDefined();
+    await user.click(screen.getByRole("link", { name: "Activity" }));
+    await user.click(screen.getByRole("tab", { name: "Activity" }));
+    expect(await screen.findByRole("heading", { name: activity.title })).toBeDefined();
+    expect(screen.getByText(activity.detail)).toBeDefined();
+  } finally { host.dispose(); }
+});
+
+it("refreshes the open add-on view on reattachment and preserves the search and hydrated chat", async () => {
+  const host = testStudio();
+  const original = await host.props.api.snapshot({});
+  if (!original.ok) throw new Error("Expected snapshot fixture");
+  let offline = false;
+  const fail = { ok: false as const, error: { code: "unavailable" as const, message: "Fixture server offline", retryable: true } };
+  const addonApi = host.props.api.addons!;
+  const snapshot = vi.fn(async () => ({ ok: true, value: { ...original.value, mode: "connected" } } as const));
+  const addons = { ...addonApi, list: async (input: Parameters<typeof addonApi.list>[0]) => offline ? fail : addonApi.list(input) };
+  const props = { ...host.props, api: { ...host.props.api, snapshot, addons } };
+  const hydrate = vi.spyOn(props.session, "hydrate");
+  try {
+    const user = userEvent.setup(); const view = render(createElement(Shell, props));
+    await screen.findByText("Connected");
+    act(() => props.navigation.select({ target: "connections" }));
+    await screen.findByRole("listitem", { name: "Sample key service" });
+    await user.type(screen.getByRole("searchbox", { name: "Search add-ons" }), "Sample key");
+    offline = true; view.rerender(createElement(Shell, { ...props, online: false }));
+    expect(screen.getByText("Reconnecting")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByText("Fixture server offline");
+    offline = false; view.rerender(createElement(Shell, { ...props, online: true, reconnectVersion: 1 }));
+    await waitFor(() => expect(screen.queryByText("Fixture server offline")).toBeNull());
+    expect(await screen.findByRole("listitem", { name: "Sample key service" })).toBeDefined();
+    expect((screen.getByRole("searchbox", { name: "Search add-ons" }) as HTMLInputElement).value).toBe("Sample key");
+    expect(snapshot).toHaveBeenCalledTimes(2);
+    expect(hydrate).toHaveBeenCalledTimes(1);
+  } finally { hydrate.mockRestore(); host.dispose(); }
+});
+
+it("stacks the package inspector at narrow widths and keeps the code pane independently scrollable", () => {
+  const style = document.querySelector<HTMLStyleElement>("style[data-shell-fixture]")!;
+  const rules = Array.from(style.sheet!.cssRules);
+  const mobile = rules.filter(rule => rule instanceof CSSMediaRule)
+    .find(rule => rule.conditionText === "(max-width: 600px)" && rule.cssText.includes(".package-file-browser")) as CSSMediaRule;
+  expect(Array.from(mobile.cssRules).find(rule => (rule as CSSStyleRule).selectorText === ".package-file-browser")?.cssText).toContain("flex-direction: column");
+  expect(rules.find(rule => (rule as CSSStyleRule).selectorText === ".package-code-scroll")?.cssText).toContain("overflow: auto");
+});
 it("reads subscription-time changes, keeps a stable subscription and releases replaced stores", () => {
   let snapshot = "workspaces";
   const listeners = new Set<() => void>();

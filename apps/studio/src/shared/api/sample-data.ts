@@ -106,8 +106,8 @@ export const sampleMailCandidates: MailProviderSettings['candidates'] = [
   { pluginId: 'sample-mail-relay', label: 'Sample mail relay', status: 'not_connected' },
 ];
 export const sampleIntegrationPlugins: AddonSummary[] = [
-  { id: 'sample-oauth-service', name: 'Sample OAuth service', kind: 'agent-plugin', description: 'Sample sign-in service', version: '1', revision: '1', enabled: false },
-  { id: 'sample-key-service', name: 'Sample key service', kind: 'agent-plugin', description: 'Sample token service', version: '1', revision: '1', enabled: false },
+  { id: 'sample-oauth-service', name: 'Sample OAuth service', kind: 'agent-plugin', description: 'Sample sign-in service', version: '1', revision: '1', enabled: false, hasCredentialCards: true },
+  { id: 'sample-key-service', name: 'Sample key service', kind: 'agent-plugin', description: 'Sample token service', version: '1', revision: '1', enabled: false, hasCredentialCards: true },
 ];
 export const sampleCredentialCards: CredentialCard[] = [
   { pluginId: 'sample-oauth-service', target: 'sign-in', title: 'Account sign-in', label: 'Sign in', category: 'Sample', intro: 'Connect an account through secure sign-in.',

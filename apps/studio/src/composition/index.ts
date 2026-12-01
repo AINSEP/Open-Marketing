@@ -36,7 +36,14 @@ export function createStudioApp(required: StudioAppDependencies) {
       if (required.appearance) applyAppearance(required.appearance);
       let mounted = true;
       let chartRevision = 0;
+      let online: boolean | undefined;
+      let reconnectVersion = 0;
       const refreshCharts = () => { if (!mounted) return; chartRevision++; paint(); };
+      const frontendConnection = (input: { online: boolean }): void => {
+        if (!mounted || online === input.online) return;
+        if (online === false && input.online) reconnectVersion++;
+        online = input.online; paint();
+      };
       const { api, runtime } = instrumentStudioApi({ api: chartAwareApi({ api: required.api ?? createSampleStudioApi({ runtime: required.runtime }), changed: refreshCharts }), runtime: required.runtime, observability: createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
@@ -45,8 +52,8 @@ export function createStudioApp(required: StudioAppDependencies) {
       const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun }) : undefined;
       if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
         currentRun: session.currentRun, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface,
-        onError: () => { /* Individual requests report typed failures via the server relay. */ } });
-      function paint() { required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, createElement(Shell, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc,
+        onConnection: frontendConnection, onError: () => { /* Individual requests report typed failures via the server relay. */ } });
+      function paint() { required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, createElement(Shell, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc, online, reconnectVersion,
         charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined }))); }
       paint();
       stopCurrent = () => { mounted = false; bridge?.close(); page?.dispose(); required.root.unmount(); session.dispose(); navigation.dispose(); };

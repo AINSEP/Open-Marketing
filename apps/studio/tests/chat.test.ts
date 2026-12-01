@@ -7,7 +7,7 @@ import { Shell } from "../src/app/shell/Shell.js";
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { useOMChatPane } from "../src/widgets/om-chat/OMChatPane.hooks.js";
 import { useDockDraft } from '../src/widgets/om-chat/dock-draft.hooks.js';
-import { testStudio } from "./support/studio.js";
+import { StudioKit, testStudio } from "./support/studio.js";
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -123,7 +123,7 @@ it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted'] as const)
     });
     Object.assign(host.props.api, { start: api.start, conversations: api.conversations, conversation: api.conversation, events: api.events });
     try {
-      render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+      render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: StudioKit });
       await user.type(screen.getByRole('textbox'), draft);
       await user.click(screen.getByRole('button', { name: 'Send' }));
       if (outcome === 'refused') {

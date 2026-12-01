@@ -1,5 +1,17 @@
 import type { AssistantProvider, AssistantSettings, AssistantSettingsStatus } from '@open-marketing/contracts';
 
+export type RuntimeSelection = { provider: AssistantProvider; model: string; effort?: string; sandbox?: never }
+  | { provider?: never; model?: never; effort: string; sandbox?: never }
+  | { sandbox: true; provider?: never; model?: never; effort?: never };
+
+export function selectedRuntimeSettings(required: { status: AssistantSettingsStatus; selection: RuntimeSelection }): AssistantSettings | null {
+  const { selection, status } = required;
+  if (selection.sandbox) return { mode: 'sandbox', model: 'sandbox', connectionId: null };
+  const current = status.settings;
+  const provider = selection.provider ?? (current.mode === 'cli' ? 'cli:' + current.runtimeId : current.provider);
+  return provider ? runtimeSettings({ status, provider, model: selection.model ?? current.model, effort: selection.effort }) : null;
+}
+
 /** Validate against the current server catalogue before saving; no credentials or effects.
  * @complexity O(r+m+e), r <=32, m <=64, e <=8. Invalid selections return null.
  */

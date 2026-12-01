@@ -9,6 +9,7 @@ import type { A2uiSurfacePayload, SurfaceAcknowledgement } from '@open-marketing
 import { A2uiSurface } from '../src/widgets/om-chat/A2uiSurface.js';
 import { MeasurePage } from '../src/pages/measure/ui/MeasurePage.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
+import { StudioChatSurfaces } from '../src/widgets/om-chat/chat-surfaces.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
 import { dispatchSurfaceAction, surfaceRenderStatus } from '../src/widgets/om-chat/A2uiSurface.hooks.js';
 import { bindPageActions, createStudioPageDriver, createChatSession, checkedFrontendFrame } from '../src/features/chat-run/index.js';
@@ -16,6 +17,7 @@ import { createPageEffects } from '../src/features/chat-run/model/page-effects.j
 import { createSampleStudioApi, createHttpStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+import { StudioKit } from './support/studio.js';
 
 afterEach(cleanup);
 function surface(required: { components?: unknown[]; runId?: string; frontendSessionId?: string } = {}): A2uiSurfacePayload {
@@ -35,7 +37,7 @@ function browserFixture() {
 it('uses the published surface card and reports browser mount evidence', async () => {
     const f = browserFixture(); const payload = surface();
     for (const raw of payload.messages) expect(parseAgentToRendererMessage({ raw }).ok).toBe(true);
-    const mounted = render(createElement(A2uiSurface, { surface: payload, api: f.api, runtime: f.host.runtime, streaming: true, succeeded: false }));
+    const mounted = render(createElement(A2uiSurface, { surface: payload, api: f.api, runtime: f.host.runtime, streaming: true, succeeded: false }), { wrapper: StudioChatSurfaces });
     await waitFor(() => expect(screen.getByText('Fixture surface')).toBeTruthy());
     f.host.advance({ ms: 50 });
     await waitFor(() => expect(f.acknowledgements.map(ack => ack.status)).toContain('rendered'));
@@ -45,14 +47,14 @@ it('uses the published surface card and reports browser mount evidence', async (
 it('renders neutral charts as a table without a chart plugin', async () => {
     const f = browserFixture();
     render(createElement(A2uiSurface, { surface: surface({ components: [{ id: 'root', component: 'recharts.bar-chart', data: [{ name: 'Alpha', count: 7 }], categoryKey: 'name', valueKey: 'count' }] }),
-        api: f.api, runtime: f.host.runtime, streaming: false, succeeded: true }));
+        api: f.api, runtime: f.host.runtime, streaming: false, succeeded: true }), { wrapper: StudioChatSurfaces });
     await waitFor(() => expect(screen.getByRole('table')).toBeTruthy());
     expect(screen.getByText('Alpha')).toBeTruthy(); expect(screen.getByText('7')).toBeTruthy();
 });
 it('does not acknowledge renderer refusals as rendered', async () => {
     const f = browserFixture();
     const mounted = render(createElement(A2uiSurface, { surface: surface({ components: [{ id: 'root', component: 'Text', text: 42 }] }),
-        api: f.api, runtime: f.host.runtime, streaming: false, succeeded: false }));
+        api: f.api, runtime: f.host.runtime, streaming: false, succeeded: false }), { wrapper: StudioChatSurfaces });
     await waitFor(() => expect(mounted.container.querySelector('.a2ui-surface-refused')).toBeTruthy());
     f.host.advance({ ms: 50 });
     await waitFor(() => expect(f.acknowledgements.map(ack => ack.status)).toContain('failed'));
@@ -232,8 +234,8 @@ it('cancels a pending reconnect timer when the frontend bridge closes', async ()
 it('deduplicates invocations and refreshes frontend identity after reconnect', async () => {
     const f = pageFixture(); const source = new FixtureSource(); const replacement = new FixtureSource();
     const openStream = vi.fn().mockReturnValueOnce(source).mockReturnValueOnce(replacement);
-    const sent: unknown[] = []; const errors: unknown[] = [];
-    const bridge = bindPageActions({ runtime: f.host.runtime, driver: f.driver, currentRun: () => ({ runId: 'run', expiresAt: 301000, frontendSessionId: 'frontend-1' }), onBound() {}, onVoided() {}, onSurface() {}, onError: input => errors.push(input.error), transport: { baseUrl: '',
+    const sent: unknown[] = []; const errors: unknown[] = []; const connection = vi.fn();
+    const bridge = bindPageActions({ runtime: f.host.runtime, driver: f.driver, currentRun: () => ({ runId: 'run', expiresAt: 301000, frontendSessionId: 'frontend-1' }), onBound() {}, onVoided() {}, onSurface() {}, onConnection: connection, onError: input => errors.push(input.error), transport: { baseUrl: '',
         openStream,
         request: async input => { sent.push(JSON.parse(String(input.init.body))); return new Response('{}', { status: 200 }); } } });
     source.frame({ input: { type: 'attached', sessionId: 'frontend-1', bindToken: 'fixture-token-1' } });
@@ -254,6 +256,7 @@ it('deduplicates invocations and refreshes frontend identity after reconnect', a
     expect(bridge.sessionId()).toBe('frontend-2'); expect(errors).toHaveLength(1);
     expect(bridge.bindToken()).toBe('fixture-token-2'); expect(openStream).toHaveBeenCalledTimes(2);
     source.dispatchEvent(new Event('error')); expect(bridge.sessionId()).toBe('frontend-2');
+    expect(connection.mock.calls).toEqual([[{ online: true }], [{ online: false }], [{ online: true }]]);
     replacement.frame({ input: invocation });
     expect(clicked).toHaveBeenCalledTimes(1); expect(errors).toHaveLength(2);
     bridge.close(); expect(replacement.closed).toBe(true); expect(bridge.sessionId()).toBeUndefined();
@@ -317,7 +320,7 @@ it('passes the current bind token and shows surface spend approvals in the exist
     await act(async () => { await dispatchSurfaceAction({ props, runId: 'run', message: { version: 'v1.0', action: { name: 'om_campaign_propose_launch', surfaceId: 'surface',
         sourceComponentId: 'root', timestamp: 'fixture', context: { campaignId: 'fixture' } } } }); });
     // This fixture starts headlessly; Jini reads its initial transcript only when mounted.
-    const view = render(createElement(OMChatPane, { session: f.session, api: f.api, runtime: f.host.runtime, sample: false, available: true, open: true, toggle() {} }));
+    const view = render(createElement(OMChatPane, { session: f.session, api: f.api, runtime: f.host.runtime, sample: false, available: true, open: true, toggle() {} }), { wrapper: StudioKit });
     expect(f.starts).toEqual([expect.objectContaining({ frontendSessionId: 'frontend', frontendBindToken: 'fixture-current-token' })]);
     expect(f.session.getSnapshot().cards).toHaveLength(1); expect(screen.getByRole('heading', { name: 'Exact spend approval' })).toBeTruthy();
     expect(screen.queryByText('Always allow')).toBeNull(); expect(screen.queryByText('Allow for this chat')).toBeNull();
@@ -347,7 +350,7 @@ it('shares one plugin inventory across chart surfaces and refreshes it on revisi
     const other = { ...chart, surfaceId: 'surface-2', invocationId: 'invocation-2', messages: chart.messages.map(message => JSON.parse(JSON.stringify(message).replaceAll('"surface"', '"surface-2"'))) };
     f.session.receiveSurface({ input: chart }); f.session.receiveSurface({ input: other });
     const props = { session: f.session, api: f.api, runtime: f.host.runtime, sample: false, available: true, open: true, toggle() {}, charts: { host, revision: 1 } };
-    const view = render(createElement(OMChatPane, props));
+    const view = render(createElement(OMChatPane, props), { wrapper: StudioKit });
     await waitFor(() => expect(mount).toHaveBeenCalledTimes(2));
     expect(inventory).toHaveBeenCalledTimes(1); expect(importModule).toHaveBeenCalledTimes(1);
     view.rerender(createElement(OMChatPane, { ...props, charts: { host, revision: 2 } }));
@@ -395,7 +398,7 @@ for (const scenario of [{ voided: 'cancelled', status: 'cancelled', code: 'cance
         async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
     const events: unknown[] = [], errors: string[] = [], statuses: unknown[] = [];
     await session.transport.startRun({ history: [{ id: 'm', role: 'user', content: 'Fixture' }], signal: new AbortController().signal } as never, {
-        onEvent: (event: unknown) => { events.push(event); }, onToolInputDelta() {}, onError: (error: Error) => { errors.push(error.message); },
+        onEvent: (event: Record<string, unknown>) => { events.push(event); }, onToolInputDelta() {}, onError: (error: Error) => { errors.push(error.message); },
         onCheckpoint: (message: { runStatus?: unknown }) => { statuses.push(message.runStatus); }, onDone() {} } as never);
     session.voidFrontendRun({ runId: 'run', status: scenario.voided });
     const state = session.getSnapshot();

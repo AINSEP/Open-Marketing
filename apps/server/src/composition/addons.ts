@@ -221,8 +221,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 const summary = isBuiltIn(row) ? { ...row, builtIn: true } : row;
                 if (row.kind !== 'agent-plugin') return summary;
                 const plugin = findCredentialPackage({ row, installed });
-                const declarations = plugin && await agentDeclarations({ plugin }).catch(() => undefined);
-                return { ...summary, admitted: declarations?.admitted ?? false };
+                const display = plugin && await agentCatalogDisplay({ plugin }).catch(() => undefined);
+                return { ...summary, admitted: display?.admitted ?? false, hasCredentialCards: display?.hasCredentialCards ?? false };
             }));
             return { ok: true, value: { ...page.value, items } };
         } }, options);
@@ -311,9 +311,17 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return overlay ? JSON.stringify(projectHostManifest({ manifest: JSON.parse(raw), overlay })) : raw;
     }
 
+    /** Catalog visibility uses the same validated manifest as the connection panel. */
+    async function agentCatalogDisplay(input: { plugin: InstalledAgentPlugin }) {
+        const raw = await credentialManifest(input);
+        const cards = parseCredentialCardManifest({ raw, pluginId: input.plugin.pluginId });
+        const declarations = await agentDeclarations({ ...input, raw }).catch(() => undefined);
+        return { admitted: declarations?.admitted ?? false, hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0 };
+    }
+
     /** Installed declarations are shared by catalog presentation and fresh runtime state. */
-    async function agentDeclarations(input: { plugin: InstalledAgentPlugin }) {
-        const manifest = z.record(z.string(), z.unknown()).parse(JSON.parse(await credentialManifest(input)));
+    async function agentDeclarations(input: { plugin: InstalledAgentPlugin; raw?: string }) {
+        const manifest = z.record(z.string(), z.unknown()).parse(JSON.parse(input.raw ?? await credentialManifest(input)));
         const extensions = z.object({ extensions: z.record(z.string(), z.unknown()) }).parse(manifest).extensions;
         const metadata = z.record(z.string(), z.unknown()).parse(extensions['io.github.ainsep.openmarketing']);
         const declaration = await agentCapabilities({ ...input, metadata });
