@@ -34,7 +34,7 @@ Tests written, not run: `campaign-translation.test.ts` covers leads/sales withou
 
 TYPECHECK: `corepack pnpm --dir content/agent-plugins/google-ads typecheck` — PASS, exit 0 on the one permitted corrective rerun. The first invocation found one TS7022 inference error in the new decimal matcher test; an explicit Outcome result annotation resolved it. No test, build, server typecheck, install, commit or push was run. Source review found a pre-existing geography-test issue at campaign-deployment.test.ts:154: repeated `invalid-geo` IDs can cause journal conflicts between invalid plans. Left unchanged under this job's strict scope; Coordinator should assign distinct IDs before fixture acceptance.
 
-Fingerprint: `shasum -a 256 io.github.ainsep.openmarketing/src/schemas.ts` = `cd0de4d65255610ec743c1eb46720b5289d8ce27b0702b3f329feff80962167d`, replaced in capabilities.json ×4, plugin.json ×4 and bindings/{search,reporting,stop,conversions}.v1.json ×1 each. Read-capability fingerprints are untouched.
+Fingerprint: `shasum -a 256 io.github.ainsep.openmarketing/src/schemas.ts` = `fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465`, replaced in capabilities.json ×4, plugin.json ×4 and bindings/{search,reporting,stop,conversions}.v1.json ×1 each. Read-capability fingerprints are untouched.
 
 DEFERRED: multi-ad/per-ad creative resolution and its server-test edit (server prepare remains sandbox `campaignFixture` only); Google-hosted forms pending form-content/asset-selection contract; other goal categories, custom goals, conversion-action creation and tCPA/tROAS; real preparation plus HTTP/om-tool/CLI/Studio closure and exact-plan validate/card binding. These changes do not make production launching available.
 

@@ -16,7 +16,7 @@
       "capabilityId": "campaign.activate-exact.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "38b1a8bbd7c65f734793afd752727edbda288e3262fe2f05f9f72177fc0136f9",
+      "schemaFingerprint": "ce052214ff285af7b9ee97f3e7b172b4cdcc75991d808c8ff734dadc25ceb624",
       "admitted": false,
       "effects": [
         "ad_spend"
