@@ -65,7 +65,7 @@ export function bindTracking(required: Dependencies) {
 
 /** Scoped binding supplies the sole connection reference; the existing host owns plugin admission. */
 async function campaignTag(required: Dependencies & { context: CallContext; campaignKey: CampaignKey; destinationUrl: string }, options?: CallOptions): Promise<Outcome<TrackingTagOutput>> {
-    const found = await required.accounts.find({ context: required.context, externalAccountId: required.campaignKey.accountId }, options);
+    const found = await required.accounts.find({ context: required.context, pluginId: required.campaignKey.pluginId, externalAccountId: required.campaignKey.accountId }, options);
     if (!found.ok) return found;
     const binding = found.value;
     if (!binding || binding.externalAccountId !== required.campaignKey.accountId || binding.scope.ownerId !== required.context.scope.ownerId

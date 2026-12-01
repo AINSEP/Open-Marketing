@@ -152,6 +152,13 @@ describe("Snapchat TOTAL reporting", () => {
   });
 });
 describe("Snapchat portable metadata", () => {
+  it("links the installed Snapchat skill to public setup and evidence", () => {
+    const skill = readFileSync(new URL("../../skills/snapchat-ads/SKILL.md", import.meta.url), "utf8");
+    expect(skill).toContain("](https://developers.snap.com/marketing-api/Ads-API/authentication)");
+    expect(skill).toContain("](https://developers.snap.com/marketing-api/Ads-API/ad-accounts)");
+    expect(skill).toContain("](https://developers.snap.com/marketing-api/Ads-API/measurement)");
+    expect(skill).not.toMatch(/README\.md|primary-sources\.json/);
+  });
   it("keeps manifest/capability effects, fingerprints, sole entry and exact pins consistent", () => {
     const root = new URL("../../", import.meta.url);
     const manifest = JSON.parse(readFileSync(new URL("plugin.json", root), "utf8"));

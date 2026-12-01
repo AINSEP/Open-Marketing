@@ -52,7 +52,7 @@ export function createRepository(required: { store: WorkspaceStore }, optional?:
 }
 
 /** Catch storage exceptions, and check cancellation before starting a write. @complexity O(1) indexed writes. */
-async function bindStored(required: { store: WorkspaceStore; binding: import("./types.js").AccountBinding }, optional?: CallOptions) {
+async function bindStored(required: { store: WorkspaceStore } & Parameters<WorkspaceStore["bind"]>[0], optional?: CallOptions) {
   if (optional?.signal?.aborted) return failure<import("./types.js").AccountBinding>({ code: "cancelled", message: "Workspace operation cancelled" });
   try { return await required.store.bind({ binding: required.binding }); }
   catch { return failure<import("./types.js").AccountBinding>({ code: "unavailable", message: "Workspace repository unavailable" }); }
@@ -62,7 +62,8 @@ async function findStored(required: { store: WorkspaceStore; input: import("zod"
   if (optional?.signal?.aborted) return failure<import("./types.js").AccountBinding | null>({ code: "cancelled", message: "Workspace operation cancelled" });
   try {
     if (!await required.store.hasWorkspace({ scope: required.input.context.scope })) return failure<import("./types.js").AccountBinding | null>({ code: "forbidden", message: "Workspace is not owned by this identity" });
-    return { ok: true as const, value: await required.store.find({ scope: required.input.context.scope, externalAccountId: required.input.externalAccountId }) };
+    const { context, ...account } = required.input;
+    return await required.store.find({ ...account, scope: context.scope });
   } catch { return failure<import("./types.js").AccountBinding | null>({ code: "unavailable", message: "Workspace repository unavailable" }); }
 }
 

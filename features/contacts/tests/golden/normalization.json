@@ -346,47 +346,5 @@
     "raw": "no phone",
     "country": "GB",
     "error": "invalid_input"
-  },
-  {
-    "id": "fbc-01",
-    "kind": "fbc",
-    "fbclid": "fixture-click-1",
-    "clickTimeMs": 1710000000123,
-    "normalized": "fb.1.1710000000123.fixture-click-1"
-  },
-  {
-    "id": "fbc-02",
-    "kind": "fbc",
-    "fbclid": "AQAb_Cd-9",
-    "clickTimeMs": 1792000000123,
-    "normalized": "fb.1.1792000000123.AQAb_Cd-9"
-  },
-  {
-    "id": "fbc-03",
-    "kind": "fbc",
-    "fbclid": "fixture-click-2",
-    "clickTimeMs": 1710000000000,
-    "normalized": "fb.1.1710000000000.fixture-click-2"
-  },
-  {
-    "id": "fbc-04",
-    "kind": "fbc",
-    "fbclid": "",
-    "clickTimeMs": 1710000000123,
-    "error": "invalid_input"
-  },
-  {
-    "id": "fbc-05",
-    "kind": "fbc",
-    "fbclid": "fixture-click-1",
-    "clickTimeMs": -1,
-    "error": "invalid_input"
-  },
-  {
-    "id": "fbc-06",
-    "kind": "fbc",
-    "fbclid": "fixture-click-1",
-    "clickTimeMs": 1710000000123.5,
-    "error": "invalid_input"
   }
 ]

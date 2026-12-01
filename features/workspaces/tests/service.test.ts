@@ -2,7 +2,9 @@ import type { ObserverEvent } from "@open-marketing/contracts";
 import { describe, expect, it } from "vitest";
 import { createWorkspaceService, createMemoryWorkspaceRepo, createMemoryIdentity, createMemoryWorkspaceObserver } from "../index.js";
 import type { CallContext, IdentityPort, WorkspaceRepoPort } from "../index.js";
-import { binding, ownerScope, connections, createIds, otherScope, sessions, unwrap, workspaces } from "./fixtures.js";
+import { binding as legacyBinding, ownerScope, connections, createIds, otherScope, sessions, unwrap, workspaces } from "./fixtures.js";
+
+const binding = { ...legacyBinding, pluginId: "fixture-plugin" };
 
 function createHarness(required: { identity?: IdentityPort; repo?: WorkspaceRepoPort } = {}) {
   let now = 100;

@@ -4,12 +4,25 @@ import type { YandexDirectInvocation } from "../src/index.js";
 import { account, campaign, configuration, fixture, invocation, now, report, tsv } from "./fixtures.js";
 import { dispatchSuite } from "./contract/dispatch-suite.js";
 
+function reportFixture(required: { body: string; accountProof?: Partial<typeof account>; currency?: string }) {
+  return fixture({ configuration: { ...configuration, currency: required.currency }, response: ({ headers }) =>
+    new Headers(headers).has("processingMode") ? new Response(required.body) : Response.json({ result: { Clients: [required.accountProof ?? account] } }) });
+}
+
 dispatchSuite({ name: "fixture", makeFixture: fixture });
 describe("Yandex read boundaries", () => {
-  it("uses the host fence and credential login rather than local admission or configured login", async () => {
-    const f = fixture({ configuration: { ...configuration, clientLogin: "ignored" } });
+  it("uses the host fence and matching credential login", async () => {
+    const f = fixture();
     expect(await createYandexDirectAdapter({ ...f.dependencies, admitted: () => false }).invoke(invocation())).toMatchObject({ ok: true });
     expect(new Headers(f.calls[0].init.headers).get("Client-Login")).toBe("fixture-login");
+  });
+  it("refuses a mismatched Yandex credential login before fetch", async () => {
+    const f = fixture({ configuration: { ...configuration, clientLogin: "different-login" } });
+    for (const input of [invocation(), invocation({ command: report })]) {
+      expect(await f.adapter.invoke(input)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    }
+    expect(f.calls).toHaveLength(0);
+    expect(f.effects).toHaveLength(0);
   });
   it("factory is inert; accountless connected/agency discovery uses credential Client-Login", async () => {
     const { accountId, clientLogin, currency, ...discovery } = configuration;
@@ -140,20 +153,31 @@ describe("Yandex read boundaries", () => {
 });
 describe("fixed Yandex TSV reports", () => {
   it("preserves exact micros, provider dates and provenance; full pages are potentially incomplete", async () => {
-    const f = fixture({ response: () => new Response(tsv) });
+    const f = reportFixture({ body: tsv });
     expect(await f.adapter.invoke(invocation({ command: { ...report, limit: 1 } }))).toMatchObject({ ok: true, value: { data: { source: "yandex_direct_reports", apiVersion: "v501", accountId: "123", currency: "RUB", retrievedAt: now, calendar: "provider", moneyUnit: "micros", includeVAT: false, potentiallyIncomplete: true, nextOffset: 1, rows: [{ Date: "2026-10-01", CampaignId: "456", Impressions: "9007199254740993", Clicks: "2", Cost: "12345678901234567890" }] } } });
-    const call = f.calls[0]; const headers = new Headers(call.init.headers);
+    expect(f.calls[0].url).toBe("https://api.direct.yandex.com/json/v501/clients");
+    const call = f.calls[1]; const headers = new Headers(call.init.headers);
     expect(call.url).toBe("https://api.direct.yandex.com/json/v501/reports");
     expect(headers.get("processingMode")).toBe("online"); expect(headers.has("returnMoneyInMicros")).toBe(false);
     expect(JSON.parse(String(call.init.body))).toMatchObject({ params: { ReportType: "CAMPAIGN_PERFORMANCE_REPORT", IncludeVAT: "NO", DateRangeType: "CUSTOM_DATE", Format: "TSV", FieldNames: ["Date", "CampaignId", "Impressions", "Clicks", "Cost"], Page: { Limit: 1, Offset: 0 }, SelectionCriteria: { Filter: [{ Field: "CampaignId", Operator: "IN", Values: ["456"] }] } } });
   });
+  it.each([
+    { accountProof: account, currency: "JPY", code: "forbidden" },
+    { accountProof: { ...account, ClientId: 999 }, currency: "RUB", code: "forbidden" },
+    { accountProof: { ...account, Login: "foreign-login" }, currency: "RUB", code: "forbidden" },
+    { accountProof: { ...account, Currency: undefined }, currency: "RUB", code: "protocol_mismatch" },
+  ])("rejects conflicting or unproven Yandex legacy report currency before reports %#", async ({ accountProof, currency, code }) => {
+    const f = reportFixture({ body: tsv, accountProof, currency });
+    expect(await f.adapter.invoke(invocation({ command: report }))).toMatchObject({ ok: false, error: { code } });
+    expect(f.calls.map(call => new URL(call.url).pathname)).toEqual(["/json/v501/clients"]);
+  });
   it("supports the fixed account view and preserves empty as no-data/access-unconfirmed", async () => {
-    const f = fixture({ response: () => new Response("Date\tImpressions\tClicks\tCost\n") });
+    const f = reportFixture({ body: "Date\tImpressions\tClicks\tCost\n", currency: "RUB" });
     expect(await f.adapter.invoke(invocation({ command: { kind: "report", view: "account", dateFrom: "2026-10-01", dateTo: "2026-10-31" } }))).toMatchObject({ ok: true, value: { data: { rows: [], availability: "no_data_access_unconfirmed", potentiallyIncomplete: false } } });
-    expect(JSON.parse(String(f.calls[0].init.body)).params.ReportType).toBe("ACCOUNT_PERFORMANCE_REPORT");
+    expect(JSON.parse(String(f.calls[1].init.body)).params.ReportType).toBe("ACCOUNT_PERFORMANCE_REPORT");
   });
   it.each([tsv + tsv.split("\n")[1] + "\n", tsv.replace("\t456\t", "\t789\t"), tsv.replace("2026-10-01\t", "2026-10-03\t"), tsv.replace("\t2\t", "\t--\t"), tsv.replace("CampaignId", "Arbitrary"), tsv.replace("\t2\t", "\t2.1\t")])("atomically rejects duplicate/foreign/out-of-window/malformed rows", async body => {
-    const f = fixture({ response: () => new Response(body) });
+    const f = reportFixture({ body });
     expect(await f.adapter.invoke(invocation({ command: report }))).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
   });
   it.each([{ ...report, dateFrom: "2026-02-30" }, { ...report, dateTo: "2026-11-01" }, { ...report, dateTo: "2026-09-30" }, { ...report, view: "account" as const }, { ...report, limit: 1001 }, { ...report, offset: 1000001 }])("rejects impossible/long/reversed windows, inconsistent views and over-cap pages before secrets", async command => {

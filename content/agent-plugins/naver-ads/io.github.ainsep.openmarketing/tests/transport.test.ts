@@ -62,6 +62,11 @@ describe("Naver read transport", () => {
     expect(query.get("ids")).toBe(campaign.nccCampaignId); expect(query.get("timeIncrement")).toBe("allDays");
     expect(JSON.parse(query.get("timeRange")!)).toEqual({ since: "2026-10-01", until: "2026-10-24" });
   });
+  it.each(["1.00000000000000001", "9007199254740991.1", "9007199254740992"])("rejects fractional or unsafe Naver legacy metric token %s before projection", async token => {
+    const payload = JSON.stringify(reportPage).replace('"salesAmt":3300', '"salesAmt":' + token);
+    const f = fixture({ response: () => new Response(payload) });
+    expect(await f.adapter.invoke(invocation({ command: reportCommand }))).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+  });
   it.each([{ body: { data: [] }, empty: true }, { body: { data: [{ ...reportPage.data[0], id: "cmp-foreign" }] }, empty: false }, { body: { data: [reportPage.data[0], reportPage.data[0]] }, empty: false }, { body: { data: [{ ...reportPage.data[0], salesAmt: 1.5 }] }, empty: false }, { body: {}, empty: false }])("distinguishes empty stats from invalid stats", async ({ body, empty }) => {
     const f = fixture({ response: () => Response.json(body) });
     const result = await f.adapter.invoke(invocation({ command: reportCommand }));

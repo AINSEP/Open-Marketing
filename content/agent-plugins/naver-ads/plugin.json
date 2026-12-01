@@ -19,8 +19,8 @@
         }
       ],"version": 1, "enabled": false, "admitted": false, "capabilities": [
       {"capabilityId":"campaign.read.v1","version":1,"pluginId":"naver-ads","schemaFingerprint":"fcdac11b32ecd8a7e0fa4d4bfef88308cc271a6506e4d79217084f6766868e85","admitted":false,"effects":["read"]},
-      {"capabilityId":"report.account-spend.v1","version":1,"pluginId":"naver-ads","schemaFingerprint":"36bd294ea1a26d89a754cbbd2c148021d2db4a65eee6e4119d3d21b4eba11a2d","admitted":false,"effects":["read"]},
-      {"capabilityId":"report.metrics.v1","version":1,"pluginId":"naver-ads","schemaFingerprint":"6a94ca7f4b9eca3de22e10a88cbb503e033ce754b664eb7d24da011db1f3abf2","admitted":false,"effects":["read"]},
-      {"capabilityId":"campaign.status.v1","version":1,"pluginId":"naver-ads","schemaFingerprint":"6a94ca7f4b9eca3de22e10a88cbb503e033ce754b664eb7d24da011db1f3abf2","admitted":false,"effects":["read"]}
+      {"capabilityId":"report.account-spend.v1","version":1,"pluginId":"naver-ads","schemaFingerprint":"0ef90a88f3cea7db0e565db0483a0aff696b1f080c74e6878767a955b41441e0","admitted":false,"effects":["read"]},
+      {"capabilityId":"report.metrics.v1","version":1,"pluginId":"naver-ads","schemaFingerprint":"a091d634bd77f1cea55ba5557ba66398ab6059076c0d952d6d951671cfb29179","admitted":false,"effects":["read"]},
+      {"capabilityId":"campaign.status.v1","version":1,"pluginId":"naver-ads","schemaFingerprint":"a091d634bd77f1cea55ba5557ba66398ab6059076c0d952d6d951671cfb29179","admitted":false,"effects":["read"]}
     ]}}
 }

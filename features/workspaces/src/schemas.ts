@@ -9,11 +9,11 @@ const workspaceContextSchema = callContextSchema.extend({ scope: workspaceScopeS
 /** Strict, bounded values at the identity/repository boundary. */
 export const sessionSchema = z.strictObject({ sessionId: idSchema });
 export const identitySchema = z.strictObject({ ownerId: idSchema, sessionId: idSchema });
-export const bindingSchema = z.strictObject({ id: idSchema, scope: workspaceScopeSchema, connectionId: idSchema, externalAccountId: idSchema });
+export const bindingSchema = z.strictObject({ id: idSchema, scope: workspaceScopeSchema, connectionId: idSchema, externalAccountId: idSchema, pluginId: idSchema.optional() });
 export const resolveSchema = z.strictObject({ session: sessionSchema, workspaceId: workspaceIdSchema });
 export const hasWorkspaceSchema = z.strictObject({ scope: workspaceScopeSchema });
-export const bindSchema = z.strictObject({ context: workspaceContextSchema, binding: bindingSchema });
-export const findSchema = z.strictObject({ context: workspaceContextSchema, externalAccountId: idSchema });
+export const bindSchema = z.strictObject({ context: workspaceContextSchema, binding: bindingSchema.required({ pluginId: true }) });
+export const findSchema = z.strictObject({ context: workspaceContextSchema, externalAccountId: idSchema, pluginId: idSchema.optional() });
 export const listBindingsSchema = z.strictObject({ context: workspaceContextSchema, query: pageQuerySchema });
 /** Parse adapter outcomes too: a TypeScript interface does not make I/O trusted. */
 export function outcomeSchema<T>(required: { value: z.ZodType<T> }) {

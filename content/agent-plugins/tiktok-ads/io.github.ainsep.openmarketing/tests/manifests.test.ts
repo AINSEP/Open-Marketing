@@ -17,6 +17,13 @@ function readJson(required: { path: string }): unknown {
 }
 
 describe("packaged TikTok metadata", () => {
+  it("links the installed TikTok skill to public setup and evidence", () => {
+    const skill = readFileSync(new URL("skills/tiktok-ads/SKILL.md", root), "utf8");
+    expect(skill).toContain("](https://business-api.tiktok.com/gateway/docs/index?doc_id=1738373141733378&");
+    expect(skill).toContain("](https://github.com/tiktok/tiktok-business-api-sdk/blob/main/python_sdk/docs/AccountManagementApi.md)");
+    expect(skill).toContain("](https://business-api.tiktok.com/gateway/docs/index?doc_id=1771100865818625&");
+    expect(skill).not.toMatch(/README\.md|primary-sources\.json/);
+  });
   it("uses Meta's portable v1.1 namespace and an empty server-loaded MCP configuration", () => {
     const manifest = manifestSchema.parse(readJson({ path: "plugin.json" }));
     expect(manifest.extensions["io.github.ainsep.openmarketing"]).toMatchObject({ version: 1, enabled: false, admitted: false });

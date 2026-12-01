@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "displayName": "Google Gemini",
       "version": 1,
       "provides": ["model"],
       "enabled": true,

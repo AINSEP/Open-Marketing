@@ -42,6 +42,7 @@ export interface SqlSession extends UnitOfWork {
 }
 
 export { mediaStatusSchema, mediaItemSchema, mediaPageSchema, mediaDetailsSchema } from './api/index.js';
+export { chatAttachmentsSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages, chatUploadKind, modelBrokerMaxBytes } from './api/index.js';
 export type { MediaItem, MediaPage, MediaDetails } from './api/index.js';
 export { assistantUsageSchema, assistantProviderSchema, modelProtocolSchema } from './api/index.js';
 export type { AssistantProvider, AssistantUsage, ModelProtocol } from './api/index.js';
@@ -64,7 +65,7 @@ export { cliRuntimeSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSc
 export type { CliRuntime, CliInventory, CliLaunch, CliLaunchAudit } from './api/index.js';
 export { cliDeclarationSchema } from './addons/index.js';
 export type { CliDeclaration } from './addons/index.js';
-export { cliFailureSchema } from './agent/index.js';
+export { cliFailureSchema, reportedUsageSchema } from './agent/index.js';
 export type { CliFailure } from './agent/index.js';
 
 export { cliHostEnvironmentSchema } from './agent/index.js';

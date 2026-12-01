@@ -41,11 +41,11 @@ export interface XDependencies {
 }
 type Prepared = { context: CallContext; operationId: string; command: ParsedCommand; configuration: ReadConfiguration; request: ReturnType<typeof encodeCommand>; effect: EffectEnvelope };
 
-/** Validate before credential access, then perform one server-fenced signed GET; never retry.
+/** Validate before credential access, then perform server-fenced signed reads; never retry.
  * @param required - Context, operation identity, closed command and server dependencies.
  * @returns A projected read result or a redacted typed boundary failure.
  * @example await invokeXAds({ context, operationId: "read-1", command: { kind: "list_accounts" }, dependencies });
- * @complexity O(b+n*m), b<=1MiB, n,m<=100; one credential access and one GET.
+ * @complexity O(b+n*m), b<=1MiB per response, n,m<=100; one credential access and at most two GETs.
  */
 export async function invokeXAds(required: { context: CallContext; operationId: string; command: XCommand; dependencies: XDependencies }, optional: CallOptions = {}): Promise<Outcome<XResult>> {
   if (optional.signal?.aborted) return failure({ code: "cancelled" });
@@ -77,14 +77,13 @@ function prepare(required: Parameters<typeof invokeRead>[0], optional: CallOptio
   const { context, operationId, command } = invocation.data;
   const config = configuration.data;
   if (context.scope.ownerId !== config.scope.ownerId || context.scope.workspaceId !== config.scope.workspaceId) return failure({ code: "forbidden" });
-  if (command.kind === "report" && !config.currency) return failure({ code: "invalid_input" });
   if ((command.kind === "report" || command.kind === "capability_daily") && command.entity === "ACCOUNT" && (command.entityIds.length !== 1 || command.entityIds[0] !== config.accountId)) return failure({ code: "forbidden" });
   const request = encodeCommand({ command, accountId: config.accountId });
   const effect: EffectEnvelope = { operationId, connectionId: config.connectionId, accountId: config.accountId, effects: ["read"], argumentsDigest: createHash("sha256").update(JSON.stringify(request)).digest("hex"), moneyExposure: null, requiredLimit: null };
   return { ok: true, value: { context, operationId, command, configuration: config, request, effect } };
 }
 
-/** The host callback may execute only once; current authority belongs to gateway, not pasted tokens. @complexity O(b), one lookup/GET. */
+/** The host callback may execute only once; current authority belongs to gateway, not pasted tokens. */
 async function dispatch(required: { prepared: Prepared; dependencies: XDependencies }, optional: CallOptions): Promise<Outcome<XResult>> {
   const { prepared, dependencies } = required;
   const credential = await resolveCredential({ dependencies, configuration: prepared.configuration }, optional);
@@ -138,14 +137,26 @@ function signingInputs(required: { dependencies: Pick<XDependencies, "clock" | "
   return { ok: true, value: { now, nonce } };
 }
 
-/** One fixed-origin GET; no redirects or retries, deadline covers streamed body consumption. @complexity O(b), b<=1MiB. */
+/** Fixed-origin reads; reports first verify campaign currency with the same signed transport. */
 async function sendRequest(required: { prepared: Prepared; dependencies: XDependencies; credential: Credential }, optional: CallOptions): Promise<Outcome<XResult>> {
   const { dependencies, prepared } = required;
-  const response = await requestXAds({ ...required, request: prepared.request, isCurrent: () => true }, optional);
+  const isCurrent = () => prepared.command.kind !== "report" || sameReadBinding({ current: dependencies.configuration, captured: prepared.configuration });
+  let configuration = prepared.configuration;
+  if (prepared.command.kind === "report") {
+    const accountId = configuration.accountId;
+    const currency = await readCurrency({ read: async ({ command }) => {
+      const response = await requestXAds({ ...required, request: encodeCommand({ command, accountId }), isCurrent }, optional);
+      return response.ok ? decodeEntityPage({ input: response.value.body, accountId, resource: "campaign" }) : response;
+    } });
+    if (!currency.ok) return currency;
+    if (configuration.currency !== undefined && configuration.currency !== currency.value) return failure({ code: "forbidden" });
+    configuration = { ...configuration, currency: currency.value };
+  }
+  const response = await requestXAds({ ...required, request: prepared.request, isCurrent }, optional);
   if (!response.ok) return response;
   const retrievedAt = dependencies.clock.now({});
   if (!epochSchema.safeParse(retrievedAt).success) return failure({ code: "invalid_input" });
-  const data = decodeData({ prepared, input: response.value.body, retrievedAt });
+  const data = decodeData({ prepared: { ...prepared, configuration }, input: response.value.body, retrievedAt });
   if (!data.ok) return data;
   return { ok: true, value: { operationId: prepared.operationId, status: "succeeded", data: data.value, rateLimit: response.value.rateLimit } };
 }
@@ -173,9 +184,17 @@ export async function requestXAds(required: { dependencies: Omit<XDependencies, 
 async function readResponse(required: { response: Response; request: WireRequest; signal: AbortSignal }): ReturnType<typeof requestXAds> {
   const { response, request, signal } = required;
   if (response.status !== 200 && !(request.method === "POST" && response.status === 201)) { await response.body?.cancel(); return httpFailure({ status: response.status }); }
-  const body = await readBody({ response, signal, request });
-  if (!body.ok) return body;
-  return { ok: true, value: { status: response.status, body: body.value, rateLimit: rateLimit({ response }) } };
+  const bytes = await readBody({ response, signal });
+  signal.throwIfAborted();
+  if (!bytes.ok) return bytes;
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.value);
+    // Metric arrays need source text even when a fractional token rounds to a safe integer.
+    const granularity = new URL(request.url).searchParams.get("granularity");
+    const numericTextKeys = granularity === "DAY" ? ["0", "1", "2", "3", "4", "5", "6"] : granularity === "TOTAL" ? ["0"] : undefined;
+    const body = parseExactIntegerJson({ text }, { numericTextKeys });
+    return body.ok ? { ok: true, value: { status: response.status, body: body.value, rateLimit: rateLimit({ response }) } } : body;
+  } catch { return failure({ code: "protocol_mismatch" }); }
 }
 
 /** Reject tainted pages as a whole; never follow a provider URL or leak unknown fields. @complexity O(n), n<=100. */
@@ -197,7 +216,7 @@ function decodeData(required: { prepared: Prepared; input: unknown; retrievedAt:
  * Stream errors/aborts propagate to sendRequest's redacted boundary; listener and lock are released.
  * @complexity O(b) time/space, b<=1MiB.
  */
-async function readBody(required: { response: Response; signal: AbortSignal; request: WireRequest }): Promise<Outcome<unknown>> {
+async function readBody(required: { response: Response; signal: AbortSignal }): Promise<Outcome<Buffer>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
   const reader = required.response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -216,9 +235,7 @@ async function readBody(required: { response: Response; signal: AbortSignal; req
       chunk = await reader.read();
     }
     required.signal.throwIfAborted();
-    // Daily arrays need original numeric text even when a fractional token rounds to a safe integer.
-    const daily = new URL(required.request.url).searchParams.get("granularity") === "DAY";
-    return parseExactIntegerJson({ text: Buffer.concat(chunks).toString("utf8") }, daily ? { numericTextKeys: ["0", "1", "2", "3", "4", "5", "6"] } : undefined);
+    return { ok: true, value: Buffer.concat(chunks) };
   } finally { required.signal.removeEventListener("abort", abort); reader.releaseLock(); }
 }
 

@@ -19,7 +19,12 @@ function fixture(required: { api?: Partial<StudioApiPort> } = {}) {
  return { host, api, session };
 }
 it('rejects malformed display payloads as typed failures without throwing', () => {
- const payloads: RunEvent['payload'][] = [{ type: 'message', message: { id: 'reply', role: 'assistant', text: 42 } }, { type: 'confirmation', card: {} }];
+ const payloads: RunEvent['payload'][] = [
+  { type: 'message', message: { id: 'reply', role: 'assistant', text: 42 } },
+  { type: 'confirmation', card: {} },
+  { type: 'tool_result', operationId: 'operation', result: { status: 'failed', error: { code: 'forbidden', message: 'Untrusted diagnostic' } } },
+  { type: 'tool_result', operationId: 'operation', result: { status: 'failed', error: { code: 'vendor_error', message: 'OM tool call failed.' } } },
+ ];
  for (const payload of payloads) {
   expect(parseStudioEvent({ input: event({ sequence: 1, payload }) })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
  }
@@ -84,6 +89,31 @@ it('displays actual tool completion and resolves a run-bound inline card', async
  const run = fixture({ api: source }); await run.session.send({ text: 'fixture' });
  expect(run.session.getSnapshot().tools).toEqual([{ operationId: card.operationId, name: 'fixture_tool', status: 'completed' }]);
  expect(run.session.getSnapshot().cards).toEqual([]); run.session.dispose(); f.session.dispose();
+});
+it('a replayed OM tool failure finishes the matching Studio row once', async () => {
+ const refused = event({ sequence: 2, kind: 'tool_result', payload: { type: 'tool_result', operationId: 'operation',
+  result: { status: 'failed', error: { code: 'forbidden', message: 'OM tool call failed.' } } } });
+ const run = fixture({ api: { async *events() {
+  yield { ok: true, value: event({ sequence: 1, kind: 'tool_requested', payload: {
+   type: 'tool_requested', call: { name: 'fixture_tool', input: {}, operationId: 'operation' },
+  } }) };
+  yield { ok: true, value: refused };
+  yield { ok: true, value: refused };
+  yield { ok: true, value: event({ sequence: 3, payload: { text: 'The answer continues.' } }) };
+  yield { ok: true, value: event({ sequence: 4, kind: 'ended', payload: {} }) };
+ } } });
+ const displayed: import('@jini-ai/chat').AgentEvent[] = [];
+ const done = Promise.withResolvers<void>();
+ try {
+  await run.session.transport.startRun({ history: [{ id: 'user', role: 'user', content: 'fixture' }], signal: new AbortController().signal },
+   { onEvent: value => displayed.push(value), onError: error => done.reject(error), onDone: () => done.resolve() });
+  await done.promise;
+  expect(displayed.filter(value => value.kind === 'tool_result')).toEqual([
+   { kind: 'tool_result', toolUseId: 'operation', content: 'OM tool call failed.', isError: true },
+  ]);
+  expect(run.session.getSnapshot().tools).toEqual([{ operationId: 'operation', name: 'fixture_tool', status: 'failed' }]);
+  expect(run.session.getSnapshot().status).toBe('complete');
+ } finally { run.session.dispose(); }
 });
 it('Stop voids run cards and ignores late success after server cancellation', async () => {
  const f = fixture(); const snapshot = await f.api.snapshot({}); if (!snapshot.ok) throw new Error('Fixture snapshot unavailable');

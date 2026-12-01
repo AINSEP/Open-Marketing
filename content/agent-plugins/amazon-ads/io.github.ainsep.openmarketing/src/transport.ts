@@ -4,12 +4,14 @@ import { scopeSchema, idSchema } from "@open-marketing/contracts";
 import type { CallOptions, Outcome } from "@open-marketing/contracts";
 import { commandSchema, encodeCommand, invocationSchema, providerIdSchema, vendorIdSchema } from "./commands.js";
 import type { ParsedCommand } from "./commands.js";
-import { dateSchema, decodeDownload, downloadLocation, readBytes, reportSchema, supportedReport } from "./reporting.js";
+import { dateSchema, decodeDownload, decodeJson, downloadLocation, readBytes, reportSchema, supportedReport } from "./reporting.js";
 import { failure } from "./ports.js";
 import type { AmazonAdsAdapter, AmazonDependencies, AmazonInvocation, AmazonResult } from "./ports.js";
 
 const region = z.enum(["NA", "EU", "FE"]);
-export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorIdSchema.nullable(), region });
+const currency = z.string().regex(/^[A-Z]{3}$/);
+const reportingBinding = z.strictObject({ profileId: vendorIdSchema, reportingAccountId: z.string().regex(/^[A-Za-z0-9._-]{1,128}$/), profileCurrency: currency, reportCurrency: currency });
+export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorIdSchema.nullable(), region, reporting: reportingBinding.optional() });
 const credentialSchema = z.strictObject({ clientId: z.string().min(1).max(256).regex(/^[\x21-\x7e]+$/), accessToken: z.string().min(1).max(8192).regex(/^[\x21-\x7e]+$/), expiresAt: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), region });
 type Credential = z.infer<typeof credentialSchema>;
 const origins = { NA: "https://advertising-api.amazon.com", EU: "https://advertising-api-eu.amazon.com", FE: "https://advertising-api-fe.amazon.com" } as const;
@@ -58,31 +60,38 @@ async function invoke(required: { dependencies: AmazonDependencies; input: Amazo
   const { dependencies, input } = required;
   try {
     if (optional?.signal?.aborted) return failure({ code: "cancelled" });
+    const command = commandSchema.parse(input.command);
+    const wire = encodeCommand({ command });
+    const { accountId, reporting } = dependencies.configuration;
+    const verified = reporting && reporting.profileId === accountId && reporting.profileCurrency === reporting.reportCurrency;
+    if (wire.path.startsWith("/reporting/") && !verified) return failure({ code: "forbidden" });
     const credential = await resolveCredential({ dependencies }, optional);
     if (!credential.ok) return credential;
     const current = beforeEgress({ dependencies, credential: credential.value }, optional);
     if (!current.ok) return current;
-    return exchange({ dependencies, input, credential: credential.value, command: commandSchema.parse(input.command) }, optional);
-  } catch { return failure({ code: "unavailable" }); }
+    return exchange({ dependencies, input, credential: credential.value, command, wire }, optional);
+  } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }); }
 }
 
 /** One attempted call; failures after report creation starts remain unknown. @complexity O(b+n). */
-async function exchange(required: { dependencies: AmazonDependencies; input: AmazonInvocation; credential: Credential; command: ParsedCommand }, optional?: CallOptions): Promise<Outcome<AmazonResult>> {
-  const { dependencies, input, credential, command } = required;
-  const wire = encodeCommand({ command });
+async function exchange(required: { dependencies: AmazonDependencies; input: AmazonInvocation; credential: Credential; command: ParsedCommand; wire: ReturnType<typeof encodeCommand> }, optional?: CallOptions): Promise<Outcome<AmazonResult>> {
+  const { dependencies, input, credential, command, wire } = required;
+  const { reporting, accountId, region } = dependencies.configuration;
   const headers: Record<string, string> = { Authorization: "Bearer " + credential.accessToken, "Amazon-Advertising-API-ClientId": credential.clientId, Accept: wire.media, "Content-Type": wire.media };
-  if (command.kind !== "list_accounts") headers["Amazon-Advertising-API-Scope"] = dependencies.configuration.accountId!;
+  if (command.kind !== "list_accounts") headers["Amazon-Advertising-API-Scope"] = accountId!;
+  if (wire.path.startsWith("/reporting/")) headers["Amazon-Ads-AccountId"] = reporting!.reportingAccountId;
   try {
-    const response = await dependencies.fetch(origins[dependencies.configuration.region] + wire.path, { method: wire.method, body: wire.body, headers, redirect: "error", signal: signal({ dependencies }, optional) });
-    const rejected = await rejection({ response });
+    const requestSignal = signal({ dependencies }, optional);
+    const response = await dependencies.fetch(origins[region] + wire.path, { method: wire.method, body: wire.body, headers, redirect: "error", signal: requestSignal });
+    const rejected = rejection({ response });
+    requestSignal.throwIfAborted();
     if (rejected) return responseFailure({ input, status: response.status, result: rejected });
-    const bytes = await readBytes({ response, max: 1048576 });
-    if (!bytes.ok) return uncertainResponse({ input, result: bytes });
-    const body: unknown = JSON.parse(bytes.value.toString("utf8"));
-    const decoded = await decode({ dependencies, credential, command, body }, optional);
+    const bytes = await readBytes({ response, max: 1048576, signal: requestSignal });
+    const body = bytes.ok ? decodeJson({ bytes: bytes.value }) : bytes;
+    const decoded = body.ok ? await decode({ dependencies, credential, command, body: body.value }, optional) : body;
     if (!decoded.ok) return uncertainResponse({ input, result: decoded });
     return { ok: true, value: { operationId: input.operationId, status: command.kind === "request_report" ? "acknowledged" : "succeeded", observedState: "unknown", data: decoded.value } };
-  } catch { return uncertainResponse({ input, result: failure({ code: "unavailable" }) }); }
+  } catch { return uncertainResponse({ input, result: failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }) }); }
 }
 
 /** Parse only the plugin's sealed JSON, honoring broker and pasted expiry. @complexity O(b), <=16KiB. */
@@ -123,9 +132,9 @@ function signal(required: { dependencies: AmazonDependencies }, optional?: CallO
   return optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
 }
 /** Only documented 200 responses accepted; 207 item-level outcomes fail closed. @complexity O(1). */
-async function rejection(required: { response: Response }): Promise<Outcome<never> | null> {
+function rejection(required: { response: Response }): Outcome<never> | null {
   if (required.response.status === 200) return null;
-  await required.response.body?.cancel();
+  void required.response.body?.cancel().catch(() => undefined);
   switch (required.response.status) {
     case 401: return failure({ code: "unauthenticated" });
     case 403: return failure({ code: "forbidden" });
@@ -171,11 +180,13 @@ async function download(required: { dependencies: AmazonDependencies; credential
   if (!location.ok) return location;
   const current = beforeEgress(required, optional);
   if (!current.ok) return current;
-  const response = await required.dependencies.fetch(location.value, { method: "GET", redirect: "error", credentials: "omit", signal: signal({ dependencies: required.dependencies }, optional) });
-  const rejected = await rejection({ response });
+  const requestSignal = signal({ dependencies: required.dependencies }, optional);
+  const response = await required.dependencies.fetch(location.value, { method: "GET", redirect: "error", credentials: "omit", signal: requestSignal });
+  const rejected = rejection({ response });
+  requestSignal.throwIfAborted();
   if (rejected) return rejected;
-  const bytes = await readBytes({ response, max: 1048576 });
-  return bytes.ok ? decodeDownload({ bytes: bytes.value, report }) : bytes;
+  const bytes = await readBytes({ response, max: 1048576, signal: requestSignal });
+  return bytes.ok ? decodeDownload({ bytes: bytes.value, report, currency: required.dependencies.configuration.reporting!.profileCurrency }) : bytes;
 }
 function page(required: { parsed: { success: boolean; data?: Record<string, unknown>[] }; key: string; nextToken?: string | null }): Outcome<unknown> {
   if (!required.parsed.success || !required.parsed.data) return failure({ code: "protocol_mismatch" });
@@ -200,14 +211,16 @@ export async function requestDeployment(required: { dependencies: AmazonDependen
     const current = beforeEgress({ dependencies, credential: credential.value }, optional);
     if (!current.ok) return current;
     const media = { campaigns: "application/vnd.spCampaign.v3+json", adGroups: "application/vnd.spAdGroup.v3+json", productAds: "application/vnd.spProductAd.v3+json" }[resource];
+    const requestSignal = signal({ dependencies }, optional);
     const response = await dependencies.fetch(origins[dependencies.configuration.region] + "/sp/" + resource + (required.read ? "/list" : ""), {
-      method: "POST", body, redirect: "error", signal: signal({ dependencies }, optional),
+      method: "POST", body, redirect: "error", signal: requestSignal,
       headers: { Authorization: "Bearer " + credential.value.accessToken, "Amazon-Advertising-API-ClientId": credential.value.clientId, "Amazon-Advertising-API-Scope": dependencies.configuration.accountId!, Accept: media, "Content-Type": media },
     });
-    const bytes = await readBytes({ response, max: 1048576 });
+    const bytes = await readBytes({ response, max: 1048576, signal: requestSignal });
     if (!bytes.ok) return bytes;
-    return { ok: true, value: { status: response.status, body: JSON.parse(bytes.value.toString("utf8")) as unknown } };
-  } catch { return failure({ code: "unavailable" }); }
+    const decoded = decodeJson({ bytes: bytes.value });
+    return decoded.ok ? { ok: true, value: { status: response.status, body: decoded.value } } : decoded;
+  } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }); }
   finally {
     const { correlationId, traceId, runId } = required.context;
     try { dependencies.observer.observe({ operation: "amazon-ads.deployment." + resource, outcome: "attempted", correlationId, traceId, runId }); }

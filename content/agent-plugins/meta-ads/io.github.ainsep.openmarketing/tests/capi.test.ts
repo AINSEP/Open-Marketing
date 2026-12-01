@@ -48,12 +48,17 @@ describe("typed Meta CAPI backend", () => {
     expect((await f.backend.deliver({ ...conversion, event: { ...conversion.event, identifiers: { ...conversion.event.identifiers, fbclid: "fixture-click", click_time_ms: clickTime, fbc } } })).ok).toBe(true);
     expect(f.calls[0].payload.data[0].user_data.fbc).toBe(fbc);
   });
-  it("supports paired click attribution as the match identifier without contact digests", () => {
-    expect(mapMetaIdentifiers({ input: { fbclid: "fixture-click", click_time_ms: "1234567890000", client_user_agent: "FixtureBrowser", event_source_url: "https://example.com/signup" } })).toEqual({ ok: true, value: { sourceUrl: "https://example.com/signup", userData: { fbc: "fb.1.1234567890000.fixture-click", client_user_agent: "FixtureBrowser" } } });
+  it.each([
+    ["fixture-click-1", "1710000000123", "fb.1.1710000000123.fixture-click-1"],
+    ["AQAb_Cd-9", "1792000000123", "fb.1.1792000000123.AQAb_Cd-9"],
+    ["fixture-click-2", "1710000000000", "fb.1.1710000000000.fixture-click-2"],
+  ])("supports paired click attribution as the match identifier without contact digests (%s)", (fbclid, click_time_ms, fbc) => {
+    expect(mapMetaIdentifiers({ input: { fbclid, click_time_ms, client_user_agent: "FixtureBrowser", event_source_url: "https://example.com/signup" } })).toEqual({ ok: true, value: { sourceUrl: "https://example.com/signup", userData: { fbc, client_user_agent: "FixtureBrowser" } } });
   });
   it.each([
     { fbclid: "fixture-click" },
     { click_time_ms: String(now - 10000) },
+    { fbclid: "", click_time_ms: String(now - 10000) },
     { fbclid: "fixture-click", click_time_ms: "-1" },
     { fbclid: "fixture-click", click_time_ms: "1.5" },
     { fbclid: "fixture-click", click_time_ms: "01" },

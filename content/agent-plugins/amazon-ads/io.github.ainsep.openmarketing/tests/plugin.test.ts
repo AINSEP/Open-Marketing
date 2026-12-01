@@ -2,9 +2,18 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { amazonAdsTools, commandSchema } from "../src/index.js";
-import { campaign, completedReport, credential, fixture, invocation, memoryFixture, now, profile, report, reportId, requestReport, row } from "./fixtures.js";
+import { amazonAdsTools, commandSchema, createAmazonAdsAdapter } from "../src/index.js";
+import type { AmazonConfiguration } from "../src/index.js";
+import { campaign, completedReport, credential, fixture as baseFixture, invocation, memoryFixture, now, profile, report, reportId, requestReport, row } from "./fixtures.js";
 import { dispatchSuite } from "./contract/dispatch-suite.js";
+
+const verifiedReporting = { profileId: "123", reportingAccountId: "amzn1.fixture-report-account", profileCurrency: "USD", reportCurrency: "USD" };
+function fixture(required: Parameters<typeof baseFixture>[0] & { reporting?: AmazonConfiguration["reporting"] | null } = {}) {
+  const f = baseFixture(required);
+  const reporting = required.reporting === null ? undefined : required.reporting ?? verifiedReporting;
+  const adapter = createAmazonAdsAdapter({ ...f.dependencies, configuration: { ...f.dependencies.configuration, reporting } });
+  return { ...f, adapter };
+}
 
 dispatchSuite({ name: "memory account boundary", makeFixture: memoryFixture });
 dispatchSuite({ name: "real transport account boundary", makeFixture: fixture });
@@ -75,6 +84,46 @@ describe("Amazon R1", () => {
     expect(JSON.parse(String(f.calls[0]!.init.body))).toEqual({ startDate: requestReport.startDate, endDate: requestReport.endDate, configuration });
     expect(amazonAdsTools.find(tool => tool.name === "request_report")!.effect).toBe("write");
   });
+  it("requires an independently bound Amazon reporting account and matching report currency", async () => {
+    const command = { kind: "download_report", reportId } as const;
+    for (const reporting of [null, { ...verifiedReporting, profileId: "999" }, { ...verifiedReporting, reportCurrency: "EUR" }]) {
+      const f = fixture({ reporting });
+      expect(await f.adapter.invoke(invocation({ command }))).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      expect(f.calls).toHaveLength(0);
+    }
+    const f = fixture({ response: ({ index }) => index < 4 ? Response.json(completedReport) : new Response(gzipSync(JSON.stringify([row]))) });
+    expect(await f.adapter.invoke(invocation({ command: requestReport }))).toMatchObject({ ok: true, value: { status: "acknowledged" } });
+    expect(await f.adapter.invoke(invocation({ command: { kind: "get_report", reportId } }))).toMatchObject({ ok: true });
+    expect(await f.adapter.invoke(invocation({ command }))).toMatchObject({ ok: true, value: { data: { currency: "USD", rows: [row] } } });
+    expect(f.calls).toHaveLength(4);
+    for (const call of f.calls.slice(0, 3)) {
+      const headers = new Headers(call.init.headers);
+      expect(headers.get("Amazon-Advertising-API-Scope")).toBe("123");
+      expect(headers.get("Amazon-Ads-AccountId")).toBe(verifiedReporting.reportingAccountId);
+    }
+    expect(f.calls[3].init.headers).toBeUndefined();
+  });
+  it("distinguishes malformed Amazon read JSON from an unknown report create", async () => {
+    const f = fixture({ response: () => new Response("{") });
+    expect(await f.adapter.invoke(invocation({ command: { kind: "get_report", reportId } }))).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    expect(await f.adapter.invoke(invocation({ command: requestReport }))).toMatchObject({ ok: true, value: { status: "unknown" } });
+    expect(f.calls).toHaveLength(2);
+  });
+  it.each(["get_report", "download_report", "request_report"] as const)("cancels a pending Amazon %s body and preserves create uncertainty", async kind => {
+    const caller = new AbortController();
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull() { caller.abort(); },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const f = fixture({ response: ({ index }) => kind === "download_report" && index === 1 ? Response.json(completedReport) : new Response(body) });
+    const command = kind === "request_report" ? requestReport : { kind, reportId };
+    const result = await f.adapter.invoke(invocation({ command }), { signal: caller.signal });
+    expect(result).toMatchObject(kind === "request_report" ? { ok: true, value: { status: "unknown" } } : { ok: false, error: { code: "cancelled" } });
+    expect(cancelled).toBe(true);
+    expect(body.locked).toBe(false);
+    expect(f.calls).toHaveLength(kind === "download_report" ? 2 : 1);
+  });
   it("keeps uncertain report requests unknown without retries", async () => {
     const f = fixture({ response: () => { throw new Error(credential.accessToken); } });
     expect(await f.adapter.invoke(invocation({ command: requestReport }))).toEqual({ ok: true, value: { operationId: "operation", status: "unknown", observedState: "unknown", data: null } });
@@ -126,13 +175,34 @@ describe("Amazon R1", () => {
     const f = fixture({ response: ({ index }) => index === 1 ? Response.json(completedReport) : new Response(bytes) });
     expect((await f.adapter.invoke(invocation({ command: { kind: "download_report", reportId } }))).ok).toBe(false);
   });
+  it("rejects duplicate Amazon SP rows after normalizing IDs", async () => {
+    const duplicate = { ...row, campaignId: Number(row.campaignId), adGroupId: Number(row.adGroupId) };
+    const distinct = { ...row, date: "2026-10-02" };
+    const command = { kind: "download_report", reportId } as const;
+    const f = fixture({ response: ({ index }) => index % 2 === 1 ? Response.json(completedReport) : new Response(gzipSync(JSON.stringify([row, index === 2 ? duplicate : distinct]))) });
+    expect(await f.adapter.invoke(invocation({ command }))).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    expect(await f.adapter.invoke(invocation({ command }))).toMatchObject({ ok: true, value: { data: { rows: [row, distinct] } } });
+  });
+  it("rejects invalid UTF-8 in Amazon JSON and preserves multilingual profile names", async () => {
+    const name = "東京 São Paulo";
+    const payload = JSON.stringify([{ ...profile, accountInfo: { ...profile.accountInfo, name } }]);
+    const bad = Buffer.from(payload.replace(name, "badÿ"), "latin1");
+    const f = fixture({ response: ({ index }) => new Response(index === 1 ? bad : payload) });
+    expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: true, value: { data: { items: [{ accountInfo: { name } }] } } });
+  });
+  it("rejects invalid UTF-8 in a gzipped Amazon report string", async () => {
+    const body = Buffer.from(JSON.stringify([{ ...row, ignored: "badÿ" }]), "latin1");
+    const f = fixture({ response: ({ index }) => index === 1 ? Response.json(completedReport) : new Response(gzipSync(body)) });
+    expect(await f.adapter.invoke(invocation({ command: { kind: "download_report", reportId } }))).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+  });
   it("caps streamed ordinary responses without trusting Content-Length", async () => {
     const f = fixture({ response: () => new Response("x".repeat(1048577), { headers: { "Content-Length": "1" } }) });
     expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: false, error: { code: "limit_exceeded" } });
   });
   it("requests and downloads the SB purchased-product preset without spend metrics", async () => {
     const configuration = { adProduct: "SPONSORED_BRANDS", groupBy: ["purchasedAsin"], columns: ["adGroupName", "campaignName", "purchasedAsin", "productName", "sales14d", "orders14d", "date"], reportTypeId: "sbPurchasedProduct", timeUnit: "DAILY", format: "GZIP_JSON" };
-    const sb = { campaignName: "Fixture campaign", adGroupName: "Fixture group", purchasedAsin: "B012345678", productName: "Fixture product", date: "2026-10-01", sales14d: 4.5, orders14d: 1 };
+    const sb = { campaignName: "Fixture campaign", adGroupName: "Fixture group", purchasedAsin: "B012345678", productName: "製品 São Paulo", date: "2026-10-01", sales14d: 4.5, orders14d: 1 };
     const f = fixture({ response: ({ index }) => index < 3 ? Response.json({ ...completedReport, configuration }) : new Response(gzipSync(JSON.stringify([sb]))) });
     expect(await f.adapter.invoke(invocation({ command: { ...requestReport, preset: "sbPurchasedProduct" } }))).toMatchObject({ ok: true, value: { status: "acknowledged" } });
     expect(JSON.parse(String(f.calls[0]!.init.body)).configuration).toEqual(configuration);

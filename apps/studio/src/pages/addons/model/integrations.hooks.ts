@@ -98,7 +98,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
         required.api.addons.integrations({ query: { limit: 100, cursor: input.cursor }, signal: input.signal }),
         required.api.addons.list({ query: { kind: 'agent-plugin', limit: 100 }, signal: input.signal }).then(installed => {
           if (installed.ok && mounted.current && !input.signal?.aborted && epoch === readEpoch.current) {
-            setPlugins(installed.value.items.map(row => ({ id: row.id, name: addonName({ name: row.name }) })).sort((a, b) => a.name.localeCompare(b.name)));
+            setPlugins(installed.value.items.map(row => ({ id: row.id, name: addonName(row) })).sort((a, b) => a.name.localeCompare(b.name)));
           }
           return installed;
         }),

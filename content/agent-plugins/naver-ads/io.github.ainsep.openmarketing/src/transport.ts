@@ -106,9 +106,10 @@ function parseCredential(required: { input: unknown }): Outcome<Credential> {
  */
 async function request(required: { dependencies: NaverDependencies; configuration: Configuration; command: ParsedCommand; credential: Credential }, optional?: CallOptions): Promise<Outcome<unknown>> {
   const { dependencies, configuration, command, credential } = required;
-  return requestWire({ dependencies, accountId: command.kind === "list_accounts" ? credential.customerId : configuration.accountId, credential, wire: encodeCommand({ command }) }, optional);
+  const numericTextKeys = command.kind === "report" ? ["impCnt", "clkCnt", "salesAmt"] : undefined;
+  return requestWire({ dependencies, accountId: command.kind === "list_accounts" ? credential.customerId : configuration.accountId, credential, wire: encodeCommand({ command }), numericTextKeys }, optional);
 }
-/** Shared HMAC GET; only canonical reads request exact metric tokens or missing-ID handling.
+/** Shared HMAC GET with exact metric tokens and canonical missing-ID handling.
  * All routes are constructed inside the plugin. O(b) time/space, response<=1MiB, no retries.
  */
 async function requestWire(required: { dependencies: Pick<NaverDependencies, "fetch" | "clock"> & Partial<Pick<NaverDependencies, "createDeadline">>; accountId: string; credential: Credential;

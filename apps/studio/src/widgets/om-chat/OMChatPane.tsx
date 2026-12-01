@@ -1,5 +1,5 @@
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
-import { ChatSettingsDialog, JiniChatProvider, ConversationList } from '@jini-ai/chat/react';
+import { ChatSettingsDialog, JiniChatProvider, ConversationList, ConversationTitle } from '@jini-ai/chat/react';
 import { RemixIcon } from '@jini-ai/ui';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
@@ -21,24 +21,29 @@ function FallbackChatPane(props: OMChatPaneProps) {
 }
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
   return <>
-    <ChatFab buttonRef={chat.buttonRef} open={props.open} toggle={chat.toggle} />
-    <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.tokenPaste.click}>
-      <JiniChatProvider transport={props.session.transport} extEventRendererRegistry={chat.registry}>
+    <ChatFab {...chat.fab} open={props.open} />
+    <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
+      <JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
         <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
           emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
-          header={<ChatHeader props={props} chat={chat} />}
+          header={<ChatHeader chat={chat} />}
           leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
-          footer={<div className="om-chat-status" role="status">{chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}</div>} />
+          footer={<div className="om-chat-status" role="status">
+            {chat.attachmentNotice && <div className="jini-chat-pane__error" role="alert">{chat.attachmentNotice}</div>}
+            {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
+          </div>} />
         <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
       </JiniChatProvider>
     </aside>
   </>;
 }
-function ChatHeader({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
+function ChatHeader({ chat }: { chat: OMChatPaneModel }) {
   return <header className="jini-chat-pane__header om-chat-header">
-    <div className="jini-chat-pane__heading"><h2 className="jini-chat-pane__title" title={chat.title}>{chat.title}</h2></div>
+    <div className="jini-chat-pane__heading"><h2 className="jini-chat-pane__title" title={chat.title}>{chat.state.conversationId
+      ? <ConversationTitle key={chat.state.conversationId} title={chat.history.title} displayTitle={chat.title} onRename={chat.history.renameActive} disabled={chat.busy} />
+      : chat.title}</h2></div>
     {chat.subagents && <span className="om-chat-subagents" role="img" tabIndex={0} aria-label="This chat can use subagents" title="This chat can use subagents"><RemixIcon name="group-line" size={18} /></span>}
-    <div className="om-chat-history"><ConversationList conversations={chat.history.items} activeConversationId={chat.state.conversationId} onSelect={chat.history.select} onCreate={chat.history.create} onRename={chat.history.rename} onDelete={chat.history.remove} onSearch={chat.history.search} createDisabled={chat.busy} triggerLabel="Chat history" /></div>
+    <div className="om-chat-history"><ConversationList conversations={chat.history.items} activeConversationId={chat.state.conversationId} onSelect={chat.history.select} onCreate={chat.history.create} onRename={chat.history.rename} onDelete={chat.history.remove} onSearch={chat.history.search} createDisabled={chat.busy} emptyState={chat.history.emptyState} triggerLabel="Chat history" /></div>
     <button className="om-chat-icon" type="button" onClick={chat.settings.show} aria-label="Chat settings" title="Chat settings"><RemixIcon name="settings-3-line" size={18} /></button>
     <button className="om-chat-icon" type="button" onClick={chat.toggle} aria-label="Close assistant" title="Close assistant"><RemixIcon name="close-line" size={18} /></button>
   </header>;
@@ -52,6 +57,6 @@ function renderPlugin(plugin: OMChatPaneModel['selectedPlugins'][number]) {
 
 /** API effort remains selectable while Jini owns the local/API and model menus. */
 function ServerEffort({ chat }: { chat: OMChatPaneModel }) {
- return chat.serverEffort?.options.length ? <label className="om-chat-effort">Reasoning <select aria-label="Server model reasoning" value={chat.serverEffort.value} onChange={chat.serverEffort.change} disabled={chat.busy}>{chat.serverEffort.options.map(renderEffort)}</select></label> : null;
+ return chat.serverEffort?.options.length ? <label className="om-chat-effort">Reasoning <select aria-label="Server model reasoning" value={chat.serverEffort.value} onChange={chat.serverEffort.change} disabled={chat.serverEffort.disabled}>{chat.serverEffort.options.map(renderEffort)}</select></label> : null;
 }
 function renderEffort(option: { id: string; label: string }) { return <option key={option.id} value={option.id}>{option.label}</option>; }

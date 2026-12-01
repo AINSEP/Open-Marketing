@@ -1,6 +1,7 @@
 import { handleAddonRequest } from './addons.js';
 import { handleIntegrationRequest } from './integrations.js';
 import type { MediaLibrary } from '@open-marketing/media-library';
+import type { ChatMedia } from '../composition/catalog.js';
 import type { InspectableAddons } from './addons.js';
 import type { Integrations } from '../integrations.js';
 /** Owner HTTP translation. Authentication/scope are supplied by the local server dispatcher. */
@@ -13,7 +14,7 @@ import type { FrontendSessions } from './frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
 import { surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { ClockPort, IdPort } from '@open-marketing/contracts';
-import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
+import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
 import type { ApproverRef, CallContext, CallOptions, Money, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
@@ -46,7 +47,7 @@ export interface OwnerServices {
     runs?: Omit<OwnerRunPort, 'start'> & {
         start(required: Parameters<OwnerRunPort['start']>[0], optional?: Omit<AssistantRunRequest, 'prompt'>): ReturnType<OwnerRunPort['start']>;
     };
-    media?: Pick<MediaLibrary, 'uploadImage'>;
+    media?: Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ChatMedia, 'uploadAttachment' | 'rollbackAttachments'>>;
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
     addons?: InspectableAddons;
@@ -264,6 +265,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'POST /api/safety/halt': return halt(required);
         case 'POST /api/alerts/acknowledge': return acknowledgeAlert(required);
         case 'POST /api/attachments': return uploadAttachment(required);
+        case 'DELETE /api/attachments': return rollbackAttachments(required);
         case 'GET /api/media': return required.services.mediaLibrary ? listOwnerMedia({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
         case 'POST /api/runs': return startRun(required);
         case 'GET /api/conversations': return conversationList(required);
@@ -336,21 +338,45 @@ async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
 
 function mediaUnavailable(): HttpResponse { return { status: 503, body: localFailure({ message: 'Media unavailable on this server' }) }; }
 
-/** Owner authentication precedes this lazy raw read. Sniffed media admission ignores Content-Type.
- * @complexity One <=1 MiB upload, no retry; fixed failures never include filenames or upstream text.
+/** Owner authentication precedes this lazy raw read. File format admission ignores Content-Type.
+ * @complexity One bounded upload, no retry; fixed failures never include filenames or upstream text.
  */
 async function uploadAttachment(required: OwnerInput): Promise<HttpResponse> {
-    const query = parseBoundary({ schema: z.strictObject({ name: chatAttachmentSchema.shape.name }), input: required.request.query ?? {} });
+    const query = parseBoundary({ schema: z.strictObject({ name: chatAttachmentSchema.shape.name, batch: idSchema.optional(),
+        kind: z.literal('document').optional() }), input: required.request.query ?? {} });
     if (!query.ok) return respond({ outcome: localFailure({ code: 'invalid_input', message: 'Invalid attachment.' }), schema: chatAttachmentSchema });
     if (!required.services.media || !required.request.readRawBody) return respond({ outcome: localFailure({ message: 'Image upload unavailable' }), schema: chatAttachmentSchema });
+    const kind = chatUploadKind(query.value);
     const bytes = await required.request.readRawBody({});
-    if (!bytes.ok) return respond({ outcome: bytes, schema: chatAttachmentSchema });
-    if (!bytes.value.length || bytes.value.length > 25_000_000) return respond({ outcome: localFailure({ code: 'limit_exceeded', message: 'Image exceeds the 25 MB limit' }), schema: chatAttachmentSchema });
-    const asset = await required.services.media.uploadImage({ context: required.context, bytes: bytes.value, filename: query.value.name,
-        contentTypes: ['image/png', 'image/jpeg', 'image/webp'] }, { signal: required.request.signal });
-    if (!asset.ok) return respond({ outcome: localFailure({ code: asset.error.code,
-        message: uploadRefusalCodes.has(asset.error.code) ? asset.error.message : 'Image upload unavailable' }), schema: chatAttachmentSchema });
-    return respond({ outcome: { ok: true, value: { path: asset.value.record.id, name: query.value.name, kind: 'image' as const, size: bytes.value.length } }, schema: chatAttachmentSchema });
+    if (!bytes.ok) {
+        if (query.value.batch) await required.services.media.rollbackAttachments?.({ context: required.context, batchId: query.value.batch });
+        return respond({ outcome: bytes, schema: chatAttachmentSchema });
+    }
+    const input = { context: required.context, bytes: bytes.value, filename: query.value.name, contentTypes: ['image/png', 'image/jpeg', 'image/webp'] };
+    const options = { signal: required.request.signal };
+    const provisional = query.value.batch !== undefined || kind === 'document';
+    const upload = provisional ? required.services.media.uploadAttachment?.({ ...input, kind, batchId: query.value.batch }, options)
+        : required.services.media.uploadImage(input, options);
+    return Promise.resolve(upload).then(asset => {
+        const unavailable = kind === 'document' ? 'Document upload unavailable' : 'Image upload unavailable';
+        if (!asset) return respond({ outcome: localFailure({ message: unavailable }), schema: chatAttachmentSchema });
+        if (!asset.ok) return respond({ outcome: localFailure({ code: asset.error.code,
+            message: uploadRefusalCodes.has(asset.error.code) ? asset.error.message : unavailable }), schema: chatAttachmentSchema });
+        return respond({ outcome: { ok: true, value: { path: asset.value.record.id, name: asset.value.record.originalFilename ?? query.value.name,
+            kind: kind === 'document' ? 'file' as const : 'image' as const, size: bytes.value.length } }, schema: chatAttachmentSchema });
+    });
+}
+
+/** Validate Jini's cleanup envelope and roll back the full batch, including responses lost in transit. */
+async function rollbackAttachments(required: OwnerInput): Promise<HttpResponse> {
+    const schema = z.strictObject({ batchId: idSchema, paths: z.array(idSchema).max(chatMaxAttachments) });
+    const result = z.strictObject({ rolledBack: z.literal(true) });
+    const body = await requestBody(required);
+    if (!body.ok) return respond({ outcome: body, schema: result });
+    const parsed = parseBoundary({ schema, input: body.value });
+    if (!parsed.ok) return respond({ outcome: parsed, schema: result });
+    const cleanup = await required.services.media?.rollbackAttachments?.({ context: required.context, batchId: parsed.value.batchId });
+    return respond({ outcome: cleanup?.ok ? { ok: true, value: { rolledBack: true } } : cleanup ?? localFailure({ message: 'Attachment rollback unavailable' }), schema: result });
 }
 
 /** Owner prompts are bounded plain text; the server creates all IDs, scope and grants. */

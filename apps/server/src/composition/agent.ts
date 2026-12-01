@@ -12,7 +12,7 @@ import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns } from '../runs.js';
 import type { OwnerRunPort } from '../ports.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema } from '@open-marketing/contracts';
+import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
@@ -155,12 +155,16 @@ function validEvent(required: { run: LocalRun; event: RunEvent }): boolean {
         && (run.mode === 'sandbox' ? sandboxEvent.safeParse({ kind: event.kind, payload: event.payload }).success : validModelPayload({ event }));
 }
 
+const modelEndedPayloadSchema = z.strictObject({ usage: reportedUsageSchema.optional() });
+const modelErrorPayloadSchema = modelEndedPayloadSchema.extend({ code: z.literal('unavailable') });
+
 /** Model display events use the shared payload contracts; tool execution stays in R3. */
 function validModelPayload(required: { event: RunEvent }): boolean {
     const { kind, payload } = required.event;
     switch (kind) {
         case 'delta': return z.strictObject({ text: z.string().max(65536) }).safeParse(payload).success;
-        case 'error': return cliFailureSchema.safeParse(payload).success || sandboxEvent.safeParse({ kind, payload }).success;
+        case 'ended': return modelEndedPayloadSchema.safeParse(payload).success;
+        case 'error': return cliFailureSchema.safeParse(payload).success || modelErrorPayloadSchema.safeParse(payload).success;
         case 'tool_requested': return toolRequestedPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
         case 'tool_result': return toolResultPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
         default: return sandboxEvent.safeParse({ kind, payload }).success;
@@ -302,6 +306,14 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             if (!run.ok) return run;
             return required.persistence ? required.persistence.context({ grant }) : { ok: true, value: { mode: 'local-sandbox' } };
         },
+        async document(input) {
+            const run = currentGrant(input);
+            if (!run.ok) return run;
+            if (!required.persistence?.document) return failure({ code: 'unavailable', message: 'Run document unavailable' });
+            const result = await required.persistence.document(input);
+            const current = currentGrant(input);
+            return current.ok ? result : current;
+        },
         async record(input) { const run = currentGrant(input); return run.ok ? record(input) : run; },
     };
 
@@ -349,7 +361,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             if (!capacity.ok) return capacity;
             if (required.persistence) return required.persistence.start({ context, prompt, conversationId: options.conversationId, attachments: options.attachments,
                 launch: input => begin({ ...input, context, prompt, frontendSessionId: options.frontendSessionId, frontendBindToken: options.frontendBindToken }) });
-            if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send images.' });
+            if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
             return begin({ context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + runDeadlineMs });
         },
         async events(input) {

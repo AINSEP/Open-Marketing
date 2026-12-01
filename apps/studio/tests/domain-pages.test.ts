@@ -249,12 +249,21 @@ function launchEvidence() {
 it('preserves paused, draft, partial failure and unknown references without interpreting them as live delivery', () => {
   const evidence = launchEvidence();
   expect(parseLaunchOutcomes({ input: evidence })).toMatchObject({ status: 'Partial deployment · reconcile unresolved destinations', rows: [
-    { vendor: 'google ads', status: 'Created · paused' }, { vendor: 'linkedin ads', status: 'Unknown · reconciling', references: expect.stringContaining('partial-ref') },
+    { vendor: 'Google Ads', status: 'Created · paused' }, { vendor: 'Linkedin Ads', status: 'Unknown · reconciling', references: expect.stringContaining('partial-ref') },
   ] });
   const draft = { ...evidence, complete: true, entities: [{ operationId: 'google-child', entityId: 'google-ref', state: 'draft' }], outcomes: [evidence.outcomes[0]] };
   expect(parseLaunchOutcomes({ input: { status: 'submitted', hierarchy: draft, outcomes: draft.outcomes } })?.rows[0]?.status).toBe('Created · draft');
   const failed = { ...evidence, outcomes: [evidence.outcomes[0], { ...evidence.outcomes[1], result: { status: 'failed', entityIds: ['partial-ref'] } }] };
   expect(parseLaunchOutcomes({ input: failed })?.rows[1]).toMatchObject({ status: 'Failed · partial references preserved', references: expect.stringContaining('partial-ref') });
+});
+it('formats an unfamiliar campaign provider ID and preserves a nonmatching tool name', () => {
+  const evidence = launchEvidence();
+  const outcomes = [
+    { ...evidence.outcomes[0], tool: 'vendor_fixture_network_campaign_deploy_paused' },
+    { ...evidence.outcomes[1], tool: 'vendor_fixture_network_old_deploy' },
+  ];
+  expect(parseLaunchOutcomes({ input: { ...evidence, outcomes } })?.rows.map(row => row.vendor))
+    .toEqual(['Fixture Network', 'vendor_fixture_network_old_deploy']);
 });
 it('rejects a malformed/duplicate/secret-bearing launch batch and never fills in missing paused evidence', () => {
   const evidence = launchEvidence();
@@ -269,7 +278,9 @@ it('reconciles through only the read tool and retains partial references on a la
   const card = { ...original, operationId: 'deployment-one', arguments: { tool: 'om_campaign_deploy_paused' } };
   const snapshot = { ...host.snapshot, cards: [card], pages: { ...data, campaigns: { ...data.campaigns, drafts: [{ ...data.campaigns.drafts[0], approvalCardId: card.cardId }] } } };
   const calls: unknown[] = []; let reads = 0;
+  const list = vi.fn(host.api.addons!.list);
   const api = { ...host.api,
+    addons: { ...host.api.addons!, list },
     tool: async (input: { call: import('@open-marketing/contracts').ToolCall }) => { calls.push(input.call); return { ok: true as const, value: { status: 'completed' as const, output: launchEvidence() } }; },
     operation: async () => { reads++; return { ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture read failed', retryable: false } }; },
   };
@@ -281,6 +292,7 @@ it('reconciles through only the read tool and retains partial references on a la
   fireEvent.click(screen.getByRole('button', { name: 'Refresh launch outcome' }));
   await waitFor(() => expect(reads).toBe(1));
   expect(screen.getByText(/"campaign":"partial-ref"/)).toBeDefined();
+  expect(list).not.toHaveBeenCalled();
   view.unmount();
 });
 it('shows supplied overview metrics without zero-padding and removes decorative artwork/footer copy', async () => {

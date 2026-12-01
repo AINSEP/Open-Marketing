@@ -710,7 +710,7 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
             pluginState: input => binding.agentPluginState(input),
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
-    binding = bindServerAddons({ ...required, registryPackages: ['@jini-ai/agent-plugins/higgsfield-media'], projectRoot: required.io.projectRoot,
+    binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
         sessions: federation ?? unavailableAddonSessions(),
         audit: { async record(input) {

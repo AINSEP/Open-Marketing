@@ -1,8 +1,13 @@
 import type { AppError, CallContext, CallOptions, ClockPort, ObserverPort, Outcome, Scope } from "@open-marketing/contracts";
 import type { AmazonCommand } from "./commands.js";
 
-/** Server binding; accountId is a profile ID, null only during account discovery. */
-export interface AmazonConfiguration { readonly scope: Scope; readonly connectionId: string; readonly accountId: string | null; readonly region: "NA" | "EU" | "FE" }
+/** Server binding; accountId is a profile ID, null only during account discovery.
+ * Reporting requires a verified profile-to-account link and evidence of the currency used by its monetary rows.
+ */
+export interface AmazonConfiguration {
+  readonly scope: Scope; readonly connectionId: string; readonly accountId: string | null; readonly region: "NA" | "EU" | "FE";
+  readonly reporting?: { readonly profileId: string; readonly reportingAccountId: string; readonly profileCurrency: string; readonly reportCurrency: string };
+}
 /** Existing sealed-token broker ABI; accessToken contains the pasted Amazon JSON envelope. */
 export interface AmazonCredentialPort {
   access(required: { connectionId: string; accountId: string | null }, optional?: CallOptions): Promise<Outcome<{ accessToken: string; expiresAt?: number }>>;

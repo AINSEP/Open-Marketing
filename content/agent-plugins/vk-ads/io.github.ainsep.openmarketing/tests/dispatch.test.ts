@@ -96,6 +96,43 @@ describe("VK read dispatch boundary", () => {
     expect(result.ok).toBe(false); expect(JSON.stringify(result)).not.toContain("SYNTHETIC_SECRET");
     expect(f.fetch).toHaveBeenCalledTimes(1);
   });
+  it("returns limit_exceeded for VK HTTP 429", async () => {
+    const f = fixture();
+    f.fetch.mockResolvedValue(new Response("quota exhausted", { status: 429 }));
+    expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: false, error: { code: "limit_exceeded" } });
+    expect(f.fetch).toHaveBeenCalledTimes(1);
+  });
+  it.each(["deadline", "caller"] as const)("classifies VK %s abort during a pending body read", async source => {
+    const f = fixture();
+    const caller = new AbortController();
+    let cancelCount = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull() { (source === "deadline" ? f.deadlineController : caller).abort(); },
+      cancel() { cancelCount += 1; },
+    }, { highWaterMark: 0 });
+    f.fetch.mockResolvedValue(new Response(body));
+    expect(await f.adapter.invoke(invocation(), { signal: caller.signal })).toMatchObject({ ok: false, error: { code: source === "deadline" ? "expired" : "cancelled" } });
+    expect(f.fetch).toHaveBeenCalledTimes(1);
+    expect(cancelCount).toBe(1);
+    expect(body.locked).toBe(false);
+  });
+  it("classifies a VK body I/O failure as unavailable", async () => {
+    const f = fixture();
+    const body = new ReadableStream<Uint8Array>({ start(controller) { controller.error(new Error("fixture stream failed")); } });
+    f.fetch.mockResolvedValue(new Response(body));
+    expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: false, error: { code: "unavailable" } });
+    expect(body.locked).toBe(false);
+  });
+  it("rejects invalid UTF-8 in VK JSON and preserves multilingual usernames", async () => {
+    const username = "Москва 東京";
+    const payload = JSON.stringify({ ...account, username });
+    const f = fixture();
+    f.fetch.mockResolvedValueOnce(new Response(Buffer.from(payload.replace(username, "badÿ"), "latin1")));
+    f.fetch.mockResolvedValueOnce(new Response(payload));
+    const input = invocation({ command: { kind: "list_accounts" } });
+    expect(await f.adapter.invoke(input)).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    expect(await f.adapter.invoke(input)).toMatchObject({ ok: true, value: { data: { items: [{ username }] } } });
+  });
   it("contains malformed JSON, oversized streams, credential errors and revocation", async () => {
     for (const body of ["{", '"' + "x".repeat(1048576) + '"']) {
       const f = fixture(); f.fetch.mockResolvedValue(new Response(body));
@@ -169,10 +206,10 @@ describe("VK read dispatch boundary", () => {
     expect(f.credentials.access).toHaveBeenCalledWith({ connectionId: "fixture-connection", accountId: "123" }, { signal: f.deadlineController.signal });
     expect(f.fetch.mock.calls).toHaveLength(2);
     for (const call of f.fetch.mock.calls) expect(call[1]?.signal).toBe(f.deadlineController.signal);
-    const cancelled = fixture();
-    cancelled.fetch.mockImplementation(async () => { cancelled.deadlineController.abort(); throw new Error("SYNTHETIC_SECRET"); });
-    expect(await cancelled.adapter.invoke(invocation())).toMatchObject({ ok: false, error: { code: "cancelled" } });
-    expect(cancelled.fetch).toHaveBeenCalledTimes(1);
+    const expired = fixture();
+    expired.fetch.mockImplementation(async () => { expired.deadlineController.abort(); throw new Error("SYNTHETIC_SECRET"); });
+    expect(await expired.adapter.invoke(invocation())).toMatchObject({ ok: false, error: { code: "expired" } });
+    expect(expired.fetch).toHaveBeenCalledTimes(1);
   });
   it("combines caller cancellation with the injected deadline and contains deadline failures", async () => {
     const f = fixture(); const caller = new AbortController();

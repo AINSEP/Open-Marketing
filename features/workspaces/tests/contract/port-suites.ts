@@ -2,7 +2,9 @@ import type { ObserverEvent, ObserverPort } from "@open-marketing/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AccountBindingLookupPort, ClockPort, MemoryIdentity } from "../../index.js";
 import type { RepositoryHarness } from "../fixtures.js";
-import { binding, missingWorkspaceId, otherScope, ownerScope, secondScope, ownerContext, unwrap } from "../fixtures.js";
+import { binding as legacyBinding, missingWorkspaceId, otherScope, ownerScope, secondScope, ownerContext, unwrap } from "../fixtures.js";
+
+const binding = { ...legacyBinding, pluginId: "fixture-plugin" };
 
 /** Shared behavioral suite: both adapters must enforce the same ownership, uniqueness and isolation. */
 export function WorkspaceRepoPortSuite(required: { create: () => RepositoryHarness }) {
@@ -14,6 +16,18 @@ export function WorkspaceRepoPortSuite(required: { create: () => RepositoryHarne
       const context = ownerContext({ scope: ownerScope });
       expect(await harness.repo.bind({ context, binding })).toEqual({ ok: true, value: binding });
       expect(await harness.repo.find({ context, externalAccountId: binding.externalAccountId })).toEqual({ ok: true, value: binding });
+    });
+    it("two plugins share external ID 123 with qualified memory and SQL lookups", async () => {
+      const context = ownerContext({ scope: ownerScope });
+      const first = { ...binding, externalAccountId: "123" };
+      const second = { ...first, id: "binding-two", pluginId: "another-plugin", connectionId: "connection-a2" };
+      expect(await harness.repo.bind({ context, binding: first })).toEqual({ ok: true, value: first });
+      expect(await harness.repo.find({ context, externalAccountId: "123" })).toEqual({ ok: true, value: first });
+      expect(await harness.repo.bind({ context, binding: second })).toEqual({ ok: true, value: second });
+      expect(await harness.repo.find({ context, externalAccountId: "123" })).toMatchObject({ ok: false, error: { code: "conflict", message: "Account binding is ambiguous. Supply pluginId." } });
+      for (const expected of [first, second]) {
+        expect(await harness.repo.find({ context, externalAccountId: "123", pluginId: expected.pluginId })).toEqual({ ok: true, value: expected });
+      }
     });
     it("checks scoped existence and rejects injected scope claims", async () => {
       expect(await harness.repo.hasWorkspace({ scope: ownerScope })).toEqual({ ok: true, value: true });

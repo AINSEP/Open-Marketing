@@ -173,7 +173,7 @@ async function readBody(required: { response: Response; signal: AbortSignal }): 
 /** Validate JSON and bounded v1 errors without exposing provider text. @complexity O(b), b<=1MiB. */
 function decodeJson(required: { chunks: Uint8Array[] }): Outcome<unknown> {
   try {
-    const value: unknown = JSON.parse(Buffer.concat(required.chunks).toString("utf8"));
+    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(required.chunks)));
     const envelope = envelopeSchema.safeParse(value);
     if (!envelope.success || envelope.data.error) return failure({ code: "protocol_mismatch" });
     return { ok: true, value };

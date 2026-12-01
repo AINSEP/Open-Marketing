@@ -5,6 +5,7 @@
   "description": "SES account/domain reads and a Jini mail provider with signed SNS feedback; disabled until host integration.",
   "license": "Apache-2.0",
   "extensions": { "io.github.ainsep.openmarketing": {
+    "displayName": "Amazon SES",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "968752e8b4f9f81e4c237a8692b22e567648f872494adc632e8ba92fe8e21488"},
     "version": 1, "enabled": false, "admitted": false,
     "mailAdapters": [{"id": "amazon_ses", "label": "Amazon SES", "module": "io.github.ainsep.openmarketing/dist/index.mjs", "credentialKeys": ["token"], "feedback": false}],

@@ -5,7 +5,7 @@ export type { CliRuntime } from './types.js';
 import { parseArgs } from "node:util";
 import { basename } from "node:path";
 import { z } from "zod";
-import { approvalChoiceSchema, boundedJsonSchema, chatAttachmentSchema, digestSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema } from "@open-marketing/contracts";
+import { approvalChoiceSchema, boundedJsonSchema, chatAttachmentSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxImages, digestSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema } from "@open-marketing/contracts";
 import type { ApprovalResponse, ChatAttachmentRef, Outcome, PageQuery, RunEvent } from "@open-marketing/contracts";
 import { answerApproval, readCard } from "./approval.js";
 import { createSession, failure, requestOm, routes, terminalText } from "./http.js";
@@ -34,7 +34,7 @@ const help = [
   "om approvals list [--limit 1..100] [--cursor C]",
   "om approvals answer <card-id> --choice <allow|allow_chat|always_allow|cancel> [--confirm-digest <digest>]",
   "om ads halt --account <id>", "om settings generation show",
-  "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 4 PNG/JPEG/WebP images, 1 MiB each)", "All commands: --json, --help",
+  "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 10 files, including at most 4 PNG/JPEG/WebP images at 25 MiB each; PDF/CSV/TXT/Markdown/JSON at 10 MiB each)", "All commands: --json, --help",
   "om tools list [--limit 1..100]", "om tools show <name>", "om tools call <name> --input-file <path|->",
   "Tool calls use the server policy. Text mode displays/answers its exact card; --json returns a pending receipt.",
   "om addons list|install|enable|disable|uninstall --help", "om integrations list|connect|disconnect --help",
@@ -47,7 +47,8 @@ const help = [
 const pathId = idSchema.refine(value => value !== "." && value !== "..");
 const askInput = z.strictObject({
   prompt: z.string().min(1).max(65536).optional(), promptFile: z.string().min(1).max(4096).optional(), conversationId: pathId.optional(),
-  attach: z.array(z.string().min(1).max(4096).refine(path => path !== "-")).min(1).max(4).optional(),
+  attach: z.array(z.string().min(1).max(4096).refine(path => path !== "-")).min(1).max(chatMaxAttachments)
+    .refine(paths => paths.filter(path => !chatDocumentExtension.test(basename(path))).length <= chatMaxImages).optional(),
 }).refine(value => (value.prompt === undefined) !== (value.promptFile === undefined));
 
 /** Narrow native parseArgs wrapper; throws are converted at the CLI input boundary. */
@@ -218,6 +219,7 @@ async function continueToolCall(required: { session: HttpSession; runtime: CliRu
   switch (operation.value.status) {
     case 'completed': return { ok: true, value: { status: 'completed', output: operation.value.output } };
     case 'pending': return { ok: true, value: operation.value };
+    case 'failed': return { ok: false, error: operation.value.error };
     case 'unknown': return { ok: false, error: { ...operation.value.error, retryable: false } };
     case 'cancelled': return failure({ code: 'cancelled', message: 'Tool operation cancelled' });
     case 'interrupted': return failure({ code: 'expired', message: 'Tool operation interrupted; request fresh authority' });
@@ -225,9 +227,9 @@ async function continueToolCall(required: { session: HttpSession; runtime: CliRu
   }
 }
 
-/** Upload explicit files sequentially; the server sniffs and admits image bytes.
+/** Upload explicit files sequentially; the server admits each original byte payload.
  * Returns validated refs or the first failure; earlier uploads remain saved, and no retries run.
- * @complexity O(total bytes) time, O(largest file + ref count) space; <=4 files, <=1 MiB each,
+ * @complexity O(total bytes) time, O(largest file + ref count) space; <=10 bounded files,
  * one bounded read and one deadline-bound HTTP upload per file.
  */
 async function uploadAttachments(required: { session: HttpSession; runtime: CliRuntime; paths: readonly string[] }): Promise<Outcome<ChatAttachmentRef[]>> {
@@ -235,7 +237,7 @@ async function uploadAttachments(required: { session: HttpSession; runtime: CliR
   for (const path of required.paths) {
     const name = chatAttachmentSchema.shape.name.safeParse(basename(path));
     if (!name.success) return failure({ code: 'invalid_input', message: 'Invalid attachment file name' });
-    const bytes = await readBytes({ runtime: required.runtime, path, maxBytes: 25_000_000 });
+    const bytes = await readBytes({ runtime: required.runtime, path, maxBytes: chatDocumentExtension.test(name.data) ? chatDocumentMaxBytes : chatImageMaxBytes });
     if (!bytes.ok) return bytes;
     const uploaded = await requestOm({ session: required.session, route: routes.uploadAttachment, query: { name: name.data }, rawBody: bytes.value, signal: required.runtime.signal });
     if (!uploaded.ok) return uploaded;

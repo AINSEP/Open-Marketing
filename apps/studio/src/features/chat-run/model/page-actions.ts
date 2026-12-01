@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { mcpUiSurfaceFrameSchema, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
 import { createDomPageDriver } from '@jini-ai/agentic/dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
-import { PAGE_CAPABILITIES, resolveHandleSelector } from '@jini-ai/agentic';
+import { isValidElementHandle, PAGE_CAPABILITIES, resolveHandleSelector } from '@jini-ai/agentic';
 import type { PageDriver } from '@jini-ai/agentic';
 import { createPageEffects } from './page-effects.js';
 import type { PageEffectsRequired } from './page-effects.js';
@@ -15,7 +15,7 @@ import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 /** Only host-declared local controls may write through DOM. Business operations use the OM
  * catalog; approval cards, credentials and generated/user content are outside this root.
  * @example createStudioPageDriver({ dom, browser, runtime, currentRun, localWriteHandles });
- * @complexity O(tagged controls), Jini owns bounds; handles are resolved, never caller selectors.
+ * @complexity One live DOM lookup per returned control; handles are resolved, never caller selectors.
  */
 export function createStudioPageDriver(required: {
     dom: DomPageDriverRequired; browser: PageEffectsRequired; runtime: StudioRuntime;
@@ -25,20 +25,26 @@ export function createStudioPageDriver(required: {
     const driver = createDomPageDriver(required.dom);
     const actions = createPageEffects(required.browser);
     let disposed = false;
+    function visible(input: { handle: string }): boolean {
+        const elements = required.dom.root.querySelectorAll(resolveHandleSelector(input));
+        return elements.length > 0 && Array.from(elements).every(element =>
+            !element.closest('[data-agent-private], #om-chat, .approval-card, [data-a2ui-surface-id]'));
+    }
     function admitted(input: { handle?: string; write?: true }): void {
         const run = required.currentRun();
         if (disposed || !run || run.expiresAt <= required.runtime.clock.now({})) throw new Error('No live run is bound to this page');
         if (input.write && (!input.handle || !required.localWriteHandles.has(input.handle)))
             throw new Error('Use the OM catalog for this business action');
-        if (!input.handle) return;
-        const selector = resolveHandleSelector({ handle: input.handle });
-        const element = required.dom.root.querySelector(selector);
-        if (!element || element.closest('[data-agent-private], #om-chat, .approval-card, [data-a2ui-surface-id]'))
+        if (input.handle && !visible({ handle: input.handle }))
             throw new Error('Control is unavailable to the page driver');
     }
     return { driver: {
         ...driver,
-        async findElements(input, options) { admitted({}); return driver.findElements(input, options); },
+        async findElements(input, options) {
+            admitted({});
+            const elements = await driver.findElements(input, options);
+            return elements.filter(element => isValidElementHandle(element) && visible(element));
+        },
         async listPages(input, options) { admitted({}); return driver.listPages(input, options); },
         async describeField(input) { admitted(input); return driver.describeField(input); },
         async describeState(input) { admitted(input); return driver.describeState?.(input) ?? null; },

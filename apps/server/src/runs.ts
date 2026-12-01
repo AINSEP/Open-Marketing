@@ -3,21 +3,25 @@ import { createRunAcceptance } from '@jini-ai/chat/server/durable-runs';
 import type { DurableRunStore } from '@jini-ai/chat/server/durable-runs';
 import type { ChatRunLedger, ChatDatabase as JiniDatabase } from '@jini-ai/chat/store/runtime';
 import type { StorageKernel } from '@jini-ai/db/kernel';
-import { sniffContentType } from '@jini-ai/cms/media';
+import { decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
+import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
+import { sql } from 'kysely';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import { chatAttachmentSchema, assistantContextSchema, callContextSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
+import { chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, AssistantContext, CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
 import { localFailure } from './composition/local-auth.js';
 import type { OwnerRunPort } from './ports.js';
 import { runDeadlineMs } from './run-limits.js';
+import { chatAttachmentLockKey, type ChatMedia } from './composition/catalog.js';
 
 /** Extra tables belong to the server; Jini borrows the same host-owned kernel. */
 export type AssistantDatabase = JiniDatabase & {
  om_assistant_runs: { run_id: string; owner_id: string; workspace_id: string; conversation_id: string; message_id: string;
   context_json: string; settings_json: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; expires_at: number; retained_bytes: number };
  om_assistant_events: { run_id: string; sequence: number; event_id: string; event_json: string };
+ server_media_record: { owner_id: string; workspace_id: string; kind: string; record_key: string; payload: string };
 };
 type Receipt = Awaited<ReturnType<OwnerRunPort['start']>>;
 type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number };
@@ -27,9 +31,10 @@ export interface AssistantRuns {
  record(required: { context: CallContext; event: RunEvent }): Promise<Outcome<void>>;
  events(required: { context: CallContext; runId: string; after: number }): ReturnType<OwnerRunPort['events']>;
  context(required: { grant: RunGrantMetadata }): Promise<Outcome<AssistantContext | { mode: 'local-sandbox' }>>;
+ document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { media: Pick<MediaLibrary, 'readImage'>; kernel: StorageKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
+interface Dependencies { media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment'>>; kernel: StorageKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 
 /** Stored authority is scope-bound on every read. Tokens are never persisted. */
@@ -76,15 +81,19 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns {
    return page({ deps: required, row: (await ownedRun({ deps: required, ...input }))!, after: input.after });
   } }),
   context: async input => {
-   const context: CallContext = { scope: input.grant.scope, principal: { kind: 'agent', runId: input.grant.runId, agentInstanceId: input.grant.agentInstanceId }, correlationId: input.grant.grantId, traceId: input.grant.grantId };
+   const context = grantContext(input);
    return boundary({ context, operation: 'assistant.context.read', work: async () => {
     const row = await ownedRun({ deps: required, context, runId: input.grant.runId });
-    if (!row || row.status !== 'running') return localFailure({ code: 'forbidden', message: 'Run context unavailable' });
+    if (!row || !runReadable({ deps: required, grant: input.grant, row })) return localFailure({ code: 'forbidden', message: 'Run context unavailable' });
     const parsed = parseBoundary({ schema: assistantContextSchema, input: JSON.parse(row.settings_json) });
     if (!parsed.ok) return localFailure({ message: 'Run context unavailable' });
     if (parsed.value.settings.mode === 'sandbox') return { ok: true, value: { mode: 'local-sandbox' as const } };
     return resolveRunImages({ deps: required, context, frozen: parsed.value });
    } });
+  },
+  document(input) {
+   const context = grantContext(input);
+   return boundary({ context, operation: 'assistant.document.read', work: () => runDocument({ deps: required, context, ...input }) });
   },
   initialize: input => boundary({ ...input, operation: 'assistant.runs.interrupt', work: async () => {
    // Bounded boot batches interrupt, never reissue a model request or restore a token.
@@ -99,6 +108,16 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns {
    return { ok: true, value: undefined };
   } }),
  };
+}
+
+function grantContext(required: { grant: RunGrantMetadata }): CallContext {
+ const { grant } = required;
+ return { scope: grant.scope, principal: { kind: 'agent', runId: grant.runId, agentInstanceId: grant.agentInstanceId }, correlationId: grant.grantId, traceId: grant.grantId };
+}
+
+function runReadable(required: { deps: Dependencies; grant: RunGrantMetadata; row: RunRow | undefined }): boolean {
+ const now = required.deps.clock.now({});
+ return !required.grant.revoked && required.grant.expiresAt > now && required.row?.status === 'running' && required.row.expires_at > now;
 }
 
 /** Resolve saved scope/settings before reserving a conversation slot; model failures never fall back. */
@@ -134,6 +153,12 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
    // Jini accepts the logical turn; its launch hook only records OM metadata in this transaction.
    // The actual process request follows commit, so callbacks never wait on an HTTP-held DB lock.
    await deps.kernel.transaction(async () => {
+   const refs = modelContext.attachments ?? [];
+   if (refs.length && deps.media.readAttachment) await deps.kernel.run(db => db.updateTable('server_media_record')
+    .set({ payload: sql<string>`json_remove(payload,'$.chatBatch')` })
+    .where('owner_id', '=', context.scope.ownerId).where('workspace_id', '=', context.scope.workspaceId)
+    .where('kind', '=', 'media').where('record_key', 'in', refs.map(ref => ref.path))
+    .where(sql`json_extract(payload,'$.chatBatch')`, 'is not', null).execute());
    await acceptance.accept({ principalId: context.scope.ownerId, workspaceId: context.scope.workspaceId, conversationId,
     messageId: deps.ids.next({}), request: { agentId: 'om', contextRef: JSON.stringify({ userMessage: { id: deps.ids.next({}), role: 'user', content: prompt, attachments: modelContext.attachments, createdAt: deps.clock.now({}) } }) } });
    if (!dispatch) throw new Error('Run metadata acceptance failed');
@@ -143,10 +168,17 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
 async function startAssistantRun(required: { deps: Dependencies } & Parameters<AssistantRuns['start']>[0]): Promise<Receipt> {
  const prepared = await prepareRun({ deps: required.deps, context: required.context, requestedConversationId: required.conversationId });
  if (!prepared.ok) return prepared;
- const attachments = await acceptAttachments({ deps: required.deps, context: required.context, attachments: required.attachments, mode: prepared.value.modelContext.settings.mode });
- if (!attachments.ok) return attachments;
- const modelContext = { ...prepared.value.modelContext, ...(attachments.value.length ? { attachments: attachments.value } : {}) };
- const dispatch = await acceptRun({ deps: required.deps, context: required.context, prompt: required.prompt, conversationId: prepared.value.conversationId, modelContext });
+ const accept = async (): Promise<Outcome<LaunchInput>> => {
+  const attachments = await acceptAttachments({ ...required, mode: prepared.value.modelContext.settings.mode });
+  if (!attachments.ok) return attachments;
+  const modelContext = { ...prepared.value.modelContext, ...(attachments.value.length ? { attachments: attachments.value } : {}) };
+  const frozen = parseBoundary({ schema: assistantContextSchema, input: modelContext });
+  if (!frozen.ok) return localFailure({ code: 'limit_exceeded', message: 'This turn exceeds the chat context limit. Remove attachments or start a new conversation.' });
+  return { ok: true, value: await acceptRun({ ...required, conversationId: prepared.value.conversationId, modelContext: frozen.value }) };
+ };
+ const accepted = required.attachments?.length ? await withSha256Lock({ key: chatAttachmentLockKey(required.context), criticalSection: accept }) : await accept();
+ if (!accepted.ok) return accepted;
+ const dispatch = accepted.value;
  const owned = required.deps.conversations.store({ context: required.context });
  const conversation = await owned.get({ id: prepared.value.conversationId });
  if (conversation) await nameConversation({ store: owned, conversation, prompt: required.prompt });
@@ -158,18 +190,28 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  return receipt;
 }
 
-/** Current-turn references are validated before durable acceptance or process/model launch.
- * At most four scoped byte reads; invalid batches accept no logical user turn. @complexity O(total bytes), <=100 MB returned.
- */
+/** Validate canonical files sequentially before accepting any reference from this turn. */
 async function acceptAttachments(required: { deps: Dependencies; context: CallContext; attachments?: ChatAttachmentRef[]; mode: 'sandbox' | 'model' | 'cli' }): Promise<Outcome<ChatAttachmentRef[]>> {
- const parsed = chatAttachmentSchema.array().max(4).safeParse(required.attachments ?? []);
+ const parsed = chatAttachmentsSchema.safeParse(required.attachments ?? []);
  if (!parsed.success) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
- if (parsed.data.length && required.mode === 'sandbox') return localFailure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send images.' });
+ if (parsed.data.length && required.mode === 'sandbox') return localFailure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
  const refs: ChatAttachmentRef[] = [];
  for (const ref of parsed.data) {
-  const image = await readRunImage({ ...required, ref });
-  if (!image.ok) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
-  refs.push(image.value.ref);
+  const loaded = await readRunAttachment({ ...required, ref });
+  if (!loaded.ok) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
+  refs.push(loaded.value.ref);
+ }
+ return checkTurnAttachments({ refs, mode: required.mode });
+}
+function checkTurnAttachments(required: { refs: ChatAttachmentRef[]; mode: 'sandbox' | 'model' | 'cli' }): Outcome<ChatAttachmentRef[]> {
+ const { refs } = required;
+ const images = refs.filter(ref => ref.kind === 'image');
+ if (images.length > chatMaxImages) return localFailure({ code: 'limit_exceeded', message: 'Send at most four images per turn. Remove an image and try again.' });
+ if (refs.reduce((sum, ref) => sum + ref.size, 0) > chatMaxAttachmentBytes) return localFailure({ code: 'limit_exceeded', message: 'Attachments exceed the turn byte limit. Remove a file and try again.' });
+ const encodedImages = images.reduce((sum, ref) => sum + 4 * Math.ceil(ref.size / 3), 0);
+ // Leave headroom for the prompt, the bounded conversation context, tools, and the provider envelope.
+ if (required.mode === 'model' && encodedImages > modelBrokerMaxBytes - 256 * 1024) {
+  return localFailure({ code: 'limit_exceeded', message: 'These images exceed the model connection limit. Remove or resize images, or choose a local CLI.' });
  }
  return { ok: true, value: refs };
 }
@@ -182,32 +224,71 @@ function canonicalImageName(required: { record: { originalFilename?: string | nu
  return /\.(png|jpe?g|webp)$/i.test(required.record.title) ? required.record.title : required.record.title + extension;
 }
 /** Shared acceptance/context read: the media adapter enforces owner/workspace scope and active state.
- * Format comes from stored bytes, never a header or extension. @complexity O(bytes), <=25 MB returned.
+ * Images are sniffed from stored bytes and documents use their guarded CMS format. @complexity O(bytes), <=25 MiB returned.
  */
-async function readRunImage(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef }): Promise<Outcome<{ ref: ChatAttachmentRef; image: NonNullable<AssistantContext['images']>[number] }>> {
- const read = await required.deps.media.readImage({ context: required.context, assetId: required.ref.path, maxBytes: 25_000_000 });
+async function readRunAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef; signal?: AbortSignal }): Promise<Outcome<{ ref: ChatAttachmentRef; bytes: Uint8Array; contentType: string }>> {
+ const reader = required.deps.media.readAttachment ?? required.deps.media.readImage;
+ const read = await reader({ context: required.context, assetId: required.ref.path, maxBytes: chatImageMaxBytes }, { signal: required.signal });
  if (!read.ok) return read;
  const { asset, bytes } = read.value;
- const mimeType = sniffContentType({ bytes });
- if (mimeType !== 'image/png' && mimeType !== 'image/jpeg' && mimeType !== 'image/webp') return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
+ if (asset.record.id !== required.ref.path || asset.record.workspaceId !== required.context.scope.workspaceId) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
+ if (asset.record.kind === 'document') {
+  const ref = chatAttachmentSchema.safeParse({ path: asset.record.id, name: asset.record.originalFilename, kind: 'file', size: bytes.length });
+  if (!ref.success) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
+  return { ok: true, value: { ref: ref.data, bytes, contentType: asset.record.source.contentType ?? '' } };
+ }
+ const image = { contentType: sniffContentType({ bytes }) };
+ if (!isChatImage(image)) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
+ const mimeType = image.contentType;
  const ref = chatAttachmentSchema.safeParse({ path: asset.record.id, name: canonicalImageName({ record: asset.record, mimeType }), kind: 'image', size: bytes.length });
- if (!ref.success || asset.record.id !== required.ref.path || asset.record.workspaceId !== required.context.scope.workspaceId) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
- return { ok: true, value: { ref: ref.data, image: { mimeType, data: Buffer.from(bytes).toString('base64') } } };
+ if (!ref.success) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
+ return { ok: true, value: { ref: ref.data, bytes, contentType: mimeType } };
+}
+function isChatImage(required: { contentType: string }): required is { contentType: keyof typeof imageExtensions } {
+ return Object.hasOwn(imageExtensions, required.contentType);
 }
 /** Resolve only references frozen into this run; history images are deliberately deferred.
- * Any missing/trashed/refused asset makes the entire context unavailable. @complexity <=4 reads/100 MB.
+ * Any missing/trashed/refused image makes the context unavailable. @complexity <=4 reads/100 MiB.
  */
 async function resolveRunImages(required: { deps: Dependencies; context: CallContext; frozen: AssistantContext }): Promise<Outcome<AssistantContext>> {
- if (!required.frozen.attachments?.length) return { ok: true, value: required.frozen };
+ const refs = required.frozen.attachments?.filter(attachment => attachment.kind === 'image') ?? [];
+ if (!refs.length) return { ok: true, value: required.frozen };
  const images: NonNullable<AssistantContext['images']> = [];
- for (const ref of required.frozen.attachments ?? []) {
-  const read = await readRunImage({ ...required, ref });
-  if (!read.ok) return localFailure({ message: 'Run context unavailable' });
-  images.push(read.value.image);
+ for (const ref of refs) {
+  const read = await readRunAttachment({ ...required, ref });
+  if (!read.ok || !isChatImage(read.value)) return localFailure({ message: 'Run context unavailable' });
+  images.push({ mimeType: read.value.contentType, data: Buffer.from(read.value.bytes).toString('base64') });
  }
  const parsed = assistantContextSchema.safeParse({ ...required.frozen, images });
  if (!parsed.success) return localFailure({ message: 'Run context unavailable' });
  return { ok: true, value: parsed.data };
+}
+
+/** Transport one frozen document over the local context channel. The mode fixes the representation. */
+async function runDocument(required: { deps: Dependencies; context: CallContext; grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>> {
+ const { grant, signal } = required;
+ const input = { ...required, runId: grant.runId };
+ const unavailable = () => localFailure<never>({ code: 'forbidden', message: 'Run document unavailable' });
+ const row = await ownedRun(input);
+ if (!row || row.conversation_id !== grant.conversationId || !runReadable({ ...required, row })) return unavailable();
+ const frozen = assistantContextSchema.parse(JSON.parse(row.settings_json));
+ const mode = frozen.settings.mode;
+ if (mode === 'sandbox' || !grant.capabilities.includes(mode)) return unavailable();
+ const ref = frozen.attachments?.find(item => item.kind === 'file' && item.path === required.assetId);
+ if (!ref) return unavailable();
+ const loaded = await readRunAttachment({ ...required, ref });
+ if (!loaded.ok || loaded.value.ref.kind !== 'file' || loaded.value.ref.size !== ref.size) return unavailable();
+ const value = mode === 'cli' ? { bytes: loaded.value.bytes, contentType: 'application/octet-stream' } : await documentText(loaded.value);
+ if (signal?.aborted || !runReadable({ ...required, row: await ownedRun(input) })) return unavailable();
+ return { ok: true, value };
+}
+/** Jini's installed extractor supports embedded PDF text, with published page and character bounds. */
+async function documentText(required: { bytes: Uint8Array; contentType: string }): Promise<{ bytes: Uint8Array; contentType: string }> {
+ const pdf = required.contentType === 'application/pdf';
+ const extracted = pdf ? await createUnpdfDocumentTextExtractor({}).extract({ bytes: required.bytes, limits: DOCUMENT_EXTRACTION_LIMITS })
+  : { text: decodeDocumentUtf8(required), truncated: false };
+ const text = pdf && !extracted.text.trim() ? '[No embedded PDF text. A text-based PDF is needed for this model.]' : extracted.text;
+ return { bytes: Buffer.from(text + (extracted.truncated ? '\n[Document text truncated during extraction.]' : '')), contentType: 'text/plain; charset=utf-8' };
 }
 
 /** Duplicate identity must match byte-for-byte; event cursor and transcript commit together.

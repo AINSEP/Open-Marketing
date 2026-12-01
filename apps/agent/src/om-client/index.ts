@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
-import { assistantContextSchema, appErrorSchema, boundedJsonSchema, confirmationCardSchema, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
+import { assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
 import type { Outcome, ObserverPort, StartRunRequest } from "@open-marketing/contracts";
+import type { RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
 function modelPath(required: { run: StartRunRequest; operation: string; operationId?: string }): string {
  if (required.operation === 'mcp') return '/api/agent/v1/mcp';
@@ -13,6 +14,7 @@ function modelPath(required: { run: StartRunRequest; operation: string; operatio
 // Translation and validation can each take 30s for a single target before the card is ready.
 const toolsCallDeadlineMs = 120000;
 const callbackDeadlineMs = 15000;
+const contextMaxBytes = chatMaxImages * 4 * Math.ceil(chatImageMaxBytes / 3) + 256 * 1024;
 type ModelTransport = Parameters<typeof createOmModelClient>[0] & { run: StartRunRequest; signal: AbortSignal };
 const rpcToolsSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
  result: z.object({ tools: z.array(z.object({ name: idSchema, description: z.string().max(4096),
@@ -66,7 +68,17 @@ export function createOmModelClient(required: {
  return {
   brokerBaseUrl: origin.origin + '/api/agent/v1/model', system: 'You are the Open Marketing assistant. search_tools returns full schemas; call execute_tool directly and use describe_tool only if a schema is missing. Use a short capability query; every search word must match. Use only connected OM tools. Never claim an action completed without its tool result. Inspect the bound studio page with page.find_elements and use its actual handles. For appearance, navigate to Settings and inspect appearance-mode before page.select_option. Discover installed skills and add-on instructions with search_tools and load only the selected instructions. Business actions use catalog tools through server policy. Ask for connections through integrations_request_connection; never ask for secrets in chat. Approval answers belong to the human; never answer your own card. Self-cancellation may end this turn before a tool result returns; run cancellation events are the evidence.\n\nOnly when the owner asks how Open Marketing works or what it can do, discover site_guide, read {"operation":"overview"}, then explain the relevant topic through execute_tool with a fresh operation ID. The same overview is available at jini://site-guide. Use its current caller-scoped facts and stated limitations before proposing actions; help never grants authority or proves vendor readiness.', tools: [],
   deadline: required.deadline,
-  load: input => modelRequest({ ...required, ...input, operation: 'context', schema: assistantContextSchema }),
+  async load(input) {
+   const context = await modelRequest({ ...required, ...input, operation: 'context', schema: assistantContextSchema });
+   if (!context.ok) return context;
+   const refs = context.value.attachments?.filter(ref => ref.kind === 'file') ?? [];
+   if (!refs.length) return context;
+   try {
+    const documents: RunDocument[] = [];
+    for (const ref of refs) documents.push({ name: ref.name, bytes: await readRunDocument({ ...required, ...input, ref, raw: context.value.settings.mode === 'cli' }) });
+    return { ok: true, value: { ...context.value, documents } };
+   } catch { return { ok: false, error: { code: 'unavailable', message: 'Run document unavailable', retryable: false } }; }
+  },
   async publish(input) {
    const result = await modelRequest({ ...required, ...input, operation: 'events', body: input.event, schema: z.strictObject({ recorded: z.literal(true) }) });
    return result.ok ? { ok: true, value: undefined } : result;
@@ -92,10 +104,10 @@ async function modelRequest<T>(required: {
  try {
   const response = await required.fetch(required.serverOrigin + modelPath(required), {
    method: required.operation === 'events' || required.operation === 'mcp' ? 'POST' : 'GET', redirect: 'error', signal,
-   headers: { authorization: 'Bearer ' + required.run.runBearer, 'content-type': 'application/json', 'x-correlation-id': required.run.context.correlationId, 'x-trace-id': required.run.context.traceId },
+   headers: callbackHeaders(required),
    ...(required.body === undefined ? {} : { body: JSON.stringify(required.body) }),
   });
-  const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: required.operation === 'context' ? 133_500_000 : 131072, envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
+  const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: required.operation === 'context' ? contextMaxBytes : 131072, envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
   if (signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'OM callback interrupted', retryable: false } };
   outcome = result.ok ? 'ok' : result.error.code;
   return result;
@@ -107,6 +119,40 @@ async function modelRequest<T>(required: {
   catch { /* Diagnostics cannot replace the callback outcome. */ }
  }
 }
+function callbackHeaders(required: { run: StartRunRequest }): Record<string, string> {
+ return { authorization: 'Bearer ' + required.run.runBearer, 'content-type': 'application/json',
+  'x-correlation-id': required.run.context.correlationId, 'x-trace-id': required.run.context.traceId };
+}
+
+/** The bounded raw callback carries bytes separately from the validated JSON context. */
+async function readRunDocument(required: ModelTransport & { ref: { path: string; size: number }; raw: boolean }): Promise<Uint8Array> {
+ const deadline = required.deadline({ timeoutMs: callbackDeadlineMs });
+ const signal = AbortSignal.any([required.signal, deadline.signal]);
+ const path = modelPath({ run: required.run, operation: 'context' }) + '/documents/' + encodeURIComponent(required.ref.path);
+ try {
+  const response = await required.fetch(required.serverOrigin + path, { headers: callbackHeaders(required), redirect: 'error', signal });
+  const contentType = required.raw ? 'application/octet-stream' : 'text/plain; charset=utf-8';
+  const length = z.string().regex(/^\d{1,8}$/).transform(Number).pipe(z.number().max(chatDocumentMaxBytes)).safeParse(response.headers.get('content-length'));
+  if (!response.ok || response.headers.get('content-type') !== contentType || !response.body || !length.success) {
+   await response.body?.cancel();
+   throw new Error('Invalid run document response');
+  }
+  const bytes = new Uint8Array(length.data);
+  const reader = response.body.getReader();
+  let offset = 0;
+  try {
+   while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    bytes.set(chunk.value, offset);
+    offset += chunk.value.byteLength;
+   }
+  } finally { await reader.cancel(); }
+  if (signal.aborted || offset !== bytes.byteLength || (required.raw && offset !== required.ref.size)) throw new Error('Incomplete run document');
+  return bytes;
+ } finally { deadline.dispose(); }
+}
+
 /** Read strict UTF-8 callback JSON within the caller's byte cap and validate its envelope. */
 export async function readCallbackResponse<T>(required: { response: Response; schema: z.ZodType<T>; maxResponseBytes: number; envelope: 'rpc' | 'outcome' }): Promise<Outcome<T>> {
  const text = await readFetchResponseText({ response: required.response }, { maxResponseBytes: required.maxResponseBytes, strictUtf8: true });

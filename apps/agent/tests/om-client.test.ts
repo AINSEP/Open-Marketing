@@ -1,7 +1,7 @@
 /** Written-only MCP envelope regressions; the injected transport makes no network calls. */
 import { expect, it, vi } from 'vitest';
 import type { StartRunRequest } from '@open-marketing/contracts';
-import { boundedJsonSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages } from '@open-marketing/contracts';
 import { createOmModelClient } from '../src/om-client/index.js';
 
 const run: StartRunRequest = { protocolVersion: 1, agentInstanceId: 'agent', conversationId: 'conversation', runId: 'run',
@@ -56,10 +56,11 @@ it.each([
     expect(result).toMatchObject(scenario.accepted ? { ok: true } : { ok: false, error: { code: 'unavailable' } });
 });
 
+const contextCap = chatMaxImages * 4 * Math.ceil(chatImageMaxBytes / 3) + 256 * 1024;
 it.each([
     { name: 'large image context', byteLength: 200000, accepted: true },
-    { name: 'exact image context cap', byteLength: 133500000, accepted: true },
-    { name: 'context cap plus one', byteLength: 133500001, accepted: false },
+    { name: 'exact image context cap', byteLength: contextCap, accepted: true },
+    { name: 'context cap plus one', byteLength: contextCap + 1, accepted: false },
 ])('permits larger responses only for context / $name', async scenario => {
     const image = { mimeType: 'image/png', data: 'AAAA'.repeat(35000) };
     const envelope = { ok: true, value: { settings: { mode: 'model', provider: 'fixture-models', model: 'fixture', connectionId: 'connection' }, messages: [], images: [image] } };
@@ -71,6 +72,29 @@ it.each([
     const result = await client.load({ run, signal: new AbortController().signal });
     expect(result).toMatchObject(scenario.accepted ? envelope : { ok: false, error: { code: 'unavailable' } });
     expect(JSON.stringify(observed)).not.toContain(image.data);
+});
+
+it.each([
+    { length: 3, status: 200, accepted: true },
+    { length: 2, status: 200, accepted: false },
+    { length: chatDocumentMaxBytes + 1, status: 200, accepted: false },
+    { length: 3, status: 403, accepted: false },
+])('fetches raw documents only from the accepting run context route ($length bytes, HTTP $status)', async scenario => {
+    const bytes = new Uint8Array([0, 127, 255]);
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }),
+        async fetch(url, options) {
+            expect(new Headers(options?.headers).get('authorization')).toBe('Bearer ' + run.runBearer);
+            const path = new URL(String(url)).pathname;
+            if (path.endsWith('/context')) return Response.json({ ok: true, value: {
+                settings: { mode: 'cli', provider: 'fixture-models', runtimeId: 'fixture-cli', model: 'fixture', connectionId: null }, messages: [],
+                attachments: [{ path: 'current-doc', name: 'current.pdf', kind: 'file', size: 3 }],
+            } });
+            expect(path).toBe('/api/agent/v1/runs/run/context/documents/current-doc');
+            return new Response(bytes, { status: scenario.status, headers: { 'content-type': 'application/octet-stream', 'content-length': String(scenario.length) } });
+        } });
+    const result = await client.load({ run, signal: new AbortController().signal });
+    expect(result).toMatchObject(scenario.accepted ? { ok: true, value: { documents: [{ name: 'current.pdf', bytes }] } } : { ok: false, error: { code: 'unavailable' } });
 });
 
 

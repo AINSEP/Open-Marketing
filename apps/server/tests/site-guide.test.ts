@@ -7,7 +7,7 @@ import { parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, IdPort, ObserverPort, Outcome, ToolResult } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange, createMemorySafetyRepo } from '@open-marketing/safety';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
-import { createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
+import { connectCredentialToken, createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
     createMemoryCredentialAudit, createMemoryCredentialLock, createMemoryOAuthClient, createSqlCredentialRepo } from '@open-marketing/credentials';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { createIntegrations } from '../src/integrations.js';
@@ -104,7 +104,7 @@ function integrationFixture() {
         async list() { return { ok: true, value: { items: [], cursor: null } }; },
         async describe() { return rejected; }, async install() { return rejected; }, async setEnabled() { return rejected; }, async uninstall() { return rejected; },
     } };
-    return { native, integrations, events, addons };
+    return { native, integrations, events, addons, credentialStore: { repo, sealer, locks, audit } };
 }
 
 describe('OM site guide', () => {
@@ -195,17 +195,18 @@ describe('OM site guide', () => {
 
     it('uses real SQL-backed integration summaries after authorization while direct agent credential listing stays denied', async () => {
         const integrations = integrationFixture(); const f = fixture({ addons: integrations.addons });
+        const credentialStore = integrations.credentialStore;
         const otherWorkspace: CallContext = { ...owner, scope: { ...owner.scope, workspaceId: 'b' } };
         try {
             expect(await f.call({ operation: 'explain', topic: 'integrations' }))
                 .toMatchObject({ value: { output: { facts: [{ status: 'available', data: [], truncated: false }] } } });
-            for (let index = 0; index < 6; index++) value({ outcome: await integrations.integrations.connect({ context: owner,
-                request: { connectionId: 'private-connection-' + index, pluginId: 'fixture-plugin', plaintext: 'SECRET-fixture-token-' + index } }) });
-            value({ outcome: await integrations.integrations.connect({ context: otherWorkspace,
-                request: { connectionId: 'other-workspace', pluginId: 'foreign-plugin', plaintext: 'SECRET-foreign-token' } }) });
+            for (let index = 0; index < 6; index++) value({ outcome: await connectCredentialToken({ ...credentialStore, context: owner,
+                connectionId: 'private-connection-' + index, pluginId: 'fixture-plugin', plaintext: 'SECRET-fixture-token-' + index }) });
+            value({ outcome: await connectCredentialToken({ ...credentialStore, context: otherWorkspace,
+                connectionId: 'other-workspace', pluginId: 'foreign-plugin', plaintext: 'SECRET-foreign-token' }) });
             const otherOwner: CallContext = { ...owner, scope: { ...owner.scope, ownerId: 'foreign' }, principal: { kind: 'owner', ownerId: 'foreign' } };
-            value({ outcome: await integrations.integrations.connect({ context: otherOwner,
-                request: { connectionId: 'other-owner', pluginId: 'foreign-owner-plugin', plaintext: 'SECRET-other-owner' } }) });
+            value({ outcome: await connectCredentialToken({ ...credentialStore, context: otherOwner,
+                connectionId: 'other-owner', pluginId: 'foreign-owner-plugin', plaintext: 'SECRET-other-owner' }) });
             expect(await integrations.integrations.list({ context: agent, query: { limit: 5 } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
             const result = await f.call({ operation: 'explain', topic: 'integrations' });
             expect(result).toMatchObject({ value: { output: { facts: [{ tool: 'integrations_list', status: 'available',

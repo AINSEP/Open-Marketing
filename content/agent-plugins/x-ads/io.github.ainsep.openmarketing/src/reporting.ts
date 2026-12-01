@@ -11,7 +11,9 @@ export const reportCommandSchema = z.strictObject({
   window: z.strictObject({ start: hour, end: hour }), placement: z.enum(["ALL_ON_TWITTER", "SPOTLIGHT", "TREND"]),
 }).refine(value => value.window.end > value.window.start && value.window.end - value.window.start <= 604800000);
 type ReportCommand = z.output<typeof reportCommandSchema>;
-const metric = z.tuple([z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable()]).nullable();
+const integerText = z.string().regex(/^(0|[1-9]\d{0,37})$/);
+const safeCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const metric = z.tuple([integerText.transform(Number).pipe(safeCount).nullable()]).nullable();
 const metrics = z.object({ impressions: metric, clicks: metric, billed_charge_local_micro: metric });
 const row = z.object({ id: entityId, id_data: z.tuple([z.object({ segment: z.null(), metrics })]) });
 const accountRow = row.extend({ id_data: z.tuple([z.object({ segment: z.null(), metrics: z.object({ impressions: metric }) })]) });
@@ -69,7 +71,7 @@ function invalidReport(): Outcome<never> { return { ok: false, error: { code: "p
 const supportedEntity = z.enum(["ACCOUNT", "CAMPAIGN", "LINE_ITEM", "PROMOTED_TWEET"]);
 export const dailyCommandSchema = z.strictObject({ ...reportCommandSchema.shape, kind: z.literal("capability_daily"), entity: supportedEntity }).refine(value => value.window.end > value.window.start && value.window.end - value.window.start <= 604800000);
 type DailyCommand = z.infer<typeof dailyCommandSchema>;
-const integer = z.union([z.string().regex(/^(0|[1-9]\d{0,37})$/), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(String)]);
+const integer = z.union([integerText, safeCount.transform(String)]);
 const dailyValues = z.array(integer.nullable()).max(7).nullable().optional();
 const dailyMetrics = z.object({ impressions: dailyValues, clicks: dailyValues, billed_charge_local_micro: dailyValues });
 const dailyParams = params.extend({ entity: supportedEntity, granularity: z.literal("DAY") });

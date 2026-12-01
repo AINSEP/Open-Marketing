@@ -1,4 +1,4 @@
-import { cliFailureSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema } from '@open-marketing/contracts';
+import { cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema } from '@open-marketing/contracts';
 import { z } from "zod";
 import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, chatMessageSchema, confirmationCardSchema, navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, moneySchema, runEventSchema, parseBoundary } from "@open-marketing/contracts";
 import type { Outcome, RunEvent } from "@open-marketing/contracts";
@@ -79,6 +79,9 @@ function withoutToolDetail(required: { input: unknown }): unknown {
   return required.input;
 }
 
+const endedPayloadSchema = z.strictObject({ usage: reportedUsageSchema.optional() });
+const errorPayloadSchema = z.union([cliFailureSchema, endedPayloadSchema.extend({ code: z.string().max(100) })]);
+
 /** Adapt the real agent's text/terminal envelopes; sample display payloads remain compatible. */
 function normalizePayload(required: { event: RunEvent }): unknown {
  const { event } = required;
@@ -87,9 +90,9 @@ function normalizePayload(required: { event: RunEvent }): unknown {
   const text = z.strictObject({ text: z.string().max(65536) }).safeParse(event.payload);
   return text.success ? { type: 'text_delta', text: text.data.text } : event.payload;
  }
- if (['started', 'ended', 'cancelled'].includes(event.kind) && z.strictObject({}).safeParse(event.payload).success) return { type: 'status', text: '' };
- if (event.kind === 'error' && cliFailureSchema.safeParse(event.payload).success) return { type: 'status', text: '' };
- if (event.kind === 'error' && z.strictObject({ code: z.string().max(100) }).safeParse(event.payload).success) return { type: 'status', text: '' };
+ if (['started', 'cancelled'].includes(event.kind) && z.strictObject({}).safeParse(event.payload).success) return { type: 'status', text: '' };
+ if (event.kind === 'ended' && endedPayloadSchema.safeParse(event.payload).success) return { type: 'status', text: '' };
+ if (event.kind === 'error' && errorPayloadSchema.safeParse(event.payload).success) return { type: 'status', text: '' };
  return event.payload;
 }
 

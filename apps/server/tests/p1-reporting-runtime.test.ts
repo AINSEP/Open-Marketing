@@ -12,7 +12,7 @@ import { metricSyncRequestSchema } from '@open-marketing/measure';
 import type { LeadsService } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import { createMemoryAccountDispatchLock, createMemoryConfirmationExchange, createMemorySafetyRepo } from '@open-marketing/safety';
-import { buildOmToolDefinitions } from '../src/om-tools.js';
+import { buildOmToolDefinitions, createOmTools } from '../src/om-tools.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { formRetryPolicy } from '../src/composition/forms.js';
 import { bindReporting, localDayStart, reportingJob } from '../src/composition/reporting.js';
@@ -65,7 +65,8 @@ function fixture(_input: Record<string, never>) {
     const events: ObserverEvent[] = [];
     const observer = { observe(event: ObserverEvent) { events.push(event); } };
     // Keep the generic host method's contract; Vitest's spy exposes its mock controls separately.
-    const host: Host = { async invokeCapability() { throw new Error('Unconfigured fixture capability'); } };
+    const host: Host = { async invokeCapability() { throw new Error('Unconfigured fixture capability'); },
+        async preflightCapability() { return { ok: true, value: undefined }; } };
     const invokeCapability = vi.spyOn(host, 'invokeCapability').mockResolvedValue({ ok: true, value: batch });
     const timers: { delayMs: number; callback: () => void; cancel: ReturnType<typeof vi.fn> }[] = [];
     let database = bindServerDatabase({ native, observer, context });
@@ -419,6 +420,27 @@ it('exposes scoped results and replay-safe campaign refresh through the shared t
         expect(await refresh.invoke({ ...call, input: { query: { ...resultQuery, days: { start: '2026-10-01', end: '2026-11-02' } } } }))
             .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(results.parse({ input: { query: { ...resultQuery, days: { start: '2026-10-01', end: '2026-11-02' } } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    } finally { f.close(); }
+});
+
+it('refresh refuses an unavailable report before card or enqueue', async () => {
+    const f = fixture({});
+    const preflight = vi.spyOn(f.host, 'preflightCapability').mockResolvedValue({
+        ok: false, error: { code: 'forbidden', retryable: false, message: 'Admitted read-only capability required' },
+    });
+    try {
+        const confirmations = createMemoryConfirmationExchange({ ...f, async recordAnswer() { return { ok: true, value: undefined }; } });
+        const services = { reporting: f.binding(), confirmations, campaigns: createMemoryCampaignRepo({}), safety: createMemorySafetyRepo({ ...f, ownerTimezone: 'UTC' }) };
+        const tools = createOmTools({ ...f, confirmations, authorize: () => ({ ok: true, value: undefined }),
+            definitions: ({ context }) => buildOmToolDefinitions({ context, services }) });
+        const { grain: _grain, ...resultsQuery } = query;
+        const call = { name: 'om_measure_refresh', operationId: 'refresh-unavailable', input: { query: resultsQuery } };
+        expect(await tools.dispatch({ context, call })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(preflight).toHaveBeenCalledExactlyOnceWith({ context, pluginId: request.pluginId, capabilityId: 'report.metrics.v1',
+            connection: { connectionId: request.connectionId, accountId: request.accountId }, input: request.input }, { signal: expect.any(AbortSignal) });
+        expect(await tools.card({ context, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        expect(f.native.prepare("SELECT COUNT(*) AS count FROM job WHERE operation='measure.sync_metrics'").get()).toEqual({ count: 0 });
+        expect(f.invokeCapability).not.toHaveBeenCalled();
     } finally { f.close(); }
 });
 

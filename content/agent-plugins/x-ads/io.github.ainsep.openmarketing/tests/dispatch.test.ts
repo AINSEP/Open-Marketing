@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { accountAnalyticsPage, accountPage, accountReport, analyticsPage, campaignPage, context, dispatchSuite, fixture, now, pasted, report } from "./fixtures.js";
 
+function reportFixture(required: { response: () => Response; proof?: typeof campaignPage }) {
+  const f = fixture({ response: (): Response => {
+    const url = new URL(f.calls.at(-1)!.url);
+    return url.pathname.endsWith("/campaigns") ? Response.json(required.proof ?? campaignPage) : required.response();
+  } });
+  return f;
+}
+
 dispatchSuite({ name: "X fixture gateway / real plugin transport", makeFixture: () => fixture() });
 describe("X read boundary", () => {
   it.each(["-1", "1.0"])("accepts safe provider numeric token %s before projecting extras away", async token => {
@@ -63,25 +71,50 @@ describe("X read boundary", () => {
     expect(await f.invoke()).toMatchObject({ ok: true });
   });
   it("preserves source/currency/window/placement and nullable metrics", async () => {
-    const f = fixture({ response: () => Response.json(analyticsPage()) });
+    const f = reportFixture({ response: () => Response.json(analyticsPage()) });
+    f.dependencies.configuration.currency = undefined;
     expect(await f.invoke({ command: report })).toMatchObject({ ok: true, value: { data: { source: "x_ads_analytics", currency: "USD", retrievedAt: now, window: report.window, placement: "ALL_ON_TWITTER", rows: [{ entityId: "camp1", spendMicros: 1234567, impressions: 123, clicks: null }] } } });
-    const url = new URL(f.calls[0].url); expect(url.pathname).toBe("/12/stats/accounts/abc1"); expect(Object.fromEntries(url.searchParams)).toMatchObject({ entity: "CAMPAIGN", entity_ids: "camp1", granularity: "TOTAL", metric_groups: "ENGAGEMENT,BILLING", end_time: new Date(now + 3600000).toISOString() });
+    expect(new URL(f.calls[0].url).pathname).toBe("/12/accounts/abc1/campaigns");
+    const url = new URL(f.calls[1].url); expect(url.pathname).toBe("/12/stats/accounts/abc1"); expect(Object.fromEntries(url.searchParams)).toMatchObject({ entity: "CAMPAIGN", entity_ids: "camp1", granularity: "TOTAL", metric_groups: "ENGAGEMENT,BILLING", end_time: new Date(now + 3600000).toISOString() });
+  });
+  it("rejects conflicting or unproven X legacy report currency before analytics", async () => {
+    const conflict = reportFixture({ response: () => Response.json(analyticsPage()) });
+    conflict.dependencies.configuration.currency = "JPY";
+    expect(await conflict.invoke({ command: report })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    const absent = reportFixture({ proof: { ...campaignPage, data: [] }, response: () => Response.json(analyticsPage()) });
+    expect(await absent.invoke({ command: report })).toMatchObject({ ok: false, error: { code: "not_implemented" } });
+    expect(conflict.calls).toHaveLength(1);
+    expect(absent.calls).toHaveLength(1);
+  });
+  it.each(["1.00000000000000001", "9007199254740991.1"])("rejects fractional X legacy metric token %s before rounding", async token => {
+    const payload = JSON.stringify(analyticsPage()).replace('"billed_charge_local_micro":[1234567]', '"billed_charge_local_micro":[' + token + ']');
+    const f = reportFixture({ response: () => new Response(payload) });
+    expect(await f.invoke({ command: report })).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    expect(f.calls).toHaveLength(2);
+  });
+  it("rejects invalid UTF-8 in X JSON and preserves multilingual account names", async () => {
+    const name = "東京 São Paulo";
+    const payload = JSON.stringify({ ...accountPage, data: [{ ...accountPage.data[0], name }] });
+    const invalid = fixture({ response: () => new Response(Buffer.from(payload.replace(name, "badÿ"), "latin1")) });
+    const valid = fixture({ response: () => new Response(payload) });
+    expect(await invalid.invoke()).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    expect(await valid.invoke()).toMatchObject({ ok: true, value: { data: { items: [{ name }] } } });
   });
   it("requests only ENGAGEMENT for ACCOUNT and projects unsupported metrics as null", async () => {
-    const f = fixture({ response: () => Response.json(accountAnalyticsPage()) });
+    const f = reportFixture({ response: () => Response.json(accountAnalyticsPage()) });
     expect(await f.invoke({ command: accountReport })).toMatchObject({ ok: true, value: { data: { entity: "ACCOUNT", accountId: "abc1", currency: "USD", window: report.window, placement: "ALL_ON_TWITTER", availability: "reported", rows: [{ entityId: "abc1", impressions: 321, clicks: null, spendMicros: null }] } } });
-    const url = new URL(f.calls[0].url); expect(url.pathname).toBe("/12/stats/accounts/abc1");
+    const url = new URL(f.calls[1].url); expect(url.pathname).toBe("/12/stats/accounts/abc1");
     expect(Object.fromEntries(url.searchParams)).toEqual({ entity: "ACCOUNT", entity_ids: "abc1", start_time: new Date(now).toISOString(), end_time: new Date(now + 3600000).toISOString(), granularity: "TOTAL", placement: "ALL_ON_TWITTER", metric_groups: "ENGAGEMENT" });
   });
   it("does not promote unexpected ACCOUNT clicks or spend into supported metrics", async () => {
     const page = accountAnalyticsPage();
     Object.assign(page.data[0].id_data[0].metrics, { clicks: [99], billed_charge_local_micro: [1234567] });
-    expect(await fixture({ response: () => Response.json(page) }).invoke({ command: accountReport })).toMatchObject({ ok: true, value: { data: { rows: [{ entityId: "abc1", impressions: 321, clicks: null, spendMicros: null }] } } });
+    expect(await reportFixture({ response: () => Response.json(page) }).invoke({ command: accountReport })).toMatchObject({ ok: true, value: { data: { rows: [{ entityId: "abc1", impressions: 321, clicks: null, spendMicros: null }] } } });
   });
   it.each(["missing", "billing", "duplicate"])("rejects %s ACCOUNT metric-group echoes", async defect => {
     const page = accountAnalyticsPage();
     page.request.params.metric_groups = defect === "missing" ? [] : defect === "billing" ? ["ENGAGEMENT", "BILLING"] : ["ENGAGEMENT", "ENGAGEMENT"];
-    expect(await fixture({ response: () => Response.json(page) }).invoke({ command: accountReport })).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    expect(await reportFixture({ response: () => Response.json(page) }).invoke({ command: accountReport })).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
   });
   it.each(["deadline", "caller"] as const)("cancels a pending streamed read on %s abort and never returns partial JSON", async source => {
     const deadline = new AbortController(), caller = new AbortController();
@@ -112,11 +145,11 @@ describe("X read boundary", () => {
     if (defect === "placement") page.request.params.placement = "SPOTLIGHT";
     if (defect === "segment") Object.assign(page.data[0].id_data[0], { segment: "US" });
     if (defect === "groups") page.request.params.metric_groups = ["BILLING", "BILLING"];
-    expect(await fixture({ response: () => Response.json(page) }).invoke({ command: report })).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    expect(await reportFixture({ response: () => Response.json(page) }).invoke({ command: report })).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
   });
   it("does not turn empty analytics into zero spend", async () => {
     const page = analyticsPage(); page.data = [];
-    expect(await fixture({ response: () => Response.json(page) }).invoke({ command: report })).toMatchObject({ ok: true, value: { data: { rows: [], availability: "no_data_access_unconfirmed" } } });
+    expect(await reportFixture({ response: () => Response.json(page) }).invoke({ command: report })).toMatchObject({ ok: true, value: { data: { rows: [], availability: "no_data_access_unconfirmed" } } });
   });
   it("rejects malformed JSON, invalid signing inputs and a failed broker", async () => {
     const badJson = fixture({ response: () => new Response("not-json") }); expect(await badJson.invoke()).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });

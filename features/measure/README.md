@@ -17,7 +17,7 @@ const receipt = await measure.ingestConversion({
     definitionId: "purchase",
     subjectId: canonicalSubjectId,
     occurredAt: outcomeTime,
-    destination: "account:google",
+    destination: "account:sandbox-measurement",
     purpose: "conversion_measurement",
     identifierDigests: contactsDigests,
     value: { minorUnits: 1299, currency: "USD" },

@@ -151,7 +151,7 @@ export const tiktokPageSchema = z.object({ page: z.number().int().min(1).max(100
 export const tiktokSpendSchema = z.string().regex(/^(0|[1-9][0-9]{0,15})(\.[0-9]{1,3})?$/);
 /** Narrow account-total wire shape; no conversion metrics or CAC interpretation. */
 export const tiktokReportDataSchema = z.object({ list: z.array(z.object({ dimensions: z.object({ advertiser_id: vendorIdSchema }), metrics: z.object({ spend: tiktokSpendSchema }) })).max(1), page_info: tiktokPageSchema });
-const advertiserDataSchema = z.object({ list: z.array(z.object({ advertiser_id: vendorIdSchema, advertiser_name: z.string().max(256).optional(), currency: z.string().regex(/^[A-Z]{3}$/), timezone: z.string().min(1).max(100) })).length(1) });
+const advertiserDataSchema = z.object({ list: z.array(z.object({ advertiser_id: vendorIdSchema, advertiser_name: z.string().max(256).optional(), currency: z.string().regex(/^[A-Z]{3}$/), timezone: z.string().min(1).max(100) })).max(1) });
 const campaignConfiguration = z.object({ objective_type: name, budget_mode: name, budget: z.number().nonnegative().max(1000000000), secondary_status: name }).partial().shape;
 const groupConfiguration = z.object({ budget_mode: name, budget: z.number().nonnegative().max(1000000000), promotion_type: name, placement_type: name, placements: z.array(name).max(20), location_ids: ids, optimization_goal: name, billing_event: name, bid_type: name, pacing: name, schedule_type: name, schedule_start_time: name, schedule_end_time: name, secondary_status: name }).partial().shape;
 const creativeConfiguration = z.object({ ad_format: name, identity_type: name, identity_id: mediaId, video_id: mediaId, image_ids: z.array(mediaId).max(20), ad_text: z.string().max(100), call_to_action: name, landing_page_url: tiktokUrlSchema, secondary_status: name }).partial().shape;
@@ -214,7 +214,9 @@ function decodeData(required: { input: unknown; command: TikTokReadCommand; acco
 function decodeAdvertiser(required: { input: unknown; accountId: string }): Outcome<unknown> {
   const data = parseBoundary({ schema: advertiserDataSchema, input: required.input });
   if (!data.ok) return data;
-  if (data.value.list[0].advertiser_id !== required.accountId) return failure({ code: "forbidden", message: "TikTok response advertiser mismatch" });
+  const [advertiser] = data.value.list;
+  if (!advertiser) return failure({ code: "unavailable", message: "TikTok response did not include the configured advertiser" });
+  if (advertiser.advertiser_id !== required.accountId) return failure({ code: "forbidden", message: "TikTok response advertiser mismatch" });
   return data;
 }
 

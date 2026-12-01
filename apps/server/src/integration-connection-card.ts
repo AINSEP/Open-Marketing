@@ -8,6 +8,7 @@ import { idSchema, oneWordLineRuns, tokenPasteSchema, parseBoundary, wrappedWord
 import type { CallContext, CredentialCard, Outcome, TokenPasteResult, IdPort } from '@open-marketing/contracts';
 import type { PluginService } from '@open-marketing/plugins';
 import type { Integrations } from './integrations.js';
+import { credentialConnectionValues } from './integration-credential-cards.js';
 import type { CredentialCardManifest } from './integration-credential-cards.js';
 import type { FrontendSessions } from './inbound/frontend.js';
 import { toolInputSchema } from './om-tool-schema.js';
@@ -35,23 +36,12 @@ export function connectionCardForm(required: { card: CredentialCard }): SecretCa
         warning: 'Submitting saves these credentials sealed and turns this plugin on. Saved credentials are unverified until the assistant checks a read.' };
 }
 
-/** Validate direct answers as strictly as the declared form; browser validation is presentation only. */
-function connectionValues(required: { card: CredentialCard; values: Readonly<Record<string, unknown>> }): Record<string, string | number | undefined> {
-    const card = required.card;
-    const fields = [...(card.fields ?? []), ...(card.secretFields ?? [])];
-    const shape = Object.fromEntries(fields.map(field => {
-        const scalar = card.saveKind === 'app-credentials' && 'type' in field && field.type === 'integer'
-            ? z.number().int().safe() : z.string().min(1).max(8192);
-        return [field.name, field.required ? scalar : scalar.optional()];
-    }));
-    const values = Object.fromEntries(Object.entries(required.values).filter(([, value]) => value !== undefined && value !== ''));
-    return z.strictObject(shape).parse(values);
-}
-
 /** Existing sealed-store use cases own validation, audit and persistence; no provider call here. */
 async function saveConnection(required: { dependencies: Pick<Dependencies, 'integrations' | 'addons' | 'ids'>; context: CallContext; card: CredentialCard; values: Readonly<Record<string, unknown>>; signal: AbortSignal }): Promise<Saved> {
     const { dependencies, context, card, signal } = required;
-    const values = safeConnectionValues({ card, values: required.values });
+    const answered = Object.fromEntries(Object.entries(required.values).filter(([, value]) => value !== undefined && value !== ''));
+    const values = credentialConnectionValues({ card, values: answered });
+    if (!values) throw new ConnectionSaveError({ code: 'invalid_input' });
     if (signal.aborted) throw new ConnectionSaveError({ code: 'cancelled' });
     const connectionId = card.saveKind === 'oauth-client' ? 'oauth-client.' + card.pluginId : await connectionTarget(required);
     const result = card.saveKind === 'oauth-client'
@@ -196,10 +186,6 @@ const saveReasons: Readonly<Record<string, string>> = {
 /** Only fixed, secret-free reasons are eligible for Jini's safeError projection. */
 class ConnectionSaveError extends Error {
     constructor(required: { code: string }) { super(saveReasons[required.code] ?? 'Connection save failed. Try again later.'); }
-}
-function safeConnectionValues(required: Parameters<typeof connectionValues>[0]) {
-    try { return connectionValues(required); }
-    catch { throw new ConnectionSaveError({ code: 'invalid_input' }); }
 }
 /** Keep revoked IDs terminal. A reconnect gets new authority; later saves replace its saved row. */
 async function connectionTarget(required: { dependencies: Pick<Dependencies, 'integrations' | 'ids'>; context: CallContext; card: CredentialCard; signal: AbortSignal }): Promise<string> {

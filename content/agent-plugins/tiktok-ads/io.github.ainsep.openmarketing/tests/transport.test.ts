@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Outcome } from "@open-marketing/contracts";
-import { createTikTokFetchEgress, decimalToMinor, decodeTikTokRead, decodeTikTokReport, encodeTikTokCommand, tiktokCommandSchema } from "../src/index.js";
+import { createTikTokAdsAdapter, createTikTokFetchEgress, decimalToMinor, decodeTikTokRead, decodeTikTokReport, encodeTikTokCommand, tiktokCommandSchema } from "../src/index.js";
 import type { TikTokCommand } from "../src/index.js";
-import { ad, adResponse, adgroup, adgroupResponse, advertiserResponse, campaign, campaignResponse, clock, context, fixture, metadata, pageInfo, reportQuery, reportResponse, request } from "./fixtures.js";
+import { ad, adResponse, adgroup, adgroupResponse, advertiserResponse, binding, campaign, campaignResponse, clock, context, fixture, invocation, metadata, pageInfo, reportQuery, reportResponse, request } from "./fixtures.js";
 
 /** Assert the specific typed failure rather than accepting any error. */
 function expectError(required: { result: Outcome<unknown>; code: string }): void {
@@ -199,12 +199,33 @@ describe("fetch edge", () => {
   it("never reads an HTTP error body", async () => {
     const f = fixture({ kind: "fetch", fetch: async () => new Response("fixture-token", { status: 401 }) });
     const result = await f.egress.send(request({ fixture: f }));
-    expectError({ result, code: "unavailable" }); expect(f.fetchCalls).toHaveLength(1);
+    expectError({ result, code: "unauthenticated" }); expect(f.fetchCalls).toHaveLength(1);
     expect(JSON.stringify(result)).not.toContain("fixture-token");
+  });
+  it.each([
+    { status: 200, body: '{"code":0', code: "protocol_mismatch", message: "TikTok response is incomplete or invalid JSON" },
+    { status: 200, body: '{"code":0,"message":"fixture-token","data":{"list":[]}}', code: "unavailable", message: "TikTok response did not include the configured advertiser" },
+    { status: 400, body: "fixture-token", code: "invalid_input", message: "TikTok rejected the read request (HTTP 400)" },
+    { status: 401, body: "fixture-token", code: "unauthenticated", message: "TikTok rejected the read credentials (HTTP 401)" },
+    { status: 429, body: "fixture-token", code: "limit_exceeded", message: "TikTok read rate limit exceeded (HTTP 429)" },
+    { status: 500, body: "fixture-token", code: "unavailable", message: "TikTok read failed with an HTTP 5xx server error" },
+    { status: 503, body: "fixture-token", code: "unavailable", message: "TikTok read failed with an HTTP 5xx server error" },
+  ])("TikTok read errors distinguish malformed, missing advertiser and HTTP rejection ($status, $code)", async ({ status, body, code, message }) => {
+    const f = fixture({ kind: "fetch", fetch: async () => new Response(body, { status }) });
+    const adapter = createTikTokAdsAdapter({
+      binding, clock, observer: { observe() {} },
+      gateway: { invoke: (_input, options) => f.egress.send(request({ fixture: f }), options) },
+    });
+
+    const result = await adapter.invoke(invocation({ command: { kind: "get-advertiser" } }));
+
+    expect(result).toEqual({ ok: false, error: { code, message, retryable: false } });
+    expect(f.fetchCalls).toHaveLength(1);
+    expect(f.fetchCalls[0].init?.method).toBe("GET");
   });
   it.each(["not-json", '{"code":0', "", '\uFFFD'])('rejects incomplete or malformed body "%s"', async body => {
     const f = fixture({ kind: "fetch", fetch: async () => new Response(body) });
-    expectError({ result: await f.egress.send(request({ fixture: f })), code: "invalid_input" });
+    expectError({ result: await f.egress.send(request({ fixture: f })), code: "protocol_mismatch" });
   });
   it("enforces the streaming byte ceiling even with a false Content-Length", async () => {
     let cancelled = false;
@@ -221,10 +242,10 @@ describe("fetch edge", () => {
   });
   it("rejects invalid UTF-8 and interrupted streams", async () => {
     const invalidUtf8 = fixture({ kind: "fetch", fetch: async () => new Response(new Uint8Array([0xff])) });
-    expectError({ result: await invalidUtf8.egress.send(request({ fixture: invalidUtf8 })), code: "invalid_input" });
+    expectError({ result: await invalidUtf8.egress.send(request({ fixture: invalidUtf8 })), code: "protocol_mismatch" });
     const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.error(new Error("fixture stream interrupted")); } });
     const interrupted = fixture({ kind: "fetch", fetch: async () => new Response(stream) });
-    expectError({ result: await interrupted.egress.send(request({ fixture: interrupted })), code: "invalid_input" });
+    expectError({ result: await interrupted.egress.send(request({ fixture: interrupted })), code: "protocol_mismatch" });
   });
   it("isolates observer failure from the provider result", async () => {
     const egress = createTikTokFetchEgress({ fetch: async () => Response.json(advertiserResponse), credentials: { access: async () => ({ ok: true, value: { accessToken: "fixture" } }) }, observer: { observe: () => { throw new Error("fixture observation failed"); } } });

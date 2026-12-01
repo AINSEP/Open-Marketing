@@ -62,7 +62,10 @@ it("keeps literal grouped destinations and distinct icons", async () => {
 
 it('renders the pinned Lucide robot in the assistant FAB', async () => {
   const { NAV_ICONS } = await import('../src/shared/navigation/index.js');
-  const html = renderToStaticMarkup(createElement(ChatFab, { open: false, toggle() {}, buttonRef: createRef<HTMLButtonElement>() }));
+  const html = renderToStaticMarkup(createElement(ChatFab, {
+    open: false, buttonRef: createRef<HTMLButtonElement>(), position: null,
+    onClick() {}, onPointerDown() {}, onPointerMove() {}, onPointerUp() {}, onPointerCancel() {},
+  }));
   expect(html).toContain('aria-label="Assistant"');
   expect(html).toContain(NAV_ICONS.assistant);
   expect(html).not.toContain(NAV_ICONS.agentPlugins);

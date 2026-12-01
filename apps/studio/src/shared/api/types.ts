@@ -72,7 +72,10 @@ export interface StudioApiPort {
   settings?(required: { refresh?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
   setSettings?(required: { settings: AssistantSettings; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
   snapshot(required: { signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<StudioSnapshot>>;
-  attachments?: { upload(required: { file: File; signal: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ChatAttachmentRef>> };
+  attachments?: {
+    upload(required: { file: File; signal: AbortSignal; trace?: StudioTrace; batchId?: string }): Promise<Outcome<ChatAttachmentRef>>;
+    rollback?(required: { batchId: string; signal?: AbortSignal }): Promise<Outcome<{ rolledBack: true }>>;
+  };
   /** Owner media browser. Sample mode has no pictures to show, so it omits this. */
   media?: {
     list(required: { status: MediaItem['status']; cursor?: string; signal?: AbortSignal }): Promise<Outcome<MediaPage>>;

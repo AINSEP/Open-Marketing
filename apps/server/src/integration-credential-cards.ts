@@ -54,6 +54,26 @@ export function credentialCardAction(required: { card: z.infer<typeof cardSchema
     }
 }
 
+/** Validate answers from the secure card or the JSON token route against the same declared fields.
+ * Returns null for malformed input. O(bytes + fields) time and space, with at most 16 fields.
+ */
+export function credentialConnectionValues(required: { card: CredentialCard } & (
+    { values: Readonly<Record<string, unknown>> } | { plaintext: string }
+)): Record<string, string | number | undefined> | null {
+    const { card } = required;
+    const fields = [...(card.fields ?? []), ...(card.secretFields ?? [])];
+    const shape = Object.fromEntries(fields.map(field => {
+        const scalar = card.saveKind === 'app-credentials' && 'type' in field && field.type === 'integer'
+            ? z.number().int().safe() : z.string().min(1).max(8192);
+        return [field.name, field.required ? scalar : scalar.optional()];
+    }));
+    try {
+        const values: unknown = 'plaintext' in required ? JSON.parse(required.plaintext) : required.values;
+        const parsed = z.strictObject(shape).refine(value => Object.keys(value).length > 0).safeParse(values);
+        return parsed.success ? parsed.data : null;
+    } catch { return null; }
+}
+
 /** Extra OAuth client keys come only from public oauth-client fields, never secretFields.
  * Shared by save, status and exchange. @complexity O(cards + fields), <=32 cards/16 fields each.
  * @example credentialOAuthClientFields({ cards: manifest.credentialCards });

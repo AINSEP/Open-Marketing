@@ -307,18 +307,36 @@ export function createOmTools(required: Dependencies): OmTools {
         if (operation.expiresAt <= required.clock.now({}) || !admitted({ context: operation.context, signal: input.signal }).ok) { await interrupt({ operation, status: 'interrupted' }); return false; }
         return true;
     }
-    /** Failed or invalid dispatch results are unknown and cannot advertise automatic retry. */
+    /** Check metadata during initial dispatch and again immediately before invocation. */
+    async function checkPreflight(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<boolean> {
+        const { operation, definition } = input;
+        if (!definition.preflight) return true;
+        const args = { context: input.context, input: structuredClone(operation.call.input), signal: operationSignal(input) };
+        const checked = await definition.preflight(args).catch(() => localFailure<void>({ message: 'Tool preflight unavailable' }));
+        if (operation.state.status !== 'pending') return false;
+        if (!admitted({ context: operation.context, signal: args.signal }).ok) {
+            await interrupt({ operation, status: 'interrupted' });
+            return false;
+        }
+        if (checked.ok) return true;
+        operation.state = { status: 'failed', operationId: operation.call.operationId, error: checked.error };
+        return false;
+    }
+    /** Uncertain dispatch results cannot advertise automatic retry. */
     async function invoke(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<void> {
         const { operation } = input;
         if (!await beginDispatch(input)) return;
         try {
             const context = { ...input.context, runId: operation.context.runId,
                 correlationId: operation.context.correlationId, traceId: operation.context.traceId };
+            if (input.definition.preflight && !await checkPreflight({ ...input, context })) return;
             const result = await invokeDefinition({ ...input, context });
             if (operation.state.status !== 'pending') return;
             const parsed = result.ok ? parseBoundary({ schema: toolOutputSchema, input: result.value }) : result;
-            operation.state = parsed.ok ? { status: 'completed', operationId: operation.call.operationId, output: parsed.value }
-                : unknownState({ operation, error: parsed.error });
+            const operationId = operation.call.operationId;
+            if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
+            const refused = input.definition.preflight && parsed.error.code === 'forbidden';
+            operation.state = refused ? { status: 'failed', operationId, error: parsed.error } : unknownState({ operation, error: parsed.error });
         } catch {
             if (operation.state.status !== 'pending') return;
             operation.state = unknownState({ operation,
@@ -441,6 +459,7 @@ export function createOmTools(required: Dependencies): OmTools {
         if (input.operation.state.status !== 'pending') return resultOf(input);
         const current = admitted(input);
         if (!current.ok) { await interrupt({ operation: input.operation, status: 'interrupted' }); return current; }
+        if (input.definition.preflight && !await checkPreflight(input)) { await persist(input); return resultOf(input); }
         if (input.definition.humanInteraction && input.definition.name === 'integrations_request_connection') {
             const task = invoke({ ...input, signal: undefined });
             active.add(task);
@@ -614,7 +633,7 @@ function resultOf(required: { operation: Operation }): Outcome<ToolResult> {
     switch (required.operation.state.status) {
         case 'completed': return { ok: true, value: { status: 'completed', output: structuredClone(required.operation.state.output) } };
         case 'pending': return { ok: true, value: structuredClone(required.operation.state) };
-        case 'unknown': return { ok: false, error: required.operation.state.error };
+        case 'failed': case 'unknown': return { ok: false, error: required.operation.state.error };
         case 'cancelled': return localFailure({ code: 'cancelled', message: 'Tool operation cancelled' });
         case 'interrupted': return localFailure({ code: 'expired', message: 'Tool operation interrupted; request fresh authority' });
     }
@@ -622,11 +641,11 @@ function resultOf(required: { operation: Operation }): Outcome<ToolResult> {
 
 /** Model sees only three discovery tools; execute_tool's policy is always the target's policy. */
 export const discoveryTools: readonly ToolDescriptor[] = [
-    { name: 'search_tools', description: 'Find available OM tools by name or description. Returns bounded descriptors; unavailable capabilities are absent.',
+    { name: 'search_tools', description: 'Find available OM tools by name or description. Limit defaults to 25 and accepts 1–100. Unavailable capabilities are absent.',
         effects: ['read'], inputSchema: toolInputSchema({ schema: toolSearchSchema }) },
     { name: 'describe_tool', description: 'Read a tool schema only when search_tools did not supply it. Unknown or disconnected tools return a typed failure.',
         effects: ['read'], inputSchema: toolInputSchema({ schema: z.strictObject({ name: idSchema }) }) },
-    { name: 'execute_tool', description: 'Execute a discovered OM tool with exact input and a stable operationId. Writes may wait for the owner card; completion returns the actual output.',
+    { name: 'execute_tool', description: 'Pass { name, operationId, input } using the discovered tool name and its exact input. The outer operationId identifies the OM call and must stay stable across retries. For federated mcp_ tools, pass input as { operationId, arguments }. The nested operationId identifies the federated invocation for idempotency, and arguments holds the tool parameters. Writes may wait for the owner card. Completion returns the actual output.',
         effects: ['write'], inputSchema: toolInputSchema({ schema: toolCallSchema }) },
 ];
 
@@ -750,7 +769,7 @@ export interface OmFeatureServices {
     tracking?: ReturnType<typeof bindTracking>;
     privacy?: PrivacyService;
     measure?: MeasureService;
-    reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'>;
+    reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'> & Partial<Pick<ReturnType<typeof bindReporting>, 'preflight'>>;
     campaignWorkflow?: CampaignService;
     campaignDeployment?: OmToolDefinition;
     accountBindings?: AccountBindingLookupPort;
@@ -998,15 +1017,21 @@ function measurementGrantDefinitions(required: { grants?: OmFeatureServices['mea
 function reportingDefinitions(required: { reporting?: OmFeatureServices['reporting'] }): OmToolDefinition[] {
     const service = required.reporting;
     if (!service) return [];
+    const schema = z.strictObject({ query: campaignResultsQuerySchema });
     return [
         serviceDefinition({ name: 'om_measure_results', capability: 'Per-campaign results', policy: 'read',
-            schema: z.strictObject({ query: campaignResultsQuerySchema }), outputSchema: campaignResultsSchema,
+            schema, outputSchema: campaignResultsSchema,
             invoke: ({ context, value, signal }) => service.results({ context, query: value.query }, { signal }) }),
-        serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results', policy: 'write',
-            schema: z.strictObject({ query: campaignResultsQuerySchema }),
+        { ...serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results', policy: 'write', schema,
             invoke: ({ context, value: { query }, signal }) => service.enqueue({ context, request: {
                 pluginId: query.pluginId, connectionId: query.connectionId, accountId: query.accountId,
                 input: { grain: 'campaign', days: query.days } } }, { signal }) }),
+            async preflight(input) {
+                const parsed = parseBoundary({ schema, input: input.input });
+                if (!parsed.ok) return parsed;
+                return service.preflight?.({ context: input.context, query: parsed.value.query }, { signal: input.signal })
+                    ?? localFailure({ code: 'unavailable', message: 'Reporting preflight unavailable' });
+            } },
     ];
 }
 /** Privacy request blocks further processing; advance remains its server worker's responsibility. */
@@ -1065,7 +1090,7 @@ function featureDefinitions(required: { services: OmFeatureServices }): OmToolDe
     if (services.measure) definitions.push(...measureDefinitions({ measure: services.measure }));
     if (services.campaignWorkflow) definitions.push(...campaignDefinitions({ campaignWorkflow: services.campaignWorkflow }));
     if (services.campaignDeployment) definitions.push(services.campaignDeployment);
-    if (services.accountBindings) definitions.push(serviceDefinition({ name: 'om_account_binding_get', capability: 'Account binding lookup', policy: 'read', schema: z.strictObject({ externalAccountId: idSchema }),
+    if (services.accountBindings) definitions.push(serviceDefinition({ name: 'om_account_binding_get', capability: 'Account binding lookup', policy: 'read', schema: z.strictObject({ externalAccountId: idSchema, pluginId: idSchema.optional() }),
         invoke: ({ context, value, signal }) => services.accountBindings!.find({ context, ...value }, { signal }) }));
     if (services.audit) definitions.push(serviceDefinition({ name: 'om_audit_list', capability: 'Audit list', policy: 'read', schema: pageQuerySchema.extend({ operationId: idSchema.optional() }),
         invoke: ({ context, value: query, signal }) => services.audit!.list({ context, query }, { signal }) }));

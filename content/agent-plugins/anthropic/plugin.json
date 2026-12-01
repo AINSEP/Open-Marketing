@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "displayName": "Anthropic Claude",
       "version": 1,
       "provides": ["model"],
       "enabled": true,

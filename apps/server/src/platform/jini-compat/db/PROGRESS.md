@@ -2,7 +2,7 @@
 
 Independent package saved: injected pg-compatible ports; transaction helper with rollback,
 release and uncertain-commit errors; checksum migration runner with transaction advisory lock;
-allowlisted bounded claimBatch with SKIP LOCKED; initial migrations/0001_spine.sql with
+allowlisted bounded claimBatch with SKIP LOCKED; initial `development/parked/legacy-spine/0001_spine.sql` with
 scoped identity, consent, suppression, budget authorization, holdout and conversion prerequisites.
 
 Tests saved: transaction.test.ts, migrations.test.ts, claim-batch.test.ts and fake-client.ts.
@@ -40,4 +40,4 @@ and claim SQL parameterization/allowlisting/bounds. Root guard/typecheck are coo
 
 ## j00-finish (2026-10-02)
 
-Owner decision supersedes the original PostgreSQL deployment assumption: server-owned better-sqlite3 behind the preserved query ports. See README.md for the injected inert adapter, portable migration/claim SQL and limits. The original 0001_spine.sql was never applied anywhere; it remains byte-preserved historical evidence. Feature tables may be reorganized. No live migration applied. Real ephemeral SQLite tests now accompany the original transaction/fencing characterization suites.
+The server owns better-sqlite3 behind the preserved query ports. See README.md for the injected inert adapter, portable migration/claim SQL and limits. The never-applied original PostgreSQL migration is preserved byte-for-byte at `development/parked/legacy-spine/0001_spine.sql`. Feature tables may be reorganized. Real ephemeral SQLite tests now accompany the original transaction/fencing characterization suites.

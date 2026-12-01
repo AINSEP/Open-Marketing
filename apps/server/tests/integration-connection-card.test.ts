@@ -7,7 +7,7 @@ import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import { handleIntegrationRequest } from '../src/inbound/integrations.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
 import { createMemorySafetyRepo, createMemoryConfirmationExchange } from '@open-marketing/safety';
-import { createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
+import { connectCredentialToken, createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
     createMemoryCredentialAudit, createMemoryCredentialLock, createMemoryOAuthClient, createSqlCredentialRepo } from '@open-marketing/credentials';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
 import type { CallContext, CredentialCard, ObserverEvent } from '@open-marketing/contracts';
@@ -77,6 +77,7 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
         return next();
     }
     return { tools, frontend, confirmations, clock, ids, native, events, enabled, integrations, operations, timers, next, start, answer, readCredentialCards, audit,
+        credentialStore: { repo, sealer, locks, audit },
         expire() { now += 300001; for (const timer of [...timers]) if (timer.delayMs === 300000) timer.callback(); },
         async dispose() { await tools.cancel({ context: owner, runId: 'run' }); await frontend.dispose({}); await tools.dispose({}); native.close(); } };
 }
@@ -345,7 +346,7 @@ for (const [code, reason] of [['conflict', 'connection changed'], ['forbidden', 
 it('refuses a foreign plugin at the same card target', async () => {
  const f = await fixture({ attach: false });
  try {
-  expect(await f.integrations.connect({ context: owner, request: { pluginId: 'foreign-plugin', connectionId: card.target, plaintext: 'foreign-fixture' } })).toMatchObject({ ok: true });
+  expect(await connectCredentialToken({ ...f.credentialStore, context: owner, pluginId: 'foreign-plugin', connectionId: card.target, plaintext: 'foreign-fixture' })).toMatchObject({ ok: true });
   expect(await pasteFixture({ fixture: f })({ context: owner, request: { text: 'fixture' + 'A'.repeat(60) } })).toMatchObject({ ok: false });
   expect(f.native.prepare('SELECT plugin_id, status FROM om_credential_connection').all()).toEqual([{ plugin_id: 'foreign-plugin', status: 'connected' }]);
  } finally { await f.dispose(); }

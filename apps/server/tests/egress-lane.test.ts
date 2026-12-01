@@ -33,10 +33,12 @@ function fixture() {
 it('serializes same-key work and spaces starts; another key runs in parallel', async () => {
     const f = fixture(), first = gate(), starts: number[] = [];
     let active = 0, maximum = 0;
-    const one = f.lane.run({ key: 'one', effect: 'read', async work() {
+    const one = f.lane.run({ key: 'one', effect: 'read', async work({ markStarted }) {
+        expect(markStarted({})).toEqual(success);
         active++; maximum = Math.max(maximum, active); starts.push(f.now()); await first.promise; active--; return success;
     } });
-    const two = f.lane.run({ key: 'one', effect: 'read', async work() {
+    const two = f.lane.run({ key: 'one', effect: 'read', async work({ markStarted }) {
+        expect(markStarted({})).toEqual(success);
         active++; maximum = Math.max(maximum, active); starts.push(f.now()); active--; return success;
     } });
     let parallel = false;
@@ -46,6 +48,29 @@ it('serializes same-key work and spaces starts; another key runs in parallel', a
     await f.tick({ ms: 999 }); expect(starts).toEqual([0]);
     await f.tick({ ms: 1 }); await two;
     expect(starts).toEqual([0, 1000]); expect(maximum).toBe(1);
+});
+
+it('slow preflight cannot compress actual fetch starts or stamp a refusal', async () => {
+    const f = fixture(), checked = gate(), starts: number[] = [];
+    const first = f.lane.run({ key: 'account', effect: 'read', async work({ markStarted }) {
+        await checked.promise;
+        expect(markStarted({})).toEqual(success);
+        starts.push(f.now()); return success;
+    } });
+    const refused = f.lane.run({ key: 'account', effect: 'read', async work() {
+        return { ok: false, error: { code: 'forbidden', message: 'Fixture binding gone', retryable: false } };
+    } });
+    const next = f.lane.run({ key: 'account', effect: 'read', async work({ markStarted }) {
+        expect(markStarted({})).toEqual(success);
+        starts.push(f.now()); return success;
+    } });
+    await f.tick({ ms: 2000 }); checked.release(); await first; await drain();
+    expect(starts).toEqual([2000]);
+    await f.tick({ ms: 1000 });
+    expect(await refused).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    await drain();
+    expect(starts).toEqual([2000, 3000]);
+    expect(await next).toEqual(success);
 });
 
 it('rejects the seventeenth waiter and cancellation immediately frees admission', async () => {
@@ -67,7 +92,7 @@ it('rejects the seventeenth waiter and cancellation immediately frees admission'
 
 it('cancels the spacing wait without starting work and retains sequential start spacing', async () => {
     const f = fixture();
-    await f.lane.run({ key: 'one', effect: 'read', async work() { return success; } });
+    await f.lane.run({ key: 'one', effect: 'read', async work({ markStarted }) { return markStarted({}); } });
     const controller = new AbortController();
     const waiting = f.lane.run({ key: 'one', effect: 'read', async work() { throw new Error('Cancelled spacing ran'); } }, { signal: controller.signal });
     await drain(); controller.abort();
@@ -80,7 +105,7 @@ it('cancels the spacing wait without starting work and retains sequential start 
 
 it('caps retained keys at 1024 and removes idle keys after spacing expires', async () => {
     const f = fixture();
-    for (let i = 0; i < 1024; i++) await f.lane.run({ key: String(i), effect: 'read', async work() { return success; } });
+    for (let i = 0; i < 1024; i++) await f.lane.run({ key: String(i), effect: 'read', async work({ markStarted }) { return markStarted({}); } });
     expect(await f.lane.run({ key: 'overflow', effect: 'read', async work() { throw new Error('Overflow ran'); } }))
         .toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
     await f.tick({ ms: 1000 });
@@ -103,14 +128,20 @@ it('keeps cooldown feedback local to a key and monotonic, while writes still run
 
 it.each(['10', 'Thu, 01 Jan 1970 00:00:10 GMT'])('honors Retry-After %s on a 429', async header => {
     const f = fixture();
-    await f.lane.run({ key: 'one', effect: 'read', async work() { return { ok: true, value: new Response(null, { status: 429, headers: { 'Retry-After': header } }) }; } });
+    await f.lane.run({ key: 'one', effect: 'read', async work({ markStarted }) {
+        expect(markStarted({})).toEqual(success);
+        return { ok: true, value: new Response(null, { status: 429, headers: { 'Retry-After': header } }) };
+    } });
     expect(await f.lane.run({ key: 'one', effect: 'read', async work() { throw new Error('Throttled read ran'); } }))
         .toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('00:00:10.000Z') } });
 });
 
 it.each(['garbage', '-1', 'NaN', '9'.repeat(129)])('ignores malformed Retry-After %s', async header => {
     const f = fixture();
-    await f.lane.run({ key: 'one', effect: 'read', async work() { return { ok: true, value: new Response(null, { status: 429, headers: { 'Retry-After': header } }) }; } });
+    await f.lane.run({ key: 'one', effect: 'read', async work({ markStarted }) {
+        expect(markStarted({})).toEqual(success);
+        return { ok: true, value: new Response(null, { status: 429, headers: { 'Retry-After': header } }) };
+    } });
     const next = f.lane.run({ key: 'one', effect: 'read', async work() { return success; } });
     await drain(); await f.tick({ ms: 1000 }); expect(await next).toEqual(success);
 });

@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "displayName": "TikTok Ads",
       "conversionSettings": {
         "fields": [{ "name": "pixelId", "label": "Pixel or event-source code", "hint": "Pixel or event-source code for conversion events", "kind": "string", "format": "code" }]
       },

@@ -3,6 +3,7 @@ import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettings
 import { z } from 'zod';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
+import { chatUploadKind } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { RunEventDelivery, StudioApiPort, StudioRuntime, StudioTrace } from './types.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
@@ -217,12 +218,19 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         },
         attachments: {
             async upload(input) {
-                const file = chatAttachmentSchema.pick({ name: true, size: true }).safeParse({ name: input.file.name, size: input.file.size });
+                const document = chatUploadKind({ name: input.file.name }) === 'document';
+                const kind = document ? 'file' : 'image';
+                const file = chatAttachmentSchema.safeParse({ path: 'upload', name: input.file.name, size: input.file.size, kind });
                 if (!file.success) return failure({ code: 'invalid_input', message: 'Invalid attachment.' });
-                return request({ dependencies: required, origin, path: '/api/attachments?name=' + encodeURIComponent(file.data.name),
+                const batch = input.batchId === undefined ? '' : '&batch=' + encodeURIComponent(input.batchId);
+                const path = '/api/attachments?name=' + encodeURIComponent(file.data.name) + batch + (document ? '&kind=document' : '');
+                return request({ dependencies: required, origin, path,
                     method: 'POST', rawBody: input.file, signal: input.signal, trace: input.trace,
-                    parse: value => parseBoundary({ schema: chatAttachmentSchema, input: value.input }) });
+                    parse: value => parseBoundary({ schema: chatAttachmentSchema.refine(ref => ref.kind === kind), input: value.input }) });
             },
+            rollback: input => request({ dependencies: required, origin, path: '/api/attachments', method: 'DELETE',
+                body: { batchId: input.batchId, paths: [] }, signal: input.signal,
+                parse: value => parseBoundary({ schema: z.strictObject({ rolledBack: z.literal(true) }), input: value.input }) }),
         },
         async start(input) {
             const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken });

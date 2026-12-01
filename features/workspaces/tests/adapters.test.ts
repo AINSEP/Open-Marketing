@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryIdentity, createMemoryWorkspaceRepo, createSqlWorkspaceRepo, createWorkspaceService, createWorkspaceRecord, rememberWorkspaceConnection } from "../index.js";
 import type { WorkspaceSqlDatabase } from "../index.js";
-import { binding, ownerScope, otherScope, connections, createIds, ownerContext, sessions, unwrap, workspaces } from "./fixtures.js";
+import { binding as legacyBinding, ownerScope, otherScope, connections, createIds, ownerContext, sessions, unwrap, workspaces } from "./fixtures.js";
 import { createSqlHarness } from "./sql-fixture.js";
+
+const binding = { ...legacyBinding, pluginId: "fixture-plugin" };
 
 describe("adapter failure boundaries", () => {
   it("empty doubles fail explicitly and cannot grant authority", async () => {

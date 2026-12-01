@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
 import { buildImportFilename, fetchImage, parseImportUrl } from '@jini-ai/cms/media/import';
 import type { FetchImageRequired } from '@jini-ai/cms/media/import';
-import { chatAttachmentSchema, parseBoundary } from '@open-marketing/contracts';
+import { chatAttachmentSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
 import type { GuardedAssetImportPort, ImageInspectionPort, JiniMediaDependencies } from './ports.js';
 import type { AssetImportRequest, ImageInspectionLimits, ImportedAsset } from './types.js';
@@ -18,8 +18,8 @@ import { checkContext, fail, importSchema, success } from './validation.js';
 export type JiniAssetImportDependencies = { scope: Scope; dependencies: JiniMediaDependencies; inspection: ImageInspectionPort;
   httpClient: FetchImageRequired['httpClient']; outboundGuard: FetchImageRequired['outboundGuard'] };
 type ImportOptions = { observer?: ObserverPort; maxBytes?: number; timeoutMs?: number; imageLimits?: ImageInspectionLimits };
-const uploadSchema = z.object({ bytes: z.instanceof(Uint8Array).refine(bytes => bytes.byteLength > 0 && bytes.byteLength <= 25_000_000),
-  filename: chatAttachmentSchema.shape.name, contentTypes: z.array(z.enum(IMAGE_CONTENT_TYPES)).min(1).max(5) });
+const uploadSchema = z.object({ bytes: z.instanceof(Uint8Array).refine(bytes => bytes.byteLength > 0 && bytes.byteLength <= chatImageMaxBytes),
+  filename: chatAttachmentSchema.shape.name, contentTypes: z.array(z.enum(IMAGE_CONTENT_TYPES)).min(1).max(5), kind: z.enum(['media', 'document']).optional() });
 const configurationSchema = z.strictObject({ maxBytes: z.number().int().min(1).max(25_000_000), timeoutMs: z.number().int().min(1).max(20_000) });
 const responseSchema = z.object({ status: z.number().int().min(100).max(599), headers: z.record(z.string().max(256), z.string().max(8192)),
   bodyText: z.string().max(75_000_000), bodyBytes: z.instanceof(Uint8Array).optional(), bodyTruncated: z.boolean().optional(),
@@ -41,9 +41,17 @@ export function createJiniGuardedAssetImport(required: JiniAssetImportDependenci
       return boundary({ context: input.context, operation: 'media.upload.guarded', run: async () => {
         const bytes = parsed.value.bytes.slice();
         const digest = createHash('sha256').update(bytes).digest('hex');
-        return withSha256Lock({ key: `om-import:${JSON.stringify([required.scope, digest])}`, criticalSection: () =>
-          admitImage({ ...required, context: input.context, ...parsed.value, bytes, options,
-            imageLimits: DEFAULT_IMAGE_LIMITS }, optional) });
+        return withSha256Lock({ key: `om-import:${JSON.stringify([required.scope, digest])}`, criticalSection: async () => {
+          const { filename, kind } = parsed.value;
+          if (kind !== 'document') return admitImage({ ...required, context: input.context, ...parsed.value, kind, bytes, options,
+            imageLimits: DEFAULT_IMAGE_LIMITS }, optional);
+          if (bytes.byteLength > chatDocumentMaxBytes) return fail({ code: 'limit_exceeded', message: 'Document exceeds the 10 MiB limit' });
+          // DOS executables and interpreter headers can start with valid UTF-8.
+          if (!chatDocumentExtension.test(filename) || /^(MZ|#!|\uFEFF#!)/u.test(Buffer.from(bytes.subarray(0, 5)).toString('utf8'))) {
+            return fail({ code: 'invalid_input', message: 'Unsupported document format' });
+          }
+          return uploadCanonical({ context: input.context, deps: required.dependencies, bytes, kind, filename, options }, optional);
+        } });
       } }, optional);
     },
     async import(input, options) {
@@ -88,13 +96,14 @@ async function importCanonical(required: ImportCall, optional?: ImportOptions): 
  * @complexity O(bytes + decoded pixels + workspace assets); one bounded image, at most 1,000 assets.
  */
 async function admitImage(required: Pick<ImportCall, 'scope' | 'dependencies' | 'inspection' | 'context' | 'options' | 'imageLimits'> & {
-  bytes: Uint8Array; filename: string; contentTypes: readonly string[] }, optional?: ImportOptions): Promise<Outcome<ImportedAsset>> {
+  bytes: Uint8Array; filename: string; contentTypes: readonly string[]; kind?: 'media' }, optional?: ImportOptions): Promise<Outcome<ImportedAsset>> {
+  const { context, bytes, kind, options } = required;
   const contentType = sniffContentType({ bytes: required.bytes });
   if (!required.contentTypes.includes(contentType)) return fail({ code: 'invalid_input', message: 'Unsupported image format' });
   const inspected = await inspectBounded({ ...required, contentType, limits: required.imageLimits });
   if (!inspected.ok) return inspected;
   const media = createJiniMediaAdapter({ scope: required.scope, dependencies: required.dependencies });
-  const existing = await media.findByDigest({ context: required.context, contentDigest: createHash('sha256').update(required.bytes).digest('hex') }, required.options);
+  const existing = kind ? success({ value: null }) : await media.findByDigest({ context, contentDigest: createHash('sha256').update(bytes).digest('hex') }, options);
   if (!existing.ok) return existing;
   if (existing.value) return success({ value: existing.value });
   return uploadCanonical({ context: required.context, deps: required.dependencies, bytes: required.bytes, contentType,
