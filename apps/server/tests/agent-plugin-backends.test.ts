@@ -2005,6 +2005,50 @@ it('binds pace.defer to the execution account and preserves its typed refusal th
     } finally { f.close(); }
 });
 
+it('keeps a slow body-only quota response in the account lane until Meta classifies it', async () => {
+    const body = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const queued = Promise.withResolvers<void>();
+    const f = await fixture({ only: 'meta-ads', fetch: async input => {
+        const [, , account, edge] = new URL(String(input)).pathname.split('/');
+        if (account === 'act_123') {
+            started.resolve();
+            return new Response(new ReadableStream<Uint8Array>({
+                async pull(controller) {
+                    await body.promise;
+                    controller.enqueue(new TextEncoder().encode('{"error":{"code":4}}'));
+                    controller.close();
+                },
+            }), { status: 400 });
+        }
+        return Response.json(edge ? { data: [] } : { id: account, account_id: '124', currency: 'USD', timezone_name: 'UTC' });
+    } });
+    const state = f.states.get('meta-ads')!;
+    state.capabilities = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8')).extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    const input = { context, pluginId: 'meta-ads', capabilityId: 'campaign.status.v1' as const,
+        connection: { connectionId: 'connection', accountId: '123' }, input: { vendorCampaignIds: ['201'] } };
+    const primaryCalls = () => f.calls.filter(call => new URL(call.url).pathname.includes('/act_123')).length;
+    const first = binding.invokeCapability(input);
+    let second: typeof first | undefined;
+    try {
+        await started.promise;
+        const run = f.ports.egressLane.run;
+        f.ports.egressLane.run = (request, options) => {
+            if (request.key.endsWith('"123"]')) queued.resolve();
+            return run(request, options);
+        };
+        second = binding.invokeCapability(input);
+        await queued.promise;
+        expect((await binding.invokeCapability({ ...input, connection: { ...input.connection, accountId: '124' } })).ok).toBe(true);
+        expect(primaryCalls()).toBe(1);
+        body.resolve();
+        expect(await first).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+        expect(await second).toMatchObject({ ok: false, error: { code: 'limit_exceeded', retryable: true } });
+        expect(primaryCalls()).toBe(1);
+    } finally { body.resolve(); await Promise.allSettled(second ? [first, second] : [first]); f.close(); }
+});
+
 it('sets a key-local cooldown from a native HTTP 429 even when the plugin ignores it', async () => {
     const f = await capabilityFixture();
     let calls = 0;

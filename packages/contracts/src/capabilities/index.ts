@@ -111,12 +111,21 @@ export type PluginConnectionConfiguration = z.infer<typeof pluginConnectionConfi
  */
 export interface PluginCapabilityDependencies<C extends PluginConfiguration | PluginConnectionConfiguration = PluginConfiguration> {
   readonly fetch: typeof fetch;
-  readonly credentials: { access(required: { connectionId: string; accountId: C["accountId"] }, optional?: CallOptions): Promise<Outcome<{ accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>> }>> };
+  readonly credentials: { access(required: { connectionId: string; accountId: C["accountId"] }, optional?: CallOptions): Promise<Outcome<{
+    accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>>;
+    /** Record verified expiry of this pasted credential version. */
+    requireReconnect?(required: Record<string, never>): Promise<Outcome<void>>;
+  }>> };
   readonly clock: ClockPort;
   readonly observer: ObserverPort;
   readonly wait: (required: { milliseconds: number }, optional?: CallOptions) => Promise<Outcome<void>>;
   /** Call-local outbound pressure feedback; admission and scheduling remain host-owned. */
-  readonly pace?: { defer(required: { untilMs: number }): void };
+  readonly pace?: {
+    defer(required: { untilMs: number }): void;
+    /** Hold one guarded request through bounded response decoding and pressure feedback. */
+    fetch?<T>(required: { url: Parameters<typeof fetch>[0]; init: RequestInit & { signal: AbortSignal };
+      classify(required: { response: Response }): Promise<T> }): Promise<T>;
+  };
   readonly configuration: C;
 }
 /** Only callable catalog IDs may name handlers; reserved IDs have no executable ABI. */

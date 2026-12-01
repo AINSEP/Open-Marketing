@@ -23,6 +23,8 @@ import type { MediaLibrary } from '@open-marketing/media-library';
 import type { ContactService } from '@open-marketing/contacts';
 import type { PaidSendingAllowances } from '@open-marketing/safety';
 import type { Addons, AgentPluginState } from '../addons.js';
+import { pluginBackendCredentialServiceId } from '../integrations.js';
+import type { Integrations } from '../integrations.js';
 import type { AlertMailPort } from '../alerts/email.js';
 import { readAddonCatalog, readBoundedPages } from '../addon-tools.js';
 import { toolPolicy } from '../om-tool-types.js';
@@ -40,7 +42,7 @@ export type AgentPluginEffects = { fetch: typeof fetch; loadModule(required: { m
 type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { unit: UnitOfWork }): PolicyService };
 type Dependencies = AgentPluginEffects & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
     state(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
-    integrations: { access(required: { context: CallContext; pluginId: string; connectionId: string }, optional?: CallOptions): Promise<Outcome<{ accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>> }>>;
+    integrations: Pick<Integrations, 'access'> & {
         list?(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<{ connectionId: string; pluginId: string; status: string }>>> };
     accounts: AccountBindingLookupPort; accountList?: AccountBindingListPort; publicOrigin?: string; safetyRepo: Pick<SafetyRepoPort, 'snapshot'>;
     jobs: ReturnType<typeof bindAgentPluginJobs>; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
@@ -527,7 +529,7 @@ async function mail(required: MailInvocation & { dependencies: Dependencies }): 
         const loaded = await mailProvider(required);
         if (!loaded.ok) return { ok: false, retryable: false, errorCode: loaded.error.code, message: 'Mail provider unavailable' };
         const { state, provider } = loaded.value;
-        const credential = await required.dependencies.integrations.access({ context: { ...required.context, principal: { kind: 'service', serviceId: 'om-agent-plugin-backends' } },
+        const credential = await required.dependencies.integrations.access({ context: { ...required.context, principal: { kind: 'service', serviceId: pluginBackendCredentialServiceId } },
             pluginId: required.pluginId, connectionId: required.request.connectionId });
         if (!credential.ok) return { ok: false, retryable: false, errorCode: 'forbidden', message: 'Mail credential unavailable' };
         if (!await current({ ...required, state })) return { ok: false, retryable: false, errorCode: 'forbidden', message: 'Mail provider changed' };
@@ -586,18 +588,25 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
         required.input.accountId ?? required.input.connectionId]);
     const lane = required.dependencies.egressLane;
     const effect = toolPolicy({ effects: required.contribution.effects }) === 'read' ? 'read' : 'write';
-    // Fetch is a foreign ABI. Keep the typed pre-egress refusal for the owning plugin boundary,
-    // since plugin transports may catch thrown fetch errors and replace their codes.
-    const pacedFetch: typeof fetch = async (url, options) => {
+    // Fetch is a foreign ABI. Preserve typed admission refusals even when a plugin catches the throw.
+    async function pacedRequest<T>(input: { url: Parameters<typeof fetch>[0]; init?: RequestInit; classify(input: { response: Response }): Promise<T> }): Promise<T>;
+    async function pacedRequest(input: { url: Parameters<typeof fetch>[0]; init?: RequestInit }): Promise<Response>;
+    async function pacedRequest<T>(input: { url: Parameters<typeof fetch>[0]; init?: RequestInit; classify?(input: { response: Response }): Promise<T> }): Promise<Response | T> {
+        const { url, init: options, classify } = input;
         const signals = [required.signal, options?.signal].filter((signal): signal is AbortSignal => Boolean(signal));
         const signal = AbortSignal.any(signals);
-        const result = await lane.run({ key, effect, attempt: required.egress, work: ({ markStarted }) => guardedFetch({ ...required, url, options, signal, markStarted }) }, { signal });
+        const result = await lane.run<Response | T>({ key, effect, attempt: required.egress, async work({ markStarted, observeResponse }) {
+            const reply = await guardedFetch({ ...required, url, options, signal, markStarted });
+            if (!reply.ok || !classify) return reply;
+            observeResponse({ response: reply.value });
+            return { ok: true, value: await classify({ response: reply.value }) };
+        } }, { signal });
         if (result.ok) return result.value;
         required.egressFailure = result;
         return requireEgress({ allowed: false, message: result.error.message });
-    };
-    return { ok: true, value: { configuration: configuration.value, fetch: pacedFetch, credentials: credentials(required),
-        pace: { defer: ({ untilMs }) => lane.defer({ key, untilMs, attempt: required.egress }) },
+    }
+    return { ok: true, value: { configuration: configuration.value, fetch: (url, init) => pacedRequest({ url, init }), credentials: credentials(required),
+        pace: { fetch: pacedRequest, defer: ({ untilMs }) => lane.defer({ key, untilMs, attempt: required.egress }) },
         clock: required.dependencies.clock, observer: required.dependencies.observer, wait: required.dependencies.wait } };
 }
 
@@ -1332,12 +1341,12 @@ async function campaignAuthorityCurrent(required: Execution): Promise<boolean> {
 }
 /** Forward fresh credentials and declared secrets for the bound plugin only; cache/log nothing. */
 function credentials(required: Execution) {
-    return { async access(input: { connectionId?: string; accountId?: string | null } = {}, optional?: CallOptions): Promise<Outcome<{ accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>> }>> {
+    return { async access(input: { connectionId?: string; accountId?: string | null } = {}, optional?: CallOptions): ReturnType<Integrations['access']> {
         if (input.connectionId !== undefined && input.connectionId !== required.input.connectionId) return localFailure({ code: 'forbidden', message: 'Plugin credential connection mismatch' });
         if (input.accountId != null && input.accountId !== required.input.accountId) return localFailure({ code: 'forbidden', message: 'Plugin credential account mismatch' });
         const signal = optional?.signal ? AbortSignal.any([optional.signal, ...required.signal ? [required.signal] : []]) : required.signal;
         if (!await bindingCurrent({ ...required, signal })) return localFailure({ message: 'Plugin unavailable before credential access' });
-        return required.dependencies.integrations.access({ context: { ...required.context, principal: { kind: 'service', serviceId: 'om-agent-plugin-backends' } },
+        return required.dependencies.integrations.access({ context: { ...required.context, principal: { kind: 'service', serviceId: pluginBackendCredentialServiceId } },
             pluginId: required.pluginId, connectionId: required.input.connectionId }, { signal });
     } };
 }

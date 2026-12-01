@@ -10,7 +10,7 @@ import { connectCredentialToken, createAesGcmSecretSealer, createCredentialBroke
     createMemoryCredentialAudit, createMemoryCredentialLock, createMemoryCredentialRefresh,
     createMemoryOAuthClient, createSqlCredentialRepo, readCredentialOAuthClient } from '@open-marketing/credentials';
 import type { CredentialRefreshPort, CredentialSqlPort, KeyringConfiguration } from '@open-marketing/credentials';
-import { withConversionSettings, createIntegrations } from '../src/integrations.js';
+import { withConversionSettings, createIntegrations, pluginBackendCredentialServiceId } from '../src/integrations.js';
 import type { IntegrationDependencies } from '../src/integrations.js';
 import { handleIntegrationRequest } from '../src/inbound/integrations.js';
 import { bindServerIntegrations, loadOAuthProviders } from '../src/composition/index.js';
@@ -22,6 +22,7 @@ import { createNodeBootIo, createOAuthHttp, loadCredentialMaster } from '../src/
 import type { HttpRequest } from '../src/ports.js';
 import { createHash } from 'node:crypto';
 import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
+import { createCapabilities as createMetaCapabilities } from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 
 const owner: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'fixture-correlation', traceId: 'fixture-trace', runId: 'fixture-run' };
 const host: CallContext = { ...owner, principal: { kind: 'service', serviceId: 'model-broker' } };
@@ -222,6 +223,38 @@ it('connects, lists, accesses a saved credential and disconnects with secret-fre
         expect(JSON.stringify([saved, disconnected, f.events, f.dependencies.audit.entries({})])).not.toContain(request.plaintext);
         expect(f.events).toContainEqual({ operation: 'integrations.connect', outcome: 'succeeded', correlationId: owner.correlationId, traceId: owner.traceId, runId: owner.runId });
     } finally { f.dispose(); }
+});
+
+it('marks only the pasted credential version rejected by Meta as reconnect required', async () => {
+    const f = fixture({});
+    const pluginId = 'meta-ads';
+    const connection = { connectionId: 'pasted-meta', accountId: '123' };
+    const saved = { ...f.dependencies, context: owner, pluginId, connectionId: connection.connectionId };
+    const staleResponse = Promise.withResolvers<Response>();
+    const entered = Promise.withResolvers<void>();
+    const expired = () => Response.json({ error: { code: 190, error_subcode: 463 } }, { status: 400 });
+    const context: CallContext = { ...host, principal: { kind: 'service', serviceId: pluginBackendCredentialServiceId } };
+    let reply = async () => { entered.resolve(); return staleResponse.promise; };
+    const read = createMetaCapabilities({
+        configuration: { ...connection, scope: owner.scope, pluginDigest: 'a'.repeat(64), settings: {} },
+        credentials: { access: () => f.integrations.access({ context, pluginId, connectionId: connection.connectionId }) },
+        clock, observer: f.dependencies.observer, wait: async () => ({ ok: true, value: undefined }), fetch: () => reply(),
+    })['campaign.status.v1'];
+    const input = { context: owner, connection, input: { vendorCampaignIds: ['201'] } };
+    let stale: ReturnType<typeof read> | undefined;
+    try {
+        unwrap({ result: await connectCredentialToken({ ...saved, plaintext: 'old-fixture-token' }) });
+        stale = read(input);
+        await entered.promise;
+        unwrap({ result: await connectCredentialToken({ ...saved, plaintext: 'new-fixture-token', replace: true }) });
+        staleResponse.resolve(expired());
+        expect(await stale).toMatchObject({ ok: false, error: { message: expect.stringContaining('Reconnect Meta') } });
+        expect(await f.integrations.list({ context: owner, query: { limit: 10 } })).toMatchObject({ value: { items: [{ status: 'saved' }] } });
+        reply = async () => expired();
+        expect(await read(input)).toMatchObject({ ok: false, error: { message: expect.stringContaining('Reconnect Meta') } });
+        expect(await f.integrations.list({ context: owner, query: { limit: 10 } })).toMatchObject({ value: { items: [{ status: 'reconnect_required' }] } });
+        expect(await f.integrations.access({ context, pluginId, connectionId: connection.connectionId })).toMatchObject({ ok: false });
+    } finally { staleResponse.resolve(expired()); await stale; f.dispose(); }
 });
 
 it('denies agent/mismatched owner before lazy body reading and excludes client-supplied scope', async () => {
