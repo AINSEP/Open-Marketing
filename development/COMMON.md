@@ -68,6 +68,16 @@ OM ENGINEERING CONTRACT
     Consent and caps are rechecked at EVERY dispatch. Ad spend remains
     exact confirmation per call. Paid-sending (for example SMS) has a
     default allowance of $5/day through safety's allowance mechanism.
+    Owner-approved amendment (2026-11-16, cut-only spend mandate):
+    once the owner approves a SpendMandate on an exact ad-account scope,
+    calls that only REDUCE spend run without a per-call card:
+    pause or stop an ad, ad set or campaign; lower a budget or cap;
+    pace down. Anything that adds spend keeps exact confirmation per call:
+    activate or resume, new ads going live, raising a budget or cap,
+    and moving money between objects (no reallocation authority).
+    Only the owner grants or revokes a mandate, never an agent or plugin.
+    Every dispatch rechecks it, and each mandated call is audited and
+    reported to the owner.
 
 11. Server owns vendor credentials, plugin/MCP configuration, safety,
     database and durable workers.
