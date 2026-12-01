@@ -312,7 +312,7 @@ export function bindPausedCampaignDeployment(required: {
         if (!expected.ok || !actual.ok || expected.value !== actual.value) return localFailure({ code: 'conflict', message: 'Reviewed neutral campaign changed or is unavailable' });
         return { ok: true, value: undefined };
     }
-    return { name, description: 'Deploy a saved neutral traffic campaign paused/draft. One exact review shows each destination and finite call; activation needs another exact card. Unsupported or unadmitted targets fail before approval.', capability: 'Campaign paused deployment', effects: ['ad_spend'], policy: 'spend', revision: '2', safety: required.safety,
+    return { name, description: 'Deploy a saved campaign in paused or draft state. Drafts support traffic, leads and sales. Eligibility depends on the objective and each destination. One exact review shows every destination and call. Unsupported or unadmitted targets fail before approval.', capability: 'Campaign paused deployment', effects: ['ad_spend'], policy: 'spend', revision: '2', safety: required.safety,
         inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, prepareEffect, async invoke(input) {
             const result = await deploy(input);
             // AppError has no metadata slot: retain failure semantics and expose the recovery ID.

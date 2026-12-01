@@ -7,6 +7,8 @@ import { MeasurePage } from '../src/pages/measure/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+import { Shell } from '../src/app/shell/Shell.js';
+import { testStudio } from './support/studio.js';
 
 afterEach(cleanup);
 const query = { pluginId: 'fixture-ads', connectionId: 'connection', accountId: 'account', days: { start: '2026-10-01', end: '2026-10-03' } };
@@ -60,6 +62,23 @@ it('separates platform conversions and OM leads, preserving zero/unavailable and
   expect(f.integrations).toHaveBeenCalledWith({ query: { limit: 100 }, signal: expect.any(AbortSignal) });
   fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: 'other-account' } });
   expect(screen.queryByRole('table')).toBeNull();
+});
+
+it('shows connected saved results without the legacy measurement setup prompt', async () => {
+  const f = fixture();
+  const host = testStudio();
+  const sample = await f.api.snapshot({});
+  if (!sample.ok) throw new Error('Missing snapshot fixture');
+  const api: StudioApiPort = { ...f.api, snapshot: async () => ({ ok: true, value: { ...sample.value, mode: 'connected', pages: undefined } }) };
+  try {
+    render(createElement(Shell, { ...host.props, api }));
+    fireEvent.click(screen.getByRole('link', { name: 'Measure' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Campaign results' }));
+    await choosePeriod();
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    expect(await screen.findByRole('rowheader', { name: 'campaign-zero' })).toBeDefined();
+    expect(screen.queryByText(/Connect an account to start measurement/)).toBeNull();
+  } finally { host.dispose(); }
 });
 
 it('uses integrations readiness for reconnect guidance', async () => {

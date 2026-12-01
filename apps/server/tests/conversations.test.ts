@@ -443,11 +443,14 @@ function cliInventoryFixture(): CliInventory {
    notice: "Gemini (Antigravity) always runs with full access to this computer, like running it in your own terminal. Pick Claude or Codex if you want the tool limits." },
  ] };
 }
-it('saved CLI model and effort survive cold discovery', async () => {
+it('preserves the saved CLI choice through pending, failed and recovered discovery', async () => {
  const inventory = cliInventoryFixture();
  const runtime = inventory.runtimes[0];
  const models = runtime.models;
- const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => ({ ok: true, value: inventory }) });
+ let inventoryFailed = false;
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => inventoryFailed
+  ? { ok: false, error: { code: 'unavailable', message: 'Inventory unavailable', retryable: true } }
+  : { ok: true, value: inventory } });
  const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: runtime.runtimeId, model: models[0].id, effort: models[0].reasoning?.[0].id, connectionId: null };
  try {
   value({ result: await f.conversations.setSettings({ context, settings }) });
@@ -461,7 +464,11 @@ it('saved CLI model and effort survive cold discovery', async () => {
   expect(f.native.prepare('SELECT COUNT(*) AS count FROM om_assistant_runs').get()).toEqual({ count: 0 });
   expect(value({ result: await f.conversations.list({ context, query: { limit: 25 } }) }).items).toEqual([]);
   runtime.discoveryPending = false;
-  expect(await f.conversations.settings({ context })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  expect(await f.conversations.settings({ context })).toMatchObject({ ok: true, value: { settings, ready: false, status: 'unavailable' } });
+  expect(await f.conversations.setSettings({ context, settings: { ...settings, model: 'unknown-model' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  inventoryFailed = true;
+  expect(await f.conversations.settings({ context })).toMatchObject({ ok: true, value: { settings, ready: false, status: 'unavailable' } });
+  inventoryFailed = false;
   runtime.models = models;
   expect(await f.conversations.settings({ context })).toMatchObject({ ok: true, value: { settings, ready: true } });
  } finally { f.close(); }
