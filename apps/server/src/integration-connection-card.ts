@@ -8,7 +8,7 @@ import { idSchema, oneWordLineRuns, tokenPasteSchema, parseBoundary, wrappedWord
 import type { CallContext, CredentialCard, Outcome, TokenPasteResult, IdPort } from '@open-marketing/contracts';
 import type { PluginService } from '@open-marketing/plugins';
 import type { Integrations } from './integrations.js';
-import { credentialConnectionValues } from './integration-credential-cards.js';
+import { credentialConnectionValues, credentialTokenPattern } from './integration-credential-cards.js';
 import type { CredentialCardManifest } from './integration-credential-cards.js';
 import type { FrontendSessions } from './inbound/frontend.js';
 import { toolInputSchema } from './om-tool-schema.js';
@@ -145,7 +145,7 @@ async function installedTokenCards(required: { dependencies: Parameters<typeof c
 
 /** Full-word matching also guards against alternative regex branches bypassing manifest anchors. */
 function tokenWords(required: { card: CredentialCard; words: string[] }): TokenMatch[] {
-    const pattern = new RegExp('^(?:' + required.card.tokenPattern + ')$');
+    const pattern = credentialTokenPattern({ pattern: required.card.tokenPattern! });
     return required.words.filter(word => pattern.test(word)).map(token => ({ card: required.card, token }));
 }
 /** Whole words first; whitespace-joined text only when no word matches, so a token beside prose stays a word.

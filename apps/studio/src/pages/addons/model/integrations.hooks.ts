@@ -139,7 +139,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
       const result = await required.api.addons.connect({ request: request.data });
       if (!mounted.current) return;
       if (!result.ok) { setError('Connection could not be saved. Refresh before another submission.'); return; }
-      setNotice('Saved on the server.'); await load();
+      setNotice('Credentials saved on the server. Vendor access is unverified.'); await load();
     } catch { if (mounted.current) setError('Response unavailable. Refresh before another submission.'); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   };

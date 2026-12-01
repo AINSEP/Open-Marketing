@@ -380,6 +380,19 @@ it('clears the token before a failed response and redacts tainted errors from th
   for (const alert of alerts) expect(alert.textContent).not.toContain('fixture-secret');
 });
 
+it('reports saved Studio credentials as unverified', async () => {
+  const host = testRuntime();
+  const api = createSampleStudioApi({ runtime: host.runtime });
+  render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  await openIntegrationForms();
+  const save = await screen.findByRole<HTMLButtonElement>('button', { name: 'Save token' });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  fireEvent.change(screen.getByLabelText('Access token'), { target: { value: 'fixture-token' } });
+  fireEvent.click(save);
+  const notice = await screen.findByText('Credentials saved on the server. Vendor access is unverified.');
+  expect(notice.getAttribute('role')).toBe('status');
+});
+
 it.each([
   { route: '/addons/plugins', label: 'Plugins', kind: 'plugin' },
   { route: '/addons/agent-plugins', label: 'Agent Plugins', kind: 'agent-plugin' },

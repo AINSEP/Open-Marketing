@@ -13,6 +13,10 @@ import type { ConversionSettingsDeclaration, CredentialCard, Outcome } from '@op
 
 const assetPath = cardSchema.shape.icon.unwrap();
 export const nonblankCredentialSchema = z.string().refine(value => /\S/.test(value));
+/** Match the whole token even when a manifest pattern has alternatives. */
+export function credentialTokenPattern({ pattern }: { pattern: string }): RegExp {
+    return new RegExp('^(?:' + pattern + ')$');
+}
 export type CredentialCardManifest = { pluginId: string; credentialCards: CredentialCard[]; credentialAssets: Record<string, string>; conversionSettings?: ConversionSettingsDeclaration | null };
 const extensionSchema = z.object({ credentialCards: z.array(cardSchema).max(32).default([]),
     credentialAssets: z.record(assetPath, digestSchema).refine(value => Object.keys(value).length <= 96).default({}) });

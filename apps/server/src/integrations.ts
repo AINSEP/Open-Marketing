@@ -8,7 +8,7 @@ import { credentialPluginSecretStatus, setCredentialPluginSecret, readCredential
 import { oauthClientSetSchema, oauthCallbackSchema, oauthStartSchema, oauthStatusQuerySchema, oauthStatusSchema } from './integration-oauth-contracts.js';
 import type { ConnectionSummary, CredentialAuditPort, CredentialBrokerPort, CredentialLockPort,
     CredentialRepoPort, CredentialService, CredentialSqlPort, SecretSealerPort } from '@open-marketing/credentials';
-import { credentialCardAction, credentialConnectionValues, credentialIcon, credentialOAuthClientFields, nonblankCredentialSchema } from './integration-credential-cards.js';
+import { credentialCardAction, credentialConnectionValues, credentialIcon, credentialOAuthClientFields, credentialTokenPattern, nonblankCredentialSchema } from './integration-credential-cards.js';
 import type { CredentialCardManifest } from './integration-credential-cards.js';
 
 const reservedPurposeId = /^(oauth-client|developer-token|plugin-secret)\./;
@@ -128,11 +128,15 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
             const cards = manifest?.ok ? manifest.value.credentialCards.filter(card =>
                 card.pluginId === pluginId && (card.saveKind === 'api-key' || card.saveKind === 'app-credentials')) : [];
             if (!cards.length) return integrationFailure({ code: 'unavailable' });
-            // Secure cards use the target or its reconnect suffix. Arbitrary IDs still support the token route.
-            const targeted = cards.filter(card => connectionId === card.target || connectionId.startsWith(card.target + '.'));
-            const structured = (targeted.length ? targeted : cards).filter(card => card.saveKind === 'app-credentials');
-            if (structured.length && !structured.some(card => credentialConnectionValues({ card, plaintext }) !== null))
-                return integrationFailure({ code: 'invalid_input' });
+            // Prefer the most specific target. Custom IDs still validate against the installed cards.
+            const [targeted] = cards.filter(card => connectionId === card.target || connectionId.startsWith(card.target + '.'))
+                .sort((a, b) => b.target.length - a.target.length);
+            const applicable = targeted ? [targeted] : cards;
+            const structured = applicable.filter(card => card.saveKind === 'app-credentials');
+            const valid = structured.length
+                ? structured.some(card => credentialConnectionValues({ card, plaintext }) !== null)
+                : applicable.some(card => !card.tokenPattern || credentialTokenPattern({ pattern: card.tokenPattern }).test(plaintext));
+            if (!valid) return integrationFailure({ code: 'invalid_input' });
             const stored = await connectCredentialToken({ ...required, context, ...parsed.value }, options);
             return stored.ok ? publicSummary({ summary: stored.value }) : stored;
         } }, options),
