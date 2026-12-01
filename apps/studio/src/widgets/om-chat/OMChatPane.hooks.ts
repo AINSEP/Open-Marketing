@@ -4,7 +4,7 @@ import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { formatUsageCost } from '@jini-ai/chat';
 import type { AgentEvent, ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { clampChatFabToViewport, createExtEventRendererRegistry, useChatFabDrag, useChatSettingsDialog } from '@jini-ai/chat/react';
-import type { ConversationListProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
+import type { ChatSurfaces, ConversationListProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
@@ -24,6 +24,18 @@ import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
+import { McpUiHost } from '@jini-ai/ui/mcp-ui';
+import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
+import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
+
+/** Jini 0.7.4 requires the host to supply its published surface implementations. */
+export const chatSurfaces: ChatSurfaces = {
+  mcpUi: { Host: McpUiHost },
+  interactiveUi: { defaultRegistry: DEFAULT_INTERACTIVE_UI_REGISTRY },
+  a2ui: { catalogFromRegistry: buildA2uiCatalogFromRegistry },
+  page: { getModelContext: () => undefined },
+};
+
 
 export interface OMChatPaneProps { readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 export interface OMChatPaneModel {
@@ -35,6 +47,7 @@ export interface OMChatPaneModel {
   readonly click: (event: MouseEvent<HTMLElement>) => void;
   readonly history: ReturnType<typeof useOMChatHistory>; readonly subagents: boolean; readonly title: string;
   readonly registry: ExtEventRendererRegistry;
+  readonly keys: { open: boolean; show(): void; close(): void };
   readonly settings: Omit<ReturnType<typeof useChatSettingsDialog>, 'show'> & { show: () => void };
   readonly displaySections: readonly ChatSettingsSection[];
   readonly selectedPlugins: readonly { id: string; label: string; remove: () => void }[];
@@ -207,6 +220,9 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
   const display = useChatDisplay({ storage: required.storage });
+  const [keysOpen, setKeysOpen] = useState(false);
+  const keys = { open: keysOpen, show: () => setKeysOpen(true), close: () => setKeysOpen(false) };
+  useEffect(() => { if (!required.open) setKeysOpen(false); }, [required.open]);
   const dialog = useChatSettingsDialog({});
   const settings = { ...dialog, show: () => dialog.show({}) };
   useEffect(() => {
@@ -276,7 +292,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   };
-  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
+  return { toggle: draft.toggle, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
     title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
     attachmentNotice: overLimit?.quota === quota ? overLimit.message : '',
     navigationText: navigationText({ state }), statusNotice: statusNotice({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };

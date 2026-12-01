@@ -210,3 +210,16 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .jini-chat-settings-switch:checked { background:var(--jini-accent-strong); border-color:var(--jini-accent-strong) }
 .jini-chat-settings-switch:checked::before { left:auto; right:1px }
 .jini-chat-settings-description,.jini-chat-settings-note { color:var(--jini-muted); line-height:var(--jini-line-normal) }
+
+.om-keys-dialog { inline-size: calc(var(--jini-space-8) * 16); max-inline-size: calc(100% - var(--jini-space-6) * 2); max-block-size: calc(100% - var(--jini-space-6) * 2); padding: 0; color: var(--jini-panel-text); background: var(--jini-panel-bg); border: var(--jini-border-width) solid var(--jini-panel-border); border-radius: var(--jini-radius-lg); box-shadow: var(--jini-overlay-shadow); font: inherit }
+.om-keys-dialog[open] { display: flex; flex-direction: column }
+.om-keys-dialog::backdrop { background: var(--jini-overlay-bg) }
+.om-keys-dialog > footer { padding: var(--jini-space-3) var(--jini-space-5); border-top: var(--jini-border-width) solid var(--jini-panel-border) }
+.om-keys-content > ul { display: grid; gap: var(--jini-space-4); list-style: none; margin: 0; padding: 0 }
+.om-keys-content > ul > li { display: grid; gap: var(--jini-space-2); border-block-start: var(--jini-border-width) solid var(--jini-panel-border); padding-block-start: var(--jini-space-3) }
+.om-keys-content h3 { margin: 0; font-size: var(--jini-font-size-base) }
+.om-keys-content fieldset { display: grid; gap: var(--jini-space-2); margin: 0; padding: 0; border: 0; min-inline-size: 0 }
+.om-key-field { display: grid; gap: var(--jini-space-1) }
+.om-keys-content input { inline-size: 100% }
+.om-keys-content fieldset button { justify-self: start }
+.om-keys-status { display: flex; flex-wrap: wrap; gap: var(--jini-space-2); margin: 0 0 var(--jini-space-2); color: var(--jini-muted) }

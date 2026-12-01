@@ -1,11 +1,13 @@
+import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
-import { ChatSettingsDialog, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
-import { RemixIcon } from '@jini-ai/ui';
+import { ChatSurfacesProvider, ChatSettingsDialog, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
+import { RemixIcon, UiKitProvider } from '@jini-ai/ui';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
-import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
+import { chatPermissions, chatSurfaces, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { ChatFab } from './ChatFab.js';
+import { studioJiniKit } from '../../shared/ui/jini-kit.js';
 
 /** Keep the shell's dock/FAB and single session alive across close/reopen and navigation. */
 export function OMChatPane(props: OMChatPaneProps) {
@@ -20,10 +22,10 @@ function FallbackChatPane(props: OMChatPaneProps) {
   return <ChatPaneView props={props} chat={chat} />;
 }
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
-  return <>
+  return <UiKitProvider kit={studioJiniKit}>
     <ChatFab {...chat.fab} open={props.open} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
-      <JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
+      <ChatSurfacesProvider surfaces={chatSurfaces}><JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
         <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
           emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
           header={<ChatHeader chat={chat} />}
@@ -33,9 +35,10 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
             {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
           </div>} />
         <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
-      </JiniChatProvider>
+      </JiniChatProvider></ChatSurfacesProvider>
     </aside>
-  </>;
+    {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} />}
+  </UiKitProvider>;
 }
 function ChatHeader({ chat }: { chat: OMChatPaneModel }) {
   return <header className="jini-chat-pane__header om-chat-header">
@@ -43,6 +46,7 @@ function ChatHeader({ chat }: { chat: OMChatPaneModel }) {
       ? <ConversationTitle key={chat.state.conversationId} title={chat.history.title} displayTitle={chat.title} onRename={chat.history.renameActive} disabled={chat.busy} />
       : chat.title}</h2></div>
     {chat.subagents && <span className="om-chat-subagents" role="img" tabIndex={0} aria-label="This chat can use subagents" title="This chat can use subagents"><RemixIcon name="group-line" size={18} /></span>}
+    <button className="om-chat-icon" type="button" onClick={chat.keys.show} aria-label="API keys" aria-haspopup="dialog"><RemixIcon name="key-2-line" size={18} /></button>
     <div className="om-chat-history"><ConversationList hooks={defaultConversationListHooks} conversations={chat.history.items} activeConversationId={chat.state.conversationId} onSelect={chat.history.select} onCreate={chat.history.create} onRename={chat.history.rename} onDelete={chat.history.remove} onSearch={chat.history.search} createDisabled={chat.busy} emptyState={chat.history.emptyState} triggerLabel="Chat history" /></div>
     <button className="om-chat-icon" type="button" onClick={chat.settings.show} aria-label="Chat settings" title="Chat settings"><RemixIcon name="settings-3-line" size={18} /></button>
     <button className="om-chat-icon" type="button" onClick={chat.toggle} aria-label="Close assistant" title="Close assistant"><RemixIcon name="close-line" size={18} /></button>
