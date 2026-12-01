@@ -2,7 +2,8 @@
 /** Written-only parity regressions: published Jini controls + fixture server boundaries. */
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, screen, within } from '@testing-library/react';
+import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
 import { chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef } from '@open-marketing/contracts';

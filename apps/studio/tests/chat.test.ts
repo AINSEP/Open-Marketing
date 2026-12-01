@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
-import { render, renderHook, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
+import { renderHook, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
