@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { appErrorSchema, digestSchema, epochSchema, idSchema } from "../values/index.js";
+import { appErrorSchema, digestSchema, epochSchema, idSchema, localeSchema } from "../values/index.js";
 import { effectCategorySchema } from "../capabilities/index.js";
 import { metricValuesSchema } from "../metrics/index.js";
 export const navigationTargetSchema = z.enum(["workspaces", "creative", "media-library", "campaigns", "measure", "connections", "plugins", "activity", "settings"]);
@@ -133,7 +133,7 @@ export const conversationReadSchema = z.strictObject({ conversationId: idSchema,
 export type ConversationRead = z.infer<typeof conversationReadSchema>;
 /** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
 export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
- attachments: chatAttachmentsSchema.optional(),
+ locale: localeSchema.optional(), attachments: chatAttachmentsSchema.optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   data: z.string().min(4).max(4 * Math.ceil(chatImageMaxBytes / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(chatMaxImages).optional() })
  .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined })).length <= 131072, "Context exceeds 128 KiB");

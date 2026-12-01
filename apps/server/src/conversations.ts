@@ -9,6 +9,7 @@ import type { Integrations } from './integrations.js';
 import { readModelProviders, selectedModel } from './model-providers.js';
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
 import { readUsage } from './model-usage.js';
+import { readOwnerLanguage } from './owner-language.js';
 import { localFailure } from './composition/local-auth.js';
 
 type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
@@ -151,7 +152,10 @@ export function createConversations(required: Dependencies): Conversations {
    if (!page) return localFailure({ message: 'Bounded conversation history unavailable' });
    const messages = page.messages.filter(message => !['queued', 'running'].includes(message.runStatus ?? ''))
     .slice(-40).map(message => ({ id: message.id, role: message.role, text: message.content }));
-   return parseBoundary({ schema: assistantContextSchema, input: { settings, ...(cli.value ? { cliLaunch: cli.value } : {}), protocol: protocol.value, messages } });
+   const locale = await readOwnerLanguage({ db: required.db, scope: input.context.scope });
+   if (!locale.ok) return locale;
+   return parseBoundary({ schema: assistantContextSchema, input: { settings, ...(cli.value ? { cliLaunch: cli.value } : {}),
+    protocol: protocol.value, messages, ...(locale.value === 'en' ? {} : { locale: locale.value }) } });
   } }),
  };
 }
