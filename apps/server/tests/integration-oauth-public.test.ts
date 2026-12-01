@@ -72,7 +72,7 @@ it('redacts registration failure and refuses scope expansion on callback', async
 });
 
 /** Full hosted path: actual Jini OAuth + fake MCP + one OM card + canonical guarded Media. */
-it('signs in, approves one image, polls its job and imports its URL into Media', async () => {
+it('signs in, refuses unquoted generation, then approves a fixture write and imports its result', async () => {
   const f = publicFixture(); const request = { pluginId: 'public-plugin', returnUri: 'http://localhost:3100/callback' };
   const challenge = value(await f.oauth.begin({ context, request }));
   const secret = value(await f.oauth.complete({ callback: { transactionId: challenge.transactionId,
@@ -89,7 +89,7 @@ it('signs in, approves one image, polls its job and imports its URL into Media',
   const wire: string[] = [];
   const sessions = bindAddonFederationSessions({ context, observer: { observe() {} },
     pluginState: async () => ({ enabled: true, admitted: true, bundled: true, revision: 'a'.repeat(64), metadata: { servers: { fixture: {
-      authMode: 'oauth', riskHints: { generate_image: ['write', 'generation'], job_status: ['read'] } } } } }),
+      authMode: 'oauth', riskHints: { generate_image: ['write', 'generation'], submit_fixture_job: ['write'], job_status: ['read'] } } } } }),
     integrations: { async list() { return { ok: true, value: { items: [{ pluginId: request.pluginId, connectionId: reference.connectionId, status: 'saved' }], cursor: null } }; },
       async access(input) {
         const current = value(await f.broker.use({ context: input.context, reference, operationId: 'dispatch' }));
@@ -102,14 +102,24 @@ it('signs in, approves one image, polls its job and imports its URL into Media',
       const result = imageMcpResult({ method: message.method, name: message.params?.name, url });
       return { status: message.id === undefined ? 202 : 200, contentType: 'application/json', text: message.id === undefined ? '' : JSON.stringify({ jsonrpc: '2.0', id: message.id, result }) };
     } } } });
-  await sessions.reload({ context, connection: { connectionId: 'agent-plugin:public-plugin:fixture', pluginId: request.pluginId, enabled: true, revision: 'a'.repeat(64), server: { type: 'streamable-http', url: 'https://fixture.example/mcp' } } });
+  const connection = { connectionId: 'agent-plugin:public-plugin:fixture', pluginId: request.pluginId, enabled: true, revision: 'a'.repeat(64),
+    server: { type: 'streamable-http' as const, url: 'https://fixture.example/mcp' } };
+  await sessions.reload({ context, connection });
   const native = value(await buildOmToolDefinitions({ context, services: { confirmations, campaigns: createMemoryCampaignRepo({}), safety: createMemorySafetyRepo({ clock: f.clock, ids, ownerTimezone: 'UTC' }), media } }));
   const tools = createOmTools({ clock: f.clock, confirmations, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }),
     async definitions(input) { const remote = await sessions.definitions(input); return remote.ok ? { ok: true, value: [...native, ...remote.value] } : remote; } });
   const remote = value(await sessions.definitions({ context }));
   const generate = remote.find(tool => tool.name.endsWith('_generate_image'))!;
-  const call = { name: generate.name, operationId: 'generate', input: { operationId: 'generate', arguments: {} } };
-  expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+  const refused = { name: generate.name, operationId: 'unquoted', input: { operationId: 'unquoted', arguments: {} } };
+  expect(await tools.dispatch({ context, call: refused })).toMatchObject({ ok: false, error: { code: 'not_implemented', message: expect.stringContaining('verified financial quote') } });
+  expect(await tools.card({ context, operationId: refused.operationId })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(wire).not.toContain('tools/call');
+
+  // A non-financial fixture write still exercises the exact card, OAuth transport and result import.
+  const fixtureWrite = remote.find(tool => tool.name.endsWith('_submit_fixture_job'))!;
+  const call = { name: fixtureWrite.name, operationId: 'generate', input: { operationId: 'generate', arguments: {} } };
+  const pending = await tools.dispatch({ context, call });
+  expect(pending, pending.ok ? undefined : pending.error.message).toMatchObject({ ok: true, value: { status: 'pending' } });
   expect(wire).not.toContain('tools/call');
   await approveImageCall({ tools, operationId: 'generate' });
   expect(await tools.operation({ context, operationId: 'generate' })).toMatchObject({ ok: true, value: { status: 'completed' } });
@@ -125,13 +135,13 @@ it('signs in, approves one image, polls its job and imports its URL into Media',
   expect(await tools.operation({ context, operationId: 'import' })).toMatchObject({ ok: true, value: { status: 'completed', output: { media: { id: expect.any(String) } } } });
   expect(value(await media.list({ context, query: { limit: 5 } })).items).toHaveLength(1);
   expect(wire.filter(method => method === 'tools/call')).toHaveLength(2);
-  await tools.dispose({}); await sessions.close({ context, connectionId: 'agent-plugin:public-plugin:fixture' });
+  await tools.dispose({}); await sessions.close({ context, connectionId: connection.connectionId });
 });
 
 function imageMcpResult(required: { method: string; name?: string; url: string }): unknown {
   if (required.method === 'initialize') return { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } };
-  if (required.method === 'tools/list') return { tools: ['generate_image', 'job_status'].map(name => ({ name, description: name, inputSchema: { type: 'object' } })) };
-  return { content: [{ type: 'text', text: JSON.stringify(required.name === 'generate_image' ? { jobId: 'provider-job', status: 'pending' } : { status: 'completed', url: required.url }) }] };
+  if (required.method === 'tools/list') return { tools: ['generate_image', 'submit_fixture_job', 'job_status'].map(name => ({ name, description: name, inputSchema: { type: 'object' } })) };
+  return { content: [{ type: 'text', text: JSON.stringify(required.name === 'submit_fixture_job' ? { jobId: 'provider-job', status: 'pending' } : { status: 'completed', url: required.url }) }] };
 }
 async function unusedImageJob(): Promise<never> { throw new Error('Not used by federation'); }
 async function approveImageCall(required: { tools: ReturnType<typeof createOmTools>; operationId: string }): Promise<void> {

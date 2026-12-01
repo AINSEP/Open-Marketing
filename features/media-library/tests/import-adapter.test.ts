@@ -19,6 +19,17 @@ it('published ingestion attributes the canonical asset and forwards bounded corr
       'x-correlation-id': 'correlation', 'x-trace-id': 'trace', 'x-run-id': 'run' } });
   expect(await config.dependencies.blobStore.get({ storageKey: result.blob.storageKey })).toEqual(bytes);
 });
+it('retains the CMS captions default and original rendition digest after import', async () => {
+  const fixture = importFixture();
+  const imported = value({ outcome: await fixture.port.import({ context, request }) });
+  const { mediaRepo, renditionRepo } = fixture.config.dependencies;
+  const scope = { workspaceId: context.scope.workspaceId };
+  expect(await mediaRepo.findById({ ...scope, id: imported.record.id })).toMatchObject({ captions: null });
+  expect(await renditionRepo.listByAsset({ ...scope, assetId: imported.record.id })).toEqual([
+    expect.objectContaining({ transformName: 'original', sha256: digest }),
+  ]);
+});
+
 it('MIME comes from actual bytes, ignoring a hostile header and filename', async () => {
   const fixture = importFixture(); fixture.reply({ response: { ...imageResponse, headers: { 'content-type': 'text/html' }, finalUrl: 'https://example.com/page.html' } });
   const imported = value({ outcome: await fixture.port.import({ context, request }) });
@@ -157,7 +168,9 @@ it('admits guarded documents at 10 MiB and refuses empty, oversized, and renamed
   expect(first.record).toMatchObject({ kind: 'document', originalFilename: 'private.markdown', source: { contentType: 'text/markdown' } });
   expect(second.record.id).not.toBe(first.record.id);
   expect(second.blob.sha256).toBe(first.blob.sha256);
-  expect(await fixture.config.dependencies.blobStore.get({ storageKey: first.blob.storageKey })).toEqual(bytesAtCap);
+  const stored = await fixture.config.dependencies.blobStore.get({ storageKey: first.blob.storageKey });
+  expect(stored).toBeDefined();
+  expect(Buffer.from(stored!).equals(bytesAtCap)).toBe(true);
   const media = createJiniMediaAdapter({ scope: context.scope, dependencies: fixture.config.dependencies });
   expect(await media.read({ context, assetId: first.record.id, maxBytes: chatImageMaxBytes })).toMatchObject({ ok: false });
   expect(await media.read({ context: foreignContext, assetId: first.record.id, maxBytes: chatImageMaxBytes, includeDocuments: true })).toMatchObject({ ok: false });

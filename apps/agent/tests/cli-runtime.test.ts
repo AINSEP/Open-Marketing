@@ -62,7 +62,8 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
   try {
    await f.runtime.startRun(f.request); await f.entered;
    expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: 'run', reason: 'owner' })).toMatchObject({ ok: true, value: { status: 'cancelled' } });
-   await vi.waitFor(() => expect(f.stopped).toContainEqual([123456, 123457]));
+   const stoppedTree = adapter === 'jini' ? [123457, 123456] : [123456, 123457];
+   await vi.waitFor(() => expect(f.stopped).toContainEqual(stoppedTree));
    expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'cancelled' }] });
   } finally { await f.close(); }
  });
@@ -148,6 +149,19 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
  } finally { await f.close(); }
 });
 
+it('stages the managed Codex MCP bridge without copying personal servers', async () => {
+ const f = await cliFixture({ adapter: 'jini' });
+ try {
+  await attachmentFiles.writeFile(join(f.home, '.codex', 'config.toml'), '[mcp_servers.personal_fixture]\ncommand = "fixture"\n');
+  await f.runtime.startRun(f.request);
+  await Promise.race([f.entered, f.ended]);
+  expect(f.launches).toHaveLength(1);
+  const staged = await attachmentFiles.readFile(join(f.launches[0].env.CODEX_HOME!, 'config.toml'), 'utf8');
+  expect(staged).toContain('[mcp_servers.jini]');
+  expect(staged).not.toContain('personal_fixture');
+ } finally { await f.close(); }
+});
+
 it('safe argv drops configuration-bearing values and obvious credentials before retention', () => {
  const argv = safeCliArgv({ argv: ['exec', '-c', 'sandbox_mode="read-only"', '--settings', '{"private":"must-not-log"}', '--mcp-config', '/private/config', '-c', 'token=must-not-log'] });
  expect(argv).toContain('sandbox_mode="read-only"'); expect(JSON.stringify(argv)).not.toContain('must-not-log'); expect(argv).not.toContain('/private/config');
@@ -170,7 +184,7 @@ it('a run deadline cancels the actual Jini process adapter and reports timeout w
  try {
   await f.runtime.startRun(f.request); await f.entered; f.deadlineController.abort();
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'timeout' } }] }));
-  expect(f.stopped).toContainEqual([123456, 123457]);
+  expect(f.stopped).toContainEqual([123457, 123456]);
  } finally { await f.close(); }
 });
 it('oversized unterminated native output is bounded and cannot produce a success event', async () => {
@@ -179,7 +193,7 @@ it('oversized unterminated native output is bounded and cannot produce a success
   await f.runtime.startRun(f.request); await f.entered;
   f.child.stdout.write('x'.repeat(2097153));
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
-  expect(f.child.stdout.destroyed).toBe(true); expect(f.stopped).toContainEqual([123456, 123457]);
+  expect(f.child.stdout.destroyed).toBe(true); expect(f.stopped).toContainEqual([123457, 123456]);
  } finally { await f.close(); }
 });
 
@@ -217,11 +231,11 @@ it('the Antigravity metadata fallback repeats Jini’s exact notice and remains 
  expect(declaration.fullAccessOnly).toBe(true); expect(declaration.execution).toBe('deferred');
 });
 
-it('rejects an effort Jini clamps instead of silently launching a different effort', () => {
+it('rejects an argv effort different from the frozen request', () => {
  const native = createNativeAgentRuntime({ env: {} }); const def = native.getAgentDef({ id: 'codex' })!;
- const settings = { mode: 'cli' as const, provider: 'openai', runtimeId: 'codex', model: 'gpt-5.5', effort: 'minimal', connectionId: null };
+ const settings = { mode: 'cli' as const, provider: 'openai', runtimeId: 'codex', model: 'gpt-5.5', effort: 'high', connectionId: null };
  const declaration = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/openai/plugin.json', import.meta.url), 'utf8')).extensions['io.github.ainsep.openmarketing'].cliRuntimes[0];
- const argv = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, settings: undefined, model: settings.model, reasoning: settings.effort } });
+ const argv = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, settings: undefined, model: settings.model, reasoning: 'low' } });
  expect(argv).toContain('model_reasoning_effort="low"');
  expect(frozenCliArgv({ argv, settings, launch: { ...locked, runtimeId: 'codex', pluginId: 'openai', pluginRevision: 'revision', modelArgv: declaration.modelArgv, effortArgv: declaration.effortArgv } })).toBe(false);
 });
@@ -234,10 +248,12 @@ it('a native success receipt without OM results or assistant text cannot establi
  } finally { await f.close(); }
 });
 
-it('the actual Jini adapter rejects clamped effort at the spawn boundary with zero inference spawns', async () => {
+it('the actual Jini adapter rejects a mismatched effort carrier with zero inference spawns', async () => {
  const f = await cliFixture({ adapter: 'jini', model: 'gpt-5.5' });
  try {
-  Object.assign(f.context.settings, { effort: 'minimal' }); await f.runtime.startRun(f.request);
+  Object.assign(f.context.settings, { effort: 'low' });
+  Object.assign(f.context.cliLaunch, { effortArgv: ['--reasoning', '{effort}'] });
+  await f.runtime.startRun(f.request);
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'unsupported_model' } }] }));
   expect(f.launches).toEqual([]);
  } finally { await f.close(); }
@@ -277,7 +293,9 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a relativ
  try {
   await f.runtime.startRun(f.request); await f.entered;
   const [directory] = await attachmentFiles.readdir(f.root);
-  const [documentDirectory] = await attachmentFiles.readdir(join(f.root, directory));
+  const documents = (await attachmentFiles.readdir(join(f.root, directory))).filter(name => name.startsWith('document-1-'));
+  expect(documents).toHaveLength(1);
+  const [documentDirectory] = documents;
   const relative = documentDirectory + '/R_sum_.csv';
   const path = join(f.root, directory, relative);
   expect(await attachmentFiles.readFile(path, 'utf8')).toBe(marker);

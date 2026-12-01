@@ -1,10 +1,10 @@
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
+import type { ComponentProps, KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { formatUsageCost } from '@jini-ai/chat';
 import type { AgentEvent, ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { clampChatFabToViewport, createExtEventRendererRegistry, useChatFabDrag, useChatSettingsDialog } from '@jini-ai/chat/react';
-import type { ConversationListProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
+import type { ConversationListProps, ConversationTitle, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
@@ -298,9 +298,12 @@ function useOMChatHistory(required: { state: ChatState; session: ChatSession; bu
   const items = required.state.conversations.map(conversationItem);
   const select: ConversationListProps['onSelect'] = id => { if (!required.busy) void required.session.selectConversation({ conversationId: id }); };
   const create: ConversationListProps['onCreate'] = async () => { if (!required.busy) await required.session.newConversation(); };
-  const rename: ConversationListProps['onRename'] = async (id, title) => { if (!required.busy) await required.session.renameConversation({ conversationId: id, title }); };
-  const renameActive = async (title: string) => {
-    if (required.state.conversationId) await rename(required.state.conversationId, title);
+  const renameConversation = async (input: { conversationId: string; title: string }) => {
+    if (!required.busy) await required.session.renameConversation(input);
+  };
+  const rename: ConversationListProps['onRename'] = (conversationId, title) => renameConversation({ conversationId, title });
+  const renameActive: NonNullable<ComponentProps<typeof ConversationTitle>['onRename']> = async title => {
+    if (required.state.conversationId) await renameConversation({ conversationId: required.state.conversationId, title });
   };
   const remove: ConversationListProps['onDelete'] = async id => { if (!required.busy) await required.session.deleteConversation({ conversationId: id }); };
   const search: NonNullable<ConversationListProps['onSearch']> = async query => (await required.session.searchConversations({ query })).map(conversationItem);

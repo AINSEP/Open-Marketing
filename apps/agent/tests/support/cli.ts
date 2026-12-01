@@ -74,6 +74,16 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   agentRuntime: { ...bindings,
    defs: { ...bindings.defs, async ensureCapabilities() {} },
    filesystem: { ...bindings.filesystem, async assertSupport() { return true; } },
+   strategies: { for(input) {
+    const strategy = bindings.strategies.for(input);
+    if (input.def.id !== 'claude') return strategy;
+    return { ...strategy, filesystem: { ...strategy.filesystem, async prepare({ spawnEnv, runtimeTemps }) {
+     // The child is a pipe double. Use fixture-owned scratch and retain Jini's deny rules for shared temp.
+     const scratch = await mkdtemp(join(directory, 'claude-'));
+     runtimeTemps.push(scratch);
+     spawnEnv.CLAUDE_CODE_TMPDIR = scratch;
+    } } };
+   } },
    models: { ...bindings.models, async resolveForLaunch() {
     return { model, catalog, resolution: { status: 'resolved', id: model, source: 'offline-fallback', resolvedAt: catalog.fetchedAt, launchFingerprint: 'offline' } };
    } },

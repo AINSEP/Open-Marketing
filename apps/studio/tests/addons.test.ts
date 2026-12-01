@@ -6,9 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { credentialCardSchema } from '@open-marketing/contracts';
 import { sampleCredentialCards, sampleMailCandidates } from '../src/shared/api/sample-data.js';
 import { createElement } from 'react';
+import type { ReactElement } from 'react';
 import type { FormEvent } from 'react';
 import { useConversionSettings } from '../src/pages/addons/model/integrations.hooks.js';
-import { act, cleanup, fireEvent, render, renderHook, screen, within, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as renderWithOptions, renderHook, screen, within, waitFor } from '@testing-library/react';
 import { createHttpStudioApi, createSampleStudioApi, parseStudioSnapshot, oauthChallengeSchema } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { PluginsPage, AgentPluginsPage as IntegrationsPage } from '../src/pages/addons/index.js';
@@ -20,6 +21,12 @@ import { createNavigationController } from '../src/features/navigate/index.js';
 import { browserRoutes } from '../src/composition/adapters/browser.js';
 
 const upload = { kind: 'plugin' as const, upload: { kind: 'files' as const, files: [{ path: 'jini.plugin.json', base64: 'e30=' }] } };
+import { StudioUiProvider } from '../src/shared/ui/StudioUiProvider.js';
+
+function render(element: ReactElement) {
+  return renderWithOptions(element, { wrapper: StudioUiProvider });
+}
+
 afterEach(() => { cleanup(); sessionStorage.clear(); });
 /** The HTTP double delegates to the concrete fixture, exercising both owning boundaries. */
 function transport(required: { api: NonNullable<StudioApiPort['addons']>; calls: { path: string; init?: RequestInit }[] }): typeof fetch {
@@ -290,7 +297,10 @@ it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab
   const { id, name } = installed.value;
   const list = vi.fn<NonNullable<StudioApiPort['addons']>['list']>(sample.addons!.list);
   const setEnabled = vi.fn<NonNullable<StudioApiPort['addons']>['setEnabled']>(sample.addons!.setEnabled);
-  const api = { ...sample, addons: { ...sample.addons!, list, setEnabled } };
+  const api = { ...sample, addons: { ...sample.addons!, setEnabled,
+    list(input: Parameters<typeof list>[0]) {
+      return Object.hasOwn(input.query, 'cursor') ? list(input) : sample.addons!.list(input);
+    } } };
   const page = kind === 'plugin' ? PluginsPage : IntegrationsPage;
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
@@ -842,10 +852,10 @@ it('opens chat header tooltips below their icons and leaves other tooltips alone
   try {
     area.innerHTML = '<header class="om-chat-header"><button class="om-chat-icon" title="Chat settings"></button><button class="jini-conv-trigger" title="Chat history"></button><span class="om-chat-subagents" title="This chat can use subagents"></span><div class="jini-conv-menu"><button title="New chat"></button></div></header><button title="Elsewhere"></button>';
     document.body.append(area);
-    const tooltip = (title: string) => area.querySelector<HTMLElement>('[data-tooltip="' + title + '"]');
-    await waitFor(() => expect(tooltip('Elsewhere')).not.toBeNull());
-    for (const title of ['Chat settings', 'Chat history', 'This chat can use subagents']) expect(tooltip(title)?.dataset.tooltipPlacement).toBe('bottom');
-    for (const title of ['New chat', 'Elsewhere']) expect(tooltip(title)?.dataset.tooltipPlacement).toBeUndefined();
+    const tooltip = ({ title }: { title: string }) => area.querySelector<HTMLElement>('[data-tooltip="' + title + '"]');
+    await waitFor(() => expect(tooltip({ title: 'Elsewhere' })).not.toBeNull());
+    for (const title of ['Chat settings', 'Chat history', 'This chat can use subagents']) expect(tooltip({ title })?.dataset.tooltipPlacement).toBe('bottom');
+    for (const title of ['New chat', 'Elsewhere']) expect(tooltip({ title })?.dataset.tooltipPlacement).toBeUndefined();
   } finally { area.remove(); view.unmount(); }
 });
 

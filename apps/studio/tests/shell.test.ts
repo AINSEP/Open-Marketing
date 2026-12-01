@@ -6,8 +6,10 @@ import { createElement } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { act, render, renderHook, screen, cleanup, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
+import { SecretInput } from '@jini-ai/ui/react-kit';
 import { Shell } from "../src/app/shell/Shell.js";
 import { usePortSnapshot } from "../src/shared/ui/index.js";
+import { StudioUiProvider } from '../src/shared/ui/StudioUiProvider.js';
 import { testStudio } from "./support/studio.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
 import { bindSidebarEmptyClickToggle, isEmptySidebarClick } from "../src/app/shell/sidebar-blank-click.hooks.js";
@@ -28,6 +30,29 @@ beforeEach(() => {
   stylesheet.textContent = readFileSync(new FileURL("../src/styles.css", import.meta.url), "utf8")
     .replace(/^@import\s+[^;]+;/gm, "");
   document.head.append(stylesheet);
+});
+
+it('mounts the assistant with the Studio UI kit and Jini surface implementations', async () => {
+  const host = testStudio();
+  try {
+    render(createElement(Shell, host.props));
+    await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }));
+    expect(await screen.findByRole('button', { name: 'Chat history' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Chat settings' })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
+it('keeps a Jini secret private when revealed and masks it again when cleared', async () => {
+  const fixture = { label: 'Fixture key', onChange: vi.fn(), 'data-agent-id': 'fixture-key' };
+  const view = render(createElement(StudioUiProvider, { children: createElement(SecretInput, { ...fixture, value: 'fixture-value' }) }));
+  const secret = screen.getByLabelText<HTMLInputElement>(fixture.label);
+  expect(secret.type).toBe('password');
+  await userEvent.click(screen.getByRole('button', { name: 'Show Fixture key' }));
+  expect(secret.type).toBe('text');
+  expect(secret.hasAttribute('data-agent-private')).toBe(true);
+  expect(secret.hasAttribute('data-agent-id')).toBe(false);
+  view.rerender(createElement(StudioUiProvider, { children: createElement(SecretInput, { ...fixture, value: '' }) }));
+  expect(secret.type).toBe('password');
 });
 afterEach(() => {
   cleanup();

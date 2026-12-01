@@ -2,7 +2,8 @@
 /** Written-only parity regressions: published Jini controls + fixture server boundaries. */
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { act, cleanup, fireEvent, render as renderWithOptions, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef } from '@open-marketing/contracts';
@@ -16,6 +17,12 @@ import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.j
 import { getAgentDef } from '@jini-ai/agent-runtime';
 import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
 import { testStudio } from './support/studio.js';
+
+import { StudioUiProvider } from '../src/shared/ui/StudioUiProvider.js';
+
+function render(element: ReactElement) {
+  return renderWithOptions(element, { wrapper: StudioUiProvider });
+}
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 
@@ -267,8 +274,10 @@ it('keeps a search-only active title and applies the durable rename despite stal
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
     await user.type(screen.getByPlaceholderText('Search conversations'), 'Search-only');
     await user.click(await screen.findByTestId('conversation-select-found'));
-    const titleControls = within(view.container.querySelector<HTMLElement>('.jini-chat-pane__heading')!);
-    const active = await titleControls.findByRole('button', { name: 'Rename chat' });
+    const active = await waitFor(() => {
+      const heading = view.container.querySelector<HTMLElement>('.jini-chat-pane__heading')!;
+      return within(heading).getByRole('button', { name: 'Rename chat' });
+    });
     expect(active.textContent).toBe(saved.title);
     await user.click(active);
     const title = screen.getByRole('textbox', { name: 'Rename chat' });
@@ -394,12 +403,17 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
   return { ...host, completion, usageRequests };
 }
 
-// Jini parity request #1: release the existing duration precedence correction (unreleased).
-it.fails.each([
+for (const scenario of [
   { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
   { name: 'unavailable cost', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, line: 'Done · 21s' },
   { name: 'partial cancellation', cancelled: true, durationMs: 23000, costBasis: 'estimated', costUsdMicros: '110000', complete: false, line: 'Stopped · 23s · $0.11 · total $0.11' },
-] as const)('renders server usage through Jini for $name without sample prices or false success', async scenario => {
+] as const) {
+  // The unavailable-cost display still depends on Jini's duration precedence correction.
+  const usageTest = scenario.costBasis === 'unavailable' ? it.fails : it;
+  usageTest(`renders server usage through Jini for '${scenario.name}' without sample prices or false success`, () => verifyServerUsage({ scenario }));
+}
+
+async function verifyServerUsage({ scenario }: { scenario: Omit<AssistantUsage, 'kind'> & { cancelled: boolean; line: string } }) {
   const usage: AssistantUsage = { kind: 'usage', durationMs: scenario.durationMs, costBasis: scenario.costBasis,
     complete: scenario.complete, ...('costUsdMicros' in scenario ? { costUsdMicros: scenario.costUsdMicros } : {}) };
   const host = serverUsageFixture({ usage, cancelled: scenario.cancelled });
@@ -425,10 +439,9 @@ it.fails.each([
     if (scenario.cancelled) expect(line.textContent).not.toContain('Done');
     if (scenario.costBasis === 'unavailable') expect(line.textContent).not.toContain('$');
   } finally { host.completion.resolve(); host.dispose(); }
-});
+}
 
-// Jini parity request #1: release the existing duration precedence correction (unreleased).
-it.fails('a server run keeps streaming while the dock is closed and reopened', async () => {
+it('a server run keeps streaming while the dock is closed and reopened', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', durationMs: 13000,
     costBasis: 'estimated', costUsdMicros: '230000', complete: true } });
   const start = vi.spyOn(host.props.api, 'start'), cancel = vi.spyOn(host.props.api, 'cancel');
@@ -833,7 +846,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
  const host = testStudio(), files = imageFiles({ count: 4, prefix: 'batch' });
  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.attachments>['upload']>>>();
  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
- host.props.api.attachments = { upload: vi.fn(input => input.file === files[1] ? pending.promise : upload(input)) };
+ host.props.api.attachments = { upload: vi.fn(({ file }) => file === files[1] ? pending.promise : upload({ file })) };
  try {
   const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
   const controller = new AbortController(), second = { batchId: 'other', signal: new AbortController().signal };
@@ -844,7 +857,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
   pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture upload failed', retryable: false } });
   await expect(incoming).rejects.toThrow('Fixture upload failed');
   const delayed = Promise.withResolvers<Awaited<ReturnType<typeof upload>>>();
-  host.props.api.attachments.upload = vi.fn(input => input.file === files[0] ? delayed.promise : upload(input));
+  host.props.api.attachments.upload = vi.fn(({ file }) => file === files[0] ? delayed.promise : upload({ file }));
   const aborted = uploader(files, { signal: controller.signal, batchId: 'in-flight' });
   const cancelled = expect(aborted).rejects.toThrow(/abort|cancel/i);
   controller.abort();
