@@ -1,5 +1,6 @@
 import type { ClockPort, Outcome } from "@open-marketing/contracts";
 import type { CredentialRepoPort } from "./ports.js";
+import { requireReconnectSchema } from "./ports.js";
 import type { CredentialRecord, ConnectionSummary } from "./types.js";
 import { boundary, failure, lookupSchema, sameScope, scopeKey, storeSchema } from "./rules.js";
 
@@ -55,10 +56,12 @@ export function createMemoryCredentialRepo(required: { clock?: ClockPort; maxRec
     },
     async requireReconnect(input, options) {
       return boundary({ run: async () => {
-        if (!lookupSchema.safeParse(input).success) return failure({ code: "invalid_input" });
+        if (!requireReconnectSchema.safeParse(input).success) return failure({ code: "invalid_input" });
         const key = scopeKey({ scope: input.context.scope, connectionId: input.connectionId });
         const record = records.get(key);
         if (!record || record.summary.status === "revoked") return failure({ code: "forbidden" });
+        const { expected } = input;
+        if (expected && (record.summary.pluginId !== expected.pluginId || record.reference.version !== expected.version)) return failure({ code: "forbidden" });
         const summary: ConnectionSummary = { ...record.summary, status: "reconnect_required" };
         records.set(key, { ...record, summary });
         return { ok: true, value: structuredClone(summary) };

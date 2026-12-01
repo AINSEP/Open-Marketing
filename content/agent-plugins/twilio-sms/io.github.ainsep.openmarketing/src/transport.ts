@@ -8,7 +8,7 @@ export type { Credential } from "./commands.js";
 
 /** Pure discovery and parsing over the existing read schemas; declarations grant no authority. */
 export const { tools, parseTool } = definePluginTools({ tools: twilioSmsTools.map(tool => ({
-  name: tool.name, description: "Twilio SMS " + tool.name, effects: ["read"], inputSchema: tool.inputSchema,
+  name: tool.name, description: "Twilio SMS " + tool.name, effects: ["read"], capabilityId: "sms.read.v1", inputSchema: tool.inputSchema,
 })) });
 
 /** Bind standard host invocations to the existing read adapter, with call-local wait cleanup.

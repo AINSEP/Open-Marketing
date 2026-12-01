@@ -46,22 +46,46 @@ export interface MetaInstagramFetchCredentials {
 export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch; credentials: MetaInstagramFetchCredentials; pacing?: GraphPacing }): MetaInstagramDispatch {
   return async (input, options) => {
     const signal = AbortSignal.any([AbortSignal.timeout(Math.min(input.timeoutMs, 15000)), ...(options?.signal ? [options.signal] : [])]);
-    if (signal.aborted) return failure({ code: 'cancelled', message: 'Instagram request cancelled' });
+    const finish = input.request.method === 'GET' && input.effect.effects.join() === 'read' ? readOutcome : writeOutcome;
+    if (signal.aborted) return finish({ signal });
     const request = encodeRequest({ input });
     if (!request.ok) return request;
     try {
       const access = await required.credentials.access({ context: input.context, connectionId: input.connectionId, accountId: input.effect.accountId }, { signal });
+      if (signal.aborted) return finish({ signal });
       if (!access.ok) return failure({ code: access.error.code, message: 'Instagram credential unavailable' });
       const credential = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/) }).safeParse(access.value);
       if (!credential.success) return failure({ code: 'invalid_input', message: 'Instagram credential invalid' });
-      if (signal.aborted) return failure({ code: 'cancelled', message: 'Instagram request cancelled' });
       const response = await required.fetch(inspectedTokenUrl({ url: request.value.url, token: credential.data.accessToken }), {
         method: input.request.method, headers: { Authorization: 'Bearer ' + credential.data.accessToken, 'Content-Type': 'application/x-www-form-urlencoded' },
         body: request.value.body, redirect: 'error', signal,
       });
-      return await graphResponse({ response, token: credential.data.accessToken, pacing: required.pacing });
-    } catch { return failure({ code: 'unavailable', message: 'Instagram transport outcome unavailable; reconcile writes' }); }
+      const result = await graphResponse({ response, token: credential.data.accessToken, pacing: required.pacing });
+      return finish({ signal, response, result });
+    } catch (error) { return finish({ signal, error }); }
   };
+}
+
+type GraphOutcome = { signal: AbortSignal } & ({ error?: unknown } | { response: Response; result: Outcome<unknown> });
+/** Distinguish interruption, transient transport failure and invalid data while preserving Graph quotas. */
+function readOutcome(required: GraphOutcome): Outcome<unknown> {
+  const { signal } = required;
+  const reason = signal.aborted ? signal.reason : 'error' in required ? required.error : undefined;
+  if (reason instanceof DOMException && reason.name === 'TimeoutError') return { ok: false, error: { code: 'unavailable', message: 'Meta read timed out', retryable: true } };
+  if (signal.aborted) return failure({ code: 'cancelled', message: 'Meta read cancelled' });
+  if (!('response' in required)) return { ok: false, error: { code: 'unavailable', message: 'Meta read transport unavailable', retryable: true } };
+  const { response, result } = required;
+  if (result.ok || result.error.code === 'limit_exceeded') return result;
+  if (response.status >= 500) return { ok: false, error: { code: 'unavailable', message: 'Meta read temporarily unavailable (HTTP ' + response.status + ')', retryable: true } };
+  if (response.ok || response.status < 400) return failure({ code: 'protocol_mismatch', message: 'Invalid Meta read response' });
+  return result;
+}
+
+/** Once transport starts, an interrupted write keeps its uncertain outcome. */
+function writeOutcome(required: GraphOutcome): Outcome<unknown> {
+  if ('result' in required) return required.result;
+  if ('error' in required) return failure({ code: 'unavailable', message: 'Instagram transport outcome unavailable; reconcile writes' });
+  return failure({ code: 'cancelled', message: 'Instagram request cancelled' });
 }
 
 /** Meta's debug_token names the token it inspects in its query. Only this transport can name it, and only as the

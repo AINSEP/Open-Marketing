@@ -10,8 +10,8 @@ import { expect, it, vi } from 'vitest';
 import { createAgentPluginLayout } from '@jini-ai/agent-plugins/lifecycle';
 import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/install';
 import type { AddonKind, AddonSummary, AddonUpload, AppError, CallContext, Outcome, ObserverPort } from '@open-marketing/contracts';
-import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
+import { bindServerDatabase } from '../src/composition/database.js';
 import { readAddonYaml, loadAddonModule } from '../src/composition/serve.js';
 import { createSqlAddonRepository } from '../src/addons.js';
 import { addonBoundary, createMemoryPluginRepo, createPluginService } from '@open-marketing/plugins';
@@ -71,17 +71,12 @@ function filesUpload(required: { files: Record<string, string> }): AddonUpload {
 export function sqlFixture(_required: Record<string, never>) {
     const native = new Database(':memory:');
     native.exec(readFileSync(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8'));
-    const db: CredentialSqlPort = { async query<Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) {
-        const statement = native.prepare(input.text);
-        const parameters = Object.fromEntries((input.values ?? []).map((entry, index) => [String(index + 1), entry]));
-        if (statement.reader) { const rows = statement.all(parameters) as Row[]; return { rows, rowCount: rows.length }; }
-        return { rows: [], rowCount: statement.run(parameters).changes };
-    } };
-    return { native, db };
+    const { workspace: db, unit } = bindServerDatabase({ native, context, observer: { observe() {} } });
+    return { native, db, unit };
 }
 
 export async function fixture(_required: Record<string, never>) {
-    const { native, db } = sqlFixture({});
+    const { native, db, unit } = sqlFixture({});
     const root = await fs.mkdtemp(join(tmpdir(), 'om-addons-d2-'));
     await fs.mkdir(join(root, 'content/agent-plugins'), { recursive: true });
     let id = 0;
@@ -92,7 +87,7 @@ export async function fixture(_required: Record<string, never>) {
     const effects = createNodeAddonEffects({ clock, ids: { next: () => 'fixture-id-' + ++id }, loadModule: loadAddonModule });
     const sessions = { async reload(input: { connection: ExternalMcpConnection }) { sessionEvents.push('reload:' + input.connection.connectionId); },
         async close(input: { connectionId: string }) { sessionEvents.push('close:' + input.connectionId); } };
-    const dependencies = { context, db, stateRoot: root, projectRoot: root, clock, effects, observer,
+    const dependencies = { context, db, unit, stateRoot: root, projectRoot: root, clock, effects, observer,
         audit: { async record() { return { ok: true as const, value: undefined }; } },
         async runningJobs() { return { ok: true as const, value: 0 }; },
         yamlReader: { read({ yaml }: { yaml: string }) { return JSON.parse(yaml); } }, sessions };
@@ -165,15 +160,59 @@ it('refuses changed bytes at an installed executable-plugin version after disabl
     } finally { await f.dispose(); }
 });
 
-it('refuses changed installed skills before closing the enabled runtime', async () => {
+it('bad standalone YAML returns a safe field diagnostic', async () => {
+    const f = await fixture({});
+    try {
+        const cases = [
+            ['---\nname: [fixture-parser-sentinel\n---\nBody', 'Use valid YAML frontmatter in SKILL.md.'],
+            ['---\nname: fixture-skill\n---\nBody', 'Provide a name and a nonempty description in SKILL.md frontmatter.'],
+            ['---\nname: invalid_name\ndescription: Field check\n---\nBody', 'Use 1–64 lowercase letters, digits, or single hyphens in the SKILL.md name.'],
+            ['---\nname: fixture-skill\ndescription: ' + 'x'.repeat(1025) + '\n---\nBody', 'Keep the SKILL.md description within 1024 characters.'],
+        ];
+        const addons = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } }).addons;
+        for (const [contents, message] of cases) {
+            const response = await handleAddonRequest({ context, addons, request: { method: 'POST', path: '/api/addons/v1/install',
+                body: { kind: 'skill', upload: filesUpload({ files: { 'SKILL.md': contents } }) } } });
+            expect(response).toMatchObject({ status: 400, body: { ok: false, error: { code: 'invalid_input', message, retryable: false } } });
+            expect(JSON.stringify(response)).not.toContain('fixture-parser-sentinel');
+        }
+    } finally { await f.dispose(); }
+});
+
+it('changed standalone skill tells the owner how to replace it', async () => {
     const f = await fixture({});
     try {
         const installed = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'skill' }) } }) });
         const enabled = value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'skill', id: installed.id, enabled: true } }) });
         const replacement = filesUpload({ files: { 'SKILL.md': markdown + '\nChanged instructions.' } });
-        expect(await f.binding.addons.install({ context, request: { upload: replacement } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await handleAddonRequest({ context, addons: f.binding.addons, request: { method: 'POST', path: '/api/addons/v1/install', body: { upload: replacement } } }))
+            .toMatchObject({ status: 409, body: { ok: false, error: { code: 'conflict', message: 'Uninstall the existing skill before uploading revised bytes.' } } });
+        expect(await f.binding.addons.install({ context, request: { upload: upload({ kind: 'skill' }) } })).toEqual({ ok: true, value: enabled });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([enabled]);
         expect(value({ result: await f.binding.addons.describe({ context, kind: 'skill', id: installed.id, revision: installed.revision, skill: 'fixture-skill' }) }).instructions).toBe(markdown);
+    } finally { await f.dispose(); }
+});
+
+it('bad capability declaration cannot install or activate', async () => {
+    const f = await fixture({});
+    const path = 'io.github.ainsep.openmarketing/capabilities.json';
+    const invalid = JSON.stringify({ admitted: true, capabilities: [{ capabilityId: 'report.metrics.v1', effects: ['read'] }] });
+    const valid = JSON.stringify({ admitted: false, capabilities: [] });
+    const files = agentFiles({});
+    try {
+        for (const declaration of ['{malformed', invalid]) {
+            const install = await f.binding.addons.install({ context, request: { upload: filesUpload({ files: { ...files, [path]: declaration } }) } });
+            expect(install).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('capabilities.json') } });
+        }
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
+        const installed = value({ result: await f.binding.addons.install({ context, request: { upload: filesUpload({ files: { ...files, [path]: valid } }) } }) });
+        const { skillFilesystem } = f.dependencies.effects;
+        const legacy = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, skillFilesystem: { ...skillFilesystem,
+            readFile: input => input.path.endsWith(path) ? Promise.resolve(Buffer.from(invalid)) : skillFilesystem.readFile(input),
+        } } });
+        expect(await legacy.addons.setEnabled({ context, request: { kind: installed.kind, id: installed.id, enabled: true } })).toMatchObject({ ok: false });
+        expect(await legacy.agentPluginState({ context, pluginId: installed.id })).toBeNull();
+        expect(value({ result: await legacy.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ id: installed.id, enabled: false });
     } finally { await f.dispose(); }
 });
 
@@ -650,6 +689,25 @@ const zipFixtures = {
     "skill": "UEsDBBQAAAAIAAAATl246HEOSQAAAGAAAAAIAAAAU0tJTEwubWTT1dXlqlbKS8xNVbJSSsusKCktStUtzs7MyVHSUUpJLU4uyiwoyczPA8q6QWQVMvOKS4pKk0GixUq1XLpAE6BSuvl5OZUo8noAUEsBAhQDFAAAAAgAAABOXbjocQ5JAAAAYAAAAAgAAAAAAAAAAAAAAICBAAAAAFNLSUxMLm1kUEsFBgAAAAABAAEANgAAAG8AAAAAAA=="
 } as const;
 
+it('changed versionless ZIP cannot replace a running package', async () => {
+    const versionless = { kind: 'zip', base64: 'UEsDBBQAAAAIAAAATl3IlCyLawAAAIoAAAALAAAAcGx1Z2luLmpzb24lzEsOwyAMBNCrIKvLxG62HKD3QNQl5EMQdqRKUe9eArvRvNFc8BA/8+7AGphVs1giFzjpmLczxCR4lEB9IzThhE/qgr3ERY4Eg4Hkdr5fPvGrZ+GxvdzwZvElZo11V/3V3TQ32fm1Jvj9AVBLAwQUAAAACAAAAE5duOhxDkkAAABgAAAAHQAAAHNraWxscy9maXh0dXJlLXNraWxsL1NLSUxMLm1k09XV5apWykvMTVWyUkrLrCgpLUrVLc7OzMlR0lFKSS1OLsosKMnMzwPKukFkFTLzikuKSpNBosVKtVy6QBOgUrr5eTmVKPJ6AFBLAwQUAAAACAAAAE5dEM3JJ1AAAABYAAAACAAAAG1jcC5qc29uq1ZSKU7OSM1NVLJSUMooKSkottLXT0xPzSvRLcgpTc/MK9bLL0rXh6gp1jfUM9Qz0M9NLtCDiOhlFefnKekoKAGFglOLylKLioEGVdfWAgBQSwECFAMUAAAACAAAAE5dyJQsi2sAAACKAAAACwAAAAAAAAAAAAAAgIEAAAAAcGx1Z2luLmpzb25QSwECFAMUAAAACAAAAE5duOhxDkkAAABgAAAAHQAAAAAAAAAAAAAAgIGUAAAAc2tpbGxzL2ZpeHR1cmUtc2tpbGwvU0tJTEwubWRQSwECFAMUAAAACAAAAE5dEM3JJ1AAAABYAAAACAAAAAAAAAAAAAAAgIEYAQAAbWNwLmpzb25QSwUGAAAAAAMAAwC6AAAAjgEAAAAA' } as const;
+    const f = await fixture({});
+    try {
+        const request = { upload: versionless };
+        const first = value({ result: await f.binding.addons.install({ context, request }) });
+        expect(first).toMatchObject({ version: '1', enabled: false });
+        expect(await f.binding.addons.install({ context, request })).toEqual({ ok: true, value: first });
+        const current = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', version: '2.0.0' }) } }) });
+        const selection = { kind: current.kind, id: current.id };
+        value({ result: await f.binding.addons.setEnabled({ context, request: { ...selection, enabled: true } }) });
+        expect(await f.binding.addons.install({ context, request })).toMatchObject({ ok: false, error: { code: 'conflict',
+            message: 'Set an explicit version in plugin.json to update this plugin.' } });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items)
+            .toMatchObject([{ version: current.version, revision: current.revision, enabled: true }]);
+        expect(await f.binding.addons.describe({ context, ...selection, revision: current.revision })).toMatchObject({ ok: true });
+    } finally { await f.dispose(); }
+});
+
 for (const kind of ['plugin', 'agent-plugin', 'skill'] as const) {
     it('installs a real yauzl-decoded ' + kind + ' ZIP through the same upload flow', async () => {
         const f = await fixture({});
@@ -711,6 +769,109 @@ it('Jini replacement pins the resolved old package and publishes the new revisio
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: first.id, enabled: true } }) });
         expect(value({ result: await f.binding.addons.describe({ context, kind: first.kind, id: first.id, revision: replacement.revision }) }).effects).toContain('ad_spend');
     } finally { await f.dispose(); }
+});
+
+it('refuses invalid MCP before publication and boots around an old bad revision', async () => {
+    const f = await fixture({});
+    const active = new Set<string>();
+    let failCompletionAudit = false;
+    const dependencies = { ...f.dependencies, sessions: {
+        async reload({ connection }: { connection: ExternalMcpConnection }) { active.add(connection.connectionId); },
+        async close({ connectionId }: { connectionId: string }) { active.delete(connectionId); },
+    }, audit: { async record({ operation }: { operation: string }) {
+        return failCompletionAudit && operation === 'install.completed'
+            ? { ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture audit fault', retryable: false } }
+            : { ok: true as const, value: undefined };
+    } } };
+    const binding = bindServerAddons(dependencies);
+    const restarted = bindServerAddons(dependencies);
+    const repo = createSqlAddonRepository({ db: f.db });
+    const scopeId = createHash('sha256').update(JSON.stringify([context.scope.ownerId, context.scope.workspaceId])).digest('hex');
+    const world = createAgentPluginLayout({ root: join(f.root, 'addons', scopeId, 'agent-plugins') }).forWorkspace({ workspaceId: scopeId });
+    const server = { type: 'stdio', command: 'fixture-only', args: [] };
+    const mcp = (input: { servers: Record<string, unknown> }) => JSON.stringify({
+        $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers: input.servers,
+    });
+    const request = (input: { id: string; version: string; declaration: string }) => {
+        const files = agentFiles({ version: input.version });
+        return { upload: filesUpload({ files: { ...files,
+            'plugin.json': JSON.stringify({ ...JSON.parse(files['plugin.json']), name: input.id }),
+            'mcp.json': input.declaration,
+        } }) };
+    };
+    const pluginId = 'fixture-agent';
+    const first = request({ id: pluginId, version: '1.0.0', declaration: mcp({ servers: { retained: server, retired: server } }) });
+    const next = request({ id: pluginId, version: '2.0.0', declaration: mcp({ servers: { replacement: server } }) });
+    const invalid = request({ id: pluginId, version: '2.0.0', declaration: mcp({ servers: { valid: server, invalid: { type: 'unsupported' } } }) });
+    const invalidId = request({ id: pluginId, version: '2.0.0', declaration: mcp({ servers: { ['s'.repeat(256)]: server } }) });
+    const install = (input: typeof next) => handleAddonRequest({ context, addons: binding.addons,
+        request: { method: 'POST', path: '/api/addons/v1/install', body: input } });
+    const enable = (input: { id: string }) => binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: input.id, enabled: true } });
+    const roster = async () => value({ result: await binding.externalMcp.list({ context }) });
+    const packages = world.pluginPackagesDir({ pluginId });
+    try {
+        const refused = { status: 400, body: { ok: false, error: { code: 'invalid_input', message: expect.stringContaining('mcp.json') } } };
+        expect(await install(invalid)).toMatchObject(refused);
+        expect(await install(invalidId)).toMatchObject(refused);
+        await expect(fs.access(world.root)).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(await roster()).toEqual([]);
+        expect(await repo.list({ context })).toEqual([]);
+
+        // The catalog write is last in the SQL transaction, so this fails after the roster write.
+        f.native.exec("CREATE TRIGGER refuse_v2 BEFORE INSERT ON addon_package WHEN json_extract(NEW.summary, '$.version') = '2.0.0' BEGIN SELECT RAISE(ABORT, 'fixture SQL fault'); END");
+        expect(await install(next)).toMatchObject({ status: 503 });
+        await expect(fs.access(packages)).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(await roster()).toEqual([]);
+        expect(await repo.list({ context })).toEqual([]);
+        expect(active.size).toBe(0);
+
+        const old = value({ result: await binding.addons.install({ context, request: first }) });
+        const enabled = value({ result: await enable({ id: old.id }) });
+        const priorRoster = await roster();
+        const priorPackages = await fs.readdir(packages);
+        expect(priorRoster).toHaveLength(2);
+        expect(active).toEqual(new Set(priorRoster.map(row => row.connectionId)));
+        expect(await install(invalid)).toMatchObject(refused);
+        expect(await repo.list({ context })).toEqual([enabled]);
+        expect(await roster()).toEqual(priorRoster);
+        expect(await install(next)).toMatchObject({ status: 503 });
+        expect(await repo.list({ context })).toEqual([enabled]);
+        expect(await roster()).toEqual(priorRoster);
+        expect(active).toEqual(new Set(priorRoster.map(row => row.connectionId)));
+        expect(await fs.readdir(packages)).toEqual(priorPackages);
+
+        f.native.exec('DROP TRIGGER refuse_v2');
+        failCompletionAudit = true;
+        expect(await install(next)).toMatchObject({ status: 503, body: { error: { message: 'Add-on installed. Reconcile the completion audit.' } } });
+        const updated = value({ result: await binding.addons.install({ context, request: next }) });
+        expect(updated).toMatchObject({ version: '2.0.0', enabled: false });
+        expect(await roster()).toMatchObject([{ connectionId: 'agent-plugin:fixture-agent:replacement', enabled: false }]);
+        expect(active.size).toBe(0);
+        failCompletionAudit = false;
+
+        const healthy = await binding.addons.install({ context, request: request({ id: 'healthy-agent', version: '1.0.0', declaration: mcp({ servers: { running: server } }) }) });
+        const orphan = await binding.addons.install({ context, request: request({ id: 'orphan-agent', version: '1.0.0', declaration: mcp({ servers: { stray: server } }) }) });
+        for (const addon of [updated, value({ result: healthy }), value({ result: orphan })]) value({ result: await enable({ id: addon.id }) });
+        await repo.remove({ context, kind: 'agent-plugin', id: 'orphan-agent' });
+        const directory = await binding.addons.packageDirectory!({ context, query: { kind: 'agent-plugin', id: updated.id } });
+        const file = join(directory.rootDir, 'mcp.json');
+        await fs.chmod(file, 0o600);
+        await fs.writeFile(file, '{legacy malformed data');
+        await fs.chmod(file, 0o444);
+        value({ result: await restarted.start() });
+        expect(await repo.list({ context })).toMatchObject([{ id: updated.id, revision: updated.revision, enabled: false }, { id: 'healthy-agent', enabled: true }]);
+        expect(active).toEqual(new Set(['agent-plugin:healthy-agent:running']));
+        expect((await roster()).map(row => [row.pluginId, row.enabled])).toEqual([
+            ['fixture-agent', false], ['healthy-agent', true], ['orphan-agent', false],
+        ]);
+        expect(await fs.readFile(file, 'utf8')).toBe('{legacy malformed data');
+        expect(await fs.readdir(world.pluginPackagesDir({ pluginId: 'orphan-agent' }))).toHaveLength(1);
+        expect(f.events).toEqual(expect.arrayContaining([
+            expect.objectContaining({ operation: 'addons.agent-plugin.restore', outcome: 'package_disabled' }),
+            expect.objectContaining({ operation: 'addons.agent-plugin.restore', outcome: 'uncataloged_package' }),
+        ]));
+        expect(await restarted.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: updated.id, enabled: true } })).toMatchObject({ ok: false });
+    } finally { await restarted.dispose(); await binding.dispose(); await f.dispose(); }
 });
 
 it('files a committed Agent Plugin update journal at startup before accepting another revision', async () => {

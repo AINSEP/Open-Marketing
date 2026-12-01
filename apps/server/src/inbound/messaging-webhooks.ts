@@ -24,21 +24,25 @@ function failed(required: { status: number }): HttpResponse {
 /** Resolve phone-bearing STOPs and append deterministic suppression through the existing lane.
  * Exact or conflicting STOP replays are safe: suppression is never removed by a callback.
  * @complexity One contact lookup and one policy append per event, <=100 sequential events. */
-async function suppress(required: Input & { pluginId: string; connectionId: string; event: z.infer<typeof stopSchema> }): Promise<boolean> {
+async function suppress(required: Input & { pluginId: string; connectionId: string; event: z.infer<typeof stopSchema> }): Promise<'applied' | 'unresolved' | 'retry'> {
     const { event, context, identity } = required;
-    if (!event.recipient) return true;
+    if (!event.recipient) return 'unresolved';
     const found = await identity.contacts.resolve({ context, identifier: { kind: 'phone', raw: event.recipient } }, { signal: required.request.signal });
-    if (!found.ok) return found.error.code === 'unavailable' && found.error.message === 'Subject not found';
+    if (!found.ok) {
+        const { code, message } = found.error;
+        if (code === 'invalid_input' && message === 'Invalid identifier') return 'unresolved';
+        return code === 'unavailable' && message === 'Subject not found' ? 'unresolved' : 'retry';
+    }
     const now = required.clock.now({});
     const result = await identity.policy.appendEvidence({ context, evidence: { kind: 'suppression', scope: context.scope,
         id: createHash('sha256').update([required.pluginId, required.connectionId, event.eventId].join('|')).digest('hex'),
         subjectId: found.value.subjectId, sourceId: required.pluginId, recordedAt: now,
         suppression: { channel: event.channel, start: now, end: 253402300799999 } } }, { signal: required.request.signal });
-    return result.ok || result.error.code === 'conflict';
+    return result.ok || result.error.code === 'conflict' ? 'applied' : 'retry';
 }
 
 /** Validate the whole batch before any mutation; delivery observations are deliberately discarded.
- * A phone-less preference is acknowledged with one PII-free count, pending verified alias capture.
+ * Record valid STOPs before reporting any unresolved subjects in the batch.
  * @complexity O(n) validation/space, n<=100; at most two owning-service calls per STOP. */
 async function applyEvents(required: Input & { pluginId: string; connectionId: string; output: unknown }): Promise<HttpResponse> {
     const batch = batchSchema.safeParse(required.output);
@@ -51,10 +55,15 @@ async function applyEvents(required: Input & { pluginId: string; connectionId: s
             correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
         catch { /* Telemetry cannot change a safety-increasing callback result. */ }
     }
+    let unresolved = false;
     for (const event of stops.data) {
-        if (!await suppress({ ...required, event })) return failed({ status: 503 });
+        const outcome = await suppress({ ...required, event });
+        if (outcome === 'retry') return failed({ status: 503 });
+        unresolved ||= outcome === 'unresolved';
     }
-    return { status: 204, contentType: 'text/plain; charset=utf-8', body: '' };
+    return unresolved
+        ? { status: 422, body: localFailure({ code: 'invalid_input', message: 'STOP subject unresolved' }) }
+        : { status: 204, contentType: 'text/plain; charset=utf-8', body: '' };
 }
 
 /** Accept signed POSTs only through installed, admitted, account-bound plugin exports.

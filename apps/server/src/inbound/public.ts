@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { renderBanner } from '@jini-ai/cookie-consent/render';
 import { handleReceipt, readConsent, type ConsentRecordPort } from '@jini-ai/cookie-consent/server';
+import { normalizePhoneE164 } from '@open-marketing/contacts';
 import { epochSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { FormPublication } from '@open-marketing/forms';
@@ -107,7 +108,7 @@ async function formGet(required: PublicInput & { slug: string }): Promise<HttpRe
     const nonce = required.consent.ids();
     const banner = omConsentBanner({ mode: 'jini' }, { nonce });
     return { status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><html><head><meta charset="utf-8"><title>OM sandbox lead</title>' + banner.head + '</head><body><h1>Local sandbox lead</h1><p>Stored only in this local sandbox.</p>' + rendered.value.html + '<script src="/web-events.js" defer></script>' + banner.body + '</body></html>',
-        headers: { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'nonce-" + nonce + "'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } };
+        headers: { 'referrer-policy': 'same-origin', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'nonce-" + nonce + "'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } };
 }
 /** Unique URL-encoded fields from transport; immutable descriptors define the answer allowlist.
  * Server metadata is separated before the owning forms validation/digest boundary.
@@ -161,11 +162,15 @@ function answers(required: { fields: Record<string, string>; publication: FormPu
     if (required.fields._hp !== undefined) body._hp = required.fields._hp;
     return { ok: true, value: body };
 }
-/** Missing checkboxes are false; reject non-browser scalar choices before submission writes. */
+/** Optional unusable phones and unchecked boxes stay absent. Explicit false is a withdrawal choice. */
 function answerValue(required: { field: FormPublication['fields'][number]; raw: string | undefined }): Outcome<string | boolean | undefined> {
-    if (required.field.type !== 'checkbox') return { ok: true, value: required.raw };
-    if (required.raw !== undefined && !['on', 'true', '1'].includes(required.raw)) return localFailure({ code: 'invalid_input', message: 'Invalid checkbox choice' });
-    return { ok: true, value: required.raw !== undefined };
+    const { field, raw } = required;
+    if (raw === undefined) return { ok: true, value: undefined };
+    if (field.type === 'phone' && !field.required && !normalizePhoneE164({ raw }).ok) return { ok: true, value: undefined };
+    if (field.type !== 'checkbox') return { ok: true, value: raw };
+    if (raw === 'false') return { ok: true, value: false };
+    if (!['on', 'true', '1'].includes(raw)) return localFailure({ code: 'invalid_input', message: 'Invalid checkbox choice' });
+    return { ok: true, value: true };
 }
 
 /** Caller IDs are claims: a tracked link and its campaign must exist in this workspace.

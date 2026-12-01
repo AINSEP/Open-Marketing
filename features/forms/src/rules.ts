@@ -140,7 +140,7 @@ export function submissionDigest(required: { publicationId: string; body: Record
   return createHash("sha256").update(canonicalJson({ value: envelope })).digest("hex");
 }
 
-/** Validate live reloaded answers and derive each independent choice. Missing checkboxes mean false.
+/** Validate live reloaded answers and capture only explicit boolean consent choices.
  * O(f + o + b); no historical scan or effects. Malformed/erased records deny acceptance. */
 export function acceptanceData(required: { publication: FormPublication; data: unknown }): Outcome<{ consent: readonly ConsentCapture[]; visitToken?: string }> {
   const json = boundedJson({ value: required.data });
@@ -151,8 +151,11 @@ export function acceptanceData(required: { publication: FormPublication; data: u
   if (visitToken !== undefined && !visitTokenSchema.safeParse(visitToken).success) return deny({ code: "invalid_input", message: "Invalid stored visit token" });
   const definition = definitionView({ publication: required.publication, ...(typeof visitToken === "string" ? { visitToken } : {}) });
   if (!validateSubmissionPayload({ definition, body: parsed.data }).valid) return deny({ code: "invalid_input", message: "Invalid stored form answers" });
-  const captures = required.publication.consent.map(({ wording: _wording, ...item }) => ({ ...item, choice: parsed.data[item.fieldId] === true }));
   if (required.publication.consent.some(item => parsed.data[item.fieldId] !== undefined && typeof parsed.data[item.fieldId] !== "boolean")) return deny({ code: "invalid_input", message: "Invalid stored consent choice" });
+  const captures = required.publication.consent.flatMap(({ wording: _wording, ...item }) => {
+    const choice = parsed.data[item.fieldId];
+    return typeof choice === "boolean" ? [{ ...item, choice }] : [];
+  });
   return { ok: true, value: { consent: captures, ...(typeof visitToken === "string" ? { visitToken } : {}) } };
 }
 

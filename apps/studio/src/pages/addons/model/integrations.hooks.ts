@@ -26,18 +26,18 @@ export function useMailProvider(required: IntegrationsPageProps) {
   const lock = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const failure = 'Mail provider could not be confirmed. Refresh before resubmitting.';
+  const canSave = !!settings && (!selected || settings.candidates.some(row => row.pluginId === selected && row.status === 'connected'));
   /** A failed refresh invalidates settings so saving requires a successful read. */
   const load = async (): Promise<void> => {
-    setSettings(null);
     const signal = controller.current?.signal;
-    const result = await required.api.addons?.mailProviderSettings({ signal });
+    const result = await required.api.addons?.mailProviderSettings({ signal }).catch(() => undefined);
     if (signal?.aborted) return;
-    if (!result?.ok) { setStatus(failure); return; }
+    if (!result?.ok) { setSettings(null); setStatus(failure); return; }
     setSettings(result.value); setSelected(result.value.selected ?? ''); setAlertFrom(result.value.alertFrom ?? '');
   };
   /** POST both settings once, then apply the ack or restore the last confirmed values. */
   const saveSelection = async (): Promise<void> => {
-    if (!settings) return;
+    if (!settings || !canSave) return;
     const signal = controller.current?.signal;
     const result = await required.api.addons?.setMailProviderSettings({ request: { selected: selected || null, alertFrom: alertFrom.trim() || null }, signal });
     if (signal?.aborted) return;
@@ -63,7 +63,8 @@ export function useMailProvider(required: IntegrationsPageProps) {
   const resetFrom = (): void => { setAlertFrom(''); };
   const save = (): void => { void perform({ work: saveSelection }); };
   const refresh = (): void => { void perform({ work: load }); };
-  return { settings, selected, alertFrom, status, busy, change, changeFrom, resetFrom, save, refresh,
+  return { settings, selected, alertFrom, status, busy, canSave, change, changeFrom, resetFrom, save, refresh,
+    hasSavedSettings: !!(settings?.selected || settings?.alertFrom),
     stale: settings?.selected && !settings.candidates.some(row => row.pluginId === settings.selected) };
 }
 /** A failed connections read keeps an explicit error beside the empty list. */
@@ -192,6 +193,8 @@ export function useOAuthVendor(required: OAuthVendorProps) {
   const controller = useRef<AbortController | null>(null);
   const lock = useRef(false);
   const expiry = useRef<unknown>(null);
+  const requiresClient = cards.some(candidate => candidate.saveKind === 'oauth-client');
+  const canSignIn = cards.some(candidate => candidate.saveKind === 'oauth' && candidate.actionSupported) && (!requiresClient || configured === true);
   /** Replace the active expiry timer; an elapsed deadline schedules the same callback immediately. */
   const scheduleExpiry = (input: { expiresAt: number; onExpire: () => void }): void => {
     required.runtime.timers.cancel({ handle: expiry.current });
@@ -284,7 +287,7 @@ export function useOAuthVendor(required: OAuthVendorProps) {
   const saveClientFor = (input: { card: CredentialCard }) => (event: FormEvent<HTMLFormElement>): void => { setClient({ client: readCardForm({ event, card: input.card }).values }); };
   const clearClient = (event: MouseEvent<HTMLButtonElement>): void => { event.currentTarget.form?.reset(); setClient({ client: null }); };
   const signIn = (): void => {
-    if (operationId.current) return;
+    if (!canSignIn || operationId.current) return;
     void perform({ work: async () => {
     const signal = controller.current?.signal;
     setChallenge(null); setCard(null); required.runtime.timers.cancel({ handle: expiry.current });
@@ -297,7 +300,7 @@ export function useOAuthVendor(required: OAuthVendorProps) {
   const [expanded, setExpanded] = useState(false);
   const connect = (): void => { setExpanded(value => !value); };
   return { busy, expanded, connect, offersConnection: cards.length > 0 || error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
-    cardRows: cards.map(credential => ({ ...required, credential, configured, guidance, busy: busy || required.busy, card, challenge,
+    cardRows: cards.map(credential => ({ ...required, credential, configured, requiresClient, canSignIn, guidance, busy: busy || required.busy, card, challenge,
       awaitingOperation: operationId.current !== null, saveClient: saveClientFor({ card: credential }), clearClient, signIn, refresh,
       submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: busy || required.busy }),
     })),

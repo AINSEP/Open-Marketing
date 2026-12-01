@@ -51,6 +51,7 @@ export const integrationOAuthTools = [
 export const integrationConnectHelp = { page: '/addons/integrations', cli: 'om integrations connect --token-stdin' } as const;
 
 const addonSkillMetadata = z.object({ name: idSchema, description: z.string().max(4096) });
+const sourceKinds = { skill: 'Standalone skill', plugin: 'Plugin', 'agent-plugin': 'Agent plugin' } as const;
 
 /** Called only AFTER the assistant dispatcher authorizes this exact management call.
  * Owner HTTP uses the same lifecycle, authenticated independently at ingress.
@@ -98,11 +99,11 @@ async function parseAndInvoke<T>(required: { schema: z.ZodType<T>; input: unknow
  * per enabled source (O(packages squared) row decoding). Parse up to 100 skill summaries per
  * source and keep the descriptor within 4096 characters. No full instructions are read here.
  */
-export async function loadAddonToolSources(required: { context: CallContext; dependencies: AddonToolDependencies }, optional?: CallOptions): Promise<Outcome<readonly AddonToolSource[]>> {
+export async function loadAddonToolSources(required: { context: CallContext; dependencies: AddonToolDependencies }, optional?: CallOptions): Promise<Outcome<readonly (AddonToolSource & { sourcePackage: { id: string; name: string } })[]>> {
     return addonBoundary({ ...required, operation: 'addons.sources', run: async () => {
         const addons = await readAddonCatalog({ context: required.context, addons: required.dependencies.addons }, optional);
         if (!addons.ok) return addons;
-        const sources: AddonToolSource[] = [];
+        const sources: (AddonToolSource & { sourcePackage: { id: string; name: string } })[] = [];
         for (const addon of addons.value.filter(row => row.enabled)) {
             const described = await required.dependencies.addons.describe({ context: required.context, ...sourceReference({ addon }) }, optional);
             if (!described.ok) return described;
@@ -110,15 +111,14 @@ export async function loadAddonToolSources(required: { context: CallContext; dep
                 const metadata = addonSkillMetadata.safeParse(skill);
                 return metadata.success ? [metadata.data] : [];
             });
-            const description = skills.length ? [
-                addon.name, 'Pass one of these names as input.skill: ' + skills.map(skill => skill.name).join(', '),
-                ...skills.map(skill => skill.description), addon.description,
-            ].filter(Boolean).join('\n').slice(0, 4096) : addon.description || addon.name;
+            const description = [sourceKinds[addon.kind] + ': ' + addon.name + ' (' + addon.id + ')',
+                skills.length ? 'Pass one of these names as input.skill: ' + skills.map(skill => skill.name).join(', ') : '',
+                ...skills.map(skill => skill.description), addon.description].filter(Boolean).join('\n').slice(0, 4096);
             const parsed = parseBoundary({ schema: addonToolSourceSchema, input: { id: sourceName({ addon }), name: sourceName({ addon }),
                 kind: addon.kind, addonId: addon.id, description,
                 revision: addon.revision, effects: ['read'], inputSchema: { type: 'object', properties: { skill: { type: 'string', maxLength: 256 } }, additionalProperties: false } } });
             if (!parsed.ok) return parsed;
-            sources.push(parsed.value);
+            sources.push({ ...parsed.value, sourcePackage: { id: addon.id, name: addon.name } });
         }
         return { ok: true, value: sources };
     } }, optional);
@@ -140,7 +140,7 @@ export async function invokeAddonTool(required: { context: CallContext; sourceId
         const selected = await required.dependencies.addons.describe({ context: required.context, ...sourceReference({ addon }),
             skill: addon.kind === 'skill' ? addon.id : parsed.value.skill }, optional);
         if (!selected.ok) return selected;
-        return parseBoundary({ schema: boundedJsonSchema, input: selected.value });
+        return parseBoundary({ schema: boundedJsonSchema, input: { ...selected.value, source: { id: addon.id, name: addon.name, kind: addon.kind } } });
     } }, optional);
 }
 

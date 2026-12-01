@@ -14,7 +14,10 @@ import { appendUsage } from '../model-usage.js';
 
 /** Addons/composition owns sealed storage and the selected model. Keys never enter OM DTOs. */
 export interface ModelCredentials {
-    resolveProviderKey(required: { grant: RunGrantMetadata; signal: AbortSignal }): Promise<Outcome<{ apiKey: string; settings: AssistantSettings; declaration: ModelProvider }>>;
+    resolveProviderKey(required: { grant: RunGrantMetadata; signal: AbortSignal }): Promise<Outcome<{
+        apiKey: string; settings: AssistantSettings; declaration: ModelProvider;
+        requireReconnect?: (required: Record<string, never>) => Promise<Outcome<unknown>>;
+    }>>;
 }
 type ResolvedModel = Extract<Awaited<ReturnType<ModelCredentials['resolveProviderKey']>>, { ok: true }>['value'];
 type ModelSelection = ResolvedModel & { wire: Extract<ReturnType<typeof providerRequest>, { ok: true }>['value'] };
@@ -40,8 +43,9 @@ function traceIdentifiers(required: { input: BrokerInput; grant: RunGrantMetadat
         traceId: trace.success ? trace.data : required.grant.grantId };
 }
 
-function rejected(required: { status: number; code: 'invalid_input' | 'forbidden' | 'unavailable' | 'limit_exceeded' }): HttpResponse {
-    return { status: required.status, body: { ok: false, error: { code: required.code, message: 'Model broker request unavailable', retryable: false } } };
+function rejected(required: { status: number; code: 'invalid_input' | 'forbidden' | 'unavailable' | 'limit_exceeded' | 'unauthenticated' }): HttpResponse {
+    const message = required.code === 'unauthenticated' ? 'Reconnect the selected model provider in Integrations.' : 'Model broker request unavailable';
+    return { status: required.status, body: { ok: false, error: { code: required.code, message, retryable: false } } };
 }
 
 /** Authenticate native protocol headers as an OM bearer. Service/owner tokens must fail
@@ -88,7 +92,10 @@ function brokerToken(required: { request: HttpRequest; protocol: keyof typeof mo
     const token = required.request.headers?.[header];
     return header === 'authorization' ? token?.replace(/^Bearer /, '') : token;
 }
-function selectionStatus(required: { code: AppError['code'] }): number { return required.code === 'invalid_input' ? 400 : 503; }
+function selectionFailure(required: { error: AppError }): HttpResponse {
+    if (required.error.code === 'unauthenticated') return rejected({ status: 401, code: 'unauthenticated' });
+    return { status: required.error.code === 'invalid_input' ? 400 : 503, body: { ok: false, error: required.error } };
+}
 
 /** Single authenticated model request, without automatic retry. Exact route and grant precede
  * body/key access; authority is rechecked after key resolution and intent persistence,
@@ -152,7 +159,7 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
     signal.addEventListener('abort', interrupted, { once: true });
     try {
         const selection = await modelSelection({ ...required, signal });
-        if (!selection.ok) { await cancel(); return { status: selectionStatus({ code: selection.error.code }), body: selection }; }
+        if (!selection.ok) { await cancel(); return selectionFailure(selection); }
         const { settings, apiKey, declaration, wire } = selection.value;
         const provider = settings.provider!;
         const pricing = declaration.models.find(model => model.id === settings.model)?.pricing;
@@ -168,6 +175,12 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
             signal, redirect: 'error' });
         reader = response.body?.getReader();
         if (signal.aborted) { await reader?.cancel(); throw new Error('Model stream interrupted'); }
+        if (response.status === 401) {
+            observe({ input, grant, outcome: 'credential_rejected' });
+            await cancel();
+            await selection.value.requireReconnect?.({});
+            return rejected({ status: 401, code: 'unauthenticated' });
+        }
         if (!response.ok || !reader || response.headers.get('content-type')?.split(';')[0].trim() !== 'text/event-stream') {
             observe({ input, grant, outcome: 'upstream_rejected' });
             await cancel(); return rejected({ status: 502, code: 'unavailable' });

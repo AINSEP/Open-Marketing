@@ -1,17 +1,198 @@
 /** Server composition fixtures, separate from the HTTP-only CLI boundary. */
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import * as fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { createOmTools } from '../src/om-tools.js';
 import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import type { Outcome } from '@open-marketing/contracts';
 import type { CallContext } from '@open-marketing/contracts';
 import { readAddonYaml } from '../src/composition/serve.js';
+import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
+import { bindServerDatabase } from '../src/composition/database.js';
 import { bindAddonFederationSessions } from '../src/composition/addon-federation.js';
 import { createNodeFederationEffects } from '../src/composition/addon-federation-node.js';
+import { hostOverlaySchema, projectHostManifest } from '../src/composition/agent-plugin-overlay.js';
 import { digestArguments } from '@open-marketing/federation';
 import type { AddonFederationEffects } from '../src/composition/addon-federation.js';
 import type { ExternalMcpConnection } from '../src/external-mcp.js';
+import type { Integrations } from '../src/integrations.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { removeStateRoot } from './state-root.js';
+
+/** Use the shipped registry manifest and OM overlay with a synthetic OAuth inventory and bounded HTTP. */
+async function higgsfieldFixture() {
+  const f = federationFixture();
+  const manifest = JSON.parse(await fs.readFile(new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/plugin.json', import.meta.url), 'utf8'));
+  const overlay = hostOverlaySchema.parse(JSON.parse(await fs.readFile(new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url), 'utf8')));
+  const connection = { ...f.connection, pluginId: 'higgsfield-media', connectionId: 'hosted:higgsfield', credentialConnectionId: undefined,
+    server: { type: 'streamable-http' as const, url: 'https://fixture.invalid/mcp' } };
+  const agent: CallContext = { ...f.context, principal: { kind: 'agent', agentInstanceId: 'fixture-agent', runId: 'fixture-run' }, runId: 'fixture-run', traceId: 'agent-trace' };
+  const imageArgs = { type: 'object', required: ['params'], properties: { params: { type: 'object', required: ['prompt'],
+    properties: { prompt: { type: 'string' }, count: { type: 'integer' } }, additionalProperties: false } }, additionalProperties: false };
+  const definitions = [{ name: 'generate_image', inputSchema: imageArgs }, { name: 'generate_video', inputSchema: { type: 'object' } },
+    { name: 'job_status', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } }];
+  const uri = 'https://fixture-cdn.invalid/image.png?signature=fixture';
+  const terminal = { content: [{ type: 'text', text: 'Job succeeded' }, { type: 'resource_link', name: 'Image', uri, mimeType: 'image/png' }] };
+  const calls: { tool: string; arguments: unknown }[] = [];
+  const controls = { saved: 'initial-credential', constraint: true, fixtureWrite: false,
+    reply: undefined as ((signal?: AbortSignal | null) => Response | Promise<Response>) | undefined };
+  const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+    const frame = JSON.parse(String(init?.body));
+    if (frame.method === 'tools/call') {
+      calls.push({ tool: frame.params.name, arguments: frame.params.arguments });
+      if (controls.reply) return controls.reply(init?.signal);
+    }
+    const result = frame.method === 'initialize' ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
+      : frame.method === 'tools/list' ? { tools: definitions } : terminal;
+    return frame.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: '2.0', id: frame.id, result });
+  });
+  const list = vi.fn<Integrations['list']>(async ({ context }) => context.principal.kind === 'service' ? { ok: true, value: { cursor: null, items: [
+    ...(controls.saved ? [{ pluginId: connection.pluginId, connectionId: controls.saved, status: 'saved' as const }] : []),
+    { pluginId: 'unrelated-plugin', connectionId: 'unrelated', status: 'saved' },
+  ] } } : { ok: false, error: { code: 'forbidden', message: 'Fixture denied direct lookup', retryable: false } });
+  const access = vi.fn<Integrations['access']>(async ({ connectionId }) => ({ ok: true, value: { accessToken: 'fixture-' + connectionId } }));
+  const observer = { observe() {} };
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: createNodeFederationEffects({ fetch, stdio() { throw new Error('Hosted HTTP must not spawn stdio'); } }), observer,
+    integrations: { list, access }, jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: unusedJob },
+    async pluginState() {
+      const projected = projectHostManifest({ manifest, overlay: { ...overlay, toolArgumentConstraints: controls.constraint ? overlay.toolArgumentConstraints : undefined,
+        toolEffects: controls.fixtureWrite ? { ...overlay.toolEffects, generate_image: ['write'] } : overlay.toolEffects } });
+      const { extensions } = projected as { extensions: Record<string, Record<string, unknown>> };
+      return { ...await admittedFixtureState(), metadata: extensions['io.github.ainsep.openmarketing'] };
+    } });
+  const clock = { now: () => 1000 }; let sequence = 0;
+  const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'hosted-card-' + ++sequence } });
+  const tools = createOmTools({ ...f, definitions: input => sessions.definitions(input), confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+  const reload = () => sessions.reload({ context: f.context, connection });
+  await reload();
+  return { context: f.context, agent, connection, controls, calls, fetch, list, access, uri, sessions, confirmations, tools, reload,
+    async close() { await tools.dispose({}); await sessions.close({ context: f.context, connectionId: connection.connectionId }); } };
+}
+
+it('only one hosted image can reach an exact card or dispatch', async () => {
+  const f = await higgsfieldFixture();
+  const currentImage = async () => value({ result: await f.sessions.definitions({ context: f.context }) }).find(tool => tool.name.endsWith('_generate_image'))!;
+  const image = await currentImage();
+  const call = { name: image.name, operationId: 'one-image', input: { operationId: 'one-image', arguments: { params: { prompt: 'fixture', count: 1 } } } };
+  const answer = async ({ operationId }: { operationId: string }) => {
+    const card = value({ result: await f.tools.card({ context: f.context, operationId }) })!;
+    return f.tools.answer({ context: f.context, approver: { kind: 'local_token', ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+      response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
+  };
+  try {
+    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: false, error: { code: 'not_implemented', message: expect.stringContaining('verified financial quote') } });
+    expect(await image.invoke({ context: f.context, input: call.input })).toMatchObject({ ok: false });
+
+    // Exercise exact review independently of the real financial gate using a fixture-only write policy.
+    f.controls.fixtureWrite = true;
+    f.controls.constraint = false;
+    await f.reload();
+    const old = await currentImage();
+    const stale = { ...call, operationId: 'stale-image', input: { operationId: 'stale-image', arguments: { params: { prompt: 'fixture', count: 3 } } } };
+    expect(await f.tools.dispatch({ context: f.context, call: stale })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    f.controls.constraint = true;
+    expect(await old.invoke({ context: f.context, input: stale.input })).toMatchObject({ ok: false });
+    await f.reload();
+    const constrained = await currentImage();
+    expect(constrained.revision).not.toBe(old.revision);
+    expect(constrained.inputSchema).toMatchObject({ properties: { arguments: { type: 'object', allOf: [{ required: ['params'], properties: { params: {
+      required: ['count'], properties: { count: { const: 1 } },
+    } } }] } } });
+    expect(await answer({ operationId: stale.operationId })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    const rejected: [string, Record<string, string | number>][] = [
+      ['missing', { prompt: 'fixture' }], ['multiple', { prompt: 'fixture', count: 3 }], ['invalid-prompt', { prompt: 9, count: 1 }],
+    ];
+    for (const [operationId, params] of rejected) {
+      const input = { operationId, arguments: { params } };
+      expect(await f.tools.dispatch({ context: f.context, call: { ...call, operationId, input } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+      expect(await constrained.invoke({ context: f.context, input })).toMatchObject({ ok: false });
+    }
+    expect(f.calls).toEqual([]);
+    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(value({ result: await f.tools.card({ context: f.context, operationId: call.operationId }) })?.arguments).toEqual({ tool: call.name, input: call.input });
+    expect(await answer({ operationId: call.operationId })).toMatchObject({ ok: true });
+    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(f.calls).toEqual([{ tool: 'generate_image', arguments: call.input.arguments }]);
+  } finally { await f.close(); }
+});
+
+it.each(['agent', 'owner'] as const)('Higgsfield %s-first discovery recovers after OAuth and projects a terminal mixed text and HTTPS resource link without fetching', async first => {
+  const f = await higgsfieldFixture();
+  const cooldown = new AbortController();
+  const timeout = AbortSignal.timeout;
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 1000 ? cooldown.signal : timeout(ms));
+  try {
+    const context = first === 'agent' ? f.agent : f.context;
+    f.controls.saved = '';
+    expect(value({ result: await f.sessions.definitions({ context }) })[0].unavailableReason).toContain('retry discovery shortly');
+    expect(f.fetch).not.toHaveBeenCalled();
+    f.controls.saved = 'oauth-completed';
+    cooldown.abort();
+    const list = { query: 'job_status', limit: 5 };
+    const firstResult = value({ result: await f.tools.list({ ...list, context }) });
+    expect(firstResult).toHaveLength(1);
+    expect(value({ result: await f.tools.list({ ...list, context: first === 'agent' ? f.context : f.agent }) })).toEqual(firstResult);
+    const name = firstResult[0].name;
+    const call = { name, operationId: 'job-status', input: { operationId: 'job-status', arguments: { jobId: 'fixture-job' } } };
+    expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'succeeded',
+      content: [{ type: 'text', text: 'Job succeeded' }, { type: 'json', data: { type: 'resource_link', name: 'Image', uri: f.uri } }],
+    } } });
+    expect(f.access).toHaveBeenLastCalledWith(expect.objectContaining({ pluginId: f.connection.pluginId, connectionId: 'oauth-completed', context: expect.objectContaining({
+      scope: f.context.scope, traceId: f.agent.traceId, principal: { kind: 'service', serviceId: 'om-addon-federation' },
+    }) }), expect.anything());
+    f.controls.saved = 'oauth-reconnected';
+    const reconnected = { ...call, operationId: 'reconnected-status', input: { ...call.input, operationId: 'reconnected-status' } };
+    expect(await f.tools.dispatch({ context: f.context, call: reconnected })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(f.access).toHaveBeenLastCalledWith(expect.objectContaining({ pluginId: f.connection.pluginId, connectionId: 'oauth-reconnected' }), expect.anything());
+    expect(f.fetch.mock.calls.every(([url]) => url === f.connection.server.url)).toBe(true);
+    expect(f.list.mock.calls.every(([input]) => input.query.pluginId === f.connection.pluginId && input.context.principal.kind === 'service')).toBe(true);
+    expect(f.calls).toHaveLength(2);
+  } finally { deadline.mockRestore(); await f.close(); }
+});
+
+it('hosted reads report safe failures and deferred video stays unavailable', async () => {
+  const f = await higgsfieldFixture();
+  const timeout = AbortSignal.timeout;
+  const deadline = new AbortController();
+  const controlled = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 15000 ? deadline.signal : timeout(ms));
+  try {
+    const definitions = value({ result: await f.sessions.definitions({ context: f.context }) });
+    const video = definitions.find(tool => tool.name.endsWith('_generate_video'))!;
+    const read = definitions.find(tool => tool.name.endsWith('_job_status'))!;
+    expect(video.unavailableReason).toContain('Video generation is deferred');
+    expect(await f.tools.list({ context: f.agent, query: 'generate_video', limit: 5 })).toEqual({ ok: true, value: [] });
+    expect(await f.tools.describe({ context: f.agent, name: video.name })).toMatchObject({ ok: false });
+    expect(await f.tools.dispatch({ context: f.context, call: { name: video.name, operationId: 'video', input: { operationId: 'video', arguments: {} } } }))
+      .toMatchObject({ ok: false, error: { code: 'not_implemented', message: video.unavailableReason } });
+    expect(f.calls).toEqual([]);
+    const cases = [
+      { reply: () => new Response('fixture-secret', { status: 401 }), code: 'unauthenticated', message: 'HTTP 401', retryable: false },
+      { reply: () => new Response('fixture-secret', { status: 403 }), code: 'forbidden', message: 'HTTP 403', retryable: false },
+      { reply: () => new Response('fixture-secret', { status: 429, headers: { 'Retry-After': '9' } }), code: 'limit_exceeded', message: 'HTTP 429). Wait before retrying the read.', retryable: true },
+      { reply: () => new Response('fixture-secret', { status: 503 }), code: 'unavailable', message: 'HTTP 503', retryable: true },
+      { reply: () => new Response('fixture-secret', { headers: { 'content-type': 'application/json' } }), code: 'protocol_mismatch', message: 'reply invalid', retryable: false },
+      { reply: () => new Response('a'.repeat(262145)), code: 'protocol_mismatch', message: 'reply invalid', retryable: false },
+      { reply: (signal?: AbortSignal | null) => new Promise<Response>((_, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        deadline.abort();
+      }), code: 'unavailable', message: 'timed out', retryable: true },
+    ];
+    for (const [index, item] of cases.entries()) {
+      f.controls.reply = item.reply;
+      const operationId = 'failure-' + index;
+      const result = await f.tools.dispatch({ context: f.agent, call: { name: read.name, operationId, input: { operationId, arguments: { jobId: 'fixture-job' } } } });
+      const error = { code: item.code, message: expect.stringContaining(item.message), retryable: item.retryable };
+      expect(result).toMatchObject({ ok: false, error });
+      expect(JSON.stringify(result)).not.toMatch(/fixture-secret|reconcile/);
+      expect(await f.tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { status: 'failed', error } });
+      expect(f.calls).toHaveLength(index + 1);
+    }
+    expect(value({ result: await f.confirmations.list({ context: f.context, query: { limit: 100 } }) }).items).toEqual([]);
+  } finally { controlled.mockRestore(); await f.close(); }
+});
 
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {
@@ -269,7 +450,7 @@ it('isolates unreachable MCP discovery, caches its failure until reload, and sti
   }
 });
 
-it.each([{ effects: ['read'] }, { effects: ['write', 'generation'] }, { effects: ['ad_spend'] }, { effects: ['write'] }])('uses admitted per-tool policy $effects rather than remote annotations', async ({ effects }) => {
+it.each([{ effects: ['read'], policy: 'read' }, { effects: ['ad_spend'], policy: 'spend' }, { effects: ['write'], policy: 'write' }])('uses admitted per-tool policy $effects rather than remote annotations', async ({ effects, policy }) => {
   const f = federationFixture();
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
     integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
@@ -277,21 +458,32 @@ it.each([{ effects: ['read'] }, { effects: ['write', 'generation'] }, { effects:
     jobs: { dispatch: input => input.execute({ jobId: 'job' }), checkpoint: unusedJob, history: unusedJob } });
   await sessions.reload({ context: f.context, connection: f.connection });
   const definition = value({ result: await sessions.definitions({ context: f.context }) })[0];
-  if (effects.includes('ad_spend')) { expect(definition.unavailableReason).toBeDefined(); return; }
-  expect(definition.policy).toBe(effects.includes('read') ? 'read' : 'write');
-  if (!effects.includes('generation')) return;
-  expect(definition.ownerOnly).toBe(true);
+  expect(definition.policy).toBe(policy);
+  expect(!!definition.unavailableReason).toBe(policy === 'spend');
+  await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
+});
+
+it('unknown hosted generation without a verified quote refuses before review or dispatch', async () => {
+  const f = federationFixture();
+  const dispatch = vi.fn(unusedJob);
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
+    pluginState: async () => ({ ...await admittedFixtureState(), effects: ['write', 'generation'] }),
+    jobs: { dispatch, checkpoint: unusedJob, history: unusedJob } });
+  await sessions.reload({ context: f.context, connection: f.connection });
   const clock = { now: () => 1000 }; let sequence = 0;
   const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'generation-card-' + ++sequence } });
   const tools = createOmTools({ definitions: input => sessions.definitions(input), confirmations, clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }) });
-  const call = { name: definition.name, operationId: 'image', input: { operationId: 'image', arguments: { query: 'fixture' } } };
-  expect(await tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-  const card = value({ result: await tools.card({ context: f.context, operationId: 'image' }) })!;
-  expect(card.allowedChoices).not.toContain('always_allow');
-  expect(JSON.stringify(card)).toContain('cost is unknown');
-  await tools.answer({ context: f.context, approver: { kind: 'local_token', ownerId: f.context.scope.ownerId, deviceId: 'device', tokenId: 'token' }, response: { cardId: card.cardId, operationId: 'image', argumentsDigest: card.argumentsDigest, choice: 'cancel' } });
-  expect(f.calls.filter(call => call.method === 'tools/call')).toHaveLength(0);
-  await tools.dispose({});
+  try {
+    const [definition] = value({ result: await sessions.definitions({ context: f.context }) });
+    expect(definition).toMatchObject({ policy: 'generation', effects: ['write', 'generation'], unavailableReason: expect.stringContaining('verified financial quote') });
+    const call = { name: definition.name, operationId: 'image', input: { operationId: 'image', arguments: { query: 'fixture' } } };
+    expect(await tools.dispatch({ context: f.context, call })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
+    expect(await definition.invoke({ context: f.context, input: call.input })).toMatchObject({ ok: false });
+    expect(sequence).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(f.calls.map(call => call.method)).not.toContain('tools/call');
+  } finally { tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 });
 
 it('resolves saved OAuth at every exchange, follows reconnect and refuses disconnected discovery until reload', async () => {
@@ -313,4 +505,125 @@ it('resolves saved OAuth at every exchange, follows reconnect and refuses discon
   expect(await sessions.transport.invoke(f.invocation)).toMatchObject({ ok: false });
   expect(f.calls).toHaveLength(before);
   await sessions.close({ context: f.context, connectionId: connection.connectionId });
+});
+
+it('enabled hosted tools recover after cold discovery using the saved connection', async () => {
+  const f = federationFixture();
+  const root = await fs.mkdtemp(join(tmpdir(), 'om-cold-mcp-'));
+  const native = new Database(':memory:');
+  const clock = { now: () => 1000 };
+  let sequence = 0;
+  const observer = { observe() {} };
+  const { workspace: db, unit } = bindServerDatabase({ native, context: f.context, observer });
+  const effects = createNodeAddonEffects({ clock, ids: { next: () => 'cold-' + ++sequence }, loadModule: unusedJob });
+  const cooldown = new AbortController();
+  const timeout = AbortSignal.timeout;
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 1000 ? cooldown.signal : timeout(ms));
+  let addons: ReturnType<typeof bindServerAddons>;
+  const access = vi.fn<Integrations['access']>()
+    .mockResolvedValue({ ok: true, value: { accessToken: 'fixture-token' } })
+    .mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Preparing saved connection', retryable: true } });
+  const list: Integrations['list'] = async () => ({ ok: true, value: { items: [{ pluginId: 'fixture-media', connectionId: 'saved-credential', status: 'saved' }], cursor: null } });
+  const boot = () => {
+    const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer, integrations: { list, access },
+      pluginState: input => addons.agentPluginState(input) });
+    addons = bindServerAddons({ context: f.context, db, unit, stateRoot: root, projectRoot: root, clock, effects, observer, sessions,
+      yamlReader: { read: ({ yaml }) => JSON.parse(yaml) }, audit: { async record() { return { ok: true, value: undefined }; } },
+      async runningJobs() { return { ok: true, value: 0 }; } });
+    return { addons, sessions };
+  };
+  const first = boot();
+  try {
+    native.exec(await fs.readFile(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8'));
+    const source = join(root, 'content/agent-plugins/fixture-media');
+    await fs.mkdir(source, { recursive: true });
+    await fs.writeFile(join(source, 'plugin.json'), JSON.stringify({
+      $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'fixture-media', version: '1.0.0', description: 'Hosted fixture',
+      extensions: { 'io.github.ainsep.openmarketing': { hostedMcp: true, admitted: true, capabilities: [{ effects: ['read'] }], servers: { fixture: { authMode: 'oauth' } } } },
+    }));
+    await fs.writeFile(join(source, 'mcp.json'), JSON.stringify({
+      $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers: { fixture: { type: 'streamable-http', url: 'https://fixture.invalid/mcp' } },
+    }));
+    value({ result: await first.addons.start() });
+    value({ result: await first.addons.addons.setEnabled({ context: f.context, request: { kind: 'agent-plugin', id: 'fixture-media', enabled: true } }) });
+    value({ result: await first.addons.dispose() });
+    const restarted = boot();
+    value({ result: await restarted.addons.start() });
+    const discover = () => restarted.sessions.definitions({ context: f.context });
+    expect(value({ result: await discover() })[0].unavailableReason).toContain('discovery unavailable');
+    expect(value({ result: await discover() })[0].unavailableReason).toBeDefined();
+    expect(access).toHaveBeenCalledTimes(1);
+    expect(f.calls).toHaveLength(0);
+    cooldown.abort();
+    const [one, two] = await Promise.all([discover(), discover()]);
+    expect(value({ result: one })[0]).toMatchObject({ policy: 'read' });
+    expect(value({ result: one })[0].unavailableReason).toBeUndefined();
+    expect(two).toEqual(one);
+    expect(access).toHaveBeenLastCalledWith(expect.objectContaining({ pluginId: 'fixture-media', connectionId: 'saved-credential' }), expect.anything());
+    expect(f.calls.filter(call => call.method === 'tools/list')).toHaveLength(1);
+  } finally {
+    deadline.mockRestore();
+    await addons!.dispose();
+    native.close();
+    await removeStateRoot({ path: root });
+  }
+});
+
+it('agent status reads use only the verified scoped connection', async () => {
+  const f = federationFixture();
+  const context: CallContext = { ...f.context, principal: { kind: 'agent', agentInstanceId: 'agent', runId: 'read-run' }, runId: 'read-run', traceId: 'status-trace' };
+  const serviceContext = { ...context, principal: { kind: 'service', serviceId: 'om-addon-federation' } };
+  let saved = [
+    { pluginId: 'fixture-plugin', connectionId: 'saved', status: 'saved' as const },
+    { pluginId: 'unrelated-plugin', connectionId: 'unrelated', status: 'saved' as const },
+  ];
+  const list = vi.fn<Integrations['list']>(async input => input.context.principal.kind === 'service'
+    ? { ok: true, value: { items: saved, cursor: null } }
+    : { ok: false, error: { code: 'forbidden', message: 'Owner or service required', retryable: false } });
+  const access = vi.fn<Integrations['access']>().mockResolvedValue({ ok: true, value: { accessToken: 'fixture-token' } });
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} }, integrations: { list, access },
+    pluginState: async () => ({ ...await admittedFixtureState(), effects: ['read'], metadata: { servers: { 'mcp-fixture': { authMode: 'oauth' } } } }) });
+  const connection = { ...f.connection, credentialConnectionId: undefined };
+  await sessions.reload({ context: f.context, connection });
+  try {
+    const other = { ...context, scope: { ...context.scope, workspaceId: 'other' } };
+    expect(await sessions.definitions({ context: other })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    expect(list).not.toHaveBeenCalled();
+    const [definition] = value({ result: await sessions.definitions({ context }) });
+    const input = { operationId: 'read-status', arguments: { query: 'fixture' } };
+    expect(await definition.invoke({ context, input })).toMatchObject({ ok: true, value: { status: 'succeeded' } });
+    expect(list).toHaveBeenLastCalledWith({ context: serviceContext, query: { pluginId: 'fixture-plugin', limit: 100 } }, expect.anything());
+    expect(access).toHaveBeenLastCalledWith({ context: serviceContext, pluginId: 'fixture-plugin', connectionId: 'saved' }, expect.anything());
+    saved = [...saved, { ...saved[0], connectionId: 'ambiguous' }];
+    const before = f.calls.length;
+    const accesses = access.mock.calls.length;
+    expect(await definition.invoke({ context, input })).toMatchObject({ ok: false, error: { message: expect.stringContaining('MCP read unavailable') } });
+    expect(f.calls).toHaveLength(before);
+    expect(access).toHaveBeenCalledTimes(accesses);
+    list.mockClear();
+    await sessions.reload({ context: f.context, connection: f.connection });
+    const [bound] = value({ result: await sessions.definitions({ context }) });
+    expect(await bound.invoke({ context, input })).toMatchObject({ ok: true, value: { status: 'succeeded' } });
+    expect(list).not.toHaveBeenCalled();
+    expect(access).toHaveBeenLastCalledWith({ context: serviceContext, pluginId: 'fixture-plugin', connectionId: 'credential' }, expect.anything());
+  } finally { await sessions.close({ context: f.context, connectionId: connection.connectionId }); }
+});
+
+it('package and leaf find the same hosted tool', async () => {
+  const f = federationFixture();
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
+    pluginState: async () => ({ ...await admittedFixtureState(), metadata: { displayName: 'Installed Media' } }),
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-token' } }; } } });
+  await sessions.reload({ context: f.context, connection: f.connection });
+  const clock = { now: () => 1000 };
+  const tools = createOmTools({ definitions: input => sessions.definitions(input), clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }),
+    confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'unused-card' } }) });
+  try {
+    const leaf = value({ result: await tools.list({ context: f.context, query: 'echo', limit: 100 }) });
+    expect(leaf).toHaveLength(1);
+    expect(leaf[0]).toMatchObject({ name: expect.stringMatching(/^mcp_[a-f0-9]{16}_echo$/),
+      inputSchema: { properties: { arguments: { required: ['query'] } } } });
+    expect(value({ result: await tools.list({ context: f.context, query: 'Installed Media', limit: 100 }) })).toEqual(leaf);
+    expect(value({ result: await tools.list({ context: f.context, query: 'fixture-plugin', limit: 100 }) })).toEqual(leaf);
+  } finally { tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 });

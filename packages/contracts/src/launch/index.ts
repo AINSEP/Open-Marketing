@@ -43,6 +43,8 @@ export const neutralCampaignLaunchSchema = z.preprocess((value, context) => boun
   schedule: z.strictObject({ window: timeWindowSchema.refine(value => value.end <= 8640000000000000),
     timezone: z.string().min(1).max(100).refine(value => validTimezone({ value })) }),
   audience: z.strictObject({ countries, localTargeting: localTargeting.optional(),
+    ageRange: z.strictObject({ min: z.int().positive(), max: z.int().positive() })
+      .refine(value => value.min <= value.max, { message: "Minimum age must not exceed maximum age" }).optional(),
     searchTerms: z.array(z.string().trim().min(1).max(80)).min(1).max(50)
       .refine(values => new Set(values.map(value => value.toLowerCase())).size === values.length).optional(),
   }).refine(value => value.localTargeting?.kind !== "postal" || value.countries.length === 1),

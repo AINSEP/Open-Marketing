@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import type { CallContext, CampaignValidationEvidence, Outcome, ToolCall } from '@open-marketing/contracts';
-import { effectCategorySchema } from '@open-marketing/contracts';
-import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
+import { effectCategorySchema, pluginConfigurationSchema } from '@open-marketing/contracts';
+import type { PluginCapabilityDependencies } from '@open-marketing/contracts';
+import { createSqlCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
 import { createMemorySafetyRepo, createMemoryConfirmationExchange, createMemorySpendPolicy, createMemoryAccountDispatchLock,
     createMemoryPlatformLimitEvidence, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
@@ -13,8 +14,11 @@ import type { CampaignConstituent, FrozenDispatchRequest } from '@open-marketing
 import { createOmTools } from '../src/om-tools.js';
 import type { OmToolDefinition } from '../src/om-tools.js';
 import { bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy } from '../src/composition/campaigns.js';
+import { bindAgentPluginJobs } from '../src/composition/agent-plugin-backends.js';
+import { deployCampaignPaused, translateCampaign } from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
+import { readCampaign, readCampaigns } from '../src/inbound/owner.js';
 import { createSqlToolOperationStore } from '../src/tool-operations.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
@@ -29,17 +33,18 @@ function answerAudit() {
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace', runId: 'run' };
 function value<T>(input: { result: Outcome<T> }): T { if (!input.result.ok) throw new Error(input.result.error.message); return input.result.value; }
 function digest(input: { value: unknown }): string { return value({ result: digestArguments({ arguments: input.value }) }); }
+const fixtureCampaign: NeutralCampaignLaunch = { schemaVersion: 2, operationId: 'local', name: 'Traffic', objective: 'traffic', schedule: { window: { start: 2000, end: 1000000 }, timezone: 'UTC' }, audience: { countries: ['US'] }, ads: [{ creativeId: 'creative', destinationUrl: 'https://example.test/landing' }], creativeDigest: 'a'.repeat(64),
+    targets: [1, 2, 3].map(accountId => ({ pluginId: 'fixture', connectionId: 'connection', accountId: String(accountId), dailyBudget: { minorUnits: 500, currency: accountId === 2 ? 'EUR' : 'USD' }, expectedExposure: { minorUnits: 500, currency: accountId === 2 ? 'EUR' : 'USD' } })) };
 
-async function fixture() {
+async function fixture(required: { campaign?: NeutralCampaignLaunch } = {}) {
     const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
     let now = 1000;
     const clock = { now: () => now }, ids = { next: () => randomUUID() }, observer = { observe() {} };
     const database = bindServerDatabase({ native, context, observer });
     await provisionWorkspace({ database: database.workspace, scope: context.scope });
-    const repo = createMemoryCampaignRepo({});
-    const campaign: NeutralCampaignLaunch = { schemaVersion: 2, operationId: 'local', name: 'Traffic', objective: 'traffic', schedule: { window: { start: 2000, end: 1000000 }, timezone: 'UTC' }, audience: { countries: ['US'] }, ads: [{ creativeId: 'creative', destinationUrl: 'https://example.test/landing' }], creativeDigest: 'a'.repeat(64),
-        targets: [1, 2, 3].map(accountId => ({ pluginId: 'fixture', connectionId: 'connection', accountId: String(accountId), dailyBudget: { minorUnits: 500, currency: accountId === 2 ? 'EUR' : 'USD' }, expectedExposure: { minorUnits: 2500, currency: accountId === 2 ? 'EUR' : 'USD' } })) };
+    const repo = createSqlCampaignRepo({ db: database.workspace });
+    const campaign = required.campaign ?? fixtureCampaign;
     const saved = value({ result: await repo.saveNeutral({ context, campaign }) });
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids });
     const safetyRepo = createMemorySafetyRepo({ clock, ids, ownerTimezone: 'UTC' });
@@ -53,7 +58,7 @@ async function fixture() {
             expect(input.permit).toBeDefined(); expect(input.authorization?.campaignApproval?.index).toBe(index);
             sends.push(target.accountId);
             if (sends.length === 1) await afterFirst();
-            return { ok: true, value: uncertain && index === 1 ? { status: 'unknown', entityIds: ['partial-child'], references: { campaign: 'partial-child' } } : { entityIds: ['entity-' + index] } };
+            return { ok: true, value: uncertain && index === 1 ? { status: 'unknown', state: 'paused', entityIds: ['partial-child'], references: { campaign: 'partial-child' } } : { status: 'acknowledged', state: 'paused', entityIds: ['entity-' + index] } };
         } }));
     const calls: CampaignConstituent[] = campaign.targets.map((target, index) => {
         const args = { tool: children[index].name, input: { operationId: 'launch-child-' + index, connectionId: target.connectionId, accountId: target.accountId, arguments: { kind: 'create-draft', name: campaign.name } } };
@@ -75,18 +80,124 @@ async function fixture() {
     const toolPorts = { definitions: async () => ({ ok: true as const, value: [definition] }), confirmations, clock, observer, store, authorize: () => ({ ok: true as const, value: undefined }) };
     const tools = createOmTools(toolPorts);
     const call: ToolCall = { name: definition.name, operationId: 'launch', input: { campaignId: saved.campaignId } };
-    async function approve() {
+    async function approve(required: { beforeAnswer?(): Promise<void> } = {}) {
         expect(value({ result: await tools.dispatch({ context, call }) }).status).toBe('pending');
         const card = value({ result: await tools.card({ context, operationId: 'launch' }) });
         if (!card) throw new Error('Expected owning card');
+        await required.beforeAnswer?.();
         value({ result: await tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
         return card;
     }
-    return { native, tools, toolPorts, definition, ports, safety, confirmations, calls, validation, sends, campaign, call, approve,
+    return { native, tools, toolPorts, definition, ports, safety, safetyRepo, confirmations, calls, validation, sends, campaign, saved, call, approve,
         setAfterFirst(input: { callback: () => Promise<void> }) { afterFirst = input.callback; },
         setUncertain() { uncertain = true; }, setBadEvidence() { badEvidence = true; }, setUnavailable() { unavailable = true; }, changeRevision() { changedRevision = true; }, expire() { now += 300001; },
         async close() { await tools.dispose({}); native.close(); } };
 }
+
+it('rejects a penny exposure for a 14-day $60/day flight', async () => {
+    const campaign: NeutralCampaignLaunch = { schemaVersion: 2, operationId: 'understated', name: 'Fourteen day flight', objective: 'traffic',
+        schedule: { window: { start: 2000, end: 2000 + 14 * 86400000 }, timezone: 'UTC' }, audience: { countries: ['US'] },
+        ads: [{ creativeId: 'creative', destinationUrl: 'https://example.test/landing' }], creativeDigest: 'a'.repeat(64),
+        targets: [{ pluginId: 'fixture', connectionId: 'connection', accountId: '1', dailyBudget: { currency: 'USD', minorUnits: 6000 }, expectedExposure: { currency: 'USD', minorUnits: 1 } }] };
+    const f = await fixture({ campaign });
+    try {
+        expect(await f.definition.prepareEffect!({ context, call: f.call })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('84000 minor units USD') } });
+        expect(value({ result: await f.ports.repo.getNeutral({ context, campaignId: f.saved.campaignId }) })?.campaign).toEqual(campaign);
+        expect(value({ result: await f.confirmations.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
+        expect(f.sends).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('sends the effective targeting frozen on the exact card', async () => {
+    const ageRange = { min: 25, max: 55 };
+    const target = fixtureCampaign.targets[0];
+    const campaign = { ...fixtureCampaign, targets: [target], audience: { countries: ['US'], ageRange } };
+    const f = await fixture({ campaign });
+    const rows = new Map<string, unknown>();
+    rows.set('987', { account_id: '1', object_story_spec: { link_data: { link: campaign.ads[0].destinationUrl } } });
+    let targeting: unknown;
+    const dependencies: PluginCapabilityDependencies = { ...f.ports,
+        configuration: pluginConfigurationSchema.parse({ scope: context.scope, connectionId: target.connectionId, accountId: target.accountId, pluginDigest: f.calls[0].pluginDigest, settings: {} }),
+        wait: async () => ({ ok: true, value: undefined }), credentials: { async access() { return { ok: true, value: { accessToken: 'fixture' } }; } },
+        async fetch(url, init) {
+            if (init?.method === 'GET') return Response.json(rows.get(new URL(String(url)).pathname.split('/').at(-1)!));
+            const body: Record<string, unknown> = Object.fromEntries(new URLSearchParams(String(init?.body)));
+            if (typeof body.targeting === 'string') targeting = body.targeting = JSON.parse(body.targeting);
+            for (const key of ['special_ad_categories', 'creative']) if (typeof body[key] === 'string') body[key] = JSON.parse(body[key]);
+            if (body.creative) body.creative = { id: (body.creative as { creative_id: string }).creative_id };
+            const id = String(rows.size + 200);
+            rows.set(id, { ...body, id, account_id: '1', configured_status: 'PAUSED' });
+            return Response.json({ id });
+        } };
+    try {
+        const translated = await translateCampaign({ campaign, target, context, dependencies,
+            resolved: { accountId: '1', currency: 'USD', currencyExponent: 2, timezone: 'UTC', creativeId: 'creative', creativeDigest: campaign.creativeDigest,
+                vendorCreativeId: '987', ageMin: 18, ageMax: 65, specialAdCategories: [] } });
+        if (!translated.ok || !translated.review) throw new Error('Expected an exact plan and its review');
+        const original = f.calls[0];
+        const args = { tool: original.arguments.tool, input: { operationId: original.envelope.operationId, connectionId: target.connectionId,
+            accountId: target.accountId, arguments: { plan: translated.value } } };
+        const argumentsDigest = digest({ value: args });
+        f.calls[0] = { ...original, arguments: args, envelope: { ...original.envelope, argumentsDigest } };
+        const { evidenceDigest: _previous, ...evidence } = f.validation[0];
+        const validation = { ...evidence, argumentsDigest };
+        f.validation[0] = { ...validation, evidenceDigest: digest({ value: validation }) };
+        f.ports.prepare = async () => ({ ok: true, value: { calls: f.calls, validation: f.validation, reviews: [translated.review!] } });
+        f.ports.execute = input => deployCampaignPaused({ context, operationId: input.call.envelope.operationId,
+            plan: (input.call.arguments.input as typeof args.input).arguments.plan, accountId: target.accountId, connectionId: target.connectionId,
+            dependencies, checkpoint: input.checkpoint, saved: { references: {}, record: null } });
+        f.ports.read = async () => ({ ok: true, value: { complete: true, entities: ['201', '202', '203'].map(entityId => ({ entityId, operationId: original.envelope.operationId, state: 'paused' })) } });
+        const card = await f.approve({ async beforeAnswer() { expect(targeting).toBeUndefined(); } });
+        expect(card.arguments.destinationReviews).toMatchObject([{ ages: ageRange, geography: 'US' }]);
+        expect(card.arguments.calls).toEqual(f.calls);
+        expect(card.argumentsDigest).toBe(digest({ value: card.arguments }));
+        expect(targeting).toMatchObject({ age_min: 25, age_max: 55, geo_locations: { countries: ['US'] } });
+        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'completed' });
+    } finally { await f.close(); }
+});
+
+it('halt after review records a zero-handoff denial', async () => {
+    const f = await fixture();
+    try {
+        await f.approve({ async beforeAnswer() { value({ result: await f.safety.haltAccount({ context, adAccountId: '1' }) }); } });
+        expect(f.sends).toEqual([]);
+        expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'denied' }]);
+        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'failed', error: { code: 'forbidden', retryable: false } });
+    } finally { await f.close(); }
+});
+
+it.each([false, true])('lists saved neutral drafts and partial or verified receipts after restart (partial: %s)', async partial => {
+    const f = await fixture();
+    let restarted: Database.Database | undefined;
+    if (partial) f.setUncertain();
+    try {
+        await f.approve();
+        restarted = new Database(f.native.serialize());
+        const database = bindServerDatabase({ native: restarted, context, observer: f.ports.observer });
+        const repo = createSqlCampaignRepo({ db: database.workspace });
+        const jobs = bindAgentPluginJobs({ ...f.ports, unit: database.unit });
+        const other = value({ result: await repo.saveNeutral({ context, campaign: { ...f.campaign, operationId: 'another-local' } }) });
+        const first = value({ result: await repo.list({ context, query: { limit: 1 } }) });
+        expect(first.cursor).toBeDefined(); expect(first.cursor).not.toBeNull();
+        const second = value({ result: await repo.list({ context, query: { limit: 1, cursor: first.cursor! } }) });
+        expect(second.cursor).toBeNull();
+        expect([...first.items, ...second.items]).toEqual([f.saved, other].sort((left, right) => left.campaignId.localeCompare(right.campaignId)));
+        const drafts = [f.saved, other].map(record => ({ campaignId: record.campaignId, draftOperationId: record.campaign.operationId }));
+        const sends = [...f.sends];
+        expect(value({ result: await jobs.campaignDeployments({ context, drafts }) })).toEqual([{ campaignId: f.saved.campaignId, operationId: 'launch',
+            status: partial ? 'partial' : 'paused', references: partial ? ['entity-0', 'partial-child'] : ['entity-0', 'entity-1', 'entity-2'] }]);
+        expect(value({ result: await jobs.campaignDeployments({ context, drafts: [{ ...drafts[0], draftOperationId: 'unrelated-operation' }] }) })).toEqual([]);
+        const services = { campaigns: repo, safety: f.safetyRepo, confirmations: f.confirmations, campaignDeployments: jobs.campaignDeployments };
+        const listed = value({ result: await readCampaigns({ context, services, query: { limit: 2 } }) });
+        expect(listed.items).toEqual(expect.arrayContaining([
+            expect.objectContaining({ id: f.saved.campaignId, status: partial ? 'partial' : 'paused', detail: expect.stringContaining(partial ? 'partial-child' : 'entity-2') }),
+            expect.objectContaining({ id: other.campaignId, status: 'draft' }),
+        ]));
+        expect(value({ result: await readCampaign({ context, services, campaignId: f.saved.campaignId }) }))
+            .toEqual(listed.items.find(row => row.id === f.saved.campaignId));
+        expect(f.sends).toEqual(sends);
+    } finally { restarted?.close(); await f.close(); }
+});
 
 it.each([
     { entityIds: ['created-campaign'], expected: 'Vendor rejected step adset; already created IDs: created-campaign: Bid setting required' },
@@ -117,7 +228,7 @@ it('one exact card reviews every destination and executes only non-serving const
         expect(card.arguments.campaign).toEqual(f.campaign); expect(card.arguments.calls).toEqual(f.calls);
         expect(card.arguments.validation).toEqual(f.validation);
         expect(card.argumentsDigest).toBe(digest({ value: card.arguments }));
-        expect(card.arguments.budgetSemantics).toContain('not hard spending caps');
+        expect(card.arguments.budgetSemantics).toContain('rounded-up elapsed days');
         expect(f.sends).toEqual([]); expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
         value({ result: await f.tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
         expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'completed', output: { status: 'submitted', operationId: 'launch' } });

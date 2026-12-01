@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
-import { buildImportFilename, fetchImage, parseImportUrl } from '@jini-ai/cms/media/import';
+import { buildImportFilename, fetchImage, MediaImportValidationError } from '@jini-ai/cms/media/import';
+import type { MediaProvenance } from '@jini-ai/cms/media';
 import type { FetchImageRequired } from '@jini-ai/cms/media/import';
 import { chatAttachmentSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
@@ -64,7 +65,6 @@ export function createJiniGuardedAssetImport(required: JiniAssetImportDependenci
       const limits = parseBoundary({ schema: imageLimitsSchema, input: optional?.imageLimits ?? DEFAULT_IMAGE_LIMITS });
       if (!limits.ok) return limits;
       return boundary({ context: input.context, operation: 'media.import.guarded', run: async () => {
-        parseImportUrl({ raw: request.value.sourceUrl });
         return withSha256Lock({ key: `om-import:${JSON.stringify([required.scope, request.value.expectedDigest ?? request.value.sourceUrl])}`, criticalSection: async () => {
           return importCanonical({ ...required, context: input.context, request: request.value, options, ...config.value, imageLimits: limits.value }, optional);
         } });
@@ -81,11 +81,14 @@ async function importCanonical(required: ImportCall, optional?: ImportOptions): 
   if (!existing.ok) return existing;
   if (existing.value) return inspectExisting({ ...required, asset: existing.value });
   const fetched = await fetchImage({ url: required.request.sourceUrl, httpClient: required.httpClient, outboundGuard: guardedTransport(required),
-    maxBytes: required.maxBytes, allowedContentTypes: new Set(IMAGE_CONTENT_TYPES), sniffer: { sniff: sniffContentType } }, { timeoutMs: required.timeoutMs });
+    maxBytes: required.maxBytes, allowedContentTypes: new Set(IMAGE_CONTENT_TYPES), sniffer: { sniff: sniffContentType } }, { timeoutMs: required.timeoutMs }).catch(error => {
+    if (!(error instanceof MediaImportValidationError)) throw error;
+    throw new MediaBoundaryFailure({ error: { code: 'invalid_input', message: 'Image source did not return a supported image', retryable: false } });
+  });
   const bytes = fetched.bytes.slice();
   if (required.request.expectedDigest && createHash('sha256').update(bytes).digest('hex') !== required.request.expectedDigest) return fail({ code: 'conflict', message: 'Import digest mismatch' });
   const admit = () => admitImage({ ...required, bytes, contentTypes: IMAGE_CONTENT_TYPES,
-    filename: buildImportFilename({ url: fetched.url, contentType: fetched.contentType }) }, optional);
+    filename: buildImportFilename({ url: fetched.url, contentType: fetched.contentType }), origin: { kind: 'url', url: fetched.url.href } }, optional);
   const asset = required.request.expectedDigest ? await admit() : await withSha256Lock({
     key: `om-import:${JSON.stringify([required.scope, createHash('sha256').update(bytes).digest('hex')])}`, criticalSection: admit });
   if (!asset.ok) return asset;
@@ -96,18 +99,18 @@ async function importCanonical(required: ImportCall, optional?: ImportOptions): 
  * @complexity O(bytes + decoded pixels + workspace assets); one bounded image, at most 1,000 assets.
  */
 async function admitImage(required: Pick<ImportCall, 'scope' | 'dependencies' | 'inspection' | 'context' | 'options' | 'imageLimits'> & {
-  bytes: Uint8Array; filename: string; contentTypes: readonly string[]; kind?: 'media' }, optional?: ImportOptions): Promise<Outcome<ImportedAsset>> {
-  const { context, bytes, kind, options } = required;
+  bytes: Uint8Array; filename: string; contentTypes: readonly string[]; kind?: 'media'; origin?: MediaProvenance }, optional?: ImportOptions): Promise<Outcome<ImportedAsset>> {
+  const { context, bytes, kind, options, origin } = required;
   const contentType = sniffContentType({ bytes: required.bytes });
   if (!required.contentTypes.includes(contentType)) return fail({ code: 'invalid_input', message: 'Unsupported image format' });
   const inspected = await inspectBounded({ ...required, contentType, limits: required.imageLimits });
-  if (!inspected.ok) return inspected;
+  if (!inspected.ok) return origin && inspected.error.code === 'limit_exceeded' ? fail({ code: 'limit_exceeded', message: 'Image exceeds the import size limit' }) : inspected;
   const media = createJiniMediaAdapter({ scope: required.scope, dependencies: required.dependencies });
   const existing = kind ? success({ value: null }) : await media.findByDigest({ context, contentDigest: createHash('sha256').update(bytes).digest('hex') }, options);
   if (!existing.ok) return existing;
   if (existing.value) return success({ value: existing.value });
   return uploadCanonical({ context: required.context, deps: required.dependencies, bytes: required.bytes, contentType,
-    filename: required.filename, options: required.options }, optional);
+    filename: required.filename, options: required.options, origin }, optional);
 }
 /** Even direct importer dedupe validates stored bytes/dimensions; known media is never blindly re-fetched. */
 async function inspectExisting(required: ImportCall & { asset: ImportedAsset }): Promise<Outcome<ImportedAsset>> {
@@ -130,10 +133,23 @@ function guardedTransport(required: ImportCall): FetchImageRequired['outboundGua
     const request = { ...input.request, signal: required.options?.signal, totalDeadlineMs: required.timeoutMs,
       headers: { ...input.request.headers, 'x-correlation-id': required.context.correlationId, 'x-trace-id': required.context.traceId,
         ...(required.context.runId ? { 'x-run-id': required.context.runId } : {}) } };
-    const response = await required.outboundGuard.send({ ...input, request });
+    const response = await required.outboundGuard.send({ ...input, request }).catch(error => {
+      // The injected platform guard names its policy refusal; opaque transport failures stay uncertain.
+      if (!(error instanceof Error) || error.name !== 'EgressRefusedError') throw error;
+      throw new MediaBoundaryFailure({ error: { code: 'forbidden', message: 'Image source blocked by outbound policy', retryable: false } });
+    });
     const parsed = responseSchema.safeParse(response);
     if (!parsed.success) throw new MediaBoundaryFailure({ error: { code: 'unavailable', message: 'Invalid guarded HTTP response', retryable: false } });
-    if (parsed.data.finalUrl) parseImportUrl({ raw: parsed.data.finalUrl });
-    return parsed.data;
+    const reply = parsed.data;
+    if (reply.finalUrl && !importSchema.shape.sourceUrl.safeParse(reply.finalUrl).success) {
+      throw new MediaBoundaryFailure({ error: { code: 'forbidden', message: 'Image source blocked by outbound policy', retryable: false } });
+    }
+    if (reply.status === 404) throw new MediaBoundaryFailure({ error: { code: 'invalid_input', message: 'Image source returned HTTP 404. Request a fresh URL.', retryable: false } });
+    if (reply.status < 200 || reply.status >= 300) throw new MediaBoundaryFailure({ error: { code: 'invalid_input', message: 'Image source request refused', retryable: false } });
+    const clipped = reply.bodyBytesTruncated ?? reply.bodyTruncated === true;
+    if (clipped || (reply.bodyBytes?.byteLength ?? 0) > required.maxBytes) {
+      throw new MediaBoundaryFailure({ error: { code: 'limit_exceeded', message: 'Image exceeds the import size limit', retryable: false } });
+    }
+    return reply;
   } };
 }

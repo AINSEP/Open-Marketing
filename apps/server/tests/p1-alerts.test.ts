@@ -4,17 +4,21 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { CallContext, CampaignStatusOutput, ObserverEvent, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
-import { appendAlerts, listAlerts, type AlertCandidate } from '../src/alerts/index.js';
+import { ALERT_EMAIL_DEFINITION_DIGEST, appendAlerts, dispatchAlertEmail, listAlerts, putMailProviderSettings, type AlertCandidate } from '../src/alerts/index.js';
 import { ALERT_EVALUATION_INTERVAL_MS, evaluateAlerts } from '../src/alerts/index.js';
 import { bindAlerts } from '../src/composition/alerts.js';
 import { bindReporting } from '../src/composition/reporting.js';
 import type { AccountBindingListPort, AccountBinding } from '@open-marketing/workspaces';
 import type { MetricDay } from '@open-marketing/measure';
 import { createHash } from 'node:crypto';
-import { createMemoryConfirmationExchange, createMemorySafetyRepo } from '@open-marketing/safety';
+import { createMemoryAccountDispatchLock, createMemoryConfirmationExchange, createMemorySafetyRepo } from '@open-marketing/safety';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import { buildOmToolDefinitions, createOmTools } from '../src/om-tools.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
+import { bindAgentPluginBackends, bindAgentPluginJobs } from '../src/composition/agent-plugin-backends.js';
+import { createEgressLane } from '../src/composition/egress-lane.js';
+import { createSubjectLane } from '../src/composition/subject-lane.js';
+import mailProvider from '../../../content/agent-plugins/amazon-ses/io.github.ainsep.openmarketing/src/index.js';
 
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' },
     principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'alerts-correlation', traceId: 'alerts-trace' };
@@ -50,6 +54,57 @@ function fixture(_required: Record<string, never>) {
     return { native, unit, db, clock, ids, observer, events, context, confirmations, approver, accountBindings,
         reporting, host: undefined, schedule, timers, close() { native.close(); } };
 }
+
+it.each([
+    { setup: 'saved region', region: 'eu-west-1', expectedAttempts: 1 },
+    { setup: 'invalid region', region: 'untrusted.invalid', expectedAttempts: 0 },
+])('SES alert send uses the saved region and selected From without feedback settings ($setup)', async ({ region, expectedAttempts }) => {
+    const f = fixture({});
+    const entry = 'io.github.ainsep.openmarketing/dist/index.mjs';
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/amazon-ses/plugin.json', import.meta.url), 'utf8'));
+    const pluginId: string = manifest.name;
+    const agentPluginState = async (input: { pluginId: string }) => input.pluginId === pluginId ? {
+        enabled: true, admitted: true, bundled: false, revision: 'a'.repeat(64), entryUrl: 'file:///installed/fixture-mail/' + entry,
+        metadata: manifest.extensions['io.github.ainsep.openmarketing'],
+    } : null;
+    const wait = async () => ({ ok: true as const, value: undefined });
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ MessageId: 'accepted-alert' }));
+    const addons = { async list() { return { ok: true as const, value: { items: [{ id: pluginId, kind: 'agent-plugin' as const,
+        name: 'Fixture mail', description: '', version: '1', revision: 'a'.repeat(64), enabled: true }], cursor: null } }; } };
+    const connectionId = 'fixture-sender';
+    const alertFrom = 'selected@example.test';
+    const backend = bindAgentPluginBackends({ ...f, projectRoot: '', mode: 'sandbox', addons, state: agentPluginState,
+        jobs: bindAgentPluginJobs(f), egressLane: createEgressLane({ clock: f.clock, wait }), wait, fetch,
+        subjectLane: createSubjectLane({ resolveSubject: async () => { throw new Error('Unexpected subject read'); } }),
+        accountLocks: createMemoryAccountDispatchLock({ ids: f.ids }), accounts: { async find() { throw new Error('Unexpected account read'); } },
+        safetyRepo: createMemorySafetyRepo({ ...f, ownerTimezone: 'UTC' }), moduleDigest: async () => 'b'.repeat(64),
+        loadModule: async () => ({ default: mailProvider }),
+        integrations: { async access() { return { ok: true, value: { accessToken: JSON.stringify({ region,
+            accessKeyId: 'AKIA' + 'A'.repeat(16), secretAccessKey: 'S'.repeat(40) }) } }; } },
+    });
+    try {
+        f.native.prepare(`INSERT INTO om_credential_connection(owner_id,workspace_id,connection_id,plugin_id,status,version,ciphertext,aad_digest)
+            VALUES (?,?,?,?,'connected',1,'sealed-fixture','digest')`).run(context.scope.ownerId, context.scope.workspaceId, connectionId, pluginId);
+        value({ result: await putMailProviderSettings({ ...f, addons, agentPluginState, selected: pluginId, alertFrom }) });
+        value({ result: await appendAlerts({ ...f, candidates: [{ kind: 'approval_waiting', cardId: 'mail-approval', dedupKey: 'mail' }] }) });
+        const noticeId = value({ result: await listAlerts({ ...f, query: { limit: 1 } }) }).items[0]!.noticeId;
+        const result = await dispatchAlertEmail({ ...f, payload: { noticeId, definitionDigest: ALERT_EMAIL_DEFINITION_DIGEST, senderConnectionId: connectionId },
+            alertEmail: { agentPluginState, timezone: 'UTC', ownerEmail: 'owner@example.test',
+                mail: { send: ({ context, pluginId, ...request }) => backend.mail({ context, pluginId, request }) } } });
+        expect(f.native.prepare('SELECT COUNT(*) AS total FROM server_alert_email_reservation').get()).toEqual({ total: expectedAttempts });
+        expect(fetch).toHaveBeenCalledTimes(expectedAttempts);
+        if (!expectedAttempts) {
+            expect(result).toEqual({ ok: false, retryable: false, errorCode: 'not_configured', message: 'Mail provider setup is missing or invalid' });
+            return;
+        }
+        expect(result).toMatchObject({ ok: true, providerMessageId: 'accepted-alert' });
+        const [url, request] = fetch.mock.calls[0]!;
+        expect(String(url)).toBe('https://email.eu-west-1.amazonaws.com/v2/email/outbound-emails');
+        expect(request?.method).toBe('POST');
+        expect(new Headers(request?.headers).get('authorization')).toContain('/eu-west-1/ses/aws4_request');
+        expect(JSON.parse(String(request?.body))).toMatchObject({ FromEmailAddress: alertFrom });
+    } finally { f.close(); }
+});
 
 describe('B1 alert feed byte budget', () => {
     it('pages three roughly 25KB notices as two then one without omissions or duplicates', async () => {

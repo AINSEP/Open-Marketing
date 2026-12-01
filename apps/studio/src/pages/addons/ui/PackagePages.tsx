@@ -17,7 +17,7 @@ export function PackagePage(props: PackagePageProps) {
     {page.notice && <p role="status">{page.notice}</p>}
     <PageTabs key={props.kind} page={packageRoutes[props.kind]} tabs={[
       { id: 'installed', label: 'Installed', icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} /> },
-      ...(props.integrations && props.mail && (props.integrations.messaging.length > 0 || props.integrations.conversionPlugins.length > 0 || props.mail.settings?.candidates.some(isConnectedMail)) ? [{ id: 'advanced', label: 'Advanced', icon: <RemixIcon name="settings-3-line" />, content: <AdvancedIntegrations {...props} page={props.integrations} mail={props.mail} /> }] : []),
+      ...(props.integrations && props.mail && (props.integrations.messaging.length > 0 || props.integrations.conversionPlugins.length > 0 || props.mail.hasSavedSettings || props.mail.settings?.candidates.some(isConnectedMail)) ? [{ id: 'advanced', label: 'Advanced', icon: <RemixIcon name="settings-3-line" />, content: <AdvancedIntegrations {...props} page={props.integrations} mail={props.mail} /> }] : []),
       { id: 'add', label: 'Add', icon: <PageTabIcon path="M12 3v12 M7 8l5-5 5 5 M4 15v6h16v-6" />, content: <AddPackage page={page} kind={props.kind} /> },
     ]} />
     {page.inspection.addon && <PackageFiles inspection={page.inspection} />}

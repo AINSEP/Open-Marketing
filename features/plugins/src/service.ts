@@ -93,11 +93,13 @@ async function publishInstall(required: { context: CallContext; dependencies: Ad
     }
     if (optional?.signal?.aborted) return addonFailure({ code: 'cancelled' });
     return attempt({ run: async () => {
-        try { await prepared.commit({ previous }); }
-        catch (error) { return installRefusal({ error }) ?? reconciliationFailure(); }
-        await required.dependencies.repo.save({ context: required.context, addon });
-        const completed = await required.dependencies.audit.record({ context: required.context, pluginId: addon.id, operationId, operation: 'install.completed' }, optional);
-        return completed.ok ? { ok: true, value: addon } : reconciliationFailure();
+        const committed = await prepared.commit({ previous }).then(
+            value => ({ ok: true as const, value }), error => installRefusal({ error }) ?? reconciliationFailure());
+        if (!committed.ok) return committed;
+        if (committed.value !== 'catalog-published') await required.dependencies.repo.save({ context: required.context, addon });
+        const completed = await required.dependencies.audit.record({ context: required.context, pluginId: addon.id, operationId, operation: 'install.completed' }, optional)
+            .catch(() => ({ ok: false as const }));
+        return completed.ok ? { ok: true, value: addon } : addonFailure({ code: 'unavailable', message: 'Add-on installed. Reconcile the completion audit.' });
     } });
 }
 

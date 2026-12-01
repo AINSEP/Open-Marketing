@@ -9,7 +9,7 @@ import { createSqlJobRepo } from '@open-marketing/jobs';
 import { createLeadsService, createSqlLeadsRepo, type LeadAttribution } from '@open-marketing/leads';
 import { createSqlMetricsRepo } from '@open-marketing/measure';
 import type { AttributionTouch } from '@open-marketing/web-events';
-import { createSqlContactRepo, identifierDigest, normalizeEmail } from '@open-marketing/contacts';
+import { createSqlContactRepo, identifierDigest, normalizeEmail, normalizePhoneE164, type IdentifierInput } from '@open-marketing/contacts';
 import { bindIdentity, processingAllowed } from './identity.js';
 import type { bindServerDatabase } from './database.js';
 import { localFailure } from './local-auth.js';
@@ -28,16 +28,22 @@ function value<T>(required: { result: Outcome<T> }): T {
 /** Capture consent and an optional visit in the acceptance transaction. Deterministic evidence IDs
  * allow replay without new authority; <=20 fields retain their original capture time. */
 async function captureAcceptanceEvidence(required: {
-    input: Parameters<FormAcceptancePort['accept']>[0]; subjectId: string; capturedAt: number;
+    input: Parameters<FormAcceptancePort['accept']>[0]; subjectId: string; capturedAt: number; hasPhone: boolean;
     identity: ReturnType<typeof bindIdentity>;
 }): Promise<Outcome<void>> {
-    for (const item of required.input.consent) {
+    const captures = required.input.consent.flatMap(item => {
+        const email = item.purpose === 'marketing_email';
+        const phone = item.purpose === 'marketing_sms' || (!email && item.purpose === `marketing_${item.target}`);
+        if (phone && !required.hasPhone) return [];
+        return [{ item, scope: email || phone ? 'channel' as const : 'destination' as const }];
+    });
+    for (const { item, scope } of captures) {
         const choice = item.choice ? { kind: 'consent', status: 'granted' } as const : { kind: 'withdrawal', status: 'withdrawn' } as const;
         const id = createHash('sha256').update(JSON.stringify([required.input.context.scope.workspaceId, required.input.submissionId, item.fieldId])).digest('hex');
         const result = await required.identity.policy.appendEvidence({ context: required.input.context, evidence: {
             id, scope: required.input.context.scope, subjectId: required.subjectId, sourceId: required.input.submissionId,
             recordedAt: required.capturedAt, kind: choice.kind,
-            consent: { scope: item.purpose === 'marketing_email' || item.purpose === 'marketing_sms' ? 'channel' : 'destination',
+            consent: { scope,
                 target: item.target, purpose: item.purpose, topic: item.topic, wordingVersion: item.wordingVersion, wordingDigest: item.wordingDigest,
                 status: choice.status, start: required.capturedAt, end: Number.MAX_SAFE_INTEGER },
         } });
@@ -86,40 +92,52 @@ export function bindForms(required: {
     const submissions = formSubmissionRepoFor({ kernel: required.database.kernel, tables });
     const storage = createSqlFormsStorage({ unitOfWork: required.database.unit });
     const acceptance: FormAcceptancePort = { async accept() { return localFailure({ code: 'forbidden', message: 'Use the subject-serialized acceptance entry point' }); } };
-    function acceptanceFor(held: { subjectIds: readonly string[] }): FormAcceptancePort { return { async accept(input) {
+    function acceptanceFor(held: { subjectIds: readonly string[]; phoneFieldId?: string }): FormAcceptancePort { return { async accept(input) {
         if (!input.session) return localFailure({ message: 'Acceptance requires the submission transaction' });
         const joined = createSqlFormsStorage({ unitOfWork: input.session });
         const prior = await joined.subjects.find({ context: input.context, submissionId: input.submissionId, session: input.session });
         if (!prior.ok) return prior;
         if (prior.value) return { ok: true, value: { subjectId: prior.value.subjectId } };
-        return acceptNew({ input: { ...input, session: input.session }, joined, subjectIds: held.subjectIds });
+        return acceptNew({ input: { ...input, session: input.session }, joined, ...held });
     } }; }
-    /** Contacts owns normalization and digest lookup; missing and failed reads stay distinct. */
-    async function existing(input: { context: CallContext; email: string; unit: UnitOfWork }) {
-        const email = normalizeEmail({ raw: input.email });
+    /** Resolve both captured identifiers to canonical roots for the lane and its transaction recheck. */
+    async function existing(input: { context: CallContext; data: Record<string, unknown>; publicationId: string; phoneFieldId?: string; unit: UnitOfWork }) {
+        const data = z.object({ email: z.string().min(1).max(320), om_publication: z.literal(input.publicationId) }).parse(input.data);
+        const email = normalizeEmail({ raw: data.email });
         if (!email.ok) return email;
-        const digest = identifierDigest({ kind: 'email', normalizedValue: email.value, key: required.digestKey, keyVersion: 'local-v1' });
-        if (!digest.ok) return digest;
-        return createSqlContactRepo({ uow: input.unit }).findByDigest({ context: input.context, kind: 'email', identifierDigest: digest.value });
+        const rawPhone = z.string().catch('').parse(input.data[input.phoneFieldId ?? '']);
+        const phone = normalizePhoneE164({ raw: rawPhone });
+        const identifiers: IdentifierInput[] = [{ kind: 'email', raw: email.value }];
+        if (phone.ok) identifiers.push({ kind: 'phone', raw: phone.value });
+        const repo = createSqlContactRepo({ uow: input.unit });
+        const subjectIds = new Set<string>();
+        for (const { kind, raw } of identifiers) {
+            const digest = identifierDigest({ kind, normalizedValue: raw, key: required.digestKey, keyVersion: 'local-v1' });
+            if (!digest.ok) return digest;
+            const found = await repo.findByDigest({ context: input.context, kind, identifierDigest: digest.value });
+            if (!found.ok) return found;
+            if (found.value) subjectIds.add(found.value.subjectId);
+        }
+        return { ok: true as const, value: { identifiers, subjectIds: [...subjectIds] } };
     }
-    async function acceptNew(input: { input: Parameters<FormAcceptancePort['accept']>[0] & { session: SqlSession }; joined: ReturnType<typeof createSqlFormsStorage>; subjectIds: readonly string[] }): Promise<Outcome<{ subjectId: string }>> {
+    async function acceptNew(input: { input: Parameters<FormAcceptancePort['accept']>[0] & { session: SqlSession }; joined: ReturnType<typeof createSqlFormsStorage>; subjectIds: readonly string[]; phoneFieldId?: string }): Promise<Outcome<{ subjectId: string }>> {
         const request = input.input;
         const identity = bindIdentity({ ...required, unit: request.session }, { observedCampaigns: {
             observed: (i, o) => createSqlMetricsRepo({ database: request.session }).observedCampaigns(i, o),
         } });
         const submission = await submissions.findById({ workspaceId: request.context.scope.workspaceId, id: request.submissionId });
         if (!submission) return localFailure({ message: 'Acceptance submission unavailable' });
-        const data = z.object({ email: z.string().min(1).max(320), om_publication: z.literal(request.publicationId) }).parse(submission.data);
-        const current = await existing({ context: request.context, email: data.email, unit: request.session });
+        const current = await existing({ ...request, data: submission.data, phoneFieldId: input.phoneFieldId, unit: request.session });
         if (!current.ok) return current;
-        if (current.value && !input.subjectIds.includes(current.value.subjectId)) return localFailure({ code: 'conflict', message: 'Acceptance identity changed' });
+        if (current.value.subjectIds.some(id => !input.subjectIds.includes(id))) return localFailure({ code: 'conflict', message: 'Acceptance identity changed' });
         const capturedAt = epochSchema.parse(Date.parse(submission.submittedAt));
-        const subject = await identity.contacts.upsert({ context: request.context, identifiers: [{ kind: 'email', raw: data.email }] });
+        const subject = await identity.contacts.upsert({ context: request.context, identifiers: current.value.identifiers });
         if (!subject.ok) return subject;
         const allowed = await processingAllowed({ policy: identity.policy, context: request.context, subjectId: subject.value.subjectId });
         if (!allowed.ok) return allowed;
         if (!allowed.value) return localFailure({ code: 'forbidden', message: 'Subject processing blocked' });
-        const captured = await captureAcceptanceEvidence({ input: request, subjectId: subject.value.subjectId, capturedAt, identity });
+        const captured = await captureAcceptanceEvidence({ input: request, subjectId: subject.value.subjectId, capturedAt, identity,
+            hasPhone: current.value.identifiers.some(item => item.kind === 'phone') });
         if (!captured.ok) return captured;
         const lead = await captureFormLead({ request, identity, subjectId: subject.value.subjectId, capturedAt, clock: required.clock, ids: required.ids });
         if (!lead.ok) return lead;
@@ -136,14 +154,17 @@ export function bindForms(required: {
             return result.ok ? { ok: true, value: { jobId: result.value.jobId } } : result;
         } } });
     /** Resolve outside SQLite, acquire the lane, then recheck inside acceptance. Retry identity drift once. */
-    async function acceptOnce(input: { context: CallContext; submissionId: string; publicationId: string }) {
+    async function acceptOnce(input: { context: CallContext; submissionId: string; publicationId: string }): Promise<Outcome<{ subjectId: string }>> {
         const submission = await submissions.findById({ workspaceId: input.context.scope.workspaceId, id: input.submissionId });
         if (!submission) return localFailure<{ subjectId: string }>({ message: 'Acceptance submission unavailable' });
-        const data = z.object({ email: z.string().min(1).max(320) }).parse(submission.data);
-        const found = await existing({ context: input.context, email: data.email, unit: required.database.unit });
+        const publication = await storage.publications.find(input);
+        if (!publication.ok) return publication;
+        if (!publication.value) return localFailure({ message: 'Acceptance publication unavailable' });
+        const phoneFieldId = publication.value.fields.find(field => field.type === 'phone')?.id;
+        const found = await existing({ ...input, data: submission.data, phoneFieldId, unit: required.database.reads });
         if (!found.ok) return found;
-        return required.subjectLane.run({ context: input.context, subjectIds: found.value ? [found.value.subjectId] : [], work: held =>
-            acceptFormSubmission({ ...input, submissions, publications: storage.publications, acceptance: acceptanceFor(held), unitOfWork: required.database.unit }) });
+        return required.subjectLane.run({ context: input.context, subjectIds: found.value.subjectIds, work: held =>
+            acceptFormSubmission({ ...input, submissions, publications: storage.publications, acceptance: acceptanceFor({ ...held, phoneFieldId }), unitOfWork: required.database.unit }) });
     }
     const leads = createLeadsService({ repo: createSqlLeadsRepo({ unitOfWork: required.database.unit }), clock: required.clock, ids: required.ids });
     return { forms, leads, ...storage, definitions, submissions, acceptance, async accept(input: Parameters<typeof acceptOnce>[0]) {

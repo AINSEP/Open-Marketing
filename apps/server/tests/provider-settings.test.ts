@@ -110,8 +110,10 @@ it('reads real settings through tools and changes selection only after a fresh o
         definitions: input => buildOmToolDefinitions({ ...input, services, providerSettings: f }) });
     try {
         f.add({ pluginId: 'previous-mail' }); f.add({ pluginId: 'example-mail' });
+        f.connect({ pluginId: 'previous-mail', connectionId: 'old-connection' });
         f.connect({ pluginId: 'example-mail', connectionId: 'connected' });
         expect(await putMailProviderSettings({ ...f, selected: 'previous-mail' })).toEqual({ ok: true, value: { selected: 'previous-mail' } });
+        f.native.prepare("UPDATE om_credential_connection SET status='revoked' WHERE connection_id=?").run('old-connection');
         expect(await tools.dispatch({ context: agent, call: { name: 'om_mail_provider_get', input: {}, operationId: 'read-mail' } }))
             .toEqual({ ok: true, value: { status: 'completed', output: { selected: 'previous-mail', alertFrom: null, candidates: [
                 { pluginId: 'previous-mail', label: 'Plugin previous-mail', status: 'not_connected' },
@@ -139,39 +141,50 @@ it('reads real settings through tools and changes selection only after a fresh o
     } finally { await tools.dispose({}); f.close(); }
 });
 
-it('POST refuses non-candidates, allows an unconnected selection and clears stale selections', async () => {
+it('mail selection rejects ambiguous senders and can clear a stale choice', async () => {
     const f = fixture({});
     const request = { method: 'POST' as const, path: '/api/addons/v1/provider-settings/mail' };
     try {
-        f.add({ pluginId: 'example-mail' });
+        f.add({ pluginId: 'example-mail', metadata: { mailAdapters: [descriptor], alertFrom: null } });
         f.add({ pluginId: 'disabled-mail', enabled: false });
-        for (const selected of ['missing-mail', 'disabled-mail']) {
-            expect(await handleProviderSettingsRequest({ ...f, request: { ...request, body: { selected } } }))
+        for (const selected of ['missing-mail', 'disabled-mail', 'example-mail']) {
+            expect(await handleProviderSettingsRequest({ ...f, request: { ...request, body: { selected, alertFrom: 'valid@example.test' } } }))
                 .toMatchObject({ status: 400, body: { ok: false, error: { code: 'invalid_input' } } });
         }
+        f.connect({ pluginId: 'example-mail', connectionId: 'bound' });
+        expect(await putMailProviderSettings({ ...f, selected: 'example-mail' })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        f.connect({ pluginId: 'example-mail', connectionId: 'ambiguous' });
+        expect(await putMailProviderSettings({ ...f, selected: 'example-mail', alertFrom: 'valid@example.test' }))
+            .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(f.native.prepare('SELECT COUNT(*) AS count FROM om_owner_settings').get()).toEqual({ count: 0 });
+        f.native.prepare("UPDATE om_credential_connection SET status='revoked' WHERE connection_id=?").run('ambiguous');
         expect(await handleProviderSettingsRequest({ ...f, request: { ...request, body: { selected: 'example-mail', alertFrom: 'owner-from@example.test' } } }))
             .toMatchObject({ status: 200, body: { ok: true, value: { selected: 'example-mail', alertFrom: 'owner-from@example.test' } } });
         expect(f.native.prepare("SELECT value_json FROM om_owner_settings WHERE key='mail.alertFrom'").get()).toEqual({ value_json: JSON.stringify('owner-from@example.test') });
         expect(await getMailProviderSettings(f)).toMatchObject({ ok: true, value: { alertFrom: 'owner-from@example.test' } });
-        expect(await resolveAlertSender(f)).toEqual({ ok: true, value: null });
-        f.connect({ pluginId: 'example-mail', connectionId: 'bound' });
         expect(await resolveAlertSender(f)).toEqual({ ok: true, value: { pluginId: 'example-mail', connectionId: 'bound', alertFrom: 'owner-from@example.test' } });
+        expect(await putMailProviderSettings({ ...f, selected: 'example-mail', alertFrom: null })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        f.connect({ pluginId: 'example-mail', connectionId: 'second-bound' });
+        expect(await resolveAlertSender(f)).toEqual({ ok: true, value: null });
+        expect(await getMailProviderSettings(f)).toMatchObject({ ok: true, value: { selected: 'example-mail', candidates: [
+            { pluginId: 'example-mail', status: 'not_connected' },
+        ] } });
         f.add({ pluginId: 'other-mail' });
+        f.connect({ pluginId: 'other-mail', connectionId: 'other-connection' });
         expect(await putMailProviderSettings({ ...f, selected: 'other-mail' })).toEqual({ ok: true, value: { selected: 'other-mail' } });
         expect(await getMailProviderSettings(f)).toMatchObject({ ok: true, value: { selected: 'other-mail', alertFrom: 'owner-from@example.test' } });
-        expect(await handleProviderSettingsRequest({ ...f, request: { ...request, body: { selected: 'example-mail', alertFrom: null } } }))
-            .toMatchObject({ status: 200, body: { ok: true, value: { selected: 'example-mail', alertFrom: null } } });
+        expect(await handleProviderSettingsRequest({ ...f, request: { ...request, body: { selected: 'other-mail', alertFrom: null } } }))
+            .toMatchObject({ status: 200, body: { ok: true, value: { selected: 'other-mail', alertFrom: null } } });
         expect(f.native.prepare("SELECT value_json FROM om_owner_settings WHERE key='mail.alertFrom'").get()).toEqual({ value_json: 'null' });
         expect(await getMailProviderSettings(f)).toMatchObject({ ok: true, value: { alertFrom: null } });
         expect(await resolveAlertSender(f)).toMatchObject({ ok: true, value: { alertFrom: 'alerts@example.test' } });
         f.native.prepare("UPDATE om_owner_settings SET value_json=? WHERE key='mail.alertFrom'").run(JSON.stringify('invalid-stored-address'));
         expect(await resolveAlertSender(f)).toMatchObject({ ok: true, value: { alertFrom: 'alerts@example.test' } });
-        await putMailProviderSettings({ ...f, selected: 'example-mail', alertFrom: null });
+        f.native.prepare("UPDATE om_credential_connection SET status='revoked' WHERE connection_id=?").run('other-connection');
         f.addons.list = vi.fn(async () => ({ ok: true as const, value: { items: [], cursor: null } }));
-        expect(await getMailProviderSettings(f)).toEqual({ ok: true, value: { selected: 'example-mail', alertFrom: null, candidates: [] } });
-        expect(await handleProviderSettingsRequest({ ...f, request: { ...request, body: { selected: null } } }))
-            .toMatchObject({ status: 200, body: { ok: true, value: { selected: null } } });
+        expect(await getMailProviderSettings(f)).toEqual({ ok: true, value: { selected: 'other-mail', alertFrom: null, candidates: [] } });
+        expect(await handleProviderSettingsRequest({ ...f, request: { ...request, body: { selected: null, alertFrom: null } } }))
+            .toMatchObject({ status: 200, body: { ok: true, value: { selected: null, alertFrom: null } } });
         expect(f.native.prepare('SELECT key,value_json FROM om_owner_settings').all()).toEqual([{ key: 'mail.provider', value_json: 'null' }, { key: 'mail.alertFrom', value_json: 'null' }]);
     } finally { f.close(); }
 });
@@ -183,8 +196,11 @@ it('isolates selections and connections by workspace and owner; invalid stored s
     try {
         f.add({ pluginId: 'example-mail' });
         f.connect({ pluginId: 'example-mail', connectionId: 'foreign', context: otherWorkspace });
+        expect(await putMailProviderSettings({ ...f, selected: 'example-mail', alertFrom: 'scoped@example.test' }))
+            .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        f.connect({ pluginId: 'example-mail', connectionId: 'local' });
         expect(await putMailProviderSettings({ ...f, selected: 'example-mail', alertFrom: 'scoped@example.test' })).toEqual({ ok: true, value: { selected: 'example-mail', alertFrom: 'scoped@example.test' } });
-        expect(await resolveAlertSender(f)).toEqual({ ok: true, value: null });
+        expect(await resolveAlertSender(f)).toMatchObject({ ok: true, value: { connectionId: 'local' } });
         for (const scoped of [otherWorkspace, otherOwner]) {
             expect(await getMailProviderSettings({ ...f, context: scoped })).toMatchObject({ ok: true, value: { selected: null, alertFrom: null } });
             expect(await putMailProviderSettings({ ...f, context: scoped, selected: null, alertFrom: 'foreign@example.test' })).toEqual({ ok: true, value: { selected: null, alertFrom: 'foreign@example.test' } });

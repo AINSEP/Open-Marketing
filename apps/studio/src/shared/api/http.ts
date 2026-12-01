@@ -20,7 +20,7 @@ const envelope = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true
 const recordedSchema = z.strictObject({ status: z.literal('recorded') });
 const acknowledgedSchema = z.strictObject({ status: z.literal('acknowledged') });
 
-function failure(required: { code: AppError['code']; message: string }): Outcome<never> {
+function failure(required: { code: AppError['code']; message: string }): Extract<Outcome<never>, { ok: false }> {
     return { ok: false, error: { ...required, retryable: false } };
 }
 function unavailable(): Outcome<never> {
@@ -81,15 +81,28 @@ async function receive<T>(required: { response: Response; parse: (required: { in
     return required.parse({ input: parsed.value.value });
 }
 
+type WireMethod = 'GET' | 'POST' | 'DELETE';
+type RequestMethod = WireMethod | 'READ_POST';
+const unknownWrite = 'Write response unavailable; outcome unknown. Refresh before another submission.';
+
+function interruptedRequest(required: { method: RequestMethod; aborted: boolean; ownerAborted: boolean; received: boolean }) {
+    if (required.method === 'READ_POST' && required.aborted && !required.ownerAborted) {
+        return failure({ code: 'expired', message: 'Loading saved results timed out. Select Load to try again.' });
+    }
+    const readMessage = required.received ? 'Server response interrupted' : 'Server response unavailable';
+    const write = required.method === 'POST' || required.method === 'DELETE';
+    return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable', message: write ? unknownWrite : readMessage });
+}
+
 /** A cancelled/deadline-aborted body cannot acknowledge success. Post-dispatch protocol/transport
  * failures do not establish whether an answer committed; the owner must reread before resubmitting.
  */
-function transportResult<T>(required: { result: Outcome<T>; method: 'GET' | 'POST' | 'DELETE'; status: number; aborted: boolean; ownerAborted: boolean }): Outcome<T> {
-    if (required.aborted) return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable',
-        message: required.method !== 'GET' ? 'Write response unavailable; outcome unknown. Refresh before another submission.' : 'Server response interrupted' });
+function transportResult<T>(required: { result: Outcome<T>; method: RequestMethod; status: number; aborted: boolean; ownerAborted: boolean }): Outcome<T> {
+    if (required.aborted) return interruptedRequest({ ...required, received: true });
     if (required.status === 413 && !required.result.ok && required.result.error.code === 'limit_exceeded') return required.result;
-    if (!required.result.ok && required.method !== 'GET' && ['protocol_mismatch', 'unavailable', 'limit_exceeded'].includes(required.result.error.code)) {
-        return failure({ code: required.result.error.code, message: 'Write response unavailable; outcome unknown. Refresh before another submission.' });
+    const write = required.method === 'POST' || required.method === 'DELETE';
+    if (!required.result.ok && write && ['protocol_mismatch', 'unavailable', 'limit_exceeded'].includes(required.result.error.code)) {
+        return failure({ code: required.result.error.code, message: unknownWrite });
     }
     return required.result;
 }
@@ -104,7 +117,7 @@ function requestBody(required: { body?: unknown; rawBody?: Blob }): string | Blo
  * @complexity One HTTP call, O(b) bounded response; timeout 15s, no retained request state.
  */
 async function request<T>(required: {
-    dependencies: Dependencies; origin: Outcome<string>; path: string; method: 'GET' | 'POST' | 'DELETE'; body?: unknown; rawBody?: Blob;
+    dependencies: Dependencies; origin: Outcome<string>; path: string; method: RequestMethod; body?: unknown; rawBody?: Blob;
     signal?: AbortSignal; trace?: StudioTrace; parse: (required: { input: unknown }) => Outcome<T>;
 }): Promise<Outcome<T>> {
     if (!required.origin.ok) return required.origin;
@@ -114,29 +127,31 @@ async function request<T>(required: {
     const traceId = required.trace?.traceId ?? runtime.ids.next({});
     const controller = runtime.abort();
     const abort = (): void => controller.abort();
+    const method = required.method === 'READ_POST' ? 'POST' : required.method;
+    const interruption = () => ({ method: required.method, aborted: controller.signal.aborted, ownerAborted: required.signal?.aborted ?? false });
     required.signal?.addEventListener('abort', abort, { once: true });
     const timer = runtime.timers.schedule({ delayMs: 15000, callback: abort });
     let outcome = 'unavailable';
     try {
         const response = await required.dependencies.fetch(new URL(required.path, required.origin.value), {
-            method: required.method, credentials: 'same-origin', redirect: 'manual', signal: controller.signal,
+            method, credentials: 'same-origin', redirect: 'manual', signal: controller.signal,
             headers: { accept: 'application/json', 'content-type': required.rawBody ? 'application/octet-stream' : 'application/json', 'x-correlation-id': correlationId,
                 'x-trace-id': traceId, 'idempotency-key': correlationId },
             body: requestBody(required),
         });
         const received = await receive({ response, parse: required.parse });
-        const result = transportResult({ result: received, method: required.method, status: response.status, aborted: controller.signal.aborted, ownerAborted: required.signal?.aborted ?? false });
+        const result = transportResult({ ...interruption(), result: received, status: response.status });
         outcome = result.ok ? 'succeeded' : result.error.code;
         return result;
     } catch {
-        const code = required.signal?.aborted ? 'cancelled' : 'unavailable';
-        outcome = code;
-        return failure({ code, message: required.method !== 'GET' ? 'Write response unavailable; outcome unknown. Refresh before another submission.' : 'Server response unavailable' });
+        const result = interruptedRequest({ ...interruption(), received: false });
+        outcome = result.error.code;
+        return result;
     } finally {
         runtime.timers.cancel({ handle: timer });
         required.signal?.removeEventListener('abort', abort);
         controller.abort();
-        try { required.dependencies.observer.observe({ operation: 'studio.http.' + required.method.toLowerCase(), outcome, correlationId, traceId }); }
+        try { required.dependencies.observer.observe({ operation: 'studio.http.' + method.toLowerCase(), outcome, correlationId, traceId }); }
         catch { /* Diagnostics cannot replace the operation result. */ }
     }
 }
@@ -163,7 +178,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             const call = parseBoundary({ schema: toolCallSchema, input: input.call });
             if (!call.ok) return call;
             const body = input.runId || input.frontendSessionId ? { call: call.value, runId: input.runId, frontendSessionId: input.frontendSessionId } : call.value;
-            return request({ dependencies: required, origin, path: '/api/tools/call', method: 'POST', body, signal: input.signal, trace: input.trace,
+            const method = call.value.name === 'om_measure_results' ? 'READ_POST' : 'POST';
+            return request({ dependencies: required, origin, path: '/api/tools/call', method, body, signal: input.signal, trace: input.trace,
                 parse: value => parseBoundary({ schema: toolResultSchema, input: value.input }) });
         },
         operation: input => addonRead({ dependencies: required, origin, path: '/api/tools/operations/' + encodeURIComponent(input.operationId), schema: toolOperationSchema,
@@ -235,7 +251,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         async start(input) {
             const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken });
             if (!parsed.success) return failure({ code: 'invalid_input', message: parsed.error.issues.find(issue => issue.path[0] === 'prompt')?.message ?? 'Boundary validation failed' });
-            return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.data, signal: input.signal, trace: input.trace,
+            const trace = { correlationId: 'om-chat-send-' + input.message.id, traceId: input.trace?.traceId ?? required.runtime.ids.next({}) };
+            return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.data, signal: input.signal, trace,
                 parse: value => parseBoundary({ schema: runReceiptSchema, input: value.input }) });
         },
         runStatus: input => readRunStatus({ dependencies: required, origin, runId: input.runId, after: input.after ?? 0, trace: input.trace, signal: input.signal ?? required.runtime.abort().signal }),

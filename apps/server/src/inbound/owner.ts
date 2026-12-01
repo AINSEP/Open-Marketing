@@ -18,7 +18,8 @@ import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunR
 import type { ApproverRef, CallContext, CallOptions, Money, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
-import type { CampaignRecord, CampaignRepoPort } from '@open-marketing/campaigns';
+import type { CampaignRecord, CampaignRepoPort, NeutralCampaignRecord } from '@open-marketing/campaigns';
+import type { CampaignDeploymentSummary } from '../composition/agent-plugin-backends.js';
 import type { ConfirmationExchangePort, SafetyRepoPort } from '@open-marketing/safety';
 import { routes } from '../cli/http.js';
 import { readCard } from '../cli/approval.js';
@@ -40,6 +41,7 @@ export interface OwnerServices {
     recentEvents?: ReturnType<typeof createRecentEvents>;
     ui?: { runtime: { clock: ClockPort; ids: IdPort }; frontend?: UiFrontendPort; sessions?: FrontendSessions };
     readonly campaigns: CampaignRepoPort;
+    campaignDeployments?: (required: { context: CallContext; drafts: readonly { campaignId: string; draftOperationId: string }[] }, optional?: CallOptions) => Promise<Outcome<CampaignDeploymentSummary[]>>;
     readonly safety: SafetyRepoPort;
     readonly confirmations: ConfirmationExchangePort;
     formSubjects?: FormSubjectPort;
@@ -76,9 +78,31 @@ function pageQuery(required: { request: HttpRequest }): Outcome<PageQuery> {
         input: required.request.query ?? {} });
 }
 
-export function campaignRow(required: { record: CampaignRecord }): CampaignRow {
-    return { id: required.record.receipt.campaignId, title: required.record.draft.name, detail: required.record.draft.objective,
-        status: required.record.observation?.state ?? 'unknown' };
+function campaignRow(required: { record: CampaignRecord | NeutralCampaignRecord; deployment?: CampaignDeploymentSummary }): CampaignRow {
+    const { record, deployment } = required;
+    if ('campaign' in record) {
+        const references = deployment?.references.slice(0, 3).join(', ');
+        return { id: record.campaignId, title: record.campaign.name, detail: references ? record.campaign.objective + ' · References: ' + references : record.campaign.objective,
+            status: deployment?.status ?? 'draft' };
+    }
+    return { id: record.receipt.campaignId, title: record.draft.name, detail: record.draft.objective,
+        status: record.observation?.state ?? 'unknown' };
+}
+
+/** Resolve one scoped campaign and attach the same saved evidence used by the campaign list. */
+export async function readCampaign(required: { context: CallContext; services: OwnerServices; campaignId: string }, optional?: CallOptions): Promise<Outcome<CampaignRow | null>> {
+    const { context, services, campaignId } = required;
+    const legacy = await services.campaigns.get({ context, campaignId }, optional);
+    if (!legacy.ok) return legacy;
+    if (legacy.value) return { ok: true, value: campaignRow({ record: legacy.value }) };
+    const neutral = await services.campaigns.getNeutral({ context, campaignId }, optional);
+    if (!neutral.ok) return neutral;
+    if (!neutral.value) return { ok: true, value: null };
+    const drafts = [{ campaignId, draftOperationId: neutral.value.campaign.operationId }];
+    const deployments = await services.campaignDeployments?.({ context, drafts }, optional);
+    if (deployments && !deployments.ok) return deployments;
+    const deployment = deployments?.value.find(item => item.campaignId === campaignId);
+    return { ok: true, value: campaignRow({ record: neutral.value, deployment }) };
 }
 
 /** Currency precision belongs to display only; the stored balance remains integer minor units. */
@@ -87,7 +111,7 @@ function displayMoney(required: { money: Money }): string {
     return format.format(required.money.minorUnits / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
 }
 
-/** One bounded repository page, no per-item queries; fail the whole response on invalid storage. */
+/** One bounded repository page and a scoped lookup of saved deployment evidence. */
 async function campaigns(required: OwnerInput): Promise<HttpResponse> {
     const query = pageQuery(required);
     if (!query.ok) return respond({ outcome: query, schema: routes.campaigns.schema });
@@ -111,11 +135,15 @@ async function approvals(required: OwnerInput): Promise<HttpResponse> {
     return respond({ outcome: await readApprovals({ ...required, query: query.value }), schema: routes.approvals.schema });
 }
 
-/** One scoped campaign page for owner surfaces; cancellation and repository failures propagate.
- * @complexity O(n) time/space for <=100 rows; one repository read, no per-item I/O. */
+/** Project at most 100 scoped campaign rows and their saved evidence. */
 export async function readCampaigns(required: { context: CallContext; services: OwnerServices; query: PageQuery }, optional?: CallOptions): Promise<Outcome<z.infer<typeof routes.campaigns.schema>>> {
     const result = await required.services.campaigns.list({ context: required.context, query: required.query }, optional);
-    return result.ok ? { ok: true, value: { items: result.value.items.map(record => campaignRow({ record })), cursor: result.value.cursor } } : result;
+    if (!result.ok) return result;
+    const drafts = result.value.items.flatMap(record => 'campaign' in record ? [{ campaignId: record.campaignId, draftOperationId: record.campaign.operationId }] : []);
+    const deployments = drafts.length ? await required.services.campaignDeployments?.({ context: required.context, drafts }, optional) : undefined;
+    if (deployments && !deployments.ok) return deployments;
+    const byId = new Map(deployments?.value.map(deployment => [deployment.campaignId, deployment]));
+    return { ok: true, value: { items: result.value.items.map(record => campaignRow({ record, deployment: 'campaign' in record ? byId.get(record.campaignId) : undefined })), cursor: result.value.cursor } };
 }
 
 /** One scoped approval page, rejecting the whole page on an invalid card; forwards cancellation/failures.
@@ -172,10 +200,10 @@ function resourceId(required: { segment: string }): Outcome<string> {
 }
 
 async function campaign(required: OwnerInput & { id: string }): Promise<HttpResponse> {
-    const result = await required.services.campaigns.get({ context: required.context, campaignId: required.id });
+    const result = await readCampaign({ ...required, campaignId: required.id });
     if (!result.ok) return respond({ outcome: result, schema: routes.campaign.schema });
     if (!result.value) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Campaign unavailable in scope' }) };
-    return respond({ outcome: { ok: true, value: campaignRow({ record: result.value }) }, schema: routes.campaign.schema });
+    return respond({ outcome: { ok: true, value: result.value }, schema: routes.campaign.schema });
 }
 
 async function approval(required: OwnerInput & { id: string }): Promise<HttpResponse> {

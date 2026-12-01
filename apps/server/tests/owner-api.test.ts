@@ -165,6 +165,35 @@ it('lists persisted campaigns with scoped pagination, CLI parity and actual obse
     } finally { await fixture.close(); }
 });
 
+it('projects only saved deployment evidence onto neutral campaign rows', async () => {
+    const f = await ownerFixture({});
+    const budget = { currency: 'USD', minorUnits: 100 };
+    const campaign = { schemaVersion: 2 as const, operationId: 'neutral-draft', name: 'Neutral draft', objective: 'leads' as const,
+        schedule: { window: { start: 1000, end: 86401000 }, timezone: 'UTC' }, audience: { countries: ['US'] },
+        ads: [{ creativeId: 'fixture-creative', destinationUrl: 'https://example.com' }], creativeDigest: 'c'.repeat(64),
+        targets: [{ pluginId: 'fixture-plugin', connectionId: 'fixture-connection', accountId: 'fixture-account', dailyBudget: budget, expectedExposure: budget }] };
+    try {
+        const draft = value({ result: await f.campaigns.saveNeutral({ context: f.context, campaign }) });
+        const partial = value({ result: await f.campaigns.saveNeutral({ context: f.context, campaign: { ...campaign, operationId: 'partial-draft' } }) });
+        const deployments = vi.fn<NonNullable<OwnerServices['campaignDeployments']>>(async () => ({ ok: true, value: [
+            { campaignId: partial.campaignId, operationId: 'partial-launch', status: 'partial', references: ['saved-partial-ref'] },
+        ] }));
+        f.services.campaignDeployments = deployments;
+        const listed = await f.get({ path: '/api/campaigns' });
+        expect(await listed.json()).toMatchObject({ ok: true, value: { items: expect.arrayContaining([
+            expect.objectContaining({ id: draft.campaignId, status: 'draft', detail: 'leads' }),
+            expect.objectContaining({ id: partial.campaignId, status: 'partial', detail: expect.stringContaining('saved-partial-ref') }),
+        ]) } });
+        expect(deployments).toHaveBeenCalledOnce();
+        expect(deployments.mock.calls[0][0]).toMatchObject({ context: f.context, drafts: expect.arrayContaining([
+            { campaignId: draft.campaignId, draftOperationId: 'neutral-draft' },
+            { campaignId: partial.campaignId, draftOperationId: 'partial-draft' },
+        ]) });
+        const detail = await f.get({ path: '/api/campaigns/' + partial.campaignId });
+        expect(await detail.json()).toMatchObject({ ok: true, value: { id: partial.campaignId, status: 'partial', detail: expect.stringContaining('saved-partial-ref') } });
+    } finally { await f.close(); }
+});
+
 it('words the server metric from saved connections and the local write mode', async () => {
     const fixture = await ownerFixture({});
     const saved = { list: async () => ({ ok: true, value: { items: [{ connectionId: 'c', pluginId: 'p', status: 'saved' }], cursor: null } }) } as unknown as NonNullable<OwnerServices['integrations']>;
@@ -426,6 +455,37 @@ async function attachmentRunFixture() {
         cli() { modelContext = { settings: { mode: 'cli', model: 'fixture-model', runtimeId: 'fixture-cli', provider: 'fixture-plugin', connectionId: null }, messages: [] }; },
         sandbox() { modelContext = { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, messages: [] }; } };
 }
+
+it('finds the single accepted turn in scoped history while the run receipt is delayed', async () => {
+    const f = await attachmentRunFixture();
+    const correlationId = 'om-chat-send-' + randomUUID();
+    const entered = Promise.withResolvers<Parameters<typeof f.launch>[0]>();
+    const release = Promise.withResolvers<void>();
+    f.services.conversations = f.conversations;
+    f.services.runs = { start: (input, options) => f.runs.start({ ...input, ...options, context: { ...input.context, correlationId }, launch: f.launch }),
+        events: f.runs.events, cancel: async () => { throw new Error('Unexpected cancellation'); } };
+    f.launch.mockImplementation(async input => {
+        entered.resolve(input);
+        await release.promise;
+        return { ok: true, value: { ...input, status: 'pending' } };
+    });
+    const posting = f.post({ path: '/api/runs', body: { prompt: 'Look', attachments: [f.ref] } });
+    try {
+        const { runId, conversationId } = await entered.promise;
+        const list = value({ result: await (await f.get({ path: '/api/conversations' })).json() as Outcome<import('@open-marketing/contracts').ConversationList> });
+        expect(list.items.map(row => row.conversationId)).toEqual([conversationId]);
+        const path = '/api/conversations/' + conversationId;
+        const saved = value({ result: await (await f.get({ path })).json() as Outcome<import('@open-marketing/contracts').Conversation> });
+        expect(saved.messages).toHaveLength(2);
+        expect(saved.messages[0]).toMatchObject({ id: correlationId + ':' + runId, role: 'user', text: 'Look', attachments: [{ path: f.ref.path, name: 'canonical.png' }] });
+        const events = await f.get({ path: '/api/runs/' + runId + '/events?after=0' });
+        expect(await events.json()).toMatchObject({ ok: true, value: { runId, status: 'running' } });
+        expect((await f.conversations.read({ context: f.otherContext, conversationId, query: { limit: 100 } })).ok).toBe(false);
+        release.resolve();
+        expect(await (await posting).json()).toMatchObject({ ok: true, value: { runId, conversationId } });
+        expect(f.launch).toHaveBeenCalledTimes(1);
+    } finally { release.resolve(); await posting; await f.close(); }
+});
 
 it('deletes exactly one scoped conversation through native HTTP', async () => {
     const fixture = await attachmentRunFixture();

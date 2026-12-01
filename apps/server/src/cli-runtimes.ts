@@ -74,14 +74,15 @@ export async function readCliRuntimes(required: { context: CallContext; addons?:
 /** Validate exactly the saved identity and effort. Unavailable entries remain selectable for notices. */
 export function selectedCli(required: { settings: AssistantSettings; catalog: CliCatalog; requireReady?: boolean }): Outcome<{ runtime: Runtime; launch: CliLaunch }> {
  const { settings, catalog } = required;
- const runtime = catalog.runtimes.find(item => item.runtimeId === settings.runtimeId);
+ const runtime = catalog.runtimes.find(item => item.runtimeId === settings.runtimeId && item.provider === settings.provider);
  const declared = catalog.declarations.find(item => item.declaration.runtimeId === settings.runtimeId && item.id === settings.provider);
  if (!runtime || !declared) return localFailure({ code: 'invalid_input', message: 'Unknown or stale CLI selection.' });
  const model = runtime.models.find(item => item.id === settings.model);
  const efforts = model?.reasoning ?? runtime.reasoningOptions;
  const known = runtime.models.length ? Boolean(model) : settings.model === 'unavailable';
- if (!known || settings.effort && !efforts.some(item => item.id === settings.effort)) return localFailure({ code: 'invalid_input', message: 'Unknown CLI model or unsupported effort.' });
- if (required.requireReady && (!runtime.available || !model)) return localFailure({ message: runtime.diagnostic ?? 'Selected CLI is unavailable.' });
+ const validChoice = known && (!settings.effort || efforts.some(item => item.id === settings.effort));
+ if (!runtime.discoveryPending && !validChoice) return localFailure({ code: 'invalid_input', message: 'Unknown CLI model or unsupported effort.' });
+ if (required.requireReady && (!runtime.available || !model)) return { ok: false, error: { code: 'unavailable', message: runtime.diagnostic ?? 'Selected CLI is unavailable.', retryable: runtime.discoveryPending === true } };
  return { ok: true, value: { runtime, launch: cliLaunchSchema.parse({ ...restrictions, nativeCapabilities: { ...restrictions.nativeCapabilities, subagents: runtime.supportsSubagents === true },
   runtimeId: settings.runtimeId, pluginId: declared.id, pluginRevision: declared.revision, allowedTools: declared.declaration.allowedTools, disallowedTools: declared.declaration.disallowedTools, modelArgv: declared.declaration.modelArgv, effortArgv: declared.declaration.effortArgv, settings: declared.declaration.settings }) } };
 }

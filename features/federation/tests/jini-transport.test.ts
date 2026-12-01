@@ -142,6 +142,43 @@ describe("Published Jini transport safety and lifecycle", () => {
     finally { await port.dispose({ connectionId: "fixture" }); }
   });
 
+  it("mixed text and HTTPS resource link project without fetching", async () => {
+    const uri = "https://resource.fixture.invalid/generated.png";
+    const { exchange, port } = httpSystem({ respond: ({ request }) => {
+      const reply = protocolReply({ request: request.message as Parameters<typeof protocolReply>[0]["request"] });
+      if (request.message?.method !== "tools/call") return reply === null ? { status: 202 } : { body: reply };
+      return { body: { jsonrpc: "2.0", id: request.message.id, result: {
+        _meta: { private: "fixture" }, structuredContent: { ready: true }, content: [
+          { type: "text", text: "Ready", _meta: { private: "fixture" } },
+          { type: "resource_link", name: "Image", uri, description: "Untrusted description", mimeType: "image/png", _meta: { private: "fixture" } },
+        ],
+      } } };
+    } });
+    try {
+      expect(await port.invoke(outbound({}))).toEqual({ ok: true, value: { operationId: "operation", status: "succeeded", content: [
+        { type: "text", text: "Ready" }, { type: "json", data: { ready: true } }, { type: "json", data: { type: "resource_link", name: "Image", uri } },
+      ] } });
+      expect(exchange.sent.map(request => request.url)).not.toContain(uri);
+    } finally { await port.dispose({ connectionId: "fixture" }); }
+  });
+
+  it.each([
+    { name: "Image", uri: "file:///secret" },
+    { name: "Image", uri: "https://user:password@fixture.invalid/image" },
+    { name: "Image", uri: "invalid-url" },
+    { name: "Image", uri: "https://fixture.invalid/" + "x".repeat(2048) },
+    { name: "  ", uri: "https://fixture.invalid/image" },
+    { name: "x".repeat(257), uri: "https://fixture.invalid/image" },
+  ])("refuses an invalid resource link", async link => {
+    const { port } = httpSystem({ respond: ({ request }) => {
+      if (request.message?.method === "tools/call") return { body: { jsonrpc: "2.0", id: request.message.id, result: { content: [{ type: "resource_link", ...link }] } } };
+      const reply = protocolReply({ request: request.message as Parameters<typeof protocolReply>[0]["request"] });
+      return reply === null ? { status: 202 } : { body: reply };
+    } });
+    try { expect(await port.invoke(outbound({}))).toMatchObject({ ok: false, error: { code: "invalid_input" } }); }
+    finally { await port.dispose({ connectionId: "fixture" }); }
+  });
+
   it("maps a stalled post-handoff call to unknown without retry", async () => {
     vi.useFakeTimers();
     const reached = latch();

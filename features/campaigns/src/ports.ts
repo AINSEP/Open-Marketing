@@ -9,7 +9,7 @@ export interface CampaignRepoPort {
   saveNeutral(required: { context: CallContext; campaign: NeutralCampaignLaunch }, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord>>;
   getNeutral(required: { context: CallContext; campaignId: string }, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord | null>>;
   /** Scoped keyset page, ordered by campaignId, limit 1..100; cursor is the last returned ID. */
-  list(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<CampaignRecord>>>;
+  list(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<CampaignRecord | NeutralCampaignRecord>>>;
   save(required: { context: CallContext; draft: CampaignDraft }, optional?: CallOptions): Promise<Outcome<CampaignReceipt>>;
   get(required: { context: CallContext; campaignId: string }, optional?: CallOptions): Promise<Outcome<CampaignRecord | null>>;
   observe(required: { context: CallContext; state: ObservedCampaignState }, optional?: CallOptions): Promise<Outcome<ObservedCampaignState>>;

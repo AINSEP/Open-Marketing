@@ -13,7 +13,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
       <div className="approval-summary"><div><h3>{launch.name}</h3><p>{launch.objective} · {launch.callCount} destination sequences</p></div><span className="integration-status">Exact launch review</span></div>
       <p>{launch.schedule}</p><p>Creatives: {launch.creatives}</p><p>Expires: {launch.expires}</p>
       <ul className="approval-destinations">{launch.destinations.map(renderDestination)}</ul>
-      <p className="muted">Creates paused or draft entities. Daily budgets are not hard spending caps. Each currency is shown separately. Activation requires another exact review.</p>
+      <p className="muted">The nominal flight estimate multiplies the daily budget by elapsed days rounded up. Activation requires another exact review.</p>
     </section>}
     <p className="muted">Review the exact arguments before deciding.</p>
     <pre aria-label="Exact arguments">{card.argumentsText}</pre>
@@ -25,4 +25,6 @@ export function ApprovalCard(props: ApprovalCardProps) {
 function renderApprovalButton(button: ApprovalButton) { return <button key={button.choice} type="button" className="approval-choice" data-choice={button.choice} onClick={button.onClick}>{button.label}</button>; }
 
 /** Narrow map callback for a parsed destination; exact JSON remains visible immediately below. */
-function renderDestination(item: LaunchDestinationSummary) { return <li key={item.key}><strong>{item.vendor}</strong><span>{item.account}</span><span>Daily budget: {item.budget} · Expected flight exposure: {item.exposure}</span><span>{item.validation}</span></li>; }
+function renderDestination(item: LaunchDestinationSummary) { return <li key={item.key}><strong>{item.vendor}</strong><span>{item.account}</span>
+  <span>{item.state}</span><span>Daily budget: {item.budget} · Nominal flight estimate: {item.exposure}</span>
+  {item.ages && <span>Ages {item.ages}</span>}{item.geography && <span>Geography: {item.geography}</span>}<span>{item.validation}</span></li>; }

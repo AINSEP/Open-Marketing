@@ -428,6 +428,29 @@ function cliInventoryFixture(): CliInventory {
    notice: "Gemini (Antigravity) always runs with full access to this computer, like running it in your own terminal. Pick Claude or Codex if you want the tool limits." },
  ] };
 }
+it('saved CLI model and effort survive cold discovery', async () => {
+ const inventory = cliInventoryFixture();
+ const runtime = inventory.runtimes[0];
+ const models = runtime.models;
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => ({ ok: true, value: inventory }) });
+ const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: runtime.runtimeId, model: models[0].id, effort: models[0].reasoning?.[0].id, connectionId: null };
+ try {
+  value({ result: await f.conversations.setSettings({ context, settings }) });
+  runtime.discoveryPending = true;
+  runtime.models = [{ id: 'cold-fallback', label: 'Cold fallback' }];
+  const status = value({ result: await f.conversations.settings({ context }) });
+  expect(status).toMatchObject({ settings, ready: false, status: 'unavailable' });
+  expect(status.runtimes).toContainEqual(expect.objectContaining({ runtimeId: runtime.runtimeId, discoveryPending: true, diagnostic: expect.stringContaining('Checking local CLI') }));
+  const launch = async () => { throw new Error('Pending discovery must not dispatch'); };
+  expect(await f.runs.start({ context, prompt: 'Wait for discovery', launch })).toMatchObject({ ok: false, error: { code: 'conflict', retryable: true } });
+  expect(f.native.prepare('SELECT COUNT(*) AS count FROM om_assistant_runs').get()).toEqual({ count: 0 });
+  expect(value({ result: await f.conversations.list({ context, query: { limit: 25 } }) }).items).toEqual([]);
+  runtime.discoveryPending = false;
+  expect(await f.conversations.settings({ context })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  runtime.models = models;
+  expect(await f.conversations.settings({ context })).toMatchObject({ ok: true, value: { settings, ready: true } });
+ } finally { f.close(); }
+});
 for (const adapter of ['memory', 'sqlite'] as const) describe('CLI frozen conversation / ' + adapter, () => {
  it('merges separate login/model facts, preserves API choices and freezes context despite later settings edits', async () => {
   const inventory = cliInventoryFixture(); const f = await fixture({ adapter, addons: cliAddons(), cliInventory: async () => ({ ok: true, value: inventory }) });

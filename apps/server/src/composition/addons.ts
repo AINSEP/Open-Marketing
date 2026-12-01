@@ -6,17 +6,17 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { AgentPluginInstallError, AgentPluginUpdateError, createAgentPluginLayout, createAgentPluginLifecycle, isAgentPluginName, parseAgentPluginManifest, planAgentPluginUpdate } from '@jini-ai/agent-plugins/lifecycle';
+import { AgentPluginHostIncompatibleError, AgentPluginInstallError, AgentPluginUpdateError, createAgentPluginLayout, createAgentPluginLifecycle, isAgentPluginName, PackagePathViolation, parseAgentPluginManifest, planAgentPluginUpdate } from '@jini-ai/agent-plugins/lifecycle';
 import type { AgentPluginLayout, AgentPluginLifecycleRequired, InstalledAgentPlugin } from '@jini-ai/agent-plugins/lifecycle';
 import { createNodeAgentPluginEffects } from '@jini-ai/agent-plugins/lifecycle/node';
-import { createNodeSkillFilesystem, createSkillInstaller, createSkillLayout, createYauzlSkillArchiveReader, validateSkillMarkdown, validateSkillPath } from '@jini-ai/agentic/skills/install';
+import { createNodeSkillFilesystem, createSkillInstaller, createSkillLayout, createYauzlSkillArchiveReader, SkillInputError, validateSkillMarkdown, validateSkillPath } from '@jini-ai/agentic/skills/install';
 import type { SkillZipSdkPort, YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import { createPluginContributionRegistry } from '@jini-ai/plugins/host';
 import type { DefinedPlugin, ManifestHostPorts, PluginActivationRepoPort, PluginTierPolicy } from '@jini-ai/plugins/host';
 import { sitePluginRoot, snapshotPluginModuleGraph, snapshotSitePluginPackage } from '@jini-ai/plugins/host/node';
-import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
+import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
-import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
+import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, capabilityEnvelopeSchema, idSchema } from '@open-marketing/contracts';
 import { createSqlAddonRepository } from '../addons.js';
 import { withConversionSettings } from '../integrations.js';
 import { createPluginService, addonBoundary, addonFailure } from '@open-marketing/plugins';
@@ -25,8 +25,8 @@ import type { AddonDescription, AddonPackageAdapter, PreparedAddon } from '@open
 import { addonAgentArchiveReader, decodeAddonUpload } from '../addon-upload.js';
 import type { AddonFiles } from '../addon-upload.js';
 import { createExecutablePluginHost, executablePackageRoot } from '../plugin-host.js';
-import { createExternalMcpStore } from '../external-mcp.js';
-import type { ExternalMcpSessions } from '../external-mcp.js';
+import { createExternalMcpStore, mcpSessionUnavailable, parseAgentPluginRoster } from '../external-mcp.js';
+import type { ExternalMcpConnection, ExternalMcpSessions } from '../external-mcp.js';
 import { createChartAssets, handleChartAssetRequest } from '../inbound/chart-assets.js';
 import type { HttpRequest } from '../ports.js';
 import type { InspectableAddons } from '../inbound/addons.js';
@@ -54,10 +54,10 @@ export type AddonEffects = ReturnType<typeof createNodeAddonEffects>;
 /** One binding per authenticated owner/workspace. The hash binds both identity fields into paths.
  * No filesystem/network work at construction. start seeds bundled packages with declared activation
  * and restores persisted operator choices; dispose closes runtimes without changing those choices.
- * @example const binding = bindServerAddons({ context, db, stateRoot, projectRoot, clock, effects, observer, yamlReader, sessions });
+ * @example const binding = bindServerAddons({ context, db, unit, stateRoot, projectRoot, clock, effects, observer, yamlReader, sessions, audit, runningJobs });
  * @complexity <=1000 catalog entries, <=100 MCP rows; no vendor calls on disabled bundled load.
  */
-export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; stateRoot: string; projectRoot: string;
+export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
     clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort; runningJobs: AddonDependencies['runningJobs'] }) {
     const scopeId = scopeKey({ context: required.context });
     const root = join(required.stateRoot, 'addons', scopeId);
@@ -67,8 +67,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const externalMcp = createExternalMcpStore(required);
     const layout = createAgentPluginLayout({ root: join(root, 'agent-plugins') });
     const world = layout.forWorkspace({ workspaceId: scopeId });
+    // The service's workspace mutation guard gives one update ownership of the Jini callback.
+    let publishUpdate: ((input: { installed: InstalledAgentPlugin }) => Promise<void>) | undefined;
     const provisioning: AgentPluginLifecycleRequired['mcpProvisioning'] = {
-        async provision({ installed }) { await provisionInstalled({ installed }); },
+        async provision(input) { await publishUpdate?.(input); },
         async setEnabled({ pluginId, enabled }) { checked({ result: await externalMcp.setPluginEnabled({ context: required.context, pluginId, enabled }) }); },
         async remove({ pluginId }) { checked({ result: await externalMcp.removePlugin({ context: required.context, pluginId }) }); },
         async notifyRosterChanged() { /* Source discovery reads the current catalog; no second registry. */ },
@@ -165,7 +167,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             const entryPath = 'io.github.ainsep.openmarketing/dist/index.mjs';
             const entryUrl = plugin.files.includes(entryPath) ? pathToFileURL(await lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath })).href : undefined;
             return { enabled: true, bundled: record.origin === 'bundled', revision: plugin.archiveDigest,
-                admitted, metadata: await withConversionSettings({ ...input, db: required.db, metadata }), entryUrl, capabilities,
+                admitted, metadata: await withConversionSettings({ ...input, db: required.db, metadata: metadata.hostedMcp === true
+                    ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata }), entryUrl, capabilities,
                 effects: addonToolEffectsSchema.parse([...new Set(await agentEffects({ plugin, manifest }))]) };
         },
         // Coordinator selects this only after the existing owner cookie/origin authentication.
@@ -185,12 +188,12 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             const chartIds = (await bundledSourceEntries({ effects: required.effects, path: join(required.projectRoot, 'content', 'plugins') }))
                 .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
             for (const id of chartIds) { builtInCharts.add(id); await seedChartPlugin({ id }); }
-            await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
+            const bundled = await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
                 sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
-            const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
-            const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
-            for (const plugin of installed) await seedSummary({ plugin, enabled: activation.plugins[plugin.pluginId]?.enabled === true });
-            for (const addon of await repo.list({ context: required.context })) await restore({ addon });
+            await restoreAgentPlugins({ bundled });
+            for (const addon of await repo.list({ context: required.context })) {
+                if (addon.kind !== 'agent-plugin') await restore({ addon });
+            }
             return { ok: true, value: undefined };
         } }),
         dispose: () => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.dispose', run: async () => {
@@ -266,14 +269,6 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         if (scopeKey(input) !== scopeId) throw new Error('Add-on scope mismatch');
     }
 
-    /** Jini resolves immutable packages; metadata and skills never expose their package roots. */
-    async function installedPlugin(input: { id: string }): Promise<InstalledAgentPlugin> {
-        const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
-        const found = installed.find(plugin => plugin.pluginId === input.id);
-        if (!found) throw new Error('Agent plugin missing');
-        return found;
-    }
-
     /** Resolve the catalog's current revision, including uploads. Old digest directories cannot win.
      * @complexity One bounded catalog read when no row was supplied, <=1000 rows; no activation or module loading.
      */
@@ -289,7 +284,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     /** Match the raw bundled digest or Jini's digest of an uploaded catalog revision. */
     function findCredentialPackage(input: { row: AddonSummary; installed: readonly InstalledAgentPlugin[] }): InstalledAgentPlugin | undefined {
         const uploadDigest = createHash('sha256').update(Buffer.from(input.row.revision, 'hex')).digest('hex');
-        return input.installed.find(plugin => plugin.pluginId === input.row.id && [input.row.revision, uploadDigest].includes(plugin.archiveDigest));
+        const matches = input.installed.filter(plugin => plugin.pluginId === input.row.id && [input.row.revision, uploadDigest].includes(plugin.archiveDigest));
+        return matches.length === 1 ? matches[0] : undefined;
     }
 
     /** No-follow bounded binary filesystem effect; no absolute or symlink paths leave the package. */
@@ -324,23 +320,95 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 
     /** Missing declarations grant no capabilities; present but invalid metadata still fails closed. */
     async function agentCapabilities(input: { plugin: InstalledAgentPlugin; metadata: Record<string, unknown> }) {
-        const path = 'io.github.ainsep.openmarketing/capabilities.json';
         const provides = input.metadata.provides;
-        if (!input.plugin.files.includes(path)) {
+        if (!input.plugin.files.includes(capabilityPath)) {
             if (input.metadata.hostedMcp === true) return { admitted: input.metadata.admitted === true, capabilities: [] };
             const modelOnly = Array.isArray(provides) && provides.length === 1 && provides[0] === 'model';
             return { admitted: modelOnly, capabilities: [] };
         }
-        const text = Buffer.from(await credentialFile({ plugin: input.plugin, path, maxBytes: 65536 })).toString('utf8');
-        return z.object({ admitted: z.boolean(), capabilities: z.array(z.unknown()).max(100) }).parse(JSON.parse(text));
+        return parseAgentCapabilities({ bytes: await credentialFile({ plugin: input.plugin, path: capabilityPath, maxBytes: 65536 }) });
     }
 
-    async function provisionInstalled(input: { installed: InstalledAgentPlugin }): Promise<void> {
-        if (!input.installed.files.includes('mcp.json')) return;
-        const text = await lifecycle.readTrustedPluginFile({ plugin: input.installed, filename: 'mcp.json' });
-        const configuration = JSON.parse(text);
-        checked({ result: await externalMcp.provision({ context: required.context, pluginId: input.installed.pluginId,
-            revision: input.installed.archiveDigest, configuration }) });
+    async function installedRoster(input: { plugin: InstalledAgentPlugin }): Promise<ExternalMcpConnection[]> {
+        const { plugin } = input;
+        if (plugin.files.includes(capabilityPath)) await agentDeclarations(input);
+        const manifest = await credentialFile({ plugin, path: 'plugin.json', maxBytes: 65536 });
+        const configuration = plugin.files.includes('mcp.json')
+            ? await credentialFile({ plugin, path: 'mcp.json', maxBytes: 65536 }) : undefined;
+        return parseAgentPluginRoster({ pluginId: plugin.pluginId, revision: plugin.archiveDigest,
+            pluginManifest: JSON.parse(Buffer.from(manifest).toString('utf8')), configuration });
+    }
+
+    /** One SQL commit for the catalog revision and its complete disabled roster. */
+    async function publishAgent(input: { context: CallContext; addon: AddonSummary; connections: readonly ExternalMcpConnection[] }): Promise<void> {
+        await required.unit.transaction({ work: async ({ session }) => {
+            await createExternalMcpStore({ ...required, db: session }).replacePlugin({ ...input, pluginId: input.addon.id });
+            await createSqlAddonRepository({ db: session }).save(input);
+        } });
+    }
+
+    async function commitFreshAgent(input: { args: Parameters<AgentPluginLifecycle['installAgentPlugin']>[0];
+        publication: Parameters<typeof publishAgent>[0] }): Promise<void> {
+        const pluginId = input.publication.addon.id;
+        const archiveDigest = input.args.expectedSha256;
+        const packagesDir = world.pluginPackagesDir({ pluginId });
+        let canCompensate = false;
+        try {
+            await lifecycle.installAgentPlugin(input.args, { pruneSupersededRevisions: false, publishGuard: async ({ publish }) => {
+                if (await hasAgentPackageDigest({ effects: required.effects, lifecycle, workspaceRoot: world.root, packagesDir }))
+                    throw addonFailure({ code: 'conflict', message: 'An uncataloged Agent Plugin revision requires repair.' }).error;
+                checked({ result: await externalMcp.setPluginEnabled({ context: input.publication.context, pluginId, enabled: false }) });
+                canCompensate = true;
+                const installed = await publish();
+                await lifecycle.setAgentPluginActivation({ workspaceRoot: world.root, pluginId, enabled: false,
+                    actor: actorId({ context: input.publication.context }) });
+                await publishAgent(input.publication);
+                canCompensate = false;
+                return installed;
+            } });
+        } catch (error) {
+            const cataloged = canCompensate && (await repo.list({ context: input.publication.context }))
+                .some(row => row.kind === 'agent-plugin' && row.id === pluginId);
+            if (canCompensate && !cataloged && await lifecycle.isInstalledDigestPresent({ packagesDir, archiveDigest })) {
+                await lifecycle.uninstallAgentPlugin({ layout, workspaceId: scopeId, pluginId }, {
+                    confirmedPreview: { pluginId, archiveDigests: [archiveDigest], versions: [] },
+                });
+            }
+            refuseAgentInstall({ error });
+        }
+    }
+
+    async function commitAgentUpdate(input: { args: Parameters<AgentPluginLifecycle['installAgentPlugin']>[0]; current: InstalledAgentPlugin;
+        previous: AddonSummary; publication: Parameters<typeof publishAgent>[0] }): Promise<void> {
+        const { args, current, previous, publication } = input;
+        const { context } = publication;
+        const connections = checked({ result: await externalMcp.list({ context, pluginId: previous.id }) });
+        let published = false;
+        publishUpdate = async ({ installed }) => {
+            if (installed.pluginId !== previous.id) throw new Error('Agent Plugin identity changed');
+            if (installed.archiveDigest === args.expectedSha256) {
+                await publishAgent(publication);
+                published = true;
+            } else if (installed.archiveDigest === current.archiveDigest && published) {
+                await publishAgent({ context, addon: { ...previous, enabled: false }, connections });
+                published = false;
+            }
+        };
+        try {
+            await lifecycle.updateAgentPlugin({ ...args, pluginId: current.pluginId,
+                expectedOldDigest: current.archiveDigest, actor: actorId({ context }), snapshotSettings: async () => ({}) });
+        } catch (error) {
+            // Jini restores bytes first. Never reopen the catalog or sessions against a mismatched revision.
+            const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
+            const matching = installed.filter(plugin => plugin.pluginId === previous.id);
+            const catalog = (await repo.list({ context })).find(row => row.kind === 'agent-plugin' && row.id === previous.id);
+            const expectedRevision = published ? publication.addon.revision : previous.revision;
+            if (catalog?.revision !== expectedRevision || matching.length !== 1 || matching[0].archiveDigest !== current.archiveDigest)
+                refuseAgentInstall({ error });
+            if (published) await publishAgent({ context, addon: { ...previous, enabled: false }, connections });
+            await restoreAgent({ addon: previous, plugin: matching[0] });
+            refuseAgentInstall({ error });
+        } finally { publishUpdate = undefined; }
     }
 
     function agentAdapter(): AddonPackageAdapter {
@@ -365,33 +433,37 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                     if (/\.(svg|png)$/.test(path)) return !credentialIcon({ path, digest, bytes: asset }).ok;
                     return asset.byteLength > 262144 || createHash('sha256').update(asset).digest('hex') !== digest;
                 })) throw addonFailure({ code: 'invalid_input', message: 'Check plugin.json credentialCards and credentialAssets. Include every declared asset with matching bytes and type.' }).error;
+                parseAgentCapabilities({ bytes: input.files.get(capabilityPath) });
                 const archive = Buffer.from(input.revision, 'hex');
                 const args = { archive, expectedSha256: createHash('sha256').update(archive).digest('hex'), archiveReader: addonAgentArchiveReader(input), layout, workspaceId: scopeId };
+                const connections = parseAgentPluginRoster({ pluginId: fields.data.name, revision: args.expectedSha256,
+                    configuration: input.files.get('mcp.json'), pluginManifest: manifest });
                 // Preview owns Jini's full format/identity validation, including bounded staging cleanup.
                 const preview = await lifecycle.installAgentPlugin(args, { previewOnly: true }).catch(error => refuseAgentInstall({ error }));
                 if (await lifecycle.isAgentPluginRecordedAsBundled({ workspaceRoot: world.root, pluginId: preview.pluginId }))
                     throw addonFailure({ code: 'conflict', message: 'Bundled plugins are managed by the host.' }).error;
                 const previous = (await repo.list(input)).find(row => row.kind === 'agent-plugin' && row.id === preview.pluginId);
+                if (previous && fields.data.version === undefined)
+                    throw addonFailure({ code: 'conflict', message: 'Set an explicit version in plugin.json to update this plugin.' }).error;
                 const current = previous ? await credentialPackage({ pluginId: previous.id, catalog: previous }) : undefined;
                 if (current && planAgentPluginUpdate({ installed: current, candidate: preview }).action === 'downgrade-refused')
                     throw addonFailure(agentDowngrade).error;
                 const summary = agentSummary({ plugin: preview, enabled: false, revision: input.revision });
-                return { summary, async commit() {
-                    const installed = current ? (await lifecycle.updateAgentPlugin({ ...args, pluginId: current.pluginId,
-                        expectedOldDigest: current.archiveDigest, actor: actorId({ context: input.context }),
-                        snapshotSettings: async () => ({}) }).catch(error => refuseAgentInstall({ error }))).plugin
-                        : await lifecycle.installAgentPlugin(args).catch(error => refuseAgentInstall({ error }));
-                    await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: installed.pluginId, enabled: false, actor: actorId({ context: input.context }) });
-                    await provisionInstalled({ installed });
+                return { summary, async commit({ previous }) {
+                    const publication = { context: input.context, addon: summary, connections };
+                    if (current && previous) await commitAgentUpdate({ args, current, previous, publication });
+                    else await commitFreshAgent({ args, publication });
+                    return 'catalog-published';
                 } };
             },
             async setEnabled(input) {
-                if (!input.enabled) checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId: input.addon.id, enabled: false }) });
-                const installed = await installedPlugin({ id: input.addon.id });
+                const pluginId = input.addon.id;
+                if (!input.enabled) checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId, enabled: false }) });
+                const connections = input.enabled ? await installedRoster({ plugin: await credentialPackage({ pluginId, catalog: input.addon }) }) : [];
+                if (input.enabled) await publishAgent({ ...input, addon: { ...input.addon, enabled: false }, connections });
                 await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: input.addon.id, enabled: input.enabled, actor: actorId({ context: input.context }) });
                 if (input.enabled) {
-                    await provisionInstalled({ installed });
-                    checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId: input.addon.id, enabled: true }) });
+                    checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId, enabled: true }) });
                 }
             },
             async remove(input) {
@@ -401,7 +473,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             async describe(input) {
                 const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: input.addon.id });
                 if (activation.verdict !== 'active') throw new Error('Agent plugin inactive');
-                const plugin = await installedPlugin({ id: input.addon.id });
+                const plugin = await credentialPackage({ pluginId: input.addon.id, catalog: input.addon });
                 const manifest = JSON.parse(await lifecycle.readTrustedPluginFile({ plugin, filename: 'plugin.json' }));
                 const effects = await agentEffects({ plugin, manifest });
                 const skills = plugin.skills.map(skill => ({ name: skill.name, description: 'Load instructions for ' + skill.name }));
@@ -429,8 +501,12 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return {
             async prepare(input) {
                 const files = [...input.files].map(([path, bytes]) => ({ path, contentBase64: Buffer.from(bytes).toString('base64') }));
-                const prepared = await skillInstaller.prepareSkillInstall({ workspaceId: scopeId, files });
-                if ((await skillInstaller.listManagedSkills({ workspaceId: scopeId })).some(row => row.toolId === prepared.toolId)) throw new Error('Skill already installed');
+                const prepared = await skillInstaller.prepareSkillInstall({ workspaceId: scopeId, files }).catch(error => {
+                    const message = error instanceof SkillInputError ? skillFieldDiagnostics.get(error.message) : undefined;
+                    throw message ? addonFailure({ code: 'invalid_input', message }).error : error;
+                });
+                if ((await skillInstaller.listManagedSkills({ workspaceId: scopeId })).some(row => row.toolId === prepared.toolId))
+                    throw addonFailure({ code: 'conflict', message: 'Uninstall the existing skill before uploading revised bytes.' }).error;
                 return { summary: { id: prepared.toolId, kind: 'skill', name: prepared.name, description: prepared.description,
                     version: '1', enabled: false, revision: input.revision }, async commit() {
                     await skillInstaller.commitSkillInstall({ workspaceId: scopeId, prepared });
@@ -451,12 +527,72 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         };
     }
 
-    async function seedSummary(input: { plugin: InstalledAgentPlugin; enabled: boolean }): Promise<void> {
-        const previous = (await repo.list({ context: required.context })).find(row => row.kind === 'agent-plugin' && row.id === input.plugin.pluginId);
-        if (previous && !await lifecycle.isAgentPluginRecordedAsBundled({ workspaceRoot: world.root, pluginId: input.plugin.pluginId })) return;
-        if (previous?.revision === input.plugin.archiveDigest) return;
-        await provisionInstalled({ installed: input.plugin });
-        await repo.save({ context: required.context, addon: agentSummary({ ...input, enabled: previous?.enabled ?? input.enabled, revision: input.plugin.archiveDigest }) });
+    async function restoreAgentPlugins(input: { bundled: ReadonlyMap<string, string> }): Promise<void> {
+        const { context, effects } = required;
+        const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
+        const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
+        const rows = (await repo.list({ context })).filter(row => row.kind === 'agent-plugin');
+        const catalog = new Map(rows.map(row => [row.id, row]));
+        for (const plugin of installed) {
+            const record = activation.plugins[plugin.pluginId];
+            if (record?.origin !== 'bundled' || input.bundled.get(plugin.pluginId) !== plugin.archiveDigest) continue;
+            const previous = catalog.get(plugin.pluginId);
+            if (previous?.revision === plugin.archiveDigest) continue;
+            catalog.set(plugin.pluginId, agentSummary({ plugin, enabled: previous?.enabled ?? record.enabled, revision: plugin.archiveDigest }));
+        }
+        for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }) });
+        const directories = await bundledSourceEntries({ effects, path: world.root });
+        const unlisted = directories.filter(entry => entry.isDirectory() && isAgentPluginName({ value: entry.name }) && !catalog.has(entry.name));
+        for (const { name: pluginId } of unlisted) {
+            const packagesDir = join(world.root, pluginId, 'package', 'sha256');
+            if (!await hasAgentPackageDigest({ effects, lifecycle, workspaceRoot: world.root, packagesDir })) continue;
+            checked({ result: await externalMcp.setPluginEnabled({ context, pluginId, enabled: false }) });
+            reportAgentRestore({ outcome: 'uncataloged_package' });
+        }
+    }
+
+    /** Isolate a package declaration or session failure. SQL and workspace activation errors propagate. */
+    async function restoreAgent(input: { addon: AddonSummary; plugin: InstalledAgentPlugin | undefined }): Promise<void> {
+        const { addon, plugin } = input;
+        const { context } = required;
+        const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: addon.id });
+        const connections = plugin && await installedRoster({ plugin }).catch(() => undefined);
+        if (!connections || activation.verdict === 'undetermined') {
+            await quarantineAgent({ addon });
+            return;
+        }
+        checked({ result: await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: false }) });
+        await publishAgent({ context, addon, connections });
+        try {
+            await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: addon.id, enabled: addon.enabled, actor: actorId({ context }) });
+        } catch (error) {
+            if (!(error instanceof AgentPluginHostIncompatibleError)) throw error;
+            await quarantineAgent({ addon });
+            return;
+        }
+        if (!addon.enabled) return;
+        const enabled = await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: true });
+        if (!enabled.ok && enabled.error.message === mcpSessionUnavailable) await quarantineAgent({ addon });
+        else checked({ result: enabled });
+    }
+
+    async function quarantineAgent(input: { addon: AddonSummary }): Promise<void> {
+        const { context } = required;
+        const { addon } = input;
+        try { await repo.save({ context, addon: { ...addon, enabled: false } }); }
+        finally { checked({ result: await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: false }) }); }
+        const workspaceRoot = world.root;
+        await lifecycle.assertAgentPluginActivationsWritable({ workspaceRoot });
+        const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot, pluginId: addon.id });
+        if (activation.verdict === 'active')
+            await lifecycle.setAgentPluginActivation({ workspaceRoot, pluginId: addon.id, enabled: false, actor: actorId({ context }) });
+        reportAgentRestore({ outcome: 'package_disabled' });
+    }
+
+    function reportAgentRestore(input: { outcome: 'uncataloged_package' | 'package_disabled' }): void {
+        const { correlationId, traceId, runId } = required.context;
+        try { required.observer.observe({ operation: 'addons.agent-plugin.restore', outcome: input.outcome, correlationId, traceId, runId }); }
+        catch { /* Observation cannot change boot admission. */ }
     }
 
     /** Boot restores enabled runtimes; a failed restore closes catalog authority and reports failure. */
@@ -472,6 +608,24 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 
 type AgentPluginLifecycle = ReturnType<typeof createAgentPluginLifecycle>;
 const agentDowngrade = { code: 'conflict', message: 'Choose a newer plugin version. Downgrades are refused.' } as const;
+const capabilityPath = 'io.github.ainsep.openmarketing/capabilities.json';
+const agentCapabilitiesSchema = z.object({ admitted: z.boolean(),
+    capabilities: z.array(z.union([idSchema, capabilityEnvelopeSchema.partial({ pluginDigest: true })])).max(100) });
+const skillFieldDiagnostics = new Map([
+    ['SKILL.md must have valid YAML frontmatter.', 'Use valid YAML frontmatter in SKILL.md.'],
+    ['SKILL.md must have YAML frontmatter with a name and description.', 'Provide a name and a nonempty description in SKILL.md frontmatter.'],
+    ['Skill name must use lowercase letters, digits and single hyphens (1–64 characters).', 'Use 1–64 lowercase letters, digits, or single hyphens in the SKILL.md name.'],
+    ['Skill description exceeds 1024 characters.', 'Keep the SKILL.md description within 1024 characters.'],
+]);
+
+/** Same bounded declaration format for uploaded bytes and installed state. */
+function parseAgentCapabilities(required: { bytes: Uint8Array | undefined }) {
+    if (!required.bytes) return { admitted: false, capabilities: [] };
+    if (required.bytes.byteLength > 65536)
+        throw addonFailure({ code: 'invalid_input', message: 'Keep capabilities.json within 64 KiB.' }).error;
+    try { return agentCapabilitiesSchema.parse(JSON.parse(Buffer.from(required.bytes).toString('utf8'))); }
+    catch { throw addonFailure({ code: 'invalid_input', message: 'Check admitted and capability entries in capabilities.json.' }).error; }
+}
 
 /** Jini errors may include manifest values or local paths. Forward only fixed OM diagnostics. */
 function refuseAgentInstall(required: { error: unknown }): never {
@@ -499,7 +653,7 @@ const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cac
  * @complexity O(selected source bytes + files log files), <=1000 packages, <=32 MiB/package.
  */
 async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout;
-    workspaceId: string; sourceRoot: string; effects: AddonEffects }): Promise<void> {
+    workspaceId: string; sourceRoot: string; effects: AddonEffects }): Promise<ReadonlyMap<string, string>> {
     const world = required.layout.forWorkspace({ workspaceId: required.workspaceId });
     const migration = await required.lifecycle.migratePluginLayout({ workspaceId: required.workspaceId });
     if (!migration.complete) throw new Error('Bundled plugin layout migration incomplete');
@@ -514,18 +668,31 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
         const archive = Buffer.from(source.revision, 'hex');
         const archiveDigest = createHash('sha256').update(archive).digest('hex');
         const packagesDir = world.pluginPackagesDir({ pluginId: source.pluginId });
-        const packageRoot = await required.lifecycle.assertContainedOnDisk({ packageRoot: world.root,
+        const bundled = await required.lifecycle.isAgentPluginRecordedAsBundled({ workspaceRoot: world.root, pluginId: source.pluginId });
+        if (!bundled && await hasAgentPackageDigest({ ...required, workspaceRoot: world.root, packagesDir })) continue;
+        await required.lifecycle.assertContainedOnDisk({ packageRoot: world.root,
             entryPath: relative(world.root, join(packagesDir, archiveDigest)) });
-        if (await required.lifecycle.isInstalledDigestPresent({ packagesDir, archiveDigest })) {
-            await required.lifecycle.indexInstalledRoot({ packageRoot, archiveDigest });
-        } else {
+        if (!await required.lifecycle.isInstalledDigestPresent({ packagesDir, archiveDigest })) {
             await required.lifecycle.installAgentPlugin({ archive, expectedSha256: archiveDigest,
-                archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId });
+                archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId }, { pruneSupersededRevisions: false });
         }
         await required.lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: world.root, pluginId: source.pluginId }, { enabled: source.enabled });
         seeded.push({ pluginId: source.pluginId, archiveDigest });
     }
     await required.lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: world.root, seeded });
+    return new Map(seeded.map(plugin => [plugin.pluginId, plugin.archiveDigest]));
+}
+
+/** Find even an unindexable orphan. An unsafe package path is occupied and cannot be adopted. */
+async function hasAgentPackageDigest(required: { effects: AddonEffects; lifecycle: AgentPluginLifecycle; workspaceRoot: string; packagesDir: string }): Promise<boolean> {
+    try {
+        const path = await required.lifecycle.assertContainedOnDisk({ packageRoot: required.workspaceRoot, entryPath: relative(required.workspaceRoot, required.packagesDir) });
+        const entries = await bundledSourceEntries({ effects: required.effects, path });
+        return entries.some(entry => /^[a-f0-9]{64}$/.test(entry.name));
+    } catch (error) {
+        if (error instanceof PackagePathViolation) return true;
+        throw error;
+    }
 }
 
 /** Builds a bounded upload from portable package content, excluding development source/output.

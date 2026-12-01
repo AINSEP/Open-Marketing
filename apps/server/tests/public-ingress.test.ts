@@ -1,5 +1,12 @@
+import { createServer, request as nodeRequest } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { encodeCampaignKey } from '@open-marketing/contracts';
 import type { Outcome } from '@open-marketing/contracts';
+import { createMemoryWebEventRepo, createWebEventService } from '@open-marketing/web-events';
+import { createMemoryWorkspaceRepo } from '@open-marketing/workspaces';
+import { createVisitTokens, observedCampaignMembership } from '../src/composition/identity.js';
+import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handlePublicRequest, omConsentBanner, OM_CONSENT_POLICY } from '../src/inbound/public.js';
 
 const scope = { ownerId: 'owner', workspaceId: 'workspace' };
@@ -102,6 +109,49 @@ describe('consent receipt endpoint', () => {
 
 describe('landing collection', () => {
     const collect = ({ body }: { body: unknown }, optional: { headers?: Record<string, string> } = {}) => ({ method: 'POST', path: '/c', headers: { host: 'localhost:7', ...(optional.headers ?? { cookie: grant() }) }, body });
+    it('scoped paid ingress returns accepted after storage with or without verified membership', async () => {
+        const scope = { ownerId: 'owner', workspaceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' };
+        const scoped = { ...context, scope, principal: { kind: 'service' as const, serviceId: 'public-ingress' } };
+        const key = { pluginId: 'fixture-ads', accountId: 'account', vendorCampaignId: 'paid-campaign' };
+        const encoded = encodeCampaignKey({ key });
+        if (!encoded.ok) throw new Error('Invalid fixture campaign key');
+        const connectionId = 'connection';
+        const accounts = createMemoryWorkspaceRepo({ workspaces: [scope], connections: [{ scope, connectionId }],
+            bindings: [{ id: 'binding', scope, connectionId, pluginId: key.pluginId, externalAccountId: key.accountId }] });
+        const find = vi.spyOn(accounts, 'find');
+        const state = vi.fn(async () => ({ admitted: true, enabled: true }));
+        const observedCampaigns = vi.fn(async (): Promise<Outcome<readonly typeof key[]>> => ok({ value: [key] }));
+        const membership = observedCampaignMembership({ accounts, state, metrics: { observedCampaigns } });
+        const ids = { next: () => randomUUID() };
+        const visits = createVisitTokens({ key: Buffer.alloc(32, 1), ids, clock });
+        const webRepo = createMemoryWebEventRepo({ clock });
+        const saved = vi.spyOn(webRepo, 'recordTouch');
+        const webEvents = createWebEventService({ repo: webRepo, tokens: visits.tokens, clock, ids, observedCampaigns: membership,
+            collectionAuthority: { async assess() { return ok({ value: { allowed: true } }); } } });
+        const record = vi.spyOn(webEvents, 'recordTouch');
+        const s = services({ context: scoped, identity: { webRepo, webEvents }, visits });
+        const properties = { utm_source: key.pluginId, utm_medium: 'paid', om_a: key.accountId, utm_id: key.vendorCampaignId };
+        const send = async (required: { id: string; expected: string | null; properties?: Record<string, string> }) => {
+            const result = await call({ s, request: collect({ body: landing({ eventId: required.id, properties: required.properties ?? properties }) }) });
+            expect(result).toMatchObject({ status: 202, body: { ok: true, value: { accepted: true } } });
+            expect(await record.mock.results.at(-1)?.value).toMatchObject({ ok: true, value: { campaignId: required.expected } });
+            expect(await saved.mock.results.at(-1)?.value).toMatchObject({ ok: true, value: { eventId: required.id } });
+        };
+
+        await send({ id: 'verified', expected: encoded.value });
+        expect(find).toHaveBeenCalledWith({ context: { ...scoped, principal: { kind: 'owner', ownerId: scope.ownerId } },
+            pluginId: key.pluginId, externalAccountId: key.accountId }, undefined);
+        expect(observedCampaigns).toHaveBeenCalledWith({ context: scoped, keys: [key] }, undefined);
+        await send({ id: 'unbound', expected: null, properties: { ...properties, om_a: 'unbound' } });
+        await send({ id: 'noncanonical', expected: null, properties: { ...properties, utm_medium: 'paid_social' } });
+        state.mockResolvedValueOnce({ admitted: false, enabled: true });
+        await send({ id: 'unadmitted', expected: null });
+        expect(observedCampaigns).toHaveBeenCalledTimes(1);
+        observedCampaigns.mockResolvedValueOnce(ok({ value: [] }));
+        await send({ id: 'unobserved', expected: null });
+        observedCampaigns.mockRejectedValueOnce(new Error('Fixture projection outage'));
+        await send({ id: 'projection-outage', expected: null });
+    });
     it('maps boundary failures to unavailable/conflict/forbidden/invalid statuses', async () => {
         for (const [code, status] of [['unavailable', 503], ['conflict', 409], ['forbidden', 403], ['invalid_input', 400]] as const) {
             const s = services({ links: { resolve: async () => fail({ code: code }) } });
@@ -178,6 +228,44 @@ describe('hosted forms', () => {
         const broken = services({ forms: { forms: { renderHostedForm: async () => fail({ code: 'unavailable' }) }, publications: {} } });
         expect((await call({ s: broken, request: { method: 'GET', path: '/f/lead' } })).status).toBe(503);
     });
+    it('renders a same-origin native form that posts while null and foreign origins fail', async () => {
+        const renderHostedForm = async () => ok({ value: { html: '<form method="post" action="/f/lead">'
+            + '<input name="email" type="email"><input name="om_publication" value="pub" type="hidden">'
+            + '<input name="_attempt" value="native-attempt" type="hidden"><button>Submit</button></form>' } });
+        const defaults = services();
+        const s = services({ forms: { ...defaults.forms, forms: { ...defaults.forms.forms, renderHostedForm } } });
+        const publicOrigin = 'https://public.example';
+        const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, publicOrigin, ids: { next: () => 'request' },
+            observer: { observe() {} }, effects: { createServer, schedule: () => () => {} } });
+        expect(await listener.start({ handle: request => call({ s, request: { ...request }, publicOrigin }) })).toMatchObject({ ok: true });
+        const send = (required: { body?: URLSearchParams; origin?: string } = {}) =>
+            new Promise<{ status?: number; policy?: string | string[]; body: string }>((resolve, reject) => {
+                const data = required.body?.toString();
+                const headers = { host: new URL(publicOrigin).host, accept: 'text/html',
+                    ...(data ? { origin: required.origin, 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(data) } : {}) };
+                const request = nodeRequest(listener.origin({}) + '/f/lead', { method: required.body ? 'POST' : 'GET', headers, agent: false }, async response => {
+                    try {
+                        const chunks: string[] = [];
+                        response.setEncoding('utf8');
+                        for await (const chunk of response) chunks.push(chunk);
+                        resolve({ status: response.statusCode, policy: response.headers['referrer-policy'], body: chunks.join('') });
+                    } catch (error) { reject(error); }
+                });
+                request.on('error', reject);
+                request.end(data);
+            });
+        try {
+            const page = await send();
+            expect(page).toMatchObject({ status: 200, policy: 'same-origin' });
+            expect(page.body).toContain('<form method="post" action="/f/lead">');
+            const body = new URLSearchParams({ email: 'native@example.test' });
+            for (const match of page.body.matchAll(/name="(om_publication|_attempt)" value="([^"]+)"/g)) body.set(match[1], match[2]);
+            expect(await send({ origin: publicOrigin, body })).toMatchObject({ status: 202, body: expect.stringContaining('<h1>Received</h1>') });
+            expect(await send({ origin: 'null', body })).toMatchObject({ status: 403 });
+            expect(await send({ origin: 'https://foreign.example', body })).toMatchObject({ status: 403 });
+            expect(s.forms.forms.submitPublic).toHaveBeenCalledTimes(1);
+        } finally { await listener.stop({}); }
+    });
     it('answers 404 for an unknown publication and passes the failure of the lookup through', async () => {
         const none = services({ forms: { forms: {}, publications: { findBySlug: async () => ok({ value: null }) } } });
         expect((await call({ s: none, request: post({}) })).status).toBe(404);
@@ -198,11 +286,13 @@ describe('hosted forms', () => {
         expect(await call({ s, request: post({ agree: 'maybe' }) })).toMatchObject({ status: 400, body: { error: { message: 'Invalid checkbox choice' } } });
         expect(s.forms.forms.submitPublic).not.toHaveBeenCalled();
     });
-    it('submits answers with missing checkboxes false, forwards the honeypot, and honours Accept: text/html', async () => {
+    it('omits missing checkboxes, preserves explicit false, forwards the honeypot, and honours Accept: text/html', async () => {
         const s = services();
         const json = await call({ s, request: post({ email: 'a@example.test', _hp: '' }) });
         expect(json).toMatchObject({ status: 202, body: { ok: true } });
-        expect(s.forms.forms.submitPublic).toHaveBeenLastCalledWith(expect.objectContaining({ slug: 'lead', attemptId: 'attempt-1', body: { email: 'a@example.test', agree: false, _hp: '' } }));
+        expect(s.forms.forms.submitPublic).toHaveBeenLastCalledWith(expect.objectContaining({ slug: 'lead', attemptId: 'attempt-1', body: { email: 'a@example.test', _hp: '' } }));
+        expect((await call({ s, request: post({ email: 'a@example.test', agree: 'false' }) })).status).toBe(202);
+        expect(s.forms.forms.submitPublic).toHaveBeenLastCalledWith(expect.objectContaining({ body: { email: 'a@example.test', agree: false } }));
         const checked = await call({ s, request: post({ email: 'a@example.test', agree: 'on' }, { headers: { host: 'localhost:7', accept: 'text/html' } }) });
         expect(checked).toMatchObject({ status: 202, contentType: expect.stringContaining('text/html') });
         expect(s.forms.forms.submitPublic).toHaveBeenLastCalledWith(expect.objectContaining({ body: { email: 'a@example.test', agree: true } }));

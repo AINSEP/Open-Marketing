@@ -138,7 +138,12 @@ export function observedCampaignMembership(required: MembershipDependencies): Ob
 async function admittedCampaign(required: MembershipDependencies & { context: CallContext; key: CampaignKey }, options?: CallOptions): Promise<Outcome<boolean>> {
     const state = await required.state({ context: required.context, pluginId: required.key.pluginId });
     if (!state?.admitted || !state.enabled) return { ok: true, value: false };
-    const found = await required.accounts.find({ context: required.context, pluginId: required.key.pluginId, externalAccountId: required.key.accountId }, options);
+    // Boot supplies the public service's fixed scope, already checked by the installed-state reader.
+    // Borrow its owner identity for this qualified lookup only.
+    const { context } = required;
+    const lookupContext: CallContext = context.principal.kind === 'service' && context.principal.serviceId === 'public-ingress'
+        ? { ...context, principal: { kind: 'owner', ownerId: context.scope.ownerId } } : context;
+    const found = await required.accounts.find({ context: lookupContext, pluginId: required.key.pluginId, externalAccountId: required.key.accountId }, options);
     if (!found.ok) return found;
     const binding = found.value;
     return { ok: true, value: binding !== null && binding.externalAccountId === required.key.accountId

@@ -7,6 +7,7 @@ import { boundRecord, checkCancelled, existingDraft, existingProposal, getInputS
 import { neutralCampaignRecordSchema, saveNeutralCampaignSchema, type NeutralCampaignRecord } from "../neutral-launch.js";
 
 interface Dependencies { db: CampaignSqlPort; observer?: ObserverPort }
+const neutralKeyPrefix = "neutral-campaign-";
 const recordQuery = `SELECT c.campaign_id, c.operation_id, c.record_json, (SELECT r.observation_json FROM campaign_revision r
  WHERE r.owner_id=c.owner_id AND r.workspace_id=c.workspace_id AND r.campaign_id=c.campaign_id
  ORDER BY r.revision DESC LIMIT 1) AS observation_json FROM campaign c
@@ -42,15 +43,17 @@ export function createSqlCampaignRepo(required: { db: CampaignSqlPort }, optiona
       const parsed = parseBoundary({ schema: listInputSchema, input });
       if (!parsed.ok) return parsed;
       const { context, query } = parsed.value;
-      const result = await dependencies.db.query({ text: recordQuery.replace("c.campaign_id=$3", "c.campaign_id>$3 AND c.campaign_id NOT LIKE 'neutral-campaign-%' ORDER BY c.campaign_id LIMIT $4"),
+      const result = await dependencies.db.query({ text: recordQuery.replace("c.campaign_id=$3", "c.campaign_id>$3 ORDER BY c.campaign_id LIMIT $4"),
         values: [context.scope.ownerId, context.scope.workspaceId, query.cursor ?? "", query.limit + 1] });
-      const items: CampaignRecord[] = [];
-      for (const row of result.rows.slice(0, query.limit)) {
-        const record = decodeRecord({ context, campaignId: row.campaign_id, row });
+      const items: (CampaignRecord | NeutralCampaignRecord)[] = [];
+      const page = result.rows.slice(0, query.limit);
+      for (const row of page) {
+        const key = { context, campaignId: row.campaign_id, row };
+        const record = String(row.campaign_id).startsWith(neutralKeyPrefix) ? decodeNeutral(key) : decodeRecord(key);
         if (!record.ok) return record;
         items.push(record.value);
       }
-      return success({ value: { items, cursor: result.rows.length > query.limit ? items.at(-1)!.receipt.campaignId : null } });
+      return success({ value: { items, cursor: result.rows.length > query.limit ? String(page.at(-1)!.campaign_id) : null } });
     } }, options); },
     save(input, options) { return sqlBoundary({ dependencies, context: input?.context, operation: "campaigns.repo.save", execute: async () => {
       const parsed = parseBoundary({ schema: createInputSchema, input });
@@ -110,14 +113,20 @@ export function createSqlCampaignRepo(required: { db: CampaignSqlPort }, optiona
  * @complexity One indexed query and O(b) parsing, b<=64KiB neutral input; no remote effects. */
 async function readNeutral(required: { dependencies: Dependencies; context: CallContext; campaignId: string }): Promise<Outcome<NeutralCampaignRecord | null>> {
   const { context, campaignId: id, dependencies } = required;
+  if (!id.startsWith(neutralKeyPrefix)) return success({ value: null });
   const result = await dependencies.db.query({ text: "SELECT operation_id,record_json FROM campaign WHERE owner_id=$1 AND workspace_id=$2 AND campaign_id=$3", values: [context.scope.ownerId, context.scope.workspaceId, id] });
-  if (!result.rows[0]) return success({ value: null });
-  const parsed = parseStored({ schema: neutralCampaignRecordSchema, value: result.rows[0].record_json });
+  const row = result.rows[0];
+  return row ? decodeNeutral({ context, campaignId: id, row }) : success({ value: null });
+}
+/** Use the same identity and scope binding for direct reads and mixed list pages. */
+function decodeNeutral(required: { context: CallContext; campaignId: unknown; row: Record<string, unknown> }): Outcome<NeutralCampaignRecord> {
+  const { context, campaignId: id, row } = required;
+  const parsed = parseStored({ schema: neutralCampaignRecordSchema, value: row.record_json });
   if (!parsed.ok) return parsed;
   const record = parsed.value;
   if (record.scope.ownerId !== context.scope.ownerId || record.scope.workspaceId !== context.scope.workspaceId) return fail({ code: "forbidden", message: "Neutral scope mismatch" });
   const expected = "neutral-" + campaignId({ operationId: record.campaign.operationId });
-  if (record.campaignId !== id || id !== expected || result.rows[0].operation_id !== "neutral:" + record.campaign.operationId) return fail({ code: "conflict", message: "Neutral identity mismatch" });
+  if (record.campaignId !== id || id !== expected || row.operation_id !== "neutral:" + record.campaign.operationId) return fail({ code: "conflict", message: "Neutral identity mismatch" });
   return parsed;
 }
 /** Read the latest append-only observation and bind every nested identity to its row key.
@@ -125,6 +134,7 @@ async function readNeutral(required: { dependencies: Dependencies; context: Call
  */
 async function readRecord(required: { dependencies: Dependencies; context: CallContext; campaignId: string }): Promise<Outcome<CampaignRecord | null>> {
   const { context, campaignId, dependencies } = required;
+  if (campaignId.startsWith(neutralKeyPrefix)) return success({ value: null });
   const result = await dependencies.db.query({ text: recordQuery, values: [context.scope.ownerId, context.scope.workspaceId, campaignId] });
   const row = result.rows[0];
   if (!row) return success({ value: null });

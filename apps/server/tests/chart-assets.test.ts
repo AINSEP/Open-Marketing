@@ -9,11 +9,11 @@ import { createPluginContributionRegistry, InMemoryPluginActivationRepo } from '
 import type { AdmittedBrowserProvider, PluginDiscoveryRecord, PluginManifest } from '@jini-ai/plugins/host';
 import { admitBrowserProviderAssets, verifyPluginSnapshotIntegrity, snapshotSitePluginPackage, snapshotPluginModuleGraph } from '@jini-ai/plugins/host/node';
 import type { CallContext } from '@open-marketing/contracts';
-import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { createChartAssets, handleChartAssetRequest } from '../src/inbound/chart-assets.js';
 import type { ExecutablePluginHostDependencies } from '../src/plugin-host.js';
 import { createExecutablePluginHost, executablePackageRoot, retainOmChartProviders } from '../src/plugin-host.js';
 import { executableHostPorts, bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
+import { bindServerDatabase } from '../src/composition/database.js';
 import Database from 'better-sqlite3';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
@@ -247,15 +247,10 @@ it('seeds all three chart plugins disabled and preserves their revisions on rest
     let binding: ReturnType<typeof bindServerAddons> | undefined;
     try {
         native.exec(await fs.readFile(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8'));
-        const db: CredentialSqlPort = { async query<Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) {
-            const statement = native.prepare(input.text);
-            const parameters = Object.fromEntries((input.values ?? []).map((entry, index) => [String(index + 1), entry]));
-            if (statement.reader) { const rows = statement.all(parameters) as Row[]; return { rows, rowCount: rows.length }; }
-            return { rows: [], rowCount: statement.run(parameters).changes };
-        } };
+        const { workspace: db, unit } = bindServerDatabase({ native, context, observer });
         const clock = { now: () => 1000 }; const loadModule = vi.fn(async () => ({ definition: { setup() {} } }));
         const effects = createNodeAddonEffects({ clock, ids: { next: () => 'fixture-id' }, loadModule });
-        const dependencies = { context, db, stateRoot: root, projectRoot: root, clock, effects, observer,
+        const dependencies = { context, db, unit, stateRoot: root, projectRoot: root, clock, effects, observer,
         audit: { async record() { return { ok: true as const, value: undefined }; } },
         async runningJobs() { return { ok: true as const, value: 0 }; },
             yamlReader: { read({ yaml }: { yaml: string }) { return JSON.parse(yaml); } }, sessions: { async reload() {}, async close() {} } };

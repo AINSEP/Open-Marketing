@@ -40,17 +40,33 @@ it("default-exports a valid Jini module and signs a fixture send from install se
   expect(requests[0]!.request).toMatchObject({ url: "https://email.us-east-1.amazonaws.com/v2/email/outbound-emails",
     headers: { authorization: expect.stringContaining("Credential=" + credential.accessKeyId), "x-amz-date": new Date(now).toISOString().replace(/[:-]|\.\d{3}/g, "") } });
 });
-it("refuses missing default settings or clock before HTTP, including sendBatch", async () => {
+it("uses the saved region and explicit From on the installed send-only module", async () => {
+  const requests: ReturnType<typeof mailFixture>["requests"] = [];
+  const ctx = createMailAdapterContext({ credential: { token: JSON.stringify({ ...credential, region: "eu-west-1" }) }, kit: { httpClient: { async send(input) {
+    requests.push(input);
+    return { status: 200, headers: {}, bodyText: JSON.stringify({ MessageId: "send-only-message" }) };
+  } } } }, { now: () => new Date(now) });
+  const sender = mailProvider.create(ctx);
+  expect(sender.capabilities({}).supportsWebhookFeedback).toBe(false);
+  expect(await sender.send({ ...mailInput, message: { ...mailInput.message, from: { email: "selected@example.net" } } })).toMatchObject({ ok: true });
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.request).toMatchObject({ method: "POST", url: "https://email.eu-west-1.amazonaws.com/v2/email/outbound-emails",
+    headers: { authorization: expect.stringContaining("/eu-west-1/ses/aws4_request") } });
+  expect(JSON.parse(String(requests[0]!.request.body))).toMatchObject({ FromEmailAddress: "selected@example.net" });
+});
+it("refuses invalid send settings or a missing clock before HTTP, including sendBatch", async () => {
   let sends = 0;
   const ctx = createMailAdapterContext({ credential: { token: JSON.stringify(credential) }, kit: { httpClient: { async send() {
     sends++;
     throw new Error(credential.secretAccessKey);
   } } } }, { now: () => new Date(now), settings: configuration });
-  for (const settings of [{}, { ...configuration, region: undefined }, { ...configuration, snsTopicArn: undefined }, { ...configuration, maxSendRate: undefined }, { ...configuration, senderDomain: undefined }]) {
+  for (const settings of [{ region: "invalid" }, { region: "eu-west-1" }, { senderDomain: "@invalid" }]) {
     const result = await mailProvider.create({ ...ctx, settings }).send(mailInput);
     expect(result).toMatchObject({ ok: false, errorCode: "not_configured", retryable: false });
     expect(JSON.stringify(result)).not.toContain(credential.secretAccessKey);
   }
+  expect(await mailProvider.create({ ...ctx, settings: { senderDomain: "other.example.net" } }).send(mailInput))
+    .toMatchObject({ ok: false, errorCode: "invalid_sender" });
   const missingClock = mailProvider.create({ ...ctx, now: undefined });
   expect(await missingClock.send(mailInput)).toMatchObject({ ok: false, errorCode: "not_configured" });
   expect(await missingClock.sendBatch({ ...mailInput, messages: [mailInput.message] })).toMatchObject([{ ok: false, errorCode: "not_configured" }]);
@@ -64,7 +80,7 @@ it("keeps default-module credential parsing and transport errors secret-free", a
     throw new Error(secret);
   } } } }, { now: () => new Date(now), settings: configuration });
   const invalid = await mailProvider.create(ctx).send(mailInput);
-  expect(invalid).toMatchObject({ ok: false, errorCode: "unavailable" });
+  expect(invalid).toMatchObject({ ok: false, errorCode: "not_configured" });
   expect(JSON.stringify(invalid)).not.toContain(secret);
   expect(sends).toBe(0);
   const failed = await mailProvider.create({ ...ctx, credential: { token: JSON.stringify(credential) } }).send(mailInput);
