@@ -1,40 +1,49 @@
 import { z } from "zod";
-import { definePluginTools, epochSchema } from "@open-marketing/contracts";
-import type { AppError, CallOptions, Outcome, PluginCapabilityDependencies, PluginToolsFactory } from "@open-marketing/contracts";
+import { definePluginTools, epochSchema, pluginConnectionConfigurationSchema } from "@open-marketing/contracts";
+import type { AppError, CallOptions, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolsFactory } from "@open-marketing/contracts";
 import { accountSchema, configurationSchema, invocationSchema, sendersSchema, templatesSchema, whatsappBusinessTools } from "./commands.js";
 import type { WhatsAppReadCommand } from "./commands.js";
+import { accountDiscoveryTool, discoverAccounts } from "./account-discovery.js";
+import type { AccountDiscoveryInput } from "./account-discovery.js";
 import type { WhatsAppBusinessAdapter, WhatsAppConfiguration, WhatsAppDependencies, WhatsAppInvocation, WhatsAppReadResult, WhatsAppWireRequest } from "./ports.js";
 
 /** Pure discovery and parsing over the existing read schemas; declarations grant no authority. */
-export const { tools, parseTool } = definePluginTools({ tools: whatsappBusinessTools.map(tool => ({
-  name: tool.name, description: "WhatsApp Business " + tool.name, effects: ["read"], capabilityId: "whatsapp.read.v1", inputSchema: tool.inputSchema,
-})) });
+export const { tools, parseTool } = definePluginTools({ tools: [...whatsappBusinessTools.map(tool => ({
+  name: tool.name, description: "WhatsApp Business " + tool.name, effects: [tool.effect], capabilityId: "whatsapp.read.v1", inputSchema: tool.inputSchema,
+})), accountDiscoveryTool] });
 
 /** Bind standard host invocations to the existing read adapter, with call-local wait cleanup.
  * @returns An inert invoker; invalid configuration/input or a foreign connection fails before I/O.
  * @example createTools({ configuration, credentials, fetch, clock, observer, wait })
- * @complexity O(1) construction; each invoke retains one deadline and one bounded GET.
+ * @complexity O(1) construction; each invoke uses at most two bounded GETs and cleans up both deadlines.
  */
-export function createTools(required: PluginCapabilityDependencies): ReturnType<PluginToolsFactory> {
+export function createTools(required: PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>): ReturnType<PluginToolsFactory> {
   return { async invoke(invocation, options) {
-    const configuration = configurationSchema.safeParse(required.configuration);
+    const discovering = invocation.name === accountDiscoveryTool.name;
+    const schema = discovering ? configurationSchema.or(pluginConnectionConfigurationSchema) : configurationSchema;
+    const configuration = schema.safeParse(required.configuration);
     if (!configuration.success) return failure({ code: "invalid_input" });
     const connection = invocation.connection;
-    if (connection.accountId === null || connection.connectionId !== configuration.data.connectionId || connection.accountId !== configuration.data.accountId) return failure({ code: "forbidden" });
+    if (connection.connectionId !== configuration.data.connectionId || connection.accountId !== configuration.data.accountId) return failure({ code: "forbidden" });
     const command = parseTool({ name: invocation.name, input: invocation.input });
     if (!command.ok) return command;
     const timers: AbortController[] = [];
-    const dependencies: WhatsAppDependencies = { configuration: configuration.data,
-      credentials: required.credentials, fetch: required.fetch, clock: required.clock, observer: required.observer,
-      createDeadline: ({ timeoutMs }) => {
+    const dependencies = { ...required,
+      createDeadline: ({ timeoutMs }: { timeoutMs: number }) => {
         const timer = new AbortController(), deadline = new AbortController();
         timers.push(timer);
-        void required.wait({ milliseconds: timeoutMs }, { signal: timer.signal }).then(() => { if (!timer.signal.aborted) deadline.abort(); }, () => { if (!timer.signal.aborted) deadline.abort(); });
+        const expire = () => { if (!timer.signal.aborted) deadline.abort(); };
+        void required.wait({ milliseconds: timeoutMs }, { signal: timer.signal }).then(expire, expire);
         return deadline.signal;
       },
     };
     try {
-      return await createWhatsAppBusinessAdapter(dependencies).invoke({ context: invocation.context, operationId: invocation.operationId, command: command.value as WhatsAppReadCommand }, options);
+      const { context, operationId } = invocation;
+      const binding = configuration.data;
+      if (discovering) return await discoverAccounts({ dependencies: { ...dependencies, configuration: binding },
+        context, operationId, input: command.value as AccountDiscoveryInput }, options);
+      if (binding.accountId === null) return failure({ code: "forbidden" });
+      return await createWhatsAppBusinessAdapter({ ...dependencies, configuration: binding }).invoke({ context, operationId, command: command.value as WhatsAppReadCommand }, options);
     } finally { timers.forEach(timer => timer.abort()); }
   } };
 }
@@ -44,7 +53,7 @@ export const apiVersion = "v26.0";
 const secretValue = z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/);
 const graphId = z.string().regex(/^[0-9]{1,32}$/);
 // Resolve the token card per call; WABA identity must match the host account binding.
-const credentialSchema = z.strictObject({ accessToken: secretValue, wabaId: graphId.optional(), phoneNumberId: graphId.optional(), appSecret: secretValue.optional() });
+const credentialSchema = z.strictObject({ accessToken: secretValue, wabaId: graphId.optional(), phoneNumberId: graphId.optional(), appSecret: secretValue.optional(), webhookVerifyToken: secretValue.optional() });
 export type Credential = z.infer<typeof credentialSchema> & { expiresAt?: number };
 
 /** Decode the broker's JSON card for this call only; malformed cards return a fixed, secret-free failure.
@@ -198,4 +207,4 @@ function httpFailure(required: { status: number }): Outcome<never> {
     default: return failure({ code: required.status >= 500 ? "unavailable" : "protocol_mismatch" });
   }
 }
-function failure(required: { code: AppError["code"] }): Outcome<never> { return { ok: false, error: { code: required.code, message: "WhatsApp Business request failed", retryable: false } }; }
+export function failure(required: { code: AppError["code"] }): Outcome<never> { return { ok: false, error: { code: required.code, message: "WhatsApp Business request failed", retryable: false } }; }

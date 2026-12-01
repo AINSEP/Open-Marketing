@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
 import type { PluginCapabilityDependencies } from "@open-marketing/contracts";
-import { ingestWebhook } from "../src/index.js";
+import { ingestWebhook, verifyWebhookChallenge, whatsappWebhookEventSchema } from "../src/index.js";
 import { resourceBinding as binding } from "./fixtures.js";
 const card = { accessToken: "fixture-token", wabaId: binding.wabaId, phoneNumberId: binding.phoneNumberId, appSecret: "fixture-app-secret" };
 /** Server-shaped configuration and fresh credentials; settings cannot select a foreign asset. */
@@ -37,7 +37,7 @@ it("returns stable STOP events through the real generic entry with call-local se
   expect(event.dependencies.fetch).not.toHaveBeenCalled();
 });
 it("rejects byte tampering and late foreign assets before returning any batch", async () => {
-  const event = webhook();
+  const event = webhook({ entries: [{ id: binding.wabaId, changes: [{ field: "messages", value: value({ body: "Ordinary reply" }) }] }] });
   expect(await ingestWebhook({ ...event, rawBody: Buffer.from(event.rawBody.toString() + " ") })).toMatchObject({ ok: false, error: { code: "unauthenticated" } });
   for (const foreign of [{ id: "999", changes: [{ field: "messages", value: value() }] },
     { id: binding.wabaId, changes: [{ field: "messages", value: value({ phoneNumberId: "999" }) }] }]) {
@@ -57,11 +57,48 @@ it.each(["stop.", " Unsubscribe! ", "CANCEL", "end", "quit", "revoke", "opt-out"
   for (const message of [{ type: "text", text: { body } }, { type: "button", button: { text: body, payload: "unrelated" } }, { type: "button", button: { text: "unrelated", payload: body } }]) {
     const v = value();
     expect(await ingestWebhook(webhook({ entries: [{ id: binding.wabaId, changes: [{ field: "messages", value: { ...v, messages: [{ ...v.messages[0], ...message }] } }] }] })))
-      .toMatchObject({ ok: true, value: { events: [{ kind: "stop", recipient: "+15555550100" }] } });
+      .toMatchObject({ ok: true, value: { events: [expect.objectContaining({ kind: "stop", recipient: "+15555550100" })] } });
   }
 });
-it.each(["START", "HELP", "don't stop", "unstoppable", "stop promotions please"])("ignores non-keyword %s", async body => {
-  expect(await ingestWebhook(webhook({ entries: [{ id: binding.wabaId, changes: [{ field: "messages", value: value({ body }) }] }] }))).toEqual({ ok: true, value: { events: [] } });
+it.each(["START", "HELP", "don't stop", "unstoppable", "stop promotions please", "x".repeat(1600) + "😀"])("projects a signed text reply", async body => {
+  const reply = { kind: "reply", eventId: "wamid.incoming-0:reply", channel: "whatsapp", providerMessageId: "wamid.incoming-0",
+    sender: "+15555550100", text: body.slice(0, 1600), occurredAt: "2026-10-25T00:00:00.000Z" };
+  expect(await ingestWebhook(webhook({ entries: [{ id: binding.wabaId, changes: [{ field: "messages", value: value({ body }) }] }] })))
+    .toEqual({ ok: true, value: { events: [reply] } });
+  expect(whatsappWebhookEventSchema.parse(reply)).toEqual(reply);
+});
+it("skips non-text replies even when a text field is present", async () => {
+  const v = value({ body: "Ordinary reply" });
+  const messages = [{ ...v.messages[0], type: "button", button: { text: "Continue" } }];
+  expect(await ingestWebhook(webhook({ entries: [{ id: binding.wabaId, changes: [{ field: "messages", value: { ...v, messages } }] }] })))
+    .toEqual({ ok: true, value: { events: [] } });
+});
+it("echoes only valid subscribe challenges for the saved verify token", async () => {
+  const webhookVerifyToken = "fixture-verify-token";
+  const d = dependencies({ card: { ...card, appSecret: undefined, webhookVerifyToken } });
+  const query = { "hub.mode": "subscribe", "hub.verify_token": webhookVerifyToken, "hub.challenge": "_-0a" + "Z".repeat(124) };
+  const refused = { ok: false, error: { code: "forbidden", message: "WhatsApp webhook forbidden", retryable: false } };
+  expect(await verifyWebhookChallenge({ dependencies: d, query })).toEqual({ ok: true, value: { body: query["hub.challenge"] } });
+  for (const invalid of [{ "hub.mode": "unsubscribe" }, { "hub.verify_token": card.appSecret }, { "hub.verify_token": "fixture-verify-tokeX" }, { "hub.verify_token": [webhookVerifyToken] },
+    { "hub.challenge": "" }, { "hub.challenge": "X".repeat(129) }, { "hub.challenge": "<script>" }, { "hub.challenge": "a\n" }]) {
+    expect(await verifyWebhookChallenge({ dependencies: d, query: { ...query, ...invalid } })).toEqual(refused);
+  }
+  expect(await verifyWebhookChallenge({ dependencies: dependencies(), query })).toEqual(refused);
+  expect(await verifyWebhookChallenge({ dependencies: dependencies({ card: { ...card, webhookVerifyToken, phoneNumberId: undefined } }), query })).toEqual(refused);
+  expect(await verifyWebhookChallenge({ dependencies: d, query }, { signal: AbortSignal.abort() })).toEqual(refused);
+  const broken = { ...d, credentials: { async access() { throw new Error("fixture-secret"); } } };
+  expect(await verifyWebhookChallenge({ dependencies: broken, query })).toEqual(refused);
+  expect(d.fetch).not.toHaveBeenCalled();
+});
+it("keeps STOP exclusive per message in a mixed signed batch", async () => {
+  const v = value({ count: 2 });
+  const messages = v.messages.map((message, index) => index === 0 ? message : { ...message, text: { body: "A separate reply" } });
+  const event = webhook({ entries: [{ id: binding.wabaId, changes: [{ field: "messages", value: { ...v, messages } }] }] });
+  const result = await ingestWebhook(event);
+  if (!result.ok) throw new Error("Expected fixture events");
+  expect(result.value.events.map(({ kind, eventId }) => [kind, eventId])).toEqual([
+    ["stop", "wamid.incoming-0:stop"], ["reply", "wamid.incoming-1:reply"],
+  ]);
 });
 it("preserves STOP and distinct delivery projections while skipping future fields/statuses", async () => {
   const event = webhook({ entries: [{ id: binding.wabaId, changes: [{ field: "future_field", value: {} }, { field: "messages", value: { ...value(),

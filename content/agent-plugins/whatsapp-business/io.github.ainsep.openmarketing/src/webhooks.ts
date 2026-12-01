@@ -3,6 +3,7 @@ import { z } from "zod";
 import { pluginConfigurationSchema, scopeSchema } from "@open-marketing/contracts";
 import type { CallOptions, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { parseCredential } from "./transport.js";
+import type { Credential } from "./transport.js";
 import { vendorIdSchema } from "./commands.js";
 
 /** Trusted installation binding; tokens/verify-token are not webhook signing secrets. */
@@ -12,9 +13,11 @@ const phone = z.string().regex(/^[1-9][0-9]{7,14}$/);
 const identifier = z.string().min(1).max(512);
 const timestamp = z.string().regex(/^[0-9]{1,12}$/).refine(value => Number(value) <= 253402300799);
 const status = z.enum(["sent", "delivered", "read", "failed"]);
-/** Verified withdrawals/receipts only; arbitrary inbound text never enters durable observations. */
+/** Verified withdrawals, bounded text replies and provider receipts. */
 export const whatsappWebhookEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("stop"), eventId: z.string().min(1).max(544), waId: identifier.optional(), userId: identifier.optional(), providerMessageId: identifier.optional(), recipient: z.string().max(16).optional(), occurredAt: z.iso.datetime() }),
+  z.strictObject({ kind: z.literal("reply"), eventId: z.string().min(1).max(544), channel: z.literal("whatsapp"), providerMessageId: identifier,
+    sender: z.string().regex(/^\+[1-9][0-9]{7,14}$/), text: z.string().min(1).max(1600), occurredAt: z.iso.datetime().optional() }),
   z.strictObject({ kind: z.literal("delivery"), eventId: z.string().min(1).max(544), providerMessageId: identifier, recipient: z.string().max(16), occurredAt: z.iso.datetime(), status }),
 ]);
 export type WhatsAppWebhookEvent = z.infer<typeof whatsappWebhookEventSchema>;
@@ -31,7 +34,7 @@ const payloadSchema = z.object({ object: z.literal("whatsapp_business_account"),
   changes: z.array(z.object({ field: z.string().max(100), value: z.unknown() })).max(100) })).max(100) });
 
 /** Authenticate exact bytes using fresh call-local credentials before parsing or projection.
- * Returns normalized events only; the host owns durable STOP suppression. No GET challenge.
+ * Returns normalized events. The host owns durable STOP suppression.
  * @example ingestWebhook({ dependencies, rawBody, headers, path }, { signal });
  * @complexity O(b+n), b<=256KiB and total messages/statuses/preferences<=100; no egress. */
 export async function ingestWebhook(required: { dependencies: PluginCapabilityDependencies; rawBody: Uint8Array;
@@ -42,7 +45,8 @@ export async function ingestWebhook(required: { dependencies: PluginCapabilityDe
     if (required.rawBody.byteLength > 262144) return failure({ code: "limit_exceeded" });
     const binding = await webhookBinding(required, optional);
     if (!binding.ok) return binding;
-    if (!authentic({ rawBody: required.rawBody, signature: required.headers["x-hub-signature-256"], secret: binding.value.appSecret })) return failure({ code: "unauthenticated" });
+    const { appSecret } = binding.value.card;
+    if (!appSecret || !authentic({ rawBody: required.rawBody, signature: required.headers["x-hub-signature-256"], secret: appSecret })) return failure({ code: "unauthenticated" });
     const payload = payloadSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(required.rawBody)));
     const events = project({ configuration: binding.value.configuration, payload });
     if (!events) return failure({ code: "forbidden" });
@@ -50,19 +54,40 @@ export async function ingestWebhook(required: { dependencies: PluginCapabilityDe
   } catch { return failure({ code: "invalid_input" }); }
 }
 
-/** WABA/phone facts and signing secret come from the credential, never install settings.
- * Missing app secret is unauthenticated before JSON parsing. @complexity One broker read, O(c) bounded card. */
-async function webhookBinding(required: { dependencies: PluginCapabilityDependencies }, optional?: CallOptions): Promise<Outcome<{ configuration: WhatsAppWebhookConfiguration; appSecret: string }>> {
+const challengeSchema = z.strictObject({
+  "hub.mode": z.literal("subscribe"), "hub.verify_token": z.string().min(1).max(4096),
+  "hub.challenge": z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/),
+});
+
+/** Verify a subscription challenge using the saved token and a fixed-size comparison. */
+export async function verifyWebhookChallenge(required: { dependencies: PluginCapabilityDependencies; query: unknown }, optional?: CallOptions): Promise<Outcome<{ body: string }>> {
+  const refusal = failure({ code: "forbidden" });
+  try {
+    const query = challengeSchema.safeParse(required.query);
+    if (!query.success || optional?.signal?.aborted) return refusal;
+    const binding = await webhookBinding(required, optional);
+    if (!binding.ok || optional?.signal?.aborted) return refusal;
+    const token = binding.value.card.webhookVerifyToken;
+    if (!token) return refusal;
+    const expected = createHash("sha256").update(token).digest();
+    const received = createHash("sha256").update(query.data["hub.verify_token"]).digest();
+    if (!timingSafeEqual(expected, received)) return refusal;
+    return { ok: true, value: { body: query.data["hub.challenge"] } };
+  } catch { return refusal; }
+}
+
+/** WABA/phone facts and webhook secrets come from the credential.
+ * @complexity One broker read, O(c) bounded card. */
+async function webhookBinding(required: { dependencies: PluginCapabilityDependencies }, optional?: CallOptions): Promise<Outcome<{ configuration: WhatsAppWebhookConfiguration; card: Credential }>> {
   const c = pluginConfigurationSchema.parse(required.dependencies.configuration);
   const envelope = await required.dependencies.credentials.access({ connectionId: c.connectionId, accountId: c.accountId }, optional);
   if (!envelope.ok) return failure({ code: "unauthenticated" });
   const credential = parseCredential({ envelope: envelope.value });
   if (!credential.ok) return credential;
   const card = credential.value;
-  if (!card.appSecret) return failure({ code: "unauthenticated" });
   if (card.wabaId !== c.accountId || !card.phoneNumberId) return failure({ code: "forbidden" });
   if (card.expiresAt !== undefined && card.expiresAt <= required.dependencies.clock.now({})) return failure({ code: "unauthenticated" });
-  return { ok: true, value: { appSecret: card.appSecret,
+  return { ok: true, value: { card,
     configuration: whatsappWebhookConfigurationSchema.parse({ scope: c.scope, wabaId: card.wabaId, phoneNumberId: card.phoneNumberId }) } };
 }
 function authentic(required: { rawBody: Uint8Array; signature: string | undefined; secret: string }): boolean {
@@ -89,9 +114,16 @@ function eventsFor(required: { value: z.infer<typeof valueSchema> }): WhatsAppWe
   const value = required.value;
   const receipts: WhatsAppWebhookEvent[] = (value.statuses ?? []).filter(s => status.safeParse(s.status).success).map(s => deliveryStatusSchema.parse(s)).map(s => ({ kind: "delivery", eventId: s.id + ":" + s.status,
     providerMessageId: s.id, recipient: "+" + s.recipient_id, occurredAt: new Date(Number(s.timestamp) * 1000).toISOString(), status: s.status }));
-  const stops: WhatsAppWebhookEvent[] = (value.messages ?? []).filter(message => isOptOut({ message })).map(m => ({
-    kind: "stop", eventId: m.id + ":stop", waId: m.from, providerMessageId: m.id, recipient: "+" + m.from, occurredAt: new Date(Number(m.timestamp) * 1000).toISOString() }));
-  return [...receipts, ...stops];
+  return [...receipts, ...(value.messages ?? []).flatMap(message => incomingEvents({ message }))];
+}
+type IncomingMessage = NonNullable<z.infer<typeof valueSchema>["messages"]>[number];
+function incomingEvents(required: { message: IncomingMessage }): WhatsAppWebhookEvent[] {
+  const m = required.message;
+  const occurredAt = new Date(Number(m.timestamp) * 1000).toISOString();
+  if (isOptOut(required)) return [{ kind: "stop", eventId: m.id + ":stop", waId: m.from, providerMessageId: m.id, recipient: "+" + m.from, occurredAt }];
+  if (m.type !== "text" || !m.text?.body) return [];
+  return [{ kind: "reply", eventId: m.id + ":reply", channel: "whatsapp", providerMessageId: m.id,
+    sender: "+" + m.from, text: m.text.body.slice(0, 1600).toWellFormed(), occurredAt }];
 }
 /** Project only marketing withdrawals; no message ID or E.164 number is invented.
  * Replay identity binds the installation, identity kind/value, preference and vendor time.
@@ -105,7 +137,7 @@ function preferenceEvents(required: { configuration: WhatsAppWebhookConfiguratio
 }
 /** OM's bounded whole-value opt-out vocabulary; button text and payload are independent signals.
  * Punctuation/case/spacing variants match, while START, HELP and sentences never opt in. */
-function isOptOut(required: { message: NonNullable<z.infer<typeof valueSchema>["messages"]>[number] }): boolean {
+function isOptOut(required: { message: IncomingMessage }): boolean {
   const m = required.message;
   const values = m.type === "button" ? [m.button?.text, m.button?.payload] : [m.type === "text" ? m.text?.body : undefined];
   return values.some(value => /^(STOP|STOPALL|UNSUBSCRIBE|CANCEL|END|QUIT|REVOKE|OPTOUT|STOPPROMOTIONS|DETENERPROMOCIONES)$/.test(value?.toUpperCase().replace(/[\p{P}\s]/gu, "") ?? ""));

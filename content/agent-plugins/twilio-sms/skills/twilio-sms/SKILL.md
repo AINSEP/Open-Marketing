@@ -3,7 +3,8 @@ name: twilio-sms
 description: Inspect Twilio account/sender status and use approved server recipient jobs with verified STOP feedback.
 ---
 
-Use om_twilio_account_status or om_twilio_sender_status for admitted reads. R2 delivery/webhook exports are server integration modules; no new send tool is advertised. Never replace missing integration with raw vendor HTTP/MCP.
+Use `vendor_twilio_sms_accounts_discover` to confirm the saved account for binding. Use the approved OM message path to send SMS.
+Run `om_message_connections` and paste the URL for your Twilio connection into the Twilio Console for incoming messages and delivery status callbacks (POST). Save the same URL in the Twilio credentials card.
 Store Account SID/API Key SID/secret and the optional Account Auth Token in the server form. Webhook verification separately uses the account Auth Token and exact public URL, not the API-key secret. Missing registration/status does not mean ready.
 Once the host is integrated, freeze the approved broadcast definition/content and consent-filtered OM subjects, then enqueue one stable deliveryId per recipient in the ONE outbox. Every send rechecks current SMS consent, suppression/erasure, quiet hours, registration, grant/caps and paid-send authority under the shared subject lane. Unknown cost requires explicit spend authority; accounting is not approval.
 No MMS, provisioning, vendor lists or local scheduler. Report accepted separately from delivered. Unknown outcomes reconcile without blind resend; no vendor dedup guarantee is assumed.
