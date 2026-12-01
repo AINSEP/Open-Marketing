@@ -88,7 +88,7 @@ it('invalid image refs and partial-invalid batches fail before a send or local t
   const { session } = setup({ override: { start } });
   const ref = { path: 'asset', name: 'image.png', kind: 'image' as const, size: 20 };
   try {
-    for (const attachments of [[{ ...ref, name: 'bad/filename' }], [{ ...ref, size: 25_000_001 }], [ref, { ...ref, kind: 'file' as const }], Array(5).fill(ref)]) {
+    for (const attachments of [[{ ...ref, name: 'bad/filename' }], [{ ...ref, size: 25 * 1024 * 1024 + 1 }], [ref, { ...ref, name: 'bad/name' }], Array(11).fill(ref)]) {
       await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments, signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} })).rejects.toThrow('Invalid attachment.');
     }
     expect(start).not.toHaveBeenCalled(); expect(session.getSnapshot().messages).toEqual([]);
@@ -217,7 +217,7 @@ it('HTTP token ingress uses only a POST body and keeps it out of every run reque
 it('waits for discovery before issuing exactly one run request', async () => {
   let pending = true;
   const start = vi.fn(async () => ({ ok: false as const, error: { code: 'conflict' as const, message: 'Fixture', retryable: false } }));
-  const fixture = setup({ override: { start, settings: async () => ({ ok: true, value: { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: !pending, status: pending ? 'unavailable' : 'sandbox', runtimes: [{ id: 'cli', runtimeId: 'cli', name: 'CLI', mode: 'cli', available: !pending, models: [], reasoningOptions: [], installed: true, authStatus: 'ok', modelsSource: 'live', discoveryPending: pending }] } }) } });
+  const fixture = setup({ override: { start, settings: async () => ({ ok: true, value: { settings: { mode: 'cli', model: 'fixture-model', runtimeId: 'cli', provider: 'fixture-provider', connectionId: null }, ready: !pending, status: pending ? 'unavailable' : 'ready', runtimes: [{ id: 'cli', runtimeId: 'cli', provider: 'fixture-provider', name: 'CLI', mode: 'cli', available: !pending, models: [], reasoningOptions: [], installed: true, authStatus: 'ok', modelsSource: 'live', discoveryPending: pending }] } }) } });
   await fixture.session.refresh();
   const sending = fixture.session.send({ text: 'Keep this draft' });
   await vi.waitFor(() => expect(fixture.session.getSnapshot().notice).toContain('will send when ready'));
@@ -228,7 +228,7 @@ it('waits for discovery before issuing exactly one run request', async () => {
 
 it('times out discovery without posting or inserting the draft and honors disposal', async () => {
  const start = vi.fn();
- const config = { settings: { mode: 'sandbox' as const, model: 'sandbox', connectionId: null }, ready: false, status: 'unavailable' as const, runtimes: [{ id: 'cli', name: 'CLI', available: false, authStatus: 'unknown' as const, models: [], reasoningOptions: [], discoveryPending: true }] };
+ const config = { settings: { mode: 'cli' as const, model: 'fixture-model', runtimeId: 'cli', provider: 'fixture-provider', connectionId: null }, ready: false, status: 'unavailable' as const, runtimes: [{ id: 'cli', runtimeId: 'cli', provider: 'fixture-provider', name: 'CLI', available: false, authStatus: 'unknown' as const, models: [], reasoningOptions: [], discoveryPending: true }] };
  const f = setup({ override: { start, settings: async () => ({ ok: true, value: config }) } });
  await f.session.refresh();
  const sending = f.session.send({ text: 'Retain this draft' });

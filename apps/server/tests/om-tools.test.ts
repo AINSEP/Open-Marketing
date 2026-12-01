@@ -249,7 +249,7 @@ function at1Fixture() {
     const persistence = createAssistantRuns({ ...f, kernel, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
     const dependencies = createMemoryJiniDependencies(f);
-    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
+    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC', 'base64');
     const sourceUrl = 'https://fixture.example.test/image.png';
     const repo = createMemoryMediaRepo({ scope: owner.scope });
     const media = createMediaLibrary({ ...f, repo, media: createMemoryJiniMedia({ scope: owner.scope, dependencies }),
@@ -388,7 +388,7 @@ it('binds durable canonical media, crop cache and evidence through all four cata
     const database = bindServerDatabase({ native: f.native, context: owner, observer: f.observer });
     const db = { query: <Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) => database.unit.transaction({ work: ({ session }) => session.query<Row>(input) }) };
     const audit = createAuditService({ ...f, repo: createMemoryAuditRepo(f), redactor: createMemoryAuditRedactor({}) });
-    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
+    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC', 'base64');
     const cropped = Buffer.from('fixture-codec-webp-output');
     const send = vi.fn(async () => ({ status: 200, headers: {}, bodyText: '', bodyBytes: bytes, finalUrl: f.request.sourceUrl }));
     const transform = vi.fn(async (_input: { bytes: Uint8Array; params: unknown }) => ({ bytes: cropped, contentType: 'image/webp' }));
@@ -782,14 +782,15 @@ it('saved results Load completes while external discovery is stalled', async () 
         if (booted.ok) await booted.value.stop({});
         await removeStateRoot({ path: directory });
     }
-}, 15000);
+});
 
 it('lists a seeded bundled agent-plugin source in the catalog after real boot restores its enabled state', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-a3-'));
     const studioRoot = join(directory, 'studio'); const stateRoot = join(directory, 'state');
     await fs.mkdir(studioRoot); await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>A3 fixture</title>');
     const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
-    const nativeIo = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
+    const fixtureProject = join(directory, 'project');
+    const nativeIo = createNodeBootIo({ projectRoot: fixtureProject, studioRoot, ready() {} });
     const reads: { mock: { calls: unknown[][] } }[] = [];
     const io = { ...nativeIo, addonEffects(input: Parameters<NonNullable<typeof nativeIo.addonEffects>>[0]) {
         const effects = nativeIo.addonEffects!(input);
@@ -800,6 +801,14 @@ it('lists a seeded bundled agent-plugin source in the catalog after real boot re
     const args = { env: { OM_STATE_ROOT: stateRoot }, io, clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } };
     let server: Awaited<ReturnType<typeof bootServer>> | undefined;
     try {
+        // Real packages cover enabled, disabled and skill-only sources without installing the full catalog twice.
+        for (const name of ['anthropic', 'google', 'meta-ads', 'om-playbook', 'openai', 'seo']) {
+            const path = join('content', 'agent-plugins', name);
+            await fs.cp(join(projectRoot, path), join(fixtureProject, path), { recursive: true });
+        }
+        for (const path of ['apps', 'features']) {
+            await fs.symlink(join(projectRoot, path), join(fixtureProject, path), 'junction');
+        }
         server = await bootServer(args); const first = value({ result: server });
         const bootstrap = await fetch(first.studioUrl, { redirect: 'manual' });
         const cookie = bootstrap.headers.get('set-cookie')!.split(';')[0]; const origin = new URL(first.studioUrl).origin;
@@ -852,7 +861,7 @@ it('lists a seeded bundled agent-plugin source in the catalog after real boot re
             expect(omNames).toContain(name);
         }
     } finally { if (server?.ok) await server.value.stop({}); await removeStateRoot({ path: directory }); }
-}, 30000);
+});
 
 
 /** Verified fixture requests exercise the existing safety service, never a forged approval.

@@ -82,14 +82,14 @@ it('signs in, approves one image, polls its job and imports its URL into Media',
   let sequence = 0; const ids = { next: () => 'image-flow-' + ++sequence };
   const confirmations = createMemoryConfirmationExchange({ clock: f.clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
   const url = 'https://cdn.fixture.example/finished.png';
-  const bytes = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64'));
+  const bytes = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC', 'base64'));
   const dependencies = createMemoryJiniDependencies({ clock: f.clock, ids });
   const media = createMediaLibrary({ media: createMemoryJiniMedia({ dependencies }), repo: createMemoryMediaRepo({}), audit: createMemoryMediaAudit({}),
     transforms: createMemoryImageTransform({ dependencies }), importer: createMemoryGuardedAssetImport({ dependencies, fixtures: [{ sourceUrl: url, bytes, image: { width: 1, height: 1, frames: 1 } }] }) });
   const wire: string[] = [];
   const sessions = bindAddonFederationSessions({ context, observer: { observe() {} },
     pluginState: async () => ({ enabled: true, admitted: true, bundled: true, revision: 'a'.repeat(64), metadata: { servers: { fixture: {
-      authMode: 'oauth', riskHints: { generate_image: ['write', 'generation'], job_status: ['read'] } } } } }),
+      authMode: 'oauth', riskHints: { generate_image: ['write'], job_status: ['read'] } } } } }),
     integrations: { async list() { return { ok: true, value: { items: [{ pluginId: request.pluginId, connectionId: reference.connectionId, status: 'saved' }], cursor: null } }; },
       async access(input) {
         const current = value(await f.broker.use({ context: input.context, reference, operationId: 'dispatch' }));

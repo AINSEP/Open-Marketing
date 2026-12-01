@@ -1,4 +1,5 @@
 import { createInMemoryAsyncOperationStore, startOperation, pollDueOperations, recoverAfterRestart } from "@jini-ai/integrations/media-providers";
+import { guardedFetch } from "@jini-ai/platform/http/guarded";
 import type { AsyncOperationStore, PollingVendorAdapter, StartOperationParams } from "@jini-ai/integrations/media-providers";
 import { createJiniGenerationCapability, createMemoryCreativeRepo } from "../../index.js";
 import type { CreativeRepoPort, JiniGenerationBinding, JiniGenerationHost, GenerationRequest } from "../../index.js";
@@ -32,7 +33,7 @@ export function jiniFixture(required: { repo?: CreativeRepoPort; store?: AsyncOp
   };
   const binding: JiniGenerationBinding = {
     pluginDigest: "b".repeat(64), configurationDigest: request.configurationDigest,
-    deps: { store, httpClient, signer: input => ({ url: input.request.url, init: input.request.init }), persistRetryDelaysMs: [] },
+    deps: { store, httpClient, guardedFetch, signer: input => ({ url: input.request.url, init: input.request.init }), persistRetryDelaysMs: [] },
     start: { adapter, ctx: render, providerId: "fixture-provider", routeKey: "fixture-route", graceMs: 0 },
     poll: { adapters() { return adapter; }, resolveContext() { return render; } },
     async awaitHandoff() { return calls.length === 0 ? failure({ code: "unavailable", message: "Fixture submit never reached transport" }) : success({ value: undefined }); },

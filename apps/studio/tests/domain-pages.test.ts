@@ -22,8 +22,9 @@ async function domainHost() {
   return { snapshot: result.value, api, runtime: timer.runtime, onOpenChat() {} };
 }
 function show(required: { host: Awaited<ReturnType<typeof domainHost>>; target: NavigationTarget; snapshot?: StudioSnapshot }) {
-  return render(createElement(WorkspaceCanvas, { ...required.host, target: required.target, snapshot: required.snapshot ?? required.host.snapshot }));
+  const view = render(createElement(WorkspaceCanvas, { ...required.host, target: required.target, snapshot: required.snapshot ?? required.host.snapshot }));
   if (required.target === "creative") fireEvent.click(screen.getByRole("tab", { name: "Generations" }));
+  return view;
 }
 function pages(required: { snapshot: StudioSnapshot }): NonNullable<StudioSnapshot["pages"]> {
   if (!required.snapshot.pages) throw new Error("Domain fixtures missing");
@@ -181,9 +182,11 @@ it("keeps a failed brand read visible alongside Creative's empty state", async (
   const host = await domainHost(); const { pages: omitted, ...shell } = host.snapshot;
   expect(omitted).toBeDefined();
   const api: StudioApiPort = { ...host.api, tool: vi.fn().mockResolvedValue({ ok: false, error: { code: "unavailable", message: "Unavailable", retryable: true } }) };
-  show({ host: { ...host, api }, target: "creative", snapshot: { ...shell, mode: "connected" } });
-  expect(screen.getByText("Your creative generation requests will appear here.")).toBeDefined();
+  render(createElement(WorkspaceCanvas, { ...host, api, target: "creative", snapshot: { ...shell, mode: "connected" } }));
+  fireEvent.click(screen.getByRole("tab", { name: "Brand profile" }));
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Brand"));
+  fireEvent.click(screen.getByRole("tab", { name: "Generations" }));
+  expect(screen.getByText("Your creative generation requests will appear here.")).toBeDefined();
 });
 
 const emptyCanvasCases = [
@@ -196,7 +199,7 @@ it.each(emptyCanvasCases)("guides first use on $target when optional page data i
   const host = await domainHost(); const { pages: omitted, ...snapshot } = host.snapshot;
   expect(omitted).toBeDefined();
   const onOpenChat = vi.fn();
-  show({ host: { ...host, onOpenChat }, target, snapshot });
+  show({ host: { ...host, onOpenChat }, target, snapshot: target === "campaigns" ? { ...snapshot, rows: { ...snapshot.rows, campaigns: [] } } : snapshot });
   expect(screen.getByRole("status").textContent).toBe(message);
   expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe("#/addons/integrations");
   expect(screen.queryByText("Domain details unavailable")).toBeNull();
@@ -215,7 +218,7 @@ it.each(emptyCanvasCases)("guides first use on $target when the API supplies emp
     operations: { ...data.operations, activity: [] },
   } };
   const onOpenChat = vi.fn();
-  show({ host: { ...host, onOpenChat }, target, snapshot });
+  show({ host: { ...host, onOpenChat }, target, snapshot: target === "campaigns" ? { ...snapshot, rows: { ...snapshot.rows, campaigns: [] } } : snapshot });
   expect(screen.getByRole("status").textContent).toBe(message);
   expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe("#/addons/integrations");
   expect(screen.queryByRole("button", { name: /^Allow$/ })).toBeNull();

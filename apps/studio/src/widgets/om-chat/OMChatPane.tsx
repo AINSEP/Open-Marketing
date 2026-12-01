@@ -2,7 +2,7 @@ import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { ChatSettingsDialog, ChatSurfacesProvider, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
 import type { ChatSurfaces } from '@jini-ai/chat/react';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
-import { RemixIcon } from '@jini-ai/ui';
+import { RemixIcon, UiKitProvider } from '@jini-ai/ui';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
 import { McpUiHost } from '@jini-ai/ui/mcp-ui';
@@ -11,6 +11,7 @@ import './chat.css';
 import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { ChatFab } from './ChatFab.js';
+import { StudioOverlayHost, studioJiniKit, useStudioOverlay } from '../../shared/ui/index.js';
 
 export const chatSurfaces = {
   mcpUi: { Host: McpUiHost },
@@ -34,7 +35,8 @@ function FallbackChatPane(props: OMChatPaneProps) {
   return <ChatPaneView props={props} chat={chat} />;
 }
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
-  return <>
+  const overlay = useStudioOverlay({ anchor: chat.panelRef });
+  return <StudioOverlayHost.Provider value={overlay}><UiKitProvider kit={studioJiniKit}>
     <ChatFab {...chat.fab} open={props.open} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
       <JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
@@ -49,7 +51,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
         <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
       </JiniChatProvider>
     </aside>
-  </>;
+  </UiKitProvider></StudioOverlayHost.Provider>;
 }
 function ChatHeader({ chat }: { chat: OMChatPaneModel }) {
   return <header className="jini-chat-pane__header om-chat-header">

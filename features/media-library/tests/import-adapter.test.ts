@@ -157,7 +157,9 @@ it('admits guarded documents at 10 MiB and refuses empty, oversized, and renamed
   expect(first.record).toMatchObject({ kind: 'document', originalFilename: 'private.markdown', source: { contentType: 'text/markdown' } });
   expect(second.record.id).not.toBe(first.record.id);
   expect(second.blob.sha256).toBe(first.blob.sha256);
-  expect(await fixture.config.dependencies.blobStore.get({ storageKey: first.blob.storageKey })).toEqual(bytesAtCap);
+  const stored = await fixture.config.dependencies.blobStore.get({ storageKey: first.blob.storageKey });
+  expect(stored?.byteLength).toBe(bytesAtCap.byteLength);
+  expect(createHash('sha256').update(stored!).digest('hex')).toBe(first.blob.sha256);
   const media = createJiniMediaAdapter({ scope: context.scope, dependencies: fixture.config.dependencies });
   expect(await media.read({ context, assetId: first.record.id, maxBytes: chatImageMaxBytes })).toMatchObject({ ok: false });
   expect(await media.read({ context: foreignContext, assetId: first.record.id, maxBytes: chatImageMaxBytes, includeDocuments: true })).toMatchObject({ ok: false });

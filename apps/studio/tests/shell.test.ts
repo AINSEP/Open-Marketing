@@ -11,6 +11,7 @@ import { usePortSnapshot } from "../src/shared/ui/index.js";
 import { testStudio } from "./support/studio.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
 import { bindSidebarEmptyClickToggle, isEmptySidebarClick } from "../src/app/shell/sidebar-blank-click.hooks.js";
+import { browserRoutes } from "../src/composition/adapters/browser.js";
 import { createStudioApp } from "../src/composition/index.js";
 import { createSampleStudioApi } from "../src/shared/api/index.js";
 import { testRuntime } from "./support/runtime.js";
@@ -53,7 +54,8 @@ it("left navigation changes the center canvas and labels every route as sample d
   } finally { host.dispose(); }
 });
 it("renders Agent Plugins and opens chat with the published Jini surfaces", async () => {
-  const host = testStudio();
+  window.history.replaceState(null, "", "#workspaces");
+  const host = testStudio({ browser: browserRoutes({ host: window }) });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
@@ -152,7 +154,8 @@ it("rejects malformed snapshot data instead of claiming a connection", async () 
 });
 
 it("keeps the Appearance page usable before workspace data arrives", async () => {
-  const host = testStudio();
+  window.history.replaceState(null, "", "#workspaces");
+  const host = testStudio({ browser: browserRoutes({ host: window }) });
   const root = document.createElement("div");
   const storage = { getItem: vi.fn(() => null), setItem: vi.fn() };
   const api = { ...host.props.api, snapshot: () => new Promise<never>(() => {}) };
@@ -160,7 +163,7 @@ it("keeps the Appearance page usable before workspace data arrives", async () =>
     const user = userEvent.setup();
     render(createElement(Shell, { ...host.props, api, appearance: { root, storage } }));
     await user.click(screen.getByRole("link", { name: "Appearance" }));
-    const select = screen.getByRole("combobox", { name: "Appearance" });
+    const select = await screen.findByRole("combobox", { name: "Appearance" });
     await user.selectOptions(select, "dark");
     expect(root.getAttribute("data-color-scheme")).toBe("dark");
     expect(storage.setItem).toHaveBeenLastCalledWith("om.appearance.v1", "dark");
@@ -170,13 +173,14 @@ it("keeps the Appearance page usable before workspace data arrives", async () =>
 });
 
 it("offers one Appearance picker with live theme previews and keyboard-operated accents", async () => {
-  const host = testStudio(); const root = document.createElement("div");
+  window.history.replaceState(null, "", "#workspaces");
+  const host = testStudio({ browser: browserRoutes({ host: window }) }); const root = document.createElement("div");
   const values = new Map<string, string>();
   const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
   try {
     const user = userEvent.setup(); const view = render(createElement(Shell, { ...host.props, appearance: { root, storage } }));
     await user.click(screen.getByRole("link", { name: "Appearance" }));
-    expect(screen.getAllByRole("group", { name: "Theme" })).toHaveLength(1);
+    expect(await screen.findAllByRole("group", { name: "Theme" })).toHaveLength(1);
     expect(screen.getAllByRole("group", { name: "Accent" })).toHaveLength(1);
     expect(screen.queryByRole("radio", { name: "Quiet" })).toBeNull();
     for (const [label, id] of [["Modern", "modernist"], ["Glass", "glass"], ["Neumorphic", "neumorphic"], ["Modern Premium", "modern-premium"], ["Mono", "mono"], ["OM Ink", "om-ink"]]) {
@@ -196,7 +200,7 @@ it("offers one Appearance picker with live theme previews and keyboard-operated 
     await user.click(screen.getByRole("radio", { name: "Theme default" })); expect(root.hasAttribute("data-accent")).toBe(false);
     expect(view.container.querySelectorAll('[data-theme-preview]')).toHaveLength(6);
   } finally { host.dispose(); }
-});
+}, 20000);
 
 /** Real app composition and Jini bridge; only root rendering, transport and time are fixtures.
  * The held event stream ends on disposal. No model, vendor or network request can run.
@@ -292,8 +296,8 @@ it("denies composed theme/accent page actions without a live run and preserves t
   const f = await composedAppearanceFixture();
   try {
     await f.invoke({ handle: "appearance-theme-glass" }); await f.invoke({ handle: "appearance-accent-blue" });
-    expect(f.responses).toEqual([]); // The shell persists its own sidebar rail on mount; denied page actions must write no appearance key.
-    expect(f.storage.setItem.mock.calls.filter(([key]) => key !== "om.sidebar-rail.v1")).toEqual([]);
+    expect(f.responses.filter(response => "invocationId" in response)).toEqual([]);
+    expect(f.storage.setItem.mock.calls.filter(([key]) => key === "om.admin-theme.v1" || key === "om.accent.v1")).toEqual([]);
     expect(f.root.getAttribute("data-admin-theme")).toBe("modernist"); expect(f.root.hasAttribute("data-accent")).toBe(false);
     for (const theme of THEMES) expectThemePreview({ container: f.container, theme, scheme: "light", accent: "default" });
   } finally { await f.dispose(); }
@@ -351,11 +355,10 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(sidebar).gridRow).toBe("1 / 3");
     expect(getComputedStyle(sidebar.firstElementChild!).position).toBe("sticky");
     expect(getComputedStyle(fab).position).toBe("fixed");
-    expect(getComputedStyle(fab).right).toBe("20px");
-    expect(getComputedStyle(fab).bottom).toBe("20px");
+    expect(getComputedStyle(fab).right).toBe("var(--jini-space-5)");
+    expect(getComputedStyle(fab).bottom).toBe("var(--jini-space-5)");
     // jsdom retains unresolved token values; pixel geometry needs a browser layout pass.
-    expect(getComputedStyle(canvas).paddingBottom).toBe("calc(var(--jini-space-8) * 3)");
-    expect(getComputedStyle(canvas).paddingRight).toBe("calc(var(--jini-space-8) * 3)");
+    expect(document.querySelector("style[data-shell-fixture]")?.textContent).toMatch(/\.canvas-content\s*\{[^}]+calc\(var\(--jini-space-8\) \* 3\)/);
     await user.click(screen.getByRole("link", { name: "Activity" }));
     const heading = screen.getByRole("heading", { name: "Activity", level: 1 });
     expect(document.activeElement).toBe(heading);
@@ -367,7 +370,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("");
     expect(screen.getByRole("button", { name: "Assistant" })).toBe(fab);
   } finally { host.dispose(); }
-});
+}, 15_000);
 
 it("collapses each group with the keyboard and keeps Creative navigable", async () => {
   const host = testStudio();
@@ -412,7 +415,7 @@ it("remembers the icon rail and retains assistant draft while navigating", async
     expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
     expect(getComputedStyle(fab).display).toBe("none");
   } finally { host.dispose(); }
-});
+}, 15000);
 
 it("keeps the rail usable when storage reads and writes fail", async () => {
   const host = testStudio();

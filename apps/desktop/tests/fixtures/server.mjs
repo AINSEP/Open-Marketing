@@ -24,12 +24,17 @@ function listen() {
  server.listen(0, "127.0.0.1", ready);
 }
 
+let descendant;
 if (scenario === "descendant") {
- const child = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>{});process.send(process.pid);setInterval(()=>{},1000)"], { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+ const child = descendant = spawn(process.execPath, ["-e", "process.on('SIGTERM',()=>setTimeout(()=>process.exit(0),20));process.send(process.pid);setInterval(()=>{},1000)"], { stdio: ["ignore", "ignore", "ignore", "ipc"] });
  child.once("message", pid => { writeFileSync(join(process.env.OM_STATE_ROOT, "descendant.pid"), String(pid)); listen(); });
 } else listen();
 
 process.on("SIGTERM", () => {
  if (scenario === "ignore-term") return;
- server.close(() => process.exit(0));
+ server.close(() => {
+  // Reap the fixture child before exiting, including under a container PID 1.
+  if (descendant?.exitCode === null) descendant.once("exit", () => process.exit(0));
+  else process.exit(0);
+ });
 });

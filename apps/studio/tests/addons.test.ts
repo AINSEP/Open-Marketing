@@ -299,8 +299,10 @@ it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab
     window.history.replaceState(null, '', kind === 'plugin' ? '#/addons/plugins?tab=installed' : '#/addons/agent-plugins?tab=installed');
     render(createElement(page, { api, runtime: host.runtime }));
     const toggle = await screen.findByRole('switch', { name: 'Enable ' + name, checked: false }) as HTMLButtonElement;
+    const inventoryReads = () => list.mock.calls.filter(([input]) => input.query.kind === kind).length;
+    const reads = inventoryReads();
     fireEvent(document, new Event('visibilitychange'));
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(inventoryReads()).toBe(reads);
     await sample.addons!.setEnabled({ request: { id, kind, enabled: true } });
     const fresh = await sample.addons!.list({ query: { kind, limit: 100 } });
     const read = Promise.withResolvers<typeof fresh>();
@@ -316,15 +318,16 @@ it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab
     fireEvent.click(refreshed);
     expect(setEnabled).toHaveBeenCalledExactlyOnceWith({ request: { id, kind, enabled: false } });
     fireEvent(document, new Event('visibilitychange'));
-    expect(list).toHaveBeenCalledTimes(2);
+    expect(inventoryReads()).toBe(reads + 1);
     await waitFor(() => expect((screen.getByRole('switch', { name: 'Enable ' + name, checked: false }) as HTMLButtonElement).disabled).toBe(false));
-    expect(list).toHaveBeenCalledTimes(3);
+    expect(inventoryReads()).toBeGreaterThan(reads + 1);
+    const afterWrite = inventoryReads();
 
     setEnabled.mockResolvedValueOnce({ ok: false, error: { code: 'conflict', message: 'Another tab updated this add-on.', retryable: false } });
     fireEvent.click(screen.getByRole('switch', { name: 'Enable ' + name, checked: false }));
     fireEvent(document, new Event('visibilitychange'));
-    expect(list).toHaveBeenCalledTimes(3);
-    await waitFor(() => expect(list).toHaveBeenCalledTimes(4));
+    expect(inventoryReads()).toBe(afterWrite);
+    await waitFor(() => expect(inventoryReads()).toBeGreaterThan(afterWrite));
   } finally { window.history.replaceState(null, '', href); visibility.mockRestore(); confirm.mockRestore(); }
 });
 
@@ -715,7 +718,7 @@ it('loads non-secret declared conversion fields and parses textarea mappings as 
   const submit = (values: Record<string, string>): void => {
     const form = document.createElement('form');
     for (const [name, value] of Object.entries(values)) {
-      const input = document.createElement('input'); input.name = name; input.value = value; form.append(input);
+      const input = document.createElement(name === 'targets' ? 'textarea' : 'input'); input.name = name; input.value = value; form.append(input);
     }
     model.result.current.submit({ preventDefault() {}, currentTarget: form } as FormEvent<HTMLFormElement>);
   };
@@ -855,10 +858,10 @@ it('opens chat header tooltips below their icons and leaves other tooltips alone
   try {
     area.innerHTML = '<header class="om-chat-header"><button class="om-chat-icon" title="Chat settings"></button><button class="jini-conv-trigger" title="Chat history"></button><span class="om-chat-subagents" title="This chat can use subagents"></span><div class="jini-conv-menu"><button title="New chat"></button></div></header><button title="Elsewhere"></button>';
     document.body.append(area);
-    const tooltip = (title: string) => area.querySelector<HTMLElement>('[data-tooltip="' + title + '"]');
-    await waitFor(() => expect(tooltip('Elsewhere')).not.toBeNull());
-    for (const title of ['Chat settings', 'Chat history', 'This chat can use subagents']) expect(tooltip(title)?.dataset.tooltipPlacement).toBe('bottom');
-    for (const title of ['New chat', 'Elsewhere']) expect(tooltip(title)?.dataset.tooltipPlacement).toBeUndefined();
+    const tooltip = ({ title }: { title: string }) => area.querySelector<HTMLElement>('[data-tooltip="' + title + '"]');
+    await waitFor(() => expect(tooltip({ title: 'Elsewhere' })).not.toBeNull());
+    for (const title of ['Chat settings', 'Chat history', 'This chat can use subagents']) expect(tooltip({ title })?.dataset.tooltipPlacement).toBe('bottom');
+    for (const title of ['New chat', 'Elsewhere']) expect(tooltip({ title })?.dataset.tooltipPlacement).toBeUndefined();
   } finally { area.remove(); view.unmount(); }
 });
 

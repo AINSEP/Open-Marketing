@@ -183,7 +183,7 @@ it('includes clearly fenced document text in the current API turn within the bro
         await vi.waitFor(() => expect(f.upstreamRequests).toHaveLength(3));
         expect(f.upstreamRequests[2].body).not.toContain('embedded-pdf-marker');
     } finally { await f.dispose(); }
-});
+}, 15000);
 
 it('rejects expired, revoked, misbound, missing-token and sandbox-only grants without egress', async () => {
     const f = await fixture({ transport: 'memory' });

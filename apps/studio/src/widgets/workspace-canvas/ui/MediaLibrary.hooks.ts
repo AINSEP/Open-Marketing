@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, RefObject } from 'react';
 import { useFileDropzone } from '@jini-ai/ui';
+import type { LightboxProps } from '@jini-ai/ui/admin-widgets';
 import type { MediaDetails, MediaItem, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
@@ -126,11 +127,11 @@ async function uploadAll(required: { files: readonly File[]; upload: NonNullable
 }
 
 /** Viewer position follows the item, so a reload or filter cannot show the wrong picture. */
-function useMediaViewer(required: { items: (id: string) => readonly MediaItem[] }) {
+function useMediaViewer(required: { active: readonly MediaItem[]; trashed: readonly MediaItem[] }) {
   const [id, setId] = useState<string | null>(null);
-  const items = id ? required.items(id) : [];
+  const items = id ? required.active.some(item => item.id === id) ? required.active : required.trashed : [];
   const index = items.findIndex(item => item.id === id);
-  const navigate = (next: number): void => { setId(items[next]?.id ?? null); };
+  const navigate: NonNullable<LightboxProps['onNavigate']> = next => { setId(items[next]?.id ?? null); };
   return { item: items[index] ?? null, index: Math.max(index, 0), count: items.length, open: (input: { id: string }): void => { setId(input.id); }, close: (): void => { setId(null); }, navigate };
 }
 
@@ -141,15 +142,15 @@ export function useMediaLibrary(required: MediaLibraryProps) {
   const purge = useMediaPurge({ ...required, write });
   const [search, setSearch] = useState('');
   const visible = { active: matchingMedia({ items: lists.lists.active, search }), trashed: matchingMedia({ items: lists.lists.trashed, search }) };
-  const viewer = useMediaViewer({ items: id => visible.active.some(item => item.id === id) ? visible.active : visible.trashed });
-  const upload = (files: File[]): void => {
+  const viewer = useMediaViewer(visible);
+  const upload = ({ files }: { files: File[] }): void => {
     const attachments = required.api.attachments;
     if (!attachments || !files.length) return;
     const noun = files.length === 1 ? 'image' : 'images';
     void write({ message: 'Uploaded ' + files.length + ' ' + noun + '.', run: () => uploadAll({ files, upload: attachments.upload, signal: required.runtime.abort().signal }) });
   };
-  const drop = useFileDropzone({ onFiles: upload });
-  const choose = (event: ChangeEvent<HTMLInputElement>): void => { upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; };
+  const drop = useFileDropzone({ onFiles: files => upload({ files }) });
+  const choose = (event: ChangeEvent<HTMLInputElement>): void => { upload({ files: Array.from(event.currentTarget.files ?? []) }); event.currentTarget.value = ''; };
   const trash = (input: { item: MediaItem }): void => { viewer.close(); void write({ message: 'Moved to trash.', run: () => required.api.media.trash({ id: input.item.id }) }); };
   const restore = (input: { item: MediaItem }): void => { viewer.close(); void write({ message: 'Restored.', run: () => required.api.media.restore({ id: input.item.id }) }); };
   const askPurge = (input: { item: MediaItem }): void => { viewer.close(); purge.ask(input); };

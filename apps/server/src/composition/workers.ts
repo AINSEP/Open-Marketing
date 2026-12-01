@@ -85,6 +85,21 @@ function observe(required: { observer: ObserverPort; context: CallContext; outco
         correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
     catch { /* Diagnostics cannot change a durable acknowledgement. */ }
 }
+
+function reportingCompletion({ result, egress, now, attempt }: {
+    result: Outcome<unknown> | null; egress: EgressAttempt; now: number; attempt: number;
+}): Completion {
+    if (result?.ok) return { state: 'succeeded' };
+    const code = result?.error.code;
+    const cooldown = egress.cooldownUntil ?? 0;
+    if (code === 'limit_exceeded' && egress.refused && !egress.reachedWire) {
+        return { state: 'deferred', until: cooldown > now ? cooldown : now + retryDelay({ attempt, policy: formRetryPolicy }) };
+    }
+    const retry = ['unavailable', 'expired', 'cancelled', 'limit_exceeded'].includes(code ?? '');
+    const completion = failureCompletion({ kind: !result ? 'unknown' : retry ? 'transient' : 'permanent', attempt, now, policy: formRetryPolicy, idempotent: false });
+    return code === 'limit_exceeded' && completion.state === 'retry'
+        ? { ...completion, availableAt: Math.max(completion.availableAt, cooldown) } : completion;
+}
 /** Register at most eight inert handlers in order; throw before polling if registration fails.
  * Unbound email fails permanently without quota reservation; each handler retains its retry policy.
  * @complexity O(1) time and space: at most eight entries, no I/O until dispatch. */
@@ -110,17 +125,7 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
                 const outcome = result?.ok ? 'metrics_stored' : result?.error.code ?? 'reconcile';
                 observe({ ...required, context, outcome });
                 const now = clock.now({});
-                const cooldown = egress.cooldownUntil ?? 0;
-                const code = result && !result.ok ? result.error.code : undefined;
-                const retry = ['unavailable', 'expired', 'cancelled', 'limit_exceeded'].includes(code ?? '');
-                let completion: Completion = result?.ok ? { state: 'succeeded' } : failureCompletion({
-                    kind: !result ? 'unknown' : retry ? 'transient' : 'permanent', attempt: lease.attempts, now, policy: formRetryPolicy, idempotent: false,
-                });
-                if (code === 'limit_exceeded' && egress.refused && !egress.reachedWire) {
-                    completion = { state: 'deferred', until: cooldown > now ? cooldown : now + retryDelay({ attempt: lease.attempts, policy: formRetryPolicy }) };
-                } else if (code === 'limit_exceeded' && completion.state === 'retry') {
-                    completion = { ...completion, availableAt: Math.max(completion.availableAt, cooldown) };
-                }
+                const completion = reportingCompletion({ result, egress, now, attempt: lease.attempts });
                 const settled = await outbox.complete({ ...fence, now }, completion);
                 return { ok: true as const, value: settled };
             },

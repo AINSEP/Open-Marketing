@@ -40,22 +40,20 @@ function Sidebar(props: { shell: ReturnType<typeof useShell> }) {
   return <nav id="studio-sidebar" className="sidebar" aria-label="Features"><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label="Open Marketing overview"><span className="brand-mark" aria-hidden="true">om</span><span className="brand-label">Open Marketing</span></a>
     <div className="workspace-label"><strong>{props.shell.workspace}</strong><span>Marketing workspace</span></div>
-    <div className="nav-groups">{props.shell.sidebar.groups.map(group => renderNavGroup({ group, rail: props.shell.sidebar.rail }))}</div>
+    <div className="nav-groups">{props.shell.sidebar.groups.map(renderNavGroup.bind(null, { rail: props.shell.sidebar.rail }))}</div>
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel}><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;
 }
-function renderNavGroup(required: { group: NavGroup; rail: boolean }) {
-  const { group, rail } = required;
+function renderNavGroup({ rail }: { rail: boolean }, group: NavGroup) {
   return <section className="nav-group" key={group.id} aria-label={group.label}>
     <button className="group-toggle" type="button" onClick={group.toggle} aria-expanded={group.open} aria-controls={group.id}><span>{group.label}</span><NavIcon markup={NAV_ICONS.chevron} /></button>
-    <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(link => renderNavLink({ link, rail }))}</div>
+    <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(renderNavLink.bind(null, { rail }))}</div>
   </section>;
 }
 /** The title labels collapsed sidebar icons. */
-function renderNavLink(required: { link: NavLink; rail: boolean }) {
-  const { link, rail } = required;
+function renderNavLink({ rail }: { rail: boolean }, link: NavLink) {
   return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={rail ? link.label : undefined} aria-current={link.active ? "page" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
     <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>
   </a>;
