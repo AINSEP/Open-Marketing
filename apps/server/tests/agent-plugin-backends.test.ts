@@ -1569,7 +1569,7 @@ it('admits one paced report per account and refuses excess workflows before fetc
             pluginId: 'fixture-sixth', currency: 'USD', timezone: 'UTC', mapping,
             retrievedAt: 1000, dataThrough: 1000, complete: true, freshness: 'fresh', finality: 'final', restated: false, rows: [] }) };
     } });
-    const capabilityId = 'report.metrics.v1';
+    const capabilityId = 'report.metrics.v1' as const;
     const f = await capabilityFixture({ module: { createCapabilities }, capabilities: [capabilityRow({ capabilityId })] });
     const input = { ...f.request, capabilityId, input: { grain: 'campaign' as const, days: { start: '2026-10-01', end: '2026-10-02' } } };
     const first = f.binding.invokeCapability(input);
