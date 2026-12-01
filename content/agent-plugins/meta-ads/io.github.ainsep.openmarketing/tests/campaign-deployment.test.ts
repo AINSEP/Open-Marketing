@@ -9,11 +9,16 @@ const plan = { campaign: { kind: "create-campaign", name: "Traffic", objective: 
   adset: { kind: "create-adset", name: "Traffic", campaignId: { from: "campaign" }, targeting: { countries: ["US"], age_min: 18, age_max: 65 }, billingEvent: "IMPRESSIONS", optimizationGoal: "LINK_CLICKS", dailyBudgetMinor: 4321, schedule: { start: 1791849600000, end: 1792022400000 } },
   ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, creativeId: "987", destinationUrl: "https://example.test/landing" } };
 const creative = { id: "987", account_id: "123", object_story_spec: { link_data: { link: plan.ad.destinationUrl } } };
-type FixtureOptions = { badAck?: boolean; failPost?: number; checkpointFail?: number; change?: Record<string, unknown>; readFailure?: boolean; readId?: string };
+type FixtureOptions = { committedPost?: number; duplicateAdset?: boolean; badAck?: boolean; failPost?: number; checkpointFail?: number; change?: Record<string, unknown>; readFailure?: boolean; readId?: string };
 /** Simulate a scoped read or its failure; optional drift affects just the selected row. */
 function readFixtureResponse(required: { url: string; rows: Map<string, object>; options: FixtureOptions }): Response {
   const { url, rows, options } = required;
-  const id = new URL(url).pathname.split("/").at(-1)!;
+  const path = new URL(url).pathname;
+  const id = path.split("/").at(-1)!;
+  if (path === "/v26.0/201/adsets") {
+    const adset = rows.get("202");
+    return Response.json({ data: options.duplicateAdset ? [adset, { ...adset, id: "999" }] : [adset] });
+  }
   if (options.readFailure && id !== "987") throw new Error("read unavailable");
   return Response.json({ ...rows.get(id), ...(id === (options.readId ?? "202") ? options.change : {}) });
 }
@@ -40,7 +45,8 @@ function fixture(options: FixtureOptions = {}) {
       calls.push({ url: String(url), body, method }); expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic-secret");
       if (method === "GET") return readFixtureResponse({ url: String(url), rows, options });
       posts++; if (posts === options.failPost) throw new Error("ambiguous write");
-      return createFixtureResponse({ body, id: String(200 + posts), rows, badAck: options.badAck });
+      const result = createFixtureResponse({ body, id: String(200 + posts), rows, badAck: options.badAck });
+      return posts === options.committedPost ? new Response(null, { status: 503 }) : result;
     },
   };
   const input: CampaignDeploymentRequired = { context, operationId: "launch", connectionId: "connection", accountId: "123", plan, dependencies, saved: { references: {}, record: null },
@@ -132,6 +138,27 @@ it.each([{ failPost: 2 }, { checkpointFail: 2 }])("retains first ID and stops on
   const f = fixture(options); expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "unknown", references: { campaign: "201" } } });
   expect(f.counts().posts).toBe(options.failPost ? 2 : 1);
 });
+it("recovers the uniquely marked ad set after a committed 503 without creating again", async () => {
+  const options: FixtureOptions = { committedPost: 2 };
+  const f = fixture(options);
+  const adsetName = `Traffic [om:${"a".repeat(40)}]`;
+  f.input.plan = { ...plan, adset: { ...plan.adset, name: adsetName } };
+  const first = await deployCampaignPaused(f.input);
+  expect(first).toMatchObject({ ok: true, value: { status: "unknown", references: { campaign: "201" } } });
+  expect(f.checkpoints.at(-1)).toMatchObject({ step: "adset", phase: "dispatch", record: { adsetName } });
+  const dispatch = f.checkpoints.at(-1) as { record: unknown };
+  const saved = { references: { campaign: "201" }, record: dispatch.record };
+  const start = f.calls.length;
+  const recovered = await readCampaignDeployment({ ...f.input, saved });
+  expect(recovered).toMatchObject({ ok: true, value: { status: "unknown", references: { campaign: "201", adset: "202" }, entityIds: ["201", "202"] } });
+  expect(f.calls.slice(start).map(call => [call.method, new URL(call.url).pathname])).toEqual([
+    ["GET", "/v26.0/201"], ["GET", "/v26.0/201/adsets"], ["GET", "/v26.0/202"],
+  ]);
+  options.duplicateAdset = true;
+  expect(await deployCampaignPaused({ ...f.input, saved })).toMatchObject({ ok: true, value: { status: "unknown", references: { campaign: "201" }, entityIds: ["201"] } });
+  expect(f.counts().posts).toBe(2);
+});
+
 it("rejects malformed ACK and never advances or retries an existing dispatch intent", async () => {
   const f = fixture({ badAck: true }); expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "unknown", entityIds: [] } });
   await deployCampaignPaused(f.input); expect(f.counts().posts).toBe(1);

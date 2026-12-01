@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CampaignDeploymentRequired, CallOptions, Outcome } from "@open-marketing/contracts";
 import { failure, parse } from "./boundary.js";
-import { adsGraphVersion, graphResponse } from "./instagram-fetch.js";
+import { adsGraphVersion, fetchGraphResponse } from "./instagram-fetch.js";
 
 /** Meta reads the format from the upload's file name, so name it after the bytes' real signature. O(1). */
 function imageFile(required: { bytes: Uint8Array }): { name: string; type: string } | null {
@@ -40,10 +40,11 @@ export async function uploadAdImage(required: { job: CampaignDeploymentRequired;
     if (!access.ok) return access;
     const { bytes, name, type } = image.value;
     const body = new FormData(); body.set("filename", new Blob([new Uint8Array(bytes)], { type }), name);
-    const response = await job.dependencies.fetch(`https://graph.facebook.com/${adsGraphVersion}/act_${job.accountId}/adimages`, {
-      method: "POST", body, headers: { Authorization: "Bearer " + access.value.accessToken }, redirect: "error", signal,
+    const { result: decoded } = await fetchGraphResponse({ fetch: job.dependencies.fetch,
+      url: `https://graph.facebook.com/${adsGraphVersion}/act_${job.accountId}/adimages`,
+      init: { method: "POST", body, headers: { Authorization: "Bearer " + access.value.accessToken }, redirect: "error", signal },
+      credential: access.value, pacing: job.dependencies,
     });
-    const decoded = await graphResponse({ response, token: access.value.accessToken, pacing: job.dependencies });
     if (!decoded.ok) return decoded;
     const parsed = parse({ schema: z.object({ images: z.record(z.string(), z.object({ hash: z.string().min(1).max(256) })).refine(value => Object.keys(value).length === 1) }), input: decoded.value });
     return parsed.ok ? { ok: true, value: Object.values(parsed.value.images)[0].hash } : parsed;

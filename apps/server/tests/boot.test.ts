@@ -383,6 +383,39 @@ it('bounded lazy JSON transport validates bodies only when the authenticated han
     } finally { await listener.stop({}); await fixture.close(); }
 });
 
+it('returns retryable HTTP overload while 64 requests hold application slots', async () => {
+    const fixture = await createFixture({});
+    const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, effects: fixture.io, ids: fixture.ids, observer: fixture.observer });
+    const admitted = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let requests = 0;
+    let held: Promise<Response[]> | undefined;
+    try {
+        expect((await listener.start({ handle: async () => {
+            if (++requests === 64) admitted.resolve();
+            await release.promise;
+            return { status: 200, body: { ok: true } };
+        } })).ok).toBe(true);
+        const target = listener.origin({}) + '/fixture';
+        held = Promise.all(Array.from({ length: 64 }, () => fetch(target)));
+        const signal = AbortSignal.timeout(3000);
+        await Promise.race([admitted.promise, held, new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))]);
+        const rejected = await fetch(target);
+        expect(rejected.status).toBe(503);
+        expect(rejected.headers.get('retry-after')).toBe('1');
+        expect(await rejected.json()).toMatchObject({ ok: false, error: { code: 'limit_exceeded', retryable: true } });
+        expect(requests).toBe(64);
+        release.resolve();
+        expect((await held).every(response => response.status === 200)).toBe(true);
+        expect((await fetch(target)).status).toBe(200);
+    } finally {
+        release.resolve();
+        await Promise.allSettled(held ? [held] : []);
+        await listener.stop({});
+        await fixture.close();
+    }
+});
+
 /** fetch() forbids overriding Host, so spoofed-Host checks use node:http directly. */
 function statusWithHost(required: { url: string; host: string }): Promise<number | undefined> {
     return new Promise((resolve, reject) => {

@@ -619,6 +619,25 @@ async function documentFixture() {
     };
 }
 
+it('uploads fresh CMS PNGs through both published and provisional attachment routes', async () => {
+    const f = await documentFixture();
+    try {
+        const published = await fetch(f.origin + '/api/attachments?name=published.png', {
+            method: 'POST', headers: { authorization: 'Bearer ' + f.token }, body: attachmentBytes,
+        });
+        const provisional = await f.postFile({ filename: 'provisional.png', bytes: attachmentBytes, batch: 'caption-regression' });
+        expect(published.status).toBe(200);
+        expect(provisional.status).toBe(200);
+        const ref = value<ChatAttachmentRef>({ result: await published.json() });
+        const staged = value<ChatAttachmentRef>({ result: await provisional.json() });
+        expect(ref).toMatchObject({ name: 'published.png', kind: 'image', size: attachmentBytes.length });
+        expect(staged).toMatchObject({ name: 'provisional.png', kind: 'image', size: attachmentBytes.length });
+        const downloaded = await f.get({ path: '/api/media/' + ref.path + '/content' });
+        expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(attachmentBytes);
+        expect((await f.get({ path: '/api/media/' + staged.path + '/content' })).status).toBe(404);
+    } finally { await f.close(); }
+});
+
 it('rolls back only the failed selection and serializes cleanup versus canonical Send acceptance', async () => {
     const f = await documentFixture();
     const bytes = new TextEncoder().encode('shared-document-marker');

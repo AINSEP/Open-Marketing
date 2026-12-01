@@ -13,8 +13,9 @@ import type { CredentialCardManifest } from './integration-credential-cards.js';
 
 const reservedPurposeId = /^(oauth-client|developer-token|plugin-secret)\./;
 export const modelBrokerServiceId = 'om-model-broker';
+export const pluginBackendCredentialServiceId = 'om-agent-plugin-backends';
 type CredentialAccess = { accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>>;
-    requireReconnect?: (required: Record<string, never>) => Promise<Outcome<ConnectionSummary>> };
+    requireReconnect?: (required: Record<string, never>) => Promise<Outcome<void>> };
 
 /** Concrete ports are supplied once by server composition; no vendor parsing or I/O construction here. */
 export interface IntegrationDependencies {
@@ -379,7 +380,7 @@ async function declaredSecrets(required: {
     return readCredentialPluginSecrets({ ...dependencies, context, pluginId, secretFields }, optional);
 }
 
-/** Only matching plugin records reach the broker. Model rejection is bound to the version actually opened after refresh.
+/** Only matching plugin records reach the broker. Reconnect feedback is fenced to the credential version actually opened.
  * @complexity Fixed repository/broker calls, at most one refresh and O(b) decryption, <=64 KiB.
  */
 async function accessCurrent(required: {
@@ -397,9 +398,23 @@ async function accessCurrent(required: {
     const opened = await dependencies.sealer.open({ reference, secret: used.value }, optional);
     if (!opened.ok) return opened;
     const access = readCredentialAccess({ plaintext: opened.value });
-    if (!access.ok || context.principal.kind !== 'service' || context.principal.serviceId !== modelBrokerServiceId) return access;
-    return { ok: true, value: { ...access.value, requireReconnect: () => integrationBoundary({ dependencies, context, operation: 'integrations.model.require-reconnect',
-        run: () => dependencies.repo.requireReconnect({ context, connectionId, expected: { pluginId, version: reference.version } }) }) } };
+    if (!access.ok) return access;
+    const operation = reconnectOperation({ principal: context.principal, pasted: access.value.scopes === undefined });
+    if (!operation) return access;
+    return { ok: true, value: { ...access.value, requireReconnect: () => integrationBoundary({ dependencies, context, operation,
+        run: async () => {
+            const marked = await dependencies.repo.requireReconnect({ context, connectionId, expected: { pluginId, version: reference.version } });
+            return marked.ok ? { ok: true, value: undefined } : marked;
+        } }) } };
+}
+
+/** Only the model broker and the native plugin's bound pasted credential can report expiry. */
+function reconnectOperation(required: { principal: CallContext['principal']; pasted: boolean }): string | undefined {
+    const { principal, pasted } = required;
+    if (principal.kind !== 'service') return undefined;
+    if (principal.serviceId === modelBrokerServiceId) return 'integrations.model.require-reconnect';
+    if (pasted && principal.serviceId === pluginBackendCredentialServiceId) return 'integrations.credential.require-reconnect';
+    return undefined;
 }
 
 /** Fixed diagnostics sanitize thrown/returned foreign errors; observer receives correlation only.

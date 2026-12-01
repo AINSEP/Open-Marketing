@@ -3,7 +3,7 @@ import type { createServer, IncomingMessage, Server, ServerResponse } from 'node
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import { chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
-import type { IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
+import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
 import { isSandboxProxyRequest } from './sandbox-proxy.js';
@@ -241,9 +241,16 @@ function closeListener(required: { server: Server; effects: HttpEffects }): Prom
     });
 }
 
+const maxActiveRequests = 64;
+const maxConnections = 128;
+const overloadResponse: HttpResponse = {
+    status: 503, headers: { 'retry-after': '1' },
+    body: { ok: false, error: { code: 'limit_exceeded', message: 'Server busy. Retry shortly.', retryable: true } satisfies AppError },
+};
+
 /** Inert factory; starts only when requested, binds loopback, and closes all owned connections.
  * @example const listener = createNodeHttpListener({ host, port, effects, ids, observer });
- * @complexity O(1) factory space; native connections capped at 64, headers 16 KiB, request timeout 15s.
+ * @complexity O(1) factory space; 64 active requests, 128 sockets, 16 KiB headers, 15s request timeout.
  */
 export function createNodeHttpListener(required: {
     host: '127.0.0.1'; port: number; effects: HttpEffects; ids: IdPort; observer: ObserverPort; publicOrigin?: string;
@@ -254,9 +261,20 @@ export function createNodeHttpListener(required: {
         origin: () => origin,
         async start({ handle }) {
             if (server) return localFailure({ code: 'conflict', message: 'HTTP listener has already started' });
+            let activeRequests = 0;
             server = required.effects.createServer({ maxHeaderSize: 16384, requestTimeout: 15000, headersTimeout: 5000 },
-                (incoming, outgoing) => { void dispatchRequest({ incoming, outgoing, listener, handle, observer: required.observer, ids: required.ids, publicOrigin: required.publicOrigin }); });
-            server.maxConnections = 64;
+                (incoming, outgoing) => {
+                    // Keep socket headroom to send a retryable refusal without admitting more application work.
+                    if (activeRequests >= maxActiveRequests) {
+                        void sendResponse({ outgoing, response: overloadResponse });
+                        observeRequest({ ...required, incoming, outcome: '503' });
+                        return;
+                    }
+                    activeRequests++;
+                    void dispatchRequest({ incoming, outgoing, listener, handle, observer: required.observer, ids: required.ids, publicOrigin: required.publicOrigin })
+                        .finally(() => { activeRequests--; });
+                });
+            server.maxConnections = maxConnections;
             server.maxHeadersCount = 100;
             const started = await listen({ server, host: required.host, port: required.port });
             if (!started.ok) { server.close(); server = undefined; return started; }
