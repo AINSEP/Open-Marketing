@@ -70,6 +70,18 @@ it("pairs a crop with its original and exposes dedupe, cost and provenance evide
   expect(original.getByText("1600 × 1600")).toBeDefined();
   expect(crop.getByText("1200 × 628")).toBeDefined();
 });
+it("shows connected campaign drafts and paused references from snapshot rows", async () => {
+  const host = await domainHost();
+  const snapshot: StudioSnapshot = { ...host.snapshot, mode: "connected", pages: undefined, cards: [], rows: { campaigns: [
+    { id: "draft", title: "Trail Mug draft", status: "draft", detail: "traffic" },
+    { id: "deployed", title: "Trail Mug deployment", status: "paused", detail: "traffic · References: 8002, 8003, 8004" },
+  ] } };
+  show({ host, target: "campaigns", snapshot });
+  expect(screen.getByRole("heading", { name: "Trail Mug draft" })).toBeDefined();
+  expect(screen.getByText("paused")).toBeDefined();
+  expect(screen.getByText("traffic · References: 8002, 8003, 8004")).toBeDefined();
+  expect(screen.queryByRole("article", { name: "Get started" })).toBeNull();
+});
 it("suppresses launch approval on blocked and unavailable reviews even when they reference a card", async () => {
   const host = await domainHost(); const data = pages({ snapshot: host.snapshot });
   const snapshot: StudioSnapshot = { ...host.snapshot, pages: { ...data, campaigns: { ...data.campaigns, drafts: data.campaigns.drafts.map(draft => ({ ...draft, approvalCardId: "sample-spend" })) } } };

@@ -57,6 +57,14 @@ function harness(required: { real: boolean; respond?: (required: ResponseInput) 
 function value<T>({ outcome }: { outcome: Outcome<T> }): T { expect(outcome.ok).toBe(true); if (!outcome.ok) throw new Error(outcome.error.code); return outcome.value; }
 function error({ outcome, code }: { outcome: Outcome<unknown>; code: string }): void { expect(outcome.ok).toBe(false); if (!outcome.ok) expect(outcome.error.code).toBe(code); }
 
+it("labels an oversized Graph read as a read response error", async () => {
+  const f = harness({ real: true, respond: () => "x".repeat(1048576) });
+  expect(await f.reads["report.metrics.v1"]({ context, connection, input: { grain: "campaign", days } })).toEqual({
+    ok: false, error: { code: "limit_exceeded", retryable: false, message: "Meta read response exceeds 1 MiB" },
+  });
+  expect(f.urls).toHaveLength(1);
+});
+
 for (const real of [false, true]) describe(real ? "real bounded Graph fetch" : "dispatch double", () => {
   for (const grain of ["account", "campaign", "ad_group", "ad"] as const) it(`returns exact daily ${grain} metrics with explicit purchase attribution`, async () => {
     const fixture = harness({ real });

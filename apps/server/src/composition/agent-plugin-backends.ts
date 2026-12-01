@@ -601,10 +601,18 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
         clock: required.dependencies.clock, observer: required.dependencies.observer, wait: required.dependencies.wait } };
 }
 
-/** Preserve typed host admission failures even when a plugin catches the fetch refusal.
- * Work errors still propagate when native egress failed; no result is retried or reclassified. */
+/** Preserve host admission failures and report the deadline held by the host's outbound lane.
+ * Work errors still propagate when native egress failed. No result is retried here. */
 async function pluginEgressOutcome<T extends Outcome<unknown>>(required: { execution: Execution; work(): Promise<T> }): Promise<T | Extract<Outcome<never>, { ok: false }>> {
-    try { const result = await required.work(); return required.execution.egressFailure ?? result; }
+    try {
+        const result = await required.work();
+        if (required.execution.egressFailure) return required.execution.egressFailure;
+        const until = required.execution.egress?.cooldownUntil;
+        if (until !== undefined && !result.ok && result.error.code === 'limit_exceeded' && result.error.retryable) {
+            return { ok: false, error: { ...result.error, message: 'The ad platform asked OM to wait until ' + new Date(until).toISOString() } };
+        }
+        return result;
+    }
     catch (error) { if (required.execution.egressFailure) return required.execution.egressFailure; throw error; }
 }
 
@@ -1340,13 +1348,15 @@ function credentials(required: Execution) {
 async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocation: Invocation }): Promise<Outcome<unknown>> {
     const parsed = parseSelection({ contribution: required.contribution, input: required.invocation.input });
     if (!parsed.ok) return parsed;
-    const execution: Execution = { ...required, context: required.invocation.context, input: parsed.value, signal: required.invocation.signal, authorization: required.invocation.authorization, dispatchPermit: required.invocation.permit };
+    const read = toolPolicy({ effects: required.contribution.effects }) === 'read';
+    const egress = required.egress ?? (read ? { reachedWire: false, refused: false } : undefined);
+    const execution: Execution = { ...required, egress, context: required.invocation.context, input: parsed.value, signal: required.invocation.signal, authorization: required.invocation.authorization, dispatchPermit: required.invocation.permit };
     try {
         if (!await bindingCurrent(execution)) return localFailure({ message: 'Plugin unadmitted, disabled or account binding unavailable' });
         const allowed = invocationAllowed(execution);
         if (!allowed.ok) return allowed;
         const execute = () => executePlugin(execution);
-        if (toolPolicy({ effects: required.contribution.effects }) === 'read') return await execute();
+        if (read) return await execute();
         const dispatch = () => required.dependencies.jobs.dispatch({ context: execution.context, pluginId: required.pluginId, input: parsed.value, execute });
         if (required.invocation.permit && required.invocation.authorization?.campaignApproval) return await execute();
         return await writeWithBarrier({ execution, execute: dispatch });

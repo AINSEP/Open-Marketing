@@ -38,6 +38,7 @@ import { formRetryPolicy } from '../src/composition/forms.js';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
 import { bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
+import { handleOwnerRequest } from '../src/inbound/owner.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {
@@ -1914,6 +1915,30 @@ it('opens declared Meta discovery, status and paused deployment while refusing u
         }
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
     } finally { f.close(); }
+});
+
+it('returns HTTP 429 and the same retry deadline for Meta throttling and its local cooldown', async () => {
+    const f = await fixture({ admitted: true, only: 'meta-ads', fetch: async () =>
+        Response.json({ error: { code: 4, message: 'synthetic-vendor-detail' } }, { status: 429, headers: { 'Retry-After': '1200' } }) });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
+    const tools = createOmTools({ definitions: binding.definitions, confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+    const services = { tools, confirmations, campaigns: createMemoryCampaignRepo({}),
+        safety: createMemorySafetyRepo({ clock, ids: f.ids, ownerTimezone: 'UTC' }), approver: {
+            kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-ref',
+        } };
+    try {
+        for (const operationId of ['vendor-throttle', 'local-cooldown']) {
+            const body = { name: 'vendor_meta_ads_accounts_discover', operationId, input: { operationId, connectionId: 'connection', accountId: null, arguments: {} } };
+            const reply = await handleOwnerRequest({ context, services, request: { method: 'POST', path: '/api/tools/call', body } });
+            expect(reply).toMatchObject({ status: 429, body: { ok: false, error: { code: 'limit_exceeded', retryable: true,
+                message: 'The ad platform asked OM to wait until ' + new Date(clock.now() + 1200000).toISOString(),
+            } } });
+        }
+        expect(f.calls).toHaveLength(1);
+    } finally { await tools.dispose({}); f.close(); }
 });
 
 

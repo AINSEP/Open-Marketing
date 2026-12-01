@@ -392,7 +392,7 @@ function statusWithHost(required: { url: string; host: string }): Promise<number
     });
 }
 
-it('refuses a direct constituent before approval and still launches through its owner', async () => {
+it('describes destination-specific paused objectives and keeps launch behind exact review', async () => {
     const f = await createFixture({});
     const vendor = vi.fn<typeof fetch>(async () => Response.json({ id: 'fixture-campaign' }));
     const plan = { label: 'fixture-plan' };
@@ -417,6 +417,8 @@ it('refuses a direct constituent before approval and still launches through its 
         const context: CallContext = { scope: { ownerId, workspaceId }, principal: { kind: 'owner', ownerId }, correlationId: 'fixture', traceId: 'fixture' };
         const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
         const native = f.handles[0];
+        const descriptor = await (await fetch(origin + '/api/tools/describe/om_campaign_deploy_paused', { headers })).json();
+        expect(descriptor).toMatchObject({ ok: true, value: { description: expect.stringMatching(/traffic, leads and sales.*depends on the objective and each destination/) } });
         expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
             body: JSON.stringify({ kind: 'agent-plugin', id: 'meta-ads', enabled: true }) })).status).toBe(200);
         const direct = await fetch(origin + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify({

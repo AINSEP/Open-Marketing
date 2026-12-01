@@ -46,7 +46,8 @@ export interface MetaInstagramFetchCredentials {
 export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch; credentials: MetaInstagramFetchCredentials; pacing?: GraphPacing }): MetaInstagramDispatch {
   return async (input, options) => {
     const signal = AbortSignal.any([AbortSignal.timeout(Math.min(input.timeoutMs, 15000)), ...(options?.signal ? [options.signal] : [])]);
-    const finish = input.request.method === 'GET' && input.effect.effects.join() === 'read' ? readOutcome : writeOutcome;
+    const read = input.request.method === 'GET' && input.effect.effects.join() === 'read';
+    const finish = read ? readOutcome : writeOutcome;
     if (signal.aborted) return finish({ signal });
     const request = encodeRequest({ input });
     if (!request.ok) return request;
@@ -60,7 +61,7 @@ export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch
         method: input.request.method, headers: { Authorization: 'Bearer ' + credential.data.accessToken, 'Content-Type': 'application/x-www-form-urlencoded' },
         body: request.value.body, redirect: 'error', signal,
       });
-      const result = await graphResponse({ response, token: credential.data.accessToken, pacing: required.pacing });
+      const result = await graphResponse({ response, token: credential.data.accessToken, pacing: required.pacing }, { read });
       return finish({ signal, response, result });
     } catch (error) { return finish({ signal, error }); }
   };
@@ -130,7 +131,7 @@ function isAdsReportingRequest({ input, reportingPath }: { input: Parameters<Met
 }
 
 /** Stream counting bounds allocation even without Content-Length. Parsing does not grant authority. */
-async function readResponse(required: { response: Response }): Promise<Outcome<unknown>> {
+async function readResponse(required: { response: Response; limitMessage: string }): Promise<Outcome<unknown>> {
   const reader = required.response.body?.getReader();
   if (!reader) return failure({ code: 'invalid_input', message: 'Empty Instagram response' });
   const chunks: Uint8Array[] = [];
@@ -140,7 +141,7 @@ async function readResponse(required: { response: Response }): Promise<Outcome<u
       const chunk = await reader.read();
       if (chunk.done) return { ok: true, value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))) as unknown };
       size += chunk.value.byteLength;
-      if (size > 1048576) return failure({ code: 'limit_exceeded', message: 'Instagram response exceeds 1 MiB' });
+      if (size > 1048576) return failure({ code: 'limit_exceeded', message: required.limitMessage });
       chunks.push(chunk.value);
     }
   } finally { await reader.cancel(); reader.releaseLock(); }
@@ -196,29 +197,31 @@ function graphThrottle(required: { code?: number }): boolean {
 }
 
 /** Read pressure on every reply before decoding; creates remain single attempts, even on throttling. */
-export async function graphResponse(required: { response: Response; token: string; pacing?: GraphPacing }): Promise<Outcome<unknown>> {
+export async function graphResponse(required: { response: Response; token: string; pacing?: GraphPacing }, optional?: { read: boolean }): Promise<Outcome<unknown>> {
   const { response, token } = required;
   const pressure = graphPressure({ response });
   deferGraph({ pacing: required.pacing, delayMs: pressure.delayMs });
-  const body = await readResponse({ response }).catch(() => failure<unknown>({ code: "invalid_input", message: "Invalid Meta response body" }));
+  const limitMessage = optional?.read ? 'Meta read response exceeds 1 MiB' : 'Instagram response exceeds 1 MiB';
+  const body = await readResponse({ response, limitMessage }).catch(() => failure<unknown>({ code: "invalid_input", message: "Invalid Meta response body" }));
   const error = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional(), message: z.string().optional(), error_user_title: z.string().optional(), error_user_msg: z.string().optional() }) }).safeParse(body.ok ? body.value : null);
   const graphError = error.success ? error.data.error : undefined;
-  const throttled = graphThrottle({ code: graphError?.code });
-  if (throttled) deferGraph({ pacing: required.pacing, delayMs: Math.max(pressure.delayMs, pressure.regainMs || throttleDelayMs) });
-  if (response.status >= 400 && response.status < 500) {
-    const code = response.status === 429 || throttled ? "limit_exceeded" : "invalid_input";
-    return graphRejection({ status: response.status, token, error: graphError, code });
-  }
-  if (throttled) return failure({ code: "limit_exceeded", message: "Meta asked OM to wait before another request" });
+  const graphLimited = graphThrottle({ code: graphError?.code });
+  if (graphLimited) deferGraph({ pacing: required.pacing, delayMs: Math.max(pressure.delayMs, pressure.regainMs || throttleDelayMs) });
+  const throttled = response.status === 429 || graphLimited;
+  const clientError = response.status >= 400 && response.status < 500;
+  if (clientError || throttled) return graphRejection({ status: response.status, token, error: graphError, throttled, clientError }, optional);
   if (response.ok) return body;
   return failure({ code: "unavailable", message: "Meta outcome unknown" });
 }
-/** Preserve existing sanitized rejection diagnostics separately from quota decisions. */
-function graphRejection(required: { status: number; token: string; code: "invalid_input" | "limit_exceeded"; error?: { code?: number; error_subcode?: number; message?: string; error_user_title?: string; error_user_msg?: string } }): Outcome<never> {
+/** Keep reads retryable on throttling and preserve sanitized write refusal diagnostics. */
+function graphRejection(required: { status: number; token: string; throttled: boolean; clientError: boolean; error?: { code?: number; error_subcode?: number; message?: string; error_user_title?: string; error_user_msg?: string } }, optional?: { read: boolean }): Outcome<never> {
   const { status, token, error } = required;
+  if (required.throttled && optional?.read) return { ok: false, error: { code: 'limit_exceeded', message: 'Meta throttled this read. Wait before retrying.', retryable: true } };
+  if (!required.clientError) return failure({ code: 'limit_exceeded', message: 'Meta asked OM to wait before another request' });
+  const code = required.throttled ? 'limit_exceeded' : 'invalid_input';
   const message = error ? [error.message, error.error_user_title, error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected";
   const vendorError = { httpStatus: status, code: error?.code, subcode: error?.error_subcode,
     message: error?.code === 190 && error.error_subcode === 463 ? "Reconnect Meta using the secure connection card"
       : message.split(token).join("[redacted]").replace(/Bearer\s+\S+|(?:access|input)_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
-  return failure({ code: required.code, message: JSON.stringify({ vendorError }) });
+  return failure({ code, message: JSON.stringify({ vendorError }) });
 }
