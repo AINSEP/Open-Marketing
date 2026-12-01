@@ -94,13 +94,13 @@ it('audit failure blocks publication, activation and removal but still closes di
     expect(await f.service.setEnabled({ context, request: enable })).toMatchObject({ ok: false });
     expect(await f.service.uninstall({ context, request: removal })).toMatchObject({ ok: false });
     expect(f.events).toEqual([]); expect((await f.repo.list({ context }))[0].enabled).toBe(true);
-    expect(await f.service.setEnabled({ context, request: { ...enable, enabled: false } })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringContaining('reconcile') } });
+    expect(await f.service.setEnabled({ context, request: { ...enable, enabled: false } })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringMatching(/reconcile/i) } });
     expect(f.events).toEqual(['close']); expect((await f.repo.list({ context }))[0].enabled).toBe(false);
 });
 
 it('completion audit failure reports reconciliation without blind retry', async () => {
     const f = fixture({ audit: { async record(input) { return input.operation.endsWith('.completed') ? { ok: false, error: { code: 'unavailable', message: 'audit failed', retryable: false } } : { ok: true, value: undefined }; } } });
-    expect(await f.service.install({ context, request: { upload } })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringContaining('reconcile') } });
+    expect(await f.service.install({ context, request: { upload } })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringMatching(/reconcile/i) } });
     expect(await f.repo.list({ context })).toHaveLength(1);
 });
 

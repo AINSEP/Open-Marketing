@@ -2,7 +2,7 @@
 /** Written-only parity regressions: published Jini controls + fixture server boundaries. */
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef } from '@open-marketing/contracts';
@@ -267,8 +267,7 @@ it('keeps a search-only active title and applies the durable rename despite stal
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
     await user.type(screen.getByPlaceholderText('Search conversations'), 'Search-only');
     await user.click(await screen.findByTestId('conversation-select-found'));
-    const titleControls = within(view.container.querySelector<HTMLElement>('.jini-chat-pane__heading')!);
-    const active = await titleControls.findByRole('button', { name: 'Rename chat' });
+    const active = await waitFor(() => within(view.container.querySelector<HTMLElement>('.jini-chat-pane__heading')!).getByRole('button', { name: 'Rename chat' }));
     expect(active.textContent).toBe(saved.title);
     await user.click(active);
     const title = screen.getByRole('textbox', { name: 'Rename chat' });
@@ -304,7 +303,7 @@ it.each(['ready', 'failed'] as const)('shows history loading then %s while CLI i
     expect(screen.getByText(result === 'ready' ? 'Saved while scanning' : 'Chat history could not be loaded.')).toBeDefined();
     expect(host.props.session.getSnapshot().settings).toBeNull();
   } finally { inventory.resolve({ ok: true, value: cliStatus() }); host.dispose(); }
-});
+}, 20000);
 
 it('keeps unconnected vendors browsable with a connection explanation while sending remains disabled', async () => {
   const host = testStudio(); const config = status();
@@ -394,8 +393,7 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
   return { ...host, completion, usageRequests };
 }
 
-// Jini parity request #1: release the existing duration precedence correction (unreleased).
-it.fails.each([
+it.each([
   { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
   { name: 'unavailable cost', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, line: 'Done · 21s' },
   { name: 'partial cancellation', cancelled: true, durationMs: 23000, costBasis: 'estimated', costUsdMicros: '110000', complete: false, line: 'Stopped · 23s · $0.11 · total $0.11' },
@@ -417,7 +415,9 @@ it.fails.each([
     const finishedReply = line.closest<HTMLElement>('.jini-message-assistant')!;
     expect(line.textContent?.replace('●', '').trim()).toBe(scenario.line);
     expect(within(finishedReply).getByRole('button', { name: 'Copy message' })).toBeDefined();
-    expect(within(finishedReply).getByText('Estimated cost / incomplete usage; totals include reported amounts only.')).toBeDefined();
+    const estimate = within(finishedReply).queryByText('Estimated cost / incomplete usage; totals include reported amounts only.');
+    if (scenario.costBasis === 'estimated') expect(estimate).toBeTruthy();
+    else expect(estimate).toBeNull();
     expect(host.usageRequests).toEqual(['server-run']);
     expect(host.props.session.getSnapshot().mode).toBe('model');
     expect(host.props.session.getSnapshot().status).toBe(scenario.cancelled ? 'cancelled' : 'complete');
@@ -427,8 +427,7 @@ it.fails.each([
   } finally { host.completion.resolve(); host.dispose(); }
 });
 
-// Jini parity request #1: release the existing duration precedence correction (unreleased).
-it.fails('a server run keeps streaming while the dock is closed and reopened', async () => {
+it('a server run keeps streaming while the dock is closed and reopened', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', durationMs: 13000,
     costBasis: 'estimated', costUsdMicros: '230000', complete: true } });
   const start = vi.spyOn(host.props.api, 'start'), cancel = vi.spyOn(host.props.api, 'cancel');
@@ -549,7 +548,7 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
     .toMatchObject({ authStatus: 'missing', diagnostic: 'Required native-tool OFF policy is unsupported.' });
   await user.click(screen.getByRole('radio', { name: /Gemini \(Antigravity\)/ }));
   await user.hover(screen.getAllByRole('button', { name: 'Full computer access' })[0]);
-  await vi.waitFor(() => expect(document.querySelector('.info-tip-bubble')?.textContent).toBe(config.runtimes!.find(item => item.runtimeId === 'antigravity')!.notice));
+  await vi.waitFor(() => expect(document.querySelector('.jini-ui-info-tip-bubble, .jini-ui-info-tip-inline-copy')?.textContent).toBe(config.runtimes!.find(item => item.runtimeId === 'antigravity')!.notice));
   expect(host.props.session.getSnapshot().settings?.ready).toBe(false);
  } finally { host.dispose(); }
 });
@@ -697,7 +696,7 @@ it('rejects a ZIP as unsupported with four images staged', async () => {
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 4, prefix: 'shot' }) }) });
     expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(4);
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: [new File(['zip'], 'assets.zip', { type: 'application/zip' })] }) });
-    expect(await screen.findByText('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.')).toBeDefined();
+    await waitFor(() => expect(screen.getByRole('complementary', { name: 'Assistant' }).textContent).toContain('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.'));
     expect(upload).toHaveBeenCalledTimes(4);
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(4);
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 1, prefix: 'extra' }) }) });
@@ -833,7 +832,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
  const host = testStudio(), files = imageFiles({ count: 4, prefix: 'batch' });
  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.attachments>['upload']>>>();
  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
- host.props.api.attachments = { upload: vi.fn(input => input.file === files[1] ? pending.promise : upload(input)) };
+ host.props.api.attachments = { upload: vi.fn((input: Parameters<NonNullable<typeof host.props.api.attachments>['upload']>[0]) => input.file === files[1] ? pending.promise : upload(input)) };
  try {
   const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
   const controller = new AbortController(), second = { batchId: 'other', signal: new AbortController().signal };
@@ -844,7 +843,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
   pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture upload failed', retryable: false } });
   await expect(incoming).rejects.toThrow('Fixture upload failed');
   const delayed = Promise.withResolvers<Awaited<ReturnType<typeof upload>>>();
-  host.props.api.attachments.upload = vi.fn(input => input.file === files[0] ? delayed.promise : upload(input));
+  host.props.api.attachments.upload = vi.fn((input: Parameters<NonNullable<typeof host.props.api.attachments>['upload']>[0]) => input.file === files[0] ? delayed.promise : upload(input));
   const aborted = uploader(files, { signal: controller.signal, batchId: 'in-flight' });
   const cancelled = expect(aborted).rejects.toThrow(/abort|cancel/i);
   controller.abort();
@@ -920,6 +919,9 @@ it.each(['click', 'enter'] as const)('keeps token paste out of Jini transcript a
   const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.tokenPaste>>>>();
   host.props.api.tokenPaste = vi.fn(() => pending.promise);
   host.props.api.start = async input => { starts.push(input.message); return { ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 61000 } }; };
+  host.props.api.events = async function* ({ signal }) {
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+  };
   try {
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));

@@ -2024,22 +2024,25 @@ it('keeps a slow body-only quota response in the account lane until Meta classif
         return Response.json(edge ? { data: [] } : { id: account, account_id: '124', currency: 'USD', timezone_name: 'UTC' });
     } });
     const state = f.states.get('meta-ads')!;
-    state.capabilities = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8')).extensions['io.github.ainsep.openmarketing'].capabilities;
-    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8')).extensions['io.github.ainsep.openmarketing'];
+    state.capabilities = manifest.capabilities.map((row: { capabilityId: string }) => ({ ...row, admitted: true }));
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; },
+        wait: (_input, options) => new Promise(resolve => options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture cancelled', retryable: false } }), { once: true })),
+    });
     const input = { context, pluginId: 'meta-ads', capabilityId: 'campaign.status.v1' as const,
         connection: { connectionId: 'connection', accountId: '123' }, input: { vendorCampaignIds: ['201'] } };
     const primaryCalls = () => f.calls.filter(call => new URL(call.url).pathname.includes('/act_123')).length;
     const first = binding.invokeCapability(input);
     let second: typeof first | undefined;
     try {
-        await started.promise;
+        await Promise.race([started.promise, first.then(result => { throw new Error('Meta fixture did not reach the expected account: ' + JSON.stringify({ result, paths: f.calls.map(call => new URL(call.url).pathname) })); })]);
         const run = f.ports.egressLane.run;
         f.ports.egressLane.run = (request, options) => {
             if (request.key.endsWith('"123"]')) queued.resolve();
             return run(request, options);
         };
         second = binding.invokeCapability(input);
-        await queued.promise;
+        await Promise.race([queued.promise, second.then(result => { throw new Error('Meta retry did not queue: ' + JSON.stringify(result)); })]);
         expect((await binding.invokeCapability({ ...input, connection: { ...input.connection, accountId: '124' } })).ok).toBe(true);
         expect(primaryCalls()).toBe(1);
         body.resolve();

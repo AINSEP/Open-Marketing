@@ -113,8 +113,19 @@ export function redactKeepingSafeIds(required: { text: string; redact: ChatTextR
     kept.push(id);
     return standIn + (kept.length - 1) + 'z';
   });
-  const redacted = required.redact({ text: shielded });
+  const redacted = redactRemainingOpaqueWords(required.redact({ text: shielded }));
   if (!kept.length) return redacted;
   const restore = new RegExp(standIn + '(\\d+)z', 'g');
   return { ...redacted, text: redacted.text.replace(restore, (_match: string, index: string) => kept[Number(index)] ?? '') };
+}
+
+/** Keep the chat ingress's opaque-word check when the upstream redactor misses a bare key. */
+function redactRemainingOpaqueWords(required: ChatTextRedaction): ChatTextRedaction {
+  let count = 0;
+  const text = required.text.replace(longWordInText, word => {
+    if (!isOpaqueWord({ word })) return word;
+    count++;
+    return '[REDACTED:chat_secret]';
+  });
+  return count ? { text, secretRedacted: true, count: required.count + count } : required;
 }

@@ -34,11 +34,11 @@ function fixture(required: { reconnect?: boolean; malformed?: boolean } = {}) {
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, integrations }, tool };
   return { ...host, api, tool, integrations };
 }
-async function choosePeriod() {
-  await waitFor(() => expect((screen.getByLabelText('Connection') as HTMLSelectElement).value).toBe(query.connectionId));
-  fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: query.accountId } });
-  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: query.days.start } });
-  fireEvent.change(screen.getByLabelText('End date (exclusive)'), { target: { value: query.days.end } });
+async function choosePeriod({ scope = screen }: { scope?: typeof screen | ReturnType<typeof within> } = {}) {
+  await waitFor(() => expect((scope.getByLabelText('Connection') as HTMLSelectElement).value).toBe(query.connectionId));
+  fireEvent.change(scope.getByLabelText('Account ID'), { target: { value: query.accountId } });
+  fireEvent.change(scope.getByLabelText('Start date'), { target: { value: query.days.start } });
+  fireEvent.change(scope.getByLabelText('End date (exclusive)'), { target: { value: query.days.end } });
 }
 
 it('separates platform conversions and OM leads, preserving zero/unavailable and attribution evidence', async () => {
@@ -74,8 +74,9 @@ it('shows connected saved results without the legacy measurement setup prompt', 
     render(createElement(Shell, { ...host.props, api }));
     fireEvent.click(screen.getByRole('link', { name: 'Measure' }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Campaign results' }));
-    await choosePeriod();
-    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    const scope = within(screen.getByRole('region', { name: 'Campaign results' }));
+    await choosePeriod({ scope });
+    fireEvent.click(scope.getByRole('button', { name: 'Load' }));
     expect(await screen.findByRole('rowheader', { name: 'campaign-zero' })).toBeDefined();
     expect(screen.queryByText(/Connect an account to start measurement/)).toBeNull();
   } finally { host.dispose(); }
@@ -85,7 +86,7 @@ it('uses integrations readiness for reconnect guidance', async () => {
   const f = fixture({ reconnect: true });
   render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
   await screen.findByText(/Reconnect required/);
-  expect(screen.getByRole('link', { name: 'Open Integrations' }).getAttribute('href')).toBe('#/addons/integrations');
+  expect(screen.getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
   expect(f.tool).not.toHaveBeenCalled();
 });
 

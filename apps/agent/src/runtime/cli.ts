@@ -196,7 +196,19 @@ async function nativeExecutor(required: { deps: Dependencies; input: CliInput; l
   try { return await deps.lifecycle.finish(args, options); }
   catch { required.failed({ category: 'cli_failed' }); return { ...started, state: 'failed' }; }
  } };
- const agentRuntime: CreateAgentExecutorOptions['agentRuntime'] = { ...deps.agentRuntime, models: {
+ const agentRuntime: CreateAgentExecutorOptions['agentRuntime'] = { ...deps.agentRuntime, launch: {
+  ...deps.agentRuntime.launch,
+  planRun(args) {
+   const { def } = args;
+   const transport = def.externalMcpInjection;
+   // Jini 0.7.4 omits these declarations. Both carriers stage private, per-run configuration.
+   // Remove this adapter when the published definitions declare that isolation.
+   if (def.mcpIsolation === undefined && def.mcpHttp && (transport === 'codex-toml' || transport === 'claude-mcp-json')) {
+    return deps.agentRuntime.launch.planRun({ ...args, def: { ...def, mcpIsolation: { perRun: transport } } });
+   }
+   return deps.agentRuntime.launch.planRun(args);
+  },
+ }, models: {
   ...deps.agentRuntime.models,
   async resolveForLaunch(args, options) {
    const selection = await deps.agentRuntime.models.resolveForLaunch(args, { ...options, signal: input.signal });
@@ -220,7 +232,7 @@ async function nativeExecutor(required: { deps: Dependencies; input: CliInput; l
  };
  return deps.createExecutor({ lifecycle, hostEnv: deps.native.hostEnv, runtime, agentRuntime }, {
   bufferedStdoutMaxBytes: 2097152,
-  mcpJsonInjection: { command: '', daemonUrl: 'http://127.0.0.1', prepareHttp: async () => bridge, probeOnFailure: false, toolApprovalOwner: 'host' },
+  mcpJsonInjection: { command: '', daemonUrl: 'http://127.0.0.1', prepareHttp: async () => bridge, httpPolicy: 'required', probeOnFailure: false, toolApprovalOwner: 'host' },
   onCleanupFailure() { required.failed({ category: 'cli_failed' }); },
  });
 }

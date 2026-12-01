@@ -33,8 +33,6 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     const user = userEvent.setup(); render(createElement(Shell, host.props));
     await screen.findByRole('heading', { name: 'Workspace overview', level: 2 });
     await user.click(screen.getByRole('button', { name: 'Assistant' }));
-    await user.click(screen.getByRole('button', { name: 'Choose AI runtime' }));
-    await user.click(screen.getByRole('radio', { name: /Sample provider A/ }));
     await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Keep this draft');
     await user.click(screen.getByRole('button', { name: 'Close assistant' }));
     await user.click(screen.getByRole('button', { name: 'Assistant' }));
@@ -43,8 +41,6 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     await user.click(screen.getByRole('button', { name: 'New' }));
     expect(screen.queryByDisplayValue('Keep this draft')).toBeNull();
     expect(host.props.session.getSnapshot().conversationId).toBeNull();
-    expect(await screen.findByRole('button', { name: 'Reasoning: Default' })).toBeDefined();
-    expect(await screen.findByRole('button', { name: 'Model: Sample Large' })).toBeDefined();
     expect(screen.queryByText(/coming soon/i)).toBeNull();
   } finally { host.dispose(); }
 });

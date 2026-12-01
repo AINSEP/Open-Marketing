@@ -38,12 +38,12 @@ async function higgsfieldFixture() {
   const terminal = { content: [{ type: 'text', text: 'Job succeeded' }, { type: 'resource_link', name: 'Image', uri, mimeType: 'image/png' }] };
   const calls: { tool: string; arguments: unknown }[] = [];
   const controls = { saved: 'initial-credential', constraint: true, fixtureWrite: false,
-    reply: undefined as ((signal?: AbortSignal | null) => Response | Promise<Response>) | undefined };
+    reply: undefined as ((input: { signal?: AbortSignal | null }) => Response | Promise<Response>) | undefined };
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
     const frame = JSON.parse(String(init?.body));
     if (frame.method === 'tools/call') {
       calls.push({ tool: frame.params.name, arguments: frame.params.arguments });
-      if (controls.reply) return controls.reply(init?.signal);
+      if (controls.reply) return controls.reply({ signal: init?.signal });
     }
     const result = frame.method === 'initialize' ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
       : frame.method === 'tools/list' ? { tools: definitions } : terminal;
@@ -175,7 +175,7 @@ it('hosted reads report safe failures and deferred video stays unavailable', asy
       { reply: () => new Response('fixture-secret', { status: 503 }), code: 'unavailable', message: 'HTTP 503', retryable: true },
       { reply: () => new Response('fixture-secret', { headers: { 'content-type': 'application/json' } }), code: 'protocol_mismatch', message: 'reply invalid', retryable: false },
       { reply: () => new Response('a'.repeat(262145)), code: 'protocol_mismatch', message: 'reply invalid', retryable: false },
-      { reply: (signal?: AbortSignal | null) => new Promise<Response>((_, reject) => {
+      { reply: ({ signal }: { signal?: AbortSignal | null }) => new Promise<Response>((_, reject) => {
         signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
         deadline.abort();
       }), code: 'unavailable', message: 'timed out', retryable: true },

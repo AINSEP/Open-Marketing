@@ -116,6 +116,7 @@ it('delivers distinct live deltas in page order with one observer notification p
     async fetch(url) {
       const path = new URL(String(url));
       if (path.pathname === '/api/runs') return Response.json({ ok: true, value: { runId: 'run', mode: 'cli', status: 'pending', expiresAt: 301000 } });
+      if (path.pathname !== '/api/runs/run/events') return Response.json({ ok: false, error: { code: 'not_found', message: 'Fixture route', retryable: false } }, { status: 404 });
       if (Number(path.searchParams.get('after')) === size) {
         afterPage ??= notifications;
         return Response.json({ ok: true, value: { runId: 'run', status: 'completed', events: [event({ sequence: size + 1, kind: 'ended' })] } });

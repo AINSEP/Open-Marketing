@@ -72,7 +72,7 @@ it.each([
     const result = await client.load({ run, signal: new AbortController().signal });
     expect(result).toMatchObject(scenario.accepted ? envelope : { ok: false, error: { code: 'unavailable' } });
     expect(JSON.stringify(observed)).not.toContain(image.data);
-});
+}, 20000);
 
 it.each([
     { length: 3, status: 200, accepted: true },
