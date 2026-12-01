@@ -93,8 +93,8 @@ function loadFixtureModule(required: { moduleUrl: string }): object {
 /** Synthetic admission is explicit, including the legacy tools exercised by this suite. */
 function fixtureDeclaredCapabilities(required: { pluginId: string; admitted: boolean }) {
     const moduleUrl = pathToFileURL(join(fileURLToPath(new URL('../../../', import.meta.url)), 'content/agent-plugins', required.pluginId, 'io.github.ainsep.openmarketing/dist/index.mjs')).href;
-    const module = loadFixtureModule({ moduleUrl }) as { tools?: readonly { name: string; effects: readonly string[] }[] };
-    return [...(module.tools ?? []).map(tool => capabilityRow({ pluginId: required.pluginId, capabilityId: tool.name, effects: tool.effects, admitted: required.admitted })),
+    const module = loadFixtureModule({ moduleUrl }) as { tools?: readonly { name: string; capabilityId?: string; effects: readonly string[] }[] };
+    return [...(module.tools ?? []).map(tool => capabilityRow({ pluginId: required.pluginId, capabilityId: tool.capabilityId ?? tool.name, effects: tool.effects, admitted: required.admitted })),
         capabilityRow({ pluginId: required.pluginId, capabilityId: 'campaign.create-paused.v1', effects: ['write'], admitted: required.admitted })];
 }
 
@@ -1196,6 +1196,35 @@ it('native reads honor explicit capability IDs and current effects', async () =>
     } finally { f.close(); }
 });
 
+it('runs both native account reads when their shipped capability IDs are explicitly admitted', async () => {
+    const f = await fixture({ admitted: true, fetch: async url => {
+        const target = new URL(String(url));
+        if (target.hostname === 'api.linkedin.com') return Response.json(target.pathname.endsWith('/123') ? { id: '123', currency: 'USD' } : { elements: [] });
+        return Response.json({ code: 0, data: { list: [{ advertiser_id: '123', advertiser_name: 'Fixture', currency: 'USD', timezone: 'UTC' }] } });
+    } });
+    const reads = [
+        { pluginId: 'linkedin-ads', name: 'vendor_linkedin_ads_list_accounts', capabilityId: 'campaign.read.v1', arguments: { kind: 'list_accounts' } },
+        { pluginId: 'tiktok-ads', name: 'vendor_tiktok_ads_tiktok_ads_get_advertiser', capabilityId: 'tiktok_ads.get_advertiser.v1', arguments: { kind: 'get-advertiser' } },
+    ];
+    try {
+        for (const read of reads) {
+            const state = f.states.get(read.pluginId)!;
+            const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/' + read.pluginId + '/plugin.json', import.meta.url), 'utf8'));
+            const declared = manifest.extensions['io.github.ainsep.openmarketing'].capabilities as { capabilityId: string; admitted: boolean }[];
+            state.capabilities = declared.map(row => ({ ...row, admitted: row.capabilityId === read.capabilityId }));
+        }
+        const catalog = value({ result: await f.binding.definitions({ context }) });
+        for (const read of reads) {
+            const tool = catalog.find(item => item.name === read.name);
+            expect(tool).toBeDefined();
+            expect(tool!.unavailableReason).toBeUndefined();
+            const input = { operationId: 'read-account', connectionId: 'connection', accountId: '123', arguments: read.arguments };
+            expect(await tool!.invoke({ context, input })).toMatchObject({ ok: true });
+        }
+        expect(f.calls).toHaveLength(3);
+    } finally { f.close(); }
+});
+
 it('parked Yandex retains owner status and deployment descriptors', async () => {
     const f = await fixture({ only: 'yandex-direct' });
     const { capabilities } = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/yandex-direct/io.github.ainsep.openmarketing/capabilities.json', import.meta.url), 'utf8'));
@@ -1520,6 +1549,41 @@ it.each(['declaration', 'entry', 'account', 'scope'] as const)('rechecks %s chan
         expect(await f.binding.invokeCapability(f.request)).toMatchObject({ ok: false });
         expect(f.accesses).toHaveLength(1); expect(f.calls).toEqual([]);
     } finally { f.close(); }
+});
+
+it('admits one paced report per account and refuses excess workflows before fetching', async () => {
+    const submitted = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const starts: string[] = [];
+    const mapping = { pluginId: 'fixture-sixth', version: 'fixture-v1', grains: { campaign: { spend: { vendorField: 'cost', meaning: 'Spend' } } } };
+    const createCapabilities: PluginCapabilitiesFactory = deps => ({ 'report.metrics.v1': async ({ input, connection }, options) => {
+        starts.push(connection.accountId);
+        if (starts.length === 1) {
+            await deps.fetch('https://fixture.invalid/submit', { signal: options?.signal });
+            submitted.resolve();
+            await release.promise;
+            await deps.fetch('https://fixture.invalid/poll', { signal: options?.signal });
+            await deps.fetch('https://fixture.invalid/archive', { signal: options?.signal });
+        }
+        return { ok: true, value: capabilityCatalog['report.metrics.v1'].output.parse({ schema: 'report.metrics.v1', ...input, ...connection,
+            pluginId: 'fixture-sixth', currency: 'USD', timezone: 'UTC', mapping,
+            retrievedAt: 1000, dataThrough: 1000, complete: true, freshness: 'fresh', finality: 'final', restated: false, rows: [] }) };
+    } });
+    const capabilityId = 'report.metrics.v1';
+    const f = await capabilityFixture({ module: { createCapabilities }, capabilities: [capabilityRow({ capabilityId })] });
+    const input = { ...f.request, capabilityId, input: { grain: 'campaign' as const, days: { start: '2026-10-01', end: '2026-10-02' } } };
+    const first = f.binding.invokeCapability(input);
+    try {
+        await submitted.promise;
+        const extra = await Promise.all(Array.from({ length: 7 }, () => f.binding.invokeCapability(input)));
+        expect(extra).toEqual(Array(7).fill(expect.objectContaining({ ok: false, error: expect.objectContaining({ code: 'limit_exceeded', retryable: true }) })));
+        expect(starts).toEqual(['123']);
+        expect((await f.binding.invokeCapability({ ...input, connection: { ...input.connection, accountId: '124' } })).ok).toBe(true);
+        release.resolve();
+        expect((await first).ok).toBe(true);
+        expect(f.calls.map(call => new URL(call.url).pathname)).toEqual(['/submit', '/poll', '/archive']);
+        expect((await f.binding.invokeCapability(input)).ok).toBe(true);
+    } finally { release.resolve(); await first; f.close(); }
 });
 
 it('refuses reporting batches with a schema-valid foreign account or window', async () => {
@@ -1941,6 +2005,33 @@ it('returns HTTP 429 and the same retry deadline for Meta throttling and its loc
     } finally { await tools.dispose({}); f.close(); }
 });
 
+
+it('returns HTTP 429 and Retry-After for the first vendor rejection and the local cooldown', async () => {
+    const capabilityId = 'campaign.read.v1';
+    const declaration = definePluginTools({ tools: [{ name: 'quota_read', capabilityId, description: 'Fixture read',
+        effects: ['read'], inputSchema: z.strictObject({}) }] });
+    const module = { ...declaration, createTools: ((deps) => ({
+        async invoke() {
+            await deps.fetch('https://fixture.invalid/accounts');
+            return { ok: false, error: { code: 'limit_exceeded', message: 'Fixture quota', retryable: false } };
+        },
+    })) satisfies PluginToolsFactory };
+    const f = await capabilityFixture({ module, capabilities: [capabilityRow({ capabilityId })] });
+    f.ports.fetch = vi.fn(async () => new Response(null, { status: 429, headers: { 'Retry-After': '60' } }));
+    const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
+    const tools = createOmTools({ definitions: f.binding.definitions, confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+    const services = { tools, confirmations, campaigns: createMemoryCampaignRepo({}),
+        safety: createMemorySafetyRepo({ clock, ids: f.ids, ownerTimezone: 'UTC' }) };
+    try {
+        for (const operationId of ['initial-quota', 'local-cooldown']) {
+            const body = { name: 'vendor_fixture_sixth_quota_read', operationId, input: { operationId, connectionId: 'connection', accountId: '123', arguments: {} } };
+            const response = await handleOwnerRequest({ context, services, request: { method: 'POST', path: '/api/tools/call', body } });
+            expect(response).toMatchObject({ status: 429, headers: { 'retry-after': '60' },
+                body: { ok: false, error: { code: 'limit_exceeded', retryable: true } } });
+        }
+        expect(f.ports.fetch).toHaveBeenCalledOnce();
+    } finally { await tools.dispose({}); f.close(); }
+});
 
 it('refuses legacy Meta tools when the admitted plugin has no capability envelopes', async () => {
     const f = await fixture({ admitted: true, only: 'meta-ads' });

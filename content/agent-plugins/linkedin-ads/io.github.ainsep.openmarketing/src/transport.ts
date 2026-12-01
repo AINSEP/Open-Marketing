@@ -203,7 +203,16 @@ export async function requestLinkedIn(required: { fetch: typeof fetch; request: 
     const body = await readBody({ response, numericText: required.numericText });
     if (body.ok) return { ok: true, value: { response, body: body.value } };
     return body.error.code === "limit_exceeded" ? oversizedBody : failure({ code: "unavailable" });
-  } catch { return failure({ code: "unavailable" }); }
+  } catch {
+    return requestFailure({ method: required.request.method, signal }, optional);
+  }
+}
+
+/** Caller cancellation is terminal for reads; write failures still require reconciliation. */
+function requestFailure(required: { method: LinkedInWireRequest["method"]; signal: AbortSignal }, optional?: CallOptions): Outcome<never> {
+  const caller = optional?.signal;
+  const cancelled = required.method === "GET" && caller?.aborted && required.signal.reason === caller.reason;
+  return failure({ code: cancelled ? "cancelled" : "unavailable" });
 }
 
 /** Documented client rejections remain typed failures; no retry, including 429. @complexity O(1). */

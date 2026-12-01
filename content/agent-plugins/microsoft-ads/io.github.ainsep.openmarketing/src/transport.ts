@@ -129,7 +129,15 @@ export async function postMicrosoftAds(required: { fetch: typeof fetch; request:
  */
 async function readResponse(required: { response: Response; signal: AbortSignal }): Promise<MicrosoftAdsTransportResult> {
   const { response, signal } = required;
-  if (response.status !== 200) { await response.body?.cancel(); return failure({ code: response.status === 429 ? "limit_exceeded" : "unavailable" }); }
+  if (response.status !== 200) {
+    await response.body?.cancel();
+    switch (response.status) {
+      case 401: return failure({ code: "unauthenticated" });
+      case 403: return failure({ code: "forbidden" });
+      case 429: return failure({ code: "limit_exceeded" });
+      default: return failure({ code: "unavailable" });
+    }
+  }
   const result = await readJson({ response });
   if (signal.aborted && result.ok) return { ...failure({ code: "expired" }), receivedBody: result.value };
   if (signal.aborted) return failure({ code: "expired" });

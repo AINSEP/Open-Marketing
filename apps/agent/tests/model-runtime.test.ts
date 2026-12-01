@@ -270,14 +270,23 @@ it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in r
     const f = await fixture({ transport: 'memory', pending: true });
     const refusal = { code: 'forbidden', message: 'Fixture approval authority changed', retryable: false } as const;
     f.client.wait = async () => undefined;
+    f.client.readCard = async input => ({ ok: true, value: { cardId: 'exact-card', operationId: input.operationId,
+        argumentsDigest: 'a'.repeat(64), arguments: { campaignId: 'campaign' }, classification: 'spend',
+        allowedChoices: ['allow', 'cancel'], expiresAt: 10000 } });
     f.client.operation = async input => ({ ok: true, value: { status, operationId: input.operationId, error: refusal } });
     try {
         value({ result: await f.runtime.startRun(run({})) });
         await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('error'));
         const events = await f.events();
         const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
-        const results = events.filter(event => event.kind === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload));
-        expect(results.map(payload => payload.result.status)).toEqual(status === 'failed' ? ['pending', 'failed'] : ['pending']);
+        const results = events.filter(event => (event.payload as { type?: string }).type === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload));
+        expect(results.map(payload => payload.result.status)).toEqual(['pending', status]);
+        if (status === 'unknown') {
+            expect(results.at(-1)?.result).toEqual({ status: 'unknown', error: { code: refusal.code,
+                message: 'OM could not verify the outcome. Reconcile before retrying.' } });
+            expect(events).toContainEqual(expect.objectContaining({ payload: { type: 'confirmation_resolved', cardId: 'exact-card',
+                operationId: request.call.operationId, status: 'unknown' } }));
+        }
         expect(results.every(payload => payload.operationId === request.call.operationId)).toBe(true);
         expect(JSON.stringify(events)).not.toContain(refusal.message);
         expect(f.published).toEqual(events);

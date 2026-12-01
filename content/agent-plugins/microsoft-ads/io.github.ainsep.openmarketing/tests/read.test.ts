@@ -16,6 +16,16 @@ it("supports account-less authenticated discovery with explicit paging", async (
   expect(result).toMatchObject({ ok: true, value: { data: { nextPageIndex: 3, items: [{ Id: "123" }] } } });
   expect(JSON.parse(String(f.calls[1].init.body))).toMatchObject({ Predicates: [{ Field: "UserId", Value: "345" }], PageInfo: { Index: 2, Size: 1 } });
 });
+it("classifies account discovery credential rejections without exposing the provider body", async () => {
+  const f = fixture();
+  for (const [status, code] of [[401, "unauthenticated"], [403, "forbidden"]] as const) {
+    const adapter = createMicrosoftAdsAdapter({ ...f.dependencies, async fetch() {
+      return new Response("private provider detail", { status });
+    } });
+    const result = await adapter.invoke(invocation({ command: { kind: "list_accounts" } }));
+    expect(result).toEqual({ ok: false, error: { code, message: "Microsoft Ads request " + code, retryable: false } });
+  }
+});
 it("delegates admission to the host and rejects pre-cancellation", async () => {
   const f = fixture(); f.state.admitted = false; const dependencies = f.dependencies;
   expect(await createMicrosoftAdsAdapter(dependencies).invoke(invocation())).toMatchObject({ ok: false, error: { code: "forbidden" } });

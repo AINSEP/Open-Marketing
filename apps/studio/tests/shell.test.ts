@@ -12,6 +12,8 @@ import { testStudio } from "./support/studio.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
 import { bindSidebarEmptyClickToggle, isEmptySidebarClick } from "../src/app/shell/sidebar-blank-click.hooks.js";
 import { createStudioApp } from "../src/composition/index.js";
+import { browserRoutes } from "../src/composition/adapters/browser.js";
+import { createNavigationController } from "../src/features/navigate/index.js";
 import { createSampleStudioApi } from "../src/shared/api/index.js";
 import { testRuntime } from "./support/runtime.js";
 import { THEMES, ACCENTS } from "../src/themes/registry.js";
@@ -54,16 +56,18 @@ it("left navigation changes the center canvas and labels every route as sample d
 });
 it("renders Agent Plugins and opens chat with the published Jini surfaces", async () => {
   const host = testStudio();
+  window.location.hash = 'workspaces';
+  const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
   try {
     const user = userEvent.setup();
-    render(createElement(Shell, host.props));
-    const navigation = screen.getByRole("navigation", { name: "Features" });
-    expect(navigation).toBeDefined();
+    render(createElement(Shell, { ...host.props, navigation }));
+    expect(await screen.findByRole("heading", { name: "Workspace overview", level: 2 })).toBeDefined();
+    expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
     await user.click(screen.getByRole("link", { name: "Agent Plugins" }));
     expect(await screen.findByRole("heading", { name: "Agent Plugins", level: 1 })).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Assistant" }));
     expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
-  } finally { host.dispose(); }
+  } finally { navigation.dispose(); host.dispose(); window.location.hash = ''; }
 });
 
 it("reads subscription-time changes, keeps a stable subscription and releases replaced stores", () => {

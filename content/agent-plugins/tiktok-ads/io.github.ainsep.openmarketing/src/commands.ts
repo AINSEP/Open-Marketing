@@ -44,7 +44,7 @@ export type TikTokPath = "advertiser/info/" | "campaign/get/" | "adgroup/get/" |
 export type TikTokEncoded = { method: "GET"; path: TikTokPath; parameters: Readonly<Record<string, string>> } | { method: "POST"; path: TikTokPath; body: Readonly<Record<string, unknown>> };
 /** Fixed descriptors and parser share the original Zod variants; no registration or I/O. */
 export const { tools, parseTool } = definePluginTools({ tools: [
-  { name: "tiktok_ads.get_advertiser", inputSchema: variants["get-advertiser"], effects: ["read"], description: "Read the configured advertiser; not OAuth account enumeration." },
+  { name: "tiktok_ads.get_advertiser", capabilityId: "tiktok_ads.get_advertiser.v1", inputSchema: variants["get-advertiser"], effects: ["read"], description: "Read the configured advertiser; not OAuth account enumeration." },
   { name: "tiktok_ads.get_campaigns", inputSchema: variants["get-campaigns"], effects: ["read"], description: "Read one advertiser's campaigns, at most 100 per page." },
   { name: "tiktok_ads.get_adgroups", inputSchema: variants["get-adgroups"], effects: ["read"], description: "Read one advertiser's ad groups, at most 100 per page." },
   { name: "tiktok_ads.get_ads", inputSchema: variants["get-ads"], effects: ["read"], description: "Read one advertiser's ads, at most 100 per page." },

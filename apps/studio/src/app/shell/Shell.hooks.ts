@@ -1,3 +1,4 @@
+import type { KitSecretInputProps, UiKit } from "@jini-ai/ui/react-kit";
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,6 +12,25 @@ import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
 import { NAV_GROUPS, ROUTES, isAddonTarget, isCanvasTarget } from "../../shared/navigation/index.js";
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
+
+/** Local input state for Jini's host-supplied UI kit. */
+export const useStudioSecretReveal: UiKit["hooks"]["useSecretReveal"] = (required, optional) => {
+  const [shown, setShown] = useState(false);
+  const revealed = optional?.revealed ?? shown;
+  useEffect(() => { if (required.value === "") setShown(false); }, [required.value]);
+  const toggle = () => {
+    const next = !revealed;
+    if (optional?.revealed === undefined) setShown(next);
+    optional?.onRevealedChange?.(next);
+  };
+  return { revealed, inputType: revealed ? "text" : "password", toggleLabel: revealed ? required.labels.hide : required.labels.show, toggle };
+};
+
+export function useStudioSecretInput({ label, toggleLabels, toggleAttrs, revealed, onRevealedChange, ...input }: KitSecretInputProps) {
+  const labels = toggleLabels ?? { show: "Show " + label, hide: "Hide " + label };
+  const reveal = useStudioSecretReveal({ value: input.value, labels }, { revealed, onRevealedChange });
+  return { input, label, reveal, toggleAttrs };
+}
 
 export interface ShellProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly doc?: Document; readonly charts?: { host: StudioChartHost; revision: number } }
 export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }

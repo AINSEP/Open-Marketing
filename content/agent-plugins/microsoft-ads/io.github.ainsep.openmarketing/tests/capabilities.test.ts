@@ -79,7 +79,7 @@ describe("Microsoft canonical factory", () => {
   it("never returns secret-bearing vendor error text", async () => {
     const f = canonicalFixture(); f.state.accountStatus = 401;
     const result = await f.invoke();
-    expect(result).toMatchObject({ ok: false, error: { code: "unavailable" } });
+    expect(result).toMatchObject({ ok: false, error: { code: "unauthenticated" } });
     expect(JSON.stringify(result)).not.toContain("fixture-access-token");
     expect(JSON.stringify(result)).not.toContain("fixture-developer-token");
   });
