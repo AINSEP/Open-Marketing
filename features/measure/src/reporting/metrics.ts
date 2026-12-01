@@ -22,13 +22,17 @@ export type MetricDay = z.infer<typeof metricDaySchema>;
 export const verifiedLeadCountsSchema = z.strictObject({ counts: z.array(z.strictObject({ campaign: campaignKeySchema, count: epochSchema })).max(5000), unattributed: epochSchema });
 export type VerifiedLeadCounts = z.infer<typeof verifiedLeadCountsSchema>;
 
-/** Append batch evidence and ALL covered days atomically. Duplicate scoped sync IDs
- * return existing; different request arguments conflict. Reads select whole latest days.
+export const metricReachSchema = z.strictObject({ syncId: syncIdSchema, days: reportingDaysSchema, reach: metricBatchSchema.shape.reach });
+export type MetricReach = z.infer<typeof metricReachSchema>;
+
+/** Upsert all covered days and exact-window reach atomically.
+ * Newer complete evidence wins; incomplete evidence cannot replace complete days.
  * @example repo.append({ context, request, batch }) */
 export interface MetricsRepoPort {
   append(required: z.infer<typeof metricsAppendSchema>, optional?: CallOptions): Promise<Outcome<MetricSyncReceipt>>;
   readDays(required: z.infer<typeof metricsReadSchema>, optional?: CallOptions): Promise<Outcome<readonly MetricDay[]>>;
-  /** Requested campaign keys seen in the latest 31 campaign batches per plugin/account.
+  readReach(required: z.infer<typeof metricsReadSchema>, optional?: CallOptions): Promise<Outcome<readonly MetricReach[]>>;
+  /** Requested campaign keys seen in the latest 31 calendar days per plugin/account.
    * Historical membership does not establish current admission or fill missing metrics. */
   observedCampaigns(required: { context: CallContext; keys: readonly CampaignKey[] }, optional?: CallOptions): Promise<Outcome<readonly CampaignKey[]>>;
 }
@@ -99,20 +103,25 @@ export function reportingDays({ days }: { days: CampaignResultsQuery["days"] }):
   for (let time = Date.parse(days.start); time < Date.parse(days.end); time += 86400000) result.push(new Date(time).toISOString().slice(0, 10));
   return result;
 }
-/** Filter a whole observation to one day; period reach retains its ORIGINAL window.
- * O(rows), <=5,000; the original unfiltered batch remains immutable evidence. */
+/** Split validated account-local dates without timezone conversion; omit period reach.
+ * O(rows), <=5,000 per partition; calendar stepping is independent of DST. */
 export function metricPartition(required: { batch: MetricBatch; syncId: string; day: string; previousSyncId: string | null }): MetricDay {
-  return { ...required, batch: { ...required.batch, rows: required.batch.rows.filter(row => row.day === required.day) } };
+  const { reach: _reach, ...batch } = required.batch;
+  const end = new Date(Date.parse(required.day) + 86400000).toISOString().slice(0, 10);
+  return { ...required, batch: { ...batch, days: { start: required.day, end }, rows: batch.rows.filter(row => row.day === required.day) } };
 }
-/** Match a stored day to one scoped account/grain read. */
+/** Match an account series across reconnects; connection is provenance only. */
 export function matchesMetricsQuery(required: { partition: MetricDay; query: z.infer<typeof metricsReadSchema>["query"] }): boolean {
   const { partition: { day, batch }, query } = required;
-  return day >= query.days.start && day < query.days.end && batch.pluginId === query.pluginId && batch.connectionId === query.connectionId && batch.accountId === query.accountId && batch.grain === query.grain;
+  return day >= query.days.start && day < query.days.end && batch.pluginId === query.pluginId && batch.accountId === query.accountId && batch.grain === query.grain;
 }
-/** Retrieval time wins; validated ASCII sync IDs give a simple stable tie order. */
+/** Strictly newer evidence wins, without downgrading completeness. */
 export function newerMetricDay(required: { left: MetricDay; right: MetricDay }): boolean {
-  if (required.left.batch.retrievedAt !== required.right.batch.retrievedAt) return required.left.batch.retrievedAt > required.right.batch.retrievedAt;
-  return required.left.syncId > required.right.syncId;
+  return required.left.batch.retrievedAt > required.right.batch.retrievedAt && (required.left.batch.complete || !required.right.batch.complete);
+}
+/** Membership window is anchored to the latest stored account day, without wall time. */
+export function metricMembershipStart({ latestDay }: { latestDay: string }): string {
+  return new Date(Date.parse(latestDay) - 30 * 86400000).toISOString().slice(0, 10);
 }
 /** Combined selected rows are bounded independently of each incoming batch. */
 export function boundedMetricDays({ partitions }: { partitions: MetricDay[] }): Outcome<readonly MetricDay[]> {

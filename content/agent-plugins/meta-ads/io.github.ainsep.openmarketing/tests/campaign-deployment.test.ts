@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { uploadAdImage } from "../src/ad-image.js";
 import { expect, it } from "vitest";
-import { deployCampaignPaused, readCampaignDeployment } from "../src/index.js";
+import { campaignDeploymentPlanSchema, deployCampaignPaused, readCampaignDeployment, translateCampaign } from "../src/index.js";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
 import type { CampaignDeploymentRequired, CallContext, PluginCapabilityDependencies } from "@open-marketing/contracts";
 const context: CallContext = { scope: { ownerId: "owner", workspaceId: "workspace" }, principal: { kind: "service", serviceId: "campaigns" }, correlationId: "correlation", traceId: "trace" };
@@ -21,7 +21,7 @@ function readFixtureResponse(required: { url: string; rows: Map<string, object>;
 function createFixtureResponse(required: { body: Record<string, string>; id: string; rows: Map<string, object>; badAck?: boolean }): Response {
   const { body, id, rows } = required;
   const row: Record<string, unknown> = { ...body, id, account_id: "123", configured_status: body.status };
-  for (const key of ["targeting", "special_ad_categories", "creative"]) if (body[key]) row[key] = JSON.parse(body[key]);
+  for (const key of ["targeting", "special_ad_categories", "creative", "promoted_object"]) if (body[key]) row[key] = JSON.parse(body[key]);
   if (body.creative) row.creative = { id: JSON.parse(body.creative).creative_id };
   delete row.status; delete row.bid_strategy; rows.set(id, row);
   return Response.json(required.badAck ? { id: "bad" } : { id });
@@ -189,7 +189,7 @@ it.each([400, 500])("preserves Graph rejection details only for definite 4xx: %s
   f.input.dependencies = { ...f.input.dependencies, fetch: async () => Response.json({ error: { code: 100, error_subcode: 42, message: "synthetic-secret " + "x".repeat(400) } }, { status }) };
   // Use the new-image plan so the rejection occurs at its first POST.
   f.input.plan = { ...plan, ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, destinationUrl: plan.ad.destinationUrl,
-    assetId: "asset", digest: imageDigest, pageId: "456", message: "hello", link: plan.ad.destinationUrl } };
+    assetId: "asset", digest: imageDigest, pageId: "456", instagramUserId: "789", callToAction: "LEARN_MORE", message: "hello", link: plan.ad.destinationUrl } };
   f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
   const result = await deployCampaignPaused(f.input);
   expect(result).toMatchObject({ ok: true, value: { status: "unknown", entityIds: [] } });
@@ -225,7 +225,7 @@ it("checkpoints image and creative before a PAUSED hierarchy; saved creative is 
   const f = fixture(); const writes: { path: string; body: Record<string, string> }[] = [];
   const rows = new Map<string, object>();
   f.input.plan = { ...plan, ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, destinationUrl: plan.ad.destinationUrl,
-    assetId: "asset", digest: imageDigest, pageId: "456", message: "Hello", headline: "Headline", link: plan.ad.destinationUrl } };
+    assetId: "asset", digest: imageDigest, pageId: "456", instagramUserId: "789", callToAction: "LEARN_MORE", message: "Hello", headline: "Headline", link: plan.ad.destinationUrl } };
   f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
   f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => {
     const path = new URL(String(url)).pathname;
@@ -237,11 +237,95 @@ it("checkpoints image and creative before a PAUSED hierarchy; saved creative is 
   } };
   expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged", entityIds: ["203", "204", "205"], references: { image: "hash", creative: "202" } } });
   expect(writes.map(write => write.path.split("/").at(-1))).toEqual(["adimages", "adcreatives", "campaigns", "adsets", "ads"]);
-  expect(JSON.parse(writes[1].body.object_story_spec)).toEqual({ page_id: "456", link_data: { image_hash: "hash", link: plan.ad.destinationUrl, message: "Hello", name: "Headline" } });
+  expect(JSON.parse(writes[1].body.object_story_spec)).toEqual({ page_id: "456", instagram_user_id: "789", link_data: { call_to_action: { type: "LEARN_MORE", value: { link: plan.ad.destinationUrl } }, image_hash: "hash", link: plan.ad.destinationUrl, message: "Hello", name: "Headline" } });
   expect(writes.slice(2).every(write => write.body.status === "PAUSED")).toBe(true);
+  expect(writes.map(write => write.body.name)).toEqual([undefined, "Traffic creative", "Traffic", "Traffic", "Traffic"]);
+  expect(JSON.stringify(writes)).not.toContain("instagram_actor_id");
   expect(writes[2].body.is_adset_budget_sharing_enabled).toBe("false");
   expect(JSON.parse(writes[4].body.creative)).toEqual({ creative_id: "202" });
   expect(f.checkpoints).toHaveLength(10);
   await deployCampaignPaused({ ...f.input, saved: { references: { image: "hash", creative: "202" }, record: null } });
   expect(writes).toHaveLength(5);
+});
+
+it.each([
+  { subcode: 1359188, fix: "Add a payment method in Meta Billing" },
+  { subcode: 1885183, fix: "Confirm the app is Live in the App Dashboard" },
+])("keeps leftover paused IDs and a plain fix for $subcode", async ({ subcode, fix }) => {
+  const f = fixture();
+  const fetch = f.input.dependencies.fetch;
+  f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => new URL(String(url)).pathname.endsWith("/ads")
+    ? Response.json({ error: { code: 100, error_subcode: subcode, message: "RAW VENDOR" } }, { status: 400 }) : fetch(url, init) };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "unknown", creation: "not_created", failedStep: "ad", entityIds: ["201", "202"],
+    vendorError: { subcode, message: fix }, references: { campaign: "201", adset: "202" } } });
+});
+
+it.each([
+  { objective: "OUTCOME_TRAFFIC", goal: "LINK_CLICKS", event: undefined },
+  { objective: "OUTCOME_LEADS", goal: "OFFSITE_CONVERSIONS", event: "LEAD" },
+  { objective: "OUTCOME_SALES", goal: "OFFSITE_CONVERSIONS", event: "PURCHASE" },
+])("parses $objective through creation and matching scoped readback", async ({ objective, goal, event }) => {
+  const f = fixture();
+  const originalFetch = f.input.dependencies.fetch;
+  f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => new URL(String(url)).pathname.endsWith("/adspixels")
+    ? Response.json({ data: [{ id: "111" }] }) : originalFetch(url, init) };
+  const target = { pluginId: "meta-ads", connectionId: "connection", accountId: "123", dailyBudget: { minorUnits: 4321, currency: "USD" }, expectedExposure: { minorUnits: 10000, currency: "USD" }, options: { pixelId: "111" } };
+  const translated = await translateCampaign({ context, dependencies: f.input.dependencies, target,
+    campaign: { schemaVersion: 2, operationId: "launch", name: "Traffic", objective: objective === "OUTCOME_TRAFFIC" ? "traffic" : objective === "OUTCOME_LEADS" ? "leads" : "sales",
+      targets: [target], schedule: { window: plan.adset.schedule, timezone: "UTC" }, audience: { countries: ["US"] }, ads: [{ creativeId: "creative", destinationUrl: plan.ad.destinationUrl }], creativeDigest: "a".repeat(64) },
+    resolved: { accountId: "123", currency: "USD", currencyExponent: 2, timezone: "UTC", creativeId: "creative", creativeDigest: "a".repeat(64), vendorCreativeId: "987", ageMin: 18, ageMax: 65, specialAdCategories: [] },
+  });
+  if (!translated.ok) throw new Error("Expected translated objective fixture");
+  f.input.plan = campaignDeploymentPlanSchema.parse({ ...translated.value, campaign: { ...translated.value.campaign, name: "Reviewed campaign", objective },
+    adset: { ...translated.value.adset, name: "Reviewed audience" },
+    ad: { ...plan.ad, name: "Reviewed ad" } });
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ value: { status: "acknowledged" } });
+  const writes = f.calls.filter(call => call.method === "POST");
+  expect(writes.map(call => call.body.name)).toEqual(["Reviewed campaign", "Reviewed audience", "Reviewed ad"]);
+  expect(writes[0].body.objective).toBe(objective);
+  expect(writes[1].body.optimization_goal).toBe(goal);
+  if (event) {
+    expect(JSON.parse(writes[1].body.promoted_object)).toEqual({ pixel_id: "111", custom_event_type: event });
+    expect(f.calls.filter(call => call.method === "GET").some(call => new URL(call.url).searchParams.get("fields")?.includes("promoted_object"))).toBe(true);
+  }
+});
+it.each([
+  { objective: "OUTCOME_TRAFFIC", goal: "LINK_CLICKS", promotedObject: { pixel_id: "111", custom_event_type: "LEAD" } },
+  { objective: "OUTCOME_LEADS", goal: "OFFSITE_CONVERSIONS", promotedObject: undefined },
+  { objective: "OUTCOME_LEADS", goal: "LINK_CLICKS", promotedObject: { pixel_id: "111", custom_event_type: "LEAD" } },
+  { objective: "OUTCOME_SALES", goal: "OFFSITE_CONVERSIONS", promotedObject: { pixel_id: "111", custom_event_type: "LEAD" } },
+])("rejects incompatible objective/event plans before credentials and writes", async row => {
+  const f = fixture();
+  f.input.plan = { ...plan, campaign: { ...plan.campaign, objective: row.objective }, adset: { ...plan.adset, optimizationGoal: row.goal, promotedObject: row.promotedObject } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  expect(f.counts()).toEqual({ posts: 0, credentials: 0 });
+});
+
+it("keeps promoted-object readback drift unknown", async () => {
+  const f = fixture({ change: { promoted_object: { pixel_id: "999", custom_event_type: "PURCHASE" } } });
+  f.input.plan = { ...plan, campaign: { ...plan.campaign, objective: "OUTCOME_SALES" }, adset: { ...plan.adset, optimizationGoal: "OFFSITE_CONVERSIONS", promotedObject: { pixel_id: "111", custom_event_type: "PURCHASE" } } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ value: { status: "unknown", entityIds: ["201", "202", "203"] } });
+});
+
+it.each([400, 500])("preserves certainty and paused IDs when the ad create is throttled at HTTP %s", async status => {
+  const f = fixture();
+  const fetch = f.input.dependencies.fetch;
+  let attempts = 0;
+  f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => {
+    if (init?.method === "POST" && new URL(String(url)).pathname.endsWith("/ads")) {
+      attempts++;
+      return Response.json({ error: { code: 613, message: "Wait synthetic-secret" } }, { status });
+    }
+    return fetch(url, init);
+  } };
+  const result = await deployCampaignPaused(f.input);
+  expect(result).toMatchObject({ ok: true, value: { status: "unknown", entityIds: ["201", "202"], references: { campaign: "201", adset: "202" } } });
+  if (!result.ok) throw new Error("Expected deployment receipt");
+  if (status === 400) expect(result.value).toMatchObject({ creation: "not_created", failedStep: "ad", vendorError: { httpStatus: 400, code: 613, message: "Wait [redacted]" } });
+  else {
+    expect(result.value).not.toHaveProperty("creation");
+    expect(result.value).not.toHaveProperty("vendorError");
+  }
+  expect(attempts).toBe(1);
+  expect(JSON.stringify(result)).not.toContain("synthetic-secret");
 });

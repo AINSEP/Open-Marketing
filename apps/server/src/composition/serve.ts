@@ -47,10 +47,10 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
 }
 
 /** Reuse Jini's DNS-pinned transport; cap full DNS/body work at 15s/64 KiB, no redirects/retries.
- * Foreign fetch ABI accepts Jini's POST forms and Meta's two verified GET endpoint paths.
+ * Standard OAuth accepts POST forms/discovery; plugin exchanges use a separate guarded GET.
  * @complexity One bounded HTTP request; construction opens no socket and retains no credentials.
  */
-export function createOAuthHttp(_required: Record<string, never>): OAuthHttpPorts {
+export function createOAuthHttp(_required: Record<string, never>): OAuthHttpPorts & { pluginExchangeGet: OAuthHttpPorts['fetchFn'] } {
     const client = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
         allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
         connectTimeoutMs: 15000, maxResponseBytes: 65536, maxDecompressedBytes: 65536 } });
@@ -60,12 +60,15 @@ export function createOAuthHttp(_required: Record<string, never>): OAuthHttpPort
             if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.pathname !== oauthCallbackPath || url.search) throw new Error('Invalid OAuth callback');
         } else if (url.protocol !== 'https:') throw new Error('Invalid OAuth endpoint');
     } }, { allowLoopbackHttp: true });
-    return { guard, async fetchFn({ url }, init = {}) {
+    return { guard, async pluginExchangeGet({ url }, init = {}) {
+        if (url instanceof Request || init.method !== 'GET' || init.body !== undefined || (init.redirect !== undefined && init.redirect !== 'error')) throw new Error('Invalid OAuth request');
+        const endpoint = guard.assertSafeUrl({ raw: String(url), label: 'token endpoint' });
+        return guardedFetch({ client, url: endpoint.href, timeoutMs: 15000 }, { method: 'GET', headers: init.headers,
+            signal: init.signal ?? undefined, redirect: 'error', totalDeadlineMs: 15000 });
+    }, async fetchFn({ url }, init = {}) {
         if (url instanceof Request) throw new Error('Invalid OAuth request');
         const endpoint = new URL(String(url));
-        const metaGet = init.method === 'GET' && init.body === undefined && endpoint.origin === 'https://graph.facebook.com'
-            && ['/v26.0/oauth/access_token', '/v26.0/debug_token'].includes(endpoint.pathname) && !endpoint.username && !endpoint.password && !endpoint.hash;
-        const read = metaGet || isOAuthDiscoveryRead({ endpoint, init });
+        const read = isOAuthDiscoveryRead({ endpoint, init });
         if (!read && (init.method !== 'POST' || typeof init.body !== 'string')) throw new Error('Invalid OAuth request');
         return guardedFetch({ client, url: String(url), timeoutMs: 15000 }, { method: read ? 'GET' : 'POST', headers: init.headers,
             body: typeof init.body === 'string' ? init.body : undefined, signal: init.signal ?? undefined, redirect: 'error', totalDeadlineMs: 15000 });

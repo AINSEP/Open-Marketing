@@ -5,6 +5,7 @@ import type { CampaignDeploymentRequired, CampaignDeploymentReceipt, CallOptions
 import { commandSchema, vendorIdSchema } from "./commands.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import type { MetaInstagramDispatch } from "./instagram.js";
+import { paymentFix, appLiveFix } from "./connection-doctor.js";
 import { uploadAdImage } from "./ad-image.js";
 import { adsGraphVersion, createConfiguredDispatch } from "./instagram-fetch.js";
 
@@ -17,15 +18,19 @@ const targetingSchema = z.strictObject({
   age_max: commandSchema.options[1].shape.targeting.shape.age_max,
 }).refine(value => [value.countries, value.zips, value.custom_locations].filter(item => item !== undefined).length === 1 && value.age_min <= value.age_max);
 
-/** Closed traffic-only plan with one geography and an explicit destination.
+/** Closed website traffic/leads/sales plan with one geography and an explicit destination.
  * Parent slots cannot name arbitrary substitution paths; parsing enforces geography exclusivity.
  */
 const existingAdSchema = commandSchema.options[2].extend({ adsetId: z.strictObject({ from: z.literal("adset") }), destinationUrl: z.url({ protocol: /^https?$/ }).max(2048) });
-const imageAdSchema = existingAdSchema.omit({ creativeId: true }).extend({ assetId: idSchema, digest: digestSchema, pageId: vendorIdSchema, message: z.string().min(1).max(5000), headline: z.string().min(1).max(255).optional(), link: z.url({ protocol: /^https?$/ }).max(2048) });
+const imageAdSchema = existingAdSchema.omit({ creativeId: true }).extend({ assetId: idSchema, digest: digestSchema, pageId: vendorIdSchema, instagramUserId: vendorIdSchema, callToAction: z.enum(["LEARN_MORE", "SIGN_UP", "SHOP_NOW", "CONTACT_US"]), message: z.string().min(1).max(5000), headline: z.string().min(1).max(255).optional(), link: z.url({ protocol: /^https?$/ }).max(2048) });
 export const campaignDeploymentPlanSchema = z.strictObject({
-  campaign: commandSchema.options[0].extend({ objective: z.literal("OUTCOME_TRAFFIC"), specialAdCategories: z.array(z.never()).max(0) }),
-  adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.literal("LINK_CLICKS") }),
+  campaign: commandSchema.options[0].extend({ objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES"]), specialAdCategories: z.array(z.never()).max(0) }),
+  adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() }),
   ad: z.union([existingAdSchema, imageAdSchema.refine(value => value.link === value.destinationUrl)]),
+}).refine(value => {
+  if (value.campaign.objective === "OUTCOME_TRAFFIC") return value.adset.optimizationGoal === "LINK_CLICKS" && value.adset.promotedObject === undefined;
+  const event = value.campaign.objective === "OUTCOME_LEADS" ? "LEAD" : "PURCHASE";
+  return value.adset.optimizationGoal === "OFFSITE_CONVERSIONS" && value.adset.promotedObject?.custom_event_type === event;
 });
 const referencesSchema = z.strictObject({ image: z.string().min(1).max(256).optional(), creative: vendorIdSchema.optional(), campaign: vendorIdSchema.optional(), adset: vendorIdSchema.optional(), ad: vendorIdSchema.optional() });
 type References = z.infer<typeof referencesSchema>;
@@ -39,6 +44,7 @@ const rowSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, con
     custom_locations: z.array(z.object({ latitude: z.number(), longitude: z.number(), radius: z.number(), distance_unit: z.string() })).optional(),
     location_types: z.array(z.string()).optional(),
   }).transform(({ location_types: _locationTypes, ...geo }) => geo), age_min: z.number(), age_max: z.number() }).optional(),
+  promoted_object: z.object({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional(),
   billing_event: z.string().optional(), optimization_goal: z.string().optional(), daily_budget: z.string().optional(),
   start_time: z.string().transform(Date.parse).optional(), end_time: z.string().transform(Date.parse).optional(), creative: z.object({ id: vendorIdSchema }).optional() });
 
@@ -148,15 +154,14 @@ function checkInput(required: { input: CampaignDeploymentRequired }): Outcome<Ch
 /** Fixed actual Graph fields, never the proposed hosted MCP command payload. O(p), p<=200 locations. */
 function creationBody(required: { input: Checked; step: keyof References; references: References }): Record<string, unknown> {
   const { input, step, references } = required;
-  const marker = "om-" + digest({ value: input.operationId }).slice(0, 32);
-  if (step === "campaign") return { name: marker, objective: "OUTCOME_TRAFFIC", special_ad_categories: [], is_adset_budget_sharing_enabled: false, status: "PAUSED" };
-  if (step === "creative" && "assetId" in input.plan.ad) return { name: marker + "-creative", object_story_spec: { page_id: input.plan.ad.pageId,
-    link_data: { image_hash: references.image, link: input.plan.ad.link, message: input.plan.ad.message, ...(input.plan.ad.headline ? { name: input.plan.ad.headline } : {}) } } };
-  if (step === "ad") return { name: marker + "-ad", adset_id: references.adset, creative: { creative_id: "creativeId" in input.plan.ad ? input.plan.ad.creativeId : references.creative }, status: "PAUSED" };
+  if (step === "campaign") return { name: input.plan.campaign.name, objective: input.plan.campaign.objective, special_ad_categories: input.plan.campaign.specialAdCategories, is_adset_budget_sharing_enabled: false, status: "PAUSED" };
+  if (step === "creative" && "assetId" in input.plan.ad) return { name: input.plan.campaign.name + " creative", object_story_spec: { page_id: input.plan.ad.pageId, instagram_user_id: input.plan.ad.instagramUserId,
+    link_data: { call_to_action: { type: input.plan.ad.callToAction, value: { link: input.plan.ad.link } }, image_hash: references.image, link: input.plan.ad.link, message: input.plan.ad.message, ...(input.plan.ad.headline ? { name: input.plan.ad.headline } : {}) } } };
+  if (step === "ad") return { name: input.plan.ad.name, adset_id: references.adset, creative: { creative_id: "creativeId" in input.plan.ad ? input.plan.ad.creativeId : references.creative }, status: "PAUSED" };
   const command = input.plan.adset;
   const { age_min, age_max, ...geo_locations } = command.targeting;
-  return { name: marker + "-adset", campaign_id: references.campaign, status: "PAUSED", bid_strategy: "LOWEST_COST_WITHOUT_CAP", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
-    daily_budget: String(command.dailyBudgetMinor), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
+  return { name: command.name, campaign_id: references.campaign, status: "PAUSED", bid_strategy: "LOWEST_COST_WITHOUT_CAP", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
+    ...(command.promotedObject ? { promoted_object: command.promotedObject } : {}), daily_budget: String(command.dailyBudgetMinor), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
     targeting: { geo_locations, age_min, age_max, ...(command.targeting.zips ? {} : { targeting_automation: { advantage_audience: 0 } }) } };
 }
 /** Redact thrown journal faults; an append failure always stops creation. O(1) I/O. */
@@ -186,6 +191,13 @@ async function graph(required: { input: Checked; method: "GET" | "POST"; path: s
 /** Build paused-state evidence while retaining all known IDs on uncertainty. O(1), three IDs maximum. */
 function receipt(required: { references: References; hierarchy?: unknown[]; status?: MetaDeploymentResult["status"]; error?: import("@open-marketing/contracts").AppError; step?: string }): Outcome<MetaDeploymentResult> {
   let rejection: Record<string, unknown> = {};
-  try { const parsed = z.object({ vendorError: z.object({ httpStatus: z.number(), code: z.number().optional(), subcode: z.number().optional(), message: z.string().max(300) }) }).safeParse(JSON.parse(required.error?.message ?? "null")); if (parsed.success) rejection = { creation: "not_created", failedStep: required.step, vendorError: parsed.data.vendorError }; } catch { /* Non-Graph failures remain unknown. */ }
+  try { const parsed = z.object({ vendorError: z.object({ httpStatus: z.number(), code: z.number().optional(), subcode: z.number().optional(), message: z.string().max(300) }) }).safeParse(JSON.parse(required.error?.message ?? "null")); if (parsed.success) rejection = { creation: "not_created", failedStep: required.step, vendorError: { ...parsed.data.vendorError, message: receiptFix({ subcode: parsed.data.vendorError.subcode, fallback: parsed.data.vendorError.message }) } }; } catch { /* Non-Graph failures remain unknown. */ }
   return { ok: true, value: { state: "paused", status: required.status ?? "unknown", ...rejection, references: { ...required.references }, entityIds: [required.references.campaign, required.references.adset, required.references.ad].filter((id): id is string => id !== undefined), hierarchy: required.hierarchy ?? [] } };
+}
+
+/** Shared plain fixes for the two observed setup failures; preserve other bounded transport errors. */
+function receiptFix(required: { subcode?: number; fallback: string }): string {
+  if (required.subcode === 1359188) return paymentFix;
+  if (required.subcode === 1885183) return appLiveFix;
+  return required.fallback;
 }

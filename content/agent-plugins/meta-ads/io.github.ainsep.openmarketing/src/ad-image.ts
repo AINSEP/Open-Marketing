@@ -31,7 +31,7 @@ export async function uploadAdImage(required: { job: CampaignDeploymentRequired;
     const response = await job.dependencies.fetch(`https://graph.facebook.com/${adsGraphVersion}/act_${job.accountId}/adimages`, {
       method: "POST", body, headers: { Authorization: "Bearer " + access.value.accessToken }, redirect: "error", signal,
     });
-    const decoded = await graphResponse({ response, token: access.value.accessToken });
+    const decoded = await graphResponse({ response, token: access.value.accessToken, pacing: job.dependencies });
     if (!decoded.ok) return decoded;
     const parsed = parse({ schema: z.object({ images: z.record(z.string(), z.object({ hash: z.string().min(1).max(256) })).refine(value => Object.keys(value).length === 1) }), input: decoded.value });
     return parsed.ok ? { ok: true, value: Object.values(parsed.value.images)[0].hash } : parsed;

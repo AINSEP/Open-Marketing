@@ -70,7 +70,7 @@ it('uses integrations readiness for reconnect guidance', async () => {
   expect(f.tool).not.toHaveBeenCalled();
 });
 
-it('refreshes with an injected syncId and reads persisted results only on Load', async () => {
+it('refreshes without a caller syncId and reads persisted results only on Load', async () => {
   const f = fixture();
   render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
   await choosePeriod();
@@ -79,7 +79,7 @@ it('refreshes with an injected syncId and reads persisted results only on Load',
   expect(screen.queryByRole('table')).toBeNull();
   expect(f.tool).toHaveBeenCalledOnce();
   expect(f.tool).toHaveBeenLastCalledWith({ call: { name: 'om_measure_refresh', operationId: expect.stringMatching(/^test-/),
-    input: { syncId: expect.stringMatching(/^test-/), query } }, signal: expect.any(AbortSignal) });
+    input: { query } }, signal: expect.any(AbortSignal) });
   fireEvent.click(screen.getByRole('button', { name: 'Load' }));
   await screen.findByRole('table');
   expect(f.tool).toHaveBeenCalledTimes(2);

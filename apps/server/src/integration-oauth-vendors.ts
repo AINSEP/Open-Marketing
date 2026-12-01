@@ -14,7 +14,7 @@ import type { AgentPluginEffects, AgentPluginState } from './composition/agent-p
 
 interface VendorDependencies {
     locks: CredentialLockPort; standard: OAuthHostBindings; providers: ReadonlyMap<string, IntegrationOAuthProvider>; repo: CredentialRepoPort; broker: CredentialBrokerPort;
-    sealer: SecretSealerPort; pending: PendingAuthorizationStore; clock: ClockPort; http: OAuthHttpPorts;
+    sealer: SecretSealerPort; pending: PendingAuthorizationStore; clock: ClockPort; http: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     randomBytesFn: OAuthRandomBytes; observer: ObserverPort;
     readCredentialCards?: IntegrationDependencies['readCredentialCards'];
     agentPluginState?: (required: { context: CallContext; pluginId: string }) => Promise<AgentPluginState | null>;
@@ -157,6 +157,14 @@ async function guardedFetch(required: { dependencies: VendorDependencies; contex
     const { dependencies } = required;
     const raw = required.input instanceof Request ? required.input.url : String(required.input);
     const url = dependencies.http.guard.assertSafeUrl({ raw, label: 'token endpoint' });
+    const provider = dependencies.providers.get(required.pluginId);
+    const request = required.input instanceof Request ? required.input : undefined;
+    if (!provider || url.origin !== new URL(provider.provider.tokenEndpoint).origin) throw admissionError({});
+    const safeUrl = z.object({ username: z.literal(''), password: z.literal(''), hash: z.literal('') }).safeParse(url);
+    const safeRequest = z.object({ method: z.literal('GET').default('GET'), requestMethod: z.literal('GET').optional(), body: z.undefined(), requestBody: z.null().optional(), redirect: z.literal('error').optional() })
+        .safeParse({ method: required.init?.method ?? request?.method, requestMethod: request?.method, body: required.init?.body, requestBody: request?.body, redirect: required.init?.redirect });
+    if (!safeUrl.success || !safeRequest.success) throw admissionError({});
+    if (!dependencies.http.pluginExchangeGet) throw admissionError({});
     const headers = new Headers({ 'x-om-correlation-id': required.context.correlationId, 'x-om-trace-id': required.context.traceId });
     if (required.context.runId) headers.set('x-om-run-id', required.context.runId);
     const signals = [required.signal, required.init?.signal, required.input instanceof Request ? required.input.signal : undefined]
@@ -166,7 +174,8 @@ async function guardedFetch(required: { dependencies: VendorDependencies; contex
     try {
         await assertCurrent(required);
         signal.throwIfAborted();
-        const response = await dependencies.http.fetchFn({ url }, { method: 'GET', headers, signal, redirect: 'error' });
+        const response = await dependencies.http.pluginExchangeGet({ url }, { method: 'GET', headers, signal, redirect: 'error' });
+        if (response.redirected || (response.status >= 300 && response.status < 400)) throw admissionError({});
         const body = await readFetchResponseText({ response, maxResponseBytes: 65536, onLimit: 'reject', signal, result: 'details' });
         succeeded = response.ok;
         return new Response(body.text, { status: response.status, statusText: response.statusText, headers: response.headers });

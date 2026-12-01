@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { appErrorSchema, campaignKeySchema, deriveMetricRatios, epochSchema, metricBatchSchema, metricValuesSchema, parseBoundary, ratioResultSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, MetricBatch, MetricValues, ObserverPort, Outcome } from "@open-marketing/contracts";
-import { boundedMetricDays, campaignResultsQuerySchema, matchesMetricsQuery, metricDaySchema, metricsBoundary, metricsFailure, metricsReadSchema, reportingDays, verifiedLeadCountsSchema } from "./metrics.js";
+import { boundedMetricDays, campaignResultsQuerySchema, matchesMetricsQuery, metricDaySchema, metricReachSchema, metricsBoundary, metricsFailure, metricsReadSchema, reportingDays, verifiedLeadCountsSchema } from "./metrics.js";
 import type { CampaignResultsQuery, MetricDay, MetricsRepoPort, VerifiedLeadCounts, VerifiedLeadCountsPort } from "./metrics.js";
 
 const metricNames = ["spend", "impressions", "clicks", "vendorConversions", "vendorConversionValue"] as const;
@@ -42,8 +42,12 @@ export async function campaignResults(required: { context: CallContext; query: C
     if (optional?.signal?.aborted) return metricsFailure({ code: "cancelled", message: "Reporting cancelled" });
     const missingDays = reportingDays({ days: query.value.days }).filter(day => !partitions.value.some(partition => partition.day === day));
     const observations = partitions.value.map(({ day, syncId, previousSyncId, batch }) => ({ day, syncId, previousSyncId, retrievedAt: batch.retrievedAt, dataThrough: batch.dataThrough, ageMs: now - batch.retrievedAt, complete: batch.complete, freshness: batch.freshness, finality: batch.finality, restated: batch.restated }));
-    const unique = [...new Map(partitions.value.map(day => [day.syncId, day])).values()];
-    return { ok: true, value: { query: query.value, currency: first?.currency ?? null, timezone: first?.timezone ?? null, mapping: first?.mapping ?? null, ...joined.value, attributionModel: "last_paid_touch_30d.v1", complete: missingDays.length === 0 && partitions.value.every(day => day.batch.complete), missingDays, observations, periodReach: unique.filter(day => day.batch.reach !== undefined).map(day => ({ syncId: day.syncId, days: day.batch.days, reach: day.batch.reach })) } };
+    const reach = await required.repo.readReach(parsed.value, optional);
+    if (!reach.ok) return reach;
+    const periodReach = parseBoundary({ schema: z.array(metricReachSchema).max(1), input: reach.value });
+    if (!periodReach.ok) return periodReach;
+    if (periodReach.value.some(value => value.days.start !== query.value.days.start || value.days.end !== query.value.days.end)) return metricsFailure({ code: "invalid_input", message: "Reach window does not match query" });
+    return { ok: true, value: { query: query.value, currency: first?.currency ?? null, timezone: first?.timezone ?? null, mapping: first?.mapping ?? null, ...joined.value, attributionModel: "last_paid_touch_30d.v1", complete: missingDays.length === 0 && partitions.value.every(day => day.batch.complete), missingDays, observations, periodReach: periodReach.value } };
   } }, optional);
 }
 /** Validate the repository boundary and all selected series dimensions. O(rows + days). */

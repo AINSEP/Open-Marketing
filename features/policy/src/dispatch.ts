@@ -51,7 +51,7 @@ export type DispatchInput = z.infer<typeof dispatchInputSchema>;
  * An allowed result is evidence only; the caller must retain serialization through dispatch.
  * @complexity O(c + s + l) time/space for supplied consent, suppression and lineage records.
  * @example dispatchDecision({ subject, policy, lineage: [{ subject, erasure: "none" }],
- *   action: { kind: "conversion_sharing", destinationId: "meta", purpose: "signup" }, now: 50 });
+ *   action: { kind: "conversion_sharing", destinationId: "ads-destination", purpose: "signup" }, now: 50 });
  */
 export function dispatchDecision(required: DispatchInput): DispatchDecision {
   const parsed = dispatchInputSchema.safeParse(required);

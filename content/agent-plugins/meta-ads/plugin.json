@@ -118,7 +118,7 @@
           "capabilityId": "campaign.create-paused.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "8f084cd0896556223ea0dad8a85cc722646438fe0a2ab0d3958158159045a565",
+          "schemaFingerprint": "d436745daf7f85292422aa76f870e9648f52bf78b3a3759b5f17f04c53796627",
           "admitted": true,
           "effects": [
             "write"
@@ -198,7 +198,7 @@
           "capabilityId": "instagram.accounts.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "d60e8d85337408374d768ab8289edebe90dfa734ec4026bc8b5c6a4e4a833f00",
+          "schemaFingerprint": "81bd6dc307faa1a7b4596d2a9cadf3ffd7f4c3a3c0548f629fa6d48799487025",
           "admitted": true,
           "effects": [
             "read"
@@ -208,7 +208,7 @@
           "capabilityId": "instagram.publish-post.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "d60e8d85337408374d768ab8289edebe90dfa734ec4026bc8b5c6a4e4a833f00",
+          "schemaFingerprint": "81bd6dc307faa1a7b4596d2a9cadf3ffd7f4c3a3c0548f629fa6d48799487025",
           "admitted": false,
           "effects": [
             "write"
@@ -218,7 +218,7 @@
           "capabilityId": "instagram.post-status.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "d60e8d85337408374d768ab8289edebe90dfa734ec4026bc8b5c6a4e4a833f00",
+          "schemaFingerprint": "81bd6dc307faa1a7b4596d2a9cadf3ffd7f4c3a3c0548f629fa6d48799487025",
           "admitted": false,
           "effects": [
             "read"
@@ -228,7 +228,7 @@
           "capabilityId": "instagram.media-insights.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "d60e8d85337408374d768ab8289edebe90dfa734ec4026bc8b5c6a4e4a833f00",
+          "schemaFingerprint": "81bd6dc307faa1a7b4596d2a9cadf3ffd7f4c3a3c0548f629fa6d48799487025",
           "admitted": false,
           "effects": [
             "read"
@@ -239,7 +239,7 @@
           "version": 1,
           "pluginId": "meta-ads",
           "schemaFingerprint": "aca9939c1ac388efad38cb7e9f8e3cd2d81cf292e445f73b2cbad25afc04bc20",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "read"
           ]
@@ -272,6 +272,16 @@
           "admitted": false,
           "effects": [
             "write"
+          ]
+        },
+        {
+          "capabilityId": "setup.check.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "0a9c52d5caf170f450ca38e51b1f2508100bb820615bbbae3738adf9ceb05418",
+          "admitted": true,
+          "effects": [
+            "read"
           ]
         }
       ]

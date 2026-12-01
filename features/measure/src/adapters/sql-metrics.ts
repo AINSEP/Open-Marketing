@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { metricBatchSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CampaignKey, MetricBatch, ObserverPort, Outcome, SqlSession } from "@open-marketing/contracts";
-import { boundedMetricDays, metricCampaignGroups, metricDaySchema, metricPartition, metricsBoundary, metricsFailure, metricsObservedSchema, metricsReadSchema, metricsScope, observedMetricCampaigns, parseMetricsAppend, reportingDays } from "../reporting/metrics.js";
-import type { MetricDay, MetricSyncReceipt, MetricsRepoPort } from "../reporting/metrics.js";
+import { boundedMetricDays, metricCampaignGroups, metricDaySchema, metricPartition, metricReachSchema, metricMembershipStart, metricsBoundary, metricsFailure, metricsObservedSchema, metricsReadSchema, metricsScope, observedMetricCampaigns, parseMetricsAppend, reportingDays } from "../reporting/metrics.js";
+import type { MetricDay, MetricSyncReceipt, MetricReach, MetricsRepoPort } from "../reporting/metrics.js";
 
-/** Transactional append-only metrics adapter. The server injects the serialized SQL
+/** Transactional store-once metrics adapter. The server injects the serialized SQL
  * session and applies migrations. No jobs store, driver construction or startup I/O.
  * @complexity One indexed bounded day selection; <=32 inserts per append.
  * @example createSqlMetricsRepo({ database }, { observer }) */
@@ -23,6 +23,22 @@ export function createSqlMetricsRepo(required: { database: SqlSession }, optiona
         return decodeDays({ rows: rows.rows });
       } }, options);
     },
+    async readReach(input, options) {
+      const parsed = parseBoundary({ schema: metricsReadSchema, input });
+      if (!parsed.ok) return parsed;
+      return metricsBoundary({ context: parsed.value.context, operation: "measure.metrics.readReach", observer: optional?.observer, work: async () => {
+        const { query } = parsed.value;
+        const rows = await required.database.query({ text: "SELECT sync_id,reach_json FROM measure_metrics_reach WHERE scope_key=$1 AND plugin_id=$2 AND account_id=$3 AND grain=$4 AND day_start=$5 AND day_end=$6", values: [metricsScope(parsed.value), query.pluginId, query.accountId, query.grain, query.days.start, query.days.end] });
+        const result: MetricReach[] = [];
+        for (const row of rows.rows) {
+          const reach = JSON.parse(String(row.reach_json));
+          const decoded = parseBoundary({ schema: metricReachSchema, input: { syncId: row.sync_id, days: query.days, reach: reach === null ? undefined : reach } });
+          if (!decoded.ok) return decoded;
+          if (decoded.value.reach !== undefined) result.push(decoded.value);
+        }
+        return { ok: true, value: result };
+      } }, options);
+    },
     async observedCampaigns(input, options) {
       const parsed = parseBoundary({ schema: metricsObservedSchema, input });
       if (!parsed.ok) return parsed;
@@ -31,63 +47,72 @@ export function createSqlMetricsRepo(required: { database: SqlSession }, optiona
     },
   };
 }
-/** One portable SQL read per plugin/account group (<=100), newest 31 batches only.
+/** Two portable indexed reads per plugin/account group (<=100), latest 31 calendar days.
  * O(groups * 31 * rows) decode work, rows <=5,000; no JSON SQL or unbounded result buffer. */
 async function readObservedCampaigns(required: { session: SqlSession; scope: string; keys: readonly CampaignKey[] }): Promise<Outcome<readonly CampaignKey[]>> {
   const observed: CampaignKey[] = [];
   for (const keys of metricCampaignGroups(required)) {
     const { pluginId, accountId } = keys[0]!;
-    const rows = await required.session.query({ text: "SELECT sync_id,batch_json FROM measure_metrics_batch WHERE scope_key=$1 AND plugin_id=$2 AND account_id=$3 AND grain='campaign' ORDER BY retrieved_at DESC, sync_id DESC LIMIT 31", values: [required.scope, pluginId, accountId] });
-    const batches = new Map<string, MetricBatch>();
+    const latest = await required.session.query({ text: "SELECT MAX(day) AS day FROM measure_metrics_partition WHERE scope_key=$1 AND plugin_id=$2 AND account_id=$3 AND grain='campaign'", values: [required.scope, pluginId, accountId] });
+    if (latest.rows[0]?.day == null) continue;
+    const day = parseBoundary({ schema: metricDaySchema.shape.day, input: latest.rows[0].day });
+    if (!day.ok) return day;
+    const rows = await required.session.query({ text: "SELECT day,sync_id,batch_json FROM measure_metrics_partition WHERE scope_key=$1 AND plugin_id=$2 AND account_id=$3 AND grain='campaign' AND day >= $4 ORDER BY day LIMIT 31", values: [required.scope, pluginId, accountId, metricMembershipStart({ latestDay: day.value })] });
+    const batches: MetricBatch[] = [];
     for (const row of rows.rows) {
-      const decoded = decodeBatch({ syncId: String(row.sync_id), json: row.batch_json, batches });
+      const decoded = decodeBatch({ json: row.batch_json });
       if (!decoded.ok) return decoded;
+      batches.push(decoded.value);
     }
-    observed.push(...observedMetricCampaigns({ keys, batches: [...batches.values()] }));
+    observed.push(...observedMetricCampaigns({ keys, batches }));
   }
   return { ok: true, value: observed };
 }
 /** Any driver/commit throw rolls back through the injected transaction contract.
- * Domain conflicts return BEFORE writes; day insert failures cannot leak a batch.
- * O(days) statements, <=31; prior evidence is read once rather than per-day queries. */
+ * Day or reach write failures cannot leak partially updated evidence.
+ * O(days) statements, <=32; conditional SQL upserts avoid read/write races. */
 async function appendTransaction(required: Parameters<MetricsRepoPort["append"]>[0] & { session: SqlSession }): Promise<Outcome<MetricSyncReceipt>> {
   const { session, request, batch } = required, scope = metricsScope(required);
-  const previous = await session.query({ text: "SELECT request_json FROM measure_metrics_batch WHERE scope_key=$1 AND sync_id=$2", values: [scope, request.syncId] });
-  const identity = JSON.stringify(request), existing = previous.rows[0];
-  if (existing && existing.request_json !== identity) return metricsFailure({ code: "conflict", message: "Sync ID reused for different arguments" });
-  if (existing) return { ok: true, value: { syncId: request.syncId, status: "existing" } };
-  const query = { pluginId: request.pluginId, connectionId: request.connectionId, accountId: request.accountId, grain: request.input.grain, days: request.input.days };
-  const prior = await latestRows({ session, scope, query });
-  await session.query({ text: "INSERT INTO measure_metrics_batch (scope_key,sync_id,plugin_id,connection_id,account_id,grain,retrieved_at,request_json,batch_json) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", values: [scope, request.syncId, batch.pluginId, batch.connectionId, batch.accountId, batch.grain, batch.retrievedAt, identity, JSON.stringify(batch)] });
+  let changed = false;
   for (const day of reportingDays({ days: batch.days })) {
-    const predecessor = prior.rows.find(row => row.day === day);
-    await session.query({ text: "INSERT INTO measure_metrics_day (scope_key,sync_id,day,previous_sync_id) VALUES ($1,$2,$3,$4)", values: [scope, request.syncId, day, predecessor?.sync_id ?? null] });
+    const partition = metricPartition({ batch, day, syncId: request.syncId, previousSyncId: null });
+    const result = await session.query({ text: `INSERT INTO measure_metrics_partition
+      (scope_key,plugin_id,account_id,grain,day,sync_id,previous_sync_id,connection_id,retrieved_at,complete,batch_json)
+      VALUES ($1,$2,$3,$4,$5,$6,NULL,$7,$8,$9,$10)
+      ON CONFLICT (scope_key,plugin_id,account_id,grain,day) DO UPDATE SET
+      previous_sync_id=measure_metrics_partition.sync_id,sync_id=excluded.sync_id,connection_id=excluded.connection_id,
+      retrieved_at=excluded.retrieved_at,complete=excluded.complete,batch_json=excluded.batch_json
+      WHERE excluded.retrieved_at > measure_metrics_partition.retrieved_at
+      AND (excluded.complete=1 OR measure_metrics_partition.complete=0) RETURNING sync_id`,
+      values: [scope, batch.pluginId, batch.accountId, batch.grain, day, request.syncId, batch.connectionId, batch.retrievedAt, batch.complete ? 1 : 0, JSON.stringify(partition.batch)] });
+    if (result.rows.length > 0) changed = true;
   }
-  return { ok: true, value: { syncId: request.syncId, status: "stored" } };
+  const reach = await session.query({ text: `INSERT INTO measure_metrics_reach
+    (scope_key,plugin_id,account_id,grain,day_start,day_end,sync_id,retrieved_at,reach_json)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    ON CONFLICT (scope_key,plugin_id,account_id,grain,day_start,day_end) DO UPDATE SET
+    sync_id=excluded.sync_id,retrieved_at=excluded.retrieved_at,reach_json=excluded.reach_json
+    WHERE excluded.retrieved_at > measure_metrics_reach.retrieved_at RETURNING sync_id`,
+    values: [scope, batch.pluginId, batch.accountId, batch.grain, batch.days.start, batch.days.end, request.syncId, batch.retrievedAt, JSON.stringify(batch.reach ?? null)] });
+  if (reach.rows.length > 0) changed = true;
+  return { ok: true, value: { syncId: request.syncId, status: changed ? "stored" : "existing" } };
 }
-/** Indexed scope/account/window filter followed by whole-day ranking. History can
- * grow; only <=31 winning partitions cross the SQL boundary. No row fallback. */
+/** Direct indexed account/day read; connection identity is provenance only. */
 function latestRows(required: { session: SqlSession; scope: string; query: Parameters<MetricsRepoPort["readDays"]>[0]["query"] }) {
   const { query } = required;
-  return required.session.query({ text: `SELECT day,sync_id,previous_sync_id,batch_json FROM (
-    SELECT d.day,b.sync_id,d.previous_sync_id,b.batch_json,
-      ROW_NUMBER() OVER (PARTITION BY d.day ORDER BY b.retrieved_at DESC,b.sync_id DESC) AS rank
-    FROM measure_metrics_batch b JOIN measure_metrics_day d ON d.scope_key=b.scope_key AND d.sync_id=b.sync_id
-    WHERE b.scope_key=$1 AND b.plugin_id=$2 AND b.connection_id=$3 AND b.account_id=$4 AND b.grain=$5 AND d.day >= $6 AND d.day < $7
-  ) WHERE rank=1 ORDER BY day LIMIT 31`, values: [required.scope, query.pluginId, query.connectionId, query.accountId, query.grain, query.days.start, query.days.end] });
+  return required.session.query({ text: `SELECT day,sync_id,previous_sync_id,batch_json FROM measure_metrics_partition
+    WHERE scope_key=$1 AND plugin_id=$2 AND account_id=$3 AND grain=$4 AND day >= $5 AND day < $6
+    ORDER BY day LIMIT 31`, values: [required.scope, query.pluginId, query.accountId, query.grain, query.days.start, query.days.end] });
 }
 const dayMetadataSchema = z.strictObject({ day: metricDaySchema.shape.day, syncId: metricDaySchema.shape.syncId, previousSyncId: metricDaySchema.shape.previousSyncId });
-/** Validate each distinct persisted batch once per read, and every day's metadata.
- * Retain period reach; reject >5,000 combined rows without truncation.
- * @complexity O(B*N + D*N) time/O(B*N) space, B distinct batches, D days <=31,
- * N rows per batch <=5,000. Repeated days only filter rows, without revalidation. */
+/** Validate every stored day independently; reject >5,000 combined rows.
+ * O(rows + days) decode work, <=31 partitions of <=5,000 rows each. */
 function decodeDays({ rows }: { rows: readonly Readonly<Record<string, unknown>>[] }): Outcome<readonly MetricDay[]> {
   const partitions: MetricDay[] = [];
-  const batches = new Map<string, MetricBatch>();
   for (const row of rows) {
     const parsed = parseBoundary({ schema: dayMetadataSchema, input: { day: row.day, syncId: row.sync_id, previousSyncId: row.previous_sync_id } });
     if (!parsed.ok) return parsed;
-    const decoded = decodeBatch({ syncId: parsed.value.syncId, json: row.batch_json, batches });
+    const decoded = decodeBatch({ json: row.batch_json });
     if (!decoded.ok) return decoded;
     const batch = decoded.value;
     if (parsed.value.day < batch.days.start || parsed.value.day >= batch.days.end) return metricsFailure({ code: "invalid_input", message: "Reporting day is outside batch window" });
@@ -95,11 +120,7 @@ function decodeDays({ rows }: { rows: readonly Readonly<Record<string, unknown>>
   }
   return boundedMetricDays({ partitions });
 }
-/** Call-local cache of schema-validated evidence; errors never enter the cache. */
-function decodeBatch(required: { syncId: string; json: unknown; batches: Map<string, MetricBatch> }): Outcome<MetricBatch> {
-  const cached = required.batches.get(required.syncId);
-  if (cached) return { ok: true, value: cached };
-  const parsed = parseBoundary({ schema: metricBatchSchema, input: JSON.parse(String(required.json)) });
-  if (parsed.ok) required.batches.set(required.syncId, parsed.value);
-  return parsed;
+/** Persisted JSON is tainted; parsing throws are redacted by metricsBoundary. */
+function decodeBatch(required: { json: unknown }): Outcome<MetricBatch> {
+  return parseBoundary({ schema: metricBatchSchema, input: JSON.parse(String(required.json)) });
 }

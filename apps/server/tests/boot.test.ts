@@ -133,13 +133,13 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
         expect(migrationManifest.slice(-4)).toEqual([
-            { version: 25, feature: 'measure', local: 3, path: 'features/measure/migrations/0003_metrics.sql' },
             { version: 26, feature: 'brand', local: 1, path: 'features/brand/migrations/0001_brand.sql' },
             { version: 27, feature: 'measure', local: 4, path: 'features/measure/migrations/0004_metrics_membership.sql' },
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
+            { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
-        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_batch', 'measure_metrics_day', 'brand_revision', 'brand_current']) {
+        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current']) {
             expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
         }
         expect((await fetch(origin + '/health')).status).toBe(200);

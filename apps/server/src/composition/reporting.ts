@@ -14,7 +14,7 @@ import { localFailure } from './local-auth.js';
 import { enqueueWeeklyReport, weeklyReportSlot } from '../alerts/jobs.js';
 import { accountLocalDay } from '../alerts/rules.js';
 
-const enqueueSchema = z.strictObject({ context: callContextSchema, request: metricSyncRequestSchema });
+const enqueueSchema = z.strictObject({ context: callContextSchema, request: metricSyncRequestSchema.extend({ syncId: metricSyncRequestSchema.shape.syncId.optional() }) });
 
 /** First instant whose account-local date is `day`, to the millisecond, including DST.
  * Bisects [day 00:00Z - 15h, + 13h], which spans every UTC offset; invalid timezones return null.
@@ -103,11 +103,16 @@ export function bindReporting(required: {
                 cohort: (query, callOptions) => leadCohort({ query, leads: optional?.leads }, callOptions),
             } }, { ...options, observer: required.observer });
         },
-        /** Validate before constructing durable identity; the shared outbox owns replay/conflict. */
-        async enqueue(input: { context: CallContext; request: MetricSyncRequest }, options?: CallOptions): Promise<Outcome<JobReceipt>> {
+        /** Validate before constructing durable identity; absent syncId coalesces one five-minute
+         * refresh slot using the injected clock. Explicit scheduled sync IDs keep their replay/conflict rules. */
+        async enqueue(input: { context: CallContext; request: Omit<MetricSyncRequest, 'syncId'> & { syncId?: string } }, options?: CallOptions): Promise<Outcome<JobReceipt>> {
             const parsed = parseBoundary({ schema: enqueueSchema, input });
             if (!parsed.ok) return parsed;
-            return jobs.enqueue({ context: parsed.value.context, job: reportingJob(parsed.value) }, options);
+            const request = parsed.value.request;
+            const syncId = request.syncId ?? createHash('sha256').update(JSON.stringify([request.pluginId,
+                request.connectionId, request.accountId, request.input.days.start, request.input.days.end,
+                Math.floor(required.clock.now({}) / 300000)])).digest('hex');
+            return jobs.enqueue({ context: parsed.value.context, job: reportingJob({ context: parsed.value.context, request: { ...request, syncId } }) }, options);
         },
         /** Abort at 25 s inside the 30 s job lease; host execution honors the signal and
          * syncMetrics rejects late responses before append. Always release the injected timer. */

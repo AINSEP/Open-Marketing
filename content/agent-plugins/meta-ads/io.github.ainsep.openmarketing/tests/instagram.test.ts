@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { invokeMetaInstagram, parseTool, tools } from "../src/index.js";
+import { createTools, invokeMetaInstagram, parseTool, tools } from "../src/index.js";
 import type { MetaInstagramDispatch, MetaInstagramPost } from "../src/index.js";
 import { failure } from "../src/boundary.js";
 import { createMetaInstagramFetchDispatch } from "../src/instagram-fetch.js";
+import { pluginConfigurationSchema } from "@open-marketing/contracts";
+import { pausedAdScopes } from "../src/connection-doctor.js";
 import { context, now } from "./fixtures.js";
 import { configuration, image, instagramFixture, instagramRequest, invokeInstagramFixture, resume } from "./instagram-fixtures.js";
 
@@ -169,7 +171,7 @@ describe("organic Instagram tools", () => {
     expect(fixture.calls).toHaveLength(callsBefore);
   });
   it("exports six definitions with separate advertising and Instagram discovery", () => {
-    expect(tools.map(tool => [tool.name, tool.effects])).toEqual([["accounts_discover", ["read"]], ["token_access", ["read"]], ["instagram_accounts", ["read"]], ["instagram_publish_post", ["write"]], ["instagram_post_status", ["read"]], ["instagram_media_insights", ["read"]]]);
+    expect(tools.map(tool => [tool.name, tool.effects])).toEqual([["setup_check", ["read"]], ["accounts_discover", ["read"]], ["token_access", ["read"]], ["instagram_accounts", ["read"]], ["instagram_publish_post", ["write"]], ["instagram_post_status", ["read"]], ["instagram_media_insights", ["read"]]]);
     expect(tools.find(tool => tool.name === "accounts_discover")).toHaveProperty("connectionOnly", true);
     expect(tools.find(tool => tool.name === "token_access")).toHaveProperty("connectionOnly", true);
     expect(tools.find(tool => tool.name === "instagram_accounts")).toHaveProperty("connectionOnly", true);
@@ -268,4 +270,29 @@ describe("token access diagnostic", () => {
     expect(await dispatch(input)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(fetches).toEqual([]);
   });
+});
+
+it("runs setup_check on the selected ads account with adsGraphVersion and GETs only", async () => {
+  const calls: { url: URL; method: string | undefined }[] = [];
+  const catalog = createTools({
+    configuration: pluginConfigurationSchema.parse({ scope: context.scope, connectionId: "connection", accountId: "123", pluginDigest: "a".repeat(64), settings: {} }),
+    clock: { now: () => now }, observer: { observe() {} }, wait: async () => ({ ok: true, value: undefined }),
+    credentials: { access: async () => ({ ok: true, value: { accessToken: "never-export" } }) },
+    fetch: async (url, init) => {
+      const parsed = new URL(String(url)); calls.push({ url: parsed, method: init?.method });
+      if (parsed.pathname.endsWith("/debug_token")) return Response.json({ data: { is_valid: true, scopes: pausedAdScopes } });
+      if (parsed.pathname.endsWith("/act_123")) return Response.json({ account_status: 1, funding_source: "private-billing" });
+      return Response.json({ id: "456", instagram_business_account: { id: "789" } });
+    },
+  });
+  const result = await catalog.invoke({ name: "setup_check", input: { pageId: "456" }, context, operationId: "setup", moneyExposure: null, requiredLimit: null, connection: { connectionId: "connection", accountId: "123" } });
+  expect(result).toMatchObject({ ok: true, value: { checks: expect.arrayContaining([{ id: "payment", status: "pass", fix: expect.any(String) }]) } });
+  expect(calls.map(call => call.url.pathname)).toEqual(["/v26.0/debug_token", "/v26.0/act_123", "/v26.0/456"]);
+  expect(calls.every(call => call.method === "GET")).toBe(true);
+  expect(JSON.stringify(result)).not.toMatch(/never-export|private-billing/);
+  expect(parseTool({ name: "setup_check", input: { pageId: "bad" } }).ok).toBe(false);
+  expect(parseTool({ name: "setup_check", input: { access_token: "never-export" } }).ok).toBe(false);
+  const before = calls.length;
+  expect(await catalog.invoke({ name: "setup_check", input: {}, context, operationId: "setup", moneyExposure: null, requiredLimit: null, connection: { connectionId: "connection", accountId: "999" } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(calls).toHaveLength(before);
 });

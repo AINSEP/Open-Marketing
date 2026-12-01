@@ -589,7 +589,7 @@ it('generates checked route/capability coverage from declarations, with explicit
     expect(definitions.every(tool => toolDescriptorSchema.safeParse({ name: tool.name, description: tool.description, effects: tool.effects, inputSchema: tool.inputSchema }).success)).toBe(true);
     expect(definitions.some(tool => tool.name === 'om_runs_create' || tool.name === 'om_runs_start')).toBe(false);
     expect(definitions.map(tool => tool.name)).toEqual(expect.arrayContaining(['om_conversations_list', 'om_conversations_get', 'om_conversations_create', 'om_runs_events', 'om_runs_cancel']));
-    expect(rows.some(row => row.status === 'NEEDS' && row.capability === 'Meta ads hosted binding')).toBe(true);
+    expect(rows.some(row => row.status === 'NEEDS' && row.capability === 'Advertising hosted binding')).toBe(true);
     expect(rows.find(row => row.capability === 'Paused/draft campaign creation')?.policy).toBe('write');
     expect(rows.find(row => row.capability === 'Campaign launch')?.policy).toBe('spend');
     expect(rows.filter(row => row.tool).every(row => row.cli === 'om tools list/show/call')).toBe(true);

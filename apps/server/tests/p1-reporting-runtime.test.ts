@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 /** Written-only regressions: real SQLite/outbox, fixture capability and injected scheduling. */
 import Database from 'better-sqlite3';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -54,6 +55,7 @@ function fixture(_input: Record<string, never>) {
     native.pragma('foreign_keys = ON');
     native.exec(readFileSync(new URL('../../../features/jobs/migrations/0001_jobs.sql', import.meta.url), 'utf8'));
     native.exec(readFileSync(new URL('../../../features/measure/migrations/0003_metrics.sql', import.meta.url), 'utf8'));
+    native.exec(readFileSync(new URL('../../../features/measure/migrations/0006_metrics_partition.sql', import.meta.url), 'utf8'));
     native.exec(readFileSync(new URL('../migrations/0006_alerts.sql', import.meta.url), 'utf8'));
     let instant = now, sequence = 0;
     const clock = { now: () => instant };
@@ -122,13 +124,13 @@ it('deduplicates refresh requests and sync replay while rejecting changed argume
         expect(await reporting.sync({ context, request })).toEqual({ ok: true, value: { syncId: request.syncId, status: 'existing' } });
         expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 2 });
         expect(f.native.prepare("SELECT COUNT(*) AS count FROM job WHERE operation='alerts.weekly_report'").get()).toEqual({ count: 1 });
-        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_batch').get()).toEqual({ count: 1 });
-        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_day').get()).toEqual({ count: 1 });
+        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_partition').get()).toEqual({ count: 1 });
+        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_reach').get()).toEqual({ count: 1 });
         await worker.stop({});
     } finally { f.close(); }
 });
 
-it.each(['forbidden', 'limit_exceeded'] as const)('preserves %s as a permanent reporting failure without inventing zero metrics', async code => {
+it.each(['forbidden', 'limit_exceeded'] as const)('preserves %s without inventing zero metrics and retries throttling', async code => {
     const f = fixture({});
     try {
         const error = { code, retryable: false, message: 'Fixture capability refusal' };
@@ -137,12 +139,12 @@ it.each(['forbidden', 'limit_exceeded'] as const)('preserves %s as a permanent r
         expect(await reporting.sync({ context, request })).toEqual({ ok: false, error });
         const receipt = value({ result: await reporting.enqueue({ context, request }) });
         const worker = workers({ fixture: f, reporting });
-        expect(await worker.processOne()).toEqual({ kind: 'completed', state: 'failed', jobId: receipt.jobId });
+        expect(await worker.processOne()).toEqual({ kind: 'completed', state: code === 'limit_exceeded' ? 'retry' : 'failed', jobId: receipt.jobId });
         expect(f.events).toContainEqual({ operation: 'server.forms.worker', outcome: code,
             correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
         expect(await reporting.repo.readDays({ context, query })).toEqual({ ok: true, value: [] });
         expect(f.native.prepare("SELECT COUNT(*) AS count FROM job WHERE operation='alerts.weekly_report'").get()).toEqual({ count: 0 });
-        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_batch').get()).toEqual({ count: 0 });
+        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_partition').get()).toEqual({ count: 0 });
         expect(await worker.processOne()).toEqual({ kind: 'idle' });
         await worker.stop({});
     } finally { f.close(); }
@@ -174,7 +176,7 @@ it('cancels a never-settling capability at the injected 25 second deadline befor
         expect(f.invokeCapability.mock.calls[0]![1]!.signal!.aborted).toBe(true);
         expect(f.timers[0]!.cancel).toHaveBeenCalledOnce();
         expect(await reporting.repo.readDays({ context, query })).toEqual({ ok: true, value: [] });
-        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_batch').get()).toEqual({ count: 0 });
+        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_partition').get()).toEqual({ count: 0 });
         await worker.stop({});
     } finally { f.close(); }
 });
@@ -293,7 +295,7 @@ it('observes seed enqueue failure while preserving the committed sync success', 
     try {
         f.native.exec("CREATE TRIGGER fixture_enqueue_failure BEFORE INSERT ON job BEGIN SELECT RAISE(ABORT,'fixture failure'); END;");
         expect(await f.binding().sync({ context, request })).toEqual({ ok: true, value: { syncId: request.syncId, status: 'stored' } });
-        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_batch').get()).toEqual({ count: 1 });
+        expect(f.native.prepare('SELECT COUNT(*) AS count FROM measure_metrics_partition').get()).toEqual({ count: 1 });
         expect(f.events).toContainEqual({ operation: 'server.alerts.weekly_seed', outcome: 'unavailable',
             correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
     } finally { f.close(); }
@@ -320,18 +322,34 @@ it('exposes scoped results and replay-safe campaign refresh through the shared t
         } });
         const foreign = { ...context, scope: { ...context.scope, workspaceId: 'other-workspace' } };
         expect(await results.invoke({ context: foreign, input: { query: resultQuery }, signal })).toMatchObject({ ok: true, value: { campaigns: [], currency: null } });
-        const call = { context, input: { syncId: 'tool-sync', query: resultQuery }, signal };
+        const call = { context, input: { query: resultQuery }, signal };
         const first = value({ result: await refresh.invoke(call) });
         expect(first).toMatchObject({ status: 'enqueued' });
         expect(await refresh.invoke(call)).toMatchObject({ ok: true, value: { ...first as object, status: 'existing' } });
         expect(f.native.prepare("SELECT COUNT(*) AS count FROM job WHERE operation='measure.sync_metrics'").get()).toEqual({ count: 1 });
         const stored = f.native.prepare("SELECT payload FROM job WHERE operation='measure.sync_metrics'").get() as { payload: string };
-        expect(JSON.parse(stored.payload).payload).toEqual({ ...request, syncId: 'tool-sync', input: { grain: 'campaign', days: batch.days } });
+        expect(JSON.parse(stored.payload).payload).toEqual({ ...request, syncId: createHash('sha256').update(JSON.stringify([request.pluginId, request.connectionId, request.accountId, batch.days.start, batch.days.end, Math.floor(now / 300000)])).digest('hex'), input: { grain: 'campaign', days: batch.days } });
         expect(f.host.invokeCapability).not.toHaveBeenCalled();
-        expect(await refresh.invoke({ ...call, input: { syncId: 'too-wide', query: { ...resultQuery, days: { start: '2026-10-01', end: '2026-11-02' } } } }))
+        expect(await refresh.invoke({ ...call, input: { query: { ...resultQuery, days: { start: '2026-10-01', end: '2026-11-02' } } } }))
             .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(results.parse({ input: { query: { ...resultQuery, days: { start: '2026-10-01', end: '2026-11-02' } } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(generateOmToolCoverage({ definitions }).filter(row => ['om_measure_results', 'om_measure_refresh'].includes(row.tool ?? '')))
             .toMatchObject([{ status: 'connected', studio: 'Measure page and chat via execute_tool' }, { status: 'connected', studio: 'Measure page and chat via execute_tool' }]);
+    } finally { f.close(); }
+});
+
+
+it('coalesces refreshes within one five-minute slot and creates a new job in the next', async () => {
+    const f = fixture({});
+    try {
+        const { syncId: _syncId, ...refresh } = request;
+        const reporting = f.binding();
+        const first = value({ result: await reporting.enqueue({ context, request: refresh }) });
+        f.advance({ ms: 299999 });
+        expect(await reporting.enqueue({ context, request: refresh })).toEqual({ ok: true, value: { ...first, status: 'existing' } });
+        f.advance({ ms: 1 });
+        const next = value({ result: await reporting.enqueue({ context, request: refresh }) });
+        expect(next.status).toBe('enqueued'); expect(next.jobId).not.toBe(first.jobId);
+        expect(f.native.prepare("SELECT COUNT(*) AS count FROM job WHERE operation='measure.sync_metrics'").get()).toEqual({ count: 2 });
     } finally { f.close(); }
 });

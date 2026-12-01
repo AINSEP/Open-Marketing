@@ -1,3 +1,4 @@
+import { createEgressLane } from './egress-lane.js';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createIntegrationConnectionCard, createTokenPaste } from '../integration-connection-card.js';
 import { digestArguments } from '@open-marketing/safety';
@@ -102,7 +103,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly addonFederation?: AddonFederationEffects;
     readonly agentPlugins?: AgentPluginEffects;
     readonly modelUpstream?: ModelUpstream;
-    readonly oauth?: OAuthHttpPorts;
+    readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
 }
 /** Explicit owned lifecycle returned after successful boot. stop is idempotent and closes SQLite last. */
@@ -666,7 +667,8 @@ function bindBootPluginBackends(required: { env: Readonly<Record<string, string 
     integrations: Integrations; unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; accountLocks: AccountDispatchLockPort; confirmations: ConfirmationExchangePort; subjectLane: ReturnType<typeof createSubjectLane> }
     & Pick<Parameters<typeof bindAgentPluginBackends>[0], 'publicOrigin' | 'accountList'>): ReturnType<typeof bindAgentPluginBackends> | undefined {
     if (!required.io.agentPlugins || !required.addons || !required.services.accountBindings) return undefined;
-    return bindAgentPluginBackends({ ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
+    const egressLane = createEgressLane({ clock: required.clock, wait: required.io.agentPlugins.wait });
+    return bindAgentPluginBackends({ egressLane, ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
         unit: required.unit, policyForTransaction: required.policyForTransaction, subjectLane: required.subjectLane, publicOrigin: required.publicOrigin, accountList: required.accountList,
         addons: required.addons.addons, state: required.addons.agentPluginState, integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,
         jobs: bindAgentPluginJobs(required), media: required.services.media, mode: required.env.OM_CAMPAIGN_WRITES === 'paused' ? 'paused_campaigns' : 'read_only',

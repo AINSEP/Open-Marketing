@@ -1,3 +1,4 @@
+import { createEgressLane } from '../src/composition/egress-lane.js';
 /** Messaging discovery and segment preview with a vendor-neutral fixture plugin; no credentials or egress. */
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
@@ -36,7 +37,7 @@ async function fixture(required: Fixture = {}) {
     const messaging = required.messaging ?? new Set(['fixture-messaging']);
     const access = vi.fn(async () => ({ ok: true as const, value: { accessToken: 'fixture-secret' } }));
     const fetch = vi.fn(async () => { throw new Error('Unexpected native egress'); });
-    const backends = bindAgentPluginBackends({ projectRoot: '/fixtures', clock, observer, mode: 'read_only', publicOrigin: required.publicOrigin,
+    const backends = bindAgentPluginBackends({ egressLane: createEgressLane({ clock, wait: async () => ({ ok: true, value: undefined }) }), projectRoot: '/fixtures', clock, observer, mode: 'read_only', publicOrigin: required.publicOrigin,
         addons: { async list() { return { ok: true, value: { items: [], cursor: null } }; } },
         state: async ({ pluginId }) => ({ enabled: true, admitted: true, bundled: false, revision: 'a'.repeat(64), entryUrl: 'file:///' + pluginId + '/index.mjs', metadata: {} }),
         moduleDigest: async () => 'b'.repeat(64),

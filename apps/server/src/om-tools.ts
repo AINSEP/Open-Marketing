@@ -32,7 +32,7 @@ import type { bindMeasurementGrants } from './composition/conversions.js';
 import type { WebEventService } from '@open-marketing/web-events';
 import type { PrivacyService } from '@open-marketing/privacy';
 import type { MeasureService } from '@open-marketing/measure';
-import { calculateExperimentSampleSize, readExperiment, calculateCreativeFatigue, sampleSizeInputSchema, abReadoutInputSchema, creativeFatigueInputSchema, campaignResultsQuerySchema, campaignResultsSchema, metricSyncRequestSchema } from '@open-marketing/measure';
+import { calculateExperimentSampleSize, readExperiment, calculateCreativeFatigue, sampleSizeInputSchema, abReadoutInputSchema, creativeFatigueInputSchema, campaignResultsQuerySchema, campaignResultsSchema } from '@open-marketing/measure';
 import type { CampaignService } from '@open-marketing/campaigns';
 import type { AccountBindingLookupPort, WorkspaceListing } from '@open-marketing/workspaces';
 import type { ScopedJobs } from '@open-marketing/jobs';
@@ -995,8 +995,8 @@ function reportingDefinitions(required: { reporting?: OmFeatureServices['reporti
             schema: z.strictObject({ query: campaignResultsQuerySchema }), outputSchema: campaignResultsSchema,
             invoke: ({ context, value, signal }) => service.results({ context, query: value.query }, { signal }) }),
         serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results', policy: 'write',
-            schema: z.strictObject({ syncId: metricSyncRequestSchema.shape.syncId, query: campaignResultsQuerySchema }),
-            invoke: ({ context, value: { syncId, query }, signal }) => service.enqueue({ context, request: { syncId,
+            schema: z.strictObject({ query: campaignResultsQuerySchema }),
+            invoke: ({ context, value: { query }, signal }) => service.enqueue({ context, request: {
                 pluginId: query.pluginId, connectionId: query.connectionId, accountId: query.accountId,
                 input: { grain: 'campaign', days: query.days } } }, { signal }) }),
     ];

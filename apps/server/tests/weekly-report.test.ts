@@ -99,6 +99,7 @@ function fixture() {
     const directory = mkdtempSync(join(tmpdir(), 'om-weekly-report-')), path = join(directory, 'fixture.sqlite');
     let native = new Database(path), sequence = 0;
     for (const url of ['../../../features/jobs/migrations/0001_jobs.sql', '../../../features/measure/migrations/0003_metrics.sql',
+        '../../../features/measure/migrations/0006_metrics_partition.sql',
         '../../../features/credentials/migrations/0001_credentials.sql', '../migrations/0006_alerts.sql'])
         native.exec(readFileSync(new URL(url, import.meta.url), 'utf8'));
     const observer = { observe: vi.fn() }, ids = { next: () => 'weekly-fixture-' + String(++sequence).padStart(4, '0') };

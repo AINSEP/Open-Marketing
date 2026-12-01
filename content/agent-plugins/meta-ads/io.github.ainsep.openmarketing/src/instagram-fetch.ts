@@ -23,8 +23,8 @@ export function createConfiguredDispatch(required: PluginCapabilityDependencies)
 /** Project fresh credentials for a validated account or connection-only binding.
  * Returns an inert dispatch; credential failures reach the redacting transport. O(1) time/space setup.
  */
-export function bindDispatch(required: { dependencies: Pick<PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>, 'fetch' | 'credentials'>; accountId: string | null }): MetaInstagramDispatch {
-  return createMetaInstagramFetchDispatch({ fetch: required.dependencies.fetch, credentials: {
+export function bindDispatch(required: { dependencies: Pick<PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>, 'fetch' | 'credentials' | 'clock' | 'pace'>; accountId: string | null }): MetaInstagramDispatch {
+  return createMetaInstagramFetchDispatch({ fetch: required.dependencies.fetch, pacing: required.dependencies, credentials: {
     async access(input, options) {
       const access = await required.dependencies.credentials.access({ connectionId: input.connectionId, accountId: required.accountId }, options);
       return access.ok ? { ok: true, value: { accessToken: access.value.accessToken } } : access;
@@ -43,7 +43,7 @@ export interface MetaInstagramFetchCredentials {
  * @example createMetaInstagramFetchDispatch({ fetch: guardedFetch, credentials })
  * @complexity O(b) time/space, <=1 MiB response and <=64 KiB request, one <=15s fetch.
  */
-export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch; credentials: MetaInstagramFetchCredentials }): MetaInstagramDispatch {
+export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch; credentials: MetaInstagramFetchCredentials; pacing?: GraphPacing }): MetaInstagramDispatch {
   return async (input, options) => {
     const signal = AbortSignal.any([AbortSignal.timeout(Math.min(input.timeoutMs, 15000)), ...(options?.signal ? [options.signal] : [])]);
     if (signal.aborted) return failure({ code: 'cancelled', message: 'Instagram request cancelled' });
@@ -59,7 +59,7 @@ export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch
         method: input.request.method, headers: { Authorization: 'Bearer ' + credential.data.accessToken, 'Content-Type': 'application/x-www-form-urlencoded' },
         body: request.value.body, redirect: 'error', signal,
       });
-      return await graphResponse({ response, token: credential.data.accessToken });
+      return await graphResponse({ response, token: credential.data.accessToken, pacing: required.pacing });
     } catch { return failure({ code: 'unavailable', message: 'Instagram transport outcome unavailable; reconcile writes' }); }
   };
 }
@@ -122,15 +122,76 @@ async function readResponse(required: { response: Response }): Promise<Outcome<u
   } finally { await reader.cancel(); reader.releaseLock(); }
 }
 
-/** Decode bounded Graph errors; only HTTP 4xx proves rejection. Scrub before truncating. */
-export async function graphResponse(required: { response: Response; token: string }): Promise<Outcome<unknown>> {
+// Header units and fields: https://developers.facebook.com/docs/graph-api/overview/rate-limiting/
+const usageHeaderBytes = 8192;
+const highUsage = 75;
+const highDelayMs = 5 * 60000;
+const throttleDelayMs = 15 * 60000;
+type GraphPacing = Pick<PluginCapabilityDependencies, 'clock' | 'pace'>;
+const usageNumber = z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER / 60000);
+const usageSchema = z.object({ call_count: usageNumber.optional(), total_cputime: usageNumber.optional(), total_time: usageNumber.optional(),
+  estimated_time_to_regain_access: usageNumber.optional(), acc_id_util_pct: usageNumber.optional(), reset_time_duration: usageNumber.optional() });
+type Usage = z.infer<typeof usageSchema>;
+
+/** Parse each header independently; malformed/missing evidence never clears host pressure. O(8 KiB/header). */
+function usageHeader(required: { response: Response; name: string }): Usage[] {
+  const text = required.response.headers.get(required.name);
+  if (!text || Buffer.byteLength(text, 'utf8') > usageHeaderBytes) return [];
+  try {
+    const value: unknown = JSON.parse(text);
+    if (required.name === 'X-Business-Use-Case-Usage') {
+      const parsed = z.record(z.string(), z.array(usageSchema)).safeParse(value);
+      return parsed.success ? Object.values(parsed.data).flat() : [];
+    }
+    const parsed = usageSchema.safeParse(value);
+    return parsed.success ? [parsed.data] : [];
+  } catch { return []; }
+}
+
+/** Combine all use cases and header types; regain is minutes, account reset is seconds. */
+function graphPressure(required: { response: Response }): { delayMs: number; regainMs: number } {
+  const rows = ['X-Business-Use-Case-Usage', 'X-Ad-Account-Usage', 'X-App-Usage'].flatMap(name => usageHeader({ ...required, name }));
+  let highest = 0;
+  let regainMs = 0;
+  for (const row of rows) {
+    highest = Math.max(highest, row.call_count ?? 0, row.total_cputime ?? 0, row.total_time ?? 0, row.acc_id_util_pct ?? 0);
+    regainMs = Math.max(regainMs, (row.estimated_time_to_regain_access ?? 0) * 60000, (row.reset_time_duration ?? 0) * 1000);
+  }
+  if (highest >= highUsage) return { delayMs: Math.max(highDelayMs, regainMs), regainMs };
+  return { delayMs: 0, regainMs };
+}
+
+/** Only extend the key-bound host cooldown; there is no local retry or hidden clock. */
+function deferGraph(required: { pacing?: GraphPacing; delayMs: number }): void {
+  if (!required.pacing?.pace || required.delayMs <= 0) return;
+  required.pacing.pace.defer({ untilMs: Math.min(Number.MAX_SAFE_INTEGER, required.pacing.clock.now({}) + required.delayMs) });
+}
+function graphThrottle(required: { code?: number }): boolean {
+  if (required.code === undefined) return false;
+  return [4, 17, 32, 613].includes(required.code) || (Number.isInteger(required.code) && required.code >= 80000 && required.code <= 80014);
+}
+
+/** Read pressure on every reply before decoding; creates remain single attempts, even on throttling. */
+export async function graphResponse(required: { response: Response; token: string; pacing?: GraphPacing }): Promise<Outcome<unknown>> {
   const { response, token } = required;
-  if (response.ok) return readResponse({ response });
-  if (response.status < 400 || response.status >= 500) { await response.body?.cancel(); return failure({ code: "unavailable", message: "Meta outcome unknown" }); }
-  const body = await readResponse({ response }).catch(() => failure<unknown>({ code: "invalid_input", message: "Invalid Meta error body" }));
-  const error = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional(), message: z.string(), error_user_title: z.string().optional(), error_user_msg: z.string().optional() }) }).safeParse(body.ok ? body.value : null);
-  const vendorError = { httpStatus: response.status, code: error.success ? error.data.error.code : undefined,
-    subcode: error.success ? error.data.error.error_subcode : undefined,
-    message: (error.success ? [error.data.error.message, error.data.error.error_user_title, error.data.error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected").split(token).join("[redacted]").replace(/Bearer\s+\S+|(?:access|input)_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
-  return failure({ code: "invalid_input", message: JSON.stringify({ vendorError }) });
+  const pressure = graphPressure({ response });
+  deferGraph({ pacing: required.pacing, delayMs: pressure.delayMs });
+  const body = await readResponse({ response }).catch(() => failure<unknown>({ code: "invalid_input", message: "Invalid Meta response body" }));
+  const error = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional(), message: z.string().optional(), error_user_title: z.string().optional(), error_user_msg: z.string().optional() }) }).safeParse(body.ok ? body.value : null);
+  if (error.success && graphThrottle({ code: error.data.error.code })) {
+    deferGraph({ pacing: required.pacing, delayMs: Math.max(pressure.delayMs, pressure.regainMs || throttleDelayMs) });
+    if (response.status >= 400 && response.status < 500) return graphRejection({ status: response.status, token, error: error.data.error, code: "limit_exceeded" });
+    return failure({ code: "limit_exceeded", message: "Meta asked OM to wait before another request" });
+  }
+  if (response.ok) return body;
+  if (response.status < 400 || response.status >= 500) return failure({ code: "unavailable", message: "Meta outcome unknown" });
+  return graphRejection({ status: response.status, token, error: error.success ? error.data.error : undefined });
+}
+/** Preserve existing sanitized rejection diagnostics separately from quota decisions. */
+function graphRejection(required: { status: number; token: string; code?: "invalid_input" | "limit_exceeded"; error?: { code?: number; error_subcode?: number; message?: string; error_user_title?: string; error_user_msg?: string } }): Outcome<never> {
+  const { status, token, error } = required;
+  const vendorError = { httpStatus: status, code: error?.code,
+    subcode: error?.error_subcode,
+    message: (error ? [error.message, error.error_user_title, error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected").split(token).join("[redacted]").replace(/Bearer\s+\S+|(?:access|input)_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
+  return failure({ code: required.code ?? "invalid_input", message: JSON.stringify({ vendorError }) });
 }

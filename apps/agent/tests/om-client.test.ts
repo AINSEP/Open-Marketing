@@ -1,5 +1,5 @@
 /** Written-only MCP envelope regressions; the injected transport makes no network calls. */
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { StartRunRequest } from '@open-marketing/contracts';
 import { boundedJsonSchema } from '@open-marketing/contracts';
 import { createOmModelClient } from '../src/om-client/index.js';
@@ -71,4 +71,59 @@ it.each([
     const result = await client.load({ run, signal: new AbortController().signal });
     expect(result).toMatchObject(scenario.accepted ? envelope : { ok: false, error: { code: 'unavailable' } });
     expect(JSON.stringify(observed)).not.toContain(image.data);
+});
+
+
+/** Injected virtual deadlines exercise the actual callback adapter with no wall-clock sleeps. */
+function delayedCallback() {
+    const deadlines: number[] = [];
+    const dispose = vi.fn();
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
+        deadline({ timeoutMs }) {
+            deadlines.push(timeoutMs);
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            return { signal: controller.signal, dispose() { clearTimeout(timer); dispose(); } };
+        },
+        async fetch(_url, options) {
+            await new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(finish, 20000);
+                function abort() { clearTimeout(timer); reject(new Error('Deadline')); }
+                function finish() { options?.signal?.removeEventListener('abort', abort); resolve(); }
+                options?.signal?.addEventListener('abort', abort, { once: true });
+            });
+            const rpc = JSON.parse(String(options?.body ?? '{}'));
+            return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: true,
+                value: { status: 'pending', operationId: 'deploy', cardId: 'card' } }) }] } });
+        } });
+    return { client, deadlines, dispose };
+}
+
+it('returns a preparation card after a simulated 20s tools/call under its 120s deadline', async () => {
+    vi.useFakeTimers();
+    try {
+        const f = delayedCallback();
+        const pending = f.client.executeTool({ run, signal: new AbortController().signal,
+            call: { name: 'execute_tool', operationId: 'callback', input: { name: 'om_campaign_deploy_paused', operationId: 'deploy', input: { campaignId: 'draft' } } } });
+        // Echo the actual callback RPC ID while keeping the returned deployment ID distinct.
+        await vi.advanceTimersByTimeAsync(20000);
+        expect(await pending).toMatchObject({ ok: true, value: { status: 'pending', operationId: 'deploy', cardId: 'card' } });
+        expect(f.deadlines).toEqual([120000]); expect(f.dispose).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+});
+
+it.each(['context', 'events', 'operations', 'card', 'tools/list'] as const)('keeps %s at a simulated 15s deadline', async operation => {
+    vi.useFakeTimers();
+    try {
+        const f = delayedCallback(); const input = { run, signal: new AbortController().signal };
+        const pending = operation === 'context' ? f.client.load(input)
+            : operation === 'events' ? f.client.publish({ ...input, event: { protocolVersion: 1, eventId: 'event', runId: 'run', sequence: 1, correlationId: 'correlation', traceId: 'trace', kind: 'ended', payload: {} } })
+            : operation === 'operations' ? f.client.operation!({ ...input, operationId: 'deploy' })
+            : operation === 'card' ? f.client.readCard!({ ...input, operationId: 'deploy' }) : f.client.loadTools!(input);
+        await vi.advanceTimersByTimeAsync(15000);
+        expect(await pending).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(f.deadlines).toEqual([15000]); expect(f.dispose).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
 });

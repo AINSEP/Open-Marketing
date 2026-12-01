@@ -99,7 +99,7 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
         ...(reporting ? [{ name: 'measure.sync_metrics', async handle(input: Parameters<JobHandler['handle']>[0], options?: Parameters<JobHandler['handle']>[1]): Promise<TransportResult> {
             const result = await reporting.sync({ context: input.context, request: metricSyncRequestSchema.parse(input.job.payload) }, options);
             observe({ ...required, context: input.context, outcome: result.ok ? 'metrics_stored' : result.error.code });
-            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: ['unavailable', 'expired', 'cancelled'].includes(result.error.code) ? 'transient' : 'permanent' };
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: ['unavailable', 'expired', 'cancelled', 'limit_exceeded'].includes(result.error.code) ? 'transient' : 'permanent' };
         } }, { name: 'alerts.weekly_report', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
             const payload = weeklyReportPayloadSchema.parse(input.job.payload);
             const result = await generateWeeklyReport({ ...required, context: input.context, ...payload, results: reporting.results });

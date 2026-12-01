@@ -520,9 +520,9 @@ it('denies admitted:false Meta through composed integrations with zero network a
     } finally { f.dispose(); }
 });
 
-it('refuses GET outside the two Meta token paths before attempting network access', async () => {
+it('keeps standard OAuth limited to POST and discovery before network access', async () => {
     const http = createOAuthHttp({});
-    for (const url of ['https://oauth2.googleapis.com/token', 'https://graph.facebook.com/v26.0/me', 'https://graph.facebook.com.attacker.test/v26.0/debug_token']) {
+    for (const url of ['https://oauth2.googleapis.com/token', 'https://graph.facebook.com/v26.0/oauth/access_token', 'https://graph.facebook.com/v26.0/debug_token', 'https://graph.facebook.com/v26.0/me', 'https://graph.facebook.com.attacker.test/v26.0/debug_token']) {
         await expect(http.fetchFn({ url }, { method: 'GET' })).rejects.toThrow('Invalid OAuth request');
     }
 });
@@ -797,4 +797,12 @@ it('isolates bad conversion declarations from credential cards and refuses undec
         const metadata = { conversionSettings: { fields: 'invalid' }, unrelated: 'preserved' };
         expect(await withConversionSettings({ context: owner, db: f.dependencies.db, pluginId: 'fixture-plugin', metadata })).toBe(metadata);
     } finally { f.dispose(); }
+});
+
+
+it.each([
+    { method: 'POST', body: 'discard' }, { method: 'GET', body: 'discard' },
+    { method: 'GET', redirect: 'follow' as const },
+])('rejects malformed plugin GET before network access', async init => {
+    await expect(createOAuthHttp({}).pluginExchangeGet({ url: 'https://fixture.example/token' }, init)).rejects.toThrow('Invalid OAuth request');
 });

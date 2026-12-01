@@ -824,9 +824,9 @@ function observedLeadCampaign(required: { f: Fixture; foreign?: boolean }) {
         complete: true, freshness: 'fresh', finality: 'provisional', restated: false,
         mapping: { pluginId: key.pluginId, version: 'v1', grains: { campaign: {} } },
         rows: [{ day: '2026-10-14', entity: { grain: 'campaign', vendorCampaignId: key.vendorCampaignId }, metrics: {} }] });
-    f.native.prepare('INSERT INTO measure_metrics_batch VALUES (?,?,?,?,?,?,?,?,?)').run(
+    f.native.prepare('INSERT INTO measure_metrics_partition (scope_key,sync_id,plugin_id,connection_id,account_id,grain,day,retrieved_at,complete,batch_json) VALUES (?,?,?,?,?,?,?,?,?,?)').run(
         JSON.stringify([f.context.scope.ownerId, required.foreign ? 'foreign-workspace' : f.context.scope.workspaceId]),
-        'lead-sync', key.pluginId, 'fixture-connection', key.accountId, 'campaign', f.clock.now({}), '{}', JSON.stringify(batch));
+        'lead-sync', key.pluginId, 'fixture-connection', key.accountId, 'campaign', batch.days.start, f.clock.now({}), 1, JSON.stringify(batch));
     return { key, encoded: encoded.value };
 }
 
@@ -844,8 +844,8 @@ it.each([
     try {
         const page = await form({ fixture: f });
         const campaign = observedLeadCampaign({ f, foreign: evidence === 'foreign' });
-        if (evidence === 'missing') f.native.prepare('DELETE FROM measure_metrics_batch').run();
-        if (evidence === 'failed') f.native.prepare("UPDATE measure_metrics_batch SET batch_json='{}'").run();
+        if (evidence === 'missing') f.native.prepare('DELETE FROM measure_metrics_partition').run();
+        if (evidence === 'failed') f.native.prepare("UPDATE measure_metrics_partition SET batch_json='{}'").run();
         const binding = f.adapters();
         const { visit, token } = binding.visits.issue({ context: f.context });
         expect(await binding.identity.webRepo.saveVisit({ context: f.context, visit })).toMatchObject({ ok: true });

@@ -115,6 +115,8 @@ export interface PluginCapabilityDependencies<C extends PluginConfiguration | Pl
   readonly clock: ClockPort;
   readonly observer: ObserverPort;
   readonly wait: (required: { milliseconds: number }, optional?: CallOptions) => Promise<Outcome<void>>;
+  /** Call-local outbound pressure feedback; admission and scheduling remain host-owned. */
+  readonly pace?: { defer(required: { untilMs: number }): void };
   readonly configuration: C;
 }
 /** Only callable catalog IDs may name handlers; reserved IDs have no executable ABI. */
