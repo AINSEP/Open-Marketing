@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import type { RunEvent, NavigationResult } from "@open-marketing/contracts";
+import { chatImageMaxBytes } from "@open-marketing/contracts";
+import type { AssistantSettingsStatus, RunEvent, NavigationResult } from "@open-marketing/contracts";
 import { createChatSession } from "../src/features/chat-run/index.js";
 import { createHttpStudioApi, createSampleStudioApi } from "../src/shared/api/index.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
@@ -84,13 +85,15 @@ it('forwards validated image references through the Jini session transport', asy
   } finally { session.dispose(); }
 });
 it('invalid image refs and partial-invalid batches fail before a send or local transcript insertion', async () => {
-  const start = vi.fn<StudioApiPort['start']>();
+  const start = vi.fn<StudioApiPort['start']>(async () => ({ ok: false, error: { code: 'conflict', message: 'Unexpected run', retryable: false } }));
   const { session } = setup({ override: { start } });
   const ref = { path: 'asset', name: 'image.png', kind: 'image' as const, size: 20 };
   try {
-    for (const attachments of [[{ ...ref, name: 'bad/filename' }], [{ ...ref, size: 25_000_001 }], [ref, { ...ref, kind: 'file' as const }], Array(5).fill(ref)]) {
+    for (const attachments of [[{ ...ref, name: 'bad/filename' }], [{ ...ref, size: chatImageMaxBytes + 1 }], [ref, { ...ref, path: '' }]]) {
       await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments, signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} })).rejects.toThrow('Invalid attachment.');
     }
+    await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments: Array(5).fill(ref), signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} }))
+      .rejects.toThrow('Send at most four images per turn.');
     expect(start).not.toHaveBeenCalled(); expect(session.getSnapshot().messages).toEqual([]);
   } finally { session.dispose(); }
 });
@@ -214,10 +217,17 @@ it('HTTP token ingress uses only a POST body and keeps it out of every run reque
   } finally { session.dispose(); }
 });
 
+function cliDiscovery(required: { pending: boolean }): AssistantSettingsStatus {
+  return { settings: { mode: 'cli', runtimeId: 'cli', provider: 'fixture', model: 'fixture-model', connectionId: null },
+    ready: !required.pending, status: required.pending ? 'unavailable' : 'ready',
+    runtimes: [{ id: 'cli', runtimeId: 'cli', provider: 'fixture', name: 'CLI', mode: 'cli', available: !required.pending,
+      models: [], reasoningOptions: [], installed: true, authStatus: 'ok', modelsSource: 'live', discoveryPending: required.pending }] };
+}
+
 it('waits for discovery before issuing exactly one run request', async () => {
   let pending = true;
   const start = vi.fn(async () => ({ ok: false as const, error: { code: 'conflict' as const, message: 'Fixture', retryable: false } }));
-  const fixture = setup({ override: { start, settings: async () => ({ ok: true, value: { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: !pending, status: pending ? 'unavailable' : 'sandbox', runtimes: [{ id: 'cli', runtimeId: 'cli', name: 'CLI', mode: 'cli', available: !pending, models: [], reasoningOptions: [], installed: true, authStatus: 'ok', modelsSource: 'live', discoveryPending: pending }] } }) } });
+  const fixture = setup({ override: { start, settings: async () => ({ ok: true, value: cliDiscovery({ pending }) }) } });
   await fixture.session.refresh();
   const sending = fixture.session.send({ text: 'Keep this draft' });
   await vi.waitFor(() => expect(fixture.session.getSnapshot().notice).toContain('will send when ready'));
@@ -228,7 +238,7 @@ it('waits for discovery before issuing exactly one run request', async () => {
 
 it('times out discovery without posting or inserting the draft and honors disposal', async () => {
  const start = vi.fn();
- const config = { settings: { mode: 'sandbox' as const, model: 'sandbox', connectionId: null }, ready: false, status: 'unavailable' as const, runtimes: [{ id: 'cli', name: 'CLI', available: false, authStatus: 'unknown' as const, models: [], reasoningOptions: [], discoveryPending: true }] };
+ const config = cliDiscovery({ pending: true });
  const f = setup({ override: { start, settings: async () => ({ ok: true, value: config }) } });
  await f.session.refresh();
  const sending = f.session.send({ text: 'Retain this draft' });

@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithStudioUi as render } from './support/render.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { boundedJsonSchema } from '@open-marketing/contracts';
 import { MeasurePage } from '../src/pages/measure/index.js';
@@ -85,7 +86,7 @@ it('uses integrations readiness for reconnect guidance', async () => {
   const f = fixture({ reconnect: true });
   render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
   await screen.findByText(/Reconnect required/);
-  expect(screen.getByRole('link', { name: 'Open Integrations' }).getAttribute('href')).toBe('#/addons/integrations');
+  expect(screen.getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
   expect(f.tool).not.toHaveBeenCalled();
 });
 

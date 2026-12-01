@@ -111,26 +111,29 @@ describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' 
 it('delivers distinct live deltas in page order with one observer notification per page', async () => {
   const host = testRuntime(); const r = recorder(); const size = 100; let notifications = 0, atFirst = -1, atLast = -1, seen = 0;
   const chunks = Array.from({ length: size }, (_, index) => 'Chunk ' + (index + 1) + '. ');
-  let beforePage = 0, afterPage: number | undefined;
+  const observedReplies: string[] = [];
   const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:31000', observer: { observe() {} }, runtime: { ...host.runtime, timers: { ...host.runtime.timers, async wait() {} } },
     async fetch(url) {
       const path = new URL(String(url));
       if (path.pathname === '/api/runs') return Response.json({ ok: true, value: { runId: 'run', mode: 'cli', status: 'pending', expiresAt: 301000 } });
       if (Number(path.searchParams.get('after')) === size) {
-        afterPage ??= notifications;
         return Response.json({ ok: true, value: { runId: 'run', status: 'completed', events: [event({ sequence: size + 1, kind: 'ended' })] } });
       }
-      beforePage = notifications;
       return Response.json({ ok: true, value: { runId: 'run', status: 'running', events: chunks.map((text, index) => event({ sequence: index + 1, text })) } });
     } });
   const session = createChatSession({ api, runtime: host.runtime, async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
-  session.subscribe({ listener() { notifications++; } });
+  session.subscribe({ listener() {
+    notifications++;
+    const snapshot = session.getSnapshot();
+    const reply = snapshot.messages.find(message => message.id === 'run-reply');
+    if (snapshot.status === 'running' && reply?.text) observedReplies.push(reply.text);
+  } });
   const handlers: RunHandlers = { ...r.handlers, onEvent(value) { r.handlers.onEvent(value); if (value.kind !== 'text') return; seen++; if (seen === 1) atFirst = notifications; if (seen === size) atLast = notifications; } };
   try {
     await session.transport.startRun({ history: [{ id: 'user', role: 'user', content: 'hello' }], signal: new AbortController().signal }, handlers); await r.done;
     expect(seen).toBe(size); expect(atLast).toBe(atFirst); expect(r.statuses.at(-1)).toBe('succeeded');
     expect(r.events.filter(value => value.kind === 'text').map(value => value.text)).toEqual(chunks);
-    expect(afterPage).toBe(beforePage + 1);
+    expect(observedReplies).toEqual([chunks.join('')]);
     expect(session.getSnapshot().messages.find(message => message.id === 'run-reply')?.text).toBe(chunks.join(''));
   } finally { session.dispose(); }
 });

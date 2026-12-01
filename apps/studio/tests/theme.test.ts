@@ -115,11 +115,12 @@ it("uses only Jini tokens outside the one chart compatibility block", () => {
   for (const path of readdirSync(root, { recursive: true, encoding: "utf8" }).filter(path => path.endsWith(".tsx"))) {
     expect(readFileSync(join(root, path), "utf8")).not.toContain("--om-");
   }
-  for (const declaration of styles.matchAll(/(?:box-shadow|text-shadow)\s*:\s*([^;{}\n]+)/g)) {
+  const css = styles.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const declaration of css.matchAll(/(?:box-shadow|text-shadow)\s*:\s*([^;{}\n]+)/g)) {
     const value = declaration[1]?.trim();
     if (value === 'none') {
-      const opening = styles.lastIndexOf('{', declaration.index);
-      const selector = styles.slice(styles.lastIndexOf('}', opening) + 1, opening).trim();
+      const opening = css.lastIndexOf('{', declaration.index);
+      const selector = css.slice(css.lastIndexOf('}', opening) + 1, opening).trim();
       expect(['.settings-card input[type=radio],.settings-card input[type=checkbox]', '.settings-card[data-page=addons-packages]', '.settings-card .package-actions button', '.settings-card .package-expand']).toContain(selector);
     } else expect(value).toMatch(/^var\(--jini-/);
   }
