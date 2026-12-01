@@ -5,7 +5,7 @@ import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequest
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
 import { chatUploadKind } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
-import type { RunEventDelivery, StudioApiPort, StudioRuntime, StudioTrace } from './types.js';
+import type { RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
 
 interface Dependencies {
@@ -119,7 +119,7 @@ function requestBody(required: { body?: unknown; rawBody?: Blob }): string | Blo
 async function request<T>(required: {
     dependencies: Dependencies; origin: Outcome<string>; path: string; method: RequestMethod; body?: unknown; rawBody?: Blob;
     signal?: AbortSignal; trace?: StudioTrace; parse: (required: { input: unknown }) => Outcome<T>;
-}): Promise<Outcome<T>> {
+}): Promise<StudioStartResult<T>> {
     if (!required.origin.ok) return required.origin;
     if (required.signal?.aborted) return failure({ code: 'cancelled', message: 'Request cancelled' });
     const { runtime } = required.dependencies;
@@ -131,22 +131,28 @@ async function request<T>(required: {
     const interruption = () => ({ method: required.method, aborted: controller.signal.aborted, ownerAborted: required.signal?.aborted ?? false });
     required.signal?.addEventListener('abort', abort, { once: true });
     const timer = runtime.timers.schedule({ delayMs: 15000, callback: abort });
+    const runStart = required.path === '/api/runs';
     let outcome = 'unavailable';
+    let dispatched = false;
     try {
-        const response = await required.dependencies.fetch(new URL(required.path, required.origin.value), {
+        const url = new URL(required.path, required.origin.value);
+        const body = requestBody(required);
+        dispatched = true;
+        const response = await required.dependencies.fetch(url, {
             method, credentials: 'same-origin', redirect: 'manual', signal: controller.signal,
             headers: { accept: 'application/json', 'content-type': required.rawBody ? 'application/octet-stream' : 'application/json', 'x-correlation-id': correlationId,
                 'x-trace-id': traceId, 'idempotency-key': correlationId },
-            body: requestBody(required),
+            body,
         });
         const received = await receive({ response, parse: required.parse });
         const result = transportResult({ ...interruption(), result: received, status: response.status });
         outcome = result.ok ? 'succeeded' : result.error.code;
-        return result;
+        const ambiguous = response.status >= 500 || (!result.ok && result.error.message === unknownWrite);
+        return { ...result, ...(runStart && ambiguous && { acceptanceUnknown: true as const }) };
     } catch {
         const result = interruptedRequest({ ...interruption(), received: false });
         outcome = result.error.code;
-        return result;
+        return { ...result, ...(runStart && dispatched && { acceptanceUnknown: true as const }) };
     } finally {
         runtime.timers.cancel({ handle: timer });
         required.signal?.removeEventListener('abort', abort);
@@ -253,7 +259,10 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             if (!parsed.success) return failure({ code: 'invalid_input', message: parsed.error.issues.find(issue => issue.path[0] === 'prompt')?.message ?? 'Boundary validation failed' });
             const trace = { correlationId: 'om-chat-send-' + input.message.id, traceId: input.trace?.traceId ?? required.runtime.ids.next({}) };
             return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.data, signal: input.signal, trace,
-                parse: value => parseBoundary({ schema: runReceiptSchema, input: value.input }) });
+                parse: value => {
+                    const receipt = parseBoundary({ schema: runReceiptSchema, input: value.input });
+                    return receipt.ok ? receipt : failure({ code: 'protocol_mismatch', message: 'Invalid run receipt' });
+                } });
         },
         runStatus: input => readRunStatus({ dependencies: required, origin, runId: input.runId, after: input.after ?? 0, trace: input.trace, signal: input.signal ?? required.runtime.abort().signal }),
         events: input => pollEvents({ dependencies: required, origin, ...input }),

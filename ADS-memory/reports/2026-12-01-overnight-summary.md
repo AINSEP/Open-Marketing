@@ -66,6 +66,7 @@ Coordinator: open-marketing-81 (took over from om86 at 23:52). Full decision log
   - responsive chat-sheet state
   - version-aware CLI flags
   - an attachment preview/download resolver (saved images can't be previewed today)
+- **Chat (12-01 Playwright run):** a typed unknown-acceptance start error with no Retry; an opt-in panel-wide file drop; a read-only permissions view when the host supplies `unavailableReason` (ConversationList load-more above covers history past 25).
 - **Documents:** a 50 MiB document policy, `.md`/`.markdown`, PDF page rendering.
 - **Platform:** a `providerWire` model adapter (it retires OM's protocol shim), a strict CLI env selector.
 - **Higgsfield (imported plugin):** terminal resource links, exact Retry-After on hosted reads, a verified price quote for generation.

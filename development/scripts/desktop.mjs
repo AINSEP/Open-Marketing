@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-/** Start the desktop app, rebuilding only when tracked or untracked source changed since the last build.
+/** Start OM in the desktop app (default) or the browser (--browser), rebuilding only when tracked or untracked source changed since the last build.
  * Paused campaign creation is on by default here; OM_CAMPAIGN_WRITES=off npm run desktop turns it off.
  * Downloads the cloud build of the current commit when it can.
- * Flags: --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports. */
-import { spawnSync } from 'node:child_process';
+ * Flags: --browser serves Studio in the default browser instead of Electron; --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports. */
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -55,8 +55,25 @@ if (needsBuild) {
     writeFileSync(stampFile, state);
 }
 if (buildOnly) process.exit(0);
-process.exit(run({ command: 'pnpm', args: ['--filter', '@open-marketing/desktop', 'start'] }, { env: { ...process.env,
+const env = { ...process.env,
     OM_CAMPAIGN_WRITES: process.env.OM_CAMPAIGN_WRITES ?? 'paused',
     OM_NODE_EXECUTABLE: process.execPath,
     OM_SERVER_ENTRY: join(root, 'apps/server/dist/composition/serve.js'),
-    OM_STATE_ROOT: process.env.OM_STATE_ROOT ?? join(homedir(), '.open-marketing') } }));
+    OM_STATE_ROOT: process.env.OM_STATE_ROOT ?? join(homedir(), '.open-marketing') };
+
+/** Run only the local server on the desktop app's port and open Studio in the default browser. Ctrl+C stops it. */
+function serveInBrowser() {
+    const server = spawn(process.execPath, [env.OM_SERVER_ENTRY], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'],
+        env: { ...env, OM_MODE: 'local-sandbox', OM_HOST: '127.0.0.1', OM_PORT: process.env.OM_PORT ?? '43120' } });
+    server.stdout.on('data', chunk => {
+        const ready = String(chunk).match(/^OM_READY (.+)$/m);
+        if (!ready) return process.stdout.write(chunk);
+        const { studioUrl } = JSON.parse(ready[1]);
+        console.log('Open Marketing is running at ' + studioUrl + ' (Ctrl+C stops it)');
+        spawnSync(process.platform === 'darwin' ? 'open' : 'xdg-open', [studioUrl]);
+    });
+    return new Promise(resolve => server.on('exit', code => resolve(code ?? 1)));
+}
+
+if (process.argv.includes('--browser')) process.exit(await serveInBrowser());
+process.exit(run({ command: 'pnpm', args: ['--filter', '@open-marketing/desktop', 'start'] }, { env }));

@@ -70,6 +70,7 @@ const reattachObservationMs = 3600000;
 function isActive(required: { status: ChatState["status"] }): boolean { return ["starting", "running", "cancelling"].includes(required.status); }
 /** The agent run has ended, but a tool call or queued job from it may already have reached a vendor. */
 const runStoppedNotice = 'This run stopped before it finished. Anything it already started may still have gone through, so check Activity before you send a message to try again.';
+const unconfirmedStartNotice = "We couldn't confirm your message. Check saved chat before sending again.";
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
 function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
@@ -242,7 +243,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     for await (const event of required.api.events({ runId: run.receipt.runId, after: run.sequence, signal: run.controller.signal })) {
       if (active !== run) break;
       if (!event.ok) { update({ status: "unavailable", notice: "Run stream unavailable. External outcomes are unconfirmed." }); break; }
-      holdRender = event.more === true;
+      holdRender ||= event.more === true;
       if (!await accept({ value: event.value, run })) break;
       if (!event.more) releaseRender();
     }
@@ -427,7 +428,8 @@ export function createChatSession(required: Dependencies): ChatSession {
       frontendBindToken: required.frontendBindToken?.(), signal: AbortSignal.any([signal, deadline.signal]) })]);
     if (signal.aborted) return null;
     required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
-    const receipt = result ?? await recoverStart({ messageId: input.message.id, conversationId, known, signal });
+    const receipt = result && !result.acceptanceUnknown && (!result.ok || validReceipt(result.value))
+      ? result : await recoverStart({ messageId: input.message.id, conversationId, known, signal });
     return acceptStartReceipt({ result: receipt, controller, frontendSessionId });
   }
   /** Re-read history for the original send. The same request is never posted twice here. */
@@ -446,7 +448,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       required.runtime.timers.cancel({ handle: timer });
       if (!input.signal.aborted) update({ secureNotice: undefined });
     }
-    return { ok: false, error: { code: 'unavailable', message: 'Your message may already have started. Check the saved chat before you select Retry.', retryable: true } };
+    return { ok: false, error: { code: 'unavailable', message: unconfirmedStartNotice, retryable: false } };
   }
   async function findAcceptedStart(input: { messageId: string; conversationId?: string; known: ReadonlySet<string>; signal: AbortSignal }): Promise<StudioRun | undefined> {
     const match = { prefix: 'om-chat-send-' + input.messageId + ':', signal: input.signal };
@@ -531,7 +533,10 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!plugins.success) throw new Error('Invalid add-on selection.');
       const prefix = plugins.data.length ? 'Use these enabled add-ons when relevant: ' + plugins.data.join(', ') + '. This selection grants no authority.\n\n' : '';
       const run = await start({ text: prefix + (message?.content ?? ''), attachments: attachments.data, signal: input.signal });
-      if (!run) throw new Error(isActive({ status: state.status }) ? 'A reply is still running.' : state.notice);
+      if (!run) {
+        if (state.notice === unconfirmedStartNotice) update({ transcriptNotice: state.notice });
+        throw new Error(isActive({ status: state.status }) ? 'A reply is still running.' : state.notice);
+      }
       observe({ handlers, signal: input.signal });
       if (active === run) void consumeSafely({ run });
       return { runId: run.receipt.runId };
