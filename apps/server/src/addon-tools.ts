@@ -50,6 +50,8 @@ export const integrationOAuthTools = [
 /** Connection help is a pointer, deliberately excluded from the six callable management tools. */
 export const integrationConnectHelp = { page: '/addons/integrations', cli: 'om integrations connect --token-stdin' } as const;
 
+const addonSkillMetadata = z.object({ name: idSchema, description: z.string().max(4096) });
+
 /** Called only AFTER the assistant dispatcher authorizes this exact management call.
  * Owner HTTP uses the same lifecycle, authenticated independently at ingress.
  * @example await invokeAddonManagementTool({ context, name: 'addons_list', input: { limit: 25 }, dependencies });
@@ -93,7 +95,8 @@ async function parseAndInvoke<T>(required: { schema: z.ZodType<T>; input: unknow
  * own verified effects in the dispatcher. No handlers or grants are created here.
  * @example await loadAddonToolSources({ context, dependencies });
  * @complexity <=1000 packages and ten pages. Activation rechecks read the bounded catalog twice
- * per enabled source (O(packages squared) row decoding); no full instructions are read here.
+ * per enabled source (O(packages squared) row decoding). Parse up to 100 skill summaries per
+ * source and keep the descriptor within 4096 characters. No full instructions are read here.
  */
 export async function loadAddonToolSources(required: { context: CallContext; dependencies: AddonToolDependencies }, optional?: CallOptions): Promise<Outcome<readonly AddonToolSource[]>> {
     return addonBoundary({ ...required, operation: 'addons.sources', run: async () => {
@@ -103,8 +106,16 @@ export async function loadAddonToolSources(required: { context: CallContext; dep
         for (const addon of addons.value.filter(row => row.enabled)) {
             const described = await required.dependencies.addons.describe({ context: required.context, ...sourceReference({ addon }) }, optional);
             if (!described.ok) return described;
+            const skills = (described.value.skills ?? []).slice(0, 100).flatMap(skill => {
+                const metadata = addonSkillMetadata.safeParse(skill);
+                return metadata.success ? [metadata.data] : [];
+            });
+            const description = skills.length ? [
+                addon.name, 'Pass one of these names as input.skill: ' + skills.map(skill => skill.name).join(', '),
+                ...skills.map(skill => skill.description), addon.description,
+            ].filter(Boolean).join('\n').slice(0, 4096) : addon.description || addon.name;
             const parsed = parseBoundary({ schema: addonToolSourceSchema, input: { id: sourceName({ addon }), name: sourceName({ addon }),
-                kind: addon.kind, addonId: addon.id, description: addon.description || addon.name,
+                kind: addon.kind, addonId: addon.id, description,
                 revision: addon.revision, effects: ['read'], inputSchema: { type: 'object', properties: { skill: { type: 'string', maxLength: 256 } }, additionalProperties: false } } });
             if (!parsed.ok) return parsed;
             sources.push(parsed.value);

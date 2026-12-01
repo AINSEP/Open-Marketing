@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { sql } from 'kysely';
 import type { StorageKernel } from '@jini-ai/db/kernel';
 import type { AssistantUsage, ModelProvider, RunGrantMetadata } from '@open-marketing/contracts';
-import { decimalToMicros } from '@open-marketing/contracts';
+import { decimalToMicros, reportedUsageSchema } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { RequestUsage } from './model-protocols.js';
 
@@ -67,8 +67,6 @@ export async function readUsage(required: { kernel: Pick<StorageKernel<unknown>,
   ...current?.usage, costUsdMicros: current?.costUsdMicros,
   totalCostUsdMicros: known.length ? String(known.reduce((sum, cost) => sum + cost, 0n)) : undefined };
 }
-const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
- outputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), costUsdMicros: z.string().regex(/^(0|[1-9][0-9]{0,29})$/).optional() });
 /** Malformed/absent reports never become zero dollars or server charge evidence. */
 function cliUsage(required: { terminal: unknown }): z.infer<typeof reportedUsageSchema> {
  try {

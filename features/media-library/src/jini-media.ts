@@ -1,7 +1,7 @@
 import { getMediaById, listMedia, parseMediaHtmlAttributes, purgeMedia, sniffContentType, trashMedia, updateMediaMetadata } from '@jini-ai/cms/media';
 import type { MediaRecord } from '@jini-ai/cms/media';
 import { z } from 'zod';
-import { digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, chatImageMaxBytes, digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
 import type { Asset, AssetPage, AssetQuery } from './types.js';
 import type { JiniMediaDependencies, JiniMediaPort } from './ports.js';
@@ -26,21 +26,23 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
   };
   return {
     /** Refuse missing/trashed records before reading bytes; verify stored digest and the requested byte bound on read.
-     * @complexity O(bytes), existing blob reader caps reads at 25 MB; oversized results are refused, never returned.
+     * @complexity O(bytes), with a 25 MiB image cap and 10 MiB document cap.
      */
     async read(input, options) {
-      const parsed = parseBoundary({ schema: z.object({ assetId: idSchema, maxBytes: z.number().int().positive().max(25_000_000) }), input });
+      const parsed = parseBoundary({ schema: z.object({ assetId: idSchema, maxBytes: z.number().int().positive().max(chatImageMaxBytes) }), input });
       if (!parsed.ok) return parsed;
       const media = createJiniMediaAdapter(required, optional);
       const asset = await media.get({ context: input.context, assetId: parsed.value.assetId }, options);
       if (!asset.ok) return asset;
-      if (asset.value.record.status !== 'active' && !input.includeTrashed) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
+      const record = asset.value.record;
+      const document = record.kind === 'document';
+      if (document ? !input.includeDocuments || record.status !== 'active' : record.status !== 'active' && !input.includeTrashed) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
       const blobs = createJiniBlobStore({ scope: required.scope, store: deps.blobStore }, optional);
       const bytes = await blobs.read({ context: input.context, storageKey: asset.value.blob.storageKey }, options);
       if (!bytes.ok) return bytes;
-      if (bytes.value.byteLength > parsed.value.maxBytes) return fail({ code: 'limit_exceeded', message: 'Image exceeds byte limit' });
-      const contentType = sniffContentType({ bytes: bytes.value });
-      if (!IMAGE_CONTENT_TYPES.some(type => type === contentType)) return fail({ code: 'invalid_input', message: 'Unsupported image format' });
+      const maxBytes = document ? Math.min(parsed.value.maxBytes, chatDocumentMaxBytes) : parsed.value.maxBytes;
+      if (bytes.value.byteLength > maxBytes) return fail({ code: 'limit_exceeded', message: 'Attachment exceeds byte limit' });
+      if (!document && !IMAGE_CONTENT_TYPES.some(type => type === sniffContentType({ bytes: bytes.value }))) return fail({ code: 'invalid_input', message: 'Unsupported image format' });
       return success({ value: { asset: asset.value, bytes: bytes.value } });
     },
     async save(input, options) {

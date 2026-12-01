@@ -15,7 +15,12 @@ export function ownsContext(required: { context: CallContext }): boolean {
 }
 /** Exact replay succeeds; a different binding on either unique key conflicts. @complexity O(1). */
 export function sameBinding(required: { left: AccountBinding; right: AccountBinding }): boolean {
-  return sameScope({ left: required.left.scope, right: required.right.scope }) && required.left.id === required.right.id && required.left.connectionId === required.right.connectionId && required.left.externalAccountId === required.right.externalAccountId;
+  return sameScope({ left: required.left.scope, right: required.right.scope }) && required.left.id === required.right.id && required.left.connectionId === required.right.connectionId && required.left.externalAccountId === required.right.externalAccountId && required.left.pluginId === required.right.pluginId;
+}
+/** Both stores read at most two matches to distinguish absence, identity, and ambiguity. */
+export function accountLookup(required: { first?: AccountBinding; second?: AccountBinding }): Outcome<AccountBinding | null> {
+  if (required.second) return failure({ code: "conflict", message: "Account binding is ambiguous. Supply pluginId." });
+  return { ok: true, value: required.first ?? null };
 }
 /** Object identity alone is insufficient: reject post-resolution mutation as well. @complexity O(1). */
 export function sameContext(required: { left: CallContext; right: CallContext }): boolean {

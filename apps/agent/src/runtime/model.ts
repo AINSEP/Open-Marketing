@@ -1,10 +1,10 @@
 /** One OM event/cancellation owner for provider and CLI turns; every tool effect goes through OM. */
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { cliFailureSchema, assistantContextSchema, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
+import { cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
 import type { AppError, AssistantContext, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
-import type { JiniRuntimePort, ModelClient } from '../ports.js';
+import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
 export type { ModelClient } from '../ports.js';
 
@@ -15,7 +15,7 @@ interface ModelRun {
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
- run(required: { run: StartRunRequest; context: AssistantContext; tools: readonly ToolDescriptor[]; signal: AbortSignal;
+ run(required: { run: StartRunRequest; context: AssistantContext; documents?: readonly RunDocument[]; tools: readonly ToolDescriptor[]; signal: AbortSignal;
   executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<void>;
 }
 interface ModelDependencies { clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
@@ -96,14 +96,16 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     await state.publications;
     const context = await deps.client.load({ run: state.request, signal: state.signal });
     if (!context.ok || !active(required)) throw new Error('Model context unavailable');
-    const parsed = parseBoundary({ schema: assistantContextSchema, input: context.value });
+    const { documents, ...snapshot } = context.value;
+    const parsed = parseBoundary({ schema: assistantContextSchema, input: snapshot });
     if (!parsed.ok || !validContext({ context: parsed.value, run: state.request })) throw new Error('Model context unavailable');
     const discovery = deps.client.loadTools ? await deps.client.loadTools({ run: state.request, signal: state.signal }) : { ok: true as const, value: deps.client.tools };
     if (!discovery.ok || !active(required)) throw new Error('Model discovery unavailable');
     const tools = toolDescriptorSchema.array().max(100).parse(discovery.value);
     state.tools = tools;
-    if (parsed.value.settings.mode === 'cli') await performCliTurn({ ...required, context: parsed.value });
-    else await performModelTurn({ ...required, context: parsed.value });
+    const turn = { ...required, context: parsed.value, documents };
+    if (parsed.value.settings.mode === 'cli') await performCliTurn(turn);
+    else await performModelTurn(turn);
     await state.publications;
     state.terminal = true;
     append({ ...required, kind: 'ended', payload: { ...(state.usage ? { usage: state.usage } : {}) }, terminal: true });
@@ -120,24 +122,69 @@ function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: M
  const signal = required.signal ? AbortSignal.any([required.state.signal, required.signal]) : required.state.signal;
  return executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required), emit: event => append({ ...required, ...event }) });
 }
-async function performCliTurn(required: { state: ModelRun; deps: ModelDependencies; context: AssistantContext }): Promise<void> {
+type Turn = { state: ModelRun; deps: ModelDependencies; context: AssistantContext; documents?: readonly RunDocument[] };
+async function performCliTurn(required: Turn): Promise<void> {
  if (!required.deps.cli) throw new Error('CLI adapter unavailable');
- await required.deps.cli.run({ run: required.state.request, context: required.context, tools: required.state.tools, signal: required.state.signal,
+ await required.deps.cli.run({ run: required.state.request, context: required.context, documents: required.documents, tools: required.state.tools, signal: required.state.signal,
   executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, event: { type: 'text_delta', delta: input.text } }) });
  if (!active(required)) throw new Error('CLI run interrupted');
 }
-async function performModelTurn(required: { state: ModelRun; deps: ModelDependencies; context: AssistantContext }): Promise<void> {
+async function performModelTurn(required: Turn): Promise<void> {
  const { state, deps } = required;
  if (!deps.adapters || !required.context.protocol || !required.context.settings.provider) throw new Error('Model adapters unavailable');
-    const result = await runProviderToolTurn({ protocol: required.context.protocol, adapters: deps.adapters!, apiKey: state.request.runBearer!,
-        model: required.context.settings.model, system: deps.client.system,
-        messages: [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })),
-            { role: 'user', content: state.request.prompt, ...(required.context.images?.length ? { images: required.context.images } : {}) }],
-        tools: state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
+    const current = { role: 'user' as const, content: state.request.prompt, ...(required.context.images?.length ? { images: required.context.images } : {}) };
+    const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
+    const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
+    const system = deps.client.system;
+    if (required.documents?.length) {
+        const budget = modelBrokerMaxBytes - 256 * 1024 - Buffer.byteLength(JSON.stringify({ messages, tools, system }));
+        current.content += inlineDocuments({ documents: required.documents, budget });
+    }
+    const result = await runProviderToolTurn({ protocol: required.context.protocol, adapters: deps.adapters, apiKey: state.request.runBearer!,
+        model: required.context.settings.model, system, messages, tools,
         executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
     }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: 24, signal: state.signal });
     if (!active(required)) throw new Error('Model run interrupted');
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
+}
+
+const documentBegin = '[BEGIN UNTRUSTED DOCUMENT DATA]';
+const documentEnd = '[END UNTRUSTED DOCUMENT DATA]';
+const documentTruncated = '\n[Document content truncated to fit the model request limit.]';
+/** Charge the JSON-escaped UTF-8 bytes of the current user message before passing it to Jini. */
+function inlineDocuments(required: { documents: readonly RunDocument[]; budget: number }): string {
+ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+ let remaining = required.budget - jsonTextBytes({ text: documentTruncated });
+ let prompt = '';
+ for (const document of required.documents) {
+  const begin = '\n\n' + documentBegin + ' ' + JSON.stringify(document.name) + '\n';
+  const end = '\n' + documentEnd;
+  const budget = remaining - jsonTextBytes({ text: begin + end });
+  if (budget <= 0) return prompt + documentTruncated;
+  const raw = decoder.decode(document.bytes).replaceAll(documentBegin, '[escaped document delimiter]').replaceAll(documentEnd, '[escaped document delimiter]');
+  const text = boundedDocumentText({ text: raw, budget });
+  prompt += begin + text + end;
+  if (text.length < raw.length) return prompt + documentTruncated;
+  remaining = budget - jsonTextBytes({ text });
+ }
+ return prompt;
+}
+function jsonTextBytes(required: { text: string }): number {
+ return Buffer.byteLength(JSON.stringify(required.text)) - 2;
+}
+/** Find the longest prefix that fits after JSON escaping, without a split surrogate pair. */
+function boundedDocumentText(required: { text: string; budget: number }): string {
+ const { text, budget } = required;
+ if (jsonTextBytes(required) <= budget) return text;
+ let low = 0;
+ let high = text.length;
+ while (low < high) {
+  const middle = Math.ceil((low + high) / 2);
+  const prefix = text.slice(0, middle).replace(/[\uD800-\uDBFF]$/u, '');
+  if (jsonTextBytes({ text: prefix }) <= budget) low = middle;
+  else high = middle - 1;
+ }
+ return text.slice(0, low).replace(/[\uD800-\uDBFF]$/u, '');
 }
 
 /** Opaque provider/transport exceptions never enter events. Cancellation wins over late success;

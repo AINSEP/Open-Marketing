@@ -160,7 +160,7 @@ function operationStatus(required: { value: ToolResult | ToolOperation }): strin
     const output = z.looseObject({ status: z.string().max(64), reason: z.string().max(256).optional() }).safeParse(value.output);
     return output.success ? 'Send ' + output.data.status + (output.data.reason ? ': ' + output.data.reason : '') + '.' : 'Send completed.';
   }
-  const labels = { pending: 'Awaiting approval. Check status after answering.', cancelled: 'Send cancelled.', interrupted: 'Send interrupted. Start a new message.',
+  const labels = { pending: 'Awaiting approval. Check status after answering.', cancelled: 'Send cancelled.', interrupted: 'Send interrupted. Start a new message.', failed: 'Send failed.',
     unknown: 'Send outcome unknown. Do not resend; check status to reconcile.' };
   return labels[value.status];
 }

@@ -10,7 +10,7 @@ import type { CallContext, CallOptions, Outcome } from "../values/index.js";
 export const addonKindSchema = z.enum(["plugin", "agent-plugin", "skill"]);
 export type AddonKind = z.infer<typeof addonKindSchema>;
 /** Activation is operator-owned. Installation alone never implies enabled. */
-export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional() });
+export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), admitted: z.boolean().optional() });
 export type AddonSummary = z.infer<typeof addonSummarySchema>;
 export const addonListRequestSchema = pageQuerySchema.extend({ kind: addonKindSchema.optional() });
 export type AddonListRequest = z.infer<typeof addonListRequestSchema>;
@@ -64,7 +64,7 @@ export type AddonToolSource = z.infer<typeof addonToolSourceSchema>;
 
 /** Plugin discovery metadata follows the tool descriptor; connection-only tools must be read-only. */
 export const pluginToolSchema = toolDescriptorSchema.extend({
- description: z.string().min(1).max(4096), connectionOnly: z.literal(true).optional(), unavailableReason: z.string().max(200).optional(),
+ description: z.string().min(1).max(4096), connectionOnly: z.literal(true).optional(), unavailableReason: z.string().max(200).optional(), capabilityId: idSchema.optional(),
 }).refine(tool => !tool.connectionOnly || (tool.effects.length === 1 && tool.effects[0] === "read"));
 export type PluginTool = z.infer<typeof pluginToolSchema>;
 /** Per-call host identity and effect evidence; the declaration itself grants no authority. */
@@ -126,7 +126,6 @@ const secretField = field.omit({ type: true });
 const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, rounding: 'reject' }).ok);
 /** Data-only provider declaration. Request fragments are bounded JSON objects, not execution authority.
  * Absent pricing means unknown cost; observedOn records the price source's verification date.
- * @example modelProviderSchema.safeParse({ protocol: 'openai', endpoint: 'https://example.test', label: 'Example', models: [{ id: 'model', label: 'Model', efforts: [] }] })
  */
 export const modelProviderSchema = z.strictObject({
  protocol: modelProtocolSchema, endpoint: origin, label: text,

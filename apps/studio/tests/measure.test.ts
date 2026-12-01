@@ -90,6 +90,18 @@ it('refreshes without a caller syncId and reads persisted results only on Load',
   expect(f.pending()).toBe(0);
 });
 
+it('shows a definite reporting refusal without opening a review or status check', async () => {
+  const f = fixture();
+  f.tool.mockResolvedValueOnce({ ok: false, error: { code: 'forbidden', retryable: false, message: 'Capability account binding unavailable' } });
+  render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
+  await choosePeriod();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByText('Capability account binding unavailable');
+  expect(screen.queryByRole('article', { name: 'Review tool call' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
+  expect((screen.getByRole('button', { name: 'Refresh' }) as HTMLButtonElement).disabled).toBe(false);
+});
+
 it('approves one reporting refresh and reads its reconcile status without retrying', async () => {
   const f = fixture();
   let operationId = '';

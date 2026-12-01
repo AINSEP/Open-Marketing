@@ -1,12 +1,13 @@
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, RefObject } from 'react';
+import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { formatUsageCost } from '@jini-ai/chat';
 import type { AgentEvent, ChatMessage as JiniMessage } from '@jini-ai/chat';
-import { createExtEventRendererRegistry, useChatSettingsDialog } from '@jini-ai/chat/react';
+import { clampChatFabToViewport, createExtEventRendererRegistry, useChatFabDrag, useChatSettingsDialog } from '@jini-ai/chat/react';
 import type { ConversationListProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
+import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
-import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary } from '@open-marketing/contracts';
+import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
 import type { AddonSummary } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
@@ -29,21 +30,25 @@ export interface OMChatPaneModel {
   readonly toggle: () => void;
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
-  readonly panelRef: RefObject<HTMLElement | null>; readonly buttonRef: RefObject<HTMLButtonElement | null>;
+  readonly panelRef: RefObject<HTMLElement | null>; readonly fab: ReturnType<typeof useChatFabDrag> & { onClick: (event: MouseEvent<HTMLButtonElement>) => void };
   readonly keyDown: (event: KeyboardEvent<HTMLElement>) => void;
+  readonly click: (event: MouseEvent<HTMLElement>) => void;
   readonly history: ReturnType<typeof useOMChatHistory>; readonly subagents: boolean; readonly title: string;
   readonly registry: ExtEventRendererRegistry;
   readonly settings: Omit<ReturnType<typeof useChatSettingsDialog>, 'show'> & { show: () => void };
   readonly displaySections: readonly ChatSettingsSection[];
   readonly selectedPlugins: readonly { id: string; label: string; remove: () => void }[];
-  readonly serverEffort: { options: readonly { id: string; label: string }[]; value: string; change: import('react').ChangeEventHandler<HTMLSelectElement> } | null;
-  readonly navigationText: string; readonly modeText: string; readonly statusNotice: string;
+  readonly serverEffort: { options: readonly { id: string; label: string }[]; value: string; change: import('react').ChangeEventHandler<HTMLSelectElement>; disabled: boolean } | null;
+  readonly navigationText: string; readonly modeText: string; readonly statusNotice: string; readonly attachmentNotice: string;
 }
 /** Jini's real + menu is its discovery menu; its plusMenuItems slot only draws buttons in the composer row. */
 const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
+const fabPositionKey = 'om.chat-fab.v1';
+const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
+const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdown', '.json'].join(',');
 /** Permission presentation never creates another approval policy. */
-export const chatPermissions: ChatPermissionsPort = { enabled: true, canEdit: false, capabilities: [],
-  unavailableReason: 'Tool permissions are managed by the server. Spend requires an exact approval every time.', onChange() {} };
+export const chatPermissions: ChatPermissionsPort = { enabled: false, canEdit: false, capabilities: [],
+  unavailableReason: 'OM manages tool permissions. Local CLI runs use a read-only sandbox. Spend requires an exact approval every time.', onChange() {} };
 
 /** The dock stays mounted when hidden; device-local display choices survive reloads.
  * Effects use the existing owner API and cancel stale reads on unmount.
@@ -51,9 +56,154 @@ export const chatPermissions: ChatPermissionsPort = { enabled: true, canEdit: fa
  */
 export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartProviderRegistry }): OMChatPaneModel {
   const state = usePortSnapshot(required.session);
-  const panelRef = useRef<HTMLElement>(null), buttonRef = useRef<HTMLButtonElement>(null), wasOpen = useRef(false);
+  const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
   const draft = useDockDraft({ ...required, state, panelRef });
+  // Jini owns the drag gesture. Only validated viewport coordinates are persisted.
+  const tap = useRef(false);
+  const drag = useChatFabDrag({ onClick: () => { tap.current = true; } });
+  const [saved] = useState<ReturnType<typeof clampChatFabToViewport> | null>(() => {
+    try {
+      const raw = required.storage?.getItem(fabPositionKey);
+      if (!raw || raw.length > 128) return null;
+      const position = JSON.parse(raw);
+      return Number.isFinite(position?.x) && Number.isFinite(position?.y) ? position : null;
+    } catch { return null; }
+  });
+  const [position, setPosition] = useState(saved);
+  useLayoutEffect(() => {
+    const source = drag.position ?? saved;
+    if (!source || required.open) return;
+    const resize = () => {
+      const button = drag.buttonRef.current;
+      if (button) setPosition(clampChatFabToViewport({ position: source, size: { width: button.offsetWidth, height: button.offsetHeight } }));
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [required.open, drag.position, drag.buttonRef, saved]);
+  useEffect(() => {
+    if (!drag.position || required.open) return;
+    try { required.storage?.setItem(fabPositionKey, JSON.stringify(drag.position)); }
+    catch { /* Drag still works for this session. */ }
+  }, [drag.position, required.open, required.storage]);
+  const onPointerDown: typeof drag.onPointerDown = event => {
+    tap.current = false;
+    if (event.button === 0 && typeof event.currentTarget.setPointerCapture === 'function') drag.onPointerDown(event);
+  };
+  const onClick = (event: MouseEvent<HTMLButtonElement>): void => {
+    if (event.detail === 0 || tap.current || typeof event.currentTarget.setPointerCapture !== 'function') draft.toggle();
+    tap.current = false;
+  };
+  const fab = { ...drag, position, onPointerDown, onClick };
   const tokenPaste = useTokenPaste({ session: required.session, panelRef });
+  // Jini passes the same upload refs to startRun. A queue move retains those refs until acceptance.
+  const quota = useMemo(() => ({ count: 0, images: 0, refs: new WeakSet<object>() }),
+    [required.session, state.transcriptVersion]);
+  const [overLimit, setOverLimit] = useState<{ quota: typeof quota; message: string } | null>(null);
+  const attachmentApi = required.api.attachments;
+  const uploader = useMemo(() => {
+    if (!attachmentApi) return null;
+    const cleanupAttempted = new Set<string>();
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      // Jini supplies the File and its composed abort signal to this owner API adapter.
+      if (init?.method === 'DELETE') {
+        const { batchId } = JSON.parse(String(init.body)) as { batchId: string };
+        cleanupAttempted.add(batchId);
+        const result = await attachmentApi.rollback?.({ batchId, signal: init.signal ?? undefined });
+        return new Response(null, { status: result?.ok ? 204 : 503 });
+      }
+      const batchId = new URLSearchParams(String(input).split('?')[1]).get('batch');
+      if (!batchId || !(init?.body instanceof File) || !init.signal) return new Response(null, { status: 400 });
+      const result = await attachmentApi.upload({ file: init.body, batchId, signal: init.signal });
+      if (!result.ok) return Response.json({ error: result.error }, { status: 400 });
+      const ref = chatAttachmentSchema.safeParse(result.value);
+      return ref.success ? Response.json({ attachment: ref.data }) : new Response(null, { status: 502 });
+    };
+    return { cleanupAttempted, upload: createDaemonAttachmentUploader({ baseUrl: '', fetch }, {
+      maxAttachmentBytes: chatImageMaxBytes, maxAttachmentCount: chatMaxAttachments, maxBatchBytes: chatMaxAttachmentBytes, concurrency: 1,
+    }) };
+  }, [attachmentApi]);
+  const transport = useMemo<ChatPaneProps['transport']>(() => ({
+    ...required.session.transport,
+    async startRun(input, handlers) {
+      const receipt = await required.session.transport.startRun(input, handlers);
+      for (const attachment of input.attachments ?? []) {
+        if (!quota.refs.delete(attachment)) continue;
+        quota.count--;
+        quota.images -= Number(attachment.kind === 'image');
+      }
+      return receipt;
+    },
+  }), [required.session, quota]);
+  const upload: NonNullable<ChatPaneProps['uploadAttachments']> = async (files, options) => {
+    if (!uploader) return [];
+    const count = files.length;
+    const images = files.filter(file => !chatDocumentExtension.test(file.name)).length;
+    const message = quota.count + count > chatMaxAttachments ? 'Attach at most ten files.'
+      : quota.images + images > chatMaxImages ? 'Attach at most four images.' : null;
+    if (message) {
+      // Jini pauses the next-turn queue on upload errors. Report quota here and return no refs.
+      setOverLimit({ quota, message });
+      return [];
+    }
+    setOverLimit(null);
+    validateAttachmentFiles({ files });
+    const signal = options?.signal ?? required.runtime.abort().signal;
+    const batchId = required.runtime.ids.next({});
+    quota.count += count;
+    quota.images += images;
+    let held = true;
+    const release = () => {
+      if (!held) return;
+      quota.count -= count;
+      quota.images -= images;
+      held = false;
+    };
+    signal.addEventListener('abort', release, { once: true });
+    try {
+      const attachments = await uploader.upload(files, { batchId, signal });
+      if (signal.aborted) throw new Error('Attachment upload cancelled.');
+      for (const attachment of attachments) quota.refs.add(attachment);
+      return attachments;
+    } catch (error) {
+      release();
+      // 0.6.23 skips DELETE when the first POST fails before an acknowledgement.
+      if (!uploader.cleanupAttempted.has(batchId)) await attachmentApi?.rollback?.({ batchId }).catch(() => undefined);
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', release);
+      uploader.cleanupAttempted.delete(batchId);
+    }
+  };
+  // Jini 0.6.23 has no host removal callback. Retire these selectors when the quota seam ships.
+  const click = (event: MouseEvent<HTMLElement>): void => {
+    const target = event.target as Element;
+    const chip = target.closest('[data-testid="composer-attachment-tray"] .jini-attachment-remove')?.closest<HTMLElement>('[data-attachment-kind]');
+    const queued = target.closest('.jini-chat-pane__queued-cancel')?.closest('[data-testid="chat-pane-queued"]');
+    if (chip) {
+      quota.count--;
+      quota.images -= Number(chip.dataset.attachmentKind === 'image');
+      setOverLimit(null);
+    }
+    if (queued) {
+      const chips = Array.from(queued.querySelectorAll('.jini-message-attachment-chip'));
+      quota.count -= chips.length;
+      quota.images -= chips.filter(item => !chatDocumentExtension.test(item.textContent ?? '')).length;
+      setOverLimit(null);
+    }
+    // A restored Jini chip has no in-memory File. Use the saved message's scoped document ID.
+    const sent = target.closest('.jini-message-attachment-chip');
+    const row = sent?.closest<HTMLElement>('.jini-message-user[data-message-id]');
+    if (row && sent) {
+      const index = Array.from(row.querySelectorAll('.jini-message-attachment-chip')).indexOf(sent);
+      const attachment = state.messages.find(message => message.id === row.dataset.messageId)?.attachments?.[index];
+      if (attachment?.kind === 'file' && required.api.media) {
+        event.stopPropagation();
+        window.open(required.api.media.contentUrl({ id: attachment.path }), '_blank', 'noopener');
+      }
+    }
+    tokenPaste.click(event);
+  };
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
   const display = useChatDisplay({ storage: required.storage });
@@ -70,7 +220,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   useLayoutEffect(() => registerRenderers({ registry, host: required, providers: required.providers }), [registry, required.api, required.runtime, required.sample, required.session, required.providers]);
   useEffect(() => {
     if (required.open) panelRef.current?.focus();
-    if (wasOpen.current && !required.open) buttonRef.current?.focus();
+    if (wasOpen.current && !required.open) fab.buttonRef.current?.focus();
     wasOpen.current = required.open;
   }, [required.open]);
   useEffect(() => { if (required.available && !required.sample) void required.session.refresh(); }, [required.available, required.sample, required.session]);
@@ -84,9 +234,10 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     });
     return () => controller.abort();
   }, [required.api, required.available, required.runtime]);
-  const busy = state.settingsPending || ['starting', 'running', 'cancelling'].includes(state.status);
+  const running = ['starting', 'running', 'cancelling'].includes(state.status);
+  const busy = state.settingsPending || running;
   const runtime = useOMChatRuntime({ sample: required.sample, state, session: required.session, busy, available: required.available });
-  const history = useOMChatHistory({ state, session: required.session, busy });
+  const history = useOMChatHistory({ state, session: required.session, busy, loading: required.available && !required.sample });
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (!event.currentTarget.contains(event.target as Node)) return;
@@ -99,17 +250,16 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     event.stopPropagation(); draft.toggle();
   };
   const selectedPlugins = selected.map(addon => ({ id: addon.id, label: addon.name, remove: () => setSelected(current => current.filter(item => item.id !== addon.id)) }));
-  const discoveryGroups = [{ id: 'addons', label: 'Enabled add-ons', items: addons.map(addon => ({ id: addon.id, label: addon.name, kind: addon.kind, description: addon.description })) },
+  const discoveryGroups = [{ id: 'addons', label: 'Enabled add-ons', items: addons.map(addon => ({ id: addon.id, label: addon.name, insertText: '', kind: addon.kind, description: addon.description })) },
     { id: 'connections', label: 'Connections', items: [connectAccountItem] }];
   const onDiscoverySelect: NonNullable<NonNullable<ChatPaneProps['composerSlots']>['onDiscoverySelect']> = ({ item, source }) => {
-    // A slash pick has already replaced the whole draft with the label; a + pick keeps what was typed.
     if (item.id === connectAccountItem.id) { window.location.hash = '#/addons/agent-plugins'; return source === 'slash' ? { draft: '' } : {}; }
     const addon = addons.find(candidate => candidate.id === item.id);
     if (addon) setSelected(current => current.some(candidate => candidate.id === addon.id) ? current : [...current, addon]);
   };
   const pane: ChatPaneProps = {
     redactUserText: redactChatText,
-    transport: required.session.transport, initialMessages: savedMessages({ state, sample: required.sample }),
+    transport, initialMessages: savedMessages({ state, sample: required.sample }),
     // Jini caches drafts verbatim when given an id; OM owns conversation identity and hydration.
     conversationId: null, initialDraft: draft.text, composerHandle: draft.handle,
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
@@ -122,51 +272,42 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
     composerSlots: { discoveryGroups, onDiscoverySelect },
     ...(required.api.attachments && !required.sample ? {
-      uploadAttachments: (files, options) => uploadImages({ api: required.api.attachments!, files, signal: options?.signal ?? required.runtime.abort().signal }),
-      attachmentAccept: 'image/png,image/jpeg,image/webp',
+      uploadAttachments: upload,
+      attachmentAccept,
     } : {}),
   };
-  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort } : null, panelRef, buttonRef, keyDown, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
-    title: state.conversations.find(item => item.conversationId === state.conversationId && item.title !== 'New chat')?.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
+  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
+    title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
+    attachmentNotice: overLimit?.quota === quota ? overLimit.message : '',
     navigationText: navigationText({ state }), statusNotice: statusNotice({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
 }
 
-/** Sequential durable image uploads use the existing Studio transport and Jini draft lifecycle.
- * Fixed failures preserve the composer's unsent draft; cancellation stops before the next upload.
- * @complexity <=4 uploads, <=25 MB each. Earlier successful uploads remain media-library assets.
- */
-async function uploadImages(required: { api: NonNullable<StudioApiPort['attachments']>; files: File[]; signal: AbortSignal }) {
-  validateImageFiles(required);
-  const attachments = [];
-  for (const file of required.files) {
-    if (required.signal.aborted) throw new Error('Image upload cancelled.');
-    const result = await required.api.upload({ file, signal: required.signal });
-    if (required.signal.aborted) throw new Error('Image upload cancelled.');
-    if (!result.ok) throw new Error(result.error.message);
-    const ref = chatAttachmentSchema.safeParse(result.value);
-    if (!ref.success) throw new Error('Invalid attachment.');
-    attachments.push(ref.data);
-  }
-  return attachments;
-}
-/** Validate the entire batch before the first upload, including a later unsupported file. O(files). */
-function validateImageFiles(required: { files: File[] }): void {
-  if (required.files.length > 4) throw new Error('Attach at most four images.');
-  for (const file of required.files) {
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Attach PNG, JPEG or WebP images. Other files are not supported yet.');
-    if (!file.size || file.size > 25_000_000) throw new Error('Each image must be between 1 byte and 25 MB.');
-  }
+/** Check every file before the first POST. Server byte inspection remains authoritative. */
+function validateAttachmentFiles(required: { files: File[] }): void {
+  required.files.forEach(file => {
+    const document = chatDocumentExtension.test(file.name);
+    if (!document && !imageTypes.includes(file.type)) throw new Error('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.');
+    if (!chatAttachmentSchema.shape.name.safeParse(file.name).success || !file.size) throw new Error('Each attachment needs a valid name and at least one byte.');
+    if (document && file.size > chatDocumentMaxBytes) throw new Error('Each document must be 10 MiB or smaller.');
+    if (!document && file.size > chatImageMaxBytes) throw new Error('Each image must be 25 MiB or smaller.');
+  });
 }
 
 /** Jini's positional callback ABI wraps the session's object-shaped history commands. */
-function useOMChatHistory(required: { state: ChatState; session: ChatSession; busy: boolean }) {
+function useOMChatHistory(required: { state: ChatState; session: ChatSession; busy: boolean; loading: boolean }) {
   const items = required.state.conversations.map(conversationItem);
   const select: ConversationListProps['onSelect'] = id => { if (!required.busy) void required.session.selectConversation({ conversationId: id }); };
   const create: ConversationListProps['onCreate'] = async () => { if (!required.busy) await required.session.newConversation(); };
   const rename: ConversationListProps['onRename'] = async (id, title) => { if (!required.busy) await required.session.renameConversation({ conversationId: id, title }); };
+  const renameActive = async (title: string) => {
+    if (required.state.conversationId) await rename(required.state.conversationId, title);
+  };
   const remove: ConversationListProps['onDelete'] = async id => { if (!required.busy) await required.session.deleteConversation({ conversationId: id }); };
   const search: NonNullable<ConversationListProps['onSearch']> = async query => (await required.session.searchConversations({ query })).map(conversationItem);
-  return { items, select, create, rename, remove, search };
+  const title = required.state.activeConversation?.title;
+  const emptyState = required.state.historyStatus === 'failed' ? 'Chat history could not be loaded.'
+    : required.loading && required.state.historyStatus === 'loading' ? 'Loading chat history…' : undefined;
+  return { items, select, create, rename, renameActive, remove, search, title: title === 'New chat' ? null : title ?? null, emptyState };
 }
 function conversationItem(item: ChatState['conversations'][number]) { return { id: item.conversationId, title: item.title, updatedAt: item.updatedAt, messageCount: item.messageCount }; }
 /** Share the existing chart host, including its table fallback, across every surface. */

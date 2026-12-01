@@ -138,7 +138,7 @@ export function observedCampaignMembership(required: MembershipDependencies): Ob
 async function admittedCampaign(required: MembershipDependencies & { context: CallContext; key: CampaignKey }, options?: CallOptions): Promise<Outcome<boolean>> {
     const state = await required.state({ context: required.context, pluginId: required.key.pluginId });
     if (!state?.admitted || !state.enabled) return { ok: true, value: false };
-    const found = await required.accounts.find({ context: required.context, externalAccountId: required.key.accountId }, options);
+    const found = await required.accounts.find({ context: required.context, pluginId: required.key.pluginId, externalAccountId: required.key.accountId }, options);
     if (!found.ok) return found;
     const binding = found.value;
     return { ok: true, value: binding !== null && binding.externalAccountId === required.key.accountId

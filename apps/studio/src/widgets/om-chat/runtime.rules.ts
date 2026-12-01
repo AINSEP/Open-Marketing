@@ -34,8 +34,8 @@ export function runtimeInventory(required: { sample: boolean; settings: Assistan
  */
 export function pickerAgents(required: { runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection }): ChatPaneAgent[] {
   const agents = required.runtimes.map(runtime => ({ id: pickerId({ runtime }), name: runtime.name,
-    available: true, discoveryPending: runtime.discoveryPending, authStatus: runtime.mode === 'cli' && !runtime.diagnostic ? runtime.authStatus : 'unknown', diagnostic: runtime.diagnostic,
-    version: [runtimeFactLabel({ runtime }), runtime.diagnostic].filter(Boolean).join(' · '), fullCliAccessOnly: runtime.fullAccessOnly, fullCliAccessNote: runtime.notice,
+    available: true, discoveryPending: runtime.discoveryPending, authStatus: runtime.mode === 'cli' && !runtime.discoveryPending ? runtime.authStatus : 'unknown', diagnostic: runtime.diagnostic,
+    version: runtime.discoveryPending ? 'Scanning…' : [runtimeFactLabel({ runtime }), runtime.diagnostic].filter(Boolean).join(' · '), fullCliAccessOnly: runtime.fullAccessOnly, fullCliAccessNote: runtime.notice,
     models: runtime.models, reasoningOptions: runtime.models.find(model => model.id === required.selection.model)?.reasoning ?? runtime.reasoningOptions }));
   if (required.selection.agentId !== unselectedRuntime) return agents;
   return [{ id: unselectedRuntime, name: 'Choose a runtime', available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: 'Not selected' }, ...agents];

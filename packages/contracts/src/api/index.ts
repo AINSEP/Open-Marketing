@@ -30,10 +30,23 @@ export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
 export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
 const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
-/** Matches the guarded media uploader's canonical byte cap (25 MB). */
+export const chatImageMaxBytes = 25 * 1024 * 1024;
+export const chatDocumentMaxBytes = 10 * 1024 * 1024;
+export const chatMaxImages = 4;
+export const chatMaxAttachments = 10;
+export const chatMaxAttachmentBytes = chatMaxImages * chatImageMaxBytes + (chatMaxAttachments - chatMaxImages) * chatDocumentMaxBytes;
+export const modelBrokerMaxBytes = 8 * 1024 * 1024;
+export const chatDocumentExtension = /\.(pdf|csv|txt|md|markdown|json)$/i;
+export function chatUploadKind(required: { name: string; kind?: string }): 'media' | 'document' {
+ return required.kind === 'document' || chatDocumentExtension.test(required.name) ? 'document' : 'media';
+}
+
+/** Saved image refs keep their original shape. Documents use the existing Jini file kind. */
 export const chatAttachmentSchema = z.strictObject({ path: idSchema,
- name: z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/), kind: z.literal('image'),
- size: z.number().int().positive().max(25_000_000) });
+ name: z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/), kind: z.enum(['image', 'file']),
+ size: z.number().int().positive().max(chatImageMaxBytes) })
+ .refine(ref => ref.kind === 'image' || ref.size <= chatDocumentMaxBytes, 'Document exceeds the 10 MiB limit');
+export const chatAttachmentsSchema = z.array(chatAttachmentSchema).max(chatMaxAttachments);
 /** Owner media browser: what a person needs to see and edit, never storage keys or digests. */
 export const mediaStatusSchema = z.enum(['active', 'trashed']);
 export const mediaItemSchema = z.strictObject({ id: idSchema, title: z.string().max(2048), alt: z.string().max(4096), caption: z.string().max(16000), credit: z.string().max(4096),
@@ -44,7 +57,7 @@ export const mediaDetailsSchema = z.strictObject({ title: z.string().trim().min(
 export type MediaItem = z.infer<typeof mediaItemSchema>;
 export type MediaPage = z.infer<typeof mediaPageSchema>;
 export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
-export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: z.array(chatAttachmentSchema).max(4).optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional() });
+export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: chatAttachmentsSchema.optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 /** Additive Studio routes; legacy navigation and exhaustive snapshot records stay unchanged. */
@@ -106,7 +119,7 @@ const maxPromptBytes = 65536;
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
 export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ error: promptError }).max(maxPromptBytes, promptError)
  .pipe(z.string().refine(value => value.trim().length > 0 && new TextEncoder().encode(value).length <= maxPromptBytes, promptError)),
- attachments: z.array(chatAttachmentSchema).max(4).optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional() });
+ attachments: chatAttachmentsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional() });
 export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */
@@ -120,17 +133,19 @@ export const conversationReadSchema = z.strictObject({ conversationId: idSchema,
 export type ConversationRead = z.infer<typeof conversationReadSchema>;
 /** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
 export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
- attachments: z.array(chatAttachmentSchema).max(4).optional(),
+ attachments: chatAttachmentsSchema.optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
-  data: z.string().min(4).max(33_333_336).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(4).optional() })
+  data: z.string().min(4).max(4 * Math.ceil(chatImageMaxBytes / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(chatMaxImages).optional() })
  .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined })).length <= 131072, "Context exceeds 128 KiB");
 export type AssistantContext = z.infer<typeof assistantContextSchema>;
 
 /** Discovery data only; effects are classified and authority is rechecked by the server. */
 export const toolDescriptorSchema = z.strictObject({ name: idSchema, description: z.string().max(4096), inputSchema: boundedJsonSchema.pipe(z.record(z.string(), z.json())), effects: z.array(effectCategorySchema).min(1).max(10) });
 export type ToolDescriptor = z.infer<typeof toolDescriptorSchema>;
-export const toolSearchSchema = z.strictObject({ query: z.string().max(1024).optional(), limit: z.number().int().min(1).max(100) });
-export type ToolSearch = z.infer<typeof toolSearchSchema>;
+const toolSearchWireSchema = z.strictObject({ query: z.string().max(1024).optional(), limit: z.number().int().min(1).max(100).default(25) });
+export type ToolSearch = z.infer<typeof toolSearchWireSchema>;
+/** Preserve Zod pipe compatibility for callers that already supply a numeric limit. Boundary parsing accepts omission. */
+export const toolSearchSchema = toolSearchWireSchema as typeof toolSearchWireSchema & z.ZodType<ToolSearch, ToolSearch>;
 export const toolCallSchema = z.strictObject({ name: idSchema, input: boundedJsonSchema, operationId: idSchema });
 export type ToolCall = z.infer<typeof toolCallSchema>;
 /** Pending means no tool output yet. A completed result carries the actual bounded output. */
@@ -145,6 +160,7 @@ export const toolOperationSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("completed"), operationId: idSchema, output: boundedJsonSchema }),
  z.strictObject({ status: z.literal("cancelled"), operationId: idSchema }),
  z.strictObject({ status: z.literal("interrupted"), operationId: idSchema }),
+ z.strictObject({ status: z.literal("failed"), operationId: idSchema, error: appErrorSchema }),
  z.strictObject({ status: z.literal("unknown"), operationId: idSchema, error: appErrorSchema }),
 ]);
 export type ToolOperation = z.infer<typeof toolOperationSchema>;

@@ -90,13 +90,20 @@ export async function withDeadline<T>(required: {
  * await reporting.enqueue({ context, request });
  */
 export function bindReporting(required: {
-    database: SqlSession; unit: UnitOfWork; host: Pick<ReturnType<typeof bindAgentPluginBackends>, 'invokeCapability'> | undefined;
+    database: SqlSession; unit: UnitOfWork; host: Pick<ReturnType<typeof bindAgentPluginBackends>, 'invokeCapability' | 'preflightCapability'> | undefined;
     clock: ClockPort; ids: IdPort; observer: ObserverPort; schedule: HttpEffects['schedule'];
 }, optional?: { leads?: Pick<LeadsService, 'readCohort'> }) {
     const repo = createSqlMetricsRepo({ database: required.database }, { observer: required.observer });
     const jobs = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
     return {
         repo,
+        /** Interactive callers check the worker's eligibility before a card or outbox enqueue. */
+        preflight(input: { context: CallContext; query: CampaignResultsQuery }, options?: CallOptions): Promise<Outcome<void>> {
+            if (!required.host) return Promise.resolve(localFailure({ code: 'unavailable', message: 'Reporting host unavailable' }));
+            const { pluginId, connectionId, accountId, days } = input.query;
+            return required.host.preflightCapability({ context: input.context, pluginId, capabilityId: 'report.metrics.v1',
+                connection: { connectionId, accountId }, input: { grain: 'campaign', days } }, options);
+        },
         /** Join persisted vendor evidence with the bounded creation-date cohort.
          * @example reporting.results({ context, query }) */
         results(input: { context: CallContext; query: CampaignResultsQuery }, options?: CallOptions) {

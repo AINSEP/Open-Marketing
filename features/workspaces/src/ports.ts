@@ -19,7 +19,8 @@ export interface IdentityPort {
  * equal vendor IDs in other scopes are unrelated. Callers supply a server-authenticated context.
  */
 export interface AccountBindingLookupPort {
-  find(required: { context: CallContext; externalAccountId: string }, optional?: CallOptions): Promise<Outcome<AccountBinding | null>>;
+  /** A bare ID resolves only when unique in scope. A conflict requests pluginId. */
+  find(required: { context: CallContext; externalAccountId: string; pluginId?: string }, optional?: CallOptions): Promise<Outcome<AccountBinding | null>>;
 }
 /** Owner-only enumeration of workspace-owned rows, ordered by binding ID; no dispatch authority.
  * Invalid input, forbidden scope, cancellation and storage failures return typed outcomes.

@@ -1,12 +1,13 @@
 /** Owner media browser routes. Authentication and origin checks run before this module. */
 import { z } from 'zod';
-import { mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { chatImageMaxBytes, mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, MediaItem, Outcome } from '@open-marketing/contracts';
 import type { Asset, MediaLibrary } from '@open-marketing/media-library';
 import { localFailure } from '../composition/local-auth.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
+import type { ChatMedia } from '../composition/catalog.js';
 
-export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'trash' | 'restore' | 'purge'>;
+export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'trash' | 'restore' | 'purge'> & Partial<Pick<ChatMedia, 'readAttachment'>>;
 type MediaInput = { request: HttpRequest; context: CallContext; media: OwnerMedia };
 
 const listQuerySchema = z.strictObject({ limit: z.coerce.number().pipe(pageQuerySchema.shape.limit).optional(), cursor: idSchema.optional(), status: mediaStatusSchema.optional() });
@@ -35,12 +36,17 @@ export async function listOwnerMedia(required: MediaInput): Promise<HttpResponse
     if (!page.ok) return reply({ outcome: page });
     return reply({ outcome: { ok: true, value: mediaPageSchema.parse({ items: page.value.items.map(asset => mediaItem({ asset })), cursor: page.value.cursor }) } });
 }
-/** Bytes for an image tag: same-origin cookie auth, sniffed type, never executed by the browser. */
+/** Owner-only content. Documents are forced downloads with the immutable original name. */
 async function content(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
-    const image = await required.media.readImage({ context: required.context, assetId: required.assetId, maxBytes: 25_000_000, includeTrashed: true }, { signal: required.request.signal });
-    if (!image.ok) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Image unavailable' }) };
-    return { status: 200, body: Buffer.from(image.value.bytes), contentType: image.value.asset.record.source.contentType ?? 'application/octet-stream',
-        headers: { 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } };
+    const read = required.media.readAttachment ?? required.media.readImage;
+    const loaded = await read({ context: required.context, assetId: required.assetId, maxBytes: chatImageMaxBytes, includeTrashed: true }, { signal: required.request.signal });
+    if (!loaded.ok) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Attachment unavailable' }) };
+    const { record } = loaded.value.asset;
+    const document = record.kind === 'document';
+    const filename = encodeURIComponent((record.originalFilename ?? 'document').toWellFormed()).replace(/['()*]/g, character => '%' + character.charCodeAt(0).toString(16));
+    return { status: 200, body: Buffer.from(loaded.value.bytes), contentType: record.source.contentType ?? 'application/octet-stream',
+        headers: { 'cache-control': document ? 'private, no-store' : 'private, max-age=3600', 'x-content-type-options': 'nosniff',
+            'content-security-policy': "default-src 'none'; sandbox", ...(document ? { 'content-disposition': "attachment; filename*=UTF-8''" + filename } : {}) } };
 }
 async function saveDetails(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
     const details = parseBoundary({ schema: mediaDetailsSchema, input: required.request.body });

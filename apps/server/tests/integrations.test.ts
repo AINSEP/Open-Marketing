@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
 import type { AddonSummary, CallContext, CallOptions, ObserverEvent, Outcome, PluginCapabilityDependencies } from '@open-marketing/contracts';
-import { createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
+import { connectCredentialToken, createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
     createMemoryCredentialAudit, createMemoryCredentialLock, createMemoryCredentialRefresh,
     createMemoryOAuthClient, createSqlCredentialRepo, readCredentialOAuthClient } from '@open-marketing/credentials';
 import type { CredentialRefreshPort, CredentialSqlPort, KeyringConfiguration } from '@open-marketing/credentials';
@@ -82,7 +82,7 @@ it('serves installed card/status metadata and icons without secrets; corrupt ico
 });
 
 it('preserves exact structured credential JSON and integer expiry through existing sealed token ingress', async () => {
-    const f = fixture({}); const pluginId = 'fixture-bundle';
+    const f = fixture({ readCredentialCards: async input => declaredCards({ ...input, cards: [bundleCard] }) }); const pluginId = 'fixture-bundle';
     const bundle = { clientId: 'fixture-client', accessToken: 'fixture-secret-token', expiresAt: 9999999, region: 'eu' };
     try {
         const plaintext = JSON.stringify(bundle);
@@ -93,6 +93,36 @@ it('preserves exact structured credential JSON and integer expiry through existi
         expect(await f.integrations.access({ context: host, pluginId: 'foreign', connectionId: pluginId })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(JSON.stringify([saved, f.events])).not.toContain(bundle.accessToken);
     } finally { f.dispose(); }
+});
+
+it('token route rejects malformed structured credentials and absent save cards before sealing', async () => {
+    const pluginId = 'fixture-bundle';
+    const readCredentialCards = async (input: { pluginId: string }) => declaredCards({
+        ...input, cards: input.pluginId === pluginId ? [bundleCard] : [{ ...fixtureCard, saveKind: 'oauth' }],
+    });
+    const f = fixture({ readCredentialCards });
+    const seal = vi.spyOn(f.dependencies.sealer, 'seal');
+    const path = '/api/addons/v1/integrations/token';
+    const accessToken = 'fixture-rejected-token';
+    const bundle = { clientId: 'fixture-client', accessToken, expiresAt: 123 };
+    try {
+        for (const plaintext of ['{', 'null', '{}', JSON.stringify([bundle]),
+            JSON.stringify({ ...bundle, accessToken: '' }), JSON.stringify({ ...bundle, expiresAt: '123' }),
+            JSON.stringify({ ...bundle, expiresAt: 12.5 }), JSON.stringify({ ...bundle, expiresAt: Number.MAX_SAFE_INTEGER + 1 }),
+            JSON.stringify({ ...bundle, unexpected: '' })]) {
+            const response = await f.http({ method: 'POST', path, body: { pluginId, connectionId: 'fixture-connection', plaintext } });
+            expect(response).toMatchObject({ status: 400, body: { ok: false, error: { code: 'invalid_input' } } });
+            expect(JSON.stringify(response)).not.toContain(accessToken);
+        }
+        const body = { pluginId: 'fixture-oauth-only', connectionId: 'fixture-connection', plaintext: JSON.stringify(bundle) };
+        expect(await f.http({ method: 'POST', path, body })).toMatchObject({ status: 503, body: { ok: false, error: { code: 'unavailable' } } });
+        const integrations = createIntegrations({ ...f.dependencies, readCredentialCards: undefined });
+        expect(await handleIntegrationRequest({ request: { method: 'POST', path, body: { ...body, pluginId } }, context: owner, integrations }))
+            .toMatchObject({ status: 503, body: { ok: false, error: { code: 'unavailable' } } });
+        expect(seal).not.toHaveBeenCalled();
+        expect(f.native.prepare('SELECT * FROM om_credential_connection').all()).toEqual([]);
+        expect(JSON.stringify(f.events)).not.toContain(accessToken);
+    } finally { seal.mockRestore(); f.dispose(); }
 });
 
 function unwrap<T>(required: { result: Outcome<T> }): T {
@@ -134,7 +164,7 @@ function fixture(required: { readCredentialCards?: IntegrationDependencies['read
 }
 
 it('connects, lists, accesses a saved credential and disconnects with secret-free HTTP/audit metadata', async () => {
-    const f = fixture({});
+    const f = fixture({ readCredentialCards: readInstalledFixtureCards });
     try {
         const saved = await f.http({ method: 'POST', path: '/api/addons/v1/integrations/token', body: request });
         expect(saved).toMatchObject({ status: 200, body: { ok: true, value: { connectionId: request.connectionId, pluginId: 'anthropic', status: 'saved' } } });
@@ -178,7 +208,7 @@ it('rejects unknown fields, oversized UTF-8 and invalid list limits, and has no 
 });
 
 it('checks plugin ownership, host-only access and workspace scope at every access', async () => {
-    const f = fixture({});
+    const f = fixture({ readCredentialCards: readInstalledFixtureCards });
     try {
         unwrap({ result: await f.integrations.connect({ context: owner, request }) });
         expect(await f.integrations.access({ context: host, pluginId: 'meta-ads', connectionId: request.connectionId })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
@@ -192,7 +222,7 @@ it('checks plugin ownership, host-only access and workspace scope at every acces
 });
 
 it('unseals the refreshed version and reports reconnect required when refresh rejects authorization', async () => {
-    const f = fixture({});
+    const f = fixture({ readCredentialCards: readInstalledFixtureCards });
     try {
         unwrap({ result: await f.integrations.connect({ context: owner, request }) });
         const refresh = createMemoryCredentialRefresh({ sealer: f.dependencies.sealer, dueVersions: [1] });
@@ -207,7 +237,7 @@ it('unseals the refreshed version and reports reconnect required when refresh re
 });
 
 it('redacts exceptions from credential adapters', async () => {
-    const f = fixture({});
+    const f = fixture({ readCredentialCards: readInstalledFixtureCards });
     try {
         unwrap({ result: await f.integrations.connect({ context: owner, request }) });
         const integrations = createIntegrations({ ...f.dependencies, broker: { async use() { throw new Error(request.plaintext); } } });
@@ -223,7 +253,8 @@ it('composition binds credential storage/audit to the existing SQLite handle wit
         let sequence = 0;
         const nativeIo = createNodeBootIo({ projectRoot: '/fixture', studioRoot: '/fixture', ready() {} });
         const integrations = bindServerIntegrations({ db: f.dependencies.db, clock, ids: { next: () => 'event-' + ++sequence },
-            observer: f.dependencies.observer, io: { ...nativeIo, randomToken: () => 'ab'.repeat(32), loadCredentialMaster: async () => ({ ok: true, value: new Uint8Array(32).fill(3) }) }, stateRoot: '/fixture' });
+            observer: f.dependencies.observer, io: { ...nativeIo, randomToken: () => 'ab'.repeat(32), loadCredentialMaster: async () => ({ ok: true, value: new Uint8Array(32).fill(3) }) },
+            stateRoot: '/fixture', readCredentialCards: readInstalledFixtureCards });
         expect(await integrations.connect({ context: owner, request })).toMatchObject({ ok: true, value: { status: 'saved' } });
         expect(await integrations.access({ context: host, pluginId: 'anthropic', connectionId: request.connectionId })).toEqual({ ok: true, value: { accessToken: request.plaintext } });
         expect(f.native.prepare('SELECT operation, correlation_id, trace_id, run_id FROM om_credential_audit ORDER BY rowid').all()).toEqual([
@@ -551,6 +582,10 @@ function declaredCards(required: { pluginId: string; cards: unknown[] }) {
 }
 const fixtureCard = { target: 'fixture-card', title: 'Fixture', label: 'Save', category: 'Integration', intro: 'Fixture credentials.',
     usedFor: ['Fixture operation'], helpUrl: 'https://fixture.example/help', helpLabel: 'Help', baseUrl: 'https://fixture.example' };
+const bundleCard = { ...fixtureCard, saveKind: 'app-credentials',
+    fields: [{ name: 'clientId', label: 'Client ID', required: true }, { name: 'expiresAt', label: 'Expiry', type: 'integer', required: true },
+        { name: 'region', label: 'Region' }],
+    secretFields: [{ name: 'accessToken', label: 'Access token', required: true }] };
 const secretCards = [{ ...fixtureCard, saveKind: 'plugin-secret', secretFields: [{ name: 'firstSecret', label: 'First', required: true }] },
     { ...fixtureCard, target: 'fixture-second', saveKind: 'plugin-secret', secretFields: [{ name: 'secondSecret', label: 'Second', required: true }] }];
 
@@ -562,7 +597,7 @@ it('attaches only current bound plugin-secret fields and reads replacements and 
     const f = fixture({ readCredentialCards });
     try {
         unwrap({ result: await f.integrations.setPluginSecret({ context: owner, request: { pluginId, values: { firstSecret: sentinel, secondSecret: 'b' } } }) });
-        unwrap({ result: await f.integrations.connect({ context: owner, request: { ...request, pluginId } }) });
+        unwrap({ result: await connectCredentialToken({ ...f.dependencies, context: owner, ...request, pluginId }) });
         const input = { context: host, pluginId, connectionId: request.connectionId };
         expect(await f.integrations.access(input)).toEqual({ ok: true, value: { accessToken: request.plaintext, secrets: { firstSecret: sentinel, secondSecret: 'b' } } });
         expect(readCredentialCards).toHaveBeenLastCalledWith({ context: host, pluginId });
@@ -581,7 +616,7 @@ it('isolates other plugins and omits secrets when records or card declarations a
     const f = fixture({ readCredentialCards: async input => declaredCards({ ...input, cards: input.pluginId === 'fixture-plugin' ? secretCards : [] }) });
     try {
         unwrap({ result: await f.integrations.setPluginSecret({ context: owner, request: { pluginId: 'fixture-plugin', values: { firstSecret: sentinel, secondSecret: 'b' } } }) });
-        unwrap({ result: await f.integrations.connect({ context: owner, request: { ...request, pluginId: 'fixture-other' } }) });
+        unwrap({ result: await connectCredentialToken({ ...f.dependencies, context: owner, ...request, pluginId: 'fixture-other' }) });
         const input = { context: host, pluginId: 'fixture-other', connectionId: request.connectionId };
         expect(await f.integrations.access(input)).toEqual({ ok: true, value: { accessToken: request.plaintext } });
         const readers: NonNullable<IntegrationDependencies['readCredentialCards']>[] = [
@@ -602,7 +637,7 @@ it('refuses declared secret-read failures without exposing the secret in errors 
     const sentinel = 'W6_READ_FAILURE_SENTINEL_1028'; const pluginId = 'fixture-plugin';
     const f = fixture({ readCredentialCards: async input => declaredCards({ ...input, cards: secretCards }) });
     try {
-        unwrap({ result: await f.integrations.connect({ context: owner, request: { ...request, pluginId } }) });
+        unwrap({ result: await connectCredentialToken({ ...f.dependencies, context: owner, ...request, pluginId }) });
         const integrations = createIntegrations({ ...f.dependencies, repo: { ...f.dependencies.repo, async getSecret(input, options) {
             if (input.connectionId.startsWith('plugin-secret.')) throw new Error(sentinel);
             return f.dependencies.repo.getSecret(input, options);

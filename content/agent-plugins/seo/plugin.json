@@ -6,6 +6,7 @@
   "license": "MIT",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "displayName": "SEO",
       "version": 1,
       "enabled": true,
       "admitted": false,

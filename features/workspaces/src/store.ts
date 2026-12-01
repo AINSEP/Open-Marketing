@@ -12,8 +12,8 @@ export type WorkspaceRepository = import("./ports.js").WorkspaceRepoPort & impor
 /** Internal persistence seam: implementations enforce ownership and uniqueness atomically on bind. */
 export interface WorkspaceStore {
   hasWorkspace(required: { scope: Scope }): Promise<boolean>;
-  bind(required: { binding: AccountBinding }): Promise<Outcome<AccountBinding>>;
-  find(required: { scope: Scope; externalAccountId: string }): Promise<AccountBinding | null>;
+  bind(required: { binding: AccountBinding & { readonly pluginId: string } }): Promise<Outcome<AccountBinding>>;
+  find(required: { scope: Scope; externalAccountId: string; pluginId?: string }): Promise<Outcome<AccountBinding | null>>;
   list(required: { scope: Scope; after?: string; limit: number }): Promise<readonly AccountBinding[]>;
 }
 

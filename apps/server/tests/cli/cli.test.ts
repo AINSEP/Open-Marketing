@@ -1,5 +1,6 @@
 /** Fixture-only CLI contracts: no server, filesystem, credentials, or vendor effects. */
 import { describe, expect, it } from "vitest";
+import { chatDocumentMaxBytes, chatImageMaxBytes } from "@open-marketing/contracts";
 import type { ConfirmationCard } from "@open-marketing/contracts";
 import { runOmCli } from "../../src/cli/index.js";
 import type { CliRuntime } from "../../src/cli/index.js";
@@ -82,7 +83,7 @@ function fixture(required: { responses: readonly (Response | Error)[] }) {
   return { runtime, requests, stdout, stderr, events, files, deadlines, settings };
 }
 
-describe("ask image attachments", () => {
+describe("ask attachments", () => {
   it("uploads raw files in order before starting a run with the returned refs", async () => {
     const a = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]);
     const b = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 2]);
@@ -101,7 +102,7 @@ describe("ask image attachments", () => {
     ]);
   });
 
-  it("rejects a fifth attachment before any I/O", async () => {
+  it("rejects a fifth image before any I/O", async () => {
     const f = fixture({ responses: [] });
     const attachments = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png'].flatMap(path => ['--attach', path]);
     expect(await runOmCli({ argv: ['ask', 'x', ...attachments, '--json'], runtime: f.runtime })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
@@ -109,13 +110,33 @@ describe("ask image attachments", () => {
     expect(f.requests).toEqual([]);
   });
 
-  it("rejects a file over 25 MB without uploading or starting a run", async () => {
+  it("rejects an image over 25 MiB without uploading or starting a run", async () => {
     const f = fixture({ responses: [] });
-    f.settings.chunksByPath = { 'a.png': [new Uint8Array(25_000_001)] };
+    f.settings.chunksByPath = { 'a.png': [new Uint8Array(chatImageMaxBytes + 1)] };
     expect(await runOmCli({ argv: ['ask', 'x', '--attach', 'a.png', '--json'], runtime: f.runtime })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
     expect(f.files).toEqual(['a.png']);
     expect(f.requests).toEqual([]);
     expect(f.deadlines.every(({ disposed }) => disposed)).toBe(true);
+  });
+
+  it("sends ten mixed refs with the original raw upload request shape and refuses an eleventh", async () => {
+    const names = ['a.png', 'b.jpeg', 'c.webp', 'd.png', 'e.pdf', 'f.txt', 'g.csv', 'h.md', 'i.markdown', 'j.json'];
+    const refs = names.map((name, index) => ({ path: 'asset-' + index, name, kind: index < 4 ? 'image' : 'file', size: 1 }));
+    const f = fixture({ responses: [...refs.map(value => success({ value })), success({ value: { runId: 'run-8', status: 'pending' } })] });
+    f.settings.chunksByPath = Object.fromEntries(names.map(name => [name, [new Uint8Array([65])]]));
+    const argv = ['ask', 'x', ...names.flatMap(name => ['--attach', name]), '--json'];
+    expect(await runOmCli({ argv: [...argv, '--attach', 'extra.txt'], runtime: f.runtime })).toMatchObject({ ok: false });
+    expect(f.files).toEqual([]);
+    expect(await runOmCli({ argv, runtime: f.runtime })).toMatchObject({ ok: true });
+    expect(f.requests.slice(0, -1).map(request => request.url)).toEqual(names.map(name => 'http://om.fixture/api/attachments?name=' + name));
+    expect(f.requests.at(-1)?.body).toEqual({ prompt: 'x', attachments: refs });
+  });
+
+  it("rejects documents over 10 MiB before transmitting their bytes", async () => {
+    const f = fixture({ responses: [] });
+    f.settings.chunksByPath = { 'notes.txt': [new Uint8Array(chatDocumentMaxBytes + 1)] };
+    expect(await runOmCli({ argv: ['ask', 'x', '--attach', 'notes.txt', '--json'], runtime: f.runtime })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+    expect(f.requests).toEqual([]);
   });
 
   it("does not start a run when a later upload fails", async () => {

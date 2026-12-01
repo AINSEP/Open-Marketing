@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { humanizeSkillCategory } from "@jini-ai/ui";
 import { z } from "zod";
 import { isSafeUiValue } from "../../../shared/api/index.js";
 import type { ConfirmationCard, Money, NavigationTarget } from "@open-marketing/contracts";
@@ -143,7 +144,8 @@ function campaignView(required: { area: Pages["campaigns"]; cards: ReadonlyMap<s
 function operationsView(required: { area: Pages["operations"] }): OperationsModel {
   return { ...required.area, reports: required.area.reports.map(item => ({ ...item, sourceText: sourceLabels[item.source], cacText: item.cac === null ? "Unavailable" : formatMoney({ money: item.cac }), restatementText: item.restates ? "Restates " + item.restates : "No restatement recorded" })) };
 }
-const operationStatusText = { pending: 'Awaiting server outcome', cancelled: 'Cancelled', interrupted: 'Interrupted · request a fresh review', unknown: 'Unknown · reconciling' };
+const operationStatusText = { pending: 'Awaiting server outcome', cancelled: 'Cancelled', interrupted: 'Interrupted · request a fresh review',
+  failed: 'Deployment failed · previous references retained', unknown: 'Unknown · reconciling' };
 const referenceSchema = z.union([z.array(z.string().min(1).max(256)).max(500), z.record(z.string().max(256), z.string().min(1).max(256)).refine(value => Object.keys(value).length <= 500)]);
 const launchEvidenceSchema = z.object({ complete: z.boolean(),
   entities: z.array(z.strictObject({ operationId: z.string().max(256), entityId: z.string().max(256), state: z.enum(['paused', 'draft']) })).max(500),
@@ -180,8 +182,8 @@ function launchOutcomeStatus(required: { item: z.infer<typeof launchEvidenceSche
   return states.every(entity => entity.state === 'paused') ? 'Created · paused' : 'Created · mixed readback';
 }
 function vendorLabel(required: { tool: string }): string {
-  const vendor = ['google_ads', 'linkedin_ads', 'meta_ads', 'tiktok_ads'].find(id => required.tool.startsWith('vendor_' + id + '_'));
-  return vendor?.replaceAll('_', ' ') ?? required.tool;
+  const match = /^vendor_([a-z0-9]+(?:_[a-z0-9]+)*)_campaign_deploy_paused$/.exec(required.tool);
+  return match ? humanizeSkillCategory(match[1].replaceAll('_', '-')) : required.tool;
 }
 /** Inspect only the operation associated with this server card. Reconcile dispatches the named read
  * tool with a fresh operation ID; it never invokes deploy/create/activate or retries an unknown write.

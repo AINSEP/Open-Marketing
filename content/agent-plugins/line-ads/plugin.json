@@ -5,6 +5,7 @@
   "description": "LINE Ads reads and a PAUSED deployment contribution; disabled pending server integration and regional evidence.",
   "license": "Apache-2.0",
   "extensions": {"io.github.ainsep.openmarketing": {
+    "displayName": "LINE Ads",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "4bde9cebd0406900c50934548717b267f28de8fc032941a79e7211dd92e0d16d"},
       "credentialCards": [
         {

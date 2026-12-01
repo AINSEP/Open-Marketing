@@ -1,6 +1,6 @@
 import type { Sharp } from 'sharp';
 /** Feature instances for the one catalog. All persistence shares the boot-owned kernel. */
-import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, Scope, UnitOfWork } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, Scope, UnitOfWork } from '@open-marketing/contracts';
 import { createAuditService, createSqlAuditRepo, createMemoryAuditRedactor } from '@open-marketing/audit';
 import type { AuditService } from '@open-marketing/audit';
 import { createSqlWorkspaceRepo, createSqlWorkspaceListing, rememberWorkspaceConnection } from '@open-marketing/workspaces';
@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { idSchema, digestSchema } from '@open-marketing/contracts';
-import { mimeForTransformFormat, preserveMediaCreator, MediaConflictError, MediaValidationError } from '@jini-ai/cms/media';
+import { mimeForTransformFormat, preserveMediaCreator, MediaConflictError, MediaValidationError, withSha256Lock } from '@jini-ai/cms/media';
 import { LocalFsBlobStore } from '@jini-ai/cms/media/node';
 import { createHttpClient, createNodeGuardedHttpPorts } from '@jini-ai/platform/http/guarded';
 import { canonicalMediaRecordSchema as mediaRecord, createMediaLibrary, createSqlMediaRepo, createJiniMediaAdapter,
@@ -77,19 +77,62 @@ export function bindCatalogMeasure(required: { repo: MeasureRepoPort; links: Tra
  * @complexity O(1) construction; canonical lists load at most 1,001 records.
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary {
+    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia {
     const scope = required.context.scope;
-    const dependencies: JiniMediaDependencies = { ...required.effects, ...catalogMediaRepos(required),
+    const dependencies: JiniMediaDependencies = { ...required.effects, ...catalogMediaRepos({ ...required, publishedOnly: true }),
         clock: { nowMs: () => required.clock.now({}) }, idGen: { newId: () => required.ids.next({}) } };
     const observed = { observer: required.observer };
     const inspection = createImageInspectionAdapter({ scope, decode: required.effects.decode }, observed);
-    return createMediaLibrary({
+    const adapter = createJiniMediaAdapter({ scope, dependencies }, observed);
+    const library = createMediaLibrary({
         repo: createSqlMediaRepo({ db: required.db, scope }, observed),
-        media: createJiniMediaAdapter({ scope, dependencies }, observed),
+        media: adapter,
         importer: createJiniGuardedAssetImport({ ...required.effects, scope, dependencies, inspection }, { ...observed, maxBytes: 10000000, timeoutMs: 20000 }),
         transforms: createJiniImageTransform({ scope, dependencies }, { ...observed, inspection }),
         audit: { record: input => catalogAuditPort(required).record({ ...input, outcome: 'media:' + input.assetId }) },
     }, observed);
+    return { ...library,
+        readAttachment: (input, options) => adapter.read({ ...input, includeDocuments: true }, options),
+        async uploadAttachment(input, options) {
+            if (!sameMediaScope({ expected: scope, context: input.context })) return localFailure({ code: 'forbidden', message: 'Media scope mismatch' });
+            const attachmentDeps = { ...dependencies, ...catalogMediaRepos({ ...required, batchId: input.batchId }) };
+            const importer = createJiniGuardedAssetImport({ ...required.effects, scope, dependencies: attachmentDeps, inspection }, observed);
+            return withSha256Lock({ key: chatAttachmentLockKey({ scope }), criticalSection: async () => {
+                const result = await importer.upload(input, options);
+                if (input.batchId && (!result.ok || options?.signal?.aborted)) await rollbackChatRows({ ...required, batchId: input.batchId });
+                return options?.signal?.aborted ? localFailure({ code: 'cancelled', message: 'Attachment upload cancelled' }) : result;
+            } });
+        },
+        async rollbackAttachments(input) {
+            if (!sameMediaScope({ expected: scope, context: input.context })) return localFailure({ code: 'forbidden', message: 'Media scope mismatch' });
+            await withSha256Lock({ key: chatAttachmentLockKey({ scope }), criticalSection: () => rollbackChatRows({ ...required, batchId: input.batchId }) });
+            return { ok: true, value: undefined };
+        },
+    };
+}
+
+export interface ChatMedia {
+    readAttachment: MediaLibrary['readImage'];
+    uploadAttachment(required: Parameters<MediaLibrary['uploadImage']>[0] & { kind: 'media' | 'document'; batchId?: string }, optional?: CallOptions): ReturnType<MediaLibrary['uploadImage']>;
+    rollbackAttachments(required: { context: CallContext; batchId: string }): Promise<Outcome<void>>;
+}
+function sameMediaScope(required: { expected: Scope; context: CallContext }): boolean {
+    return required.context.scope.ownerId === required.expected.ownerId && required.context.scope.workspaceId === required.expected.workspaceId;
+}
+/** One scope lock covers whole-turn acceptance and all provisional writes/rollback in that library. */
+export function chatAttachmentLockKey(required: { scope: Scope }): string {
+    return 'om-chat:' + JSON.stringify([required.scope.ownerId, required.scope.workspaceId]);
+}
+
+/** Atomically remove this selection's provisional records and renditions. Blobs stay digest-addressed. */
+async function rollbackChatRows(required: MediaSql & { batchId: string }): Promise<void> {
+    const { ownerId, workspaceId } = required.context.scope;
+    await required.db.query({ text: `WITH provisional AS MATERIALIZED (
+        SELECT record_key FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND kind='media' AND json_extract(payload,'$.chatBatch')=$3
+    ) DELETE FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND (
+        (kind='media' AND record_key IN (SELECT record_key FROM provisional)) OR
+        (kind='rendition' AND json_extract(payload,'$.assetId') IN (SELECT record_key FROM provisional)))`,
+        values: [ownerId, workspaceId, required.batchId] });
 }
 
 const mediaIso = z.iso.datetime({ offset: true });
@@ -108,18 +151,20 @@ type MediaSql = { db: CampaignSqlPort; context: CallContext };
  * Save callbacks use Jini's record ABI. The SQL helper validates every stored payload.
  * @complexity Indexed key reads; list queries cap materialization at 1,001 rows.
  */
-function catalogMediaRepos(required: MediaSql): Pick<JiniMediaDependencies, 'mediaRepo' | 'blobRepo' | 'renditionRepo' | 'transformRepo'> {
+function catalogMediaRepos(required: MediaSql & { batchId?: string; publishedOnly?: boolean }): Pick<JiniMediaDependencies, 'mediaRepo' | 'blobRepo' | 'renditionRepo' | 'transformRepo'> {
     const read = <T>(input: { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[] }) => readMediaRows({ ...required, ...input });
     return {
         mediaRepo: {
             async findById(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: 'AND record_key=$4', values: [input.id] }))[0] ?? null; },
             async findBySlug(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: "AND json_extract(payload,'$.slug')=$4", values: [input.slug] }))[0] ?? null; },
-            list: input => read({ ...input, kind: 'media', schema: mediaRecord }),
+            list: input => read({ ...input, kind: 'media', schema: mediaRecord, where: required.publishedOnly ? "AND json_extract(payload,'$.chatBatch') IS NULL" : undefined }),
             async save(record) {
                 const previous = (await read({ kind: 'media', workspaceId: record.workspaceId, schema: mediaRecord, where: 'AND record_key=$4', values: [record.id] }))[0];
                 if (previous && previous.source.sha256 !== record.source.sha256) throw new MediaConflictError({ message: 'Media source is immutable' });
                 const next = previous ? preserveMediaCreator({ record, original: previous }) : record;
-                await saveMediaRow({ ...required, kind: 'media', key: record.id, record: mediaRecord.parse(next) });
+                const canonical = mediaRecord.parse(next);
+                await saveMediaRow({ ...required, kind: 'media', key: record.id,
+                    record: required.batchId && !previous ? { ...canonical, chatBatch: required.batchId } : canonical });
             },
             remove: input => removeMediaRows({ ...required, ...input, kind: 'media', where: 'AND record_key=$4', values: [input.id] }),
         },
@@ -149,7 +194,7 @@ function catalogMediaRepos(required: MediaSql): Pick<JiniMediaDependencies, 'med
  */
 async function readMediaRows<T>(required: MediaSql & { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[] }): Promise<T[]> {
     checkMediaWorkspace(required);
-    const result = await required.db.query({ text: `SELECT payload FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND kind=$3 ${required.where ?? ''} ORDER BY record_key LIMIT 1001`,
+    const result = await required.db.query({ text: `SELECT json_remove(payload,'$.chatBatch') AS payload FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND kind=$3 ${required.where ?? ''} ORDER BY record_key LIMIT 1001`,
         values: [required.context.scope.ownerId, required.workspaceId, required.kind, ...required.values ?? []] });
     if (result.rows.length > 1000) throw new MediaValidationError({ message: 'Media repository collection limit exceeded' });
     return result.rows.map(row => required.schema.parse(JSON.parse(z.string().max(100000).parse(row.payload))));
@@ -160,9 +205,17 @@ function checkMediaWorkspace(required: { context: CallContext; workspaceId: stri
 /** Canonical records support Jini save semantics; transform identities are append-only in SQL.
  * @complexity O(1) indexed upsert. SQL errors propagate to the owning typed media boundary.
  */
-async function saveMediaRow(required: MediaSql & { kind: MediaKind; key: string; record: { workspaceId: string } }): Promise<void> {
+async function saveMediaRow(required: MediaSql & { kind: MediaKind; key: string; record: { workspaceId: string; chatBatch?: string } }): Promise<void> {
     checkMediaWorkspace({ ...required, workspaceId: required.record.workspaceId });
-    const conflict = required.kind === 'transform' ? '' : 'ON CONFLICT(owner_id,workspace_id,kind,record_key) DO UPDATE SET payload=excluded.payload';
+    const update = required.kind === 'media' ? `CASE WHEN json_extract(server_media_record.payload,'$.chatBatch') IS NULL THEN excluded.payload
+        ELSE json_set(excluded.payload,'$.chatBatch',json_extract(server_media_record.payload,'$.chatBatch')) END` : 'excluded.payload';
+    // A provisional row is invisible to Library lists and digest lookup, but still protects its blob.
+    const protectProvisional = required.kind === 'blob' ? `WHERE json_extract(excluded.payload,'$.status') != 'tombstoned' OR NOT EXISTS (
+        SELECT 1 FROM server_media_record as attachment WHERE attachment.owner_id=$1 AND attachment.workspace_id=$2
+        AND attachment.kind='media' AND json_extract(attachment.payload,'$.source.sha256')=$4
+        AND json_extract(attachment.payload,'$.chatBatch') IS NOT NULL)` : '';
+    const conflict = required.kind === 'transform' ? ''
+        : `ON CONFLICT(owner_id,workspace_id,kind,record_key) DO UPDATE SET payload=${update} ${protectProvisional}`;
     await required.db.query({ text: `INSERT INTO server_media_record(owner_id,workspace_id,kind,record_key,payload) VALUES($1,$2,$3,$4,$5) ${conflict}`,
         values: [required.context.scope.ownerId, required.record.workspaceId, required.kind, required.key, JSON.stringify(required.record)] });
 }

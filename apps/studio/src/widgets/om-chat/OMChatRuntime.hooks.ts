@@ -22,6 +22,12 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const [previewSelection, setPreviewSelection] = useState<ChatPaneAgentSelection>(() => pickerSelection({ settings: null, runtimes }));
   const selection = required.sample ? previewSelection : pickerSelection({ settings: required.state.settings, runtimes });
   const change = (next: ChatPaneAgentSelection): void => {
+    // Jini's effort callback includes the model rendered when the menu opened.
+    if (!required.sample && next.reasoning && next.reasoning !== selection.reasoning &&
+        next.agentId === selection.agentId && next.model === selection.model) {
+      void required.session.selectRuntime({ effort: next.reasoning });
+      return;
+    }
     if (required.busy) return;
     const choice = runtimeChoice({ selection: next, runtimes });
     if (!choice) return;
@@ -46,8 +52,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   };
   const effortOptions = selected?.models.find(model => model.id === choice?.model)?.reasoning ?? selected?.reasoningOptions ?? [];
   const changeEffort = (event: import('react').ChangeEvent<HTMLSelectElement>): void => {
-    if (!choice || required.busy) return;
-    void required.session.selectRuntime({ ...choice, effort: event.target.value });
+    void required.session.selectRuntime({ effort: event.target.value });
   };
   const runtimeAccess = useMemo(() => {
     const list = async (input: { rescan: boolean }) => {
@@ -62,6 +67,6 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   return { subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? 'Server models' : selected?.name, model: byok?.id, models: choices },
-    effortOptions, effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents, daemonOnline: required.available,
+    effortOptions, effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents || runtimes.some(runtime => runtime.discoveryPending), daemonOnline: required.available,
     ...runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice }) };
 }

@@ -12,6 +12,7 @@ export interface RunGrantVerifierPort { verify(required: { authorization: string
 /** Fixed local sandbox callbacks. Grant verification and exact route binding precede these effects. */
 export interface SandboxCallbacks {
  context(required: { grant: RunGrantMetadata }): Promise<Outcome<AssistantContext | { mode: 'local-sandbox' }>>;
+ document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  record(required: { grant: RunGrantMetadata; event: RunEvent }): Promise<Outcome<{ recorded: true }>>;
 }
 /** Scope comes only from server-verified run grants. No body can widen authority or answer cards. */
@@ -132,10 +133,24 @@ async function sandboxRequest(required: { request: HttpRequest; callbacks: Sandb
   const result = await required.callbacks.context({ grant: required.grant });
   return { status: result.ok ? 200 : 403, body: result };
  }
+ if (required.request.method === 'GET' && required.request.path.startsWith(prefix + '/context/documents/') && required.grant.capabilities.includes('context')) {
+  return contextDocument({ ...required, segment: required.request.path.slice((prefix + '/context/documents/').length) });
+ }
  if (required.request.method === 'POST' && required.request.path === prefix + '/events' && required.grant.capabilities.includes('events')) {
   return sandboxEvents(required);
  }
  return { status: 403, body: { ok: false, error: { code: 'forbidden', message: 'Sandbox run capability unavailable', retryable: false } } };
+}
+
+/** Only the local agent transport uses this raw response, outside the run context JSON. */
+async function contextDocument(required: { request: HttpRequest; callbacks: SandboxCallbacks; grant: RunGrantMetadata; segment: string }): Promise<HttpResponse> {
+ const id = operationId(required);
+ if (!id.ok) return { status: 400, body: id };
+ if (!required.callbacks.document) return { status: 403, body: notImplemented({ operation: 'server.om.context.document' }) };
+ const result = await required.callbacks.document({ grant: required.grant, assetId: id.value, signal: required.request.signal });
+ if (!result.ok) return { status: 403, body: result };
+ return { status: 200, body: Buffer.from(result.value.bytes), contentType: result.value.contentType,
+  headers: { 'content-length': String(result.value.bytes.byteLength) } };
 }
 
 /** Event payload parsing stays lazy and follows exact route/capability admission. */

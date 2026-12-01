@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto';
 import { computeBlobStorageKey, withSha256Lock } from '@jini-ai/cms/media';
 import type { BlobStorePort as JiniBlobStorePort } from '@jini-ai/cms/media';
 import type { Scope, ObserverPort } from '@open-marketing/contracts';
-import { digestSchema } from '@open-marketing/contracts';
+import { chatImageMaxBytes, digestSchema } from '@open-marketing/contracts';
 import type { BlobStorePort } from './ports.js';
 import { boundary } from './boundary.js';
 import { checkContext, checkStorageKey, fail, success } from './validation.js';
 
 /** Bound wrapper reuses Jini putIfAbsent; never deletes shared content on a failed/ambiguous write.
- * Host owns the injected store, filesystem root and GC authority. @complexity O(bytes), max 25 MB.
+ * Host owns the injected store, filesystem root and GC authority. @complexity O(bytes), max 25 MiB.
  * @example createJiniBlobStore({ scope, store: new LocalFsBlobStore({ rootDir }) })
  */
 export function createJiniBlobStore(required: { scope: Scope; store: JiniBlobStorePort }, optional?: { observer?: ObserverPort }): BlobStorePort {
@@ -19,7 +19,7 @@ export function createJiniBlobStore(required: { scope: Scope; store: JiniBlobSto
       const blob = input.input;
       if (blob?.workspaceId !== required.scope.workspaceId) return fail({ code: 'forbidden', message: 'Blob scope mismatch' });
       if (!digestSchema.safeParse(blob.sha256).success || !(blob.bytes instanceof Uint8Array)) return fail({ code: 'invalid_input', message: 'Invalid blob' });
-      if (blob.bytes.byteLength < 1 || blob.bytes.byteLength > 25_000_000) return fail({ code: 'limit_exceeded', message: 'Blob size exceeds limit' });
+      if (!blob.bytes.byteLength || blob.bytes.byteLength > chatImageMaxBytes) return fail({ code: 'limit_exceeded', message: 'Blob size exceeds limit' });
       const bytes = new Uint8Array(blob.bytes);
       if (createHash('sha256').update(bytes).digest('hex') !== blob.sha256) return fail({ code: 'invalid_input', message: 'Blob digest mismatch' });
       const storageKey = computeBlobStorageKey(blob);
@@ -59,8 +59,8 @@ export function createJiniBlobStore(required: { scope: Scope; store: JiniBlobSto
   };
 }
 
-/** Refuse truncated or hash-mismatched content, including torn create-only writes left by upstream. @complexity O(bytes), <=25 MB. */
+/** Refuse truncated or hash-mismatched content, including torn create-only writes left by upstream. @complexity O(bytes), <=25 MiB. */
 function validBytes(required: { bytes: Uint8Array; digest: string }): boolean {
-  if (!(required.bytes instanceof Uint8Array) || required.bytes.byteLength < 1 || required.bytes.byteLength > 25_000_000) return false;
+  if (!(required.bytes instanceof Uint8Array) || !required.bytes.byteLength || required.bytes.byteLength > chatImageMaxBytes) return false;
   return createHash('sha256').update(required.bytes).digest('hex') === required.digest;
 }

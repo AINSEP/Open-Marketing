@@ -36,6 +36,15 @@ describe("Apple bounded reads", () => {
     const f = fixture(); f.state.response = () => Response.json({ result: { acls: [{ ...account, private: "synthetic-secret" }] } });
     const result = await f.invoke(); expect(result.ok).toBe(true); expect(JSON.stringify(result)).not.toContain("synthetic-secret");
   });
+  it("rejects invalid UTF-8 in Apple JSON and preserves multilingual ad-account names", async () => {
+    const name = "東京 São Paulo";
+    const payload = JSON.stringify({ result: { acls: [{ ...account, adAccount: { ...account.adAccount, name } }] } });
+    const f = fixture();
+    f.state.response = () => new Response(Buffer.from(payload.replace(name, "badÿ"), "latin1"));
+    expect(await f.invoke()).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+    f.state.response = () => new Response(payload);
+    expect(await f.invoke()).toMatchObject({ ok: true, value: { data: { items: [{ adAccount: { name } }] } } });
+  });
   it.each([{}, { kind: "list_campaigns", limit: 101 }, { kind: "list_campaigns", offset: -1 }, { kind: "list_accounts", url: "https://foreign.example" }, { kind: "report", startDate: "2026-10-22", endDate: "2026-10-23" }])("rejects invalid command %# before credential access", async command => {
     const f = fixture(); expect(await f.invoke({ command })).toMatchObject({ ok: false, error: { code: "invalid_input" } }); expect(f.credentialCalls).toEqual([]); expect(f.calls).toEqual([]);
   });

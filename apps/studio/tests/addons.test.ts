@@ -238,6 +238,18 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   expect(uninstall).toHaveBeenCalledTimes(1); uninstall.mockRestore();
 });
 
+it('enabled Agent Plugin can still show vendor tools unavailable', async () => {
+  const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
+  const row = { id: 'sample-key-service', kind: 'agent-plugin' as const, name: 'Sample key service', description: 'Fixture', version: '1.0.0', revision: '1', enabled: true, admitted: false };
+  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, async list() { return { ok: true, value: { items: [row], cursor: null } }; } } };
+  render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  const service = within(await screen.findByRole('listitem', { name: row.name }));
+  expect(service.getByRole('switch', { name: 'Enable ' + row.name, checked: true })).toBeDefined();
+  expect(service.getByText('Enabled')).toBeDefined();
+  expect(service.getByText('Vendor tools unavailable')).toBeDefined();
+  expect(await service.findByRole('button', { name: 'Connect ' + row.name })).toBeDefined();
+});
+
 it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab return', async kind => {
   const host = testRuntime();
   const sample = createSampleStudioApi({ runtime: host.runtime });
@@ -365,17 +377,26 @@ it.each([
   } finally { navigation.dispose(); host.dispose(); window.location.hash = ''; }
 });
 
-it('finds installed agent plugins by name or package ID', async () => {
+it('renders declared package display names verbatim and finds them by name or package ID', async () => {
   const { runtime } = testRuntime();
-  render(createElement(IntegrationsPage, { api: createSampleStudioApi({ runtime }), runtime }));
+  const sample = createSampleStudioApi({ runtime });
+  const addons = sample.addons!;
+  const api: StudioApiPort = { ...sample, addons: { ...addons, async list(input) {
+    const result = await addons.list(input);
+    if (!result.ok) return result;
+    return { ok: true, value: { ...result.value, items: result.value.items.map(item => ({ ...item,
+      name: item.id === 'sample-key-service' ? item.id : item.name })) } };
+  } } };
+  render(createElement(IntegrationsPage, { api, runtime }));
   fireEvent.click(screen.getByRole('tab', { name: 'Installed' }));
-  await screen.findByRole('listitem', { name: 'Sample OAuth Service' });
+  await screen.findByRole('listitem', { name: 'Sample OAuth service' });
+  expect(screen.getByRole('listitem', { name: 'Sample Key Service' })).toBeDefined();
   const search = screen.getByRole('searchbox', { name: 'Search add-ons' });
   fireEvent.change(search, { target: { value: 'SAMPLE OAUTH SERVICE' } });
-  expect(screen.getByRole('listitem', { name: 'Sample OAuth Service' })).toBeDefined();
+  expect(screen.getByRole('listitem', { name: 'Sample OAuth service' })).toBeDefined();
   expect(screen.queryByRole('listitem', { name: 'Sample Key Service' })).toBeNull();
   fireEvent.change(search, { target: { value: 'sample-oauth-service' } });
-  expect(screen.getByRole('listitem', { name: 'Sample OAuth Service' })).toBeDefined();
+  expect(screen.getByRole('listitem', { name: 'Sample OAuth service' })).toBeDefined();
   expect(screen.queryByRole('listitem', { name: 'Sample Key Service' })).toBeNull();
   expect(search.getAttribute('placeholder')).toBe('Search by name, description, or package ID');
 });

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { it, expect, vi } from 'vitest';
 import { MediaImportValidationError } from '@jini-ai/cms/media/import';
+import { chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import { createImageInspectionAdapter, createJiniGuardedAssetImport, createJiniMediaAdapter, createMemoryImageInspection, createMemoryGuardedAssetImport, createMediaLibrary } from '../index.js';
 import { bytes, context, digest, foreignContext, provenance, serviceFixture, value } from './fixtures.js';
 import { imageResponse, importFixture, sourceUrl } from './import-fixture.js';
@@ -128,12 +129,36 @@ it('direct image uploads reject ZIP, GIF, oversize and unsafe names before stora
   for (const input of [
     { bytes: new Uint8Array([80, 75, 3, 4]), filename: 'archive.zip' },
     { bytes: new TextEncoder().encode('GIF89a'), filename: 'image.gif' },
-    { bytes: new Uint8Array(25_000_001), filename: 'large.png' },
+    { bytes: new Uint8Array(chatImageMaxBytes + 1), filename: 'large.png' },
     { bytes, filename: 'bad\0name.png' },
   ]) expect((await fixture.port.upload({ context, contentTypes: chatTypes, ...input })).ok).toBe(false);
   expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: 'workspace' })).toEqual([]);
   expect(await fixture.config.dependencies.blobRepo.list({ workspaceId: 'workspace' })).toEqual([]);
   expect(fixture.requests).toEqual([]);
+});
+
+it('admits guarded documents at 10 MiB and refuses empty, oversized, and renamed executable bytes', async () => {
+  const fixture = importFixture();
+  const upload = { context, kind: 'document' as const, contentTypes: chatTypes };
+  const encode = new TextEncoder();
+  for (const [filename, contents] of [
+    ['empty.txt', ''], ['program.exe', 'plain text'], ['renamed.txt', 'MZ\0fixture'],
+    ['renamed.md', '#!/bin/sh\n'], ['renamed.pdf', 'MZ executable'], ['bad.json', '{'],
+  ]) {
+    expect(await fixture.port.upload({ ...upload, filename, bytes: encode.encode(contents) })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  }
+  expect(await fixture.port.upload({ ...upload, filename: 'large.csv', bytes: new Uint8Array(chatDocumentMaxBytes + 1) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+  expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: context.scope.workspaceId })).toEqual([]);
+  const bytesAtCap = new Uint8Array(chatDocumentMaxBytes).fill(97);
+  const first = value({ outcome: await fixture.port.upload({ ...upload, filename: 'private.markdown', bytes: bytesAtCap }) });
+  const second = value({ outcome: await fixture.port.upload({ ...upload, filename: 'same-bytes.txt', bytes: bytesAtCap }) });
+  expect(first.record).toMatchObject({ kind: 'document', originalFilename: 'private.markdown', source: { contentType: 'text/markdown' } });
+  expect(second.record.id).not.toBe(first.record.id);
+  expect(second.blob.sha256).toBe(first.blob.sha256);
+  expect(await fixture.config.dependencies.blobStore.get({ storageKey: first.blob.storageKey })).toEqual(bytesAtCap);
+  const media = createJiniMediaAdapter({ scope: context.scope, dependencies: fixture.config.dependencies });
+  expect(await media.read({ context, assetId: first.record.id, maxBytes: chatImageMaxBytes })).toMatchObject({ ok: false });
+  expect(await media.read({ context: foreignContext, assetId: first.record.id, maxBytes: chatImageMaxBytes, includeDocuments: true })).toMatchObject({ ok: false });
 });
 it.each(['adapter', 'memory'] as const)('direct image admission rejects animation/over-edge inputs and deduplicates concurrent uploads / %s', async adapter => {
   const fixture = importFixture();

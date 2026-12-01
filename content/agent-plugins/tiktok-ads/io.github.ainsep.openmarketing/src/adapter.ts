@@ -133,14 +133,15 @@ async function dispatch(required: { dependencies: Dependencies; prepared: Prepar
 /** Valid acceptance is distinct from observed operational state. O(b+n), bounded result. */
 async function decodeResult(required: { dependencies: Dependencies; prepared: Prepared; response: Outcome<unknown> }, optional?: CallOptions): Promise<Outcome<TikTokResult>> {
   const { prepared, response } = required;
+  const selection = { command: prepared.call.request };
+  if (isTikTokRead(selection)) {
+    if (!response.ok) return response;
+    const read = decodeTikTokRead({ input: response.value, command: selection.command, accountId: prepared.call.accountId });
+    return read.ok ? { ok: true, value: resultValue({ prepared, data: read.value }) } : read;
+  }
   if (!response.ok) {
     const failed = uncertainFailure({ response });
     return failed.ok ? uncertain({ prepared }) : failed;
-  }
-  const selection = { command: prepared.call.request };
-  if (isTikTokRead(selection)) {
-    const read = decodeTikTokRead({ input: response.value, command: selection.command, accountId: prepared.call.accountId });
-    return read.ok ? { ok: true, value: resultValue({ prepared, data: read.value }) } : read;
   }
   const ack = decodeTikTokAcknowledgement({ input: response.value });
   if (!ack.ok) return uncertain({ prepared });

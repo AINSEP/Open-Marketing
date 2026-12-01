@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { appleSearchAdsTools } from "../src/index.js";
 
+it("Apple advertises v1 ad-account reads", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../../plugin.json", import.meta.url), "utf8"));
+  expect(manifest.description).toContain("ad-account and campaign reads");
+});
+
 it("advertises only two native reads with no capability declarations and keeps deployment metadata disabled", () => {
   const manifest = JSON.parse(readFileSync(new URL("../../plugin.json", import.meta.url), "utf8"));
   const capabilities = JSON.parse(readFileSync(new URL("../capabilities.json", import.meta.url), "utf8"));

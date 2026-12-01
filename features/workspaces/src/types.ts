@@ -1,10 +1,8 @@
 import type { CallContext, CallOptions, Outcome, Scope } from "@open-marketing/contracts";
 /** Opaque authenticated session handle resolved by the server identity adapter. */
 export type SessionReference = { readonly sessionId: string };
-/** Binding identity is local to its full scope. This contract has no vendor discriminator, so
- * externalAccountId is unique within the workspace; different connections cannot silently rebind it.
- */
-export type AccountBinding = { readonly id: string; readonly scope: Scope; readonly connectionId: string; readonly externalAccountId: string };
+/** External IDs are unique per plugin and workspace. A legacy orphan has no plugin identity. */
+export type AccountBinding = { readonly id: string; readonly scope: Scope; readonly connectionId: string; readonly externalAccountId: string; readonly pluginId?: string };
 /** Verified server identity. sessionId must equal the requested reference. */
 export type VerifiedIdentity = { readonly ownerId: string; readonly sessionId: string };
 /** Owner/workspace authentication independent of agent claims. */

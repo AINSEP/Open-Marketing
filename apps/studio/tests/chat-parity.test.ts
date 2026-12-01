@@ -4,13 +4,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage } from '@open-marketing/contracts';
+import { chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
+import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef } from '@open-marketing/contracts';
 import { useOMChatPane, savedMessages } from '../src/widgets/om-chat/OMChatPane.hooks.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
 import { approvalSummary } from '../src/widgets/om-chat/approval-summary.rules.js';
 import { usageEvents } from '../src/features/chat-run/index.js';
+import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import { getAgentDef } from '@jini-ai/agent-runtime';
 import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
 import { testStudio } from './support/studio.js';
@@ -193,6 +195,102 @@ it('sends a message written during a model save once the save finishes', async (
   } finally { host.dispose(); }
 });
 
+it('saves a back-to-back model and effort on the latest model before sending', async () => {
+  const host = testStudio(), config = cliStatus(), writes: AssistantSettings[] = [], launched: AssistantSettings[] = [];
+  const options = [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }];
+  const cli = config.runtimes!.find(runtime => runtime.mode === 'cli' && runtime.available)!;
+  config.runtimes = [{ ...cli, models: [...cli.models.map(model => ({ ...model, reasoning: options })), { id: 'next-model', label: 'Next model', reasoning: options }] }];
+  config.settings = { ...config.settings, mode: 'cli', provider: cli.provider, runtimeId: cli.runtimeId, model: cli.models[0].id, effort: 'low' };
+  config.ready = true; config.status = 'ready';
+  type SettingsResult = Awaited<ReturnType<NonNullable<typeof host.props.api.settings>>>;
+  const inventory = Promise.withResolvers<SettingsResult>();
+  const modelSave = Promise.withResolvers<SettingsResult>(), effortSave = Promise.withResolvers<SettingsResult>();
+  host.props.api.settings = async () => ({ ok: true, value: config });
+  host.props.api.setSettings = async ({ settings }) => { writes.push(settings); return writes.length === 1 ? modelSave.promise : effortSave.promise; };
+  host.props.api.start = async () => {
+    launched.push(host.props.session.getSnapshot().settings!.settings);
+    return { ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: false } };
+  };
+  try {
+    await host.props.session.refresh();
+    host.props.api.settings = () => inventory.promise;
+    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const { selection, onSelectionChange } = view.result.current.pane;
+    act(() => {
+      onSelectionChange!({ ...selection!, model: 'next-model' });
+      onSelectionChange!({ ...selection!, reasoning: 'high' });
+    });
+    const send = host.props.session.send({ text: 'Use the final selection' });
+    expect(writes.map(row => [row.model, row.effort])).toEqual([['next-model', 'low']]);
+    expect(launched).toEqual([]);
+    await act(async () => { modelSave.resolve({ ok: true, value: { ...config, settings: writes[0] } }); });
+    expect(writes.map(row => [row.model, row.effort])).toEqual([['next-model', 'low'], ['next-model', 'high']]);
+    expect(launched).toEqual([]);
+    await act(async () => { effortSave.resolve({ ok: true, value: { ...config, settings: writes[1] } }); await send; });
+    await act(async () => { inventory.resolve({ ok: true, value: config }); });
+    expect(launched).toEqual([writes[1]]);
+    expect(view.result.current.pane.selection).toMatchObject({ model: 'next-model', reasoning: 'high' });
+  } finally { host.dispose(); }
+});
+
+it('keeps a search-only active title and applies the durable rename despite stale history', async () => {
+  const host = testStudio(), user = userEvent.setup();
+  const saved = { conversationId: 'found', title: 'Search-only chat', createdAt: 100, updatedAt: 100 };
+  const other = { ...saved, conversationId: 'other', title: 'Other chat' };
+  const renamed = { ...saved, title: 'Accepted normalized title', updatedAt: 200 };
+  host.props.api.settings = async () => ({ ok: true, value: status() });
+  host.props.api.conversations = async input => ({ ok: true, value: { items: input.query ? [saved] : [other], cursor: null } });
+  host.props.api.conversation = async () => ({ ok: true, value: { conversation: saved, messages: [], cursor: null } });
+  host.props.api.renameConversation = vi.fn(async () => {
+    host.props.api.conversations = async () => ({ ok: true, value: { items: [saved, other], cursor: null } });
+    return { ok: true as const, value: renamed };
+  });
+  host.props.api.deleteConversation = async () => ({ ok: true, value: { deleted: true } });
+  try {
+    await host.props.session.refresh();
+    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await user.type(screen.getByPlaceholderText('Search conversations'), 'Search-only');
+    await user.click(await screen.findByTestId('conversation-select-found'));
+    const titleControls = within(view.container.querySelector<HTMLElement>('.jini-chat-pane__heading')!);
+    const active = await titleControls.findByRole('button', { name: 'Rename chat' });
+    expect(active.textContent).toBe(saved.title);
+    await user.click(active);
+    const title = screen.getByRole('textbox', { name: 'Rename chat' });
+    fireEvent.change(title, { target: { value: 'My requested title' } });
+    fireEvent.keyDown(title, { key: 'Enter' });
+    expect(await screen.findByText(renamed.title)).toBeDefined();
+    expect(host.props.api.renameConversation).toHaveBeenCalledWith({ conversationId: saved.conversationId, title: 'My requested title' });
+    expect(host.props.session.getSnapshot().conversations.find(row => row.conversationId === saved.conversationId)?.title).toBe(renamed.title);
+    await act(async () => { await host.props.session.deleteConversation({ conversationId: saved.conversationId }); });
+    expect(host.props.session.getSnapshot().activeConversation).toBeNull();
+    await act(async () => { await host.props.session.selectConversation({ conversationId: saved.conversationId }); });
+    await act(async () => { await host.props.session.newConversation(); });
+    expect(host.props.session.getSnapshot().activeConversation).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it.each(['ready', 'failed'] as const)('shows history loading then %s while CLI inventory is pending', async result => {
+  const host = testStudio(), user = userEvent.setup();
+  const list = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.conversations>>>>();
+  const inventory = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.settings>>>>();
+  host.props.api.conversations = () => list.promise;
+  host.props.api.settings = () => inventory.promise;
+  try {
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    expect(screen.getByText('Loading chat history…')).toBeDefined();
+    expect(screen.queryByText('No conversations yet')).toBeNull();
+    await act(async () => {
+      list.resolve(result === 'ready'
+        ? { ok: true, value: { items: [{ conversationId: 'saved', title: 'Saved while scanning', createdAt: 100, updatedAt: 100 }], cursor: null } }
+        : { ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: false } });
+    });
+    expect(screen.getByText(result === 'ready' ? 'Saved while scanning' : 'Chat history could not be loaded.')).toBeDefined();
+    expect(host.props.session.getSnapshot().settings).toBeNull();
+  } finally { inventory.resolve({ ok: true, value: cliStatus() }); host.dispose(); }
+});
+
 it('keeps unconnected vendors browsable with a connection explanation while sending remains disabled', async () => {
   const host = testStudio(); const config = status();
   config.ready = false; config.status = 'disconnected'; config.runtimes = config.runtimes!.map(item => ({ ...item, available: false, authStatus: 'missing', diagnostic: 'Connect in Integrations' }));
@@ -215,7 +313,8 @@ it('deduplicates enabled plugin context and removes it without granting any tool
     const view = renderHook(() => useOMChatPane({ ...host.props, sample: true, available: true, open: true, toggle() {} }));
     await act(async () => {});
     const item = view.result.current.pane.composerSlots!.discoveryGroups![0].items[0];
-    await act(async () => { await view.result.current.pane.composerSlots!.onDiscoverySelect!({ item, source: 'plus' }); });
+    expect(item.insertText).toBe('');
+    await act(async () => { await view.result.current.pane.composerSlots!.onDiscoverySelect!({ item, source: 'slash' }); });
     await act(async () => { await view.result.current.pane.composerSlots!.onDiscoverySelect!({ item, source: 'plus' }); });
     expect(view.result.current.selectedPlugins).toHaveLength(1);
     await act(async () => { view.result.current.selectedPlugins[0].remove(); });
@@ -430,13 +529,62 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
   await host.props.session.refresh(); const user = userEvent.setup();
   render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
   await user.click(screen.getByRole('button', { name: 'Choose AI runtime' }));
-  expect(screen.getByRole('radio', { name: /OpenCode/ }).textContent).toContain('native-tool OFF');
-  expect(screen.getByRole('radio', { name: /OpenCode/ }).textContent).toContain('Sign-in required');
+  expect(screen.getByRole('radio', { name: /OpenCode/ }).textContent).toMatch(/sign-in required/i);
+  expect(pickerAgents({ runtimes: config.runtimes!, selection: { agentId: 'opencode' } }).find(row => row.id === 'opencode'))
+    .toMatchObject({ authStatus: 'missing', diagnostic: 'Required native-tool OFF policy is unsupported.' });
   await user.click(screen.getByRole('radio', { name: /Gemini \(Antigravity\)/ }));
   await user.hover(screen.getAllByRole('button', { name: 'Full computer access' })[0]);
   await vi.waitFor(() => expect(document.querySelector('.info-tip-bubble')?.textContent).toBe(config.runtimes!.find(item => item.runtimeId === 'antigravity')!.notice));
   expect(host.props.session.getSnapshot().settings?.ready).toBe(false);
  } finally { host.dispose(); }
+});
+
+it('shows restricted CLI full access off and read-only while preserving scanning precedence', async () => {
+  const host = testStudio(), user = userEvent.setup(), config = cliStatus();
+  const cli = config.runtimes!.find(runtime => runtime.mode === 'cli' && runtime.available)!;
+  config.settings = { ...config.settings, mode: 'cli', provider: cli.provider, runtimeId: cli.runtimeId, model: cli.models[0].id, effort: 'high' };
+  host.props.api.settings = async () => ({ ok: true, value: config });
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    await user.click(screen.getByRole('button', { name: 'Chat settings' }));
+    await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
+    const master = screen.getByRole<HTMLInputElement>('switch', { name: 'Full CLI access' });
+    expect(master.checked).toBe(false);
+    expect(master.disabled).toBe(true);
+    expect(screen.getByText(/Local CLI runs use a read-only sandbox/)).toBeDefined();
+    const scanning = pickerAgents({ runtimes: [{ ...cli, authStatus: 'missing', discoveryPending: true, diagnostic: 'Login unavailable' }], selection: { agentId: cli.runtimeId! } });
+    expect(scanning[0]).toMatchObject({ discoveryPending: true, authStatus: 'unknown', version: 'Scanning…' });
+    const scanned = pickerAgents({ runtimes: [{ ...cli, authStatus: 'missing', diagnostic: 'Login unavailable' }], selection: { agentId: cli.runtimeId! } });
+    expect(scanned[0].authStatus).toBe('missing');
+  } finally { host.dispose(); }
+});
+
+it('displays the shared categorized CLI failure when terminal usage is present', async () => {
+  const host = testStudio();
+  host.props.api.start = async () => ({ ok: true, value: { runId: 'cli-run', mode: 'cli', status: 'pending', expiresAt: 61000 } });
+  host.props.api.events = async function* () {
+    yield { ok: true, value: { protocolVersion: 1, eventId: 'cli-error', runId: 'cli-run', sequence: 1, correlationId: 'correlation',
+      traceId: 'trace', kind: 'error', payload: { code: 'unavailable', category: 'login_required', usage: { inputTokens: 12 } } } };
+  };
+  try {
+    await host.props.session.send({ text: 'Check CLI login' });
+    expect(host.props.session.getSnapshot()).toMatchObject({ status: 'unavailable',
+      notice: 'The selected CLI needs sign-in. Sign in with that CLI in your terminal.' });
+  } finally { host.dispose(); }
+});
+
+it('normalizes native success and generic error with bounded reported usage', () => {
+  const event = { protocolVersion: 1, eventId: 'native-terminal', runId: 'cli-run', sequence: 1,
+    correlationId: 'correlation', traceId: 'trace' };
+  const usage = { inputTokens: 12, outputTokens: 4 };
+  for (const [kind, fields] of [['ended', {}], ['error', { code: 'unavailable' }]] as const) {
+    const payload = { ...fields, usage };
+    expect(parseStudioEvent({ input: { ...event, kind, payload } })).toMatchObject({
+      ok: true, value: { event: { kind, payload }, payload: { type: 'status', text: '' } },
+    });
+    expect(parseStudioEvent({ input: { ...event, kind, payload: { ...fields, usage: { inputTokens: -1 } } } }).ok).toBe(false);
+  }
 });
 
 it('Jini normalization cannot turn a selected server-model path into a different CLI', async () => {
@@ -462,42 +610,273 @@ it('the only full-access-only runtime stays OFF when Jini normalizes an empty se
  } finally { host.dispose(); }
 });
 
-for (const mode of ['model', 'cli'] as const) it(mode + ' wires Jini uploads and rejects unsupported files before upload', async () => {
+for (const mode of ['model', 'cli'] as const) it(mode + ' preflights the entire attachment selection and keeps the approved file sizes', async () => {
  const host = testStudio(); const config = status();
  config.settings = { ...config.settings, mode };
- const upload = vi.fn(async ({ file }: { file: File }) => ({ ok: true as const, value: { path: 'asset', name: file.name, kind: 'image' as const, size: file.size } }));
+ const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
  host.props.api.attachments = { upload };
  host.props.api.settings = async () => ({ ok: true, value: config });
  try {
   await host.props.session.refresh();
   const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
   const uploader = view.result.current.pane.uploadAttachments!;
-  const screenshot = new File([new Uint8Array(2_000_000)], 'shot.png', { type: 'image/png' });
-  expect(await uploader([screenshot])).toEqual([{ path: 'asset', name: 'shot.png', kind: 'image', size: 2_000_000 }]);
+  const screenshot = new File([new Uint8Array(chatImageMaxBytes)], 'shot.png', { type: 'image/png' });
+  const document = new File([new Uint8Array(chatDocumentMaxBytes)], 'notes.markdown');
+  expect(await uploader([screenshot, document])).toEqual([screenshot, document].map(file => attachmentReference({ file })));
   upload.mockClear();
-  await expect(uploader([screenshot, new File(['text'], 'notes.txt', { type: 'text/plain' })])).rejects.toThrow('Other files are not supported yet');
-  await expect(uploader([new File([new Uint8Array(25_000_001)], 'huge.png', { type: 'image/png' })])).rejects.toThrow('25 MB');
+  await expect(uploader([document, new File(['inert'], 'unsupported.exe')])).rejects.toThrow('Attach a PNG');
+  await expect(uploader([new File([new Uint8Array(chatImageMaxBytes + 1)], 'huge.png', { type: 'image/png' })])).rejects.toThrow('25 MiB');
+  await expect(uploader([new File([new Uint8Array(chatDocumentMaxBytes + 1)], 'huge.pdf')])).rejects.toThrow('10 MiB');
+  await expect(uploader([new File([], 'empty.csv')])).rejects.toThrow('at least one byte');
   expect(upload).not.toHaveBeenCalled(); view.unmount();
  } finally { host.dispose(); }
 });
-for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages a removable Jini preview through the attachment dropdown', async () => {
+function imageFiles(required: { count: number; prefix: string }): File[] {
+ return Array.from({ length: required.count }, (_, index) => new File(['image'], required.prefix + index + '.png', { type: 'image/png' }));
+}
+function fileTransfer(required: { files: File[] }) {
+ return { files: required.files, types: ['Files'], items: required.files.map(file => ({ kind: 'file', type: file.type, getAsFile: () => file })) };
+}
+function attachmentReference(required: { file: File }): ChatAttachmentRef {
+ return { path: required.file.name, name: required.file.name, kind: chatDocumentExtension.test(required.file.name) ? 'file' : 'image', size: required.file.size };
+}
+for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages four images and refuses the fifth before upload until a chip is removed', async () => {
  const host = testStudio(); const user = userEvent.setup();
+ const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
  host.props.api.settings = async () => ({ ok: true, value: status() });
  host.props.api.addons!.list = async () => ({ ok: true, value: { items: [], cursor: null } });
- host.props.api.attachments = { upload: async ({ file }) => ({ ok: true, value: { path: 'asset', name: file.name, kind: 'image', size: file.size } }) };
+ host.props.api.attachments = { upload };
+ const add = async (input: { files: File[] }) => {
+  if (intake === 'picker') await user.upload(screen.getByTestId('composer-attachment-input'), input.files);
+  if (intake === 'paste') fireEvent.paste(screen.getByRole('textbox'), { clipboardData: fileTransfer(input) });
+  if (intake === 'drop') fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), { dataTransfer: fileTransfer(input) });
+ };
  try {
   await host.props.session.refresh();
   render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
   await user.click(await screen.findByRole('button', { name: 'Add context' }));
   await user.click(screen.getByRole('menuitem', { name: 'Attach files' }));
-  const file = new File(['image'], 'shot.png', { type: 'image/png' });
-  const transfer = { files: [file], types: ['Files'], items: [{ kind: 'file', type: file.type, getAsFile: () => file }] };
-  if (intake === 'picker') await user.upload(screen.getByTestId('composer-attachment-input'), file);
-  if (intake === 'paste') fireEvent.paste(screen.getByRole('textbox'), { clipboardData: transfer });
-  if (intake === 'drop') fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), { dataTransfer: transfer });
-  await user.click(await screen.findByRole('button', { name: 'Remove shot.png' }));
-  expect(screen.queryByTestId('composer-attachment-tray')).toBeNull();
+  const files = imageFiles({ count: 5, prefix: 'shot' });
+  await add({ files: files.slice(0, 4) });
+  expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(4);
+  await add({ files: files.slice(4) });
+  expect(await screen.findByText('Attach at most four images.')).toBeDefined();
+  expect(upload).toHaveBeenCalledTimes(4);
+  await user.click(screen.getByRole('button', { name: 'Remove shot0.png' }));
+  await add({ files: files.slice(4) });
+  expect(await screen.findByRole('button', { name: 'Remove shot4.png' })).toBeDefined();
+  expect(screen.getAllByTestId('attachment-chip')).toHaveLength(4);
+  expect(upload).toHaveBeenCalledTimes(5);
  } finally { host.dispose(); }
+});
+
+it('shares ten document slots across picker, paste and drop and sends an attachment-only turn', async () => {
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
+  const user = userEvent.setup(), start = vi.spyOn(host.props.api, 'start');
+  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
+  host.props.api.attachments = { upload };
+  const files = ['pdf', 'csv', 'txt', 'md', 'markdown', 'json', 'csv', 'txt', 'md', 'json', 'pdf']
+    .map((extension, index) => new File(['fixture bytes'], 'document-' + index + '.' + extension));
+  const drop = (input: { files: File[] }) => fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), { dataTransfer: fileTransfer(input) });
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    await user.click(await screen.findByRole('button', { name: 'Add context' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Attach files' }));
+    await user.upload(screen.getByTestId('composer-attachment-input'), files.slice(0, 4));
+    await screen.findByRole('button', { name: 'Remove document-3.md' });
+
+    drop({ files: [files[4], new File(['inert'], 'blocked.exe')] });
+    await screen.findByText(/Attach a PNG/);
+    expect(upload).toHaveBeenCalledTimes(4);
+    expect(screen.getAllByTestId('attachment-chip')).toHaveLength(4);
+
+    fireEvent.paste(screen.getByRole('textbox'), { clipboardData: fileTransfer({ files: files.slice(4, 7) }) });
+    await screen.findByRole('button', { name: 'Remove document-6.csv' });
+    drop({ files: files.slice(7, 10) });
+    await screen.findByRole('button', { name: 'Remove document-9.json' });
+    drop({ files: files.slice(10) });
+    await screen.findByText('Attach at most ten files.');
+    expect(upload).toHaveBeenCalledTimes(10);
+    await user.click(screen.getByRole('button', { name: 'Remove document-0.pdf' }));
+    drop({ files: files.slice(10) });
+    await screen.findByRole('button', { name: 'Remove document-10.pdf' });
+    expect(screen.getAllByTestId('attachment-chip')).toHaveLength(10);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Server reply');
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.objectContaining({ text: expect.stringMatching(/review the attached file/i) }),
+      attachments: files.slice(1).map(file => attachmentReference({ file })),
+    }));
+  } finally { host.completion.resolve(); host.dispose(); }
+});
+
+it('rolls back only the failed selection even when its first upload acknowledgement is lost', async () => {
+  const host = testStudio();
+  const uploads: { batchId: string | null; kind: string | null }[] = [], cleaned: string[] = [];
+  const api = createHttpStudioApi({ baseUrl: 'http://localhost', runtime: host.props.runtime, observer: { observe() {} },
+    async fetch(url, init) {
+      if (init?.method === 'DELETE') {
+        cleaned.push(JSON.parse(String(init.body)).batchId);
+        return Response.json({ ok: true, value: { rolledBack: true } });
+      }
+      const { searchParams } = new URL(String(url));
+      uploads.push({ batchId: searchParams.get('batch'), kind: searchParams.get('kind') });
+      expect(init?.signal?.aborted).toBe(false);
+      const file = init?.body as File;
+      if (file.name === 'lost.txt') throw new Error('Fixture lost the response');
+      if (file.name === 'rejected.pdf') return Response.json({ ok: false,
+        error: { code: 'invalid_input', message: 'Fixture rejected the document.', retryable: false } }, { status: 400 });
+      return Response.json({ ok: true, value: attachmentReference({ file }) });
+    } });
+  host.props.api.attachments = api.attachments;
+  try {
+    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const upload = view.result.current.pane.uploadAttachments!;
+    const [kept, partial, rejected, lost, skipped] = ['kept.txt', 'partial.csv', 'rejected.pdf', 'lost.txt', 'skipped.md']
+      .map(name => new File(['fixture'], name));
+    await expect(upload([kept])).resolves.toEqual([attachmentReference({ file: kept })]);
+    await expect(upload([partial, rejected])).rejects.toThrow('Fixture rejected the document.');
+    await expect(upload([lost, skipped])).rejects.toThrow('outcome unknown');
+    expect(uploads).toHaveLength(4);
+    expect(uploads.map(upload => upload.kind)).toEqual(Array(4).fill('document'));
+    const [first, second, sameSelection, third] = uploads.map(upload => upload.batchId);
+    expect(new Set([first, second, third]).size).toBe(3);
+    expect(sameSelection).toBe(second);
+    expect(cleaned).toEqual([second, third]);
+  } finally { host.dispose(); }
+});
+
+it('deletes the whole upload batch when the first success response has no attachment reference', async () => {
+  const host = testStudio();
+  const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+    if (init?.method === 'DELETE') {
+      expect(init.signal?.aborted).toBe(false);
+      return Response.json({ ok: true, value: { rolledBack: true } });
+    }
+    return Response.json({ ok: true, value: {} });
+  });
+  host.props.api.attachments = createHttpStudioApi({
+    baseUrl: 'http://localhost', runtime: host.props.runtime, fetch, observer: { observe() {} },
+  }).attachments;
+  try {
+    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    await act(async () => {
+      await expect(view.result.current.pane.uploadAttachments!([new File(['fixture'], 'first.txt')])).rejects.toThrow('Boundary validation failed');
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [[uploadUrl, upload], [deleteUrl, rollback]] = fetch.mock.calls;
+    const batchId = new URL(String(uploadUrl)).searchParams.get('batch');
+    expect(upload?.method).toBe('POST');
+    expect(batchId).toEqual(expect.any(String));
+    expect(new URL(String(deleteUrl)).pathname).toBe('/api/attachments');
+    expect(rollback?.method).toBe('DELETE');
+    expect(JSON.parse(String(rollback?.body))).toEqual({ batchId, paths: [] });
+  } finally { host.dispose(); }
+});
+
+it('opens a document from reloaded chat history through the scoped media download URL', async () => {
+  const host = testStudio(), user = userEvent.setup();
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const api = createHttpStudioApi({ baseUrl: 'http://localhost', runtime: host.props.runtime, fetch: vi.fn(), observer: { observe() {} } });
+  host.props.api.media = api.media;
+  host.props.api.conversation = async () => ({ ok: true, value: {
+    conversation: { conversationId: 'restored', title: 'Saved document chat', createdAt: 100, updatedAt: 100 },
+    messages: [{ id: 'saved-message', role: 'user', text: 'Review the attachment.',
+      attachments: [{ path: 'saved-document', kind: 'file', name: 'saved-plan.pdf', size: 12 }] }], cursor: null,
+  } });
+  try {
+    await host.props.session.selectConversation({ conversationId: 'restored' });
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    await user.click(await screen.findByRole('button', { name: 'Open saved-plan.pdf' }));
+    expect(open).toHaveBeenCalledWith('/api/media/saved-document/content', '_blank', 'noopener');
+  } finally { open.mockRestore(); host.dispose(); }
+});
+
+it('reserves overlapping batches before upload and releases failed or aborted reservations on reset and retry', async () => {
+ const host = testStudio(), files = imageFiles({ count: 4, prefix: 'batch' });
+ const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.attachments>['upload']>>>();
+ const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
+ host.props.api.attachments = { upload: vi.fn(input => input.file === files[1] ? pending.promise : upload(input)) };
+ try {
+  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  const controller = new AbortController(), second = { batchId: 'other', signal: new AbortController().signal };
+  const uploader = view.result.current.pane.uploadAttachments!;
+  const incoming = uploader(files, { signal: controller.signal, batchId: 'in-flight' });
+  await act(async () => { await expect(uploader([files[0]], second)).resolves.toEqual([]); });
+  expect(upload).toHaveBeenCalledTimes(1);
+  pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture upload failed', retryable: false } });
+  await expect(incoming).rejects.toThrow('Fixture upload failed');
+  const delayed = Promise.withResolvers<Awaited<ReturnType<typeof upload>>>();
+  host.props.api.attachments.upload = vi.fn(input => input.file === files[0] ? delayed.promise : upload(input));
+  const aborted = uploader(files, { signal: controller.signal, batchId: 'in-flight' });
+  const cancelled = expect(aborted).rejects.toThrow(/abort|cancel/i);
+  controller.abort();
+  const retry = imageFiles({ count: 4, prefix: 'retry' });
+  await act(async () => { await expect(uploader(retry, second)).resolves.toHaveLength(4); });
+  delayed.resolve({ ok: true, value: attachmentReference({ file: files[0] }) });
+  await cancelled;
+  await act(async () => { await expect(uploader([files[0]], second)).resolves.toEqual([]); });
+  host.props.api.attachments.upload = upload;
+  await act(async () => { await host.props.session.newConversation(); });
+  await act(async () => { await expect(view.result.current.pane.uploadAttachments!(files, second)).resolves.toHaveLength(4); });
+ } finally { host.dispose(); }
+});
+
+it('counts queued images and documents until cancellation or run acceptance and opens capacity for the next turn', async () => {
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
+  const user = userEvent.setup(), received: (readonly ChatAttachmentRef[])[] = [];
+  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
+  const files = imageFiles({ count: 5, prefix: 'queued' });
+  const batch = [...files.slice(0, 4), new File(['queued attachment'], 'notes.txt')];
+  const start = host.props.api.start;
+  host.props.api.start = async input => { received.push(input.attachments ?? []); return start(input); };
+  host.props.api.attachments = { upload };
+  const drop = (input: { files: File[] }) => fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), { dataTransfer: fileTransfer(input) });
+  const send = async (input: { text: string }) => {
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), input.text);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+  };
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    await send({ text: 'Begin run' });
+    await screen.findByText('Server reply');
+    drop({ files: batch });
+    expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(5);
+    await send({ text: 'Queue these files' });
+    const queued = await screen.findByTestId('chat-pane-queued');
+    drop({ files: files.slice(4) });
+    expect(await screen.findByText('Attach at most four images.')).toBeDefined();
+    expect(upload).toHaveBeenCalledTimes(5);
+    await user.click(within(queued).getByRole('button', { name: 'Cancel' }));
+    drop({ files: batch });
+    expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(5);
+    await send({ text: 'Queue replacement files' });
+    await screen.findByTestId('chat-pane-queued');
+    drop({ files: files.slice(4) });
+    expect((await screen.findByText('Attach at most four images.')).getAttribute('role')).toBe('alert');
+    expect(upload).toHaveBeenCalledTimes(10);
+    await act(async () => { host.completion.resolve(); });
+    await vi.waitFor(() => expect(received.map(refs => refs.length)).toEqual([0, 5]));
+    drop({ files: files.slice(4) });
+    expect(await screen.findByRole('button', { name: 'Remove queued4.png' })).toBeDefined();
+    expect(received[1].map(ref => ref.path)).toEqual(batch.map(file => file.name));
+  } finally { host.completion.resolve(); host.dispose(); }
+});
+
+it('clamps a saved FAB position and keeps keyboard activation', async () => {
+  const host = testStudio(), user = userEvent.setup(), toggle = vi.fn();
+  localStorage.setItem('om.chat-fab.v1', JSON.stringify({ x: -500, y: 1_000_000 }));
+  try {
+    render(createElement(OMChatPane, { ...host.props, storage: localStorage, sample: true, available: true, open: false, toggle }));
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Assistant' });
+    expect(parseFloat(button.style.left)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(button.style.top)).toBeLessThan(window.innerHeight);
+    button.focus();
+    await user.keyboard('{Enter}');
+    expect(toggle).toHaveBeenCalledTimes(1);
+  } finally { host.dispose(); }
 });
 
 it.each(['click', 'enter'] as const)('keeps token paste out of Jini transcript and recall on %s, clearing only after save', async method => {

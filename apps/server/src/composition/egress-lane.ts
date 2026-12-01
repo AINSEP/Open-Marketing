@@ -6,7 +6,8 @@ type Ticket = { start(): Promise<void>; cancel(): void };
 type Entry = { lock: TurnLock; active: boolean; pending: Ticket[]; lastStart: number; untilMs: number; cleanup?: AbortController };
 /** Owned by the reporting invocation and shared across all its fetches. */
 export type EgressAttempt = { reachedWire: boolean; refused: boolean; cooldownUntil?: number };
-type LaneCall<T> = { key: string; attempt?: EgressAttempt; effect: 'read' | 'write'; work(): Promise<Outcome<T>> };
+type LaneCall<T> = { key: string; attempt?: EgressAttempt; effect: 'read' | 'write';
+    work(required: { markStarted(required: Record<string, never>): Outcome<void> }): Promise<Outcome<T>> };
 
 function refusal(required: { code: AppError['code']; message: string }): { ok: false; error: AppError } {
     return { ok: false, error: { ...required, retryable: required.code === 'limit_exceeded' } };
@@ -86,8 +87,14 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
             if (options?.signal?.aborted) return refusal({ code: 'cancelled', message: 'Outbound request cancelled' });
             const allowed = cooldown(input);
             if (!allowed.ok) return allowed;
-            entry.lastStart = required.clock.now({});
-            const result = await input.work();
+            const result = await input.work({ markStarted() {
+                const allowed = cooldown(input);
+                if (allowed.ok) {
+                    entry.lastStart = required.clock.now({});
+                    if (input.attempt) input.attempt.reachedWire = true;
+                }
+                return allowed;
+            } });
             const untilMs = result.ok ? retryUntil({ response: result.value, now: required.clock.now({}) }) : undefined;
             if (untilMs !== undefined) recordCooldown({ ...input, untilMs });
             return result;

@@ -41,6 +41,8 @@ import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
 import { createLocalAgent } from '../src/composition/agent.js';
 import { bindCatalogMedia, createCatalogMediaEffects } from '../src/composition/catalog.js';
 import { bindMeasurementGrants } from '../src/composition/conversions.js';
+import { bindAccountTool } from '../src/composition/account-binding.js';
+import { createMemoryWorkspaceRepo } from '@open-marketing/workspaces';
 import { createAuditService, createMemoryAuditRepo, createMemoryAuditRedactor } from '@open-marketing/audit';
 import { createConversations } from '../src/conversations.js';
 import { createMediaLibrary, createMemoryJiniDependencies, createMemoryJiniMedia, createMemoryMediaRepo, createMemoryGuardedAssetImport, createMemoryImageTransform, createMemoryMediaAudit } from '@open-marketing/media-library';
@@ -87,6 +89,44 @@ function fixture(_required: Record<string, never>) {
         advance() { now = 301001; }, async revoke() { active = false; await tools.cancel({ context: owner, runId: 'run' }); }, endRun() { active = false; },
         replace() { revision = '2'; }, remove() { enabled = false; }, definition };
 }
+
+it('bind refuses before a card and rechecks a revoked discovery', async () => {
+    const f = fixture({});
+    const discovery = vi.fn(async () => ({ ok: true as const, value: { accounts: [], hasMore: false } }));
+    let enabled = false;
+    const tool: OmToolDefinition = { ...f.definition, name: 'vendor_fixture_ads_accounts_discover',
+        connectionOnly: true, effects: ['read'], policy: 'read', invoke: discovery };
+    const repo = { ...createMemoryWorkspaceRepo({}), rememberConnection: vi.fn(async () => {}) };
+    Object.assign(f.definition, bindAccountTool({ ...f, context: owner, repo, plugins: {
+        async definitions() { return { ok: true, value: enabled ? [tool] : [] }; },
+    } }));
+    const call = { ...f.call, name: f.definition.name, input: { pluginId: 'fixture-ads', connectionId: 'connection', accountId: '123' } };
+    const blocked = { ...call, operationId: 'no-discovery' };
+    expect(await f.tools.dispatch({ context: owner, call: blocked })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    expect(await f.tools.operation({ context: owner, operationId: blocked.operationId })).toMatchObject({ ok: true, value: { status: 'failed' } });
+    expect(await f.tools.card({ context: owner, operationId: blocked.operationId })).toEqual({ ok: true, value: null });
+    enabled = true;
+    expect(await f.tools.dispatch({ context: owner, call })).toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
+    expect(discovery).not.toHaveBeenCalled();
+    enabled = false;
+    expect((await f.answer()).status).toBe(200);
+    expect(await f.tools.operation({ context: owner, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'failed' } });
+    expect(discovery).not.toHaveBeenCalled();
+    enabled = true;
+    const missing = { ...call, operationId: 'missing-account' };
+    expect(await f.tools.dispatch({ context: owner, call: missing })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    const card = value({ result: await f.tools.card({ context: owner, operationId: missing.operationId }) })!;
+    expect(await f.tools.answer({ context: owner, approver: f.services.approver!, response: {
+        cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+    } })).toMatchObject({ ok: true });
+    expect(await f.tools.operation({ context: owner, operationId: missing.operationId })).toMatchObject({ ok: true, value: {
+        status: 'failed', error: { message: 'Account was not returned by plugin discovery' },
+    } });
+    expect(discovery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ input: expect.objectContaining({
+        connectionId: 'connection', accountId: null, arguments: { accountId: '123' },
+    }) }));
+    expect(repo.rememberConnection).not.toHaveBeenCalled();
+});
 
 it('exposes tracking setup/readiness as schema-bound read tools through owner HTTP', async () => {
     const f = fixture({});
@@ -609,6 +649,24 @@ it('hides unavailable tools from agent MCP discovery while keeping the owner cat
             .toMatchObject({ ok: true, value: [{ name: f.definition.name }] });
         expect.soft(await discover({ name: 'describe_tool', arguments: { name: unavailable.name } }))
             .toMatchObject({ ok: false, error: { code: 'not_implemented', message: 'Tool is not connected' } });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('defaults MCP tool search to 25 and rejects out-of-bounds limits', async () => {
+    const f = fixture({});
+    const definitions = Array.from({ length: 26 }, (_, index) => ({ ...f.definition, name: `fixture_${index}` }));
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
+        async definitions() { return { ok: true, value: definitions }; } });
+    try {
+        for (const [args, count] of [[{}, 25], [{ limit: 1 }, 1], [{ limit: 100 }, 26], [{ limit: 0 }, null], [{ limit: 101 }, null]] as const) {
+            const response = await handleOmRequest({ ...f, tools, request: { method: 'POST', path: '/api/agent/v1/mcp',
+                body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call', params: { name: 'search_tools', arguments: args } } } });
+            expect(response.status).toBe(200);
+            const rpc = response.body as { result: { content: { text: string }[] } };
+            const outcome = JSON.parse(rpc.result.content[0].text) as Outcome<unknown[]>;
+            if (count === null) expect(outcome).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+            else expect(value({ result: outcome })).toHaveLength(count);
+        }
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 

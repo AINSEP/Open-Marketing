@@ -6,7 +6,7 @@ import type { ObserverPort, Outcome, Scope } from "@open-marketing/contracts";
 import type { AccountBinding } from "../types.js";
 import type { WorkspaceConnectionRecord, WorkspaceRecord, WorkspaceStore } from "../store.js";
 import { bindingSchema, workspaceScopeSchema } from "../schemas.js";
-import { failure, sameBinding, sameScope } from "../rules.js";
+import { accountLookup, failure, sameBinding, sameScope } from "../rules.js";
 
 /** Tuple encoding avoids delimiter collisions in opaque identifiers. @complexity O(1) bounded IDs. */
 function scopeKey(required: { scope: Scope; id?: string }): string {
@@ -23,7 +23,7 @@ export function createMemoryStore(required: { workspaces?: readonly WorkspaceRec
   const seed = z.strictObject({ workspaces: z.array(workspaceScopeSchema).max(10_000), connections: z.array(z.strictObject({ scope: workspaceScopeSchema, connectionId: idSchema })).max(10_000), bindings: z.array(bindingSchema).max(10_000) }).parse({ workspaces: required.workspaces ?? [], connections: required.connections ?? [], bindings: required.bindings ?? [] });
   const workspaces = new Set(seed.workspaces.map(scope => scopeKey({ scope })));
   const connections = new Set(seed.connections.map(record => scopeKey({ scope: record.scope, id: record.connectionId })));
-  const byAccount = new Map<string, AccountBinding>();
+  const byAccount = new Map<string, Map<string | undefined, AccountBinding>>();
   const byId = new Map<string, AccountBinding>();
   const workspaceIds = new Set(seed.workspaces.map(scope => scope.workspaceId));
   if (workspaceIds.size !== seed.workspaces.length || connections.size !== seed.connections.length) throw new Error("Duplicate workspace seed");
@@ -35,10 +35,12 @@ export function createMemoryStore(required: { workspaces?: readonly WorkspaceRec
     if (!workspaces.has(scopeKey({ scope: binding.scope })) || !connections.has(scopeKey({ scope: binding.scope, id: binding.connectionId }))) return failure({ code: "forbidden", message: "Connection is not owned by this workspace" });
     const accountKey = scopeKey({ scope: binding.scope, id: binding.externalAccountId });
     const idKey = scopeKey({ scope: binding.scope, id: binding.id });
-    const existing = byAccount.get(accountKey) ?? byId.get(idKey);
+    const matches = byAccount.get(accountKey) ?? new Map<string | undefined, AccountBinding>();
+    const existing = matches.get(binding.pluginId) ?? byId.get(idKey);
     if (existing && !sameBinding({ left: existing, right: binding })) return failure({ code: "conflict", message: "Account binding conflicts with an existing binding" });
     const stored = structuredClone(binding);
-    byAccount.set(accountKey, stored);
+    matches.set(binding.pluginId, stored);
+    byAccount.set(accountKey, matches);
     byId.set(idKey, stored);
     return { ok: true, value: structuredClone(stored) };
   }
@@ -49,7 +51,11 @@ export function createMemoryStore(required: { workspaces?: readonly WorkspaceRec
   return {
     async hasWorkspace({ scope }) { return workspaces.has(scopeKey({ scope })); },
     async bind(input) { return bind(input); },
-    async find({ scope, externalAccountId }) { return structuredClone(byAccount.get(scopeKey({ scope, id: externalAccountId })) ?? null); },
+    async find({ scope, externalAccountId, pluginId }) {
+      const matches = byAccount.get(scopeKey({ scope, id: externalAccountId }));
+      const [first, second] = pluginId === undefined ? matches?.values() ?? [] : [matches?.get(pluginId)];
+      return accountLookup({ first: structuredClone(first), second });
+    },
     /** Match SQL keyset ordering and clone results so callers cannot mutate storage. */
     async list({ scope, after, limit }) {
       const rows = [...byId.values()].filter(row => sameScope({ left: row.scope, right: scope }) && row.id > (after ?? ""));

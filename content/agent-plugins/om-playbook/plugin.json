@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "displayName": "Open Marketing guide",
       "version": 1,
       "provides": ["site-guide"],
       "enabled": true,

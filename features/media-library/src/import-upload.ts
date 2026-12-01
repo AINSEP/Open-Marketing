@@ -1,4 +1,5 @@
-import { rollbackUploadedMedia, tombstoneBlobIfUnreferenced, uploadMedia } from '@jini-ai/cms/media';
+import { documentContentType, rollbackUploadedMedia, tombstoneBlobIfUnreferenced, uploadMedia } from '@jini-ai/cms/media';
+import { chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssetBlobRecord, AssetBlobRepoPort, BlobStorePort as JiniBlobStorePort, MediaRecord, MediaRepoPort as JiniMediaRepoPort } from '@jini-ai/cms/media';
 import type { CallContext, CallOptions, Outcome, ObserverPort } from '@open-marketing/contracts';
 import type { Asset } from './types.js';
@@ -8,7 +9,8 @@ import { createJiniBlobStore } from './blob-adapter.js';
 import { createJiniMediaAdapter } from './jini-media.js';
 import { blobSchema, checkContext, fail, recordSchema, success } from './validation.js';
 
-type Upload = { context: CallContext; deps: JiniMediaDependencies; bytes: Uint8Array; contentType: string; filename: string; options?: CallOptions };
+type Upload = { context: CallContext; deps: JiniMediaDependencies; bytes: Uint8Array; filename: string; options?: CallOptions }
+  & ({ kind: 'document'; contentType?: never } | { kind?: 'media'; contentType: string });
 type Attempt = { media?: MediaRecord; blob?: AssetBlobRecord };
 
 /** Delegate canonical records to Jini. Track only this attempt's new media row for upstream rollback.
@@ -19,10 +21,13 @@ type Attempt = { media?: MediaRecord; blob?: AssetBlobRecord };
 export async function uploadCanonical(required: Upload, optional?: { observer?: ObserverPort }): Promise<Outcome<Asset>> {
   const attempt: Attempt = {};
   const deps = { ...required.deps, mediaRepo: trackedMediaRepo({ ...required, attempt }), blobRepo: trackedBlobRepo({ ...required, attempt }), blobStore: createOnlyStore(required, optional) };
+  // The installed CMS accepts .md. Its saved originalFilename still needs to preserve .markdown.
+  const filename = required.kind === 'document' ? required.filename.replace(/\.markdown$/i, '.md') : required.filename;
+  const contentType = required.contentType ?? documentContentType({ filename });
   try {
     const uploaded = await uploadMedia({ deps, input: { workspaceId: required.context.scope.workspaceId,
-      bytes: required.bytes.slice(), contentType: required.contentType, filename: required.filename,
-      createdByPrincipal: principalReference(required) } }, { maxUploadBytes: 25_000_000, allowedMimeTypes: new Set([required.contentType]) });
+      bytes: required.bytes.slice(), contentType, filename, kind: required.kind,
+      createdByPrincipal: principalReference(required) } }, { maxUploadBytes: chatImageMaxBytes, allowedMimeTypes: new Set([contentType]) });
     const media = createJiniMediaAdapter({ scope: required.context.scope, dependencies: required.deps });
     const asset = await media.get({ context: required.context, assetId: uploaded.media.id }, required.options);
     if (!asset.ok) throw new MediaBoundaryFailure({ error: asset.error });
@@ -47,7 +52,7 @@ function trackedMediaRepo(required: Upload & { attempt: Attempt }): JiniMediaRep
   return {
     findById: input => repo.findById(input), findBySlug: input => repo.findBySlug(input), list: input => repo.list(input), remove: input => repo.remove(input),
     async save(record) {
-      const parsed = recordSchema.safeParse(record);
+      const parsed = recordSchema.safeParse({ ...record, originalFilename: required.filename });
       if (!parsed.success) throw new MediaBoundaryFailure({ error: { code: 'unavailable', message: 'Invalid canonical upload record', retryable: false } });
       if (parsed.data.workspaceId !== required.context.scope.workspaceId) throw new MediaBoundaryFailure({ error: { code: 'forbidden', message: 'Upload scope mismatch', retryable: false } });
       const context = checkContext({ context: required.context, options: required.options });

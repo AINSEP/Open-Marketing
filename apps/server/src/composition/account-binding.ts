@@ -23,9 +23,27 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
         return session.sessionId === ownerId ? { ok: true, value: { ownerId, sessionId: session.sessionId } }
             : localFailure({ code: 'unauthenticated', message: 'Local workspace identity unavailable' });
     } } }, { observer: required.observer });
+    async function discovery(input: { context: CallContext; pluginId: string }) {
+        const definitions = await required.plugins?.definitions({ context: input.context });
+        if (!definitions) return localFailure<OmToolDefinition>({ code: 'unavailable', message: 'Plugin account discovery unavailable' });
+        if (!definitions.ok) return definitions;
+        const name = 'vendor_' + input.pluginId.replaceAll('-', '_') + '_accounts_discover';
+        const [tool, duplicate] = definitions.value.filter(tool => tool.name === name);
+        if (!tool || duplicate || tool.unavailableReason || !tool.connectionOnly || tool.effects.join() !== 'read')
+            return localFailure<OmToolDefinition>({ code: 'forbidden', message: 'Admitted plugin account discovery required' });
+        return { ok: true as const, value: tool };
+    }
     return { name: 'om_account_bind', capability: 'Account binding', description: 'Bind a plugin account returned by its account discovery to this workspace.',
         effects: ['write'], policy: 'write', ownerOnly: true, revision: '1', inputSchema: toolInputSchema({ schema: inputSchema }),
         parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
+        async preflight(input) {
+            const parsed = parseBoundary({ schema: inputSchema, input: input.input });
+            if (!parsed.ok) return parsed;
+            if (!isDeepStrictEqual(input.context.scope, required.context.scope))
+                return localFailure({ code: 'forbidden', message: 'Local owner workspace required' });
+            const tool = await discovery({ context: input.context, pluginId: parsed.value.pluginId });
+            return tool.ok ? { ok: true, value: undefined } : tool;
+        },
         async invoke(input) {
             const parsed = parseBoundary({ schema: inputSchema, input: input.input });
             if (!parsed.ok) return parsed;
@@ -33,14 +51,10 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
             if (!isDeepStrictEqual({ scope: context.scope, principal: context.principal },
                 { scope: required.context.scope, principal: { kind: 'owner', ownerId } }))
                 return localFailure({ code: 'forbidden', message: 'Local owner workspace required' });
-            const definitions = await required.plugins?.definitions({ context });
-            if (!definitions) return localFailure({ code: 'unavailable', message: 'Plugin account discovery unavailable' });
-            if (!definitions.ok) return definitions;
             const value = parsed.value;
-            const tool = definitions.value.find(tool => tool.name === 'vendor_' + value.pluginId.replaceAll('-', '_') + '_accounts_discover');
-            if (!tool || tool.unavailableReason || tool.effects.join() !== 'read')
-                return localFailure({ code: 'forbidden', message: 'Admitted plugin account discovery required' });
-            const discovered = await tool.invoke({ context, signal: input.signal, input: { connectionId: value.connectionId,
+            const tool = await discovery({ context, pluginId: value.pluginId });
+            if (!tool.ok) return tool;
+            const discovered = await tool.value.invoke({ context, signal: input.signal, input: { connectionId: value.connectionId,
                 accountId: null, operationId: required.ids.next({}), arguments: { accountId: value.accountId } } });
             if (!discovered.ok) return discovered;
             const accounts = parseBoundary({ schema: discoverySchema, input: discovered.value });
@@ -52,6 +66,6 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
             // Discovery above just used this connection in the owner's scope, which proves it belongs here.
             await required.repo.rememberConnection({ scope: resolved.value.scope, connectionId: value.connectionId });
             return service.bindAccount({ context: resolved.value, binding: { id: required.ids.next({}), scope: resolved.value.scope,
-                connectionId: value.connectionId, externalAccountId: value.accountId } }, { signal: input.signal });
+                connectionId: value.connectionId, externalAccountId: value.accountId, pluginId: value.pluginId } }, { signal: input.signal });
         } };
 }

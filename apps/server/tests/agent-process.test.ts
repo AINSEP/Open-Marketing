@@ -283,35 +283,93 @@ it('a CLI run has no model-broker authority and cannot read the body or resolve 
  expect(response.status).toBe(403); expect({ reads, credentials, upstream }).toEqual({ reads: 0, credentials: 0, upstream: 0 });
 });
 
-for (const mode of ['model', 'cli'] as const) it(mode + ' supervisor admits multiple streamed deltas through the same durable event path', async () => {
- const events: RunEvent[] = []; let accepted: StartRunRequest | undefined;
+const nativeUsage = { inputTokens: 91, outputTokens: 12 };
+it.each<{
+ name: string; mode: 'sandbox' | 'model' | 'cli'; kind: 'ended' | 'error'; payload: RunEvent['payload'];
+ replay?: true; rejectedPayload?: RunEvent['payload']; toolFailure?: true;
+}>([
+ { name: 'native success with usage completes once through callback', mode: 'cli', kind: 'ended', payload: { usage: nativeUsage } },
+ { name: 'native success with usage completes once through control replay', mode: 'cli', kind: 'ended', payload: { usage: nativeUsage }, replay: true },
+ { name: 'model success also accepts bounded terminal usage', mode: 'model', kind: 'ended', payload: { usage: nativeUsage } },
+ { name: 'a refused OM tool is persisted once through callback', mode: 'model', kind: 'ended', payload: {}, toolFailure: true },
+ { name: 'a refused OM tool is persisted once through control replay', mode: 'model', kind: 'ended', payload: {}, toolFailure: true, replay: true },
+ { name: 'native success without usage completes', mode: 'cli', kind: 'ended', payload: {} },
+ { name: 'native success rejects malformed usage before recording', mode: 'cli', kind: 'ended', payload: {}, rejectedPayload: { usage: { inputTokens: -1 } } },
+ { name: 'sandbox success accepts only an empty terminal payload', mode: 'sandbox', kind: 'ended', payload: {}, rejectedPayload: { usage: nativeUsage } },
+ { name: 'generic failure with usage stays interrupted', mode: 'model', kind: 'error', payload: { code: 'unavailable', usage: nativeUsage } },
+ { name: 'categorized native failure with usage stays interrupted', mode: 'cli', kind: 'error', payload: { code: 'unavailable', category: 'cli_failed', usage: nativeUsage } },
+])('$name', async ({ mode, kind, payload, replay, rejectedPayload, toolFailure }) => {
+ const events: RunEvent[] = []; const controlEvents: RunEvent[] = []; const cursors: number[] = [];
+ let accepted!: StartRunRequest;
+ let grantKey!: string;
+ const clock: ClockPort = { now: () => 1000 };
+ const ids = { next: () => randomUUID() };
+ const observer = { observe() {} };
  const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
  const persistence: AssistantRuns = {
   start: input => input.launch({ runId: 'run', conversationId: 'chat', mode, expiresAt: 301000 }),
   async record(input) { events.push(input.event); return { ok: true, value: undefined }; },
-  async events(input) { return { ok: true, value: { runId: input.runId, status: events.at(-1)?.kind === 'ended' ? 'completed' : 'running', events: events.filter(event => event.sequence > input.after) } }; },
+  async events(input) {
+   const terminal = events.at(-1)?.kind;
+   const status = terminal === 'ended' ? 'completed' : terminal === 'error' ? 'interrupted' : 'running';
+   return { ok: true, value: { runId: input.runId, status, events: events.filter(event => event.sequence > input.after) } };
+  },
   async context() { return { ok: true, value: { mode: 'local-sandbox' } }; }, async initialize() { return { ok: true, value: undefined }; },
  };
- const agent = createLocalAgent({ clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} }, randomToken: () => 'f'.repeat(64), persistence,
-  effects: { async launch() { return { ok: true, value: { origin: 'http://127.0.0.1:31000', pid: 1, async stop() { return { ok: true, value: undefined }; } } }; },
-   runtime: { ids: { next: () => randomUUID() }, env: {}, deadline: { create: deadline }, async fetch(url, options) {
-    if (new URL(String(url)).pathname.endsWith('/health')) return Response.json({ ok: true, value: { protocolVersion: 1, ready: true, runtime: 'available' } });
+ const agent = createLocalAgent({ clock, ids, observer, randomToken: () => randomBytes(32).toString('hex'), persistence,
+  effects: { async launch(input) { grantKey = input.grantKey; return { ok: true, value: { origin: 'http://127.0.0.1:31000', pid: 1, async stop() { return { ok: true, value: undefined }; } } }; },
+   runtime: { ids, env: {}, deadline: { create: deadline }, async fetch(url, options) {
+    const path = new URL(String(url));
+    if (path.pathname.endsWith('/health')) return Response.json({ ok: true, value: { protocolVersion: 1, ready: true, runtime: 'available' } });
+    if (path.pathname.endsWith('/events')) {
+     const after = Number(path.searchParams.get('after')); cursors.push(after);
+     return Response.json({ ok: true, value: controlEvents.filter(event => event.sequence > after) });
+    }
     accepted = JSON.parse(String(options?.body)) as StartRunRequest;
     return Response.json({ ok: true, value: { runId: accepted.runId, status: 'pending' } });
    } },
   },
  });
+ const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, ids, observer, effects: createNodeBootIo({ projectRoot, studioRoot: '', ready() {} }) });
  try {
-  value({ result: await agent.start({ serverUrl: 'http://127.0.0.1:32000' }) });
+  value({ result: await listener.start({ handle: request => handleOmRequest({ request, grants: agent.grants, clock, callbacks: agent.callbacks }) }) });
+  const origin = listener.origin({})!;
+  value({ result: await agent.start({ serverUrl: origin }) });
   expect(value({ result: await agent.owner.start({ context, prompt: 'synthetic stream' }) }).mode).toBe(mode);
-  expect(accepted!.grant.capabilities).toEqual(['context', 'events', mode, 'tools']);
-  for (const [index, kind] of (['started', 'delta', 'delta', 'ended'] as const).entries()) {
-   const event: RunEvent = { protocolVersion: 1, runId: 'run', eventId: 'event-' + index, sequence: index + 1, kind,
-    correlationId: context.correlationId, traceId: context.traceId, payload: kind === 'delta' ? { text: 'part-' + index } : {} };
-   expect(await agent.callbacks.record({ grant: accepted!.grant, event })).toMatchObject({ ok: true });
+  expect(accepted.grant.capabilities).toEqual(mode === 'sandbox' ? ['context', 'events'] : ['context', 'events', mode, 'tools']);
+  const bearer = accepted.runBearer ?? createHmac('sha256', grantKey).update(accepted.grant.grantId).digest('hex');
+  async function callback(input: { event: RunEvent }): Promise<number> {
+   const response = await fetch(origin + '/api/agent/v1/runs/run/events', { method: 'POST', body: JSON.stringify(input.event),
+    headers: { authorization: 'Bearer ' + bearer, 'content-type': 'application/json' } });
+   await response.body?.cancel();
+   return response.status;
   }
-  expect(await agent.owner.events({ context, runId: 'run', after: 0 })).toMatchObject({ ok: true, value: { status: 'completed', events: [
-   { kind: 'started' }, { kind: 'delta' }, { kind: 'delta' }, { kind: 'ended' },
-  ] } });
- } finally { await agent.stop({}); }
+  async function publish(input: { events: readonly RunEvent[] }): Promise<void> {
+   for (const event of input.events) expect(await callback({ event })).toBe(200);
+  }
+  const started: RunEvent = { protocolVersion: 1, runId: 'run', eventId: 'start', sequence: 1, kind: 'started',
+   correlationId: context.correlationId, traceId: context.traceId, payload: {} };
+  expect(await callback({ event: started })).toBe(200);
+  const deltas = (mode === 'sandbox' ? [sandboxText] : ['part-1', 'part-2']).map((text, index): RunEvent =>
+   ({ ...started, eventId: 'delta-' + index, sequence: index + 2, kind: 'delta', payload: { text } }));
+  const request: RunEvent = { ...started, eventId: 'tool-request', sequence: deltas.length + 2, kind: 'tool_requested',
+   payload: { type: 'tool_requested', call: { name: 'fixture_tool', input: {}, operationId: 'operation' } } };
+  const prefix = toolFailure ? [...deltas, request] : deltas;
+  await publish({ events: prefix });
+  const refused: RunEvent = { ...started, eventId: 'refused', sequence: prefix.length + 2, kind: 'tool_result',
+   payload: { type: 'tool_result', operationId: 'operation', result: { status: 'failed', error: { code: 'forbidden', message: 'OM tool call failed.' } } } };
+  const tail = toolFailure ? [refused] : [];
+  const terminal: RunEvent = { ...started, eventId: 'terminal', sequence: prefix.length + tail.length + 2, kind, payload };
+  if (rejectedPayload !== undefined) expect(await callback({ event: { ...terminal, payload: rejectedPayload } })).toBe(409);
+  tail.push(terminal);
+  if (replay) controlEvents.push(...tail);
+  else await publish({ events: tail });
+  const status = kind === 'ended' ? 'completed' : 'interrupted';
+  const page = value({ result: await agent.owner.events({ context, runId: 'run', after: 0 }) });
+  expect(page.status).toBe(status);
+  expect(page.events).toEqual([started, ...prefix, ...tail]);
+  expect(await callback({ event: terminal })).toBe(403);
+  expect(value({ result: await agent.owner.events({ context, runId: 'run', after: terminal.sequence }) })).toEqual({ runId: 'run', status, events: [] });
+  expect(cursors).toEqual(replay ? [prefix.length + 1] : []);
+ } finally { await agent.stop({}); await listener.stop({}); }
 });

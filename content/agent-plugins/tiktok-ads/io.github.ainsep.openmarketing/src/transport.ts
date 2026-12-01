@@ -118,7 +118,7 @@ function checkFence(required: { input: TikTokEgressRequest; signal: AbortSignal 
  * @complexity O(b) time/space; at most 1 MiB retained, plus the current fetch chunk.
  */
 async function readBody(required: { response: Response }): Promise<Outcome<unknown>> {
-  if (!required.response.body) return failure({ code: "invalid_input", message: "TikTok response is empty" });
+  if (!required.response.body) return failure({ code: "protocol_mismatch", message: "TikTok response is empty" });
   const reader = required.response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -134,13 +134,13 @@ async function readBody(required: { response: Response }): Promise<Outcome<unkno
       chunks.push(chunk.value);
     }
     const parsed = parseExactIntegerJson({ text: new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)) });
-    return parsed.ok ? parsed : failure({ code: "invalid_input", message: "TikTok response is incomplete or invalid JSON" });
-  } catch { return failure({ code: "invalid_input", message: "TikTok response is incomplete or invalid JSON" }); }
+    return parsed.ok ? parsed : failure({ code: "protocol_mismatch", message: "TikTok response is incomplete or invalid JSON" });
+  } catch { return failure({ code: "protocol_mismatch", message: "TikTok response is incomplete or invalid JSON" }); }
   finally { reader.releaseLock(); }
 }
 
 /** Shared GET edge for existing reads and canonical handlers. Caller owns the invocation deadline.
- * One fixed-origin GET, no redirects/retries, <=1 MiB body; explicit cancelled/unavailable errors.
+ * One fixed-origin GET, no redirects/retries, <=1 MiB body and redacted response errors.
  * @example requestTikTokRead({ fetch: guardedFetch, wire, token }, { signal })
  */
 export async function requestTikTokRead(required: { fetch: typeof fetch; wire: Extract<TikTokEncoded, { method: "GET" }>; token: string }, optional?: CallOptions): Promise<Outcome<unknown>> {
@@ -148,7 +148,13 @@ export async function requestTikTokRead(required: { fetch: typeof fetch; wire: E
   const signal = optional?.signal;
   try {
     const response = await fetchOnce({ dependencies: { fetch: required.fetch }, wire: required.wire, token: required.token, signal });
-    if (!response.ok) { await response.body?.cancel(); return failure({ code: "unavailable", message: "TikTok HTTP read rejected" }); }
-    return await readBody({ response });
+    if (response.ok) return await readBody({ response });
+    await response.body?.cancel().catch(() => undefined);
+    switch (response.status) {
+      case 400: return failure({ code: "invalid_input", message: "TikTok rejected the read request (HTTP 400)" });
+      case 401: return failure({ code: "unauthenticated", message: "TikTok rejected the read credentials (HTTP 401)" });
+      case 429: return failure({ code: "limit_exceeded", message: "TikTok read rate limit exceeded (HTTP 429)" });
+      default: return failure({ code: "unavailable", message: response.status >= 500 ? "TikTok read failed with an HTTP 5xx server error" : "TikTok HTTP read rejected" });
+    }
   } catch { return failure({ code: signal?.aborted ? "cancelled" : "unavailable", message: "TikTok read failed" }); }
 }

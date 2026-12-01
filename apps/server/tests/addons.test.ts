@@ -186,7 +186,31 @@ it('refuses bundled Agent Plugin replacement before closing the enabled runtime'
         expect(await f.binding.readOAuthMetadata({ context, pluginId: installed.id })).toEqual({ ok: true, value: null });
         const enabled = value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: installed.id, enabled: true } }) });
         expect(await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([enabled]);
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([{ ...enabled, admitted: false }]);
+        expect(value({ result: await f.binding.addons.describe({ context, kind: 'agent-plugin', id: installed.id, revision: installed.revision, skill: 'fixture-skill' }) }).instructions).toBe(markdown);
+    } finally { await f.dispose(); }
+});
+
+it.each([
+    { manifestAdmitted: true, capabilityAdmitted: false },
+    { manifestAdmitted: false, capabilityAdmitted: true },
+    { manifestAdmitted: true, capabilityAdmitted: true },
+])('projects installed Agent Plugin admission over legacy summaries (manifest=$manifestAdmitted, capabilities=$capabilityAdmitted)', async ({ manifestAdmitted, capabilityAdmitted }) => {
+    const f = await fixture({});
+    try {
+        const files = agentFiles({});
+        const manifest = JSON.parse(files['plugin.json']);
+        manifest.extensions['io.github.ainsep.openmarketing'].admitted = manifestAdmitted;
+        files['plugin.json'] = JSON.stringify(manifest);
+        files['io.github.ainsep.openmarketing/capabilities.json'] = JSON.stringify({ admitted: capabilityAdmitted, capabilities: [] });
+        const installed = value({ result: await f.binding.addons.install({ context, request: { kind: 'agent-plugin', upload: filesUpload({ files }) } }) });
+        const repo = createSqlAddonRepository({ db: f.db });
+        expect((await repo.list({ context }))[0]).not.toHaveProperty('admitted');
+        const admitted = manifestAdmitted && capabilityAdmitted;
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: false, admitted });
+        await repo.save({ context, addon: { ...installed, admitted: !admitted } });
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: installed.id, enabled: true } }) });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true, admitted });
         expect(value({ result: await f.binding.addons.describe({ context, kind: 'agent-plugin', id: installed.id, revision: installed.revision, skill: 'fixture-skill' }) }).instructions).toBe(markdown);
     } finally { await f.dispose(); }
 });
@@ -785,15 +809,19 @@ it('package inspection hides secrets and escaping symlinks and bounds text and b
     } finally { await f.dispose(); }
 });
 
-it('loads the registry Higgsfield payload unchanged and projects its cards/tool lists through one host adapter', async () => {
+it('seeds a declared registry package unchanged and retains activation on restart', async () => {
     const f = await fixture({});
-    const binding = bindServerAddons({ ...f.dependencies, registryPackages: ['@jini-ai/agent-plugins/higgsfield-media'], yamlReader: { read: ({ yaml }) => readAddonYaml({ yaml }) } });
+    const dependencies = { ...f.dependencies, yamlReader: { read: ({ yaml }: { yaml: string }) => readAddonYaml({ yaml }) } };
+    let binding = bindServerAddons(dependencies);
     try {
+        const source = join(f.root, 'content/agent-plugins/higgsfield-media');
+        await fs.mkdir(source);
+        await fs.copyFile(new URL('../../../content/agent-plugins/higgsfield-media/package-source.json', import.meta.url), join(source, 'package-source.json'));
         await fs.mkdir(join(f.root, 'content/agent-plugin-overlays'), { recursive: true });
         await fs.copyFile(new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url), join(f.root, 'content/agent-plugin-overlays/higgsfield-media.json'));
         value({ result: await binding.start() });
         const row = value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items.find(item => item.id === 'higgsfield-media')!;
-        expect(row).toMatchObject({ enabled: false, builtIn: true, version: '1.1.0' });
+        expect(row).toMatchObject({ name: row.id, enabled: false, builtIn: true, version: '1.1.0' });
         const cards = value({ result: await binding.readCredentialCards({ context, pluginId: row.id }) });
         expect(cards.credentialCards[0]).toMatchObject({ title: 'Connect Higgsfield', saveKind: 'oauth', pluginId: row.id });
         expect(JSON.parse(value({ result: await binding.readOAuthMetadata({ context, pluginId: row.id }) })!)).toMatchObject({ provider: { clientAuth: 'none', usesPkce: true } });
@@ -809,5 +837,42 @@ it('loads the registry Higgsfield payload unchanged and projects its cards/tool 
         const described = value({ result: await binding.addons.describe({ context, kind: 'agent-plugin', id: row.id, revision: row.revision, skill: 'higgsfield-media' }) });
         expect(described.instructions).toContain('OM host guidance:');
         expect(f.sessionEvents).toContain('reload:agent-plugin:higgsfield-media:higgsfield');
+        value({ result: await binding.dispose() });
+        binding = bindServerAddons(dependencies);
+        value({ result: await binding.start() });
+        expect(value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([{ ...row, enabled: true }]);
     } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it.each(['ambiguous', 'mismatched', 'unknown key', 'oversized'] as const)('rejects invalid package source declarations: %s', async issue => {
+    const f = await fixture({});
+    try {
+        const registryPackage = '@jini-ai/agent-plugins/higgsfield-media';
+        const declaration = JSON.stringify(issue === 'unknown key' ? { registryPackage, extra: true } : { registryPackage });
+        const files = { 'package-source.json': issue === 'oversized' ? declaration.padEnd(1025) : declaration };
+        await writeBundledFixture({ root: f.root, files: issue === 'ambiguous' ? { ...agentFiles({}), ...files } : files });
+        if (issue === 'unknown key' || issue === 'oversized') {
+            await fs.rename(join(f.root, 'content/agent-plugins/fixture-agent'), join(f.root, 'content/agent-plugins/higgsfield-media'));
+        }
+        expect(await f.binding.start()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
+    } finally { await f.dispose(); }
+});
+
+it('serves a declared bundled package display name and keeps the owner activation on reseed', async () => {
+    const f = await fixture({});
+    try {
+        const files = agentFiles({});
+        await writeBundledFixture({ root: f.root, files });
+        value({ result: await f.binding.start() });
+        const [row] = value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items;
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: row.id, enabled: true } }) });
+        const manifest = JSON.parse(files['plugin.json']);
+        manifest.extensions['io.github.ainsep.openmarketing'].displayName = 'Fixture API tools';
+        await writeBundledFixture({ root: f.root, files: { ...files, 'plugin.json': JSON.stringify(manifest) } });
+        value({ result: await f.binding.start() });
+        const listed = await handleAddonRequest({ context, addons: f.binding.addons, request: { method: 'GET', path: '/api/addons/v1/packages', query: {} } });
+        expect(listed.status).toBe(200);
+        expect(listed.body).toMatchObject({ ok: true, value: { items: [{ id: row.id, enabled: true, name: 'Fixture API tools' }] } });
+    } finally { await f.dispose(); }
 });

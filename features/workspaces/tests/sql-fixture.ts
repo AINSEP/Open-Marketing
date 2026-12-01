@@ -13,7 +13,11 @@ export function createSqlHarness(required: Record<string, never>): {
   database: Database.Database;
   dispose(): void;
 } {
-  const fixture = createSqliteFixture({ migrations: [readFileSync(new URL("../migrations/0001_workspaces.sql", import.meta.url), "utf8")] });
+  const fixture = createSqliteFixture({ migrations: [
+    "../migrations/0001_workspaces.sql",
+    "../../credentials/migrations/0001_credentials.sql",
+    "../../../apps/server/migrations/0007_workspace_account_identity.sql",
+  ].map(path => readFileSync(new URL(path, import.meta.url), "utf8")) });
   const database = fixture.native;
   for (const scope of workspaces) database.prepare("INSERT INTO workspace (owner_id, workspace_id) VALUES (?, ?)").run(scope.ownerId, scope.workspaceId);
   for (const connection of connections) database.prepare("INSERT INTO workspace_connection_scope (owner_id, workspace_id, connection_id) VALUES (?, ?, ?)").run(connection.scope.ownerId, connection.scope.workspaceId, connection.connectionId);

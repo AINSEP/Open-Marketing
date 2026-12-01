@@ -10,13 +10,13 @@ const policy = createPolicyService({ repo, clock });
 await policy.appendEvidence({ context, evidence: {
   id: "ingress-event-1", scope, subjectId: "customer", kind: "consent",
   recordedAt: clock.now({}), sourceId: "authenticated-signup",
-  consent: { scope: "destination", target: "meta", purpose: "signup",
+  consent: { scope: "destination", target: "sandbox-measurement", purpose: "signup",
     status: "granted", start: 0, end: 200 },
 } });
 const snapshot = await policy.snapshot({ context, subjectId: "customer" });
 if (snapshot.ok) {
   const decision = shareability({ subject: snapshot.value,
-    destination: { id: "meta", intent: "measurement" },
+    destination: { id: "sandbox-measurement", intent: "measurement" },
     purpose: "signup", now: clock.now({}) });
 }
 ```

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { callContextSchema, digestSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
+import { callContextSchema, digestSchema, epochSchema, idSchema, parseExactIntegerJson, scopeSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, EffectEnvelope, ObserverPort, Outcome } from "@open-marketing/contracts";
-import { decodeList, encodeCommand, failure, loginSchema, vendorId, yandexDirectCommandSchema } from "./commands.js";
+import { decodeList, encodeCommand, failure, loginSchema, providerId, vendorId, yandexDirectCommandSchema } from "./commands.js";
 import type { ParsedCommand, YandexDirectCommand, YandexDirectRequest } from "./commands.js";
 import { decodeReport } from "./reporting.js";
 
@@ -10,10 +10,12 @@ export const configurationSchema = z.strictObject({ scope: scopeSchema, connecti
 const invocationSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, command: yandexDirectCommandSchema, moneyExposure: z.null(), requiredLimit: z.null() });
 export const credentialSchema = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
 const credentialBundle = z.strictObject({ accessToken: credentialSchema.shape.accessToken, clientLogin: loginSchema });
+type Credential = z.infer<typeof credentialBundle> & Pick<z.infer<typeof credentialSchema>, "expiresAt">;
+const accountProof = z.object({ result: z.object({ Clients: z.array(z.object({ ClientId: providerId, Login: loginSchema, Currency: z.string().regex(/^[A-Z]{3}$/) })).length(1) }) });
 /** Both read entry points consume the app-credentials bundle, never settings identity.
  * @returns Validated token/login or a redacted credential/expiry failure. O(b), b<=4096.
  */
-export function checkCredential(required: { input: unknown; now: number }): Outcome<z.infer<typeof credentialBundle> & Pick<z.infer<typeof credentialSchema>, "expiresAt">> {
+export function checkCredential(required: { input: unknown; now: number }): Outcome<Credential> {
   const envelope = credentialSchema.safeParse(required.input);
   if (!envelope.success) return failure({ code: "unauthenticated" });
   if (!epochSchema.safeParse(required.now).success) return failure({ code: "invalid_input" });
@@ -23,13 +25,13 @@ export function checkCredential(required: { input: unknown; now: number }): Outc
     return bundle.success ? { ok: true, value: { ...bundle.data, expiresAt: envelope.data.expiresAt } } : failure({ code: "unauthenticated" });
   } catch { return failure({ code: "unauthenticated" }); }
 }
-/** Host-owned binding. Discovery may omit account; all campaign/report calls require ID/login/currency. */
+/** Host-owned binding. Reports verify currency through the bound account and credential login. */
 export type YandexDirectConfiguration = z.infer<typeof configurationSchema>;
 /** Read-only host invocation; write/spend metadata cannot be supplied. */
 export interface YandexDirectInvocation { readonly context: CallContext; readonly operationId: string; readonly command: YandexDirectCommand; readonly moneyExposure: null; readonly requiredLimit: null }
 /** Sanitized reads only; entity states remain provider data, never a serving acknowledgement. */
 export interface YandexDirectReadResult { readonly operationId: string; readonly status: "succeeded"; readonly observedState: "unknown"; readonly data: unknown }
-/** Inert adapter; at most one bounded vendor call per invocation and no retries. */
+/** Inert adapter; at most two bounded vendor calls per invocation and no retries. */
 export interface YandexDirectAdapter { invoke(required: YandexDirectInvocation, optional?: CallOptions): Promise<Outcome<YandexDirectReadResult>> }
 /** Server rechecks live admission, connection, scope, bound ID/login/currency and read authority
  * AFTER credential lookup. Hold its safety fence through execute (existing zero-argument ABI).
@@ -46,7 +48,7 @@ type Prepared = { configuration: YandexDirectConfiguration; context: CallContext
 
 /** No import/factory I/O. The injected host broker, gateway and fetch own admission.
  * @example createYandexDirectAdapter({ configuration, credentials, gateway, createDeadline, fetch, clock, observer })
- * @complexity O(b+n*m) bounded parsing, <=64KiB input, <=1MiB response, one 15s call. */
+ * @complexity O(b+n*m) bounded parsing, <=64KiB input, <=1MiB per response, up to two 15s calls. */
 export function createYandexDirectAdapter(required: YandexDirectDependencies): YandexDirectAdapter {
   const dependencies = { ...required, configuration: { ...required.configuration, scope: { ...required.configuration.scope } } };
   return { async invoke(input, options) {
@@ -55,7 +57,7 @@ export function createYandexDirectAdapter(required: YandexDirectDependencies): Y
       const prepared = prepare({ input, configuration: dependencies.configuration });
       if (!prepared.ok) return prepared;
       // Opaque credential/gateway exceptions are boundary failures, still observable without text.
-      const result = await dispatch({ dependencies, prepared: prepared.value }, options).catch(() => failure({ code: "unavailable" }));
+      const result = await dispatch({ dependencies, prepared: prepared.value }, options).catch(() => failure({ code: options?.signal?.aborted ? "cancelled" : "unavailable" }));
       observe({ dependencies, prepared: prepared.value, result });
       return result;
     } catch { return failure({ code: "unavailable" }); }
@@ -72,7 +74,8 @@ function prepare(required: { input: YandexDirectInvocation; configuration: Yande
   const { context, operationId, command } = invocation.data;
   const config = configuration.data;
   if (context.scope.ownerId !== config.scope.ownerId || context.scope.workspaceId !== config.scope.workspaceId) return failure({ code: "forbidden" });
-  if (command.kind !== "list_accounts" && (!config.accountId || !config.currency)) return failure({ code: "invalid_input" });
+  if (command.kind !== "list_accounts" && !config.accountId) return failure({ code: "invalid_input" });
+  if (command.kind === "list_campaigns" && !config.currency) return failure({ code: "invalid_input" });
   const request = encodeCommand({ command, clientLogin: config.clientLogin });
   const argumentsDigest = createHash("sha256").update(JSON.stringify({ configuration: config, request })).digest("hex");
   return { ok: true, value: { configuration: config, context, operationId, command, request, effect: { operationId, connectionId: config.connectionId, accountId: config.accountId ?? null, effects: ["read"], argumentsDigest, moneyExposure: null, requiredLimit: null } } };
@@ -86,7 +89,7 @@ function boundInput(required: { input: unknown }): Outcome<unknown> {
     return { ok: true, value: JSON.parse(serialized) as unknown };
   } catch { return failure({ code: "invalid_input" }); }
 }
-/** Token resolution precedes host authority check. One execute callback can send only once.
+/** Token resolution precedes host authority check. Execute runs only once.
  * @complexity O(1) orchestration, one credential lookup, no retry or retained token. */
 async function dispatch(required: { dependencies: YandexDirectDependencies; prepared: Prepared }, optional?: CallOptions): Promise<Outcome<YandexDirectReadResult>> {
   const { dependencies, prepared } = required;
@@ -94,6 +97,8 @@ async function dispatch(required: { dependencies: YandexDirectDependencies; prep
   if (!resolved.ok) return failure({ code: resolved.error.code });
   const credential = checkCredential({ input: resolved.value, now: dependencies.clock.now({}) });
   if (!credential.ok) return credential;
+  const { clientLogin } = prepared.configuration;
+  if (clientLogin !== undefined && clientLogin !== credential.value.clientLogin) return failure({ code: "forbidden" });
   const request = encodeCommand({ command: prepared.command, clientLogin: credential.value.clientLogin });
   const bound = { ...prepared, request: { ...request, headers: { ...request.headers, "Client-Login": credential.value.clientLogin } } };
   let sent = false;
@@ -105,18 +110,42 @@ async function dispatch(required: { dependencies: YandexDirectDependencies; prep
       if (!epochSchema.safeParse(now).success) return failure({ code: "invalid_input" });
       if (credential.value.expiresAt !== undefined && credential.value.expiresAt <= now) return failure({ code: "expired" });
       sent = true;
-      return send({ dependencies, prepared: bound, token: credential.value.accessToken }, optional);
+      return send({ dependencies, prepared: bound, credential: credential.value }, optional);
     } }, optional);
 }
 /** Fixed HTTPS request; redirects forbidden, injected deadline covers fetch and streamed body.
  * Catch only at the external edge; never return tainted vendor text. @complexity O(b), b<=1MiB. */
-async function send(required: { dependencies: YandexDirectDependencies; prepared: Prepared; token: string }, optional?: CallOptions): Promise<Outcome<YandexDirectReadResult>> {
-  try {
-    const body = await requestYandexRead({ dependencies: required.dependencies, request: required.prepared.request, token: required.token }, optional);
-    if (!body.ok) return body;
-    const data = decode({ prepared: required.prepared, text: body.value, retrievedAt: required.dependencies.clock.now({}) });
-    return data.ok ? { ok: true, value: { operationId: required.prepared.operationId, status: "succeeded", observedState: "unknown", data: data.value } } : data;
-  } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }); }
+async function send(required: { dependencies: YandexDirectDependencies; prepared: Prepared; credential: Credential }, optional?: CallOptions): Promise<Outcome<YandexDirectReadResult>> {
+  const { dependencies, prepared, credential } = required;
+  const { accountId, currency: configuredCurrency } = prepared.configuration;
+  let currency = configuredCurrency;
+  if (prepared.command.kind === "report") {
+    const verified = await verifyAccount({ dependencies, credential, accountId: accountId! }, optional);
+    if (!verified.ok) return verified;
+    if ((configuredCurrency ?? verified.value) !== verified.value) return failure({ code: "forbidden" });
+    if ((credential.expiresAt ?? Infinity) <= dependencies.clock.now({})) return failure({ code: "expired" });
+    currency = verified.value;
+  }
+  const body = await requestYandexRead({ dependencies, request: prepared.request, token: credential.accessToken }, optional);
+  if (!body.ok) return body;
+  const data = decode({ prepared, currency, text: body.value, retrievedAt: dependencies.clock.now({}) });
+  return data.ok ? { ok: true, value: { operationId: prepared.operationId, status: "succeeded", observedState: "unknown", data: data.value } } : data;
+}
+/** Both report paths use one clients.get response to prove account, login and currency. */
+export async function verifyAccount(required: { dependencies: Parameters<typeof requestYandexRead>[0]["dependencies"]; credential: Credential; accountId: string }, optional?: CallOptions): Promise<Outcome<string>> {
+  const { dependencies, credential, accountId } = required;
+  const response = await requestYandexRead({ dependencies, token: credential.accessToken, request: {
+    url: "https://api.direct.yandex.com/json/v501/clients", method: "POST", headers: { "Content-Type": "application/json; charset=utf-8", "Client-Login": credential.clientLogin },
+    body: JSON.stringify({ method: "get", params: { FieldNames: ["ClientId", "Login", "Currency"] } }),
+  } }, optional);
+  if (!response.ok) return response;
+  const json = parseExactIntegerJson({ text: response.value });
+  if (!json.ok) return json;
+  const parsed = accountProof.safeParse(json.value);
+  if (!parsed.success) return failure({ code: "protocol_mismatch" });
+  const account = parsed.data.result.Clients[0];
+  if (account.ClientId !== accountId || account.Login !== credential.clientLogin) return failure({ code: "forbidden" });
+  return { ok: true, value: account.Currency };
 }
 /** Shared internal HTTP edge for command reads and canonical capabilities. Authority is checked
  * by the caller after credentials, immediately before entry. One 15s request, <=1MiB, no retries.
@@ -162,10 +191,10 @@ export async function readBody(required: { response: Response }): Promise<Outcom
 }
 /** Entity envelopes and TSV are distinct; HTTP 200 vendor errors are never success.
  * @complexity O(b+n*m) bounded validation; no partial data or provider links escape. */
-function decode(required: { prepared: Prepared; text: string; retrievedAt: number }): Outcome<unknown> {
+function decode(required: { prepared: Prepared; currency?: string; text: string; retrievedAt: number }): Outcome<unknown> {
   const { command, configuration } = required.prepared;
   if (!epochSchema.safeParse(required.retrievedAt).success) return failure({ code: "protocol_mismatch" });
-  if (command.kind === "report") return decodeReport({ ...required, command, accountId: configuration.accountId!, currency: configuration.currency! });
+  if (command.kind === "report") return decodeReport({ ...required, command, accountId: configuration.accountId!, currency: required.currency! });
   try {
     const input: unknown = JSON.parse(required.text);
     if (typeof input === "object" && input !== null && Object.hasOwn(input, "error")) return failure({ code: "unavailable" });

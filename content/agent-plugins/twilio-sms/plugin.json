@@ -6,6 +6,7 @@
   "description": "Twilio reads, gated recipient delivery and signature-verified STOP/status webhooks. Disabled until server integration.",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "displayName": "Twilio SMS",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "d0923b61f6b5bf7163a0b59742bed6bd71597b4af1c0b562b061b1ef5ec6115f"},
       "version": 1,
       "enabled": false,

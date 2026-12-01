@@ -4,7 +4,8 @@ import type { CampaignStatusOutput, MetricBatch, Outcome, ReportMetricsInput } f
 import { campaignIdSchema } from "./commands.js";
 import type { ParsedCommand } from "./commands.js";
 
-const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const integerText = z.string().regex(/^(0|[1-9]\d{0,37})$/);
+const count = integerText.transform(Number).pipe(z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER));
 // SummaryStatResponse / SummaryStatMap, selected by ids + allDays. Strip unconsumed fields.
 const responseSchema = z.object({ data: z.array(z.object({ id: campaignIdSchema, impCnt: count, clkCnt: count, salesAmt: count })).max(1) });
 /** Source-labelled, unsummed KRW stats. Dates retain the vendor's KST labels without schedule conversion. */
@@ -43,7 +44,6 @@ const mappedMetrics = {
 };
 /** Only documented entity grains; no account summation or purchase-only conversion-value proxy. */
 export const metricMapping = metricMappingSchema.parse({ pluginId: "naver-ads", version: "20261026-daily-1", grains: { campaign: mappedMetrics, ad_group: mappedMetrics, ad: mappedMetrics } });
-const integerText = z.string().regex(/^(0|[1-9]\d{0,37})$/);
 const entityId = z.string().regex(/^(?:cmp|grp|nad)-[A-Za-z0-9-]{1,120}$/);
 const customer = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER).transform(String), z.string().regex(/^[1-9]\d{0,18}$/)]);
 const observationSchema = z.object({ customerId: customer, nccCampaignId: campaignIdSchema.optional(),

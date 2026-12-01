@@ -24,7 +24,14 @@ export interface AgentHealth { readonly protocolVersion: 1; readonly ready: bool
 /** Typed payloads are additive: legacy runEventSchema remains compatible with sandbox events. */
 export const toolRequestedPayloadSchema = z.strictObject({ type: z.literal("tool_requested"), call: toolCallSchema });
 export type ToolRequestedPayload = z.infer<typeof toolRequestedPayloadSchema>;
-export const toolResultPayloadSchema = z.strictObject({ type: z.literal("tool_result"), operationId: idSchema, result: toolResultSchema });
+export const toolResultPayloadSchema = z.strictObject({
+ type: z.literal("tool_result"),
+ operationId: idSchema,
+ result: z.union([toolResultSchema, z.strictObject({
+  status: z.literal("failed"),
+  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.literal("OM tool call failed.") }),
+ })]),
+});
 export type ToolResultPayload = z.infer<typeof toolResultPayloadSchema>;
 export const approvalPayloadSchema = z.discriminatedUnion("type", [
  z.strictObject({ type: z.literal("confirmation"), card: confirmationCardSchema.refine(card => boundedJsonSchema.safeParse(card.arguments).success, "Confirmation arguments exceed JSON limits") }),
@@ -69,10 +76,14 @@ export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
 ]);
 export type SurfaceAcknowledgement = z.infer<typeof surfaceAcknowledgementSchema>;
 
+/** Bounded terminal usage reported by the native runtime for display. */
+export const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+ outputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), costUsdMicros: z.string().regex(/^(0|[1-9][0-9]{0,29})$/).optional() });
+
 /** Closed categories prevent native stderr/credentials from entering history or failure notices. */
 export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'), category: z.enum([
  'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed',
-]) });
+]), usage: reportedUsageSchema.optional() });
 export type CliFailure = z.infer<typeof cliFailureSchema>;
 
 /** Allowlisted host identity only. OM/vendor server credentials cannot be projected into a CLI. */

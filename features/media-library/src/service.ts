@@ -133,6 +133,7 @@ async function createCrop(required: { deps: Dependencies; context: CallContext; 
   const { deps, context, request, options } = required;
   const original = await deps.media.get({ context, assetId: request.assetId }, options);
   if (!original.ok) return original;
+  if (original.value.record.kind === 'document') return fail({ code: 'invalid_input', message: 'Image crops require an image asset' });
   if (original.value.record.workspaceId !== context.scope.workspaceId || original.value.record.status !== 'active') return fail({ code: 'forbidden', message: 'Original is inaccessible' });
   const transformed = await deps.transforms.crop({ context, request }, options);
   if (!transformed.ok) return transformed;

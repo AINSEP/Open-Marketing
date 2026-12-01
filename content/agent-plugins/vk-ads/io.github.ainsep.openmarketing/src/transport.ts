@@ -25,14 +25,16 @@ export function createVkAdsAdapter(required: VkDependencies): VkAdsAdapter {
     const prepared = prepare({ dependencies: required, input }, options);
     if (!prepared.ok) return prepared;
     const runtime = { dependencies: required, prepared: prepared.value };
-    let signal = options?.signal;
+    let deadline: AbortSignal | undefined;
     let result: Outcome<VkResult>;
     try {
-      const deadline = required.deadline({ timeoutMs: 15000 });
-      signal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      deadline = required.deadline({ timeoutMs: 15000 });
+      const signal = options?.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
       const token = await resolveToken(runtime, { signal });
       result = token.ok ? await read(runtime, { signal, token: token.value }) : token;
-    } catch { result = failure({ code: signal?.aborted ? "cancelled" : "unavailable" }); }
+    } catch { result = failure({ code: "unavailable" }); }
+    if (options?.signal?.aborted) result = failure({ code: "cancelled" });
+    else if (deadline?.aborted) result = failure({ code: "expired" });
     observe({ ...runtime, result });
     return result;
   } };
@@ -88,7 +90,7 @@ function currentToken(required: { token: VkToken; now: number }): Outcome<VkToke
 }
 
 /** Validate token identity on every invocation before account-bound data. O(n), no automatic paging. */
-async function read(required: Runtime, optional: CallOptions & { token: VkToken }): Promise<Outcome<VkResult>> {
+async function read(required: Runtime, optional: { signal: AbortSignal; token: VkToken }): Promise<Outcome<VkResult>> {
   const { prepared, dependencies } = required;
   const command = prepared.invocation.command;
   const identity = await request({ ...required, path: "/api/v3/user.json", token: optional.token }, optional);
@@ -108,21 +110,22 @@ async function read(required: Runtime, optional: CallOptions & { token: VkToken 
  * Each response is streamed to a 1MiB cap; provider errors and secrets never leave this boundary.
  * @complexity O(b) time/space per response, <=1MiB; one fetch per call, zero retries.
  */
-async function request(required: Runtime & { path: string; token: VkToken }, optional: CallOptions): Promise<Outcome<unknown>> {
+async function request(required: Runtime & { path: string; token: VkToken }, optional: { signal: AbortSignal }): Promise<Outcome<unknown>> {
   const { dependencies, token } = required;
   const checked = preflight(required, optional);
   if (!checked.ok) return checked;
   const headers = { Authorization: "Bearer " + token.accessToken };
   const response = await dependencies.fetch("https://ads.vk.ru" + required.path, { method: "GET", headers, redirect: "error", signal: optional.signal });
   if (response.status !== 200) {
-    await response.body?.cancel();
+    void response.body?.cancel().catch(() => undefined);
     return failure({ code: rejection({ status: response.status }) });
   }
-  return readBody({ response });
+  return readBody({ response, signal: optional.signal });
 }
 function rejection(required: { status: number }): AppError["code"] {
   if (required.status === 401) return "unauthenticated";
   if (required.status === 403) return "forbidden";
+  if (required.status === 429) return "limit_exceeded";
   return "unavailable";
 }
 /** Recheck binding/expiry at each actual egress; host effects own admission, including after async credential access. */
@@ -140,22 +143,32 @@ function sameBinding(required: { first: VkConfiguration; second: VkConfiguration
 }
 
 /** Cancel an oversized stream immediately; never allocate an unbounded response.text(). O(b). */
-async function readBody(required: { response: Response }): Promise<Outcome<unknown>> {
+async function readBody(required: { response: Response; signal: AbortSignal }): Promise<Outcome<unknown>> {
   const reader = required.response.body?.getReader();
   if (!reader) return failure({ code: "protocol_mismatch" });
   const chunks: Uint8Array[] = [];
   let bytes = 0;
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  required.signal.addEventListener("abort", cancel, { once: true });
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
+    required.signal.throwIfAborted();
+    let chunk = await reader.read();
+    while (!chunk.done) {
       bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
+      if (bytes > 1048576) return failure({ code: "limit_exceeded" });
       chunks.push(chunk.value);
+      chunk = await reader.read();
     }
-    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown };
+    required.signal.throwIfAborted();
+  } finally {
+    required.signal.removeEventListener("abort", cancel);
+    cancel();
+    reader.releaseLock();
+  }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+    return { ok: true, value: JSON.parse(text) as unknown };
   } catch { return failure({ code: "protocol_mismatch" }); }
-  finally { reader.releaseLock(); }
 }
 
 function success(required: { prepared: Prepared; data: VkResult["data"] }): Outcome<VkResult> {

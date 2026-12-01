@@ -19,6 +19,7 @@ import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.gith
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as whatsAppSource from '../../../content/agent-plugins/whatsapp-business/io.github.ainsep.openmarketing/src/index.js';
 import * as twilioSource from '../../../content/agent-plugins/twilio-sms/io.github.ainsep.openmarketing/src/index.js';
+import * as yandexSource from '../../../content/agent-plugins/yandex-direct/io.github.ainsep.openmarketing/src/index.js';
 import { createMemoryConfirmationExchange, createMemorySafetyRepo, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence,
     createMemorySpendPolicy, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
 import type { SafetyService, EffectRequest, ConfirmationExchangePort } from '@open-marketing/safety';
@@ -1147,6 +1148,49 @@ async function capabilityFixture(required: { capabilities?: unknown; output?: un
     const request = { context, pluginId, capabilityId: 'campaign.status.v1' as const, connection: { connectionId: 'connection', accountId: '123' }, input: { vendorCampaignIds: ['campaign'] } };
     return { ...f, binding, ports, request, output, waits, publications, expire: () => finishWait({ ok: true, value: undefined }), factories: () => factories, dependencies: () => received };
 }
+
+it('native reads honor explicit capability IDs and current effects', async () => {
+    const name = 'list_accounts', capabilityId = 'campaign.read.v1';
+    const declaration = definePluginTools({ tools: [{ name, capabilityId, description: 'Fixture account list',
+        effects: ['read'], inputSchema: z.strictObject({}) }] });
+    const module = { ...declaration, createTools: ((deps) => ({
+        async invoke() { await deps.fetch('https://fixture.invalid/accounts'); return { ok: true, value: [] }; },
+    })) satisfies PluginToolsFactory };
+    const row = capabilityRow({ capabilityId });
+    const f = await capabilityFixture({ module, capabilities: [row] });
+    try {
+        const lookup = vi.spyOn(f.ports.accounts, 'find');
+        const input = { operationId: 'native-read', connectionId: 'connection', accountId: '123', arguments: {} };
+        const list = async () => value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_list_accounts')!;
+        const tool = await list();
+        expect(tool.unavailableReason).toBeUndefined();
+        expect(await tool.invoke({ context, input })).toEqual({ ok: true, value: [] });
+        expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ pluginId: 'fixture-sixth', externalAccountId: '123' }), expect.anything());
+        f.states.get('fixture-sixth')!.capabilities = [{ ...row, effects: ['read', 'ad_spend'] }];
+        expect((await list()).unavailableReason).toBe('Capability declaration does not match the tool');
+        expect(await tool.invoke({ context, input })).toMatchObject({ ok: false });
+        expect(f.calls).toHaveLength(1);
+    } finally { f.close(); }
+});
+
+it('parked Yandex retains owner status and deployment descriptors', async () => {
+    const f = await fixture({ only: 'yandex-direct' });
+    const { capabilities } = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/yandex-direct/io.github.ainsep.openmarketing/capabilities.json', import.meta.url), 'utf8'));
+    f.states.set('yandex-direct', { enabled: true, admitted: false, bundled: true, metadata: {}, revision: 'a'.repeat(64),
+        entryUrl: 'file:///installed/yandex-direct/io.github.ainsep.openmarketing/dist/index.mjs', capabilities });
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return yandexSource; } });
+    try {
+        const definitions = value({ result: await binding.definitions({ context }) });
+        expect(definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_status_v1')).toMatchObject({ effects: ['read'], unavailableReason: expect.any(String) });
+        const deploy = definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_deploy_paused')!;
+        expect(deploy).toMatchObject({ effects: ['write'], unavailableReason: expect.any(String),
+            inputSchema: { properties: { arguments: { properties: { plan: { $ref: '#/$defs/deploymentPlan' } } } },
+                $defs: { deploymentPlan: { properties: { campaign: expect.any(Object) } } } } });
+        expect(deploy.parse({ input: { operationId: 'draft', connectionId: 'connection', accountId: '123', arguments: { plan: {} } } })).toMatchObject({ ok: false });
+        expect(definitions.some(tool => tool.name === 'vendor_yandex_direct_report_metrics_v1')).toBe(false);
+        expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
 
 it('exposes only the approved write capability with a fresh owner card and dispatches through the outbox', async () => {
     const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] }),

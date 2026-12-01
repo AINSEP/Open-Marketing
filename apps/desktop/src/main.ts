@@ -50,7 +50,7 @@ function checkLocalPort(): Promise<Outcome<void>> {
  });
 }
 
-/** Local CLIs read the owner's own sign-in through these keys; Claude Code reports signed out without USER and PATH. */
+/** Local CLIs use these keys to locate the owner's sign-in, including USER and PATH. */
 const hostLoginKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"] as const;
 const hostLoginEnvironment = () => Object.fromEntries(hostLoginKeys.flatMap(key => process.env[key] ? [[key, process.env[key]]] : []));
 

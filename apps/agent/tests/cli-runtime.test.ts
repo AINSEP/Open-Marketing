@@ -267,6 +267,27 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives scoped im
   expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
+for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a relative document path and removes its private copy on Stop', async () => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId });
+ const marker = 'private document body';
+ const documents = [{ name: 'Résumé.csv', bytes: new TextEncoder().encode(marker) }];
+ Object.assign(f.context, { documents });
+ const stdin: string[] = [];
+ f.child.stdin.on('data', (chunk: Buffer) => { stdin.push(chunk.toString()); });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  const [directory] = await attachmentFiles.readdir(f.root);
+  const [documentDirectory] = await attachmentFiles.readdir(join(f.root, directory));
+  const relative = documentDirectory + '/R_sum_.csv';
+  const path = join(f.root, directory, relative);
+  expect(await attachmentFiles.readFile(path, 'utf8')).toBe(marker);
+  expect((await attachmentFiles.stat(path)).mode & 0o777).toBe(0o400);
+  await vi.waitFor(() => expect(stdin.join('') + f.launches[0].argv.join(' ')).toContain('1. ' + relative));
+  expect(JSON.stringify(f.publications)).not.toContain(marker);
+  expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: f.request.runId, reason: 'owner' })).toMatchObject({ ok: true });
+  await vi.waitFor(async () => expect(await attachmentFiles.readdir(f.root)).toEqual([]));
+ } finally { await f.close(); }
+});
 it('cleans a partially written image batch and never uses caller paths as filenames', async () => {
  const f = await cliFixture({ adapter: 'structural' });
  const run = cliRequest({ runId: '../../outside' });

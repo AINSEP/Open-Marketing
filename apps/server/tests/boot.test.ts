@@ -134,11 +134,12 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         const native = fixture.handles[0];
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-4)).toEqual([
+        expect(migrationManifest.slice(-5)).toEqual([
             { version: 26, feature: 'brand', local: 1, path: 'features/brand/migrations/0001_brand.sql' },
             { version: 27, feature: 'measure', local: 4, path: 'features/measure/migrations/0004_metrics_membership.sql' },
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
+            { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current']) {
@@ -426,8 +427,8 @@ it('refuses a direct constituent before approval and still launches through its 
         expect(vendor).not.toHaveBeenCalled();
 
         native.prepare('INSERT INTO workspace_connection_scope (owner_id,workspace_id,connection_id) VALUES (?,?,?)').run(ownerId, workspaceId, 'fixture-connection');
-        native.prepare('INSERT INTO workspace_account_binding (id,owner_id,workspace_id,connection_id,external_account_id) VALUES (?,?,?,?,?)')
-            .run('fixture-binding', ownerId, workspaceId, 'fixture-connection', '123');
+        native.prepare('INSERT INTO workspace_account_binding (id,owner_id,workspace_id,connection_id,external_account_id,plugin_id) VALUES (?,?,?,?,?,?)')
+            .run('fixture-binding', ownerId, workspaceId, 'fixture-connection', '123', 'meta-ads');
         const { workspace } = bindServerDatabase({ native, observer: f.observer, context });
         const saved = await createSqlCampaignRepo({ db: workspace }).saveNeutral({ context, campaign: {
             schemaVersion: 2, operationId: 'fixture-draft', name: 'Fixture campaign', objective: 'traffic',

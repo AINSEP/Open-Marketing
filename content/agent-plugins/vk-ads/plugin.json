@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "displayName": "VK Ads",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "e461f1b1fcc76525f12acab9031126ee0643c5d0cc7783d3deb46b498493da1a"},
       "credentialCards": [
         {

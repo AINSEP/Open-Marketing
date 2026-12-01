@@ -8,7 +8,9 @@ import { uploadMedia } from '@jini-ai/cms/media';
 import { createMemoryJiniDependencies, createMemoryJiniMedia, createMemoryMediaRepo, createMemoryMediaAudit, createMemoryGuardedAssetImport, createMemoryImageTransform, createMediaLibrary } from '@open-marketing/media-library';
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
 import { createConversations } from '../src/conversations.js';
-import type { AssistantContext, RunGrantMetadata } from '@open-marketing/contracts';
+import { createAuditService, createMemoryAuditRepo, createMemoryAuditRedactor } from '@open-marketing/audit';
+import { chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachmentBytes } from '@open-marketing/contracts';
+import type { AssistantContext, ChatAttachmentRef, RunGrantMetadata } from '@open-marketing/contracts';
 import type { OwnerServices } from '../src/inbound/owner.js';
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
@@ -24,11 +26,15 @@ import { bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner, createLocalAuth, localApprover } from '../src/composition/local-auth.js';
 import { bindServerDatabase } from '../src/composition/database.js';
+import { bindCatalogMedia, createCatalogMediaEffects } from '../src/composition/catalog.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handleOwnerRequest, readStudioSnapshot } from '../src/inbound/owner.js';
+import { handleOmRequest } from '../src/inbound/om.js';
 import { runOmCli } from '../src/cli/index.js';
 import type { CliRuntime } from '../src/cli/index.js';
 import { routes } from '../src/cli/http.js';
+import { buildOmToolDefinitions, createOmTools } from '../src/om-tools.js';
+import { createSqlWorkspaceRepo } from '@open-marketing/workspaces';
 
 function value<T>(required: { result: Outcome<T> }): T {
     if (!required.result.ok) throw new Error(required.result.error.code + ': ' + required.result.error.message);
@@ -82,6 +88,44 @@ async function ownerFixture(_required: Record<string, never>) {
         async close() { await listener.stop({}); recentEvents.dispose({}); confirmations.reset({}); native.close(); },
     };
 }
+
+it('two plugins share external ID 123 across migration and scoped owner lookup', async () => {
+    const f = await ownerFixture({});
+    try {
+        const { ownerId, workspaceId } = f.context.scope;
+        const paths = ['features/workspaces/migrations/0001_workspaces.sql', 'features/credentials/migrations/0001_credentials.sql'];
+        for (const path of paths) f.native.exec(await fs.readFile(new URL('../../../' + path, import.meta.url), 'utf8'));
+        f.native.prepare('INSERT INTO workspace VALUES (?,?)').run(ownerId, workspaceId);
+        for (const connection of ['first', 'second', 'orphan']) {
+            f.native.prepare('INSERT INTO workspace_connection_scope VALUES (?,?,?)').run(ownerId, workspaceId, connection);
+        }
+        const old = f.native.prepare('INSERT INTO workspace_account_binding VALUES (?,?,?,?,?)');
+        old.run('kept-id', ownerId, workspaceId, 'first', '123');
+        old.run('orphan-id', ownerId, workspaceId, 'orphan', '456');
+        f.native.prepare("INSERT INTO om_credential_connection (owner_id,workspace_id,connection_id,plugin_id,status,version,aad_digest) VALUES (?,?,?,?,'revoked',1,?)")
+            .run(ownerId, workspaceId, 'first', 'first-plugin', 'a'.repeat(64));
+        f.native.exec(await fs.readFile(new URL('../migrations/0007_workspace_account_identity.sql', import.meta.url), 'utf8'));
+        const repo = createSqlWorkspaceRepo({ db: f.db.workspace });
+        const services = { campaigns: f.campaigns, safety: f.safety, confirmations: f.confirmations, accountBindings: repo };
+        const definitions = value({ result: await buildOmToolDefinitions({ context: f.context, services }) });
+        f.services.tools = createOmTools({ ...f, authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
+        const find = (input: { externalAccountId: string; pluginId?: string; operationId: string }) =>
+            f.post({ path: '/api/tools/call', body: { name: 'om_account_binding_get', operationId: input.operationId,
+                input: { externalAccountId: input.externalAccountId, pluginId: input.pluginId } } });
+        const first = { id: 'kept-id', scope: f.context.scope, connectionId: 'first', pluginId: 'first-plugin', externalAccountId: '123' };
+        const second = { ...first, id: 'second-id', connectionId: 'second', pluginId: 'second-plugin' };
+        expect(await (await find({ externalAccountId: '123', operationId: 'legacy' })).json()).toMatchObject({ ok: true, value: { output: first } });
+        expect(await repo.bind({ context: f.context, binding: second })).toEqual({ ok: true, value: second });
+        const ambiguous = await find({ externalAccountId: '123', operationId: 'ambiguous' });
+        expect(ambiguous.status).toBe(409);
+        expect(await ambiguous.json()).toMatchObject({ ok: false, error: { code: 'conflict', message: 'Account binding is ambiguous. Supply pluginId.' } });
+        for (const binding of [first, second]) {
+            expect(await (await find({ ...binding, operationId: binding.pluginId })).json()).toMatchObject({ ok: true, value: { output: binding } });
+        }
+        expect(await (await find({ externalAccountId: '456', operationId: 'orphan' })).json()).toMatchObject({ ok: true, value: { output: { id: 'orphan-id' } } });
+        expect(await (await find({ externalAccountId: '456', pluginId: 'first-plugin', operationId: 'qualified-orphan' })).json()).toMatchObject({ ok: true, value: { output: null } });
+    } finally { await f.close(); }
+});
 
 const draft = { operationId: 'fixture-campaign', connectionId: 'fixture-connection', accountId: 'fixture-account',
     name: 'Local campaign', objective: 'signups', creativeIds: ['fixture-creative'], creativeDigest: 'c'.repeat(64), placements: ['search'] };
@@ -321,7 +365,7 @@ it.each([false, true])('answers once and rejects repeated answers on catalog=%s 
 
 const attachmentBytes = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64'));
 
-it('authenticates image uploads before body reads and enforces the raw 25 MB cap', async () => {
+it('authenticates image uploads before body reads and enforces the raw 25 MiB cap', async () => {
     const f = await ownerFixture({});
     const upload = vi.fn().mockResolvedValue({ ok: true, value: { record: { id: 'asset' } } });
     f.services.media = { uploadImage: upload };
@@ -330,7 +374,7 @@ it('authenticates image uploads before body reads and enforces the raw 25 MB cap
         expect((await fetch(url, { method: 'POST', body: attachmentBytes })).status).toBe(401);
         expect(f.reads()).toBe(0); expect(upload).not.toHaveBeenCalled();
         const headers = { authorization: 'Bearer ' + f.token, 'content-type': 'application/zip' };
-        expect((await fetch(url, { method: 'POST', headers, body: new Uint8Array(25_000_001) })).status).toBe(413);
+        expect((await fetch(url, { method: 'POST', headers, body: new Uint8Array(chatImageMaxBytes + 1) })).status).toBe(413);
         expect(upload).not.toHaveBeenCalled();
         const accepted = await fetch(url, { method: 'POST', headers, body: attachmentBytes });
         expect(await accepted.json()).toEqual({ ok: true, value: { path: 'asset', name: 'private-name.png', kind: 'image', size: attachmentBytes.length } });
@@ -377,7 +421,7 @@ async function attachmentRunFixture() {
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }),
         ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }, { now: () => 1000 }) });
     const launch = vi.fn<Parameters<typeof runs.start>[0]['launch']>(async input => ({ ok: true, value: { runId: input.runId, status: 'pending', conversationId: input.conversationId } }));
-    return { ...f, media, runs, launch, conversations, deps, asset: asset.media, foreign: foreign.media,
+    return { ...f, media, runs, launch, conversations, kernel, deps, asset: asset.media, foreign: foreign.media,
         ref: { path: asset.media.id, name: 'caller-name.png', kind: 'image' as const, size: 1 },
         cli() { modelContext = { settings: { mode: 'cli', model: 'fixture-model', runtimeId: 'fixture-cli', provider: 'fixture-plugin', connectionId: null }, messages: [] }; },
         sandbox() { modelContext = { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, messages: [] }; } };
@@ -452,10 +496,10 @@ it('rejects missing/foreign attachments and partial-invalid batches before accep
         expect(f.native.prepare('SELECT COUNT(*) AS count FROM ai_chat_messages').get()).toEqual({ count: 0 });
     } finally { await f.close(); }
 });
-it('rejects Sandbox images explicitly without launching', async () => {
+it('rejects Sandbox attachments explicitly without launching', async () => {
     const f = await attachmentRunFixture(); f.sandbox();
     try {
-        expect(await f.runs.start({ context: f.context, prompt: 'Look', attachments: [f.ref], launch: f.launch })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'Choose a local CLI or model connection to send images.' } });
+     expect(await f.runs.start({ context: f.context, prompt: 'Look', attachments: [f.ref], launch: f.launch })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' } });
         expect(f.launch).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });
@@ -490,4 +534,145 @@ it('accepts CLI image refs and retains them in scoped conversation history', asy
   const history = value({ result: await f.conversations.read({ context: f.context, conversationId: receipt.conversationId!, query: { limit: 100 } }) });
   expect(history.messages.find(message => message.role === 'user')?.attachments).toEqual([{ ...f.ref, name: 'canonical.png', size: attachmentBytes.length }]);
  } finally { await f.close(); }
+});
+
+async function documentFixture() {
+    const f = await attachmentRunFixture();
+    const directory = await fs.mkdtemp(join(tmpdir(), 'om-t3-document-'));
+    f.native.exec(await fs.readFile(new URL('../migrations/0004_media.sql', import.meta.url), 'utf8'));
+    const audit = createAuditService({ repo: createMemoryAuditRepo(f), redactor: createMemoryAuditRedactor({}) });
+    const bind = (input: { db: CampaignSqlPort }) => bindCatalogMedia({ ...f, ...input, audit, effects: createCatalogMediaEffects({ stateRoot: directory, clock: f.clock }) });
+    const media = bind({ db: f.db.workspace });
+    f.services.media = f.services.mediaLibrary = media;
+    const runs = createAssistantRuns({ ...f, media, durable: createDurableRunStore({ kernel: f.kernel, isDaemonRunId: () => true }),
+        ledger: createChatRunLedger({ kernel: f.kernel, isDaemonRunId: () => true }, { now: f.clock.now }) });
+    const headers = { authorization: 'Bearer ' + f.token };
+    return { ...f, media, runs, directory, bind,
+        postFile(input: { filename: string; bytes: Uint8Array<ArrayBuffer>; batch: string }) {
+            const query = new URLSearchParams({ batch: input.batch, name: input.filename });
+            return fetch(f.origin + '/api/attachments?' + query, { method: 'POST', headers, body: input.bytes });
+        },
+        rollback(input: { batchId: string; paths: string[] }) {
+            return fetch(f.origin + '/api/attachments', { method: 'DELETE', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(input) });
+        },
+        async close() { await f.close(); await fs.rm(directory, { recursive: true, force: true }); },
+    };
+}
+
+it('rolls back only the failed selection and serializes cleanup versus canonical Send acceptance', async () => {
+    const f = await documentFixture();
+    const bytes = new TextEncoder().encode('shared-document-marker');
+    try {
+        const good = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'keep.txt', bytes, batch: 'earlier' })).json() });
+        const failed = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'remove.md', bytes, batch: 'failed' })).json() });
+        const image = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'remove.png', bytes: attachmentBytes, batch: 'failed' })).json() });
+        expect((await f.postFile({ filename: 'renamed.txt', bytes: new TextEncoder().encode('MZ\0binary'), batch: 'failed' })).status).toBe(400);
+        expect((await f.postFile({ filename: 'large.csv', bytes: new Uint8Array(chatDocumentMaxBytes + 1), batch: 'large' })).status).toBe(413);
+        for (const ref of [failed, image]) expect((await f.get({ path: '/api/media/' + ref.path + '/content' })).status).toBe(404);
+        expect((await f.rollback({ batchId: 'failed', paths: [good.path, failed.path, image.path] })).status).toBe(200);
+        expect((await f.get({ path: '/api/media/' + good.path + '/content' })).status).toBe(200);
+        const original = f.media.readAttachment;
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        vi.spyOn(f.media, 'readAttachment').mockImplementationOnce(async (input, options) => { entered.resolve(); await release.promise; return original(input, options); });
+        const sending = f.runs.start({ context: f.context, prompt: 'Read the file', attachments: [{ ...good, name: 'forged.txt', size: 1 }], launch: f.launch });
+        await entered.promise;
+        const removing = f.rollback({ batchId: 'earlier', paths: [good.path] });
+        release.resolve();
+        const accepted = value({ result: await sending });
+        expect((await removing).status).toBe(200);
+        const saved = value({ result: await f.conversations.read({ context: f.context, conversationId: accepted.conversationId!, query: { limit: 5 } }) });
+        expect(saved.messages.find(message => message.role === 'user')?.attachments).toEqual([good]);
+        const downloaded = await f.get({ path: '/api/media/' + good.path + '/content' });
+        expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(bytes);
+        expect(downloaded.headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''keep.txt");
+        expect(downloaded.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(downloaded.headers.get('cache-control')).toBe('private, no-store');
+        expect(await f.media.createCrop({ context: f.context, request: { assetId: good.path, placement: 'ad-square', presetVersion: 1 } }))
+            .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(f.native.prepare("SELECT COUNT(*) AS count FROM server_media_record WHERE kind='transform'").get()).toEqual({ count: 0 });
+    } finally { await f.close(); }
+});
+
+it('checks canonical attachment totals and rejects image batches that exceed the model broker before launch', async () => {
+    const f = await attachmentRunFixture();
+    const refs = Array.from({ length: 11 }, (_, index) => ({ ...f.ref, path: 'fixture-' + index }));
+    const imageBytes = new Uint8Array(7 * 1024 * 1024); imageBytes.set(attachmentBytes);
+    const asset = value({ result: await f.media.readImage({ context: f.context, assetId: f.asset.id, maxBytes: chatImageMaxBytes }) }).asset;
+    try {
+        const image = vi.spyOn(f.media, 'readImage').mockImplementation(async input => ({ ok: true, value: { asset: { ...asset, record: { ...asset.record, id: input.assetId } }, bytes: imageBytes } }));
+        const send = (attachments: typeof refs) => f.runs.start({ context: f.context, prompt: 'Look', attachments, launch: f.launch });
+        expect(chatMaxAttachmentBytes).toBe(4 * chatImageMaxBytes + 6 * chatDocumentMaxBytes);
+        expect(await send(refs)).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(image).not.toHaveBeenCalled();
+        expect(await send(refs.slice(0, 5))).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('four images') } });
+        expect(await send(refs.slice(0, 1))).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('Remove or resize images') } });
+        expect(f.launch).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+/** A plain one-page PDF with a real text stream and byte-accurate cross references. */
+function textPdf(required: { marker: string }): Uint8Array<ArrayBuffer> {
+    const stream = 'BT /F1 12 Tf 40 140 Td (' + required.marker + ') Tj ET\n';
+    const objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream',
+    ];
+    let pdf = '%PDF-1.4\n';
+    const entries = objects.map((object, index) => {
+        const offset = pdf.length;
+        pdf += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';
+        return String(offset).padStart(10, '0') + ' 00000 n \n';
+    });
+    return new TextEncoder().encode(pdf + 'xref\n0 6\n0000000000 65535 f \n' + entries.join('') + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n');
+}
+
+it('reopens original PDF bytes from persisted media and confines extracted text to the accepting active run', async () => {
+    const f = await documentFixture();
+    const marker = 'embedded-pdf-marker';
+    const bytes = textPdf({ marker });
+    try {
+        const ref = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'private.pdf', bytes, batch: 'pdf' })).json() });
+        const receipt = value({ result: await f.runs.start({ context: f.context, prompt: 'Read', attachments: [ref], launch: f.launch }) });
+        const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', scope: f.context.scope,
+            conversationId: receipt.conversationId!, runId: receipt.runId, capabilities: ['context', 'model'], authenticationEpoch: 1000, expiresAt: 10000, revoked: false };
+        const read = (candidate: RunGrantMetadata) => f.runs.document!({ grant: candidate, assetId: ref.path });
+        const route = await handleOmRequest({ request: { method: 'GET', path: '/api/agent/v1/runs/' + receipt.runId + '/context/documents/' + ref.path, authorization: 'Bearer fixture' },
+            clock: f.clock, grants: { verify: async () => ({ ok: true, value: grant }) },
+            callbacks: { context: f.runs.context, document: f.runs.document, record: async () => ({ ok: true, value: { recorded: true } }) } });
+        expect(route).toMatchObject({ status: 200, contentType: 'text/plain; charset=utf-8' });
+        expect(String(route.body)).toContain(marker);
+        const context = value({ result: await f.runs.context({ grant }) });
+        expect(JSON.stringify(context)).not.toContain(marker);
+        expect(JSON.stringify(context)).not.toContain(Buffer.from(bytes).toString('base64'));
+        const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id = ?').get(receipt.runId) as { settings_json: string };
+        expect(row.settings_json).not.toContain(marker);
+        for (const scope of [f.otherContext.scope, { ...f.context.scope, ownerId: 'foreign-owner' }]) expect((await read({ ...grant, scope })).ok).toBe(false);
+        expect((await read({ ...grant, runId: 'foreign-run' })).ok).toBe(false);
+        expect((await read({ ...grant, expiresAt: f.clock.now() })).ok).toBe(false);
+        expect((await read({ ...grant, revoked: true })).ok).toBe(false);
+        expect((await f.runs.record({ context: f.context, event: { protocolVersion: 1, eventId: 'stop', sequence: 1, runId: receipt.runId,
+            correlationId: f.context.correlationId, traceId: f.context.traceId, kind: 'cancelled', payload: {} } })).ok).toBe(true);
+        expect((await read(grant)).ok).toBe(false);
+        const next = value({ result: await f.runs.start({ context: f.context, prompt: 'Next', conversationId: receipt.conversationId, launch: f.launch }) });
+        expect((await read({ ...grant, runId: next.runId })).ok).toBe(false);
+        const restarted = value({ result: await f.runs.start({ context: f.context, prompt: 'Read again', attachments: [ref], launch: f.launch }) });
+        expect((await f.runs.initialize({ context: f.context })).ok).toBe(true);
+        expect((await read({ ...grant, runId: restarted.runId, conversationId: restarted.conversationId! })).ok).toBe(false);
+        const databaseFile = join(f.directory, 'saved.sqlite');
+        await f.native.backup(databaseFile);
+        const reopened = new Database(databaseFile);
+        try {
+            const db = bindServerDatabase({ native: reopened, context: f.context, observer: f.observer });
+            f.services.mediaLibrary = f.bind({ db: db.workspace });
+            const saved = await f.get({ path: '/api/media/' + ref.path + '/content' });
+            expect(new Uint8Array(await saved.arrayBuffer())).toEqual(bytes);
+        } finally { reopened.close(); }
+        f.services.mediaLibrary = f.media;
+        await f.post({ path: '/api/media/' + ref.path + '/trash', body: {} });
+        await f.post({ path: '/api/media/' + ref.path + '/purge', body: {} });
+        expect((await f.get({ path: '/api/media/' + ref.path + '/content' })).status).toBe(404);
+        expect(JSON.stringify(f.events)).not.toContain(marker);
+    } finally { await f.close(); }
 });

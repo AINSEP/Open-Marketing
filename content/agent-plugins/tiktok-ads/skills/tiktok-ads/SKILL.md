@@ -5,7 +5,11 @@ description: Inspect TikTok advertisers, build disabled website traffic ads, act
 
 # TikTok Ads
 
-Use the ONE OM server tool catalog/dispatcher. Tokens, OAuth configuration and direct vendor calls stay on the server. Current plugin capabilities are disabled and unadmitted until addons/Coordinator integration; fixtures are not live vendor evidence. Read [the plugin README](../../README.md) for setup and [official evidence](../../io.github.ainsep.openmarketing/evidence/primary-sources.json) for v1.3 / Events 2.0 fields inspected 2026-10-13 and UNVERIFIED limitations.
+Use the ONE OM server tool catalog/dispatcher. Tokens, OAuth configuration and direct vendor calls stay on the server. Current plugin capabilities are disabled and unadmitted until addons/Coordinator integration. Fixtures are not live vendor evidence.
+
+Save a Marketing API advertiser access token from the approved TikTok for Business app in OM Integrations and use the server-bound advertiser. App permissions and account and pixel eligibility remain unverified. [TikTok advertiser authorization](https://business-api.tiktok.com/gateway/docs/index?doc_id=1738373141733378&identify_key=c0138ffadd90a955c1f0670a56fe348d1d40680b3c89461e09f78ed26785164b)
+
+The v1.3 advertiser read and Events 2.0 field evidence was inspected 2026-10-13. [TikTok account management SDK](https://github.com/tiktok/tiktok-business-api-sdk/blob/main/python_sdk/docs/AccountManagementApi.md), [Events API parameters](https://business-api.tiktok.com/gateway/docs/index?doc_id=1771100865818625&identify_key=c0138ffadd90a955c1f0670a56fe348d1d40680b3c89461e09f78ed26785164b&language=ENGLISH)
 
 - Inspect the bound advertiser with `tiktok_ads.get_advertiser`. This does not enumerate all OAuth-authorized accounts. Use `get_campaigns`, `get_adgroups`, `get_ads` with at most 100 rows/page and explicit IDs when inspecting a known entity.
 - Create a hierarchy one step at a time: `create_campaign_paused`, `create_adgroup_paused`, `create_ad_paused`. The supported path is ordinary website traffic, existing video and AUTH_CODE identity, HTTPS landing page. Supply existing parent/location IDs, budgets and UTC schedule start. Each creation sends DISABLE explicitly and is a normal write through existing write grants; it does not require a spend card.

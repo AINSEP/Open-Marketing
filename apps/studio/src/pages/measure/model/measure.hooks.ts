@@ -32,8 +32,8 @@ type RefreshFollowUp = RefreshOperation | { kind: 'job'; jobId: string; operatio
 /** All reporting actions share the bounded owner tool transport. */
 async function reportingCall(required: { api: StudioApiPort; call: ToolCall; signal: AbortSignal }) {
   const response = await required.api.tool?.({ call: required.call, signal: required.signal });
-  if (!response?.ok) throw new Error('Reporting request unavailable');
-  return response.value;
+  if (!response) throw new Error('Reporting request unavailable');
+  return response;
 }
 
 /** Exact count or explicit failure; unavailable never becomes a numeric zero. */
@@ -127,8 +127,13 @@ export function useMeasure(required: MeasureProps) {
       if (input.action === 'refresh') {
         setFollowUp({ kind: 'operation', operationId }); setStatus('');
       }
-      const response = await reportingCall({ api, call: { name: input.action === 'load' ? 'om_measure_results' : 'om_measure_refresh', input: { query: query.data }, operationId }, signal });
+      const result = await reportingCall({ api, call: { name: input.action === 'load' ? 'om_measure_results' : 'om_measure_refresh', input: { query: query.data }, operationId }, signal });
       if (signal.aborted) return;
+      if (!result.ok && input.action === 'refresh' && result.error.code === 'forbidden') {
+        setFollowUp(null); setError(result.error.message); return;
+      }
+      if (!result.ok) throw new Error('Reporting request unavailable');
+      const response = result.value;
       if (response.status === 'completed') {
         if (input.action === 'refresh') retainReceipt(response);
         else setReport(resultsSchema.parse(response.output));
@@ -160,15 +165,16 @@ export function useMeasure(required: MeasureProps) {
         switch (value.status) {
           case 'completed': retainReceipt(value); return;
           case 'pending': await review({ operation: { ...followUp, cardId: value.cardId ?? followUp.cardId }, signal }); return;
+          case 'failed': setFollowUp(null); setCard(null); setStatus(''); setError(value.error.message); return;
           case 'unknown': setCard(null); setStatus(''); throw new Error('Outcome unresolved');
           case 'cancelled': case 'interrupted': setFollowUp(null); setCard(null); setStatus(`Refresh request ${value.status}.`); return;
         }
       } : async ({ signal }) => {
         const { jobId } = followUp;
-        const response = await reportingCall({ api, call: { name: 'om_jobs_get', input: { jobId }, operationId: runtime.ids.next({}) }, signal });
+        const result = await reportingCall({ api, call: { name: 'om_jobs_get', input: { jobId }, operationId: runtime.ids.next({}) }, signal });
         if (signal.aborted) return;
-        if (response.status !== 'completed') throw new Error('Job unavailable');
-        const job = jobSchema.parse(response.output);
+        if (!result.ok || result.value.status !== 'completed') throw new Error('Job unavailable');
+        const job = jobSchema.parse(result.value.output);
         if (job.jobId !== jobId || job.operationId !== operationId) throw new Error('Job identity mismatch');
         setStatus(jobStatuses[job.state]);
       } });

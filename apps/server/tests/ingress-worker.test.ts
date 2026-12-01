@@ -494,10 +494,11 @@ it('rejects a tracked-link campaign outside scope and a conflicting campaign cla
     } finally { await f.close(); }
 });
 
-it.each(['unchecked', 'withdrawn'] as const)('retains the accepted lead receipt when conversion sharing is %s', async sharing => {
+it.each(['unchecked', 'withdrawn'] as const)('keeps sandbox measurement consent destination-scoped and revocable when %s', async sharing => {
     const f = await fixture({});
     try {
         const page = await form({ fixture: f });
+        expect(page.html).toContain('Allow sandbox conversion measurement.');
         const fields: Record<string, string> = { ...page.fields, email: 'independent@example.test' };
         if (sharing === 'withdrawn') fields.measurement = 'on';
         const receipt = await submit({ fixture: f, fields });
@@ -506,7 +507,7 @@ it.each(['unchecked', 'withdrawn'] as const)('retains the accepted lead receipt 
         const accepted = await binding.forms.accept({ context: f.context, ...receipt });
         if (!accepted.ok) throw new Error('Missing accepted lead receipt');
         const subjectId = accepted.value.subjectId;
-        const conversion = { eventId: 'lead-sharing', definitionId: 'signup', subjectId, destination: 'meta', purpose: 'measurement',
+        const conversion = { eventId: 'lead-sharing', definitionId: 'signup', subjectId, destination: 'sandbox-measurement', purpose: 'measurement',
             occurredAt: f.clock.now({}), identifierDigests: { email: 'a'.repeat(64) } };
         const policy = createMeasurementShareabilityAdapter({ clock: f.clock, async loadEvidence(input) {
             const snapshot = await binding.identity.policy.snapshot({ context: input.context, subjectId: input.event.subjectId });
@@ -515,9 +516,10 @@ it.each(['unchecked', 'withdrawn'] as const)('retains the accepted lead receipt 
         } });
         if (sharing === 'withdrawn') {
             expect(await policy.assess({ context: f.context, event: conversion })).toEqual({ ok: true, value: { allowed: true } });
+            expect(await policy.assess({ context: f.context, event: { ...conversion, destination: 'other-measurement' } })).toMatchObject({ ok: true, value: { allowed: false } });
             expect(await binding.identity.policy.appendEvidence({ context: f.context, evidence: { id: 'withdraw-lead-sharing', scope: f.context.scope,
                 subjectId, kind: 'withdrawal', recordedAt: f.clock.now({}), sourceId: 'owner',
-                consent: { scope: 'destination', target: 'meta', purpose: 'measurement', status: 'withdrawn', start: f.clock.now({}), end: f.clock.now({}) + 1000 } } })).toMatchObject({ ok: true });
+                consent: { scope: 'destination', target: conversion.destination, purpose: 'measurement', status: 'withdrawn', start: f.clock.now({}), end: f.clock.now({}) + 1000 } } })).toMatchObject({ ok: true });
         }
         expect(await policy.assess({ context: f.context, event: conversion })).toEqual({ ok: true, value: { allowed: false, reason: 'consent_withdrawn' } });
         expect(await binding.forms.accept({ context: f.context, ...receipt })).toEqual(accepted);

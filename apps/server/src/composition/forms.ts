@@ -163,7 +163,7 @@ export async function seedSandboxForm(required: { binding: ReturnType<typeof bin
     if (existing) return;
     const wording = [
         { fieldId: 'marketing', purpose: 'marketing_email', topic: 'product', target: 'newsletter', wording: 'Send me sandbox product updates by email.', wordingVersion: 'v1' },
-        { fieldId: 'measurement', purpose: 'measurement', topic: 'conversions', target: 'meta', wording: 'Allow sandbox conversion measurement with Meta.', wordingVersion: 'v1' },
+        { fieldId: 'measurement', purpose: 'measurement', topic: 'conversions', target: 'sandbox-measurement', wording: 'Allow sandbox conversion measurement.', wordingVersion: 'v1' },
     ];
     const publication: FormPublication = { scope: required.context.scope, publicationId: idSchema.parse(required.ids.next({})), formDefinitionId: idSchema.parse(required.ids.next({})), slug: 'lead', version: 1,
         fields: [{ id: 'email', label: 'Email (local sandbox)', type: 'email', required: true },

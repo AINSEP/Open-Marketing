@@ -91,6 +91,24 @@ it('uses the Jini DOM driver for local controls and refuses business/approval/cr
     expect((f.root.querySelector('[data-agent-element="draft"]') as HTMLInputElement).value).toBe('Fixture text');
     f.stop(); await expect(f.driver.click({ handle: 'local' })).rejects.toThrow('live run'); f.cleanup();
 });
+it('returns state for public page controls and omits private handles that still refuse direct access', async () => {
+    const f = pageFixture();
+    try {
+        f.root.insertAdjacentHTML('beforeend', '<button data-agent-element="shared-control">Public duplicate</button>'
+            + '<div data-agent-private><button data-agent-element="hidden-control">Private</button><button data-agent-element="shared-control">Private duplicate</button></div>'
+            + '<div id="om-chat"><button data-agent-element="chat-control">Chat</button></div>'
+            + '<div data-a2ui-surface-id="surface"><button data-agent-element="surface-control">Surface</button></div>');
+        const inventory = { driver: f.driver, capabilityId: 'page.find_elements', input: { withState: true } };
+        const result = await executePageCapability(inventory) as { elements: { handle: string }[] };
+        expect(result.elements).toContainEqual(expect.objectContaining({ handle: 'local', state: expect.objectContaining({ text: 'Local' }) }));
+        for (const handle of ['approve', 'hidden-control', 'chat-control', 'surface-control', 'shared-control']) {
+            expect(result.elements).not.toContainEqual(expect.objectContaining({ handle }));
+            await expect(f.driver.describeState!({ handle })).rejects.toThrow('unavailable');
+        }
+        f.stop();
+        await expect(executePageCapability(inventory)).rejects.toThrow('live run');
+    } finally { f.cleanup(); }
+});
 it('retains highlight/scroll effects and cleans up on disposal', async () => {
     const f = pageFixture();
     await f.driver.highlight({ handle: 'draft', durationMs: 50 });

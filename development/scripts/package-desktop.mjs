@@ -95,7 +95,8 @@ function validateNode({ nodeDirectory }) {
 /** Collect runtime inputs without loading server code or starting services. */
 function runtimeInputs({ repoRoot }) {
  const required = ['apps/desktop/dist/main.js', 'apps/server/dist/composition/serve.js', 'apps/agent/dist/composition/serve.js', 'apps/studio/dist/index.html'];
- const plugins = globSync('content/agent-plugins/*/plugin.json', { cwd: repoRoot }).map(path => dirname(path));
+ const pluginFiles = globSync(['content/agent-plugins/*/plugin.json', 'content/agent-plugins/*/package-source.json'], { cwd: repoRoot });
+ const plugins = [...new Set(pluginFiles.map(path => dirname(path)))];
  for (const plugin of plugins) {
   if (existsSync(join(repoRoot, plugin, 'package.json'))) required.push(`${plugin}/io.github.ainsep.openmarketing/dist/index.mjs`);
  }

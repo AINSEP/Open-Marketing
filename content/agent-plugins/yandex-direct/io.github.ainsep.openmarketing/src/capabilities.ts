@@ -1,9 +1,9 @@
 /** Canonical daily reporting and status reads; vendor codecs stay inside this plugin. */
 import { z } from "zod";
-import { callContextSchema, serviceContextSchema, pluginConfigurationSchema, capabilityCatalog, campaignStatusOutputSchema, epochSchema, idSchema, metricBatchSchema, metricMappingSchema, parseExactIntegerJson } from "@open-marketing/contracts";
+import { callContextSchema, serviceContextSchema, pluginConfigurationSchema, capabilityCatalog, campaignStatusOutputSchema, epochSchema, idSchema, metricBatchSchema, metricMappingSchema } from "@open-marketing/contracts";
 import type { CallOptions, CapabilityOutput, CampaignStatusOutput, MetricBatch, MetricGrain, Outcome, PluginCapability, PluginCapabilitiesFactory, PluginCapabilityDependencies, ReportMetricsInput } from "@open-marketing/contracts";
-import { checkCredential, requestYandexRead } from "./transport.js";
-import { failure, vendorId, loginSchema } from "./commands.js";
+import { checkCredential, requestYandexRead, verifyAccount } from "./transport.js";
+import { failure, vendorId } from "./commands.js";
 
 type ReadId = "report.metrics.v1" | "campaign.status.v1";
 type Call<K extends ReadId = ReadId> = Parameters<PluginCapability<K>>[0];
@@ -66,19 +66,8 @@ async function resolveAccount(required: { dependencies: PluginCapabilityDependen
   if (!access.ok) return failure({ code: access.error.code });
   const credential = checkCredential({ input: access.value, now: dependencies.clock.now({}) });
   if (!credential.ok) return credential;
-  const response = await requestYandexRead({ dependencies, token: credential.value.accessToken, request: {
-    url: "https://api.direct.yandex.com/json/v501/clients", method: "POST", headers: { "Content-Type": "application/json; charset=utf-8", "Client-Login": credential.value.clientLogin },
-    body: JSON.stringify({ method: "get", params: { FieldNames: ["ClientId", "Login", "Currency"] } }),
-  } }, optional);
-  if (!response.ok) return response;
-  const json = parseExactIntegerJson({ text: response.value });
-  if (!json.ok) return json;
-  const providerId = z.union([vendorId, z.number().int().positive().max(Number.MAX_SAFE_INTEGER).transform(String)]);
-  const parsed = z.object({ result: z.object({ Clients: z.array(z.object({ ClientId: providerId, Login: loginSchema, Currency: z.string().regex(/^[A-Z]{3}$/) })).length(1) }) }).safeParse(json.value);
-  if (!parsed.success) return failure({ code: "protocol_mismatch" });
-  const account = parsed.data.result.Clients[0];
-  if (account.ClientId !== call.connection.accountId || account.Login !== credential.value.clientLogin) return failure({ code: "forbidden" });
-  return { ok: true, value: { ...dependencies, credential: credential.value, currency: account.Currency } };
+  const currency = await verifyAccount({ dependencies, credential: credential.value, accountId: call.connection.accountId }, optional);
+  return currency.ok ? { ok: true, value: { ...dependencies, credential: credential.value, currency: currency.value } } : currency;
 }
 /** One authenticated fixed-route read through the host's guarded fetch after credential resolution.
  * @complexity O(b) bounded response; no retries, provider-controlled URLs or retained tokens. */

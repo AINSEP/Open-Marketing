@@ -13,7 +13,7 @@ export interface MediaRepoPort {
 }
 /** OM Outcome/scope adapter over public Jini media services and repositories. No duplicate asset store. */
 export interface JiniMediaPort {
-    read(required: Parameters<MediaLibrary['readImage']>[0], optional?: CallOptions): ReturnType<MediaLibrary['readImage']>;
+    read(required: Parameters<MediaLibrary['readImage']>[0] & { includeDocuments?: boolean }, optional?: CallOptions): ReturnType<MediaLibrary['readImage']>;
     save(required: { context: CallContext; asset: Asset }, optional?: CallOptions): Promise<Outcome<Asset>>;
     get(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
     findByDigest(required: { context: CallContext; contentDigest: string }, optional?: CallOptions): Promise<Outcome<Asset | null>>;
@@ -31,7 +31,7 @@ export interface BlobStorePort {
 }
 /** Guarded Jini URL import adapter: host guard owns DNS/peer/redirect policy; OM validates bytes and decoded dimensions. */
 export interface GuardedAssetImportPort {
-    upload(required: Parameters<MediaLibrary['uploadImage']>[0], optional?: CallOptions): ReturnType<MediaLibrary['uploadImage']>;
+    upload(required: Parameters<MediaLibrary['uploadImage']>[0] & { kind?: 'media' | 'document' }, optional?: CallOptions): ReturnType<MediaLibrary['uploadImage']>;
     import(required: { context: CallContext; request: AssetImportRequest }, optional?: CallOptions): Promise<Outcome<ImportedAsset>>;
 }
 /** Adapter to Jini registerTransform/resolveMediaRendition, using injected placement presets. */

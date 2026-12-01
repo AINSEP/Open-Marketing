@@ -1,6 +1,6 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
 import { confirmationCardSchema, operationPollSchema, parseBoundary, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
-import type { ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
+import type { AppError, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ModelClient } from '../ports.js';
 interface ToolState { request: StartRunRequest; signal: AbortSignal; tools: readonly ToolDescriptor[] }
@@ -23,7 +23,10 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target.value } });
     const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
     if (!required.isActive({})) throw new Error('Model tool unavailable');
-    if (!result.ok) return { content: JSON.stringify(result.error), isError: true };
+    if (!result.ok) {
+        publishToolFailure({ emit: required.emit, operationId: target.value.operationId, code: result.error.code });
+        return { content: JSON.stringify(result.error), isError: true };
+    }
     const parsed = parseBoundary({ schema: toolResultSchema, input: result.value });
     if (!parsed.ok) throw new Error('Model tool result unavailable');
     checkPendingIdentity({ result: parsed.value, operationId: target.value.operationId });
@@ -31,6 +34,12 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
         ? await awaitOperation({ ...required, pending: parsed.value }) : parsed.value;
     required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: target.value.operationId, result: completed } });
     return { content: JSON.stringify(completed.output) };
+}
+/** Keep the original diagnostic on the model path and publish only fixed text in the run log. */
+function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; code: AppError['code'] }): void {
+    const payload: ToolResultPayload = { type: 'tool_result', operationId: required.operationId,
+        result: { status: 'failed', error: { code: required.code, message: 'OM tool call failed.' } } };
+    required.emit({ kind: 'tool_result', payload });
 }
 function admittedToolCall(required: ToolExecution & { call: ProviderToolCall }): { ok: true; value: ToolCall } {
     const parsed = parseBoundary({ schema: toolCallSchema, input: { name: required.call.name, input: required.call.input, operationId: required.deps.ids.next({}) } });
@@ -65,15 +74,17 @@ async function awaitOperation(required: ToolExecution & { pending: Extract<ToolR
         const operation = await readOperation({ ...required, operationId: poll.operationId });
         if (operation.status === 'pending') continue;
         resolveCard({ ...required, card, operation });
-        if (operation.status === 'cancelled') throw new Error('Open Marketing cancelled this approval request. Do not retry unless the user asks.');
-        if (operation.status !== 'completed') throw new Error(operationFailure({ operation }));
-        return { status: 'completed', output: operation.output };
+        switch (operation.status) {
+            case 'completed': return { status: 'completed', output: operation.output };
+            case 'cancelled': throw new Error('Open Marketing cancelled this approval request. Do not retry unless the user asks.');
+            case 'failed':
+                publishToolFailure({ emit: required.emit, operationId: poll.operationId, code: operation.error.code });
+                throw new Error(operation.error.message);
+            case 'unknown': throw new Error(operation.error.message);
+            case 'interrupted': throw new Error('Approval operation interrupted');
+        }
     }
     throw new Error('Approval wait interrupted');
-}
-/** The server's bounded, scrubbed reason lets the model correct a refused call. */
-function operationFailure(required: { operation: ToolOperation }): string {
-    return 'error' in required.operation && required.operation.error ? required.operation.error.message : 'Approval operation interrupted';
 }
 function pollActive(required: ToolExecution & { deadlineAt: number }): boolean {
     return required.isActive({}) && required.deps.clock.now({}) < required.deadlineAt;

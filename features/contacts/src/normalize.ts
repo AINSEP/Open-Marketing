@@ -54,12 +54,3 @@ export function destinationIdentifierHash(required: { normalizedValue: string })
   if (!bounded({ value: required.normalizedValue, max: 2048 })) return invalid();
   return { ok: true, value: createHash("sha256").update(required.normalizedValue, "utf8").digest("hex") };
 }
-
-/** Build fbc from a captured click timestamp, never the dispatch clock.
- * @example toMetaFbc({ fbclid: "fixture-click", clickTimeMs: 1710000000123 })
- * @complexity O(n) time/space, n <= 220 characters. No effects. */
-export function toMetaFbc(required: { fbclid: string; clickTimeMs: number }): Outcome<string> {
-  if (!bounded({ value: required.fbclid, max: 220 }) || !/^[A-Za-z0-9_-]+$/.test(required.fbclid)) return invalid();
-  if (!Number.isSafeInteger(required.clickTimeMs) || required.clickTimeMs < 0) return invalid();
-  return { ok: true, value: `fb.1.${required.clickTimeMs}.${required.fbclid}` };
-}

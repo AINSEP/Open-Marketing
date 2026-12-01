@@ -2,6 +2,7 @@
 import type { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
+import { chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
 import type { IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
@@ -35,7 +36,7 @@ function requestMetadata(required: { incoming: IncomingMessage; signal: AbortSig
         }
         let body: Promise<Outcome<unknown>> | undefined;
         let bytes: Promise<Outcome<Uint8Array>> | undefined;
-        const readBytes = () => bytes ??= readRawBody({ incoming, maxBytes: bodyLimit({ path: url.pathname }) });
+        const readBytes = () => bytes ??= readRawBody({ incoming, maxBytes: bodyLimit({ path: url.pathname, query }) });
         return { ok: true, value: { method: incoming.method as HttpRequest['method'], path: url.pathname, query, headers,
             authorization: headers.authorization, signal: required.signal, remoteAddress: incoming.socket?.remoteAddress,
             readRawBody: readBytes,
@@ -43,18 +44,20 @@ function requestMetadata(required: { incoming: IncomingMessage; signal: AbortSig
     } catch { return localFailure({ code: 'invalid_input', message: 'Invalid request URL' }); }
 }
 
-/** GET/POST everywhere; DELETE for public withdrawal and individual owner conversations. */
+/** GET/POST everywhere; DELETE for withdrawal, attachment rollback, and owner conversations. */
 function allowedMethod(required: { method: string | undefined; url: string | undefined }): boolean {
     if (required.method === 'GET' || required.method === 'POST') return true;
-    return required.method === 'DELETE' && (required.url === '/c' || /^\/api\/conversations\/[^/?#\\]+$/.test(required.url ?? ''));
+    return required.method === 'DELETE' && (required.url === '/c' || required.url === '/api/attachments' || /^\/api\/conversations\/[^/?#\\]+$/.test(required.url ?? ''));
 }
 
-/** Raw image uploads and image-bearing model requests have explicit bounds; ordinary JSON stays at 128 KiB. */
-function bodyLimit(required: { path: string }): number {
-    if (required.path === '/api/attachments') return 25_000_000;
+/** Raw uploads and model requests have explicit bounds; ordinary JSON stays at 128 KiB. */
+function bodyLimit(required: { path: string; query: Record<string, string> }): number {
+    if (required.path === '/api/attachments' && required.query.name !== undefined) {
+        return chatUploadKind({ name: required.query.name, kind: required.query.kind }) === 'document' ? chatDocumentMaxBytes : chatImageMaxBytes;
+    }
     if (required.path === '/api/dev/events') return 2048;
     if (required.path === '/api/addons/v1/install') return 50331648;
-    return required.path.startsWith('/api/agent/v1/model/') ? 8388608 : 131072;
+    return required.path.startsWith('/api/agent/v1/model/') ? modelBrokerMaxBytes : 131072;
 }
 
 /** Lazy JSON/form edge; handlers call only after authentication.

@@ -71,9 +71,13 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly safety?: SafetyService;
     prepareEffect?(required: { context: CallContext; call: ToolCall }, optional?: CallOptions): Promise<Outcome<EffectRequest>>;
     readonly unavailableReason?: string;
+    readonly connectionOnly?: true;
+    readonly typedCapability?: string;
     readonly ownerOnly?: true;
     /** Server-owned human form performs its own exact submission; never plugin metadata. */
     readonly humanInteraction?: true;
     parse(required: { input: unknown }): Outcome<unknown>;
+    /** Read current metadata without calling credentials, vendor endpoints or the outbox. */
+    preflight?(required: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<void>>;
     invoke(required: { context: CallContext; input: unknown; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit }): Promise<Outcome<unknown>>;
 }

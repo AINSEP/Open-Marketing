@@ -15,6 +15,7 @@ import { parseCredentialCardManifest } from '../src/integration-credential-cards
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { loadAddonModule } from '../src/composition/serve.js';
 import { addonManagementTools, addonToolSchemas, integrationConnectHelp, invokeAddonManagementTool, invokeAddonTool, loadAddonToolSources, readAddonCatalog } from '../src/addon-tools.js';
+import { listOmTools } from '../src/om-tools.js';
 import { createExternalMcpStore } from '../src/external-mcp.js';
 import type { ExternalMcpConnection } from '../src/external-mcp.js';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
@@ -204,7 +205,7 @@ it('returns plugin-secret status through the real operation without exposing sec
     expect(JSON.stringify([saved, status, rejected, events, audit.entries({})])).not.toContain(sentinel);
 });
 
-it('discovers read-only instructions even for spend contributions and loads them on selection', async () => {
+it('finds an enabled package by embedded skill metadata and refuses disabled or stale sources', async () => {
     const f = await fixture({});
     try {
         const addon = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } }) });
@@ -213,14 +214,23 @@ it('discovers read-only instructions even for spend contributions and loads them
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: addon.kind, id: addon.id, enabled: true } }) });
         const sources = value({ result: await loadAddonToolSources({ context, dependencies }) });
         expect(sources).toHaveLength(1);
-        expect(sources[0].effects).toEqual(['read']);
-        expect(sources[0].name).toBe(sources[0].id);
-        expect(JSON.stringify(sources)).not.toContain('Fixture-only instructions');
+        const source = sources[0];
+        expect(source.effects).toEqual(['read']);
+        expect(source.name).toBe(source.id);
+        const definitions = [{ ...source, capability: source.name, policy: 'read' as const, parse: vi.fn(), invoke: vi.fn() }];
+        for (const query of ['fixture-skill', 'load instructions for']) {
+            expect(value({ result: listOmTools({ definitions, query, limit: 25 }) })).toMatchObject([
+                { name: source.id, inputSchema: { properties: { skill: { type: 'string' } } } },
+            ]);
+        }
+        expect(value({ result: listOmTools({ definitions, query: 'Fixture-only instructions', limit: 25 }) })).toEqual([]);
         expect(JSON.stringify(sources)).not.toContain(f.root);
-        const selected = value({ result: await invokeAddonTool({ context, dependencies, sourceId: sources[0].id, revision: addon.revision, input: { skill: 'fixture-skill' } }) });
+        expect(await invokeAddonTool({ context, dependencies, sourceId: source.id, revision: 'stale', input: { skill: 'fixture-skill' } }))
+            .toMatchObject({ ok: false, error: { code: 'conflict' } });
+        const selected = value({ result: await invokeAddonTool({ context, dependencies, sourceId: source.id, revision: source.revision, input: { skill: 'fixture-skill' } }) });
         expect(selected).toMatchObject({ instructions: expect.stringContaining('Fixture-only instructions') });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: addon.kind, id: addon.id, enabled: false } }) });
-        expect(await invokeAddonTool({ context, dependencies, sourceId: sources[0].id, revision: addon.revision, input: {} })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await invokeAddonTool({ context, dependencies, sourceId: source.id, revision: source.revision, input: { skill: 'fixture-skill' } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
         expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toEqual([]);
     } finally { await f.dispose(); }
 });

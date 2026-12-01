@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "displayName": "WhatsApp Business",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "c2730e1df6c596773f457cf0a75d1ac41b88f6d588c8a275943bff7302eb4687"},
       "version": 1, "enabled": false, "admitted": false,
       "capabilities": [

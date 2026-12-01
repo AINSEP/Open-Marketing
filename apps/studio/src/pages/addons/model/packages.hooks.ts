@@ -125,7 +125,7 @@ export function usePackages(required: PackagePageProps) {
   const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: () => 'Uninstalled.', run: () => required.api.addons!.uninstall({ request: { kind: required.kind, id: input.addon.id } }) });
   const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
-  const visible = items.map(addon => ({ ...addon, name: addonName({ name: addon.name }), description: addonDescription({ description: addon.description }) }))
+  const visible = items.map(addon => ({ ...addon, name: addonName(addon), description: addonDescription({ description: addon.description }) }))
     .filter(addon => (addon.name + ' ' + addon.description + ' ' + addon.id).toLowerCase().includes(search.trim().toLowerCase()));
   return { inspection, loading, staged, stagedLabel: stagedSummary({ files: staged }), drop, install, clearStage, addSkill, search, changeSearch, items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
 }
@@ -137,7 +137,7 @@ function orderPackages(required: { items: readonly AddonSummary[]; previous: rea
   return [...required.items].sort((a, b) =>
     (positions.get(a.id) ?? positions.size) - (positions.get(b.id) ?? positions.size)
     || Number(b.enabled) - Number(a.enabled)
-    || addonName({ name: a.name }).localeCompare(addonName({ name: b.name })));
+    || addonName(a).localeCompare(addonName(b)));
 }
 /** React/native click wrappers bind one row, never define callbacks inside TSX. */
 export function usePackageRow(required: PackageRowProps) {

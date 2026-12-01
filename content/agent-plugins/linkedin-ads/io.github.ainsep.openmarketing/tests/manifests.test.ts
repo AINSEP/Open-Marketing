@@ -54,6 +54,12 @@ describe("LinkedIn portable package", () => {
     expect(readFileSync(new URL("LICENSE", root), "utf8")).toContain("Apache License");
     expect(readFileSync(new URL("skills/linkedin-ads/SKILL.md", root), "utf8")).toContain("name: linkedin-ads");
   });
+  it("links the installed LinkedIn skill to public setup and evidence", () => {
+    const skill = readFileSync(new URL("skills/linkedin-ads/SKILL.md", root), "utf8");
+    expect(skill).toContain("](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow-native)");
+    expect(skill).toContain("](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads/account-structure/create-and-manage-creatives?view=li-lms-2026-10)");
+    expect(skill).not.toMatch(/README\.md|primary-sources\.json/);
+  });
   it("records dated official endpoint, field and scope evidence without pretending fixtures establish vendor access", () => {
     const evidence = z.object({ checkedAt: z.literal("2026-10-13"), sources: z.array(z.object({ id: z.string(), status: z.literal("verified-documentation"), url: z.url(), apiVersion: z.string(), checkedAt: z.enum(["2026-10-13", "2026-10-24"]) })), unverified: z.array(z.object({ fact: z.string(), behavior: z.string() })), omBounds: z.strictObject({ requestBytes: z.literal(65536), responseBytes: z.literal(1048576), timeoutMs: z.literal(15000), maxPageSize: z.literal(100), maxIds: z.literal(100), retries: z.literal(0) }) }).parse(readJson({ path: "io.github.ainsep.openmarketing/evidence/primary-sources.json" }));
     expect(evidence.sources.every(source => new URL(source.url).hostname === "learn.microsoft.com")).toBe(true);
