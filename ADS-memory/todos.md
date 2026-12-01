@@ -1,5 +1,137 @@
 # Open Marketing — todos
 
+## 🆕 SAVED, NOT NOW — OM redesign from competitive recon + debate (owner, 2026-11-16)
+Owner: "I don't want to do any of this stuff now, but I do want to save it." Don't start any of this without the owner's go. **Owner said go on 2026-11-30** ("proceed"). Codex jobs are in `ADS-memory/.local-artifacts/codex-runs/2026-11-30-*`.
+
+Everything is in `ADS-memory/reports/2026-11-16-competitive-recon/`. Read these first:
+- `09-feature-list-and-decisions.md`: the new feature list, the hosting design and the owner decisions.
+- `10-where-om-wins.md`: where OM comes out ahead of each competitor group.
+- `00`: Render and Zernio.
+- `01`/`02`: YC and a16z speedrun companies.
+- `03`: open-source tools.
+- `04`: vendor stacks and the video editor design.
+- `05`: ad-platform access.
+- `06a–d`: competitor capabilities.
+- `07`: the master capability list (95 items).
+- `08`: the coordinator's draft.
+
+Other locations:
+- Debate report: `ADS-memory/.local-artifacts/swarm-consensus/runs/om-redesign-2026-11-16/consensus-report.md` (r1/ and r2/ hold every answer).
+- Source analyses: `/Users/la/Programming/OSS-Marketing-Repos/docs/2026-11-16-*.md` (OpenCut, Revideo/HyperFrames, the Meta ads path, dembrandt).
+- Repo clones: `/Users/la/Programming/OSS-Marketing-Repos/{opencut,opencut-classic,revideo,hyperframes,meta-ads-mcp-mikusnuz,facebook-nodejs-business-sdk,dembrandt}`.
+
+**Decided (owner, 2026-11-16):**
+- One outcome loop, two editions, one codebase.
+  - **Self-hosted:** open source, no login, your own keys or CLIs.
+  - **Hosted:** login; OM supplies the keys and meters them as credits; ad spend stays on the customer's card.
+- Hosted runs one OM instance per customer plus a shared key-and-credits **gateway, which is a separate fifth app**.
+- Spend autonomy is a **cut-only mandate**: pausing losers, lowering budgets and pacing down need no card; anything that adds spend needs an exact card.
+- Build a **Zernio plugin**.
+- Budgets are **daily, weekly and monthly**.
+- PMF and customer research come before breadth.
+
+**Open:**
+- Zernio vs Meta's official Ads MCP: decide after the spikes.
+- OM's own Meta app review: the owner is unsure; the recommendation is to defer it and use Zernio meanwhile.
+- Slice nits: video as its own slice or inside `creative`; routines in `campaigns` or a new `autopilot` slice.
+
+**Todos, in order, when the owner says go.** Each Codex job uses the usual plan → Claude trim → implement.
+- [x] Write the **COMMON.md §10 amendment** for the cut-only spend mandate. (2026-11-30, written; uncommitted)
+- [x] Write the **target-architecture amendment**: the gateway as a fifth app, hosted as one instance per customer, the FundingSource port. (2026-11-30: architecture §13 plus an AGENTS.md line; uncommitted)
+- [ ] **Step 1 (days), Meta:**
+  - doctor plus typed "needs you" cards
+  - admit activate, stop, budget and metrics (all built, unadmitted)
+  - translator fixes: leads/sales objective, `instagram_user_id` inside `object_story_spec`, call-to-action
+  - move the Meta OAuth hard-coding out of `apps/server/src/composition/serve.ts:66`
+  - then the **owner's real $10/day Facebook + Instagram ad**
+- [ ] **Spikes, a few hours each:**
+  - Zernio paused create; always send `status: PAUSED`, because combined create defaults to ACTIVE
+  - Meta Ads MCP (`mcp.facebook.com/ads`) through `federation`
+- [ ] **Hosted pilot before any gateway code:**
+  - hand-provision one VM with today's build for one real client
+  - ask 5 clients to prepay about $50
+  - fix agent supervision; `apps/server` spawns the agent at `composition/agent.ts:108`
+- [ ] **PMF loop:**
+  - URL → brand kit and business facts (dembrandt library + crawler plugin)
+  - live on-brand image ads
+  - daily/weekly/monthly budgets with pacer and kill switch, in `safety`
+  - one "needs you" queue
+  - weekly email report
+  - `zernio-ads` plugin
+  - FundingSource port, gateway, hosted image (R2 media via Jini `s3-compatible`)
+  - hosted chat on a managed model; CLIs stay self-hosted only
+- [ ] **Next:**
+  - video v1: chat makes a 9:16 MP4 with ffmpeg render, word-timed voice and captions, and music; no timeline UI; pure `VideoProject` in OM
+  - managed Higgsfield/Kling through Higgsfield's **developer API**; the current plugin uses consumer login
+  - Google Search
+  - conversions back to the platforms
+  - routines and proposal cards
+  - organic posting through Zernio
+  - external MCP with scoped keys
+- [ ] **Later:**
+  - timeline editor UI; HyperFrames is optional because of its GSAP licence
+  - avatars, landing pages, self-serve signup and subscriptions, teams and agencies
+  - other ad networks, one at a time; the long-tail ones are parked
+- [ ] **Jini asks (later):**
+  - media-providers word timings and an extend request
+  - share the ffmpeg runner from video-frames
+  - extract `@jini-ai/video-editing` once a second consumer exists
+
+### Added 2026-11-20 (owner asks; saved, not now)
+- [ ] **Ad-platform call limits (Meta + Google), so OM accounts don't get banned.** Today `meta-ads` and `google-ads` have **no** rate limiting or backoff; only x-ads and yandex-direct do.
+  - Agents never read live data from the platform APIs. A scheduled sync job pulls metrics into OM's DB, and agents query the DB. The APIs are used for writes, plus one sync read per schedule.
+  - One queue per ad account, with a token bucket. Agents can't send parallel bursts.
+  - Read the usage headers on every Meta reply and slow down well before the limit:
+    - `X-Business-Use-Case-Usage`
+    - `X-Ad-Account-Usage`
+    - `X-App-Usage`
+  - On Google, treat `RESOURCE_EXHAUSTED` as a signal to back off and honour the retry delay. Count operations against the daily quota for the token's access level.
+  - Batch writes where the API allows it.
+  - Check the exact limits against current Meta and Google docs before building.
+  - This lives in the plugins plus a shared limiter port. Core never names a vendor.
+- [ ] **Store data once, with no duplicates.**
+  - Metrics rows use one key: platform, account, object ID, date and breakdown. Re-syncs update those rows instead of adding copies.
+  - Each ad keeps its creative "recipe" (prompt, model, seed, inputs) as JSON, so results can be traced to the recipe.
+  - Raw API dumps never go into chat context.
+- [ ] **Bundle ffmpeg + ffprobe in the app**, for video editing.
+  - Desktop ships the binaries for each platform as app resources and sets `FFMPEG_PATH`. Jini `cms/media` already reads `FFMPEG_PATH`.
+  - Hosted puts them in the container image.
+  - **Licence decided (owner, 2026-11-20): the GPL build, with libx264.** Same quality on desktop and hosted.
+  - What compliance takes:
+    - ship ffmpeg's licence text and a notice
+    - link to or provide the exact ffmpeg source for the bundled build
+    - keep ffmpeg as a separate executable OM calls, not code linked into OM
+  - A closed-source OM edition later would need this revisited.
+- [ ] **`graphed-marketing` agent plugin.** Owner, 2026-11-20: extract the know-how, not the code. The playbook is `OSS-Marketing-Repos/docs/2026-11-20-graphed-skills-playbook.md`. The 89 MB clone was deleted 2026-11-20. Write OM skills from the playbook. Source: `graphed-inc/marketing-skills` (MIT, © Graphed Inc).
+  - Keep the LICENSE and the credit to Graphed.
+  - Replace each Graphed command (`graphed tools/exec/secrets/deploy`) with an OM capability.
+  - Skills that deploy a whole Graphed cloud app need their method ported, not the deploy: ugc-studio, ai-video-editor, ad-spy, post-engagers, enrichment-tables.
+  - Owner decides on the cold-email and LinkedIn-scraping skills. They conflict with the "Never in core" list and with LinkedIn's terms.
+- [x] **🔔 REMIND OWNER: Codex web search for motion graphics and video plugins**: DONE 2026-11-30. Report: `ADS-memory/.local-artifacts/codex-runs/2026-11-30-video-tools-search/report.md`. Shortlist: HyperFrames + Shotstack, Kling via fal + Wan 2.2, Mirage Avatar X + MuseTalk, WhisperX + ElevenLabs, Topaz via fal + Real-ESRGAN, fal as the only aggregator. (owner, 2026-11-20: "remind me later … have Codex look it up online").
+  - Codex searches online and reports back. It doesn't build anything.
+  - Candidates from the transcript: Seedance (via fal), Tesseract (Mirage), HeyGen avatars, plus captions and upscaling tools.
+  - Cover motion graphics, videography, avatar/UGC, captions and upscaling. For each tool, report:
+    - what it does
+    - whether it has an API
+    - price per output
+    - its licence or terms (can OM resell it through hosted credits?)
+    - whether it's open source
+  - Keep the Codex run short and low effort, with no indexing or tests (weekly-limit care).
+- [ ] **Lessons from the "AI agents are too good at marketing" transcript** (Graphed's founder):
+  - UGC recipe at about $5 per ad:
+    1. Clone the voice and make an MP3.
+    2. Send the MP3, a real reference photo and the exact script to Seedance at 480p.
+    3. Upscale with ffmpeg.
+    4. Check a word-by-word transcript against the script.
+    5. Re-do mispronounced words by timestamp.
+    6. Add captions and motion graphics.
+  - A vision-model quality gate: score each ad, and loop until it reaches 8/10 or passes the compliance rules.
+  - Creative velocity: ship ads in cohorts of about 30, with the count set by budget and cost per lead.
+  - A "swipe warehouse" of inspiration ads, plus a competitor ad library with a gap heat map built from Reddit pain points.
+  - Audit Google search terms for buyer intent before money is spent.
+  - Pay human UGC creators through the Tribe and Sideshift APIs.
+  - Add Graphed (graphed.com, raising a seed round, sells a "marketing engineering cloud" for teams) to the competitor recon.
+
 ## ⚡ RESUME HERE (2026-10-28; open-marketing-8b)
 **Current remaining work:** `codex-runs/handoff-1028/E1-SESSION-CATALOG.md` §C/§D + `codex-runs/coordinator-notes-1028.md` (open-marketing-8b section). Later coordinator/owner decisions supersede the catalog's old P1 sequencing.
 - Required rc.2 jobs → integration pass → commit → push → ONE cloud test → fixes; merging remains owner-controlled. P1 proceeds in parallel; see its roadmap item below.

@@ -2627,6 +2627,69 @@ Questions answered by the owner are removed. The following do not reopen those d
 
 Preservation scope, application names, top-level feature placement, complexity gates, envelope rejection, stop-only permission, conversion service processing, always-on production custody, generation allowance, namespace, and B1–B8 are settled.
 
+## 13. Amendment 2026-11-30: hosted edition and the gateway (owner-approved 2026-11-16)
+
+**Rationale.**
+- Clients asked for an online "log in and it works" setup, with no API keys to manage.
+- The four-way debate of 2026-11-16 (`ADS-memory/.local-artifacts/swarm-consensus/runs/om-redesign-2026-11-16/consensus-report.md`) agreed on one shape: one outcome loop, two editions, one codebase.
+- Feature list and decisions: `ADS-memory/reports/2026-11-16-competitive-recon/09-feature-list-and-decisions.md`.
+- Owner approval: the 2026-11-16 decisions (gateway as a separate fifth app, 3 of 4 participants; cut-only spend mandate, COMMON.md §10).
+
+**Editions.** Both editions run the same build. Edition differences live in composition and plugins, never in feature branches.
+- **Self-hosted:** open source, no login, the user's own keys or CLI logins. Its rules are unchanged.
+- **Hosted:** one OM instance per customer, a container or small VM each, with:
+  - email login at an edge proxy in front of the instance
+  - backups
+  - media in an object store through Jini `s3-compatible`
+
+**Why one instance per customer.**
+- Plugins are unrestricted, so customers must not share a process.
+- Multi-tenant shared-process SaaS is deferred while plugins stay unrestricted.
+- Desktop-only stays the self-hosted surface.
+
+**Fifth app: `apps/gateway` (hosted only).** The app list becomes studio, desktop, server, agent and gateway. The gateway:
+- holds the master vendor keys for managed models and media (LLMs, Higgsfield developer API, Kling, fal, ElevenLabs and others)
+- keeps the prepaid credit ledger: reserve, then settle; append-only, per B5
+- takes Stripe top-ups
+- enforces per-customer limits
+
+**What crosses the boundary.**
+- A customer instance authenticates to the gateway with its own scoped instance credential.
+- Master keys and the ledger never enter a customer instance.
+- The gateway enforces balances itself; an instance cannot spend past them.
+- Ad spend never passes through OM or the gateway. It stays on the customer's own ad-account card, and there is no percent-of-spend fee.
+
+**FundingSource port (core, vendor-neutral).**
+- A plugin that calls a paid vendor asks the injected FundingSource for credentials for one call.
+- **Own key:** today's credential store.
+- **Managed:** a plugin-side adapter that calls the gateway.
+- Settings choose the source; core never names a vendor.
+- Jini's one-call capability and token rule still applies.
+
+**Chat models.**
+- Hosted chat uses a managed API model through the FundingSource.
+- Running a CLI under the user's own subscription login stays self-hosted only. Anthropic's terms forbid intermediating or reselling subscription credentials.
+
+**Higgsfield.**
+- Managed use goes through Higgsfield's developer API.
+- The consumer-login plugin stays own-account only.
+- The gateway is used only inside OM's own workflows, because Higgsfield restricts reselling its API on its own.
+
+**Code changes required before hosted** (each one also improves self-hosted):
+1. `apps/server/src/composition/serve.ts` (about line 66) hard-codes Meta's OAuth host. Move it into the meta-ads plugin's manifest/OAuth metadata (§6 and the no-vendor-in-core rule).
+2. `apps/server/src/composition/agent.ts` (about line 108): the server spawns and reaps the agent. The agent needs separate supervision so the server and agent can restart independently.
+3. Media uses object-store keys, never local paths.
+4. Add the FundingSource port and the gateway client adapter.
+
+**Change plan.**
+1. A hand-provisioned pilot: one VM, one real client, today's build. At the same time, a prepay test (about $50 from each of 5 clients) runs before any gateway code is written.
+2. Then the PMF loop (09, "PMF: build now"), with the gateway and the hosted image as its last items.
+3. AGENTS.md's application list is updated to name the gateway as the fifth, hosted-only app.
+
+**Spend autonomy.** COMMON.md §10, amended 2026-11-16 (cut-only spend mandate):
+- Spend-reducing calls may run under an owner-approved SpendMandate.
+- Anything that adds spend keeps exact confirmation for each call.
+
 ## Appendix A — Full j00 prompt
 
 ```text

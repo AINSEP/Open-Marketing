@@ -8,7 +8,7 @@ Feature job ownership and commands: `development/JOBS.md`.
 
 Prefer codebase-memory-mcp search_graph/trace_path/get_code_snippet/query_graph/get_architecture for code discovery. Refresh the index when needed; use direct source discovery when unavailable or insufficient. Strings/config/docs may use rg.
 
-Four inert applications: studio (React/Vite), desktop (Electron host port), server (HTTP/DB/workers/plugin composition), agent (separate runtime port).
+Four inert applications: studio (React/Vite), desktop (Electron host port), server (HTTP/DB/workers/plugin composition), agent (separate runtime port). A fifth, gateway (hosted edition only: master vendor keys, credit ledger, top-ups), is approved but not built yet; see architecture §13 (amendment 2026-11-30).
 Features import only public `@open-marketing/<name>` packages; caller-owned ports adapt cross-feature needs. Only safety/measure may import policy pure gates. Contracts stay pure. Vendor implementation and configuration live in `content/agent-plugins`. Parked source is linted and stays outside runtime/workspaces.
 
 Run `corepack pnpm om:check` and package-scoped test/build/typecheck. No inherited application commands, old UI, vendor spend, or live migrations. Imports/factories do not start services.
