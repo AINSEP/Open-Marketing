@@ -34,6 +34,7 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
       return parseBoundary({ schema: credentialSchema, input: { accessToken: credential.value.accessToken,
         ...(developerToken === undefined ? {} : { developerToken }), ...(loginCustomerId === undefined ? {} : { loginCustomerId }) } });
     } },
+    pacing: dependencies,
     http: createHttpAdapter({ fetch: dependencies.fetch, observer: dependencies.observer, signal }),
   });
   return success({ value: { binding, transport, configuration: configuration.value } });
@@ -45,11 +46,11 @@ export function readSignal({ signal }: { signal?: AbortSignal }): AbortSignal {
 /** OAuth credentials remain in the server/plugin path. Fixed Search and Data Manager
  * endpoints, per-advertiser credential lookup, no retries or legacy upload.
  * @example createGoogleRestTransport({ binding, credentials, http }) */
-export function createGoogleRestTransport(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; credentials: CredentialPort; http: HttpPort }): GoogleTransportPort {
+export function createGoogleRestTransport(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; credentials: CredentialPort; http: HttpPort; pacing?: AdsPacing }): GoogleTransportPort {
   return { request: input => restRequest({ ...required, input }) };
 }
 /** Validate scoped credentials before choosing one fixed provider endpoint. */
-async function restRequest(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; credentials: CredentialPort; http: HttpPort; input: VendorRequest }): Promise<Outcome<unknown>> {
+async function restRequest(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; credentials: CredentialPort; http: HttpPort; input: VendorRequest; pacing?: AdsPacing }): Promise<Outcome<unknown>> {
   const binding = parse<Pick<AccountBinding, "scope" | "connectionId" | "customerId">>({ schema: transportBindingSchema, input: { scope: required.binding.scope, connectionId: required.binding.connectionId, customerId: required.binding.customerId } });
   if (!binding.ok) return binding;
   const access = checkDataManagerAccess(required);
@@ -62,8 +63,46 @@ async function restRequest(required: { binding: Pick<AccountBinding, "scope" | "
   const headers = credentialHeaders({ credential: credential.value, manager });
   const response = await sendRequest({ ...required, binding: binding.value, headers });
   if (!response.ok) return response;
+  if (!manager && deferQuota({ response: response.value, pacing: required.pacing })) return failure({ code: "limit_exceeded", message: "Google Ads asked OM to wait before another read" });
   if (response.value.status < 200 || response.value.status >= 300) return failure({ code: "unavailable", message: "Google request failed; reconciliation may be required" });
   return success({ value: response.value.body });
+}
+type AdsPacing = Pick<PluginCapabilityDependencies, "clock" | "pace">;
+const defaultQuotaDelayMs = 60000;
+const maxQuotaDelayMs = 24 * 60 * 60000;
+const quotaEnvelope = z.object({ error: z.object({ status: z.string().optional(), details: z.unknown().optional() }) });
+const retryInfo = z.object({ "@type": z.literal("type.googleapis.com/google.rpc.RetryInfo"), retryDelay: z.unknown() });
+const quotaDetail = z.object({ quotaErrorDetails: z.object({ retryDelay: z.unknown() }).optional() });
+const adsFailure = z.object({ errors: z.array(z.object({ details: quotaDetail.optional() })).max(1000) });
+
+/** Protobuf JSON duration, including fractional seconds; invalid/negative values do not override defaults. */
+function retryDuration(required: { value: unknown }): number | undefined {
+  if (typeof required.value !== "string" || !/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$/.test(required.value)) return undefined;
+  const milliseconds = Number(required.value.slice(0, -1)) * 1000;
+  return Math.min(maxQuotaDelayMs, Math.ceil(milliseconds));
+}
+/** Decode only known detail locations, bounded by the existing 1 MiB HTTP envelope. No recursive object search. */
+function quotaDelays(required: { details: unknown[] }): number[] {
+  return required.details.flatMap(detail => {
+    const retry = retryInfo.safeParse(detail);
+    if (retry.success) return [retryDuration({ value: retry.data.retryDelay })];
+    const failure = adsFailure.safeParse(detail);
+    if (!failure.success) return [];
+    return failure.data.errors.map(error => retryDuration({ value: error.details?.quotaErrorDetails?.retryDelay }));
+  }).filter((delay): delay is number => delay !== undefined);
+}
+/** Google Ads quotas only: preserve Data Manager semantics and never retry mutates.
+ * https://developers.google.com/google-ads/api/reference/rpc/v26/QuotaErrorDetails
+ */
+function deferQuota(required: { response: { status: number; body: unknown }; pacing?: AdsPacing }): boolean {
+  const envelope = quotaEnvelope.safeParse(required.response.body);
+  const exhausted = envelope.success && envelope.data.error.status === "RESOURCE_EXHAUSTED";
+  if (required.response.status !== 429 && !exhausted) return false;
+  const details = z.array(z.unknown()).max(1000).safeParse(envelope.success ? envelope.data.error.details : null);
+  const delays = quotaDelays({ details: details.success ? details.data : [] });
+  const delayMs = delays.length ? Math.max(...delays) : defaultQuotaDelayMs;
+  if (required.pacing?.pace) required.pacing.pace.defer({ untilMs: required.pacing.clock.now({}) + delayMs });
+  return true;
 }
 /** Google Ads compatibility headers never cross into Data Manager. O(1), no I/O. */
 function credentialHeaders(required: { credential: { accessToken: string; loginCustomerId?: string; developerToken?: string }; manager: boolean }): Record<string, string> {
@@ -144,7 +183,9 @@ async function httpRequest(required: { fetch: typeof fetch; observer: ObserverPo
     const signal = required.signal ? AbortSignal.any([required.signal, timeout]) : timeout;
     const response = await required.fetch(input.url, { method: optional.method, headers: input.headers, body: input.body, redirect: "error", signal });
     const body = await readBody({ response, maxBytes });
-    if (!body.ok) outcome = body;
+    // HTTP 429 is sufficient quota evidence even when the Ads error body cannot be decoded.
+    if (!body.ok && response.status === 429 && input.url.startsWith("https://googleads.googleapis.com/")) outcome = success({ value: { status: 429, body: null } });
+    else if (!body.ok) outcome = body;
     else outcome = success({ value: { status: response.status, body: body.value, ...requestId({ value: response.headers.get("request-id") }) } });
   } catch { outcome = failure({ code: "unavailable", message: "Google transport outcome is unknown" }); }
   observe({ observer: required.observer, input, outcome: outcome.ok ? "received" : outcome.error.code });

@@ -1,3 +1,4 @@
+import { createEgressLane } from '../src/composition/egress-lane.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSqlJobRepo, jobTenant } from '@open-marketing/jobs';
@@ -64,11 +65,17 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
         tokens: createVisitTokens({ key: new Uint8Array([1]), clock: fixtureClock, ids }).tokens, subjectLane });
     const jobs = createSqlJobRepo({ database: database.unit, clock: fixtureClock, ids, retryPolicy: formRetryPolicy });
     const locks = createMemoryAccountDispatchLock({ ids });
+    const lockOrder: string[] = [];
+    const acquire = locks.acquire;
+    locks.acquire = async (input, options) => { lockOrder.push('safety'); return acquire(input, options); };
+    const egressLane = createEgressLane({ clock: fixtureClock, wait: async () => ({ ok: true, value: undefined }) });
+    const run = egressLane.run;
+    egressLane.run = async (input, options) => { lockOrder.push('lane'); return run(input, options); };
     const repo = createMemorySafetyRepo({ clock: fixtureClock, ids, ownerTimezone: 'UTC' });
     const calls: { url: string; options?: RequestInit }[] = [];
     const credentials: string[] = [];
     let admitted = true; let tokenCallback = async () => {}; let bindingCallback = async () => {};
-    const backend = bindAgentPluginBackends({ projectRoot: '/fixture', clock: fixtureClock, observer, mode: 'production', accountLocks: locks, subjectLane,
+    const backend = bindAgentPluginBackends({ egressLane, projectRoot: '/fixture', clock: fixtureClock, observer, mode: 'production', accountLocks: locks, subjectLane,
         addons: { async list() { return { ok: true, value: { items: [{ kind: 'agent-plugin', id: selectedPlugin, name: selectedPlugin, description: '', version: '1', enabled: true, revision: 'a'.repeat(64) }], cursor: null } }; } },
         jobs: bindAgentPluginJobs({ unit: database.unit, clock: fixtureClock, ids, observer }), safetyRepo: repo, unit: database.unit,
         policyForTransaction: ({ unit }) => identity.forTransaction({ unit }).policy,
@@ -89,7 +96,7 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
             return new Response(null, { status: 201 });
         },
     });
-    return { native, database, ids, locks, repo, backend, calls, credentials, subjectLane, identity, jobs, clock: fixtureClock, pluginId: selectedPlugin,
+    return { native, database, ids, locks, lockOrder, repo, backend, calls, credentials, subjectLane, identity, jobs, clock: fixtureClock, pluginId: selectedPlugin,
         onBinding(input: { callback(): Promise<void> }) { bindingCallback = input.callback; },
         unadmit() { admitted = false; }, onToken(input: { callback(): Promise<void> }) { tokenCallback = input.callback; }, close() { native.close(); } };
 }
@@ -811,5 +818,17 @@ it.each(['invalid-json', 'oversized', 'missing-constituents', 'wrong-handler', '
                 row.request_digest, row.operation, row.payload, 'pending', 0, 1000, 1000); })();
         }
         expect(await activity({ context, kind: 'agent-plugin', id: 'linkedin-ads' })).toMatchObject({ ok: false });
+    } finally { f.close(); }
+});
+
+
+it('acquires the safety barrier before entering the conversion egress lane', async () => {
+    const f = await fixture();
+    const c = await conversions({ f });
+    try {
+        expect(await c.dispatcher.dispatch(conversionRequest)).toMatchObject({ ok: true, value: { status: 'delivered' } });
+        expect(f.lockOrder).toContain('safety'); expect(f.lockOrder).toContain('lane');
+        expect(f.lockOrder.indexOf('safety')).toBeLessThan(f.lockOrder.indexOf('lane'));
+        expect(f.calls).toHaveLength(1);
     } finally { f.close(); }
 });

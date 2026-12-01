@@ -27,10 +27,10 @@ const request = { pluginId, returnUri: 'http://127.0.0.1:43120' + oauthCallbackP
 const tokens = { accessToken: 'fixture-token', refreshToken: null, tokenType: 'Bearer', scopes: ['read'], expiresAt: null };
 function value<T>(outcome: Outcome<T>): T { if (!outcome.ok) throw new Error(outcome.error.code); return outcome.value; }
 
-/** Synthetic plugin deliberately supplies a POST/body: host must enforce the exchange's GET transport. */
+/** Synthetic plugin uses its declared token origin without a vendor-specific host branch. */
 function createOAuthExchange(required: Pick<PluginCapabilityDependencies, 'fetch' | 'clock'>) {
     return { async exchange(_input: Record<string, unknown>, optional?: CallOptions) {
-        for (const path of ['first', 'second', 'third']) await required.fetch('https://fixture.example/' + path, { method: 'POST', body: 'discard', signal: optional?.signal });
+        for (const path of ['first', 'second', 'third']) await required.fetch('https://fixture.example/' + path, { method: 'GET', signal: optional?.signal });
         return { ok: true, value: tokens };
     } };
 }
@@ -57,11 +57,11 @@ async function fixture(required: { fetch?: OAuthFetch; client?: unknown; cardsAv
     const state = vi.fn(required.state ?? (async () => ({ enabled: true, bundled: false, admitted: true, revision: 'r1', entryUrl: 'file:///fixture/index.mjs', metadata: {} })));
     const loadModule = vi.fn(async () => required.module ?? { createOAuthExchange });
     const moduleDigest = vi.fn(required.digest ?? (async () => 'a'.repeat(64)));
-    const bindings = createVendorOAuthBindings({ locks, standard, providers: new Map([[pluginId, metadata]]), repo, sealer, broker, pending,
+    const bindings = createVendorOAuthBindings({ locks, standard, providers: new Map([[pluginId, metadata], ['other-plugin', oauthMetadataSchema.parse({ ...metadata, provider: { ...metadata.provider, providerId: 'other-plugin', tokenEndpoint: 'https://other.example/token' } })]]), repo, sealer, broker, pending,
         readCredentialCards: required.cardsAvailable === false ? undefined : async () => ({ ok: true, value: cardManifest }), clock: { now: () => 1000 },
         agentPluginState: state, loadModule, moduleDigest, deadline: { create: createDeadline },
         randomBytesFn: ({ byteLength }) => new Uint8Array(byteLength).fill(7), observer: { observe: event => { events.push(event); } },
-        http: { guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }), fetchFn: async (input, init) => {
+        http: { fetchFn: async () => { throw new Error('Standard transport must not handle plugin GET'); }, guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }), pluginExchangeGet: async (input, init) => {
             calls.push({ url: new URL(String(input.url)), init });
             expect(await pending.size({})).toBe(0);
             if (required.fetch) return required.fetch(input, init);
@@ -197,4 +197,28 @@ it('rejects normalized plugin results that fail readCredentialAccess before seal
 it('bounds replacement HTTP response bodies with the shared Jini reader', async () => {
     const f = await fixture({ fetch: async () => new Response('x'.repeat(65537)) });
     expect(await f.exchange()).toMatchObject({ ok: false }); expect(f.calls).toHaveLength(1); expect(f.seal).not.toHaveBeenCalled();
+});
+
+
+it.each([
+    { url: 'https://unrelated.example/token' },
+    { url: 'https://other.example/token' },
+    { url: 'https://user:secret@fixture.example/token' },
+    { url: 'https://fixture.example/token', init: { method: 'POST', body: 'secret' } },
+    { url: 'https://fixture.example/token', init: { method: 'GET', body: 'secret' } },
+    { url: 'https://fixture.example/token', init: { redirect: 'follow' as const } },
+    { url: new Request('https://fixture.example/token', { method: 'POST', body: 'secret' }) },
+    { url: new Request('https://fixture.example/token', { method: 'POST' }), init: { method: 'GET' } },
+])('rejects an unsafe exchange request before fetch: $url', async scenario => {
+    const f = await fixture({ module: { createOAuthExchange: (ports: Pick<PluginCapabilityDependencies, 'fetch'>) => ({ async exchange() {
+        await ports.fetch(scenario.url, scenario.init); return { ok: true, value: tokens };
+    } }) } });
+    expect(await f.exchange()).toMatchObject({ ok: false });
+    expect(f.calls).toEqual([]); expect(f.seal).not.toHaveBeenCalled();
+});
+
+it.each([302, 307])('refuses redirect responses without a second fetch (%s)', async status => {
+    const f = await fixture({ fetch: async () => new Response(null, { status, headers: { location: 'https://other.example/token' } }) });
+    expect(await f.exchange()).toMatchObject({ ok: false });
+    expect(f.calls).toHaveLength(1); expect(f.seal).not.toHaveBeenCalled();
 });

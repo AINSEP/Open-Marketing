@@ -10,6 +10,9 @@ function modelPath(required: { run: StartRunRequest; operation: string; operatio
   return prefix + 'operations/' + encodeURIComponent(idSchema.parse(required.operationId)) + (required.operation === 'card' ? '/card' : '');
  return prefix + required.operation;
 }
+// Translation and validation can each take 30s for a single target before the card is ready.
+const toolsCallDeadlineMs = 120000;
+const callbackDeadlineMs = 15000;
 type ModelTransport = Parameters<typeof createOmModelClient>[0] & { run: StartRunRequest; signal: AbortSignal };
 const rpcToolsSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
  result: z.object({ tools: z.array(z.object({ name: idSchema, description: z.string().max(4096),
@@ -76,13 +79,14 @@ export function createOmModelClient(required: {
  };
 }
 
-/** A single authenticated callback, 15s deadline and 128 KiB body bound, with no retries. */
+/** Authenticated callbacks: tools/call has 120s for preparation; other callbacks retain 15s. */
 async function modelRequest<T>(required: {
  serverOrigin: string; fetch: typeof fetch; observer: ObserverPort; run: StartRunRequest; operation: 'context' | 'events' | 'mcp' | 'operations' | 'card'; operationId?: string;
  body?: unknown; signal: AbortSignal; schema: z.ZodType<T>;
  deadline(required: { timeoutMs: number }): { signal: AbortSignal; dispose(): void };
 }): Promise<Outcome<T>> {
- const timeout = required.deadline({ timeoutMs: 15000 });
+ const toolCall = required.operation === 'mcp' && z.object({ method: z.literal('tools/call') }).safeParse(required.body).success;
+ const timeout = required.deadline({ timeoutMs: toolCall ? toolsCallDeadlineMs : callbackDeadlineMs });
  const signal = AbortSignal.any([required.signal, timeout.signal]);
  let outcome = 'unavailable';
  try {

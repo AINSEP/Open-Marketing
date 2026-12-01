@@ -1,3 +1,4 @@
+import { createEgressLane } from '../src/composition/egress-lane.js';
 import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from '../src/composition/subject-lane.js';
 /** R1 written-only fixtures. All transports below are injected; no vendor or native fetch is used. */
@@ -9,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import Database from 'better-sqlite3';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
@@ -101,6 +102,7 @@ async function fixture(required: { admitted?: boolean; only?: string; safety?: S
     let halted = false;
     const safetyRepo = createMemorySafetyRepo({ clock, ids, ownerTimezone: 'UTC' });
     const ports: Parameters<typeof bindAgentPluginBackends>[0] = { addons: { async list() { return { ok: true, value: { items: [...states].map(([id, state]) => ({ kind: 'agent-plugin' as const, id, name: id, description: '', version: '1', enabled: state.enabled, revision: state.revision })), cursor: null } }; } }, projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), clock, observer,
+        egressLane: createEgressLane({ clock, wait: async () => ({ ok: true, value: undefined }) }),
         jobs, subjectLane: createSubjectLane({ resolveSubject: createSqlContactRepo({ uow: database.unit }).get }), mode: 'sandbox', safety: required.safety, confirmations: required.confirmations, accountLocks: createMemoryAccountDispatchLock({ ids }),
         async state({ pluginId }) {
             if (failure?.stage === 'state' && failure.pluginId === pluginId) throw new Error('Fixture metadata missing');
@@ -578,7 +580,7 @@ it('coverage distinguishes unadmitted vendor tools and names the remaining ownin
     try {
         const rows = generateOmToolCoverage({ definitions: value({ result: await f.binding.definitions({ context }) }) });
         expect(rows.find(row => row.tool === readNames['linkedin-ads'])).toMatchObject({ status: 'unadmitted', reason: expect.stringContaining('unadmitted') });
-        for (const capability of ['Campaign launch', 'Higgsfield creative lifecycle', 'Meta ads hosted binding', 'Uploaded executable agent plugins'])
+        for (const capability of ['Campaign launch', 'Hosted creative lifecycle', 'Advertising hosted binding', 'Uploaded executable agent plugins'])
             expect(rows.find(row => row.capability === capability)).toMatchObject({ status: 'NEEDS', reason: expect.any(String) });
         expect(rows.find(row => row.capability === 'Typed remote halt stop')?.reason).toContain('pending');
     } finally { f.close(); }
@@ -707,20 +709,41 @@ async function deploymentFixture(required: Parameters<typeof socialVendor>[0] = 
         expect(card.allowedChoices).toEqual(['allow', 'cancel']); expect(f.calls).toEqual([]);
         value({ result: await tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
     }
-    return { ...f, binding, tools, confirmations, approve, vendor, async closeAll() { await tools.dispose({}); f.close(); } };
+    return { ...f, binding, tools, confirmations, approve, vendor, draftId: draft.campaignId, async closeAll() { await tools.dispose({}); f.close(); } };
 }
 it('executes both social hierarchies under one card/job and reconciles through the read-only catalog', async () => {
     const f = await deploymentFixture();
     try {
         await f.approve();
-        expect(value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) })).toMatchObject({ status: 'completed', output: { status: 'submitted' } });
+        const deployed = value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) });
+        expect(deployed).toMatchObject({ status: 'completed', output: { status: 'submitted', operationId: 'social-launch' } });
+        if (deployed.status !== 'completed') throw new Error('Expected deployment output');
+        const returnedId = (deployed.output as { operationId: string }).operationId;
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'succeeded' }]);
         expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(6);
         const before = f.calls.length;
-        const read = await f.tools.dispatch({ context, call: { name: 'om_campaign_reconcile_deployment', operationId: 'read-deployment', input: { operationId: 'social-launch' } } });
+        const read = await f.tools.dispatch({ context, call: { name: 'om_campaign_reconcile_deployment', operationId: 'read-deployment', input: { operationId: returnedId } } });
         expect(read).toMatchObject({ ok: true, value: { status: 'completed', output: { complete: true, outcomes: [{ result: { references: { campaign: '201', adset: '202', ad: '203' } } }, { result: { references: { group: '401', campaign: '402', creative: 'urn:li:sponsoredCreative:403' } } }] } } });
         expect(f.calls.slice(before).map(call => call.options?.method)).toEqual(Array(7).fill('GET'));
         expect(f.native.prepare('SELECT id FROM job').all()).toHaveLength(1);
+    } finally { await f.closeAll(); }
+});
+it('gives the deployment-ID hint for visible child/draft IDs and refuses foreign scope', async () => {
+    const f = await deploymentFixture();
+    try {
+        await f.approve();
+        const deployed = value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) });
+        if (deployed.status !== 'completed') throw new Error('Expected deployment output');
+        const output = deployed.output as { operationId: string; hierarchy: { entities: { operationId: string; entityId: string }[] } };
+        const read = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'om_campaign_reconcile_deployment')!;
+        const hint = 'pass the operationId returned by om_campaign_deploy_paused, not an entity or draft ID';
+        expect(read.description).toContain(hint);
+        const before = f.calls.length;
+        for (const operationId of [output.hierarchy.entities[0].operationId, output.hierarchy.entities[0].entityId, f.draftId]) {
+            expect(await read.invoke({ context, input: { operationId } })).toMatchObject({ ok: false, error: { code: 'forbidden', message: hint } });
+        }
+        expect(await read.invoke({ context: { ...context, scope: { ...context.scope, workspaceId: 'foreign' } }, input: { operationId: output.operationId } })).toMatchObject({ ok: false, error: { code: 'forbidden', message: hint } });
+        expect(f.calls).toHaveLength(before);
     } finally { await f.closeAll(); }
 });
 it('resolves only the frozen deployment plugin without paging or importing unrelated plugins', async () => {
@@ -1019,7 +1042,7 @@ function capabilityRow(required: Record<string, unknown>) {
 }
 
 /** Replacement plugin exercises the installed ABI through real host guards; all egress is fake. */
-async function capabilityFixture(required: { capabilities?: unknown; output?: unknown; module?: object } = {}) {
+async function capabilityFixture(required: { capabilities?: unknown; output?: unknown; module?: object; catchFetch?: boolean } = {}) {
     const f = await fixture({ admitted: true, only: 'fixture-sixth' });
     const pluginId = 'fixture-sixth';
     const capabilities = required.capabilities ?? [capabilityRow({ effects: [] }), ...('tools' in (required.module ?? {}) ? fixtureToolDeclarations.tools.map(tool => capabilityRow({ capabilityId: tool.name, effects: tool.effects })) : [])];
@@ -1035,7 +1058,11 @@ async function capabilityFixture(required: { capabilities?: unknown; output?: un
         async function read(call: Parameters<PluginCapability>[0], optional?: CallOptions): Promise<Outcome<unknown>> {
             const access = await ports.credentials.access(call.connection, optional);
             if (!access.ok) return access;
-            await ports.fetch('https://fixture.invalid/read', { signal: optional?.signal });
+            try { await ports.fetch('https://fixture.invalid/read', { signal: optional?.signal }); }
+            catch (error) {
+                if (required.catchFetch) return { ok: false, error: { code: 'unavailable', message: 'Fixture transport caught fetch', retryable: false } };
+                throw error;
+            }
             return { ok: true, value: output };
         }
         // Tainted output is intentional: malformed-response cases exercise the host parser.
@@ -1799,5 +1826,69 @@ it('refuses mail in paused campaign mode before loading credentials or reserving
         expect(await binding.mail(f.request)).toMatchObject({ ok: false, errorCode: 'forbidden' });
         expect(f.contexts).toEqual([]); expect(f.deliveries).toEqual([]); expect(f.reservations()).toBe(0);
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
+
+it('hides live metrics from the assistant catalog while retaining admitted backend reads', async () => {
+    const output = { schema: 'report.metrics.v1', pluginId: 'fixture-sixth', connectionId: 'connection', accountId: '123',
+        currency: 'USD', timezone: 'UTC', grain: 'campaign', days: { start: '2026-10-01', end: '2026-10-02' },
+        mapping: { pluginId: 'fixture-sixth', version: '1', grains: { campaign: { spend: { vendorField: 'cost', meaning: 'Spend' } } } },
+        retrievedAt: 1000, dataThrough: 1000, complete: true, freshness: 'fresh', finality: 'final', restated: false, rows: [] };
+    const f = await capabilityFixture({ capabilities: [capabilityRow({ effects: [] }), capabilityRow({ capabilityId: 'report.metrics.v1', effects: [] })], output });
+    try {
+        const catalog = value({ result: await f.binding.definitions({ context }) });
+        expect(catalog.map(tool => tool.name)).not.toContain('vendor_fixture_sixth_report_metrics_v1');
+        expect(catalog.map(tool => tool.name)).toContain('vendor_fixture_sixth_campaign_status_v1');
+        expect(await f.binding.invokeCapability({ ...f.request, capabilityId: 'report.metrics.v1', input: { grain: 'campaign', days: output.days } }))
+            .toEqual({ ok: true, value: output });
+        expect(f.calls).toHaveLength(1);
+    } finally { f.close(); }
+});
+
+it('binds pace.defer to the execution account and preserves its typed refusal through the plugin boundary', async () => {
+    const f = await capabilityFixture({ catchFetch: true });
+    try {
+        expect((await f.binding.invokeCapability(f.request)).ok).toBe(true);
+        // Runtime plugin objects cannot override the host-bound key through extra properties.
+        f.dependencies().pace!.defer({ untilMs: 10000, key: 'foreign' } as { untilMs: number });
+        expect(await f.binding.invokeCapability(f.request)).toMatchObject({ ok: false, error: { code: 'limit_exceeded', retryable: true } });
+        expect(f.calls).toHaveLength(1);
+        expect((await f.binding.invokeCapability({ ...f.request, connection: { connectionId: 'connection', accountId: 'other' } })).ok).toBe(true);
+        expect(f.calls).toHaveLength(2);
+    } finally { f.close(); }
+});
+
+it('sets a key-local cooldown from a native HTTP 429 even when the plugin ignores it', async () => {
+    const f = await capabilityFixture();
+    let calls = 0;
+    f.ports.fetch = async () => { calls++; return new Response(null, { status: 429, headers: { 'Retry-After': '60' } }); };
+    try {
+        expect((await f.binding.invokeCapability(f.request)).ok).toBe(true);
+        expect(await f.binding.invokeCapability(f.request)).toMatchObject({ ok: false, error: { code: 'limit_exceeded', retryable: true } });
+        expect(calls).toBe(1);
+    } finally { f.close(); }
+});
+
+it('preserves a deferred lane refusal when campaign translation rewrites it as a setup error', async () => {
+    const translateCampaign = vi.fn(async (input: { dependencies: PluginCapabilityDependencies }): Promise<Outcome<unknown>> => {
+        try { await input.dependencies.fetch('https://fixture.invalid/page'); }
+        catch { return { ok: false, error: { code: 'forbidden', message: 'Check access to the selected Page', retryable: false } }; }
+        return { ok: true, value: { label: 'fixture-plan' } };
+    });
+    const f = await capabilityFixture({ module: {
+        campaignDeploymentPlanSchema: z.strictObject({ label: z.literal('fixture-plan') }),
+        translateCampaign, deployCampaignPaused: vi.fn(), readCampaignDeployment: vi.fn(),
+    } });
+    (f.states.get('fixture-sixth')!.capabilities as unknown[]).push(capabilityRow({ capabilityId: 'campaign.create-paused.v1', effects: ['write'] }));
+    const binding = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns' });
+    const campaign = { ...socialCampaign, targets: [{ ...socialCampaign.targets[0], pluginId: 'fixture-sixth' }] };
+    f.ports.egressLane.defer({ key: JSON.stringify([context.scope.ownerId, context.scope.workspaceId, 'fixture-sixth', '123']), untilMs: 10000 });
+    try {
+        expect(await binding.prepareCampaign({ context, campaign, operationId: 'deferred-preparation' }))
+            .toMatchObject({ ok: false, error: { code: 'limit_exceeded', retryable: true } });
+        expect(translateCampaign).toHaveBeenCalledOnce();
+        expect(f.calls).toEqual([]);
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
     } finally { f.close(); }
 });

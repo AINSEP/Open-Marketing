@@ -1,3 +1,4 @@
+import { createEgressLane } from '../src/composition/egress-lane.js';
 /** Written-only host regressions: real policy/contacts SQLite, injected plugin loader and one listener. */
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -53,7 +54,7 @@ async function fixture(_required: Record<string, never>) {
     const loadModule = vi.fn(async (_input: { moduleUrl: string }): Promise<object> => ({ ingestWebhook: realWebhook }));
     const access = vi.fn(async () => ({ ok: true as const, value: { accessToken: JSON.stringify(card) } }));
     let bindingConnection = connectionId;
-    const ports: Parameters<typeof bindAgentPluginBackends>[0] = { projectRoot: '/fixtures', clock, observer, mode: 'read_only',
+    const ports: Parameters<typeof bindAgentPluginBackends>[0] = { egressLane: createEgressLane({ clock, wait: async () => ({ ok: true, value: undefined }) }), projectRoot: '/fixtures', clock, observer, mode: 'read_only',
         addons: { async list() { return { ok: true, value: { items: [], cursor: null } }; } },
         state: async ({ pluginId: id }) => states.get(id) ?? null, moduleDigest: async () => 'b'.repeat(64), loadModule,
         integrations: { access }, accounts: { async find({ externalAccountId }) { return { ok: true, value: {

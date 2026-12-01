@@ -6,6 +6,7 @@ import { boundedJson, digest, failure, parse } from "./boundary.js";
 import { bindDispatch, adsGraphVersion, organicGraphVersion } from "./instagram-fetch.js";
 import { accountDiscoveryInput, discoverAccounts, type AccountDiscoveryResult } from "./account-discovery.js";
 import { readTokenAccess, tokenAccessInput, type TokenAccessResult } from "./token-access.js";
+import { checkConnection, setupCheckInput, type SetupReport } from "./connection-doctor.js";
 import { vendorIdSchema } from "./commands.js";
 import { decodeInstagramResponse, publishInstagramPost, readInstagramQuota, readInstagramStatus } from "./instagram-publish.js";
 import { localMediaMessage, metaInstagramPostSchema } from "./instagram-post.js";
@@ -21,6 +22,7 @@ const insightsInput = z.strictObject({ mediaId: vendorIdSchema });
 export const metaInstagramCommandSchema = z.discriminatedUnion("kind", [
   accountDiscoveryInput.extend({ kind: z.literal("accounts_discover") }),
   tokenAccessInput.extend({ kind: z.literal("token_access") }),
+  setupCheckInput.extend({ kind: z.literal("setup_check") }),
   accountsInput.extend({ kind: z.literal("instagram_accounts") }),
   z.strictObject({ kind: z.literal("instagram_publish_post"), post: metaInstagramPostSchema }),
   statusInput.extend({ kind: z.literal("instagram_post_status") }),
@@ -37,6 +39,7 @@ const insightsSchema = z.object({ data: z.array(z.object({ name: z.enum(["reach"
 export type MetaInstagramResult = MetaInstagramPublishResult
   | AccountDiscoveryResult
   | TokenAccessResult
+  | SetupReport
   | { accounts: readonly { pageId: string; pageName: string; igUserId: string; username?: string }[]; hasMore: boolean }
   | { container: { status_code: "EXPIRED" | "ERROR" | "FINISHED" | "IN_PROGRESS" | "PUBLISHED" }; quota: { quota_usage: number; config: { quota_total: number; quota_duration: number } } }
   | { insights: z.infer<typeof insightsSchema>["data"] };
@@ -45,6 +48,7 @@ export type MetaInstagramResult = MetaInstagramPublishResult
  * are the tool arguments (publish takes the post directly); the host adds context/connection/operation.
  */
 const declarations = [
+  { name: "setup_check", description: "Check token, payment, Page, Instagram link and permissions for a paused image ad. App Live mode requires manual confirmation. Call again after fixing setup.", inputSchema: setupCheckInput, effects: ["read"] },
   { name: "accounts_discover", description: "Discover advertising accounts, or read an explicit numeric accountId including a sandbox account.", inputSchema: accountDiscoveryInput, effects: ["read"] },
   { name: "token_access", description: "Read what the saved Meta token can reach: validity, expiry, app, scopes and each scope's target IDs. Use it when Meta refuses an account. Never returns the token.", inputSchema: tokenAccessInput, effects: ["read"] },
   { name: "instagram_accounts", description: "Discover Instagram professional accounts connected to Facebook Pages.", inputSchema: accountsInput, effects: ["read"] },
@@ -75,11 +79,11 @@ export const createTools = ((dependencies: PluginCapabilityDependencies<PluginCo
     const command = input.name === "instagram_publish_post" ? { kind: input.name, post: parsed.value } : { ...parsed.value as object, kind: input.name };
     const request = parse({ schema: requestSchema, input: { context: context.data, connectionId: binding.connectionId, operationId: input.operationId, command } });
     if (!request.ok) return request;
-    return invokeMetaInstagram({ request: request.value, dispatch, configuration: { apiVersion: organicGraphVersion, timeoutMs: 15000 }, clock: dependencies.clock, wait: dependencies.wait, observer: dependencies.observer }, options);
+    return invokeMetaInstagram({ accountId: binding.accountId ?? undefined, request: request.value, dispatch, configuration: { apiVersion: organicGraphVersion, timeoutMs: 15000 }, clock: dependencies.clock, wait: dependencies.wait, observer: dependencies.observer }, options);
   },
 })) satisfies PluginToolsFactory;
 
-interface Dependencies { request: MetaInstagramRequest; dispatch: MetaInstagramDispatch; clock: ClockPort; wait: MetaInstagramWait; observer: ObserverPort; configuration: MetaInstagramConfiguration }
+interface Dependencies { accountId?: string; request: MetaInstagramRequest; dispatch: MetaInstagramDispatch; clock: ClockPort; wait: MetaInstagramWait; observer: ObserverPort; configuration: MetaInstagramConfiguration }
 
 /** Validate and invoke one organic Instagram tool. Captions/URLs never enter observer events.
  * @param required - Server context/configuration and injected guarded dispatch, clock, wait and observer.
@@ -99,7 +103,7 @@ export async function invokeMetaInstagram(required: Dependencies, optional?: Cal
     return failure({ code: "invalid_input", message });
   }
   const dependencies = { ...required, request: parsed.data, configuration: { ...configuration.value,
-    apiVersion: ["accounts_discover", "token_access"].includes(parsed.data.command.kind) ? adsGraphVersion : configuration.value.apiVersion } };
+    apiVersion: ["accounts_discover", "token_access", "setup_check"].includes(parsed.data.command.kind) ? adsGraphVersion : configuration.value.apiVersion } };
   const call: InstagramGraphCall = graph => dispatchGraph({ dependencies, graph }, optional);
   return invokeCommand({ dependencies, call }, optional);
 }
@@ -112,7 +116,7 @@ async function dispatchGraph(required: { dependencies: Dependencies; graph: Para
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Instagram call cancelled before egress" });
   const { request, configuration } = dependencies;
   const command = request.command;
-  const accountId = command.kind === "instagram_publish_post" ? command.post.igUserId : command.kind === "instagram_post_status" ? command.igUserId : null;
+  const accountId = commandAccountId({ command, path: graph.path, accountId: dependencies.accountId });
   const effect: EffectEnvelope = { operationId: request.operationId, connectionId: request.connectionId, accountId, effects: [graph.method === "POST" ? "write" : "read"], argumentsDigest: digest({ value: { command, apiVersion: configuration.apiVersion } }), moneyExposure: null, requiredLimit: null };
   let result: Outcome<unknown>;
   try {
@@ -123,6 +127,15 @@ async function dispatchGraph(required: { dependencies: Dependencies; graph: Para
   return result;
 }
 
+/** Bind setup reads to the selected account; token inspection remains connection-scoped. O(1). */
+function commandAccountId(required: { command: MetaInstagramRequest["command"]; path: string; accountId?: string }): string | null {
+  const { command, path, accountId } = required;
+  if (command.kind === "setup_check" && path !== "debug_token") return accountId ?? null;
+  if (command.kind === "instagram_publish_post") return command.post.igUserId;
+  if (command.kind === "instagram_post_status") return command.igUserId;
+  return null;
+}
+
 /** Coordinate the four closed tools; reads never synthesize missing metrics or quota. @complexity Bounded response traversal. */
 async function invokeCommand(required: { dependencies: Dependencies; call: InstagramGraphCall }, optional?: CallOptions): Promise<Outcome<MetaInstagramResult>> {
   const { dependencies, call } = required;
@@ -130,6 +143,9 @@ async function invokeCommand(required: { dependencies: Dependencies; call: Insta
   switch (command.kind) {
     case "accounts_discover": return discoverAccounts({ call, command });
     case "token_access": return readTokenAccess({ call });
+    case "setup_check": return dependencies.accountId
+      ? checkConnection({ call, accountId: dependencies.accountId, pageId: command.pageId, now: dependencies.clock.now({}) })
+      : failure({ code: "invalid_input", message: "Select an advertising account before checking setup" });
     case "instagram_publish_post": return publishInstagramPost({ post: command.post, call, clock: dependencies.clock, wait: dependencies.wait }, optional);
     case "instagram_accounts": return readAccounts({ call });
     case "instagram_post_status": return readPostStatus({ call, command });

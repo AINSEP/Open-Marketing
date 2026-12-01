@@ -1,3 +1,4 @@
+import { createEgressLane } from '../src/composition/egress-lane.js';
 /** Written-only regressions: actual SQLite identity, policy, allowances and jobs; fixture plugin I/O. */
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
@@ -60,7 +61,7 @@ async function fixture(required: { consent?: boolean; mode?: 'production' | 'rea
             estimated: money, upperBound: money, status: 'known', pricingEvidenceId: 'fixture-price', expiresAt: instant + 300000 },
             execute: () => execute({ deliveryId: input.deliveryId }) });
     });
-    const backends = bindAgentPluginBackends({ projectRoot: '/fixtures', clock, observer, mode: required.mode ?? 'production',
+    const backends = bindAgentPluginBackends({ egressLane: createEgressLane({ clock, wait: async () => ({ ok: true, value: undefined }) }), projectRoot: '/fixtures', clock, observer, mode: required.mode ?? 'production',
         unit: database.unit, policyForTransaction: ({ unit }) => identity.forTransaction({ unit }).policy,
         addons: { async list() { return { ok: true, value: { items: [], cursor: null } }; } },
         state: async () => ({ enabled: true, admitted: true, bundled: false, revision: 'a'.repeat(64), entryUrl: 'file:///fixture-message/index.mjs', metadata: {} }),

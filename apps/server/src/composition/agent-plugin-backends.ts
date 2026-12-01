@@ -1,3 +1,4 @@
+import type { createEgressLane } from './egress-lane.js';
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -36,7 +37,7 @@ export type AgentPluginEffects = { fetch: typeof fetch; loadModule(required: { m
     moduleDigest(required: { moduleUrl: string }): Promise<string>;
     wait(required: { milliseconds: number }, optional?: CallOptions): Promise<Outcome<void>> };
 type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { unit: UnitOfWork }): PolicyService };
-type Dependencies = AgentPluginEffects & { addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
+type Dependencies = AgentPluginEffects & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
     state(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
     integrations: { access(required: { context: CallContext; pluginId: string; connectionId: string }, optional?: CallOptions): Promise<Outcome<{ accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>> }>>;
         list?(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<{ connectionId: string; pluginId: string; status: string }>>> };
@@ -51,7 +52,7 @@ const selectionSchema = z.strictObject({ operationId: idSchema, connectionId: id
     arguments: z.record(z.string(), boundedJsonSchema), moneyExposure: moneyExposureSchema.nullable().optional(), requiredLimit: dailyLimitRequirementSchema.nullable().optional() });
 type Selection = z.infer<typeof selectionSchema>;
 type Invocation = Parameters<OmToolDefinition['invoke']>[0];
-type Execution = { dependencies: Dependencies; context: CallContext; pluginId: string; state: AgentPluginState; module: Namespace; contribution: Contribution; input: Selection; signal?: AbortSignal; stopPermit?: HaltStopPermit; authorization?: FrozenDispatchRequest; dispatchPermit?: DispatchPermit; checkpoint?: DeploymentCheckpoint; evidence?: Record<string, unknown>[] };
+type Execution = { egressFailure?: Extract<Outcome<never>, { ok: false }>; dependencies: Dependencies; context: CallContext; pluginId: string; state: AgentPluginState; module: Namespace; contribution: Contribution; input: Selection; signal?: AbortSignal; stopPermit?: HaltStopPermit; authorization?: FrozenDispatchRequest; dispatchPermit?: DispatchPermit; checkpoint?: DeploymentCheckpoint; evidence?: Record<string, unknown>[] };
 type MailInvocation = { context: CallContext; pluginId: string; request: Omit<Parameters<AlertMailPort['send']>[0], 'context' | 'pluginId'> };
 type MailAttempt = { egressed: boolean; refused: boolean };
 type WebhookInvocation = { context: CallContext; pluginId: string; connection: { connectionId: string; accountId: string };
@@ -111,7 +112,8 @@ export function bindAgentPluginBackends(required: Dependencies) {
             const definitions: OmToolDefinition[] = [];
             const installed = await installedPluginIds({ dependencies: required, context });
             if (!installed.ok) return installed;
-            for (const pluginId of installed.value) definitions.push(...await pluginDefinitions({ dependencies: required, context, pluginId }));
+            for (const pluginId of installed.value) definitions.push(...(await pluginDefinitions({ dependencies: required, context, pluginId }))
+                .filter(tool => tool.name !== capabilityToolName({ pluginId, capabilityId: 'report.metrics.v1' })));
             definitions.push(campaignReconciliation({ dependencies: required }), messageSendDefinition({ dependencies: required }),
                 messageConnectionsDefinition({ dependencies: required }), messagePreviewDefinition({ dependencies: required }));
             return { ok: true, value: definitions };
@@ -352,7 +354,7 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
         if (typeof row === 'string') return [];
         const id = capabilityIdSchema.safeParse(row.capabilityId);
         if (!id.success) return [];
-        // Only named write capabilities may use assistant cards; consent-bound writes stay backend-only.
+        // Metrics remain callable by workers; public definitions omit them from the assistant catalog.
         const catalog = capabilityCatalog[id.data];
         if (!assistantCapability({ capabilityId: id.data, effects: catalog.requiredEffects })) return [];
         const envelope = capabilityEnvelopeSchema.parse({ ...row, pluginDigest: row.pluginDigest === undefined ? required.pluginDigest : row.pluginDigest });
@@ -553,8 +555,31 @@ function pluginDependencies<C extends PluginConfiguration | PluginConnectionConf
 function pluginDependencies(required: Execution): Outcome<PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>> {
     const configuration = pluginConfiguration(required);
     if (!configuration.ok) return configuration;
-    return { ok: true, value: { configuration: configuration.value, fetch: guardedFetch(required), credentials: credentials(required),
+    const key = JSON.stringify([required.context.scope.ownerId, required.context.scope.workspaceId, required.pluginId,
+        required.input.accountId ?? required.input.connectionId]);
+    const fetch = guardedFetch(required);
+    const lane = required.dependencies.egressLane;
+    const effect = toolPolicy({ effects: required.contribution.effects }) === 'read' ? 'read' : 'write';
+    // Fetch is a foreign ABI. Keep the typed pre-egress refusal for the owning plugin boundary,
+    // since plugin transports may catch thrown fetch errors and replace their codes.
+    const pacedFetch: typeof fetch = async (url, options) => {
+        const signals = [required.signal, options?.signal].filter((signal): signal is AbortSignal => Boolean(signal));
+        const result = await lane.run({ key, effect, work: async () => ({ ok: true, value: await fetch(url, options) }) },
+            { signal: AbortSignal.any(signals) });
+        if (result.ok) return result.value;
+        required.egressFailure = result;
+        throw egressRefusal({ message: result.error.message });
+    };
+    return { ok: true, value: { configuration: configuration.value, fetch: pacedFetch, credentials: credentials(required),
+        pace: { defer: ({ untilMs }) => lane.defer({ key, untilMs }) },
         clock: required.dependencies.clock, observer: required.dependencies.observer, wait: required.dependencies.wait } };
+}
+
+/** Preserve typed host admission failures even when a plugin catches the fetch refusal.
+ * Work errors still propagate when native egress failed; no result is retried or reclassified. */
+async function pluginEgressOutcome(required: { execution: Execution; work(): Promise<Outcome<unknown>> }): Promise<Outcome<unknown>> {
+    try { const result = await required.work(); return required.execution.egressFailure ?? result; }
+    catch (error) { if (required.execution.egressFailure) return required.execution.egressFailure; throw error; }
 }
 
 /** Resolve the installed bytes and bound account for one backend entry; credentials stay call-local. */
@@ -610,7 +635,7 @@ async function capabilityCall(required: Execution & { capabilityId: CallableCapa
     const handlers = z.record(z.string(), z.unknown()).parse((required.module.createCapabilities as PluginCapabilitiesFactory)(dependencies.value));
     if (typeof handlers[capabilityId] !== 'function') return localFailure({ code: 'not_implemented', message: 'Plugin has no ' + capabilityId + ' capability' });
     const handler = handlers[capabilityId] as PluginCapability<typeof capabilityId>;
-    const result = await handler({ context: required.context, connection: { connectionId: required.input.connectionId, accountId: required.input.accountId! }, input: parsed.value }, { signal: required.signal });
+    const result = await pluginEgressOutcome({ execution: required, work: () => handler({ context: required.context, connection: { connectionId: required.input.connectionId, accountId: required.input.accountId! }, input: parsed.value }, { signal: required.signal }) });
     const outcome = parseBoundary({ schema: z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true), value: capabilityCatalog[capabilityId].output }), z.strictObject({ ok: z.literal(false), error: appErrorSchema })]), input: result });
     if (!outcome.ok) return outcome;
     if (!outcome.value.ok) return outcome.value;
@@ -674,8 +699,8 @@ async function prepareDestination(required: { dependencies: Dependencies; contex
     const configured = pluginDependencies(execution);
     if (!configured.ok) return configured;
     if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
-    const translated = await exported<(input: Record<string, unknown>, options?: CallOptions) => Outcome<unknown> | Promise<Outcome<unknown>>>({ module, name: 'translateCampaign' })({
-        campaign: required.campaign, target, resolved: resolved.value, context, dependencies: configured.value, assets: campaignAssets(execution) }, { signal: optional?.signal });
+    const translated = await pluginEgressOutcome({ execution, work: async () => exported<(input: Record<string, unknown>, options?: CallOptions) => Outcome<unknown> | Promise<Outcome<unknown>>>({ module, name: 'translateCampaign' })({
+        campaign: required.campaign, target, resolved: resolved.value, context, dependencies: configured.value, assets: campaignAssets(execution) }, { signal: optional?.signal }) });
     if (!translated.ok) return translated;
     const args = { tool: definition.name, input: { operationId: hash({ value: [required.operationId, target] }), connectionId: target.connectionId, accountId: target.accountId,
         arguments: { plan: translated.value } } };
@@ -767,13 +792,14 @@ function campaignExecutionAuthority(required: CampaignExecution & { dependencies
 /** Recovery loads only scoped immutable intent and saved IDs/markers. Never dispatches creation.
  * @complexity <=4 destinations, <=128 bounded journal records; vendor reads use plugin timeouts. */
 function campaignReconciliation(required: { dependencies: Dependencies }): OmToolDefinition {
+    const hint = 'pass the operationId returned by om_campaign_deploy_paused, not an entity or draft ID';
     const schema = z.strictObject({ operationId: idSchema });
-    return { name: 'om_campaign_reconcile_deployment', capability: 'Campaign deployment read-only reconciliation', description: 'Read saved deployment references/markers and append observations. Never creates, retries or resumes a campaign.',
+    return { name: 'om_campaign_reconcile_deployment', capability: 'Campaign deployment read-only reconciliation', description: 'Read saved deployment references/markers and append observations. Never creates, retries or resumes a campaign; ' + hint,
         effects: ['read'], policy: 'read', revision: '1', inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(schema)), parse: input => parseBoundary({ schema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
             const key = schema.parse(input.input);
             const saved = await required.dependencies.jobs.history({ context: input.context, ...key });
-            if (!saved.ok) return saved;
+            if (!saved.ok) return saved.error.code === 'forbidden' ? { ok: false, error: { ...saved.error, message: hint } } : saved;
             const payload = z.object({ payload: z.object({ pluginId: z.literal('om-campaigns'), input: z.object({ arguments: z.object({ intent: z.literal('deploy-paused'), request: effectRequestSchema.passthrough() }) }) }) }).parse(saved.value.payload);
             const calls = payload.payload.input.arguments.request.pausedCampaignCalls ?? [];
             for (const call of calls) {
@@ -935,28 +961,28 @@ async function conversionCall(required: { dependencies: Dependencies; authority:
             input: { operationId: input.deliveryId, connectionId: input.grant.connectionId, accountId: input.grant.accountId, arguments: {} },
             contribution: { name: 'conversion.signup-trial.v1', description: 'Typed conversion', effects: ['conversion'], inputSchema: {}, parse: () => ({ ok: true, value: input }) } };
         const wrapped: Execution = { ...execution, dependencies: { ...dependencies, fetch: async (url, options) => {
-            const lock = await dependencies.accountLocks.acquire({ context, accountId: input.grant.accountId }, { signal: required.signal });
-            if (!lock.ok) { attempt.refused = true; throw new Error('Conversion account barrier unavailable'); }
-            try {
-                // The earlier guardedFetch snapshot may predate a committed halt.
-                const snapshot = await dependencies.safetyRepo.snapshot({ context, accountId: input.grant.accountId }, { signal: required.signal });
-                if (!snapshot.ok || snapshot.value.halted) { attempt.refused = true; throw new Error('Account halted'); }
-                const authorized = required.claim ? await admitConversion({ ...required, claim: required.claim, execution }) : getOnly({ url, options });
-                if (!authorized.ok) { attempt.refused = true; throw new Error('Conversion authority withdrawn'); }
-                if (!await bindingCurrent(execution) || required.signal?.aborted || options?.signal?.aborted) { attempt.refused = true; throw new Error('Conversion binding changed'); }
-                attempt.egressed = true;
-                return await dependencies.fetch(url, options);
-            } finally {
-                const released = await dependencies.accountLocks.release({ lockId: lock.value.lockId });
-                if (!released.ok) throw new Error('Conversion account barrier release failed');
-            }
+            // The earlier guardedFetch snapshot may predate a committed halt.
+            const snapshot = await dependencies.safetyRepo.snapshot({ context, accountId: input.grant.accountId }, { signal: required.signal });
+            if (!snapshot.ok || snapshot.value.halted) { attempt.refused = true; throw new Error('Account halted'); }
+            const authorized = required.claim ? await admitConversion({ ...required, claim: required.claim, execution }) : getOnly({ url, options });
+            if (!authorized.ok) { attempt.refused = true; throw new Error('Conversion authority withdrawn'); }
+            if (!await bindingCurrent(execution) || required.signal?.aborted || options?.signal?.aborted) { attempt.refused = true; throw new Error('Conversion binding changed'); }
+            attempt.egressed = true;
+            return await dependencies.fetch(url, options);
         } } };
         const deps = pluginDependencies(wrapped);
         if (!deps.ok) return conversionOutcome({ attempt, action: required.action, result: deps });
         const guarded = deps.value.fetch;
         const observed: typeof fetch = async (url, options) => {
+            // Safety barrier precedes the egress lane; never acquire it while a lane is held.
+            const lock = await dependencies.accountLocks.acquire({ context, accountId: input.grant.accountId }, { signal: required.signal });
+            if (!lock.ok) { attempt.refused = true; throw new Error('Conversion account barrier unavailable'); }
             try { return await guarded(url, options); }
             catch { if (!attempt.egressed) attempt.refused = true; throw new Error('Conversion transport unavailable'); }
+            finally {
+                const released = await dependencies.accountLocks.release({ lockId: lock.value.lockId });
+                if (!released.ok) throw new Error('Conversion account barrier release failed');
+            }
         };
         const backend = (module.createConversionDelivery as Factory<Required<ConversionDeliveryPort>>)({ ...deps.value, fetch: observed,
             authority: { async dispatch(call: { execute(input: { isCurrent(): boolean }): Promise<Outcome<ConversionDeliveryOutcome>> }) {
@@ -1263,10 +1289,10 @@ async function executePlugin(required: Execution): Promise<Outcome<unknown>> {
     const dependencies = pluginDependencies<PluginConfiguration | PluginConnectionConfiguration>(required);
     if (!dependencies.ok) return dependencies;
     const input = required.input;
-    return exported<(required: PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>) => ReturnType<PluginToolsFactory>>({ module: required.module, name: 'createTools' })(dependencies.value).invoke({
+    return pluginEgressOutcome({ execution: required, work: () => exported<(required: PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>) => ReturnType<PluginToolsFactory>>({ module: required.module, name: 'createTools' })(dependencies.value).invoke({
         context: required.context, connection: { connectionId: input.connectionId, accountId: input.accountId },
         name: required.contribution.name, operationId: input.operationId, input: input.arguments,
-        moneyExposure: input.moneyExposure ?? null, requiredLimit: input.requiredLimit ?? null }, { signal: required.signal });
+        moneyExposure: input.moneyExposure ?? null, requiredLimit: input.requiredLimit ?? null }, { signal: required.signal }) });
 }
 /** Call fixed deploy/read exports with standard dependencies and the owning job's saved evidence.
  * Invalid receipts fail at this boundary; no replay, extra job or lock is introduced.

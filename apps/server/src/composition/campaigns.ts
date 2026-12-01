@@ -304,7 +304,12 @@ export function bindPausedCampaignDeployment(required: {
         return { ok: true, value: undefined };
     }
     return { name, description: 'Deploy a saved neutral traffic campaign paused/draft. One exact review shows each destination and finite call; activation needs another exact card. Unsupported or unadmitted targets fail before approval.', capability: 'Campaign paused deployment', effects: ['ad_spend'], policy: 'spend', revision: '1', safety: required.safety,
-        inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, prepareEffect, invoke: deploy };
+        inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, prepareEffect, async invoke(input) {
+            const result = await deploy(input);
+            // AppError has no metadata slot: retain failure semantics and expose the recovery ID.
+            if (!result.ok) return { ok: false, error: { ...result.error, message: ('operationId: ' + (input.authorization?.envelope.operationId ?? 'unavailable') + '; ' + result.error.message).slice(0, 1024) } };
+            return result;
+        } };
 }
 /** Bind a constituent to the named plugin's existing catalog namespace; no cross-plugin authority. */
 function targetsPlugin(required: { call: CampaignConstituent; pluginId: string }): boolean {

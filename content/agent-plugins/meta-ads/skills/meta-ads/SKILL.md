@@ -1,9 +1,9 @@
 ---
 name: meta-ads
-description: Discover Meta accounts and deploy reviewed paused traffic campaigns through server Open Marketing tools.
+description: Discover Meta accounts and deploy reviewed paused image campaigns through server Open Marketing tools.
 ---
 
-Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This plugin is disabled by default. Account discovery, paused deployment and campaign status are admitted; activation, stop-only, organic publishing and conversions remain unadmitted. Installation grants no execution authority.
+Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This plugin is disabled by default. Account discovery, setup checks, paused deployment, scheduled metrics reads and campaign status are admitted; activation, stop-only, organic publishing and conversions remain unadmitted. Installation grants no execution authority.
 
 ## Paused sandbox campaign sequence
 
@@ -15,7 +15,7 @@ The app must be Live in Meta or the creative step is refused with `1885183`. For
 
 1. If Meta isn't connected, call `integrations_request_connection` with target `meta-ads-token` and wait for the owner to fill the secure card. Browser sign-in isn't available yet, so don't offer it or ask for app credentials. Once connected, use `vendor_meta_ads_accounts_discover` (optional direct account ID), then `om_account_bind` for the returned account.
 2. Use `om_media_list` to obtain the uploaded JPEG's asset ID and sha256. Keep bytes out of tool JSON.
-3. Use `om_campaign_save_local`: traffic objective, one ad with `creativeId` set to that asset ID and `creativeDigest` to its sha256, explicit destination URL, discovered currency/timezone, and target `options.pageId` (plus optional `primaryText`/`headline`).
+3. Run `vendor_meta_ads_setup_check` and fix blocked items. Use `om_campaign_save_local`: traffic, website leads or sales objective, one ad with `creativeId` set to that asset ID and `creativeDigest` to its sha256, explicit destination URL, discovered currency/timezone, and target `options.pageId` (plus optional `primaryText`/`headline`).
 4. Use `om_campaign_deploy_paused` with the saved campaign ID. Require the existing fresh spend card, read its account and exact plan, and wait for Allow. Never call the vendor deploy tool directly or `om_campaign_create_paused`, which returns fixture evidence.
 5. Report returned campaign, ad-set and ad IDs only after complete configured-PAUSED readback. Use `om_campaign_reconcile_deployment` for uncertainty and `campaign.status.v1` through the catalog for status evidence. Never claim success from a fixture or acknowledgement alone.
 
@@ -23,15 +23,55 @@ If `(#200)` names a sandbox account, ask for its sandbox token through the secur
 
 Each new attempt needs a new `operationId`. An ambiguous attempt must reconcile read-only first; a later separately approved attempt can leave orphan paused objects, which must be stated in the reply. Never retry creation automatically. Messaging, activation, publishing and conversions are unavailable in this mode.
 
-Create paused drafts, then require complete configured-status readback for the campaign, ad sets and ads. An acknowledgement alone does not prove PAUSED. Present activation as an exact reviewed operation; every entity activation, budget change or cap mutation needs its own exact spend approval. Ad spend offers no Always allow, chat-wide waiver, reusable budget envelope or automatic reallocation.
+Create paused drafts, then require complete configured-status readback for the campaign, ad sets and ads. An acknowledgement alone does not prove PAUSED. Activation and pause happen in Meta Ads Manager until M5. Future OM activation, budget or cap increases need exact spend approval. Ad spend offers no Always allow, chat-wide waiver, reusable budget envelope or automatic reallocation.
 
 Daily budgets are averages. A campaign spending cap is cumulative. Neither establishes a hard daily ceiling. If the required platform control or its readback is unsupported or unverified, explain that the operation is unavailable and show the server's connect or evidence action.
 
-Halt locally first. The server may then use a verified typed backend pause/stop mapping for existing entities. A halt exception cannot activate delivery, change budgets or invoke arbitrary updater fields.
+Halt locally first and pause remote objects in Ads Manager. This plugin has no admitted remote halt executor. A future typed halt exception cannot activate delivery, change budgets or invoke arbitrary updater fields.
 
 Conversion delivery is a typed server worker job under current measurement consent; it is not an agent tool. Do not send identifiers through chat tools or request vendor credentials. Production ad mutations and conversions require the always-on server; desktop local sandbox mode does not authorize production writes.
 
 On timeout, interruption or an ambiguous acknowledgement, show unknown outcome and use read-only reconciliation. Do not repeat creation or activation because an acknowledgement was lost. Reconnect through the generic server connection flow; neither connection nor refresh restores expired exact approval.
+
+## Paused image ads and setup checks
+
+Call `vendor_meta_ads_setup_check` with optional `pageId` after binding the advertising account. Show all six checklist items with the existing UI render tool. For a blocked check, show its plain fix. “Check again” calls the tool again; no report is stored. The doctor performs at most four bounded GETs. Refused or malformed evidence is unknown. It never returns billing details, credentials or raw Meta errors. `app_live` is always unknown: confirm Live mode manually in the App Dashboard. Passing the checklist does not guarantee delivery or prove app mode.
+
+The checked paused-image scopes are `ads_read`, `ads_management`, `pages_show_list`, `pages_read_engagement` and `instagram_basic`; all are in `oauth.json` defaultScopes. The `pages_manage_ads` grant in the historical sandbox procedure was part of that successful system-user setup; it is not an OAuth default or an organic-publishing requirement. Page Ads access and asset assignment still need owner confirmation; the checklist does not prove every Page task. Organic publishing scopes remain separate. No OAuth declaration is changed by this job.
+
+Plugin-owned target options:
+- `pageId`: select an accessible Facebook Page (required when Page discovery is ambiguous).
+- `instagramUserId`: optional; must equal the Page's linked professional Instagram ID, which is the default.
+- `callToAction`: `LEARN_MORE`, `SIGN_UP`, `SHOP_NOW` or `CONTACT_US`; defaults are respectively `LEARN_MORE` for traffic, `SIGN_UP` for leads and `SHOP_NOW` for sales.
+- `pixelId`: required for website leads and sales; the selected ad account must own the pixel. Leads optimize for LEAD, sales for PURCHASE. Missing/foreign pixels fail setup; no fallback to traffic.
+
+Payment and Instagram-link blockers stop preparation before the approval card. Unknown setup evidence also stops preparation. Automatic placements remain in use. The image creative sends `instagram_user_id` beside `page_id` and an explicit CTA whose link matches the destination. Reviewed names are preserved; references and checkpoints identify objects.
+
+Activation and pause happen in Meta Ads Manager until M5. If deployment fails partway, list the returned paused object IDs for the owner to archive in Ads Manager; never retry creation automatically or reuse leftovers. Reconcile uncertain outcomes with the top-level deployment operationId first.
+
+Results come from OM's database (`om_measure_results`), not live API reads. The scheduled sync uses the admitted read-only metrics capability; use the database tool for owner reports. Preserve account, currency, timezone, period and attribution context.
+
+Field references checked on 2026-11-30 (public documentation only; no account calls): [object story spec](https://developers.facebook.com/docs/marketing-api/reference/ad-creative-object-story-spec/), [link data](https://developers.facebook.com/docs/marketing-api/reference/ad-creative-link-data/), [promoted object](https://developers.facebook.com/docs/marketing-api/reference/ad-promoted-object/), [ad account](https://developers.facebook.com/docs/marketing-api/reference/ad-account/). Documentation currently renders v27 examples; the plugin remains pinned to v26.0 as approved.
+
+## Owner live-test procedure
+1. **By hand in Meta:**
+   - a USD ad account with the right timezone and billing
+   - a Facebook Page
+   - a professional Instagram account linked to the Page
+   - account and Page assigned to the token's user
+   - the app switched to Live
+2. **Connect the account.** In OM chat: "Connect my real Meta account". Paste the token in the secure token card, then pick the account and the Page.
+3. **Check setup.** "Check whether this account can run a Facebook and Instagram ad". Fix each blocked item, then say "check again".
+4. **Draft.** Save a traffic draft:
+   - its name
+   - USD $10/day
+   - start and end dates
+   - an HTTPS link and a rights-cleared JPEG/PNG
+   - CTA `LEARN_MORE`
+5. **Deploy paused.** Review the exact card and click Allow. In Ads Manager, check that the campaign, ad set and ad are PAUSED, carry the draft's name and show the Instagram identity.
+6. **Activate in Ads Manager**, until M5 exists. A daily budget is an average, not a hard ceiling: Meta can spend more than $10 on a given day.
+7. **Next day:** "show yesterday's spend, impressions and clicks for this campaign". OM reads its database, filled by the 15-minute sync. Compare with Ads Manager in the account's timezone.
+8. **Stop:** pause in Ads Manager, then ask OM for the campaign status.
 
 Reports distinguish platform spend from OM-attributed verified conversions. Preserve account, currency, timezone, period and attribution window. Do not add together platform-attributed totals or divide mixed-currency spend. Late/restated observations append lineage in the server.
 

@@ -102,7 +102,7 @@ it.each([
     try {
         await f.approve();
         const operation = value({ result: await f.tools.operation({ context, operationId: 'launch' }) });
-        expect(operation).toMatchObject({ status: 'unknown', error: { message: expected } });
+        expect(operation).toMatchObject({ status: 'unknown', error: { message: 'operationId: launch; ' + expected } });
         expect(f.sends).toEqual(['1']);
     } finally { await f.close(); }
 });
@@ -120,7 +120,7 @@ it('one exact card reviews every destination and executes only non-serving const
         expect(card.arguments.budgetSemantics).toContain('not hard spending caps');
         expect(f.sends).toEqual([]); expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
         value({ result: await f.tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
-        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'completed', output: { status: 'submitted' } });
+        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'completed', output: { status: 'submitted', operationId: 'launch' } });
         expect(f.sends).toEqual(['1', '2', '3']);
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'succeeded' }]);
         expect(f.native.prepare("SELECT event_type FROM job_attempt WHERE event_type LIKE 'campaign_%' ORDER BY sequence").all()).toEqual(f.calls.flatMap(call => ['campaign_dispatch.' + call.envelope.operationId, 'campaign_result', 'campaign_ack', 'campaign_outcome'].map(event_type => ({ event_type }))));
@@ -170,7 +170,7 @@ it.each(['unknown', 'halt', 'revoke', 'expire', 'revision'] as const)('stops aft
             if (mode === 'revision') f.changeRevision();
         } });
         const card = await f.approve();
-        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', error: { retryable: false } });
+        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } });
         expect(f.sends).toEqual(mode === 'unknown' ? ['1', '2'] : ['1']);
         const acknowledgements = f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_ack'").all();
         expect(acknowledgements).toHaveLength(1); expect(JSON.stringify(acknowledgements)).toContain('entity-0');
@@ -183,7 +183,7 @@ it.each(['unknown', 'halt', 'revoke', 'expire', 'revision'] as const)('stops aft
             expect(JSON.stringify(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_result'").all())).toContain('partial-child');
             expect(JSON.stringify(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_outcome'").all())).toContain('not_attempted');
             const restored = createOmTools(f.toolPorts);
-            try { value({ result: await restored.restore({ context }) }); expect(await restored.dispatch({ context, call: f.call })).toMatchObject({ ok: false, error: { retryable: false } }); }
+            try { value({ result: await restored.restore({ context }) }); expect(await restored.dispatch({ context, call: f.call })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } }); }
             finally { await restored.dispose({}); }
             expect(f.sends).toHaveLength(2);
         }
@@ -208,7 +208,7 @@ it('requires complete exact hierarchy evidence and does not turn acknowledgement
     const f = await fixture();
     try {
         f.setBadEvidence(); await f.approve();
-        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', error: { retryable: false } });
+        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } });
         expect(f.sends).toHaveLength(3);
         expect(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_ack'").all()).toHaveLength(3);
     } finally { await f.close(); }
@@ -218,7 +218,7 @@ it('preparation failure prevents the entire card and enqueue', async () => {
     const f = await fixture();
     try {
         f.setUnavailable();
-        expect(await f.tools.dispatch({ context, call: f.call })).toMatchObject({ ok: false, error: { retryable: false } });
+        expect(await f.tools.dispatch({ context, call: f.call })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } });
         expect(value({ result: await f.confirmations.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]); expect(f.sends).toEqual([]);
     } finally { await f.close(); }

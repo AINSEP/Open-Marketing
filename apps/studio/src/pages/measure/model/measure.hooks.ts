@@ -27,7 +27,7 @@ const receiptSchema = z.object({ jobId: idSchema, operationId: idSchema, status:
 async function reportingCall(required: MeasureProps & { action: 'load' | 'refresh'; query: z.infer<typeof querySchema>; signal: AbortSignal }): Promise<z.infer<typeof resultsSchema> | null> {
   const { api, runtime, action, query, signal } = required;
   const response = await api.tool?.({ call: { name: action === 'load' ? 'om_measure_results' : 'om_measure_refresh',
-    input: action === 'load' ? { query } : { syncId: runtime.ids.next({}), query }, operationId: runtime.ids.next({}) }, signal });
+    input: { query }, operationId: runtime.ids.next({}) }, signal });
   if (!response?.ok || response.value.status !== 'completed') throw new Error('Reporting request unavailable');
   if (action === 'refresh') { receiptSchema.parse(response.value.output); return null; }
   return resultsSchema.parse(response.value.output);

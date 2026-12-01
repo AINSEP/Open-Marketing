@@ -82,6 +82,13 @@ describe("source-labelled campaign results", () => {
     for (const observation of result.value.observations) expect(observation).not.toHaveProperty("mapping");
     expect(fixture.leads.cohort.mock.calls).toEqual([[{ context, pluginId: metricsQuery.pluginId, accountId: metricsQuery.accountId, campaigns: [result.value.campaigns[0]!.campaign], days: metricsQuery.days, timezone: metricsBatch.timezone }, undefined]]);
   });
+  it("returns only exact-window reach and reads the same account after reconnect", async () => {
+    const fixture = setup(); await syncMetrics(fixture.input, fixture.options);
+    const query = { ...metricsQuery, connectionId: "reconnected", days: { start: "2026-10-01", end: "2026-10-02" } };
+    const readReach = vi.spyOn(fixture.repo, "readReach");
+    expect(await campaignResults({ ...fixture.results, query })).toMatchObject({ ok: true, value: { periodReach: [], observations: [{ day: "2026-10-01" }] } });
+    expect(readReach).toHaveBeenCalledWith({ context, query: { ...query, grain: "campaign" } }, undefined);
+  });
   it("preserves unsupported, unavailable and exact zero without floating point", async () => {
     const batch = structuredClone(metricsBatch); delete batch.mapping.grains.campaign!.vendorConversionValue;
     for (const row of batch.rows) { delete row.metrics.vendorConversionValue; row.metrics.clicks = "0"; } batch.rows[0]!.metrics.spend = null;
