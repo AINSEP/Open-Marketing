@@ -3,7 +3,7 @@
 Coordinator: open-marketing-81 (took over from om86 at 23:52). Full decision log: `ADS-memory/.local-artifacts/codex-runs/OVERNIGHT-1130-LOG.md`.
 
 ## Where things stand
-- **Branch `om/overnight-1130`** is pushed to ainsep (base 296bf578). `main` is untouched. Commits: e3f26c95, ec800c81, dc599ff1, plus the final INT3 batch (see the log).
+- **Branch `om/overnight-1130`** is pushed to ainsep (base 296bf578). `main` is untouched. Commits: e3f26c95, ec800c81, dc599ff1, 84eff9d8 (final). Every changed package typechecks; lint is clean in changed files.
 - **About 40 Codex build, plan and review jobs ran overnight, plus 10 stress runs** (pilot, S1–S8, T1). All are local and on GPT-6.2 Sol High.
 - **Your 12-01 hard rule held after it was set.** Tests are WRITTEN but NOT RUN: every fix has a named regression marked "RED/GREEN: pending cloud". S5 and S2 had started before the rule and ran their plugin package tests; you said let them finish. Every changed package typechecks; INT2 checked all 31 projects.
 - **Codex Cloud verification has NOT run yet.** The Codex Cloud composer held an unsent Tovu-session draft (audit task w2-223, "Tovu Build" env). I didn't touch it.
