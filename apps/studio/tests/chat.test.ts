@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { render, renderHook, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
+import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { useOMChatPane } from "../src/widgets/om-chat/OMChatPane.hooks.js";
 import { useDockDraft } from '../src/widgets/om-chat/dock-draft.hooks.js';
 import { testStudio } from "./support/studio.js";
@@ -85,6 +86,68 @@ it('distinguishes the UTF-8 prompt cap from the JSON body cap in Studio', async 
   expect(await start({ text: '\n'.repeat(65535) + 'a' })).toEqual(wireLimit);
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted'] as const)(
+  'reconciles a 503 run start by original message ID before any resubmission (%s)', async outcome => {
+    const host = testStudio(), user = userEvent.setup();
+    const chat = { conversationId: 'saved', title: 'Recovered chat', createdAt: 1000, updatedAt: 1000 };
+    const draft = 'Please review this campaign.';
+    const requests: string[] = [];
+    let correlationId: string | null = null;
+    const api = createHttpStudioApi({ baseUrl: 'https://fixture.test', runtime: host.props.runtime, observer: { observe() {} },
+      async fetch(url, init) {
+        const path = new URL(String(url)).pathname;
+        requests.push(init?.method + ' ' + path);
+        switch (path) {
+          case '/api/runs':
+            correlationId = new Headers(init?.headers).get('x-correlation-id');
+            if (outcome === 'refused') return Response.json({ ok: false, error: { code: 'limit_exceeded', message: 'Request body exceeds route limit', retryable: false } }, { status: 413 });
+            if (outcome === 'malformed') return Response.json({ ok: true, value: { status: 'pending' } });
+            if (outcome === 'interrupted') return new Response(new ReadableStream({ start(controller) { controller.error(new Error('Lost acknowledgement')); } }), { status: 202 });
+            return Response.json({ ok: false, error: { code: 'unavailable', message: 'Receipt unavailable', retryable: true } }, { status: 503 });
+          case '/api/conversations':
+            return Response.json({ ok: true, value: { items: [chat], cursor: null } });
+          case '/api/conversations/saved': {
+            const decoy = { id: 'om-chat-send-other:other-run', role: 'user', text: draft };
+            const messages = outcome === 'missing' ? [decoy] : [decoy, { ...decoy, id: correlationId + ':original-run' }];
+            return Response.json({ ok: true, value: { conversation: chat, messages, cursor: null } });
+          }
+          case '/api/runs/original-run/events':
+            return Response.json({ ok: true, value: { runId: 'original-run', status: 'completed', events: [
+              { protocolVersion: 1, eventId: 'reply', runId: 'original-run', sequence: 1, correlationId: 'reply', traceId: 'reply', kind: 'delta', payload: { text: 'Reply from the original run.' } },
+              { protocolVersion: 1, eventId: 'end', runId: 'original-run', sequence: 2, correlationId: 'reply', traceId: 'reply', kind: 'ended', payload: {} },
+            ] } });
+          default: throw new Error('Unexpected chat request');
+        }
+      },
+    });
+    Object.assign(host.props.api, { start: api.start, conversations: api.conversations, conversation: api.conversation, events: api.events });
+    try {
+      render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+      await user.type(screen.getByRole('textbox'), draft);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      if (outcome === 'refused') {
+        expect(await screen.findByRole('button', { name: 'Retry' })).toBeDefined();
+        expect(screen.getByText(/Not sent: Request body exceeds route limit/)).toBeDefined();
+        expect(requests).toEqual(['POST /api/runs']);
+      } else {
+        await waitFor(() => expect(requests.slice(0, 3)).toEqual(['POST /api/runs', 'GET /api/conversations', 'GET /api/conversations/saved']));
+        expect(correlationId).toMatch(/^om-chat-send-test-\d+$/);
+        if (outcome === 'missing') {
+          await act(async () => { host.timer.advance({ ms: 45000 }); });
+          expect(await screen.findByDisplayValue(draft)).toBeDefined();
+          expect(await screen.findByText(/We couldn't confirm your message\. Check saved chat before sending again\./)).toBeDefined();
+          expect(requests).toHaveLength(3);
+        } else {
+          expect(await screen.findByText('Reply from the original run.')).toBeDefined();
+          expect(requests[3]).toBe('GET /api/runs/original-run/events');
+          expect(host.props.session.getSnapshot().conversationId).toBe('saved');
+        }
+      }
+      expect(requests.filter(request => request === 'POST /api/runs')).toHaveLength(1);
+    } finally { host.dispose(); }
+  },
+);
 
 it('loads the chosen server conversation into Jini and uses server model choices with the existing settings write', async () => {
   const host = testStudio(), writes: unknown[] = [];

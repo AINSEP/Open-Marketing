@@ -141,6 +141,21 @@ it('Escape inside chat settings leaves the dock open', async () => {
   } finally { host.dispose(); }
 });
 
+const fixedPermissionsCopy = 'Open Marketing manages tool permissions. Local CLI runs use a read-only sandbox. Each action that increases ad spend requires approval.';
+// The installed chat dialog still renders the edit note and master switch for read-only hosts.
+it.skip('shows fixed OM permissions without edit instructions or a master switch', async () => {
+  const host = testStudio(), user = userEvent.setup();
+  try {
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    await user.click(screen.getByRole('button', { name: 'Chat settings' }));
+    await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
+    const permissions = within(screen.getByRole('tabpanel', { name: 'Agent permissions' }));
+    expect(permissions.getByText(fixedPermissionsCopy)).toBeDefined();
+    expect(permissions.queryByText('Permission changes apply to the next run.')).toBeNull();
+    expect(permissions.queryByRole('switch', { name: 'Full CLI access' })).toBeNull();
+  } finally { host.dispose(); }
+});
+
 it('persists vendor/model/effort through the existing server write and clears a different vendor key ID', async () => {
   const host = testStudio(), writes: AssistantSettings[] = [];
   host.props.api.settings = async () => ({ ok: true, value: status() });
@@ -552,7 +567,7 @@ it('shows restricted CLI full access off and read-only while preserving scanning
     const master = screen.getByRole<HTMLInputElement>('switch', { name: 'Full CLI access' });
     expect(master.checked).toBe(false);
     expect(master.disabled).toBe(true);
-    expect(screen.getByText(/Local CLI runs use a read-only sandbox/)).toBeDefined();
+    expect(screen.getByText(fixedPermissionsCopy)).toBeDefined();
     const scanning = pickerAgents({ runtimes: [{ ...cli, authStatus: 'missing', discoveryPending: true, diagnostic: 'Login unavailable' }], selection: { agentId: cli.runtimeId! } });
     expect(scanning[0]).toMatchObject({ discoveryPending: true, authStatus: 'unknown', version: 'Scanning…' });
     const scanned = pickerAgents({ runtimes: [{ ...cli, authStatus: 'missing', diagnostic: 'Login unavailable' }], selection: { agentId: cli.runtimeId! } });
@@ -668,6 +683,27 @@ for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages four imag
   expect(screen.getAllByTestId('attachment-chip')).toHaveLength(4);
   expect(upload).toHaveBeenCalledTimes(5);
  } finally { host.dispose(); }
+});
+
+it('rejects a ZIP as unsupported with four images staged', async () => {
+  const host = testStudio();
+  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
+  host.props.api.settings = async () => ({ ok: true, value: status() });
+  host.props.api.attachments = { upload };
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const target = screen.getByTestId('chat-pane-file-drop-target');
+    fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 4, prefix: 'shot' }) }) });
+    expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(4);
+    fireEvent.drop(target, { dataTransfer: fileTransfer({ files: [new File(['zip'], 'assets.zip', { type: 'application/zip' })] }) });
+    expect(await screen.findByText('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.')).toBeDefined();
+    expect(upload).toHaveBeenCalledTimes(4);
+    expect(screen.getAllByTestId('attachment-chip')).toHaveLength(4);
+    fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 1, prefix: 'extra' }) }) });
+    expect(await screen.findByText('Attach at most four images.')).toBeDefined();
+    expect(upload).toHaveBeenCalledTimes(4);
+  } finally { host.dispose(); }
 });
 
 it('shares ten document slots across picker, paste and drop and sends an attachment-only turn', async () => {

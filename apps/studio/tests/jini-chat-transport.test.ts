@@ -6,9 +6,9 @@ import { createChatSession } from '../src/features/chat-run/index.js';
 import { createHttpStudioApi, createSampleStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
-function event({ sequence, kind = 'delta' }: { sequence: number; kind?: RunEvent['kind'] }): RunEvent {
+function event({ sequence, kind = 'delta', text = 'Hello' }: { sequence: number; kind?: RunEvent['kind']; text?: string }): RunEvent {
   return { protocolVersion: 1, eventId: 'e-' + sequence, runId: 'run', sequence, correlationId: 'correlation', traceId: 'trace', kind,
-    payload: kind === 'delta' ? { text: 'Hello' } : kind === 'error' ? { code: 'unavailable' } : {} };
+    payload: kind === 'delta' ? { text } : kind === 'error' ? { code: 'unavailable' } : {} };
 }
 function recorder() {
   const events: AgentEvent[] = [], statuses: unknown[] = [], errors: string[] = [], done = Promise.withResolvers<void>(); let completions = 0;
@@ -108,14 +108,20 @@ describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' 
     } finally { f.release(); f.session.dispose(); }
   });
 });
-it('renders one delivered page in one pass, so a long reply cannot trip the React update-depth guard', async () => {
+it('delivers distinct live deltas in page order with one observer notification per page', async () => {
   const host = testRuntime(); const r = recorder(); const size = 100; let notifications = 0, atFirst = -1, atLast = -1, seen = 0;
+  const chunks = Array.from({ length: size }, (_, index) => 'Chunk ' + (index + 1) + '. ');
+  let beforePage = 0, afterPage: number | undefined;
   const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:31000', observer: { observe() {} }, runtime: { ...host.runtime, timers: { ...host.runtime.timers, async wait() {} } },
     async fetch(url) {
       const path = new URL(String(url));
       if (path.pathname === '/api/runs') return Response.json({ ok: true, value: { runId: 'run', mode: 'cli', status: 'pending', expiresAt: 301000 } });
-      if (Number(path.searchParams.get('after')) === size) return Response.json({ ok: true, value: { runId: 'run', status: 'completed', events: [event({ sequence: size + 1, kind: 'ended' })] } });
-      return Response.json({ ok: true, value: { runId: 'run', status: 'running', events: Array.from({ length: size }, (_, index) => event({ sequence: index + 1 })) } });
+      if (Number(path.searchParams.get('after')) === size) {
+        afterPage ??= notifications;
+        return Response.json({ ok: true, value: { runId: 'run', status: 'completed', events: [event({ sequence: size + 1, kind: 'ended' })] } });
+      }
+      beforePage = notifications;
+      return Response.json({ ok: true, value: { runId: 'run', status: 'running', events: chunks.map((text, index) => event({ sequence: index + 1, text })) } });
     } });
   const session = createChatSession({ api, runtime: host.runtime, async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
   session.subscribe({ listener() { notifications++; } });
@@ -123,7 +129,9 @@ it('renders one delivered page in one pass, so a long reply cannot trip the Reac
   try {
     await session.transport.startRun({ history: [{ id: 'user', role: 'user', content: 'hello' }], signal: new AbortController().signal }, handlers); await r.done;
     expect(seen).toBe(size); expect(atLast).toBe(atFirst); expect(r.statuses.at(-1)).toBe('succeeded');
-    expect(session.getSnapshot().messages.find(message => message.id === 'run-reply')?.text).toBe('Hello'.repeat(size));
+    expect(r.events.filter(value => value.kind === 'text').map(value => value.text)).toEqual(chunks);
+    expect(afterPage).toBe(beforePage + 1);
+    expect(session.getSnapshot().messages.find(message => message.id === 'run-reply')?.text).toBe(chunks.join(''));
   } finally { session.dispose(); }
 });
 it.each([[new Error('Minified React error #185; reply text'), 'react_error_185 after event 1'], [new TypeError('reply text'), 'TypeError after event 1']])('a display failure reports a fixed code without reply text and keeps what arrived', async (failure, outcome) => {

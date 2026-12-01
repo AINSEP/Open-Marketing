@@ -48,7 +48,7 @@ const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdown', '.json'].join(',');
 /** Permission presentation never creates another approval policy. */
 export const chatPermissions: ChatPermissionsPort = { enabled: false, canEdit: false, capabilities: [],
-  unavailableReason: 'OM manages tool permissions. Local CLI runs use a read-only sandbox. Spend requires an exact approval every time.', onChange() {} };
+  unavailableReason: 'Open Marketing manages tool permissions. Local CLI runs use a read-only sandbox. Each action that increases ad spend requires approval.', onChange() {} };
 
 /** The dock stays mounted when hidden; device-local display choices survive reloads.
  * Effects use the existing owner API and cancel stale reads on unmount.
@@ -137,6 +137,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   }), [required.session, quota]);
   const upload: NonNullable<ChatPaneProps['uploadAttachments']> = async (files, options) => {
     if (!uploader) return [];
+    setOverLimit(null);
+    validateAttachmentFiles({ files });
     const count = files.length;
     const images = files.filter(file => !chatDocumentExtension.test(file.name)).length;
     const message = quota.count + count > chatMaxAttachments ? 'Attach at most ten files.'
@@ -146,8 +148,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       setOverLimit({ quota, message });
       return [];
     }
-    setOverLimit(null);
-    validateAttachmentFiles({ files });
     const signal = options?.signal ?? required.runtime.abort().signal;
     const batchId = required.runtime.ids.next({});
     quota.count += count;

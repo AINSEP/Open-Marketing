@@ -18,6 +18,8 @@ export interface StudioSnapshot {
 }
 /** A run receipt carries lifecycle metadata, never a vendor or bearer credential. */
 export interface StudioRun { readonly runId: string; readonly status: "requested" | "pending"; readonly expiresAt: number; readonly conversationId?: string; readonly mode?: "sandbox" | "model" | "cli" }
+/** A failed acknowledgement may still have a saved run. */
+export type StudioStartResult<T = StudioRun> = Outcome<T> & { readonly acceptanceUnknown?: true };
 export type StudioPayload = A2uiSurfacePayload
   | { readonly type: "message"; readonly message: ChatMessage }
   | { readonly type: "confirmation"; readonly card: ConfirmationCard }
@@ -85,7 +87,7 @@ export interface StudioApiPort {
     restore(required: { id: string }): Promise<Outcome<MediaItem>>;
     purge(required: { id: string }): Promise<Outcome<{ purged: true }>>;
   };
-  start(required: { message: ChatMessage; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string }): Promise<Outcome<StudioRun>>;
+  start(required: { message: ChatMessage; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string }): Promise<StudioStartResult>;
   /** Validated cursor scan of the existing endpoint; no run is started. */
   runStatus?(required: { runId: string; after?: number; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ runId: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; usage?: import('@open-marketing/contracts').AssistantUsage }>>;
   events(required: { runId: string; after: number; signal: AbortSignal; trace?: StudioTrace }): AsyncIterable<RunEventDelivery>;
