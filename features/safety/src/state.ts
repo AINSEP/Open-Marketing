@@ -1,11 +1,12 @@
 import type { CallContext, ClockPort, IdPort, Money, Outcome, GenerationAllowanceSettings, GenerationApprovalRequirement, GenerationCostQuote } from "@open-marketing/contracts";
-import type { DispatchPermit, FrozenDispatchRequest, HaltReceipt, GenerationReservation, GenerationSettlement, FrozenGenerationRequest } from "./types.js";
+import type { DispatchPermit, FrozenDispatchRequest, HaltReceipt, GenerationReservation, GenerationSettlement, FrozenGenerationRequest, AdSpendCap, CutMandate } from "./types.js";
 import { failure, success, sameValue } from "./rules.js";
 export type ReservationRecord = { request: FrozenDispatchRequest; permit: DispatchPermit; amount: Money | null; window: { start: number; end: number } | null };
 export type GenerationRecord = { request: FrozenGenerationRequest; quote: GenerationCostQuote; reservation: GenerationReservation; latestObservation: string | null; actual: number | null };
 export type JournalEntry = { kind: string; operationId: string; at: number; correlationId: string; traceId: string; runId?: string; value: unknown };
 export type SafetyState = {
  revision: number; halts: Record<string, HaltReceipt>; reservations: Record<string, ReservationRecord>;
+ cutMandates: Record<string, Pick<CutMandate, "granted" | "updatedAt">>; adSpendCap: AdSpendCap | null;
  settings: GenerationAllowanceSettings; cycle: { day: string; timezone: string; end: number } | null;
  generations: Record<string, GenerationRecord>; observations: Record<string, GenerationSettlement>; discrepancy: boolean; journal: JournalEntry[];
 };
@@ -19,10 +20,10 @@ export interface StateStore {
 export type RepositoryDependencies = { clock: ClockPort; ids: IdPort; ownerTimezone: string };
 /** Default is USD $10 in the explicitly injected owner's timezone. @complexity O(1). */
 export function initialState(required: { ownerTimezone: string }): SafetyState {
- return { revision: 0, halts: {}, reservations: {}, settings: { amount: { currency: "USD", minorUnits: 1000 }, dayTimezone: required.ownerTimezone, revision: 0 }, cycle: null, generations: {}, observations: {}, discrepancy: false, journal: [] };
+ return { revision: 0, halts: {}, reservations: {}, cutMandates: {}, adSpendCap: null, settings: { amount: { currency: "USD", minorUnits: 1000 }, dayTimezone: required.ownerTimezone, revision: 0 }, cycle: null, generations: {}, observations: {}, discrepancy: false, journal: [] };
 }
 /** Safe record identifiers cannot reach Object.prototype. @complexity O(1). */
-export function recordKey(required: { id: string }): string { return JSON.stringify(required.id); }
+export function recordKey(required: { id: string | readonly [string, string] }): string { return JSON.stringify(required.id); }
 /** Append context and evidence in the same transaction as state. @complexity O(1); store bounds journal at 10,000 entries. */
 export function appendJournal(required: { state: SafetyState; context: CallContext; clock: ClockPort; kind: string; operationId: string; value: unknown }): void {
  required.state.revision++;

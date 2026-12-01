@@ -1,10 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { createSafetyService, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemoryPlatformLimitEvidence } from "../../index.js";
-import { approve, capEvidence, approver, context, createHarness, NOW, otherContext, spendRequest, unwrap } from "../fixtures.js";
+import { approve, capEvidence, capSettings, approver, context, createHarness, NOW, otherContext, spendRequest, unwrap } from "../fixtures.js";
 import type { EffectRequest, FrozenDispatchRequest, PlatformLimitEvidence } from "../../index.js";
 /** Exact authorization and financial authority are independent across both repositories. */
 export function spendSuite(required: { backend: "memory" | "sql" }) {
  describe(`${required.backend} exact spend acceptance`, () => {
+  it.each([
+   { daily: 299, monthly: 900, message: "Workspace daily ad-spend cap: 2.99 USD left on 2026-10-01; this needs 3.00 USD" },
+   { daily: 300, monthly: 599, message: "Workspace monthly ad-spend cap: 5.99 USD left on 2026-10; this needs 6.00 USD" },
+  ])("returns the breached period and shows no approval card", async ({ daily, monthly, message }) => {
+   const harness = createHarness(required);
+   try {
+    unwrap({ outcome: await harness.repo.setAdSpendCap({ context, settings: capSettings({ daily, monthly }) }) });
+    expect(await harness.service().prepareApproval({ context, request: spendRequest() })).toMatchObject({ ok: false, error: { code: "limit_exceeded", message } });
+    expect(await harness.confirmations.list({ context, query: { limit: 100 } })).toEqual({ ok: true, value: { items: [], cursor: null } });
+   } finally { harness.close(); }
+  });
+  it("still presents a paused deployment and an exact card when spend fits the workspace cap", async () => {
+   const harness = createHarness(required);
+   try {
+    const request = spendRequest();
+    const paused: EffectRequest = { ...request, envelope: { ...request.envelope, operationId: "paused-deploy", effects: ["write"], moneyExposure: null, requiredLimit: null } };
+    const service = harness.service({ requests: [request, paused] });
+    unwrap({ outcome: await harness.repo.setAdSpendCap({ context, settings: capSettings({ daily: 1, monthly: 1 }) }) });
+    expect(await service.prepareApproval({ context, request: paused })).toMatchObject({ ok: true, value: { operationId: "paused-deploy" } });
+    unwrap({ outcome: await harness.repo.setAdSpendCap({ context, settings: capSettings({ daily: 300, monthly: 600, expectedRevision: 1 }) }) });
+    expect(await service.prepareApproval({ context, request })).toMatchObject({ ok: true, value: { classification: "spend", allowedChoices: ["allow", "cancel"] } });
+   } finally { harness.close(); }
+  });
   it("requires an exact card for each distinct call; activation approval cannot authorize reallocation", async () => {
    const harness = createHarness(required);
    const first = spendRequest();
