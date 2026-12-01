@@ -1,11 +1,22 @@
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
-import { ChatSettingsDialog, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
+import { ChatSettingsDialog, ChatSurfacesProvider, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
+import type { ChatSurfaces } from '@jini-ai/chat/react';
+import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
+import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
+import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import { RemixIcon } from '@jini-ai/ui';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
 import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { ChatFab } from './ChatFab.js';
+
+const chatSurfaces = {
+  mcpUi: { Host: McpUiHost },
+  interactiveUi: { defaultRegistry: DEFAULT_INTERACTIVE_UI_REGISTRY },
+  a2ui: { catalogFromRegistry: buildA2uiCatalogFromRegistry },
+  page: { getModelContext: () => undefined }, // Studio does not opt into WebMCP registration.
+} satisfies ChatSurfaces;
 
 /** Keep the shell's dock/FAB and single session alive across close/reopen and navigation. */
 export function OMChatPane(props: OMChatPaneProps) {
@@ -23,17 +34,19 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   return <>
     <ChatFab {...chat.fab} open={props.open} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label="Assistant" tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
-      <JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
-        <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
-          emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
-          header={<ChatHeader chat={chat} />}
-          leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
-          footer={<div className="om-chat-status" role="status">
-            {chat.attachmentNotice && <div className="jini-chat-pane__error" role="alert">{chat.attachmentNotice}</div>}
-            {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
-          </div>} />
-        <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
-      </JiniChatProvider>
+      <ChatSurfacesProvider surfaces={chatSurfaces}>
+        <JiniChatProvider transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
+          <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
+            emptyState={<div className="om-chat-empty-state" role="status"><p>Hello! Ask me to help with your marketing.</p></div>}
+            header={<ChatHeader chat={chat} />}
+            leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
+            footer={<div className="om-chat-status" role="status">
+              {chat.attachmentNotice && <div className="jini-chat-pane__error" role="alert">{chat.attachmentNotice}</div>}
+              {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.state.secureNotice}</p> : <p>{chat.state.secureNotice}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
+            </div>} />
+          <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
+        </JiniChatProvider>
+      </ChatSurfacesProvider>
     </aside>
   </>;
 }

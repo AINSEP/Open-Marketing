@@ -30,6 +30,7 @@ const mediaOriginSchema = z.discriminatedUnion('kind', [
 export const recordSchema = z.strictObject({
   kind: z.enum(['media', 'document']).optional(), originalFilename: z.string().max(4096).nullable().optional(),
   id: idSchema, workspaceId: idSchema, createdBy: idSchema.nullable().optional(), title: z.string().max(2048), slug: z.string().min(1).max(256),
+  captions: z.strictObject({ assetId: idSchema, srclang: z.string().min(1).max(63), label: z.string().max(2048).nullish() }).nullish(),
   alt: z.string().max(4096), caption: z.string().max(16000), credit: z.string().max(4096),
   source: z.strictObject({ sha256: digestSchema,
     contentType: z.string().min(1).max(255).regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\/[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/).optional(),
@@ -44,7 +45,7 @@ export const assetSchema = z.strictObject({ record: recordSchema, blob: blobSche
   .refine(value => value.record.workspaceId === value.blob.workspaceId && value.record.source.sha256 === value.blob.sha256)
   .refine(value => value.blob.storageKey === computeBlobStorageKey(value.blob));
 export const renditionSchema = z.strictObject({ id: idSchema, workspaceId: idSchema, assetId: idSchema, transformName: idSchema,
-  version: z.number().int().positive(), storageKey: z.string().max(1024), createdAt: isoSchema })
+  version: z.number().int().positive(), storageKey: z.string().max(1024), sha256: digestSchema.optional(), createdAt: isoSchema })
   .refine(value => canonicalKey({ storageKey: value.storageKey, workspaceId: value.workspaceId }));
 export const cropRequestSchema = z.strictObject({ assetId: idSchema, placement: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), presetVersion: z.number().int().min(1).max(10000) });
 export const cropSchema = cropRequestSchema.extend({ cropId: idSchema, rendition: renditionSchema })

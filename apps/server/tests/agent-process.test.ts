@@ -33,6 +33,28 @@ function deadline(required: { timeoutMs: number }) {
     return { signal: controller.signal, dispose: () => clearTimeout(timer) };
 }
 
+it('distinguishes agent exit, invalid readiness and timeout without publishing child output', async () => {
+    const root = await fs.mkdtemp(join(tmpdir(), 'om-agent-readiness-'));
+    const directory = join(root, 'apps/agent/dist/composition');
+    try {
+        await fs.mkdir(directory, { recursive: true });
+        const effects = createNodeAgentEffects({ projectRoot: root, ids: { next: randomUUID } });
+        const cases = [
+            { code: "process.stderr.write('private-fixture-value'); process.exitCode = 7;", message: /exited before readiness.*7/ },
+            { code: "console.log('private-fixture-value'); setInterval(() => {}, 1000);", message: /invalid readiness record/ },
+            { code: 'setInterval(() => {}, 1000);', message: /readiness timed out/ },
+        ];
+        for (const { code, message } of cases) {
+            await fs.writeFile(join(directory, 'serve.js'), code);
+            const result = await effects.launch({ serverUrl: 'http://127.0.0.1:1', instanceId: 'fixture-agent',
+                controlToken: 'fixture-control', grantKey: 'fixture-key', exited() {} });
+            if (result.ok) await result.value.stop({});
+            expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(message) } });
+            expect(JSON.stringify(result)).not.toContain('private-fixture-value');
+        }
+    } finally { await removeStateRoot({ path: root }); }
+}, 20000);
+
 /** Concrete memory child double for ONE shared supervisor contract suite. Only OM callbacks
  * are possible; the cancellation controller also blocks late publications after owner revocation.
  */
