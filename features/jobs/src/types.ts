@@ -34,6 +34,9 @@ export type Completion = {
 } | {
     readonly state: "retry";
     readonly availableAt: number;
+} | {
+    readonly state: "deferred";
+    readonly until: number;
 };
 export type EnqueueResult = {
     readonly kind: "inserted" | "existing";
@@ -107,7 +110,7 @@ export type ProcessResult = {
     readonly kind: "idle" | "aborted" | "stale";
 } | {
     readonly kind: "completed";
-    readonly state: Completion["state"];
+    readonly state: Exclude<Completion["state"], "deferred">;
     readonly jobId: string;
 };
 /** JobRequest domain value; validation belongs at the boundary. */

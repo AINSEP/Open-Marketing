@@ -64,48 +64,59 @@ export function createMemoryPlatformLimitEvidence(required: { evidence?: readonl
 /** Wait for a barrier or cancellation; the foreign AbortSignal ABI is wrapped and removed. @complexity O(1). */
 async function waitForLock(required: { previous: Promise<void>; signal?: AbortSignal }): Promise<boolean> {
  if (!required.signal) { await required.previous; return true; }
- if (required.signal.aborted) return false;
  const cancelled = Promise.withResolvers<boolean>();
  const listener = () => cancelled.resolve(false);
  required.signal.addEventListener("abort", listener, { once: true });
  try { return await Promise.race([required.previous.then(() => true), cancelled.promise]); }
  finally { required.signal.removeEventListener("abort", listener); }
 }
-/** FIFO process-local barrier double with bounded waiters; production must share one server-owned barrier. @example locks.acquire({ context, accountId }, { signal }) @complexity O(1) per request, <=100 waiters/key. */
+/** FIFO process-local barrier double with bounded waiters; production must share one server-owned barrier. @example locks.acquire({ context, accountId, purpose: "dispatch" }, { signal }) @complexity O(1) per request, <=100 waiters/key. */
 export function createMemoryAccountDispatchLock(required: { ids: IdPort }): AccountDispatchLockPort {
  const tails = new Map<string, Promise<void>>();
- const counts = new Map<string, number>();
- const active = new Map<string, { key: string; done: ReturnType<typeof Promise.withResolvers<void>> }>();
+ const counts = new Map<string, { total: number; halts: number }>();
+ const active = new Map<string, { key: string; done: ReturnType<typeof Promise.withResolvers<void>>; halt: number }>();
  return {
+  hasPendingHalt(input) {
+   return (counts.get(JSON.stringify([scopeKey(input), input.accountId]))?.halts ?? 0) > 0;
+  },
   async acquire(input, optional) {
-   if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid lock scope" });
+   const halt = Number(input.purpose === "halt");
+   if (!validContext({ ...input, ownerOnly: !!halt })) return failure({ code: "invalid_input", message: "Invalid lock scope" });
+   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Lock acquisition cancelled" });
    const key = JSON.stringify([scopeKey(input), input.accountId]);
-   const count = counts.get(key) ?? 0;
-   if (count >= 100) return failure({ code: "limit_exceeded", message: "Too many account waiters" });
-   counts.set(key, count + 1);
+   const count = counts.get(key) ?? { total: 0, halts: 0 };
+   if (count.total >= 100) return failure({ code: "limit_exceeded", message: "Too many account waiters" });
+   count.total++;
+   count.halts += halt;
+   counts.set(key, count);
    const previous = tails.get(key) ?? Promise.resolve();
    const done = Promise.withResolvers<void>();
    tails.set(key, done.promise);
    const acquired = await waitForLock({ previous, signal: optional?.signal });
-   if (!acquired) { void previous.then(() => releaseTail({ key, done, tails, counts })); return failure({ code: "cancelled", message: "Lock acquisition cancelled" }); }
+   if (!acquired || optional?.signal?.aborted) {
+    count.halts -= halt;
+    void previous.then(() => releaseTail({ key, done, tails, counts }));
+    return failure({ code: "cancelled", message: "Lock acquisition cancelled" });
+   }
    const lockId = required.ids.next({});
-   if (active.has(lockId)) { releaseTail({ key, done, tails, counts }); return failure({ code: "conflict", message: "Duplicate lock identifier" }); }
-   active.set(lockId, { key, done });
+   if (active.has(lockId)) { count.halts -= halt; releaseTail({ key, done, tails, counts }); return failure({ code: "conflict", message: "Duplicate lock identifier" }); }
+   active.set(lockId, { key, done, halt });
    return success({ value: { lockId } });
   },
   async release(input) {
    const lock = active.get(input.lockId);
    if (!lock) return failure({ code: "conflict", message: "Lock not owned or already released" });
    active.delete(input.lockId);
+   counts.get(lock.key)!.halts -= lock.halt;
    releaseTail({ ...lock, tails, counts });
    return success({ value: undefined });
   },
  };
 }
 /** Advance one queue link after its predecessor, never on early cancellation. @complexity O(1). */
-function releaseTail(required: { key: string; done: ReturnType<typeof Promise.withResolvers<void>>; tails: Map<string, Promise<void>>; counts: Map<string, number> }): void {
+function releaseTail(required: { key: string; done: ReturnType<typeof Promise.withResolvers<void>>; tails: Map<string, Promise<void>>; counts: Map<string, { total: number; halts: number }> }): void {
  required.done.resolve();
- required.counts.set(required.key, (required.counts.get(required.key) ?? 1) - 1);
+ required.counts.get(required.key)!.total--;
  if (required.tails.get(required.key) === required.done.promise) { required.tails.delete(required.key); required.counts.delete(required.key); }
 }
 /** Append-only audit double; receipts do not expose a mutable backing array. @complexity O(1) append, O(a) read; <=10,000 events. */

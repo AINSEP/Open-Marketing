@@ -12,6 +12,7 @@ export const campaignDeploymentPlanSchema = z.strictObject({
   name: z.string().min(1).max(256), currency: z.string().max(3).regex(/^[A-Z]{3}$/),
   averageDailyBudgetMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/),
   objective: z.enum(["leads", "sales"]).optional(),
+  conversionGoalDigest: z.string().length(64).regex(/^[a-f0-9]{64}$/).optional(),
   cpcBidMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).optional(),
   startsAt: z.int().min(0).max(4102444800000), endsAt: z.int().min(0).max(4102444800000),
   geoTargetIds: z.array(z.string().min(1).max(19).regex(/^[1-9][0-9]*$/)).min(0).max(200),
@@ -51,7 +52,7 @@ export const hierarchySchema = object({ properties: {
   currency, timezone: text, testAccount: bool, status, channel: { type: "string", enum: ["SEARCH"] },
   searchPartners: bool, displayNetwork: bool, averageDailyBudgetMicros: micros, sharedBudget: bool,
   period: { type: "string", enum: ["DAILY"] }, startsAt: epoch, endsAt: epoch,
-  childIds: array({ items: { ...id, pattern: "^(group|ad|keyword):[1-9][0-9]*(~[1-9][0-9]*)?$" }, min: 3, max: 100 }),
+  childIds: array({ items: { ...id, pattern: "^(group:[1-9][0-9]{0,18}|(ad|keyword):[1-9][0-9]{0,18}~[1-9][0-9]{0,18})$" }, min: 3, max: 100 }),
   childStatuses: array({ items: status, min: 3, max: 100 }), observedAt: epoch,
   planDigest: { type: "string", pattern: "^[a-f0-9]{64}$", maxLength: 64 },
 } });

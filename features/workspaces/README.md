@@ -42,8 +42,6 @@ Memory constructors accept trusted `workspaces`, `connections`, and optional
 `bindings` seeds (up to 10,000 each). `createMemoryIdentity` accepts trusted session
 seeds and an injected clock for expiring sessions; it is a test double, not a login
 system. Empty identity configuration fails explicitly.
-Each repository (`createMemoryWorkspaceRepo` / `createSqlWorkspaceRepo`) is itself
-the `AccountBindingLookupPort`.
 
 `repo.listAccountBindings({ context, query: { limit: 25, cursor } }, options?)` returns `Outcome<Page<AccountBinding>>` for an authenticated owner context only; agents are forbidden and limits are 1–100.
 Pages use a keyset ordered by binding ID; a non-null cursor is the last returned ID, and `null` means no more rows.

@@ -2,7 +2,7 @@ import type { Outcome } from "@open-marketing/contracts";
 
 /** Secure studio window. Open/close failures remain explicit boundary outcomes. */
 export interface ElectronHostPort {
- open(required: { studioUrl: string; webPreferences: { contextIsolation: true; sandbox: true; nodeIntegration: false } }): Promise<Outcome<void>>;
+ open(required: { studioUrl: string }): Promise<Outcome<void>>;
  close(required: Record<string, never>): Promise<Outcome<void>>;
 }
 

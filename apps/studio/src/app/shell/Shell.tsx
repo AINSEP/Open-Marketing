@@ -1,7 +1,7 @@
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { TooltipLayer } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
-import { WorkspaceCanvas, AlertsFeed, ActivityEvidence } from "../../widgets/workspace-canvas/index.js";
+import { WorkspaceCanvas, AlertsFeed } from "../../widgets/workspace-canvas/index.js";
 import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS } from "../../shared/navigation/index.js";
@@ -28,7 +28,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "appearance" && <AppearancePicker appearance={shell.appearance} />}
         {shell.target === "settings" && <SettingsSections allowance={shell.snapshot && <WorkspaceCanvas target="settings" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} developer={<Events api={props.api} runtime={props.runtime} />} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
-        {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <ActivityEvidence target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
+        {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
         {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} /> : ["measure", "settings", "activity", "appearance"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">Opening your workspace…</p>}
       </div>
     </main>
@@ -53,11 +53,11 @@ function renderNavGroup(required: { group: NavGroup; rail: boolean }) {
     <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(link => renderNavLink({ link, rail }))}</div>
   </section>;
 }
-/** Expanded links show their label, so only collapsed icons and preview notes get a tooltip. */
+/** The title labels collapsed sidebar icons. */
 function renderNavLink(required: { link: NavLink; rail: boolean }) {
   const { link, rail } = required;
-  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={link.soon ? link.label + " · Preview; more coming soon" : rail ? link.label : undefined} aria-current={link.active ? "page" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
-    <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>{link.soon && <span className="soon" aria-hidden="true">SOON</span>}
+  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={rail ? link.label : undefined} aria-current={link.active ? "page" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
+    <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>
   </a>;
 }
 /** Markup comes exclusively from the checked-in Lucide constants, never external input. */

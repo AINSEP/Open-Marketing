@@ -6,18 +6,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { metricBatchSchema } from '@open-marketing/contracts';
-import type { CallContext, ObserverEvent, Outcome } from '@open-marketing/contracts';
+import type { CallContext, ObserverEvent, Outcome, PluginCapabilitiesFactory } from '@open-marketing/contracts';
 import { createSqlJobRepo } from '@open-marketing/jobs';
 import { metricSyncRequestSchema } from '@open-marketing/measure';
 import type { LeadsService } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
-import { createMemoryConfirmationExchange, createMemorySafetyRepo } from '@open-marketing/safety';
+import { createMemoryAccountDispatchLock, createMemoryConfirmationExchange, createMemorySafetyRepo } from '@open-marketing/safety';
 import { buildOmToolDefinitions } from '../src/om-tools.js';
-import { generateOmToolCoverage } from '../src/om-tool-coverage.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { formRetryPolicy } from '../src/composition/forms.js';
 import { bindReporting, localDayStart, reportingJob } from '../src/composition/reporting.js';
 import { createFormWorkers } from '../src/composition/workers.js';
+import { bindAgentPluginBackends, bindAgentPluginJobs } from '../src/composition/agent-plugin-backends.js';
+import { createEgressLane } from '../src/composition/egress-lane.js';
+import { createSubjectLane } from '../src/composition/subject-lane.js';
 
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' },
     correlationId: 'reporting-correlation', traceId: 'reporting-trace', runId: 'reporting-run' };
@@ -96,7 +98,8 @@ it('stores fixture capability observations through the durable reporting worker 
         expect(await worker.processOne()).toEqual({ kind: 'completed', state: 'succeeded', jobId: receipt.jobId });
         expect(f.host.invokeCapability).toHaveBeenCalledOnce();
         expect(f.host.invokeCapability).toHaveBeenCalledWith({ context, pluginId: request.pluginId, capabilityId: 'report.metrics.v1',
-            connection: { connectionId: request.connectionId, accountId: request.accountId }, input: request.input },
+            connection: { connectionId: request.connectionId, accountId: request.accountId }, input: request.input,
+            egress: { reachedWire: false, refused: false } },
         expect.objectContaining({ signal: expect.any(AbortSignal) }));
         const days = value({ result: await reporting.repo.readDays({ context, query }) });
         expect(days).toHaveLength(1);
@@ -108,6 +111,89 @@ it('stores fixture capability observations through the durable reporting worker 
         await worker.stop({});
         f.restart();
         expect(value({ result: await f.binding().repo.readDays({ context, query }) })).toEqual(days);
+    } finally { f.close(); }
+});
+
+it.each([
+    { retryAfter: '10', feedback: 30000 },
+    { retryAfter: new Date(now + 30000).toUTCString(), feedback: 10000 },
+])('retries one quota response at the later deadline and refunds only empty lane deferrals ($retryAfter)', async ({ retryAfter, feedback }) => {
+    const f = fixture({});
+    const due = now + 30000;
+    const calls: string[] = [];
+    let partial = false;
+    const createCapabilities: PluginCapabilitiesFactory = deps => ({ 'report.metrics.v1': async ({ input, connection }) => {
+        const url = 'https://fixture.invalid/' + connection.accountId;
+        const reply = await deps.fetch(url);
+        if (reply.status === 429) {
+            deps.pace!.defer({ untilMs: deps.clock.now({}) + feedback });
+            return { ok: false, error: { code: 'limit_exceeded', message: 'Fixture quota', retryable: true } };
+        }
+        if (partial) {
+            deps.pace!.defer({ untilMs: deps.clock.now({}) + 5000 });
+            await deps.fetch(url);
+        }
+        return { ok: true, value: metricBatchSchema.parse({ ...batch, ...input, ...connection, rows: [],
+            mapping: { ...batch.mapping, grains: { account: batch.mapping.grains.campaign } } }) };
+    } });
+    const host = bindAgentPluginBackends({ ...f, projectRoot: '/fixture', mode: 'read_only',
+        egressLane: createEgressLane({ clock: f.clock, wait: async () => ({ ok: true, value: undefined }) }),
+        accountLocks: createMemoryAccountDispatchLock(f),
+        subjectLane: createSubjectLane({ async resolveSubject() { return { ok: true, value: null }; } }),
+        jobs: bindAgentPluginJobs({ ...f, unit: f.unit }), safetyRepo: createMemorySafetyRepo({ ...f, ownerTimezone: 'UTC' }),
+        addons: { async list() { throw new Error('Unexpected catalog scan'); } },
+        integrations: { async access() { throw new Error('Unexpected credential access'); } },
+        accounts: { async find({ externalAccountId }) { return { ok: true, value: { id: externalAccountId, externalAccountId, scope: context.scope, connectionId: request.connectionId } }; } },
+        async state() { return { enabled: true, admitted: true, bundled: false, metadata: {},
+            entryUrl: 'file:///fixture/index.mjs', revision: 'a'.repeat(64),
+            capabilities: [{ capabilityId: 'report.metrics.v1', pluginId: request.pluginId, version: 1,
+                effects: ['read'], admitted: true, schemaFingerprint: 'b'.repeat(64) }] }; },
+        async loadModule() { return { createCapabilities }; },
+        async moduleDigest() { return 'c'.repeat(64); },
+        async wait(_input, options) {
+            return new Promise(resolve => options?.signal?.addEventListener('abort', () => resolve({ ok: false,
+                error: { code: 'cancelled', retryable: false, message: 'Fixture timer cleared' } }), { once: true }));
+        },
+        async fetch(url) {
+            calls.push(new URL(String(url)).pathname.slice(1));
+            return calls.length === 1 ? new Response(null, { status: 429, headers: { 'Retry-After': retryAfter } }) : Response.json({});
+        },
+    });
+    f.invokeCapability.mockImplementation(host.invokeCapability);
+    try {
+        const reporting = f.binding();
+        const refresh = { ...request, input: { ...request.input, grain: 'account' as const } };
+        const first = value({ result: await reporting.enqueue({ context, request: refresh }) });
+        const blocked = value({ result: await reporting.enqueue({ context, request: { ...refresh, syncId: 'fresh' } }) });
+        const independent = value({ result: await reporting.enqueue({ context, request: { ...refresh, syncId: 'independent', accountId: 'other' } }) });
+        const initial = workers({ fixture: f, reporting });
+        const state = (jobId: string) => f.native.prepare('SELECT state, attempts, available_at, lease_token FROM job WHERE id=?').get(jobId);
+        expect(await initial.processOne()).toMatchObject({ state: 'retry', jobId: first.jobId });
+        expect(state(first.jobId)).toEqual({ state: 'retry', attempts: 1, available_at: due, lease_token: null });
+        expect(await initial.processOne()).toMatchObject({ state: 'retry', jobId: blocked.jobId });
+        expect(state(blocked.jobId)).toEqual({ state: 'retry', attempts: 0, available_at: due, lease_token: null });
+        expect(await initial.processOne()).toMatchObject({ state: 'succeeded', jobId: independent.jobId });
+        expect(calls).toEqual([request.accountId, 'other']);
+        await initial.stop({});
+        f.restart();
+        const reopened = f.binding(), worker = workers({ fixture: f, reporting: reopened });
+        expect(f.native.prepare("SELECT event_type, state, attempt FROM job_attempt WHERE job_id=? AND event_type='defer'").all(blocked.jobId))
+            .toEqual([{ event_type: 'defer', state: 'retry', attempt: 0 }]);
+        f.advance({ ms: 29999 });
+        expect(await worker.processOne()).toEqual({ kind: 'idle' });
+        expect(calls).toEqual([request.accountId, 'other']);
+        f.advance({ ms: 1 });
+        expect(await worker.processOne()).toMatchObject({ state: 'succeeded', jobId: first.jobId });
+        expect(await worker.processOne()).toMatchObject({ state: 'succeeded', jobId: blocked.jobId });
+        expect(state(first.jobId)).toMatchObject({ attempts: 2 });
+        expect(state(blocked.jobId)).toMatchObject({ attempts: 1 });
+        partial = true;
+        const paged = value({ result: await reopened.enqueue({ context, request: { ...refresh, syncId: 'partial' } }) });
+        expect(await worker.processOne()).toMatchObject({ state: 'retry', jobId: paged.jobId });
+        expect(state(paged.jobId)).toMatchObject({ attempts: 1, available_at: due + 5000 });
+        expect(calls).toEqual([request.accountId, 'other', request.accountId, request.accountId, request.accountId]);
+        expect(await worker.processOne()).toEqual({ kind: 'idle' });
+        await worker.stop({});
     } finally { f.close(); }
 });
 
@@ -333,8 +419,6 @@ it('exposes scoped results and replay-safe campaign refresh through the shared t
         expect(await refresh.invoke({ ...call, input: { query: { ...resultQuery, days: { start: '2026-10-01', end: '2026-11-02' } } } }))
             .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(results.parse({ input: { query: { ...resultQuery, days: { start: '2026-10-01', end: '2026-11-02' } } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-        expect(generateOmToolCoverage({ definitions }).filter(row => ['om_measure_results', 'om_measure_refresh'].includes(row.tool ?? '')))
-            .toMatchObject([{ status: 'connected', studio: 'Measure page and chat via execute_tool' }, { status: 'connected', studio: 'Measure page and chat via execute_tool' }]);
     } finally { f.close(); }
 });
 

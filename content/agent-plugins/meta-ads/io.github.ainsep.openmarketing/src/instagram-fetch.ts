@@ -178,20 +178,23 @@ export async function graphResponse(required: { response: Response; token: strin
   deferGraph({ pacing: required.pacing, delayMs: pressure.delayMs });
   const body = await readResponse({ response }).catch(() => failure<unknown>({ code: "invalid_input", message: "Invalid Meta response body" }));
   const error = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional(), message: z.string().optional(), error_user_title: z.string().optional(), error_user_msg: z.string().optional() }) }).safeParse(body.ok ? body.value : null);
-  if (error.success && graphThrottle({ code: error.data.error.code })) {
-    deferGraph({ pacing: required.pacing, delayMs: Math.max(pressure.delayMs, pressure.regainMs || throttleDelayMs) });
-    if (response.status >= 400 && response.status < 500) return graphRejection({ status: response.status, token, error: error.data.error, code: "limit_exceeded" });
-    return failure({ code: "limit_exceeded", message: "Meta asked OM to wait before another request" });
+  const graphError = error.success ? error.data.error : undefined;
+  const throttled = graphThrottle({ code: graphError?.code });
+  if (throttled) deferGraph({ pacing: required.pacing, delayMs: Math.max(pressure.delayMs, pressure.regainMs || throttleDelayMs) });
+  if (response.status >= 400 && response.status < 500) {
+    const code = response.status === 429 || throttled ? "limit_exceeded" : "invalid_input";
+    return graphRejection({ status: response.status, token, error: graphError, code });
   }
+  if (throttled) return failure({ code: "limit_exceeded", message: "Meta asked OM to wait before another request" });
   if (response.ok) return body;
-  if (response.status < 400 || response.status >= 500) return failure({ code: "unavailable", message: "Meta outcome unknown" });
-  return graphRejection({ status: response.status, token, error: error.success ? error.data.error : undefined });
+  return failure({ code: "unavailable", message: "Meta outcome unknown" });
 }
 /** Preserve existing sanitized rejection diagnostics separately from quota decisions. */
-function graphRejection(required: { status: number; token: string; code?: "invalid_input" | "limit_exceeded"; error?: { code?: number; error_subcode?: number; message?: string; error_user_title?: string; error_user_msg?: string } }): Outcome<never> {
+function graphRejection(required: { status: number; token: string; code: "invalid_input" | "limit_exceeded"; error?: { code?: number; error_subcode?: number; message?: string; error_user_title?: string; error_user_msg?: string } }): Outcome<never> {
   const { status, token, error } = required;
-  const vendorError = { httpStatus: status, code: error?.code,
-    subcode: error?.error_subcode,
-    message: (error ? [error.message, error.error_user_title, error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected").split(token).join("[redacted]").replace(/Bearer\s+\S+|(?:access|input)_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
-  return failure({ code: required.code ?? "invalid_input", message: JSON.stringify({ vendorError }) });
+  const message = error ? [error.message, error.error_user_title, error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected";
+  const vendorError = { httpStatus: status, code: error?.code, subcode: error?.error_subcode,
+    message: error?.code === 190 && error.error_subcode === 463 ? "Reconnect Meta using the secure connection card"
+      : message.split(token).join("[redacted]").replace(/Bearer\s+\S+|(?:access|input)_token=[^\s&]+/gi, "[redacted]").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 300) };
+  return failure({ code: required.code, message: JSON.stringify({ vendorError }) });
 }

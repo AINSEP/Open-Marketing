@@ -3,7 +3,6 @@ import type { Outcome, RunEvent, ObserverPort } from "@open-marketing/contracts"
 import { z } from 'zod';
 import { requestOm, type HttpRuntime, type HttpSession } from '../cli/http.js';
 import type { CancelRunRequest, StartRunRequest } from '@open-marketing/contracts';
-export interface JsonTransportPort { send(required: { path: string; authorization: string; body: unknown; signal?: AbortSignal }): Promise<Outcome<unknown>> }
 export interface SseTransportPort { subscribe(required: { runId: string; path: string; authorization: string; after: number; signal?: AbortSignal }): AsyncIterable<unknown> }
 interface StreamInput { runId: string; path: string; authorization: string; after: number; signal?: AbortSignal }
 /** Versioned, scoped protocol boundary. Credential transport, reconnect and event persistence remain injected. */

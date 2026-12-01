@@ -3,13 +3,27 @@ import { createPluginContributionCapture, PluginConflictError, pluginCapabilityS
     setPluginEnabled, uninstallPlugin, validateBrowserProviders } from '@jini-ai/plugins/host';
 import type { CapabilityScopedSdkCoreDeps, ManifestHostPorts, PluginActivationRepoPort,
     PluginContributionRegistry, PluginDiscoveryRecord, PluginManifest, PluginSdk, PluginTierPolicy, AdmittedBrowserProvider } from '@jini-ai/plugins/host';
-import { discoverPlugins, installSitePlugin, loadPlugin, previewSitePluginInstall, siteEntryPath, verifyPluginSnapshotIntegrity } from '@jini-ai/plugins/host/node';
+import { discoverPlugins, installSitePlugin, loadPlugin, PluginInstallError, previewSitePluginInstall, siteEntryPath, verifyPluginSnapshotIntegrity } from '@jini-ai/plugins/host/node';
 import type { VerifyDigestPort } from '@jini-ai/plugins/host';
 import type { CallContext } from '@open-marketing/contracts';
 import type { AddonPackageAdapter } from './addons.js';
+import { addonFailure } from './addons.js';
 import { addonToolEffectsSchema } from '@open-marketing/contracts';
 import { dirname } from 'node:path';
 import type { ChartAssets } from './inbound/chart-assets.js';
+
+/** Translate only recognized destination and package checks, whose messages can contain input. */
+function refuseExecutableInstall(required: { error: unknown }): never {
+    if (!(required.error instanceof PluginInstallError)) throw required.error;
+    switch (required.error.code) {
+        case 'PLUGIN_MANIFEST_INVALID': throw addonFailure({ code: 'invalid_input', message: 'Check jini.plugin.json, including name and SDK range.' }).error;
+        case 'PLUGIN_INTEGRITY_INVALID': throw addonFailure({ code: 'invalid_input', message: 'Update jini.plugin.json integrity to match the packaged files.' }).error;
+        case 'PLUGIN_ENABLED': throw addonFailure({ code: 'conflict', message: 'Turn off the plugin in every workspace before upgrading.' }).error;
+        case 'PLUGIN_DOWNGRADE': throw addonFailure({ code: 'conflict', message: 'Choose a newer plugin version. Downgrades are refused.' }).error;
+        case 'PLUGIN_VERSION_EXISTS': throw addonFailure({ code: 'conflict', message: 'Change the version to update this plugin.' }).error;
+        default: throw required.error;
+    }
+}
 
 export interface ExecutablePluginHostDependencies {
     host: ManifestHostPorts; installDir: string; activations: PluginActivationRepoPort;
@@ -42,10 +56,10 @@ export function createExecutablePluginHost(required: ExecutablePluginHostDepende
             const deps = { ...required.host, installDir: required.installDir, builtInIds: [], archiveReader,
                 tierPolicy: required.tierPolicy, repo: required.activations, conflicts };
             const archive = new Uint8Array([0]); // Retained files are the reader input; no second ZIP parser.
-            const preview = await previewSitePluginInstall({ archive, deps });
+            const preview = await previewSitePluginInstall({ archive, deps }).catch(error => refuseExecutableInstall({ error }));
             return { summary: { id: preview.id, kind: 'plugin', name: preview.name, description: '',
                 version: preview.version, enabled: false, revision: input.revision },
-                async commit() { await installSitePlugin({ archive, deps, expectedDigest: preview.digest }); } };
+                async commit() { await installSitePlugin({ archive, deps, expectedDigest: preview.digest }).catch(error => refuseExecutableInstall({ error })); } };
         },
         async setEnabled(input) {
             const discovery = await discover();

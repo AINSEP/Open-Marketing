@@ -218,7 +218,7 @@ it('preparation failure prevents the entire card and enqueue', async () => {
     const f = await fixture();
     try {
         f.setUnavailable();
-        expect(await f.tools.dispatch({ context, call: f.call })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } });
+        expect(await f.tools.dispatch({ context, call: f.call })).toEqual({ ok: false, error: { code: 'unavailable', message: 'Plugin unadmitted: fixture', retryable: false } });
         expect(value({ result: await f.confirmations.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]); expect(f.sends).toEqual([]);
     } finally { await f.close(); }

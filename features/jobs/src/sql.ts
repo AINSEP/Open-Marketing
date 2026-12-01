@@ -1,8 +1,7 @@
 import { boundedJsonSchema, callContextSchema, idSchema } from "@open-marketing/contracts";
-import type { CallContext, ClockPort, IdPort, Outcome } from "@open-marketing/contracts";
+import type { CallContext, ClockPort, IdPort, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { Completion, EnqueueResult, JobRequest, LeaseFence, OutboxEvent, OutboxJob } from "./types.js";
 import type { ManagedOutboxStore } from "./store.js";
-import type { JobsSqlDatabase, JobsSqlSession } from "./sql-types.js";
 import { validateClaim, validateCompletion, validateFence, validateResolution, validateTime, validateSubjectCancellation } from "./store.js";
 import { appendTransition, enqueueSqlJob, sqlJob } from "./sql-queries.js";
 import { jobFailure, JobStoreError } from "./errors.js";
@@ -14,7 +13,7 @@ import { validateStoredJob } from "./schema.js";
  * @example enqueueInlineJob({ database, clock, ids, context, job, leaseMs: 60000 })
  * @complexity Bounded payload validation and capacity count (<=10000 jobs), then indexed writes.
  */
-export async function enqueueInlineJob(required: { database: JobsSqlDatabase; clock: ClockPort; ids: IdPort; context: CallContext; job: JobRequest; leaseMs: number }): Promise<Outcome<EnqueueResult>> {
+export async function enqueueInlineJob(required: { database: UnitOfWork; clock: ClockPort; ids: IdPort; context: CallContext; job: JobRequest; leaseMs: number }): Promise<Outcome<EnqueueResult>> {
     let job: OutboxJob;
     let token: string;
     try {
@@ -47,7 +46,7 @@ export async function enqueueInlineJob(required: { database: JobsSqlDatabase; cl
  * @example appendJobEvidence({ database, clock, context, jobId, event: "step", evidence: { phase: "dispatch" } })
  * @complexity One indexed job read/append; dispatch checks <=128 prior bounded records for this event.
  */
-export async function appendJobEvidence(required: { database: JobsSqlDatabase; clock: ClockPort; context: CallContext; jobId: string; event: string; evidence: Record<string, unknown> }): Promise<Outcome<void>> {
+export async function appendJobEvidence(required: { database: UnitOfWork; clock: ClockPort; context: CallContext; jobId: string; event: string; evidence: Record<string, unknown> }): Promise<Outcome<void>> {
     const evidence = boundedJsonSchema.safeParse(required.evidence);
     if (!evidence.success) return jobFailure({ code: "limit_exceeded", message: "Job evidence exceeds bounds" });
     if (!callContextSchema.safeParse(required.context).success || !idSchema.safeParse(required.jobId).success || !idSchema.safeParse(required.event).success)
@@ -72,7 +71,7 @@ export async function appendJobEvidence(required: { database: JobsSqlDatabase; c
 }
 /** Validate the dispatch fence inside the evidence transaction and return its timestamp.
  * O(n) time/space for <=129 prior rows; one bounded query, no writes. */
-async function validateDispatchEvidence(required: { session: JobsSqlSession; job: OutboxJob; event: string; clock: ClockPort }): Promise<Outcome<number>> {
+async function validateDispatchEvidence(required: { session: SqlSession; job: OutboxJob; event: string; clock: ClockPort }): Promise<Outcome<number>> {
     const { session, job, event } = required;
     const prior = await session.query({ text: "SELECT evidence_id FROM job_attempt WHERE job_id=$1 AND tenant_id=$2 AND event_type=$3 LIMIT 129", values: [job.id, job.tenantId, event] });
     if (prior.rows.length >= 128 || prior.rows.some(row => JSON.parse(String(row.evidence_id)).phase === "dispatch"))
@@ -97,11 +96,11 @@ function storeError(required: { error: unknown }): JobStoreError | undefined {
  * @example createSqlOutboxStore({ database })
  * @complexity Indexed transitions/claims plus bounded recovery (<=1000 rows); capacity check O(n), n <=maxJobs.
  */
-export function createSqlOutboxStore(required: { database: JobsSqlDatabase; maxJobs?: number; observe?: (event: OutboxEvent) => void }): ManagedOutboxStore {
+export function createSqlOutboxStore(required: { database: UnitOfWork; maxJobs?: number; observe?: (event: OutboxEvent) => void }): ManagedOutboxStore {
     const maxJobs = required.maxJobs ?? 10000;
     if (!Number.isSafeInteger(maxJobs) || maxJobs < 1 || maxJobs > 100000) throw new RangeError("Invalid outbox capacity");
     /** Catch opaque driver failures only at the adapter edge; transaction has already rolled back. @complexity Adapter-dependent. */
-    async function transact<T>(input: { operation: OutboxEvent["operation"]; execute: (required: { session: JobsSqlSession }) => Promise<T> }): Promise<T> {
+    async function transact<T>(input: { operation: OutboxEvent["operation"]; execute: (required: { session: SqlSession }) => Promise<T> }): Promise<T> {
         try {
             const result = await required.database.transaction({ work: input.execute });
             observe({ operation: input.operation, outcome: "ok" });
@@ -140,7 +139,9 @@ export function createSqlOutboxStore(required: { database: JobsSqlDatabase; maxJ
             const fence = { ...input };
             const completion = { ...result };
             validateCompletion({ fence, completion });
-            return transact({ operation: "complete", execute: ({ session }) => fencedUpdate({ session, fence, states: "'leased','dispatching'", state: completion.state, availableAt: retryAt({ completion }), event: "complete" }) });
+            const deferred = completion.state === "deferred";
+            return transact({ operation: "complete", execute: ({ session }) => fencedUpdate({ session, fence, states: "'leased','dispatching'",
+                state: deferred ? "retry" : completion.state, availableAt: retryAt({ completion }), event: deferred ? "defer" : "complete", refundAttempt: deferred }) });
         },
         get(request): Promise<OutboxJob | null> {
             const input = { ...request };
@@ -185,7 +186,7 @@ export function createSqlOutboxStore(required: { database: JobsSqlDatabase; maxJ
     };
 }
 /** Recovery touches at most limit jobs; uncertainty cannot re-enter the due index. @complexity O(log n + limit) queries/rows. */
-async function recover(required: { session: JobsSqlSession; now: number; limit: number }): Promise<number> {
+async function recover(required: { session: SqlSession; now: number; limit: number }): Promise<number> {
     const result = await required.session.query({
         text: "UPDATE job SET state = 'reconcile', lease_token = NULL, lease_expires_at = NULL WHERE id IN (SELECT id FROM job WHERE state IN ('leased','dispatching') AND lease_expires_at <= $1 ORDER BY available_at, created_at, id LIMIT $2) RETURNING *",
         values: [required.now, required.limit],
@@ -194,7 +195,7 @@ async function recover(required: { session: JobsSqlSession; now: number; limit: 
     return result.rows.length;
 }
 /** Serialized selection and update prevent two claimers from seeing the same due job. @complexity Indexed select + update + append. */
-async function claim(required: { session: JobsSqlSession; now: number; leaseToken: string; leaseExpiresAt: number; maxAttempts: number }): Promise<OutboxJob | null> {
+async function claim(required: { session: SqlSession; now: number; leaseToken: string; leaseExpiresAt: number; maxAttempts: number }): Promise<OutboxJob | null> {
     const duplicate = await required.session.query({ text: "SELECT id FROM job WHERE lease_token = $1", values: [required.leaseToken] });
     if (duplicate.rows.length > 0) throw new JobStoreError({ code: "conflict", message: "Lease token already active" });
     const result = await required.session.query({
@@ -207,16 +208,16 @@ async function claim(required: { session: JobsSqlSession; now: number; leaseToke
     return job;
 }
 /** All fence predicates are in the UPDATE. State/lease/journal commit together. @complexity Indexed update + append. */
-async function fencedUpdate(required: { session: JobsSqlSession; fence: LeaseFence; states: "'leased'" | "'leased','dispatching'"; state: string; event: string; availableAt?: number }): Promise<boolean> {
+async function fencedUpdate(required: { session: SqlSession; fence: LeaseFence; states: "'leased'" | "'leased','dispatching'"; state: string; event: string; availableAt?: number; refundAttempt?: boolean }): Promise<boolean> {
     const keepLease = required.state === "dispatching";
     const result = await required.session.query({
-        text: "UPDATE job SET state = $1, available_at = COALESCE($2, available_at), lease_token = CASE WHEN $3 = 1 THEN lease_token ELSE NULL END, lease_expires_at = CASE WHEN $3 = 1 THEN lease_expires_at ELSE NULL END WHERE id = $4 AND tenant_id = $5 AND lease_token = $6 AND lease_expires_at > $7 AND state IN (" + required.states + ") RETURNING *",
-        values: [required.state, required.availableAt ?? null, keepLease ? 1 : 0, required.fence.id, required.fence.tenantId, required.fence.token, required.fence.now],
+        text: "UPDATE job SET state = $1, available_at = COALESCE($2, available_at), attempts = attempts - $3, lease_token = CASE WHEN $4 = 1 THEN lease_token ELSE NULL END, lease_expires_at = CASE WHEN $4 = 1 THEN lease_expires_at ELSE NULL END WHERE id = $5 AND tenant_id = $6 AND lease_token = $7 AND lease_expires_at > $8 AND attempts >= $3 AND state IN (" + required.states + ") RETURNING *",
+        values: [required.state, required.availableAt ?? null, required.refundAttempt ? 1 : 0, keepLease ? 1 : 0, required.fence.id, required.fence.tenantId, required.fence.token, required.fence.now],
     });
     return recordUpdate({ session: required.session, rows: result.rows, event: required.event, now: required.fence.now });
 }
 /** Append only when the transition actually won its CAS/fence. @complexity O(1) rows plus indexed append. */
-async function recordUpdate(required: { session: JobsSqlSession; rows: readonly Readonly<Record<string, unknown>>[]; event: string; now: number; evidenceId?: string }): Promise<boolean> {
+async function recordUpdate(required: { session: SqlSession; rows: readonly Readonly<Record<string, unknown>>[]; event: string; now: number; evidenceId?: string }): Promise<boolean> {
     if (required.rows.length === 0) return false;
     if (required.rows.length !== 1) throw new JobStoreError({ code: "unavailable", message: "Invalid SQL transition result" });
     await appendTransition({ ...required, job: sqlJob({ row: required.rows[0] }) });
@@ -224,6 +225,7 @@ async function recordUpdate(required: { session: JobsSqlSession; rows: readonly 
 }
 /** Terminal completions retain their prior scheduling date. @complexity O(1). */
 function retryAt(required: { completion: Completion }): number | undefined {
+    if (required.completion.state === "deferred") return required.completion.until;
     if (required.completion.state === "retry") return required.completion.availableAt;
     return undefined;
 }

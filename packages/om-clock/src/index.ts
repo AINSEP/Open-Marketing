@@ -9,12 +9,6 @@ export function assertEpochMilliseconds({ value }: {
     if (!Number.isSafeInteger(value) || value < 0)
         throw new RangeError("Time must be nonnegative safe integer epoch milliseconds");
 }
-/** Adapt an explicitly supplied time source; no hidden system time read. @example createClockAdapter({ readEpochMilliseconds: () => 100 }) */
-export function createClockAdapter(required: {
-    readEpochMilliseconds: () => number;
-}): Clock {
-    return { now() { const value = required.readEpochMilliseconds(); assertEpochMilliseconds({ value }); return value; } };
-}
 /** Controllable clock for deterministic tests; set may rewind explicitly. */
 export interface FakeClock extends Clock {
     set(required: {

@@ -1,12 +1,15 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { digest } from "../src/boundary.js";
+import { digest, failure } from "../src/boundary.js";
 import { paymentFix, instagramFix } from "../src/connection-doctor.js";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
-import type { PluginCapabilityDependencies } from "@open-marketing/contracts";
+import type { CampaignDeploymentRequired, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { clock, context, observer, pluginDigest } from "./fixtures.js";
 import { campaignDeploymentPlanSchema, encodeCommand, translateCampaign } from "../src/index.js";
 import type { CampaignTranslationInput } from "../src/index.js";
 
+const imageBytes = Uint8Array.of(0xff, 0xd8, 0xff, 1);
+const assets = { readImage: async () => ({ ok: true as const, value: { bytes: imageBytes } }) };
 const campaign: CampaignTranslationInput["campaign"] = {
   schemaVersion: 2, operationId: "launch",
   targets: [{ pluginId: "meta-ads", connectionId: "connection", accountId: "123", dailyBudget: { minorUnits: 4321, currency: "USD" }, expectedExposure: { minorUnits: 10000, currency: "USD" } }],
@@ -14,7 +17,7 @@ const campaign: CampaignTranslationInput["campaign"] = {
   schedule: { window: { start: 1791849600000, end: 1792022400000 }, timezone: "UTC" },
   audience: { countries: ["US"] },
   ads: [{ creativeId: "creative", destinationUrl: "https://example.test/landing" }],
-  creativeDigest: "a".repeat(64),
+  creativeDigest: createHash("sha256").update(imageBytes).digest("hex"),
 };
 const target = { connectionId: "connection", accountId: "123", dailyBudget: { minorUnits: 4321, currency: "USD" } };
 const resolved = { accountId: "123", currency: "USD", currencyExponent: 2, timezone: "UTC", creativeId: "creative", creativeDigest: campaign.creativeDigest, vendorCreativeId: "987", ageMin: 18, ageMax: 65, specialAdCategories: [] };
@@ -25,15 +28,21 @@ const dependencies: PluginCapabilityDependencies = {
   fetch: async () => { throw new Error("Country/radius translation must not fetch"); },
 };
 const input: CampaignTranslationInput = { campaign, target, resolved, context, dependencies };
+const liveInput = { ...input, resolved: null, assets };
+const activeAccount = { account_id: "123", currency: "USD", timezone_name: "UTC", account_status: 1, funding_source: "private-billing" };
 
 describe("Meta neutral translation", () => {
   it("translates countries and binds the v2 destination while vendor commands stay PAUSED", async () => {
+    const readImage = vi.fn(assets.readImage);
+    const candidate = { ...input, assets: { readImage } };
     const before = JSON.stringify(input);
-    const translated = await translateCampaign(input);
+    const translated = await translateCampaign(candidate);
     expect(translated.ok).toBe(true);
     if (!translated.ok) throw new Error("Expected translated fixture");
     expect(campaignDeploymentPlanSchema.safeParse(translated.value).success).toBe(true);
     expect(translated.value.ad.destinationUrl).toBe(campaign.ads[0].destinationUrl);
+    expect(translated.value.adset.schedule).toEqual(campaign.schedule.window);
+    expect(readImage).not.toHaveBeenCalled();
     expect(translated.value.adset.targeting).toEqual({ countries: ["US"], age_min: 18, age_max: 65 });
     const { destinationUrl: _destinationUrl, ...ad } = translated.value.ad;
     const commands = [
@@ -51,7 +60,6 @@ describe("Meta neutral translation", () => {
     { ...input, campaign: { ...campaign, name: "" } },
     { ...input, campaign: { ...campaign, audience: { countries: ["US"], searchTerms: ["tools"] } } },
     { ...input, campaign: { ...campaign, schedule: { ...campaign.schedule, window: { start: 1000, end: 1000 } } } },
-    { ...input, campaign: { ...campaign, schedule: { ...campaign.schedule, window: { start: 1001, end: 5000 } } } },
     ...[{ specialAdCategories: undefined }, { specialAdCategories: ["HOUSING"] }, { vendorCreativeId: undefined }, { currencyExponent: 0 }, { currency: "JPY" }, { ageMin: 66 }, { ageMin: 65, ageMax: 18 }, { creativeDigest: "b".repeat(64) }, { accountId: "456" }, { timezone: "Asia/Tokyo" }].map(change => ({ ...input, resolved: { ...resolved, ...change } })),
   ] satisfies CampaignTranslationInput[])("returns typed non-retryable failure before producing a partial hierarchy", async candidate => {
     expect(await translateCampaign(candidate)).toMatchObject({ ok: false, error: { retryable: false } });
@@ -161,13 +169,14 @@ it("reads live USD facts and selects an owned Page for the reviewed image", asyn
   const fetch = vi.fn<typeof globalThis.fetch>(async url => String(url).includes("me/accounts")
     ? Response.json({ data: [{ id: "456", name: "Page" }, { id: "789", name: "Other" }] })
     : String(url).includes("/456?") ? Response.json({ id: "456", instagram_business_account: { id: "789" } })
-    : Response.json({ account_id: "123", currency: "USD", timezone_name: "UTC", funding_source: "billing-private" }));
-  const live = { ...input, resolved: null, dependencies: { ...dependencies, fetch } };
+    : Response.json(activeAccount));
+  const live = { ...liveInput, dependencies: { ...dependencies, fetch } };
   expect(await translateCampaign(live)).toMatchObject({ ok: false, error: { code: "conflict", message: expect.stringContaining("456, 789") } });
   fetch.mockClear();
   expect(await translateCampaign({ ...live, target: { ...target, options: { pageId: "456", primaryText: "Hello", headline: "Headline" } } })).toMatchObject({ ok: true, value: { ad: { assetId: "creative", digest: campaign.creativeDigest, pageId: "456", message: "Hello", headline: "Headline", link: campaign.ads[0].destinationUrl } } });
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/v26.0/act_123", "/v26.0/456"]);
+  expect(new URL(String(fetch.mock.calls[0][0])).searchParams.get("fields")?.split(",")).toContain("account_status");
   expect(new URL(String(fetch.mock.calls[1][0])).searchParams.get("fields")).toBe("id,name,instagram_business_account");
   expect(await translateCampaign({ ...live, target: { ...target, dailyBudget: { minorUnits: 500, currency: "EUR" } } })).toMatchObject({ ok: false });
   expect(fetch.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
@@ -177,8 +186,8 @@ it.each([
   { id: "789", name: "Other" }, { name: "Missing ID" }, { id: "invalid", unexpected: "secret-token" },
 ])("refuses mismatched or malformed direct Pages without listing Pages", async page => {
   const fetch = vi.fn<typeof globalThis.fetch>(async url => new URL(String(url)).pathname.endsWith("/act_123")
-    ? Response.json({ account_id: "123", currency: "USD", timezone_name: "UTC", funding_source: "billing-private" }) : Response.json(page));
-  const result = await translateCampaign({ ...input, resolved: null, target: { ...target, options: { pageId: "456" } }, dependencies: { ...dependencies, fetch } });
+    ? Response.json(activeAccount) : Response.json(page));
+  const result = await translateCampaign({ ...liveInput, target: { ...target, options: { pageId: "456" } }, dependencies: { ...dependencies, fetch } });
   expect(result).toMatchObject({ ok: false, error: { code: page.id === "789" ? "conflict" : "invalid_input",
     message: page.id === "789" ? "Meta Page ID differs from options.pageId" : "Meta Page response must contain valid Page IDs and Instagram links" } });
   expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/v26.0/act_123", "/v26.0/456"]);
@@ -191,8 +200,8 @@ it.each([
   { unexpected: "secret-token", error: { message: "private-error" } },
 ])("preserves Page discovery and returns a plain fix on parse failure", async pages => {
   const fetch = vi.fn<typeof globalThis.fetch>(async url => new URL(String(url)).pathname.endsWith("/act_123")
-    ? Response.json({ account_id: "123", currency: "USD", timezone_name: "UTC", funding_source: "billing-private" }) : Response.json(pages));
-  const result = await translateCampaign({ ...input, resolved: null, dependencies: { ...dependencies, fetch } });
+    ? Response.json(activeAccount) : Response.json(pages));
+  const result = await translateCampaign({ ...liveInput, dependencies: { ...dependencies, fetch } });
   if ("unexpected" in pages) expect(result).toMatchObject({ ok: false, error: { message: "Meta Page response must contain valid Page IDs and Instagram links" } });
   else if (pages.data[0].id === "invalid") expect(result).toMatchObject({ ok: false, error: { message: "Meta Page response must contain valid Page IDs and Instagram links" } });
   else if ("paging" in pages) expect(result).toMatchObject({ ok: false, error: { code: "conflict" } });
@@ -207,13 +216,74 @@ function liveFixture(required: { options?: Record<string, string>; objective?: "
     const path = new URL(String(url)).pathname;
     reads.push({ method: init?.method, path });
     if (path.endsWith("/adspixels")) return Response.json(required.pixels ?? { data: [{ id: "111" }, { id: "222" }] });
-    if (path.endsWith("/act_123")) return Response.json(required.account ?? { account_id: "123", currency: "USD", timezone_name: "UTC", funding_source: "private-billing" });
+    if (path.endsWith("/act_123")) return Response.json(required.account ?? activeAccount);
     return Response.json(required.page ?? { id: "456", instagram_business_account: { id: "789" } });
   };
-  const candidate: CampaignTranslationInput = { ...input, resolved: null, campaign: { ...campaign, objective: required.objective ?? "traffic" },
+  const candidate = { ...liveInput, campaign: { ...campaign, objective: required.objective ?? "traffic" },
     target: { ...target, options: { pageId: "456", ...required.options } }, dependencies: { ...dependencies, fetch } };
   return { candidate, reads };
 }
+it.each(["facebook_feed", "instagram_feed"])("rejects unsupported explicit placements before preparing a spend card: %s", async placements => {
+  const { candidate, reads } = liveFixture({ objective: "sales", options: { pixelId: "111", placements } });
+  expect(await translateCampaign(candidate)).toMatchObject({ ok: false, error: { code: "invalid_input", message: "Meta supports automatic placements only." } });
+  expect(reads).toEqual([]);
+});
+it("rejects unrecognized options and retains automatic targeting when placement is omitted", async () => {
+  const bad = liveFixture({ options: { publisherPlatforms: "facebook" } });
+  expect(await translateCampaign(bad.candidate)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  expect(bad.reads).toEqual([]);
+  const implicit = await translateCampaign(liveFixture().candidate);
+  if (!implicit.ok) throw new Error("Expected automatic targeting");
+  expect(implicit.value.adset.targeting).toEqual({ countries: ["US"], age_min: 18, age_max: 65 });
+});
+it.each([
+  { status: 2, message: "Review the disabled ad account in Meta Account Quality" },
+  { status: undefined, message: "Check the ad account status in Meta Business Settings" },
+  { status: "1", message: "Check the ad account status in Meta Business Settings" },
+])("blocks funded inactive or unverified accounts before preparation: $status", async ({ status, message }) => {
+  const { candidate, reads } = liveFixture({ account: { ...activeAccount, account_status: status } });
+  expect(await translateCampaign(candidate)).toMatchObject({ ok: false, error: { code: "conflict", message } });
+  expect(reads).toEqual([{ path: "/v26.0/act_123", method: "GET" }]);
+});
+it.each(["start", "end"] as const)("rejects subsecond schedule.window.%s before any reads", async field => {
+  const { candidate, reads } = liveFixture({ objective: "leads", options: { pixelId: "111" } });
+  const window = { ...campaign.schedule.window, [field]: campaign.schedule.window[field] + 1 };
+  const intent = { ...candidate.campaign, schedule: { ...campaign.schedule, window } };
+  const before = JSON.stringify(intent);
+  const readImage = vi.fn(assets.readImage);
+  const scheduled = { ...candidate, campaign: intent, assets: { readImage } };
+  expect(await translateCampaign(scheduled)).toMatchObject({ ok: false, error: {
+    code: "invalid_input", message: `Meta schedule.window.${field} must use whole seconds and start must precede end`, retryable: false,
+  } });
+  expect(reads).toEqual([]);
+  expect(readImage).not.toHaveBeenCalled();
+  expect(JSON.stringify(intent)).toBe(before);
+});
+it.each([
+  { scenario: "missing", bytes: null, expectedCode: "forbidden", message: "Select or re-upload the campaign image" },
+  { scenario: "changed", bytes: Uint8Array.of(0xff, 0xd8, 0xff, 2), expectedCode: "conflict", message: "Select or re-upload the campaign image" },
+  { scenario: "unsupported", bytes: Uint8Array.of(1, 2, 3), expectedCode: "invalid_input", message: "Select or re-upload the campaign image as JPEG or PNG" },
+])("rejects $scenario local media before returning an approval plan", async ({ scenario, bytes, expectedCode, message }) => {
+  const { candidate, reads } = liveFixture();
+  const readImage = vi.fn<NonNullable<CampaignDeploymentRequired["assets"]>["readImage"]>(async () =>
+    bytes ? { ok: true, value: { bytes } } : failure({ code: "forbidden", message: "private storage error" }));
+  const creativeDigest = scenario === "unsupported" && bytes ? createHash("sha256").update(bytes).digest("hex") : campaign.creativeDigest;
+  const reviewed = { ...candidate, campaign: { ...candidate.campaign, creativeDigest }, assets: { readImage } };
+  expect(await translateCampaign(reviewed)).toMatchObject({ ok: false, error: { code: expectedCode, message, retryable: false } });
+  expect(readImage).toHaveBeenCalledOnce();
+  expect(readImage).toHaveBeenCalledWith({ assetId: "creative", maxBytes: 8 * 1024 * 1024 }, { signal: expect.any(AbortSignal) });
+  expect(reads.every(read => read.method === "GET")).toBe(true);
+});
+it("accepts matching JPEG bytes with the whole-second schedule and no vendor mutation", async () => {
+  const { candidate, reads } = liveFixture();
+  const readImage = vi.fn(assets.readImage);
+  const reviewed = { ...candidate, assets: { readImage } };
+  expect(await translateCampaign(reviewed)).toMatchObject({ ok: true, value: {
+    ad: { assetId: "creative", digest: campaign.creativeDigest }, adset: { schedule: campaign.schedule.window },
+  } });
+  expect(readImage).toHaveBeenCalledOnce();
+  expect(reads.map(read => read.method)).toEqual(["GET", "GET"]);
+});
 it.each([
   { objective: "traffic" as const, expected: "OUTCOME_TRAFFIC", cta: "LEARN_MORE" },
   { objective: "leads" as const, expected: "OUTCOME_LEADS", cta: "SIGN_UP" },
@@ -224,7 +294,7 @@ it.each([
   expect(f.reads.every(read => read.method === "GET")).toBe(true);
 });
 it.each([
-  { account: { account_id: "123", currency: "USD", timezone_name: "UTC" }, message: paymentFix },
+  { account: { ...activeAccount, funding_source: undefined }, message: paymentFix },
   { page: { id: "456" }, message: instagramFix },
   { options: { instagramUserId: "999" }, message: instagramFix },
 ])("returns setup blockers before a plan/card and makes zero creation requests", async ({ message, ...changes }) => {
@@ -239,6 +309,29 @@ it.each(["leads", "sales"] as const)("requires an owned pixel for %s before writ
     expect(await translateCampaign(f.candidate)).toMatchObject({ ok: false, error: { code: "conflict" } });
     expect(f.reads.every(read => read.method === "GET")).toBe(true);
   }
+});
+it("reports an incomplete pixel list without claiming the pixel is missing", async () => {
+  const pixels = { data: [{ id: "111" }], paging: { next: "private-pagination-url" } };
+  const options = { pixelId: "222" };
+  const { candidate, reads } = liveFixture({ objective: "sales", options, pixels });
+  expect(await translateCampaign(candidate)).toMatchObject({ ok: false, error: {
+    code: "conflict", message: "Meta returned an incomplete pixel list. Check the selected pixel in Meta Business Settings.",
+  } });
+  expect(reads).toEqual([{ path: "/v26.0/act_123/adspixels", method: "GET" }]);
+  const matched = liveFixture({ objective: "sales", options: { pixelId: "111" }, pixels });
+  expect(await translateCampaign(matched.candidate)).toMatchObject({ ok: true, value: { adset: { promotedObject: { pixel_id: "111" } } } });
+  const complete = liveFixture({ objective: "sales", options, pixels: { data: pixels.data, paging: { cursors: { after: "terminal" } } } });
+  expect(await translateCampaign(complete.candidate)).toMatchObject({ ok: false, error: { message: "Assign the selected pixel to this ad account in Meta Business Settings" } });
+});
+it.each(["traffic", "sales"] as const)("preserves transport failure and cancellation during %s setup reads", async objective => {
+  const { candidate } = liveFixture({ objective, options: { pixelId: "111" } });
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({}, { status: 503 }));
+  const offline = { ...candidate, dependencies: { ...dependencies, fetch } };
+  expect(await translateCampaign(offline)).toMatchObject({ ok: false, error: { code: "unavailable" } });
+  expect(fetch).toHaveBeenCalledOnce();
+  fetch.mockClear();
+  expect(await translateCampaign(offline, { signal: AbortSignal.abort() })).toMatchObject({ ok: false, error: { code: "cancelled" } });
+  expect(fetch).not.toHaveBeenCalled();
 });
 it("rejects unsupported CTA and accepts CONTACT_US", async () => {
   const bad = liveFixture({ options: { callToAction: "BUY_NOW" } });

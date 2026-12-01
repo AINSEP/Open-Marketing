@@ -27,7 +27,6 @@ import type { AgentPluginState } from '../src/composition/agent-plugin-backends.
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
-import { generateOmToolCoverage } from '../src/om-tool-coverage.js';
 import { createOmTools, toolPolicy } from '../src/om-tools.js';
 import { createMemoryConversionDeliveryState, createMemoryConversionVerification, createMemoryMeasurementGrant } from '@open-marketing/measure';
 import { createSqlJobRepo } from '@open-marketing/jobs';
@@ -124,7 +123,7 @@ async function fixture(required: { admitted?: boolean; only?: string; safety?: S
         },
         integrations: { async access(input) { accesses.push(input); await beforeCredential(); return { ok: true, value: { accessToken: 'fixture-token-for-' + input.pluginId } }; } },
         accounts: { async find({ externalAccountId }) { return { ok: true, value: { id: 'binding', scope: context.scope, connectionId: 'connection', externalAccountId } }; } },
-        safetyRepo: { async snapshot(input) { const result = await safetyRepo.snapshot(input); return result.ok ? { ok: true, value: { ...result.value, halted } } : result; } },
+        safetyRepo: { async snapshot(input) { const result = await safetyRepo.snapshot(input); return result.ok ? { ok: true, value: { ...result.value, halted: result.value.halted || halted } } : result; } },
     };
     const binding = bindAgentPluginBackends(ports);
     return { native, binding, ports, unit: database.unit, states, jobs, calls, accesses, ids, safetyRepo, loads,
@@ -575,17 +574,6 @@ it('recognizes Higgsfield as an agent plugin while leaving its hosted descriptor
     } finally { f.close(); }
 });
 
-it('coverage distinguishes unadmitted vendor tools and names the remaining owning workflow gaps', async () => {
-    const f = await fixture();
-    try {
-        const rows = generateOmToolCoverage({ definitions: value({ result: await f.binding.definitions({ context }) }) });
-        expect(rows.find(row => row.tool === readNames['linkedin-ads'])).toMatchObject({ status: 'unadmitted', reason: expect.stringContaining('unadmitted') });
-        for (const capability of ['Campaign launch', 'Hosted creative lifecycle', 'Advertising hosted binding', 'Uploaded executable agent plugins'])
-            expect(rows.find(row => row.capability === capability)).toMatchObject({ status: 'NEEDS', reason: expect.any(String) });
-        expect(rows.find(row => row.capability === 'Typed remote halt stop')?.reason).toContain('pending');
-    } finally { f.close(); }
-});
-
 it('native bundle digests cover actual bytes, change on rebuild, and reject oversized files', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'om-plugin-revision-'));
     const path = join(directory, 'index.mjs');
@@ -603,7 +591,7 @@ it('native bundle digests cover actual bytes, change on rebuild, and reject over
 });
 
 /** Actual plugin transports against a bounded synthetic social account, never native fetch. */
-function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; includeTikTok?: boolean; failTikTok?: boolean } = {}) {
+function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; includeTikTok?: boolean; failTikTok?: boolean; metaReply?(input: { step: string }): Promise<Response | undefined> } = {}) {
     const rows = new Map<string, Record<string, unknown>>(); let meta = 200, linkedin = 400;
     // Existing single-link Meta creative that verifies the reviewed destination before any POST.
     rows.set('987', { id: '987', account_id: '123', object_story_spec: { link_data: { link: 'https://example.test/landing' } } });
@@ -619,6 +607,8 @@ function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; in
             return Response.json(rows.get(key) ?? {});
         }
         if (!isMeta) return linkedInCreate({ key, body: String(init?.body), rows, id: String(++linkedin), fail: required.failLinkedIn });
+        const reply = await required.metaReply?.({ step: key });
+        if (reply) return reply;
         const fields: Record<string, unknown> = Object.fromEntries(new URLSearchParams(String(init?.body)));
         const id = String(++meta);
         for (const field of ['targeting', 'special_ad_categories', 'creative']) if (typeof fields[field] === 'string') fields[field] = JSON.parse(String(fields[field]));
@@ -706,10 +696,10 @@ async function deploymentFixture(required: Parameters<typeof socialVendor>[0] = 
     async function approve() {
         expect(value({ result: await tools.dispatch({ context, call: { name: definition.name, operationId: 'social-launch', input: { campaignId: draft.campaignId } } }) }).status).toBe('pending');
         const card = value({ result: await tools.card({ context, operationId: 'social-launch' }) })!;
-        expect(card.allowedChoices).toEqual(['allow', 'cancel']); expect(f.calls).toEqual([]);
+        expect(card).toMatchObject({ classification: 'spend', allowedChoices: ['allow', 'cancel'] }); expect(f.calls).toEqual([]);
         value({ result: await tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
     }
-    return { ...f, binding, tools, confirmations, approve, vendor, draftId: draft.campaignId, async closeAll() { await tools.dispose({}); f.close(); } };
+    return { ...f, binding, tools, safety, confirmations, approve, vendor, draftId: draft.campaignId, async closeAll() { await tools.dispose({}); f.close(); } };
 }
 it('executes both social hierarchies under one card/job and reconciles through the read-only catalog', async () => {
     const f = await deploymentFixture();
@@ -728,6 +718,71 @@ it('executes both social hierarchies under one card/job and reconciles through t
         expect(f.native.prepare('SELECT id FROM job').all()).toHaveLength(1);
     } finally { await f.closeAll(); }
 });
+it('a pending halt stops the next campaign POST and preserves acknowledged references', async () => {
+    const posted = Promise.withResolvers<void>(), ack = Promise.withResolvers<void>();
+    const f = await deploymentFixture({ async metaReply({ step }) {
+        if (step !== 'campaigns') return undefined;
+        posted.resolve();
+        await ack.promise;
+        return undefined;
+    } });
+    const target = { context, accountId: '123' };
+    const requested = Promise.withResolvers<void>();
+    const acquire = f.ports.accountLocks.acquire;
+    f.ports.accountLocks.acquire = (input, options) => {
+        const waiting = acquire(input, options);
+        if (input.purpose === 'halt') requested.resolve();
+        return waiting;
+    };
+    try {
+        const deployment = f.approve();
+        await posted.promise;
+        const halt = f.safety.haltAccount({ context, adAccountId: target.accountId });
+        await requested.promise;
+        expect(f.ports.accountLocks.hasPendingHalt(target)).toBe(true);
+        expect(value({ result: await f.safetyRepo.snapshot(target) }).halted).toBe(false);
+        expect(await f.binding.prepareCampaign({ context, campaign: socialCampaign, operationId: 'while-halt-pending' }))
+            .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        ack.resolve();
+        await deployment;
+        value({ result: await halt });
+        expect(f.calls.filter(call => call.options?.method === 'POST').map(call => new URL(call.url).pathname))
+            .toEqual(['/v26.0/act_123/campaigns']);
+        expect(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_result'").all())
+            .toEqual([expect.objectContaining({ evidence_id: expect.stringContaining('"campaign":"201"') })]);
+        expect(f.ports.accountLocks.hasPendingHalt(target)).toBe(false);
+        expect(value({ result: await f.safetyRepo.snapshot(target) }).halted).toBe(true);
+    } finally { ack.resolve(); await f.closeAll(); }
+});
+
+it('a halted destination never presents a new spend card', async () => {
+    const f = await deploymentFixture();
+    try {
+        value({ result: await f.safety.haltAccount({ context, adAccountId: '123' }) });
+        expect(await f.tools.dispatch({ context, call: { name: 'om_campaign_deploy_paused', operationId: 'halted-launch', input: { campaignId: f.draftId } } }))
+            .toMatchObject({ ok: false, error: { code: 'forbidden', message: 'Campaign account halted or halt pending' } });
+        expect(await f.tools.card({ context, operationId: 'halted-launch' })).toEqual({ ok: true, value: null });
+        expect(f.calls).toEqual([]);
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+    } finally { await f.closeAll(); }
+});
+
+it('adds safe reconnect guidance on credential expiry without discarding acknowledged references', async () => {
+    const f = await deploymentFixture({ async metaReply({ step }) {
+        return step === 'adsets' ? Response.json({ error: { code: 190, error_subcode: 463, message: 'Bearer fixture-token-for-meta-ads' } }, { status: 400 }) : undefined;
+    } });
+    try {
+        await f.approve();
+        expect(await f.tools.operation({ context, operationId: 'social-launch' })).toMatchObject({ ok: true, value: { status: 'unknown',
+            error: { message: expect.stringContaining('Reconnect Meta using the secure connection card') } } });
+        const evidence = JSON.stringify(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_result'").all());
+        expect(evidence).toContain('Reconnect Meta using the secure connection card');
+        expect(evidence).toContain('201');
+        expect(evidence).not.toContain('fixture-token-for-meta-ads');
+        expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(2);
+    } finally { await f.closeAll(); }
+});
+
 it('gives the deployment-ID hint for visible child/draft IDs and refuses foreign scope', async () => {
     const f = await deploymentFixture();
     try {
@@ -1188,7 +1243,7 @@ it('discovers a sixth uploaded plugin and invokes it with the catalog read floor
         expect(definitions.find(tool => tool.name === 'vendor_fixture_sixth_campaign_status_v1')).toMatchObject({ effects: ['read'], policy: 'read' });
         expect(f.factories()).toBe(0); expect(f.accesses).toEqual([]);
         expect(await f.binding.invokeCapability(f.request)).toEqual({ ok: true, value: f.output });
-        expect(Object.keys(f.dependencies()).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'wait']);
+        expect(Object.keys(f.dependencies()).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'pace', 'wait']);
         expect(f.dependencies().configuration.settings).toEqual({ installOption: 'kept' });
         expect(f.factories()).toBe(1); expect(f.calls).toHaveLength(1);
         expect(f.waits).toHaveLength(1);
@@ -1667,7 +1722,7 @@ it.each([{ state: 'draft', mode: 'sandbox' }, { state: 'paused', mode: 'sandbox'
             expect(input.resolved).toEqual(mode === 'paused_campaigns' ? null : {});
             expect(pluginConfigurationSchema.parse(input.dependencies.configuration)).toEqual({ scope: context.scope,
                 connectionId: 'connection', accountId: '123', pluginDigest: expect.any(String), settings: { installOption: 'kept' } });
-            expect(Object.keys(input.dependencies).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'wait']);
+            expect(Object.keys(input.dependencies).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'pace', 'wait']);
             expect(options?.signal).toBe(controller.signal);
             return { ok: true, value: { label: 'fixture-plan' } };
         },
@@ -1675,7 +1730,7 @@ it.each([{ state: 'draft', mode: 'sandbox' }, { state: 'paused', mode: 'sandbox'
             expect(await input.assets?.readImage({ assetId: 'image', maxBytes: 100 })).toMatchObject({ ok: true, value: { bytes: new Uint8Array([1]) } });
             expect(pluginConfigurationSchema.parse(input.dependencies.configuration)).toEqual({ scope: context.scope,
                 connectionId: 'connection', accountId: '123', pluginDigest: expect.any(String), settings: { installOption: 'kept' } });
-            expect(Object.keys(input.dependencies).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'wait']);
+            expect(Object.keys(input.dependencies).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'pace', 'wait']);
             received.push({ method: 'deploy', saved: input.saved });
             const first = await input.checkpoint({ step: 'first', phase: 'observation', references: { checkpoint: 'old-entity' }, record: { version: 1 } });
             if (!first.ok) return first;
@@ -1779,9 +1834,9 @@ it('opens declared Meta discovery, status and paused deployment while refusing u
     try {
         const definitions = value({ result: await binding.definitions({ context }) });
         const vendor = definitions.filter(tool => tool.name.startsWith('vendor_meta_ads_'));
-        const available = ['vendor_meta_ads_accounts_discover', 'vendor_meta_ads_token_access', 'vendor_meta_ads_instagram_accounts', 'vendor_meta_ads_campaign_status_v1', 'vendor_meta_ads_campaign_deploy_paused'];
+        const available = ['vendor_meta_ads_accounts_discover', 'vendor_meta_ads_token_access', 'vendor_meta_ads_instagram_accounts', 'vendor_meta_ads_campaign_status_v1', 'vendor_meta_ads_campaign_deploy_paused', 'vendor_meta_ads_setup_check'];
         expect(vendor.filter(tool => !tool.unavailableReason).map(tool => tool.name).sort()).toEqual(available.sort());
-        expect(manifest.extensions['io.github.ainsep.openmarketing'].capabilities.filter((row: { admitted: boolean }) => row.admitted).map((row: { capabilityId: string }) => row.capabilityId)).toEqual(['campaign.create-paused.v1', 'accounts.discover.v1', 'token.access.v1', 'instagram.accounts.v1', 'campaign.status.v1']);
+        expect(manifest.extensions['io.github.ainsep.openmarketing'].capabilities.filter((row: { admitted: boolean }) => row.admitted).map((row: { capabilityId: string }) => row.capabilityId)).toEqual(['campaign.create-paused.v1', 'accounts.discover.v1', 'token.access.v1', 'instagram.accounts.v1', 'report.metrics.v1', 'campaign.status.v1', 'setup.check.v1']);
         for (const tool of vendor.filter(tool => !available.includes(tool.name))) {
             expect(tool.unavailableReason).toBeTruthy();
             expect(await tool.invoke({ context, input: { operationId: 'refused', connectionId: 'connection', accountId: '123', arguments: {} } })).toMatchObject({ ok: false });

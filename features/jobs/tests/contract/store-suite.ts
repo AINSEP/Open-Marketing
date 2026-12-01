@@ -82,6 +82,25 @@ export function OutboxStoreSuite(required: { name: string; create: (required: { 
             expect(await store.complete(live, { state: "succeeded" })).toBe(true);
             expect(await store.complete(live, { state: "retry", availableAt: 10 })).toBe(false);
         });
+        it("fences an attempt-neutral outbox deferral", async () => {
+            const store = setup({});
+            await store.enqueue(storedJob({}));
+            const claim = { now: 0, leaseToken: "token", leaseExpiresAt: 100, maxAttempts: 1 };
+            expect(await store.claim(claim)).toMatchObject({ attempts: 1 });
+            const fence = { id: "job-a", tenantId: "tenant", token: "token", now: 1 };
+            const completion = { state: "deferred", until: 20 } as const;
+            expect(await store.beginDispatch(fence)).toBe(true);
+            expect(await store.complete({ ...fence, token: "wrong" }, completion)).toBe(false);
+            expect(await store.complete({ ...fence, now: 100 }, { ...completion, until: 101 })).toBe(false);
+            await expect(store.complete(fence, { ...completion, until: fence.now })).rejects.toMatchObject({ code: "invalid_input" });
+            expect(await store.complete(fence, completion)).toBe(true);
+            expect(await store.complete(fence, completion)).toBe(false);
+            expect(await store.get({ tenantId: fence.tenantId, id: fence.id })).toMatchObject({
+                state: "retry", attempts: 0, availableAt: 20, leaseToken: null, leaseExpiresAt: null,
+            });
+            expect(await store.claim({ ...claim, now: 19, leaseToken: "new" })).toBeNull();
+            expect(await store.claim({ ...claim, now: 20, leaseToken: "new" })).toMatchObject({ attempts: 1 });
+        });
         it("recovers pre/post dispatch crashes in bounded batches without making them claimable", async () => {
             const store = setup({});
             await store.enqueue(storedJob({ id: "a", idempotencyKey: "a" }));

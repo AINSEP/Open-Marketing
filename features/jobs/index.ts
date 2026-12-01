@@ -11,7 +11,6 @@ export { createMemoryOutboxStore, createMemoryJobRepo } from "./src/adapters/mem
 export { createJobRepository, jobTenant } from "./src/repository.js";
 export { createSqlOutboxStore, enqueueInlineJob, appendJobEvidence } from "./src/sql.js";
 export { createSqlJobRepo } from "./src/sql-repository.js";
-export type { JobsSqlSession, JobsSqlDatabase } from "./src/sql-types.js";
 export { createDomainIntentTransaction } from "./src/transactions.js";
 export type { DomainIntentSqlWriter } from "./src/transactions.js";
 export { createMemoryTransactionalJobs } from "./src/adapters/memory-transactions.js";

@@ -7,6 +7,22 @@ export function failure(required: { code: AppError["code"]; message: string }): 
   return { ok: false, error: { ...required, retryable: false } };
 }
 
+/** Install adapters author fixed diagnostics for recognized refusals. */
+class AddonRefusal implements AppError {
+    readonly retryable = false;
+    readonly code: AppError['code'];
+    readonly message: string;
+
+    constructor(required: { code: AppError['code']; message: string }) {
+        this.code = required.code;
+        this.message = required.message;
+    }
+}
+
+export function installRefusal(required: { error: unknown }): { ok: false; error: AppError } | undefined {
+    return required.error instanceof AddonRefusal ? { ok: false, error: required.error } : undefined;
+}
+
 /** Foreign exception adapter; never leaks vendor errors. @complexity O(1). */
 export async function attempt<T>(required: { run: () => Promise<Outcome<T>> }): Promise<Outcome<T>> {
   try { return await required.run(); }
@@ -41,7 +57,8 @@ export async function addonBoundary<T>(required: { context: CallContext; depende
 }
 
 /** Stable error values redact plugin/library errors and keep retries explicit. */
-export function addonFailure(required: { code: AppError['code'] }): { ok: false; error: AppError } {
+export function addonFailure(required: { code: AppError['code'] } | { code: AppError['code']; message: string }): { ok: false; error: AppError } {
+    if ('message' in required) return { ok: false, error: new AddonRefusal(required) };
     return { ok: false, error: { code: required.code, message: 'Add-on operation unavailable or denied', retryable: required.code === 'unavailable' } };
 }
 

@@ -91,6 +91,15 @@ it.each([3, 18, 79999, 80015])('keeps ordinary Graph error %i sanitized without 
   expect(JSON.stringify(result)).not.toContain('synthetic-secret');
   expect(f.deferred).toEqual([]);
 });
+it.each([{ retryAfter: '90', body: null }, { retryAfter: new Date(now + 90000).toUTCString(), body: 'not-json' }])(
+  'classifies bare HTTP 429 with Retry-After $retryAfter', async ({ retryAfter, body }) => {
+    const f = fixture();
+    const response = new Response(body, { status: 429, headers: { 'Retry-After': retryAfter } });
+    const result = await graphResponse({ response, token: 'fixture', pacing: f.dependencies });
+    expect(result).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+    expect(f.deferred).toEqual([]); // The host handles both header forms.
+  },
+);
 it('binds host pacing to the real dispatch and never retries a create', async () => {
   const f = fixture({ response: () => Response.json({ error: { code: 613 } }, { status: 400 }) });
   const dispatch = bindDispatch({ dependencies: f.dependencies, accountId: '123' });

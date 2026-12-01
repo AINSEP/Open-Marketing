@@ -5,6 +5,11 @@ export const epochSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_IN
 export const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const moneySchema = z.strictObject({ minorUnits: epochSchema, currency: z.string().regex(/^[A-Z]{3}$/) });
 export const timeWindowSchema = z.strictObject({ start: epochSchema, end: epochSchema }).refine(value => value.start < value.end);
+/** Check whether Intl accepts the timezone without reading the clock. */
+export function validTimezone({ value }: { value: string }): boolean {
+  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
+  catch { return false; }
+}
 export const scopeSchema = z.strictObject({ ownerId: idSchema, workspaceId: idSchema });
 export const principalSchema = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("owner"), ownerId: idSchema }), z.strictObject({ kind: z.literal("agent"), agentInstanceId: idSchema, runId: idSchema }), z.strictObject({ kind: z.literal("service"), serviceId: idSchema })]);
 export const appErrorSchema = z.strictObject({ code: z.enum(["not_implemented", "invalid_input", "unauthenticated", "forbidden", "unavailable", "conflict", "cancelled", "expired", "protocol_mismatch", "limit_exceeded"]), message: z.string().max(1024), retryable: z.boolean() });

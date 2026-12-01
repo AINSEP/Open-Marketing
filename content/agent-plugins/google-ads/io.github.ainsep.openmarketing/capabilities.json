@@ -47,7 +47,7 @@
       "capabilityId": "campaign.validate.v1",
       "version": 1,
       "pluginId": "google-ads",
-      "schemaFingerprint": "9d56f268ea886630527e2a92165713966f9a7f2671dfb92544f82ac712df97ee",
+      "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
       "admitted": false,
       "effects": [
         "read"
@@ -57,7 +57,7 @@
       "capabilityId": "report.metrics.v1",
       "version": 1,
       "pluginId": "google-ads",
-      "schemaFingerprint": "9d56f268ea886630527e2a92165713966f9a7f2671dfb92544f82ac712df97ee",
+      "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
       "admitted": false,
       "effects": [
         "read"
@@ -67,7 +67,7 @@
       "capabilityId": "campaign.status.v1",
       "version": 1,
       "pluginId": "google-ads",
-      "schemaFingerprint": "9d56f268ea886630527e2a92165713966f9a7f2671dfb92544f82ac712df97ee",
+      "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
       "admitted": false,
       "effects": [
         "read"
@@ -77,7 +77,7 @@
       "capabilityId": "tracking.tag.v1",
       "version": 1,
       "pluginId": "google-ads",
-      "schemaFingerprint": "9d56f268ea886630527e2a92165713966f9a7f2671dfb92544f82ac712df97ee",
+      "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
       "admitted": false,
       "effects": [
         "read"

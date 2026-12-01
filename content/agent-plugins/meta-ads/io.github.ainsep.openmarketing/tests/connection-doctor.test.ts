@@ -27,16 +27,29 @@ async function report(required: Parameters<typeof fixture>[0] = {}) {
 }
 
 describe("stateless setup checklist", () => {
-  it("returns all six checks with four GETs and no billing/token/vendor data", async () => {
+  it("returns all seven checks with four GETs and no billing/token/vendor data", async () => {
     const result = await report();
     expect(result.checks.map(check => [check.id, check.status])).toEqual([
-      ["token", "pass"], ["permissions", "pass"], ["payment", "pass"], ["page", "pass"], ["instagram", "pass"], ["app_live", "unknown"],
+      ["token", "pass"], ["permissions", "pass"], ["account", "pass"], ["payment", "pass"], ["page", "pass"], ["instagram", "pass"], ["app_live", "unknown"],
     ]);
     expect(result.calls).toHaveLength(4);
     expect(result.calls.every(call => call.method === "GET")).toBe(true);
+    expect(result.calls).toContainEqual({ method: "GET", path: "act_123", parameters: { fields: "account_status,funding_source" } });
     expect(JSON.stringify(result.checks)).not.toMatch(/secret-token|billing-123|RAW VENDOR|access_token/);
     expect(result.checks.every(check => check.fix.length <= 200)).toBe(true);
     expect(result.checks.at(-1)?.fix).toBe(appLiveFix);
+  });
+  it.each([
+    { status: "pass", account: { account_status: 1 }, fix: "" },
+    { status: "blocked", account: { account_status: 2 }, fix: "Review the disabled ad account in Meta Account Quality" },
+    { status: "unknown", account: {}, fix: "Check the ad account status in Meta Business Settings" },
+    { status: "unknown", account: { account_status: "2" }, fix: "Check the ad account status in Meta Business Settings" },
+    { status: "unknown", account: { account_status: 3 }, fix: "Check the ad account status in Meta Business Settings" },
+  ])("reports account $status for $account independently of payment", async ({ account, status, fix }) => {
+    const { checks, calls } = await report({ account: { ...account, funding_source: "billing-123" } });
+    expect(checks).toContainEqual({ id: "account", status, fix });
+    expect(checks).toContainEqual({ id: "payment", status: "pass", fix: "" });
+    expect(calls).toHaveLength(4);
   });
   it.each([
     { data: { ...validToken.data, is_valid: false } },
@@ -59,6 +72,11 @@ describe("stateless setup checklist", () => {
   });
   it("treats malformed payment evidence as unknown", () => {
     expect(checkPayment({ input: { funding_source: { private: "billing" } } }).status).toBe("unknown");
+  });
+  it("retains active account evidence when payment is malformed", async () => {
+    const { checks } = await report({ account: { account_status: 1, funding_source: { private: "billing-123" } } });
+    expect(checks).toContainEqual({ id: "account", status: "pass", fix: "" });
+    expect(checks).toContainEqual({ id: "payment", status: "unknown", fix: "Check the payment method in Meta Billing" });
   });
   it.each([{ data: [] }, { data: [{ id: "456" }, { id: "789" }] }, { data: [{ id: "456" }], paging: { next: "secret-token" } }])("blocks missing/ambiguous/truncated Pages without paging", async pages => {
     const { checks, calls } = await report({ pages });

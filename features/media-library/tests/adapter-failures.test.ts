@@ -1,7 +1,7 @@
 import { it, expect, vi } from 'vitest';
 import { InMemoryBlobStore } from '@jini-ai/cms/media';
 import type { z } from 'zod';
-import { canonicalMediaRecordSchema, createJiniBlobStore, createJiniMediaAdapter, createJiniImageTransform, createMemoryImageInspection, createMemoryMediaObserver, createMemoryMediaRepo } from '../index.js';
+import { canonicalMediaRecordSchema, createJiniBlobStore, createJiniMediaAdapter, createJiniImageTransform, createMemoryImageInspection, createMemoryMediaRepo } from '../index.js';
 import { bytes, context, dependencies, digest, seedAsset, value } from './fixtures.js';
 
 it('published Jini composition uses the injected epoch clock for canonical timestamps', async () => {
@@ -115,13 +115,6 @@ it('concurrent crops share one immutable definition and rendition', async () => 
   const results = await Promise.all([first.crop(input), second.crop(input)]);
   expect(value({ outcome: results[0] })).toEqual(value({ outcome: results[1] }));
   expect(await deps.transformRepo.listByName({ workspaceId: 'workspace', name: 'om-ad-square-v1' })).toHaveLength(1);
-});
-it('observer double copies records and resets without shared state', () => {
-  const observer = createMemoryMediaObserver({}); const separate = createMemoryMediaObserver({});
-  const event = { operation: 'media.test', outcome: 'ok', correlationId: 'correlation', traceId: 'trace' };
-  observer.observe(event); event.outcome = 'changed';
-  expect(observer.events({})[0].outcome).toBe('ok'); expect(separate.events({})).toEqual([]);
-  observer.reset({}); expect(observer.events({})).toEqual([]);
 });
 it('in-memory metadata copies persisted evidence rather than retaining caller references', async () => {
   const repo = createMemoryMediaRepo({ scope: context.scope });

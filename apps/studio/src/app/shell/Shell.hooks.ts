@@ -13,7 +13,7 @@ import { NAV_GROUPS, ROUTES, isAddonTarget, isCanvasTarget } from "../../shared/
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 
 export interface ShellProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly doc?: Document; readonly charts?: { host: StudioChartHost; revision: number } }
-export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly soon?: boolean; readonly active: boolean; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
+export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {

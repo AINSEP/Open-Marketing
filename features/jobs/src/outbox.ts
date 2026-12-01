@@ -29,8 +29,9 @@ export function createOutbox({ ports, inputPolicy }: {
     /** Complete only while the claim fence remains live. Adapter errors propagate. @complexity O(1).  */
     async function complete(job: OutboxJob, completion: Completion): Promise<ProcessResult> {
         const applied = await ports.store.complete({ id: job.id, tenantId: job.tenantId, token: job.leaseToken!, now: now() }, completion);
-        observe({ operation: "complete", outcome: applied ? completion.state : "stale" });
-        return applied ? { kind: "completed", state: completion.state, jobId: job.id } : { kind: "stale" };
+        const state = completion.state === "deferred" ? "retry" : completion.state;
+        observe({ operation: "complete", outcome: applied ? state : "stale" });
+        return applied ? { kind: "completed", state, jobId: job.id } : { kind: "stale" };
     }
     /** Authorized claim processing retains pre-dispatch cancellation and current authority checks. */
     async function processClaim(required: {

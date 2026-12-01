@@ -285,23 +285,30 @@ it("denies composed theme/accent page actions without a live run and preserves t
   } finally { await f.dispose(); }
 });
 
-it("shows the FAB only while the assistant is closed and returns focus on Escape", async () => {
+it.each(["click", "Enter"])("opens the assistant via %s, hides the FAB and returns focus on Escape", async (activation) => {
   const host = testStudio();
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
+    await screen.findByRole("heading", { name: "Workspace overview", level: 2 });
     const fab = screen.getByRole("button", { name: "Assistant" });
     expect(fab.querySelector("svg")).not.toBeNull();
     expect(fab.getAttribute("aria-expanded")).toBe("false");
     expect(getComputedStyle(fab).display).not.toBe("none");
     expect(screen.queryByRole("complementary", { name: "Assistant" })).toBeNull();
-    await user.click(fab);
+    if (activation === "click") {
+      await user.click(fab);
+    } else {
+      fab.focus();
+      await user.keyboard("{Enter}");
+    }
     const panel = screen.getByRole("complementary", { name: "Assistant" });
     expect(document.activeElement).toBe(panel);
     expect(fab.getAttribute("aria-expanded")).toBe("true");
     expect(getComputedStyle(panel).display).not.toBe("none");
     expect(getComputedStyle(fab).display).toBe("none");
     expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
     await user.keyboard("{Escape}");
     expect(document.activeElement).toBe(fab);
     expect(fab.getAttribute("aria-expanded")).toBe("false");

@@ -58,35 +58,53 @@ export function usePackages(required: PackagePageProps) {
   const [staged, setStaged] = useState<File[]>([]);
   const mounted = useRef(false);
   const readEpoch = useRef(0);
+  const reading = useRef(false);
   const lock = useRef(false);
+  const reactivationPending = useRef(false);
   const load = async (input: { cursor?: string; signal?: AbortSignal; preserveOrder?: boolean } = {}): Promise<void> => {
     const epoch = ++readEpoch.current;
-    setLoading(true);
+    const current = () => mounted.current && !input.signal?.aborted && epoch === readEpoch.current;
+    reading.current = true; setLoading(true);
     try {
       if (!required.api.addons) { setError('Add-ons are unavailable on this server.'); return; }
       const result = await required.api.addons.list({ query: { kind: required.kind, limit: 100, cursor: input.cursor }, signal: input.signal });
-      if (!mounted.current || input.signal?.aborted || epoch !== readEpoch.current) return;
+      if (!current()) return;
       if (!result.ok) { setError(result.error.message); return; }
       setItems(previous => orderPackages({ items: result.value.items, previous: input.preserveOrder ? previous : [] })); setCursor(result.value.cursor);
-    } catch { if (mounted.current) setError('Add-ons could not be loaded.'); }
-    finally { if (mounted.current && epoch === readEpoch.current) setLoading(false); }
+    } catch { if (current()) setError('Add-ons could not be loaded.'); }
+    finally { if (current()) { reading.current = false; setLoading(false); } }
   };
   useEffect(() => {
     mounted.current = true;
     const controller = required.runtime.abort();
     void load({ signal: controller.signal });
-    return () => { mounted.current = false; readEpoch.current++; controller.abort(); };
+    const reactivate = (): void => {
+      if (document.visibilityState !== 'visible') return;
+      if (lock.current) { reactivationPending.current = true; return; }
+      setError('');
+      void load({ signal: controller.signal, preserveOrder: true });
+    };
+    document.addEventListener('visibilitychange', reactivate);
+    return () => {
+      mounted.current = false; readEpoch.current++; controller.abort();
+      document.removeEventListener('visibilitychange', reactivate);
+    };
   }, [required.api, required.kind, required.runtime]);
-  const mutate = async (input: { run: () => Promise<Outcome<unknown>>; message: string }): Promise<void> => {
-    if (lock.current) return;
+  const mutate = async <T>(input: { run: () => Promise<Outcome<T>>; message: (input: { value: T }) => string }): Promise<void> => {
+    if (lock.current || reading.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');
     try {
       const result = await input.run();
       if (!mounted.current) return;
       if (!result.ok) { setError(result.error.message); return; }
-      setNotice(input.message); await load({ preserveOrder: true }); required.integrations?.refresh();
+      setNotice(input.message({ value: result.value })); await load({ preserveOrder: true });
+      reactivationPending.current = false; required.integrations?.refresh();
     } catch { if (mounted.current) setError('Response unavailable. Refresh before another submission.'); }
-    finally { lock.current = false; if (mounted.current) setBusy(false); }
+    finally {
+      if (mounted.current && reactivationPending.current) await load({ preserveOrder: true });
+      reactivationPending.current = false; lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
   };
   const stageFiles = (input: { files: File[] }): void => { if (!lock.current) { setStaged(input.files); setError(''); setNotice(''); } };
   // Jini callback ABI supplies the flat file list.
@@ -94,7 +112,7 @@ export function usePackages(required: PackagePageProps) {
   const upload = (event: ChangeEvent<HTMLInputElement>): void => {
     stageFiles({ files: Array.from(event.currentTarget.files ?? []) }); event.currentTarget.value = '';
   };
-  const install = (): void => { void mutate({ message: 'Installed disabled. Enable when you want to use it.', run: async () => {
+  const install = (): void => { void mutate<AddonSummary>({ message: ({ value }) => value.enabled ? 'Already installed and enabled.' : 'Installed disabled. Enable when you want to use it.', run: async () => {
     const request = await packageUpload({ files: staged, kind: required.kind });
     if (!request.ok) return request;
     const result = required.api.addons ? await required.api.addons.install({ request: request.value }) : uploadFailure();
@@ -103,12 +121,12 @@ export function usePackages(required: PackagePageProps) {
   } }); };
   const clearStage = (): void => { if (!lock.current) setStaged([]); };
   const addSkill = (): void => { window.location.hash = '/addons/skills?tab=add'; };
-  const setEnabled = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: input.addon.enabled ? 'Disabled.' : 'Enabled.', run: () => required.api.addons!.setEnabled({ request: { kind: required.kind, id: input.addon.id, enabled: !input.addon.enabled } }) });
-  const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: 'Uninstalled.', run: () => required.api.addons!.uninstall({ request: { kind: required.kind, id: input.addon.id } }) });
+  const setEnabled = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: ({ value }) => value.enabled ? 'Enabled.' : 'Disabled.', run: () => required.api.addons!.setEnabled({ request: { kind: required.kind, id: input.addon.id, enabled: !input.addon.enabled } }) });
+  const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: () => 'Uninstalled.', run: () => required.api.addons!.uninstall({ request: { kind: required.kind, id: input.addon.id } }) });
   const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   const visible = items.map(addon => ({ ...addon, name: addonName({ name: addon.name }), description: addonDescription({ description: addon.description }) }))
-    .filter(addon => (addon.name + ' ' + addon.description).toLowerCase().includes(search.trim().toLowerCase()));
+    .filter(addon => (addon.name + ' ' + addon.description + ' ' + addon.id).toLowerCase().includes(search.trim().toLowerCase()));
   return { inspection, loading, staged, stagedLabel: stagedSummary({ files: staged }), drop, install, clearStage, addSkill, search, changeSearch, items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
 }
 /** Sort fresh pages once; mutation refreshes retain existing positions and append new rows.

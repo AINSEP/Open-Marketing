@@ -124,14 +124,13 @@ export function createMemoryMediaAudit(required: { scope?: Scope }): MediaAuditP
     },
   };
 }
-/** Bounded observer double for contract/telemetry assertions; callers can snapshot and clear recorded events.
+/** Bounded observer double for contract and telemetry assertions with cloned event snapshots.
  * @example createMemoryMediaObserver({}) @complexity O(1) append, O(n) snapshot, cap 1,000.
  */
-export function createMemoryMediaObserver(required: Record<string, never>): ObserverPort & { events(required: Record<string, never>): readonly ObserverEvent[]; reset(required: Record<string, never>): void } {
+export function createMemoryMediaObserver(required: Record<string, never>): ObserverPort & { events(required: Record<string, never>): readonly ObserverEvent[] } {
   const events: ObserverEvent[] = [];
   return {
     observe(event) { if (events.length === 1000) events.shift(); events.push(structuredClone(event)); },
     events() { return structuredClone(events); },
-    reset() { events.length = 0; },
   };
 }

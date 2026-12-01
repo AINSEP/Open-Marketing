@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { epochSchema, idSchema, moneySchema, parseBoundary } from "../values/index.js";
+import { epochSchema, idSchema, moneySchema, parseBoundary, validTimezone } from "../values/index.js";
 import type { Outcome } from "../values/index.js";
 
 /** JSON integers: currency micros, conversion millionths, or whole counts; never JS numbers. */
@@ -92,12 +92,6 @@ function validReach({ batch }: { batch: MetricBatch }): boolean {
   return batch.mapping.reach?.[batch.grain] !== undefined && new Set(identities).size === identities.length &&
     batch.reach.every(row => row.entity.grain === batch.grain);
 }
-/** Validate an IANA timezone without reading the clock. Constant bounded work, no effects. */
-function validTimezone({ value }: { value: string }): boolean {
-  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
-  catch { return false; }
-}
-
 export const ratioResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("exact"), numerator: z.string().regex(/^(0|[1-9]\d{0,43})$/), denominator: z.string().regex(/^[1-9]\d{0,43}$/) }),
   z.strictObject({ status: z.enum(["unsupported", "unavailable", "zero_denominator"]) }),

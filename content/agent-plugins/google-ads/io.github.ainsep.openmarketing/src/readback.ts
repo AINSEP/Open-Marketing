@@ -7,6 +7,8 @@ import type { AccountBinding, GooglePluginDependencies, Hierarchy, SearchPlan } 
 
 type Row = Record<string, unknown>;
 const conversionGoalSchema = z.object({ category: z.string().regex(/^[A-Z_]{1,64}$/), origin: z.string().regex(/^[A-Z_]{1,64}$/) });
+export const accountConversionGoalsSchema = z.array(conversionGoalSchema).max(200);
+type ConversionGoals = z.infer<typeof accountConversionGoalsSchema>;
 const campaignGoalsSchema = z.array(conversionGoalSchema.extend({ biddable: z.boolean() })).max(200);
 const goalConfigSchema = z.array(z.object({ goalConfigLevel: z.literal("CAMPAIGN"), customConversionGoal: z.literal("").optional() })).length(1);
 /** Vendor result envelope is bounded; any pagination/partial failure stays explicit. */
@@ -28,13 +30,13 @@ function validSearchEnvelope(required: { value: Row }): boolean {
   return true;
 }
 /** Fixed GAQL only, never caller query text. IDs/markers originate in validated schemas. */
-export async function search(required: { dependencies: GooglePluginDependencies; context: CallContext; operationId: string; query: string }): Promise<Outcome<Row[]>> {
+export async function search(required: { dependencies: Pick<GooglePluginDependencies, "transport">; context: CallContext; operationId: string; query: string }): Promise<Outcome<Row[]>> {
   const result = await required.dependencies.transport.request({ method: "search", body: { query: required.query }, context: required.context, operationId: required.operationId });
   if (!result.ok) return result;
   return searchRows({ value: result.value });
 }
 /** Scoped account evidence is read from Google, not user configuration. */
-export async function readAccount(required: { dependencies: GooglePluginDependencies; context: CallContext; operationId: string }): Promise<Outcome<{ customerId: string; currency: string; timezone: string; testAccount: boolean }>> {
+export async function readAccount(required: { dependencies: Pick<GooglePluginDependencies, "binding" | "transport">; context: CallContext; operationId: string }): Promise<Outcome<{ customerId: string; currency: string; timezone: string; testAccount: boolean }>> {
   const rows = await search({ ...required, query: "SELECT customer.id, customer.currency_code, customer.time_zone, customer.test_account FROM customer" });
   if (!rows.ok) return rows;
   if (rows.value.length !== 1) return failure({ code: "conflict", message: "Expected one scoped account" });
@@ -49,16 +51,29 @@ function accountMatches(required: { binding: AccountBinding; account: { customer
   return binding.customerId === account.customerId && binding.currency === account.currency && binding.timezone === account.timezone;
 }
 /** Complete account category/origin evidence; malformed or repeated pairs refuse before mutation.
- * @example readConversionGoals({ dependencies, context, operationId })
- * @complexity One bounded search, O(g) time/space, g<=200; no pagination or retries.
+ * @example readConversionGoals({ dependencies, context, operationId, timezone, objective, expectedDigest })
+ * @complexity One bounded search, then O(g log g) time and O(g) space, g<=200.
  */
-export async function readConversionGoals(required: { dependencies: GooglePluginDependencies; context: CallContext; operationId: string }): Promise<Outcome<z.infer<typeof conversionGoalSchema>[]>> {
+export async function readConversionGoals(required: { dependencies: Pick<GooglePluginDependencies, "transport">; context: CallContext; operationId: string; timezone: string; objective: keyof typeof objectiveGoal; expectedDigest: string | undefined }): Promise<Outcome<ConversionGoals>> {
+  if (!required.expectedDigest) return failure({ code: "invalid_input", message: "Optimized Google Search requires prepared conversion goal evidence" });
   const rows = await search({ ...required, query: "SELECT customer_conversion_goal.category, customer_conversion_goal.origin FROM customer_conversion_goal" });
   if (!rows.ok) return rows;
-  const goals = z.array(conversionGoalSchema).max(200).safeParse(rows.value.map(row => row.customerConversionGoal));
+  const goals = accountConversionGoalsSchema.safeParse(rows.value.map(row => row.customerConversionGoal));
   if (!goals.success) return failure({ code: "invalid_input", message: "Malformed account conversion goals" });
-  if (new Set(goals.data.map(goal => goal.category + "~" + goal.origin)).size !== goals.data.length) return failure({ code: "invalid_input", message: "Duplicate account conversion goals" });
-  return success({ value: goals.data });
+  const evidence = conversionGoalEvidence({ goals: goals.data, timezone: required.timezone });
+  if (!evidence.ok) return evidence;
+  const selected = objectiveGoal[required.objective];
+  if (!evidence.value.goals.some(goal => goal.category === selected.category && goal.origin === selected.origin)) return failure({ code: "unavailable", message: `Account has no ${selected.category}/${selected.origin} conversion goal` });
+  if (evidence.value.digest !== required.expectedDigest) return failure({ code: "conflict", message: "Google conversion goals or account timezone changed since preparation" });
+  return success({ value: evidence.value.goals });
+}
+/** Canonicalize bounded, parsed pairs once for both the plan digest and wire order. */
+export function conversionGoalEvidence({ goals, timezone }: { goals: ConversionGoals | undefined; timezone: string }): Outcome<{ goals: ConversionGoals; digest: string }> {
+  if (!goals) return failure({ code: "invalid_input", message: "Resolved Google conversion goals are required" });
+  const pairs = new Map(goals.map(goal => [goal.category + "~" + goal.origin, goal]));
+  if (pairs.size !== goals.length) return failure({ code: "invalid_input", message: "Duplicate account conversion goals" });
+  const keys = [...pairs.keys()].sort();
+  return success({ value: { goals: keys.map(key => pairs.get(key)!), digest: digest({ value: { timezone, goals: keys } }) } });
 }
 /** Read the entire bounded OM hierarchy and configuration; empty/extra children fail closed.
  * @complexity Six fixed queries, plus two for optimized bidding; up to 200 rows per query, no per-item I/O. */
@@ -131,6 +146,7 @@ function projectHierarchy(required: { dependencies: GooglePluginDependencies; ro
   if (!supportedControls({ campaign, children })) return failure({ code: "unavailable", message: "Unsupported bidding, network or targeting control" });
   const budget = asRecord({ value: row.campaignBudget });
   const group = asRecord({ value: children.groups[0].adGroup });
+  if ([...children.ads, ...children.keywords].some(child => asRecord({ value: child.adGroup }).id !== group.id)) return failure({ code: "conflict", message: "Google child group differs from the observed campaign group" });
   const ads = projectAds({ rows: children.ads, groupId: group.id });
   const dates = parseFlight({ campaign, timezone: account.timezone });
   if (!dates.ok) return dates;
@@ -200,8 +216,10 @@ function projectGeography(required: { rows: Row[] }): Outcome<Pick<SearchPlan, "
  * @example planDigest({ plan: parsedSearchPlan })
  */
 export function planDigest(required: { plan: SearchPlan }): string {
-  if (!required.plan.additionalAds) return digest({ value: { ...required.plan, geoTargetIds: [...required.plan.geoTargetIds].sort(), keywords: [...required.plan.keywords].sort((left, right) => (left.matchType + left.text).localeCompare(right.matchType + right.text)), headlines: [...required.plan.headlines].sort(), descriptions: [...required.plan.descriptions].sort() } });
-  const { headlines, descriptions, finalUrl, additionalAds, ...rest } = required.plan;
+  // This digest represents only the observable campaign, including for older journals.
+  const { conversionGoalDigest: _preparationEvidence, ...plan } = required.plan;
+  if (!plan.additionalAds) return digest({ value: { ...plan, geoTargetIds: [...plan.geoTargetIds].sort(), keywords: [...plan.keywords].sort((left, right) => (left.matchType + left.text).localeCompare(right.matchType + right.text)), headlines: [...plan.headlines].sort(), descriptions: [...plan.descriptions].sort() } });
+  const { headlines, descriptions, finalUrl, additionalAds, ...rest } = plan;
   // Fixed alphabetical keys make each normalized record's JSON canonical before sorting.
   const ads = [{ headlines, descriptions, finalUrl }, ...additionalAds].map(ad => ({
     descriptions: [...ad.descriptions].sort(), finalUrl: ad.finalUrl, headlines: [...ad.headlines].sort(),

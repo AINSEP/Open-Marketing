@@ -12,22 +12,34 @@ function imageFile(required: { bytes: Uint8Array }): { name: string; type: strin
   return null;
 }
 
+/** Read up to 8 MiB and verify the reviewed digest and image signature. O(b) time. */
+export async function readReviewedAdImage(required: { assets: CampaignDeploymentRequired["assets"]; assetId: string; digest: string }, optional?: CallOptions): Promise<Outcome<{ bytes: Uint8Array; name: string; type: string }>> {
+  if (!required.assets) return failure({ code: "unavailable", message: "Image reader unavailable" });
+  const maxBytes = 8 * 1024 * 1024;
+  try {
+    const image = await required.assets.readImage({ assetId: required.assetId, maxBytes }, optional);
+    if (!image.ok) return image;
+    const { bytes } = image.value;
+    if (bytes.byteLength > maxBytes || createHash("sha256").update(bytes).digest("hex") !== required.digest) return failure({ code: "conflict", message: "Reviewed image digest differs" });
+    const file = imageFile({ bytes });
+    if (!file) return failure({ code: "invalid_input", message: "Meta ad images must be JPEG or PNG" });
+    return { ok: true, value: { bytes, ...file } };
+  } catch { return failure({ code: "unavailable", message: "Meta image outcome unknown" }); }
+}
+
 /** Read reviewed bytes before credentials; guarded host fetch owns final authority and audit.
  * O(b), at most 8 MiB; one multipart upload, 60s deadline, no retries.
  */
 export async function uploadAdImage(required: { job: CampaignDeploymentRequired; assetId: string; digest: string }, optional?: CallOptions): Promise<Outcome<string>> {
   const { job } = required;
-  if (!job.assets) return failure({ code: "unavailable", message: "Image reader unavailable" });
   const signal = AbortSignal.any([AbortSignal.timeout(60000), ...(optional?.signal ? [optional.signal] : [])]);
+  const image = await readReviewedAdImage({ assets: job.assets, assetId: required.assetId, digest: required.digest }, { signal });
+  if (!image.ok) return image;
   try {
-    const image = await job.assets.readImage({ assetId: required.assetId, maxBytes: 8 * 1024 * 1024 }, { signal });
-    if (!image.ok) return image;
-    if (image.value.bytes.byteLength > 8 * 1024 * 1024 || createHash("sha256").update(image.value.bytes).digest("hex") !== required.digest) return failure({ code: "conflict", message: "Reviewed image digest differs" });
     const access = await job.dependencies.credentials.access({ connectionId: job.connectionId, accountId: job.accountId }, { signal });
     if (!access.ok) return access;
-    const file = imageFile({ bytes: image.value.bytes });
-    if (!file) return failure({ code: "invalid_input", message: "Meta ad images must be JPEG or PNG" });
-    const body = new FormData(); body.set("filename", new Blob([new Uint8Array(image.value.bytes)], { type: file.type }), file.name);
+    const { bytes, name, type } = image.value;
+    const body = new FormData(); body.set("filename", new Blob([new Uint8Array(bytes)], { type }), name);
     const response = await job.dependencies.fetch(`https://graph.facebook.com/${adsGraphVersion}/act_${job.accountId}/adimages`, {
       method: "POST", body, headers: { Authorization: "Bearer " + access.value.accessToken }, redirect: "error", signal,
     });

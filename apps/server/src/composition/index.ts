@@ -19,7 +19,7 @@ import type { OmTools, OmToolDefinition } from '../om-tools.js';
 import type { YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import type { ExternalMcpSessions } from '../external-mcp.js';
 import { bindAddonFederationSessions } from './addon-federation.js';
-import { bindAgentPluginBackends, bindAgentPluginJobs, countAddonJobs } from './agent-plugin-backends.js';
+import { bindAgentPluginBackends, bindAgentPluginJobs, countAddonJobs, deploymentName, deploymentRedirect } from './agent-plugin-backends.js';
 import type { AgentPluginEffects } from './agent-plugin-backends.js';
 import type { AddonFederationEffects } from './addon-federation.js';
 /** Sole server resource composition. Imports and factories are inert; boot is explicitly effectful. */
@@ -99,7 +99,6 @@ export interface ServerBootIo extends HttpEffects {
     readonly agentEffects?: AgentEffects;
     readonly addonEffects?: (required: { clock: ClockPort; ids: IdPort }) => AddonEffects;
     readonly addonYaml?: YamlReaderPort;
-    readonly addonSessions?: ExternalMcpSessions;
     readonly addonFederation?: AddonFederationEffects;
     readonly agentPlugins?: AgentPluginEffects;
     readonly modelUpstream?: ModelUpstream;
@@ -427,7 +426,8 @@ export async function bootServer(required: {
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
                 const extra = await bootExtraDefinitions({ sources: [pluginBackends, resources.addons?.federation], input });
                 if (!extra.ok) return extra;
-                value.push(...extra.value);
+                value.push(...extra.value.map(tool => tool.name.startsWith('vendor_') && tool.name.endsWith('_' + deploymentName)
+                    ? { ...tool, unavailableReason: deploymentRedirect } : tool));
                 return { ok: true, value };
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
@@ -705,14 +705,14 @@ function unavailableAddonSessions(): ExternalMcpSessions {
 function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort; observer: ObserverPort; integrations: Integrations }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
-    const federation = !required.io.addonSessions && required.io.addonFederation
+    const federation = required.io.addonFederation
         ? bindAddonFederationSessions({ context: required.context, effects: required.io.addonFederation, integrations: required.integrations, observer: required.observer,
             pluginState: input => binding.agentPluginState(input),
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
     binding = bindServerAddons({ ...required, registryPackages: ['@jini-ai/agent-plugins/higgsfield-media'], projectRoot: required.io.projectRoot,
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
-        sessions: required.io.addonSessions ?? federation ?? unavailableAddonSessions(),
+        sessions: federation ?? unavailableAddonSessions(),
         audit: { async record(input) {
             const digest = digestArguments({ arguments: { operation: input.operation, pluginId: input.pluginId } });
             if (!digest.ok) return digest;

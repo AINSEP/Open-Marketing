@@ -112,13 +112,31 @@ test("invalid later-ad URLs and duplicate or oversized copy reject the whole pla
   }
 });
 test("website leads and sales translate with objective and no manual CPC", () => {
+  const conversionGoals = [{ category: "SUBMIT_LEAD_FORM", origin: "WEBSITE" }, { category: "PURCHASE", origin: "WEBSITE" }];
   for (const objective of ["leads", "sales"] as const) {
-    const result = translateCampaign({ ...input, campaign: { ...campaign, objective } });
+    const result = translateCampaign({ ...input, campaign: { ...campaign, objective }, resolved: { ...resolved, conversionGoals } });
     assert.equal(result.ok, true); if (!result.ok) throw new Error("Expected optimized plan");
     assert.equal(result.value.objective, objective);
     assert.equal(Object.hasOwn(result.value, "cpcBidMicros"), false);
     assert.equal(result.value.finalUrl, campaign.ads[0].destinationUrl);
+    assert.match(result.value.conversionGoalDigest!, /^[a-f0-9]{64}$/);
   }
+});
+test("optimized translation freezes sorted goal pairs and account timezone", () => {
+  const first = { category: "SUBMIT_LEAD_FORM", origin: "WEBSITE" };
+  const other = { category: "PURCHASE", origin: "WEBSITE" };
+  const leads = { ...campaign, objective: "leads" as const };
+  const original = translateCampaign({ ...input, campaign: leads, resolved: { ...resolved, conversionGoals: [first, other] } });
+  assert.ok(original.ok);
+  const shuffled = translateCampaign({ ...input, campaign: leads, resolved: { ...resolved, conversionGoals: [other, first] } });
+  assert.deepEqual(shuffled, original);
+  const timezone = "America/Los_Angeles";
+  const shifted = translateCampaign({ ...input, campaign: { ...leads, schedule: { ...leads.schedule, timezone } },
+    resolved: { ...resolved, binding: { ...resolved.binding, timezone }, conversionGoals: [first, other] } });
+  assert.ok(shifted.ok);
+  assert.notEqual(shifted.value.conversionGoalDigest, original.value.conversionGoalDigest);
+  assert.equal(translateCampaign({ ...input, campaign: leads }).ok, false);
+  assert.equal(translateCampaign({ ...input, campaign: leads, resolved: { ...resolved, conversionGoals: [first, first] } }).ok, false);
 });
 test("postal targeting uses only country-qualified postal IDs, never the broad country", () => {
   const result = translateCampaign({ ...input,

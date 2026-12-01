@@ -1,4 +1,4 @@
-import type { JobsSqlSession } from "./sql-types.js";
+import type { SqlSession } from "@open-marketing/contracts";
 import type { OutboxJob, EnqueueResult } from "./types.js";
 import { validateStoredJob } from "./schema.js";
 import { sameRequest } from "./store.js";
@@ -21,7 +21,7 @@ function readContext(required: { value: unknown }): unknown {
     return JSON.parse(required.value);
 }
 /** One append in the same transaction as each state change; host serialization protects sequence allocation. @complexity O(log a), a prior transitions. */
-export async function appendTransition(required: { session: JobsSqlSession; job: OutboxJob; event: string; now: number; evidenceId?: string }): Promise<void> {
+export async function appendTransition(required: { session: SqlSession; job: OutboxJob; event: string; now: number; evidenceId?: string }): Promise<void> {
     await required.session.query({
         text: "INSERT INTO job_attempt (job_id, sequence, tenant_id, attempt, event_type, state, observed_at, evidence_id) SELECT $1, COALESCE(MAX(sequence), 0) + 1, $2, $3, $4, $5, $6, $7 FROM job_attempt WHERE job_id = $1",
         values: [required.job.id, required.job.tenantId, required.job.attempts, required.event, required.job.state, required.now, required.evidenceId ?? null],
@@ -30,7 +30,7 @@ export async function appendTransition(required: { session: JobsSqlSession; job:
 /** Enqueue may run in an existing domain transaction; uniqueness never overwrites the first intent.
  * @complexity Indexed lookup + bounded capacity count + insert + journal append, O(n) worst-case capacity check.
  */
-export async function enqueueSqlJob(required: { session: JobsSqlSession; job: OutboxJob; maxJobs: number }): Promise<EnqueueResult> {
+export async function enqueueSqlJob(required: { session: SqlSession; job: OutboxJob; maxJobs: number }): Promise<EnqueueResult> {
     const job = validateStoredJob({ job: required.job });
     if (job.state !== "pending" || job.attempts !== 0) throw new JobStoreError({ code: "invalid_input", message: "Enqueue requires a new pending job" });
     const prior = await required.session.query({ text: "SELECT * FROM job WHERE tenant_id = $1 AND idempotency_key = $2", values: [job.tenantId, job.idempotencyKey] });
@@ -49,7 +49,7 @@ export async function enqueueSqlJob(required: { session: JobsSqlSession; job: Ou
     return { kind: "inserted", job: snapshot };
 }
 /** Durable storage capacity is explicit; archive only under an independently authorized retention workflow. @complexity O(n) count. */
-async function checkCapacity(required: { session: JobsSqlSession; maxJobs: number }): Promise<void> {
+async function checkCapacity(required: { session: SqlSession; maxJobs: number }): Promise<void> {
     const count = await required.session.query({ text: "SELECT COUNT(*) AS count FROM job", values: [] });
     const value = count.rows[0]?.count;
     if (!Number.isSafeInteger(value)) throw new JobStoreError({ code: "unavailable", message: "Invalid outbox capacity result" });

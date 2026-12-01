@@ -47,7 +47,7 @@ it('maps unstructured boundary throws to the redacted retryable default', async 
 });
 
 export function upload(required: { kind: AddonKind; spend?: boolean; version?: string }): AddonUpload {
-    const files: Record<string, string> = required.kind === 'skill' ? { 'SKILL.md': markdown } : agentFiles({ spend: required.spend });
+    const files: Record<string, string> = required.kind === 'skill' ? { 'SKILL.md': markdown } : agentFiles(required);
     if (required.kind === 'plugin') {
         const code = 'export default {definition:{setup(sdk){sdk.tools.add({name:"report",description:"Fixture report",inputSchema:{type:"object"},handler(){return {fixture:true}}})}}};';
         const manifest = { id: 'fixture-plugin', name: 'Fixture plugin', version: required.version ?? '1.0.0', sdkRange: '^1.0.0', engine: 1, tier: 'tier-3',
@@ -58,8 +58,8 @@ export function upload(required: { kind: AddonKind; spend?: boolean; version?: s
     return filesUpload({ files });
 }
 
-function agentFiles(required: { spend?: boolean }): Record<string, string> {
-    return { 'plugin.json': JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'fixture-agent', version: '1.0.0',
+function agentFiles(required: { spend?: boolean; version?: string }): Record<string, string> {
+    return { 'plugin.json': JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'fixture-agent', version: required.version ?? '1.0.0',
         description: 'Fixture agent package', extensions: { 'io.github.ainsep.openmarketing': { capabilities: [{ effects: required.spend ? ['ad_spend', 'future_effect'] : ['read'] }] } } }),
         'skills/fixture-skill/SKILL.md': markdown, 'mcp.json': JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers: {} }) };
 }
@@ -421,12 +421,77 @@ it('rejects wrong-kind and ambiguous root uploads before any package publication
     } finally { await f.dispose(); }
 });
 
-it('replaces changed agent-plugin bytes disabled and crosses neither owner nor workspace storage', async () => {
+it('keeps an installed Agent Plugin version immutable and replays identical bytes', async () => {
     const f = await fixture({});
     try {
-        value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin' }) } }) });
-        expect(await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } })).toMatchObject({ ok: true, value: { enabled: false } });
+        const request = { upload: upload({ kind: 'agent-plugin' }) };
+        const installed = value({ result: await f.binding.addons.install({ context, request }) });
+        const enabled = value({ result: await f.binding.addons.setEnabled({ context, request: { kind: installed.kind, id: installed.id, enabled: true } }) });
+        expect(await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } }))
+            .toEqual({ ok: false, error: { code: 'conflict', message: 'Change the version to update this plugin.', retryable: false } });
+        expect(value({ result: await f.binding.addons.install({ context, request }) })).toEqual(enabled);
+        expect(value({ result: await f.binding.addons.describe({ context, kind: installed.kind, id: installed.id, revision: installed.revision }) })).toBeDefined();
         expect(await f.binding.addons.list({ context: { ...context, scope: { ...context.scope, ownerId: 'another-owner' } }, query: { limit: 100 } })).toMatchObject({ ok: false });
+    } finally { await f.dispose(); }
+});
+
+it('reports safe ZIP, manifest, integrity, active upgrade and downgrade refusals', async () => {
+    const f = await fixture({});
+    try {
+        const install = (required: { upload: AddonUpload }) => handleAddonRequest({ context, addons: f.binding.addons,
+            request: { method: 'POST', path: '/api/addons/v1/install', body: required } });
+        const agent = agentFiles({ version: '2.0.0' });
+        const manifest = JSON.parse(agent['plugin.json']);
+        const executable = upload({ kind: 'plugin', version: '2.0.0' });
+        if (executable.kind !== 'files') throw new Error('Expected fixture files');
+        const corrupt = { ...executable, files: executable.files.map(file => file.path === 'server/index.mjs'
+            ? { ...file, base64: Buffer.from('private-fixture-value').toString('base64') } : file) };
+        const cases: [AddonUpload, RegExp][] = [
+            [{ kind: 'zip', base64: 'AAAA' }, /valid ZIP/],
+            [filesUpload({ files: { 'plugin.json': '{}', 'jini.plugin.json': '{}' } }), /exactly one add-on package root/],
+            [filesUpload({ files: { ...agent, 'plugin.json': JSON.stringify({ ...manifest, name: undefined }) } }), /name in plugin.json/],
+            [filesUpload({ files: { ...agent, 'plugin.json': JSON.stringify({ ...manifest,
+                $schema: 'https://agent-plugins.org/schemas/99.0.0/plugin.schema.json' }) } }), /supported \$schema/],
+            [corrupt, /integrity to match/],
+        ];
+        for (const [upload, message] of cases) expect(await install({ upload })).toMatchObject({ status: 400,
+            body: { ok: false, error: { code: 'invalid_input', message: expect.stringMatching(message), retryable: false } } });
+        const agentRow = value({ result: await f.binding.addons.install({ context, request: { upload: filesUpload({ files: agent }) } }) });
+        const site = value({ result: await f.binding.addons.install({ context, request: { upload: executable } }) });
+        for (const row of [agentRow, site])
+            value({ result: await f.binding.addons.setEnabled({ context, request: { kind: row.kind, id: row.id, enabled: true } }) });
+        expect(await install({ upload: upload({ kind: 'plugin', version: '3.0.0' }) })).toMatchObject({ status: 409,
+            body: { error: { code: 'conflict', message: expect.stringMatching(/Turn off the plugin/), retryable: false } } });
+        expect(await install({ upload: upload({ kind: 'agent-plugin' }) })).toMatchObject({ status: 409,
+            body: { error: { code: 'conflict', message: expect.stringMatching(/Downgrades are refused/), retryable: false } } });
+        expect(value({ result: await f.binding.addons.describe({ context, kind: agentRow.kind, id: agentRow.id, revision: agentRow.revision }) })).toBeDefined();
+        expect(f.binding.registry.list({})).toHaveLength(1);
+    } finally { await f.dispose(); }
+});
+
+it('rejects corrupt credential assets and a present non-string Agent Plugin version before publication', async () => {
+    const f = await fixture({});
+    try {
+        const files = agentFiles({});
+        const manifest = JSON.parse(files['plugin.json']);
+        const path = 'io.github.ainsep.openmarketing/assets/icon.svg';
+        const evidencePath = 'io.github.ainsep.openmarketing/assets/evidence.json';
+        const icon = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+        files[evidencePath] = '{}';
+        manifest.extensions['io.github.ainsep.openmarketing'].credentialAssets = {
+            [path]: createHash('sha256').update(icon).digest('hex'),
+            [evidencePath]: createHash('sha256').update(files[evidencePath]).digest('hex'),
+        };
+        files['plugin.json'] = JSON.stringify(manifest);
+        const install = (required: { files: Record<string, string> }) => handleAddonRequest({ context, addons: f.binding.addons,
+            request: { method: 'POST', path: '/api/addons/v1/install', body: { upload: filesUpload(required) } } });
+        for (const bad of [files, { ...files, [path]: 'wrong bytes' }])
+            expect(await install({ files: bad })).toMatchObject({ status: 400, body: { error: { message: expect.stringMatching(/credentialAssets/), retryable: false } } });
+        expect(await install({ files: { ...files, [path]: icon, 'plugin.json': JSON.stringify({ ...manifest, version: [] }) } }))
+            .toMatchObject({ status: 400, body: { error: { message: expect.stringMatching(/plugin.json version/), retryable: false } } });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
+        const nested = Object.fromEntries(Object.entries({ ...files, [path]: icon }).map(([path, bytes]) => ['nested/package/' + path, bytes]));
+        expect(await install({ files: nested })).toMatchObject({ status: 200, body: { ok: true, value: { version: '1.0.0', enabled: false } } });
     } finally { await f.dispose(); }
 });
 
@@ -616,7 +681,7 @@ it('Jini replacement pins the resolved old package and publishes the new revisio
     try {
         const first = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin' }) } }) });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: first.id, enabled: true } }) });
-        const replacement = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } }) });
+        const replacement = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true, version: '1.1.0' }) } }) });
         expect(replacement).toMatchObject({ id: first.id, enabled: false }); expect(replacement.revision).not.toBe(first.revision);
         expect(await f.binding.addons.describe({ context, kind: first.kind, id: first.id, revision: first.revision })).toMatchObject({ ok: false });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: first.id, enabled: true } }) });
@@ -642,7 +707,7 @@ it('files a committed Agent Plugin update journal at startup before accepting an
         // Mutation also settles committed journals in Jini: assert boot recovery before any upload.
         await expect(fs.readFile(journalPath)).rejects.toMatchObject({ code: 'ENOENT' });
         expect(JSON.parse(await fs.readFile(join(pluginRoot, 'update-history', journal.transactionId + '.json'), 'utf8'))).toEqual(journal);
-        expect(await restarted.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } }))
+        expect(await restarted.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true, version: '1.1.0' }) } }))
             .toMatchObject({ ok: true, value: { id: installed.id, enabled: false } });
     } finally { await restarted.dispose(); await f.dispose(); }
 });

@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { centeredWindowBounds, createElectronHost, initialWindowBounds, intersectsWorkArea } from "../src/electron-host.js";
 
 const success = { ok: true, value: undefined };
-const opening = { studioUrl: "http://127.0.0.1:43210/studio", webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } } as const;
+const opening = { studioUrl: "http://127.0.0.1:43210/studio" } as const;
 // Reuse Electron's published callbacks; the fake boundary supplies only fields these guards read.
 type RequestGuard = NonNullable<Parameters<Session["webRequest"]["onBeforeRequest"]>[0]>;
 type HeaderGuard = NonNullable<Parameters<Session["webRequest"]["onHeadersReceived"]>[0]>;

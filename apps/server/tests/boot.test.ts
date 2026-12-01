@@ -1,6 +1,8 @@
 /** Written-only I1 integration coverage; the Coordinator builds public dist exports before execution. */
 import { request as httpRequest } from 'node:http';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { createSqlCampaignRepo } from '@open-marketing/campaigns';
 import { createNoopTracker, type Tracker } from '@jini-ai/diagnostics/observability';
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
@@ -9,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import type { CallContext, ClockPort, ObserverEvent } from '@open-marketing/contracts';
+import type { CallContext, CampaignDeploymentRequired, ClockPort, ObserverEvent } from '@open-marketing/contracts';
 import { createSqlConfirmationExchange, digestArguments } from '@open-marketing/safety';
 import { bootServer, type BootedServer, type ServerBootIo } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
@@ -19,7 +21,7 @@ import { localApprover, readLocalOwner } from '../src/composition/local-auth.js'
 import { runOmCli } from '../src/cli/index.js';
 import { createNodeHttpListener, serveStudioAsset } from '../src/inbound/http.js';
 import { migrationManifest } from '../src/composition/migrations.js';
-import { createOAuthUrlGuard } from '@jini-ai/oauth';
+import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { oauthCallbackPath, oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
 
 /** Real native SQLite/HTTP/filesystem, owned temporary assets/state, deterministic injected time. */
@@ -387,16 +389,87 @@ function statusWithHost(required: { url: string; host: string }): Promise<number
     });
 }
 
+it('refuses a direct constituent before approval and still launches through its owner', async () => {
+    const f = await createFixture({});
+    const vendor = vi.fn<typeof fetch>(async () => Response.json({ id: 'fixture-campaign' }));
+    const plan = { label: 'fixture-plan' };
+    const receipt = { status: 'acknowledged', state: 'paused', entityIds: ['fixture-campaign'], references: { campaign: 'fixture-campaign' } };
+    try {
+        const booted = await f.start({ env: { OM_CAMPAIGN_WRITES: 'paused' }, io: { agentPlugins: { ...f.io.agentPlugins!, fetch: vendor,
+            async loadModule() { return {
+                campaignDeploymentPlanSchema: z.strictObject({ label: z.literal(plan.label) }),
+                translateCampaign: () => ({ ok: true, value: plan }),
+                async deployCampaignPaused(input: CampaignDeploymentRequired) {
+                    await input.dependencies.fetch('https://fixture.invalid/campaign', { method: 'POST' });
+                    return { ok: true, value: receipt };
+                },
+                readCampaignDeployment: () => ({ ok: true, value: receipt }),
+            }; },
+        } } });
+        if (!booted.ok) throw new Error(booted.error.message);
+        const origin = new URL(booted.value.studioUrl).origin;
+        const local = await readLocalOwner({ fs, stateRoot: f.stateRoot });
+        if (!local.ok) throw new Error(local.error.message);
+        const { ownerId, workspaceId, token } = local.value;
+        const context: CallContext = { scope: { ownerId, workspaceId }, principal: { kind: 'owner', ownerId }, correlationId: 'fixture', traceId: 'fixture' };
+        const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+        const native = f.handles[0];
+        expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
+            body: JSON.stringify({ kind: 'agent-plugin', id: 'meta-ads', enabled: true }) })).status).toBe(200);
+        const direct = await fetch(origin + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify({
+            name: 'vendor_meta_ads_campaign_deploy_paused', operationId: 'direct-deploy',
+            input: { operationId: 'direct-deploy', connectionId: 'fixture-connection', accountId: '123', arguments: { plan } },
+        }) });
+        expect(await direct.json()).toMatchObject({ ok: false, error: { code: 'not_implemented', message: 'Use the owning exact campaign launch' } });
+        expect(native.prepare('SELECT operation_id FROM server_tool_operations WHERE operation_id=?').get('direct-deploy')).toBeUndefined();
+        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual([]);
+        expect(vendor).not.toHaveBeenCalled();
+
+        native.prepare('INSERT INTO workspace_connection_scope (owner_id,workspace_id,connection_id) VALUES (?,?,?)').run(ownerId, workspaceId, 'fixture-connection');
+        native.prepare('INSERT INTO workspace_account_binding (id,owner_id,workspace_id,connection_id,external_account_id) VALUES (?,?,?,?,?)')
+            .run('fixture-binding', ownerId, workspaceId, 'fixture-connection', '123');
+        const { workspace } = bindServerDatabase({ native, observer: f.observer, context });
+        const saved = await createSqlCampaignRepo({ db: workspace }).saveNeutral({ context, campaign: {
+            schemaVersion: 2, operationId: 'fixture-draft', name: 'Fixture campaign', objective: 'traffic',
+            schedule: { window: { start: 100000, end: 200000 }, timezone: 'UTC' },
+            audience: { countries: ['US'] }, ads: [{ creativeId: 'fixture-creative', destinationUrl: 'https://fixture.invalid/landing' }],
+            creativeDigest: 'a'.repeat(64), targets: [{ pluginId: 'meta-ads', connectionId: 'fixture-connection', accountId: '123',
+                dailyBudget: { currency: 'USD', minorUnits: 100 }, expectedExposure: { currency: 'USD', minorUnits: 200 } }],
+        } });
+        if (!saved.ok) throw new Error(saved.error.message);
+        const operationId = 'grouped-deploy';
+        const pending = await (await fetch(origin + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify({
+            name: 'om_campaign_deploy_paused', operationId, input: { campaignId: saved.value.campaignId },
+        }) })).json();
+        expect(pending).toMatchObject({ ok: true, value: { status: 'pending', operationId } });
+        expect(vendor).not.toHaveBeenCalled();
+        const path = origin + '/api/safety/approvals/' + pending.value.cardId;
+        const card = await (await fetch(path, { headers })).json();
+        expect(card).toMatchObject({ ok: true, value: { classification: 'spend' } });
+        expect((await fetch(path + '/answer', { method: 'POST', headers, body: JSON.stringify({
+            cardId: pending.value.cardId, operationId, argumentsDigest: card.value.argumentsDigest, choice: 'allow',
+        }) })).status).toBe(200);
+        expect(await (await fetch(origin + '/api/tools/operations/' + operationId, { headers })).json())
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'submitted' } } });
+        expect(vendor).toHaveBeenCalledOnce();
+    } finally { await f.close(); }
+});
+
 it.each(['google-ads', 'meta-ads'])('authenticates %s management, approves start once and enforces admission on the exact browser GET', async pluginId => {
-    const f = await createFixture({}); let exchanges = 0;
+    const f = await createFixture({});
     try {
         const scopes = oauthMetadataSchema.parse(JSON.parse(await fs.readFile(join(f.io.projectRoot,
             'content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/oauth.json'), 'utf8'))).provider.defaultScopes;
-        const result = await f.start({ io: { oauth: { guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }), async fetchFn() {
-                exchanges++;
-                if (pluginId === 'meta-ads' && exchanges === 3) return Response.json({ data: { app_id: 'fixture-client', type: 'USER', is_valid: true, expires_at: 3601, data_access_expires_at: 3601, scopes } });
-                return Response.json({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', token_type: 'Bearer', expires_in: 3600 });
-            } } } });
+        const fetchFn = vi.fn<OAuthHttpPorts['fetchFn']>(async (_request, init) => {
+            expect(init?.method).toBe('POST');
+            return Response.json({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', token_type: 'Bearer', expires_in: 3600 });
+        });
+        const pluginExchangeGet = vi.fn<OAuthHttpPorts['fetchFn']>(async (_request, init) => {
+            expect(init?.method).toBe('GET');
+            if (pluginExchangeGet.mock.calls.length === 3) return Response.json({ data: { app_id: 'fixture-client', type: 'USER', is_valid: true, expires_at: 3601, data_access_expires_at: 3601, scopes } });
+            return Response.json({ access_token: 'fixture-access', token_type: 'Bearer', expires_in: 3600 });
+        });
+        const result = await f.start({ io: { oauth: { guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }), fetchFn, pluginExchangeGet } } });
         if (!result.ok) throw new Error(result.error.message);
         const origin = new URL(result.value.studioUrl).origin;
         const local = await readLocalOwner({ fs, stateRoot: f.stateRoot });
@@ -415,7 +488,8 @@ it.each(['google-ads', 'meta-ads'])('authenticates %s management, approves start
         expect((await fetch(origin + oauthCallbackPath + '/extra')).status).toBe(401);
         const pending = await (await fetch(origin + '/api/addons/v1/integrations/oauth/start', { method: 'POST', headers, body: JSON.stringify({ pluginId }) })).json();
         expect(pending).toMatchObject({ ok: true, value: { status: 'pending', operationId: 'oauth-start' } });
-        expect(exchanges).toBe(0);
+        expect(fetchFn).not.toHaveBeenCalled();
+        expect(pluginExchangeGet).not.toHaveBeenCalled();
         const card = await (await fetch(origin + '/api/safety/approvals/' + pending.value.cardId, { headers })).json();
         const answer = await fetch(origin + '/api/safety/approvals/' + pending.value.cardId + '/answer', { method: 'POST', headers,
             body: JSON.stringify({ cardId: card.value.cardId, operationId: 'oauth-start', argumentsDigest: card.value.argumentsDigest, choice: 'allow' }) });
@@ -425,13 +499,14 @@ it.each(['google-ads', 'meta-ads'])('authenticates %s management, approves start
         const query = new URLSearchParams({ state: new URL(operation.value.output.authorizationUrl).searchParams.get('state')!, code: 'fixture-code' });
         expect((await fetch(origin + oauthCallbackPath + '?' + query + '&code=duplicate')).status).toBe(400);
         const callback = await fetch(origin + oauthCallbackPath + '?' + query);
-        expect(callback.status, `OAuth exchange requests: ${exchanges}`).toBe(200);
+        expect(callback.status, `OAuth exchange requests: POST=${fetchFn.mock.calls.length}, GET=${pluginExchangeGet.mock.calls.length}`).toBe(200);
         expect(callback.headers.get('referrer-policy')).toBe('no-referrer');
         expect(callback.headers.get('cache-control')).toBe('no-store');
         expect(await callback.text()).not.toMatch(/fixture-code|fixture-access|fixture-refresh/);
         expect((await fetch(origin + oauthCallbackPath + '?' + query)).status).toBe(400);
         // Meta exchanges the short token, extends it, then verifies the actual grant.
-        expect(exchanges).toBe(pluginId === 'meta-ads' ? 3 : 1);
+        expect(fetchFn).toHaveBeenCalledTimes(pluginId === 'meta-ads' ? 0 : 1);
+        expect(pluginExchangeGet).toHaveBeenCalledTimes(pluginId === 'meta-ads' ? 3 : 0);
         const status = await (await fetch(origin + '/api/addons/v1/integrations/oauth/status?transactionId=' + operation.value.output.transactionId, { headers })).json();
         expect(status).toMatchObject({ value: { status: 'complete', connection: { status: 'saved' } } });
         expect(JSON.stringify(f.events)).not.toMatch(/fixture-code|fixture-access|fixture-refresh|fixture-secret/);

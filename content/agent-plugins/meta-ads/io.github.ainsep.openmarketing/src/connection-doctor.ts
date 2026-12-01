@@ -10,10 +10,19 @@ export const instagramFix = "Link the selected professional Instagram account to
 // Paused image advertising and Page-linked identity discovery; organic publishing is separate.
 export const pausedAdScopes = ["ads_read", "ads_management", "pages_show_list", "pages_read_engagement", "instagram_basic"] as const;
 export const setupCheckInput = z.strictObject({ pageId: vendorIdSchema.optional() });
-export interface SetupCheck { id: "token" | "payment" | "page" | "instagram" | "permissions" | "app_live"; status: "pass" | "blocked" | "unknown"; fix: string }
+export interface SetupCheck { id: "token" | "account" | "payment" | "page" | "instagram" | "permissions" | "app_live"; status: "pass" | "blocked" | "unknown"; fix: string }
 export interface SetupReport { checks: SetupCheck[] }
+const accountStatusSchema = z.object({ account_status: z.literal([1, 2]) });
 const pageSchema = z.object({ id: vendorIdSchema, instagram_business_account: z.object({ id: vendorIdSchema }).nullish() });
 const pagesSchema = z.object({ data: z.array(z.object({ id: vendorIdSchema })).max(100), paging: z.object({ next: z.string().max(8192).optional() }).optional() });
+
+/** Confirm active status independently of payment and discard the raw account response. */
+export function checkAccountStatus(required: { input: unknown }): SetupCheck {
+  const status = accountStatusSchema.safeParse(required.input).data?.account_status;
+  if (status === 1) return { id: "account", status: "pass", fix: "" };
+  if (status === 2) return { id: "account", status: "blocked", fix: "Review the disabled ad account in Meta Account Quality" };
+  return { id: "account", status: "unknown", fix: "Check the ad account status in Meta Business Settings" };
+}
 
 /** Discard billing details; a refused/malformed field is unknown, an absent source is blocked. */
 export function checkPayment(required: { input: unknown }): SetupCheck {
@@ -39,9 +48,11 @@ export async function checkConnection(required: { call: InstagramGraphCall; acco
   const token = await readTokenAccess({ call: required.call });
   const tokenChecks = tokenChecklist({ token, now: required.now });
   const account = await required.call({ method: "GET", path: `act_${required.accountId}`, parameters: { fields: "account_status,funding_source" } });
-  const payment = account.ok ? checkPayment({ input: account.value }) : { id: "payment", status: "unknown", fix: "Check the payment method in Meta Billing" } as SetupCheck;
+  const accountData = account.ok ? account.value : null;
+  const accountCheck = checkAccountStatus({ input: accountData });
+  const payment = checkPayment({ input: accountData });
   const page = await selectPage(required);
-  const checks = [...tokenChecks, payment, ...page, { id: "app_live", status: "unknown", fix: appLiveFix } as SetupCheck];
+  const checks: SetupCheck[] = [...tokenChecks, accountCheck, payment, ...page, { id: "app_live", status: "unknown", fix: appLiveFix }];
   return { ok: true, value: { checks } };
 }
 

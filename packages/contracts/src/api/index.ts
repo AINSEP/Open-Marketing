@@ -29,7 +29,7 @@ export const modelProtocolSchema = z.enum(['anthropic', 'openai', 'google', 'azu
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
 export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
-export const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
+const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
 /** Matches the guarded media uploader's canonical byte cap (25 MB). */
 export const chatAttachmentSchema = z.strictObject({ path: idSchema,
  name: z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/), kind: z.literal('image'),
@@ -101,8 +101,12 @@ export const assistantSettingsStatusSchema = z.strictObject({ settings: assistan
 export type AssistantSettingsStatus = z.infer<typeof assistantSettingsStatusSchema>;
 /** Durable media references only; bytes are delivered through the grant-scoped run context. */
 export type ChatAttachmentRef = z.infer<typeof chatAttachmentSchema>;
+const promptError = 'Prompt must contain text and be at most 65,536 UTF-8 bytes.';
+const maxPromptBytes = 65536;
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
-export const assistantRunRequestSchema = z.strictObject({ prompt: z.string().min(1).max(65536), attachments: z.array(chatAttachmentSchema).max(4).optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional() });
+export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ error: promptError }).max(maxPromptBytes, promptError)
+ .pipe(z.string().refine(value => value.trim().length > 0 && new TextEncoder().encode(value).length <= maxPromptBytes, promptError)),
+ attachments: z.array(chatAttachmentSchema).max(4).optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional() });
 export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */

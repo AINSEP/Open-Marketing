@@ -49,7 +49,7 @@ intent and job commit or roll back together on the same session. The writer must
 be idempotent for its intent ID and reject an existing intent with a different
 operation. It must perform only same-session SQL, with no external effects.
 
-The SQL adapter uses injected `JobsSqlDatabase` / `JobsSqlSession` ports, bound
+The SQL adapter uses the injected `UnitOfWork` and `SqlSession` contracts, bound
 `$n` parameters, and the unapplied `migrations/0001_jobs.sql`. Server composition
 must supply serialized SQLite `BEGIN IMMEDIATE` transactions over one connection
 per transaction and preserve rollback failures. Jobs never opens a driver,

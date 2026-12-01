@@ -1,4 +1,4 @@
-import { readApprovalCard } from '../../features/approve/index.js';
+import { readApprovalCard, summaryMoney } from '../../features/approve/index.js';
 import { moneySchema } from '@open-marketing/contracts';
 
 /** Summarize validated primitive context without reconstructing the authoritative arguments.
@@ -18,14 +18,6 @@ function summaryFields(required: { args: Record<string, unknown> }): string {
   const text = ['tool', 'action', 'brief', 'campaignId', 'format'].map(key => required.args[key]).filter((value): value is string => typeof value === 'string' && value.length > 0).map(value => value.slice(0, 200));
   if (typeof required.args.count === 'number') text.push('Count: ' + required.args.count);
   const money = moneySchema.safeParse(required.args.quotedCost ?? required.args.exposure);
-  if (money.success) text.push(summaryMoney(money.data));
+  if (money.success) text.push(summaryMoney({ money: money.data }));
   return text.join(' · ');
-}
-
-/** Currency exponent comes from Intl; a valid but unknown currency retains its exact minor units. */
-function summaryMoney(required: { currency: string; minorUnits: number }): string {
-  try {
-    const formatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: required.currency });
-    return formatter.format(required.minorUnits / 10 ** (formatter.resolvedOptions().maximumFractionDigits ?? 2));
-  } catch { return required.minorUnits + ' minor units ' + required.currency; }
 }

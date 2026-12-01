@@ -262,9 +262,9 @@ export function AccountDispatchLockPortSuite(required: { create: () => AccountDi
  describe("AccountDispatchLockPort B1", () => {
   it("serializes acquisition and rejects duplicate release", async () => {
    const port = required.create();
-   const first = unwrap({ outcome: await port.acquire({ context, accountId: "account" }) });
+   const first = unwrap({ outcome: await port.acquire({ purpose: "dispatch", context, accountId: "account" }) });
    let acquired = false;
-   const second = port.acquire({ context, accountId: "account" }).then(result => { acquired = true; return result; });
+   const second = port.acquire({ purpose: "dispatch", context, accountId: "account" }).then(result => { acquired = true; return result; });
    await Promise.resolve();
    expect(acquired).toBe(false);
    unwrap({ outcome: await port.release(first) });
@@ -273,15 +273,19 @@ export function AccountDispatchLockPortSuite(required: { create: () => AccountDi
    expect((await port.release(first)).ok).toBe(false);
    unwrap({ outcome: await port.release(next) });
   });
-  it("cancelled waiter cannot release its predecessor", async () => {
+  it("clears a cancelled halt waiter without reopening egress", async () => {
    const port = required.create();
-   const first = unwrap({ outcome: await port.acquire({ context, accountId: "account" }) });
+   const first = unwrap({ outcome: await port.acquire({ purpose: "dispatch", context, accountId: "account" }) });
    const abort = new AbortController();
-   const cancelled = port.acquire({ context, accountId: "account" }, { signal: abort.signal });
+   const target = { context, accountId: "account" };
+   const cancelled = port.acquire({ ...target, purpose: "halt" }, { signal: abort.signal });
+   expect(port.hasPendingHalt(target)).toBe(true);
+   expect(port.hasPendingHalt({ ...target, accountId: "other" })).toBe(false);
    abort.abort();
    expect(await cancelled).toMatchObject({ ok: false, error: { code: "cancelled" } });
+   expect(port.hasPendingHalt(target)).toBe(false);
    let acquired = false;
-   const next = port.acquire({ context, accountId: "account" }).then(result => { acquired = true; return result; });
+   const next = port.acquire({ purpose: "dispatch", context, accountId: "account" }).then(result => { acquired = true; return result; });
    await Promise.resolve();
    expect(acquired).toBe(false);
    unwrap({ outcome: await port.release(first) });

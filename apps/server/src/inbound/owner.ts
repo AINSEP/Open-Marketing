@@ -193,10 +193,13 @@ async function answerResponse(required: OwnerInput & { id: string }): Promise<Ht
     const response = parseBoundary({ schema: approvalResponseSchema, input: body.value });
     if (!response.ok) return respond({ outcome: response, schema: routes.answer.schema });
     if (response.value.cardId !== required.id) return respond({ outcome: localFailure({ code: 'conflict', message: 'Card path differs from response' }), schema: routes.answer.schema });
-    const result = required.services.tools && await required.services.tools.card({ context: required.context, operationId: response.value.operationId });
-    const continued = result?.ok && result.value
-        ? await required.services.tools!.answer({ context: required.context, response: response.value, approver })
-        : await required.services.confirmations.confirm({ context: required.context, response: response.value, approver });
+    const tools = required.services.tools;
+    const result = await tools?.card({ context: required.context, operationId: response.value.operationId });
+    // A managed lookup still owns the response after its card has been cleared.
+    if (result?.ok === false && (result.error.code !== 'forbidden' || result.error.message !== 'Operation unavailable in run scope'))
+        return respond({ outcome: result, schema: routes.answer.schema });
+    const input = { context: required.context, response: response.value, approver };
+    const continued = tools && result?.ok ? await tools.answer(input) : await required.services.confirmations.confirm(input);
     return respond({ outcome: continued.ok ? { ok: true, value: { status: 'recorded' as const } } : continued, schema: routes.answer.schema });
 }
 
@@ -355,9 +358,11 @@ async function startRun(required: OwnerInput): Promise<HttpResponse> {
     if (!required.services.runs) return respond({ outcome: localFailure({ message: 'Sandbox agent unavailable' }), schema: routes.ask.schema });
     const body = await requestBody(required);
     if (!body.ok) return respond({ outcome: body, schema: routes.ask.schema });
-    const parsed = parseBoundary({ schema: assistantRunRequestSchema.refine(value => value.prompt.trim().length > 0 && Buffer.byteLength(value.prompt, 'utf8') <= 65536), input: body.value });
-    if (!parsed.ok) return respond({ outcome: parsed, schema: routes.ask.schema });
-    return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: guardUserText({ text: parsed.value.prompt }, { redactUserText: (text, options) => redactKeepingSafeIds({ text: text.text, redact: redactUserText }, options) }) }, { attachments: parsed.value.attachments, conversationId: parsed.value.conversationId, frontendSessionId: parsed.value.frontendSessionId, frontendBindToken: parsed.value.frontendBindToken }), schema: routes.ask.schema });
+    const parsed = assistantRunRequestSchema.safeParse(body.value);
+    if (!parsed.success) return respond({ outcome: localFailure({ code: 'invalid_input',
+        message: parsed.error.issues.find(issue => issue.path[0] === 'prompt')?.message ?? 'Boundary validation failed' }), schema: routes.ask.schema });
+    const { prompt, ...options } = parsed.data;
+    return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: guardUserText({ text: prompt }, { redactUserText: (text, options) => redactKeepingSafeIds({ text: text.text, redact: redactUserText }, options) }) }, options), schema: routes.ask.schema });
 }
 
 /** Polling uses the shared CLI read model. The fixed sandbox requests no navigation, so

@@ -52,7 +52,7 @@ export function spendSuite(required: { backend: "memory" | "sql" }) {
    const harness = createHarness(required);
    const service = harness.service();
    const frozen = await approve({ harness, service, request: spendRequest() });
-   const lock = unwrap({ outcome: await harness.locks.acquire({ context, accountId: "account" }) });
+   const lock = unwrap({ outcome: await harness.locks.acquire({ purpose: "dispatch", context, accountId: "account" }) });
    const pending = service.withDispatch({ context, request: frozen, dispatch: async input => ({ ok: true, value: input.request.arguments.budget }) });
    (frozen.arguments as Record<string, unknown>).budget = 999;
    unwrap({ outcome: await harness.locks.release(lock) });

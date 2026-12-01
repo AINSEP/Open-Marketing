@@ -38,26 +38,28 @@ export function packagedEnv(required: { resourcesPath: string; home: string }): 
  * @example createDesktopApp({ host, children }).start();
  * @complexity O(1) owned state, excluding injected lifecycle calls.
  */
-export function createDesktopApp(required: { host: ElectronHostPort; children: ChildSupervisorPort; studioUrl?: string; mode?: "local-sandbox" | "remote" }): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>> } {
+export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string } & (
+ { mode?: "local-sandbox"; children: ChildSupervisorPort } | { mode: "remote"; children?: ChildSupervisorPort }
+)): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>> } {
  let starting: Promise<Outcome<void>> | undefined;
  let stopping: Promise<Outcome<void>> | undefined;
  let stopped = false;
  let unsubscribe = () => {};
  let terminal: Outcome<void> | undefined;
- const mode = required.mode ?? "local-sandbox";
+ const { mode, children } = required;
 
  /** Attempt both owned resources; a failed window close must not leak the server. */
  async function cleanup(): Promise<Outcome<void>> {
   const closed = await required.host.close({});
   if (mode === "remote") return closed;
-  const reaped = await required.children.stop({ child: "server" });
+  const reaped = await children.stop({ child: "server" });
   if (!reaped.ok) return reaped;
   return closed;
  }
 
  /** Subscribe before opening; replay makes an exit immediately after readiness observable. */
- async function startLocal(): Promise<Outcome<string>> {
-  const ready = await required.children.start({ child: "server" });
+ async function startLocal(input: { children: ChildSupervisorPort }): Promise<Outcome<string>> {
+  const ready = await input.children.start({ child: "server" });
   if (!ready.ok) return ready;
   unsubscribe = ready.value.onExit({ listener: outcome => {
    terminal = outcome;
@@ -70,10 +72,10 @@ export function createDesktopApp(required: { host: ElectronHostPort; children: C
  async function startNow(): Promise<Outcome<void>> {
   let url: Outcome<string>;
   if (mode === "remote") url = resolveRemote({ studioUrl: required.studioUrl });
-  else url = await startLocal();
+  else url = await startLocal({ children });
   if (!url.ok) return failStart({ failure: url });
   if (stopped) return terminal ?? cancelled;
-  const opened = await required.host.open({ studioUrl: url.value, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  const opened = await required.host.open({ studioUrl: url.value });
   if (!opened.ok) return failStart({ failure: opened });
   if (stopped) return terminal ?? cancelled;
   return success;
@@ -130,13 +132,7 @@ export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: Serve
  const parsed = configuration.safeParse(input);
  if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Set OM_MODE=remote and OM_STUDIO_URL (HTTPS), or absolute OM_NODE_EXECUTABLE, OM_SERVER_ENTRY, OM_STATE_ROOT for local-sandbox", retryable: false } };
  const host = createElectronHost({ ...required.electron, partition: required.partition });
- if (parsed.data.mode === "remote") {
-  const children: ChildSupervisorPort = {
-   start: async () => ({ ok: false, error: { code: "forbidden", message: "Remote services are not desktop-owned", retryable: false } }),
-   stop: async () => success,
-  };
-  return { ok: true, value: createDesktopApp({ host, children, ...parsed.data }) };
- }
+ if (parsed.data.mode === "remote") return { ok: true, value: createDesktopApp({ host, ...parsed.data }) };
  const supervisor = createServerSupervisor({ ...required.server, ...parsed.data });
  let closing = false;
  const children: ChildSupervisorPort = {

@@ -8,13 +8,12 @@ import { startMcpHttpToolServer } from '@jini-ai/mcp';
 import { createCliRuntime } from '../runtime/cli.js';
 import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { createModelRuntime } from '../runtime/model.js';
-import { createOmModelClient } from '../om-client/index.js';
+import { createOmModelClient, readCallbackResponse } from '../om-client/index.js';
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { cliHostEnvironmentSchema, appErrorSchema, parseBoundary } from '@open-marketing/contracts';
+import { cliHostEnvironmentSchema, parseBoundary } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
 import { createAgentHttpListener } from '../inbound/http.js';
@@ -34,16 +33,6 @@ export function parseAgentEnvironment(required: { env: Readonly<Record<string, s
     return parseBoundary({ schema: environmentSchema, input: Object.fromEntries(Object.keys(environmentSchema.shape).map(key => [key, required.env[key]])) });
 }
 
-/** Parse OM callback envelopes after a strict UTF-8 read capped at 16 KiB; read failures propagate. */
-async function readResponse<T>(required: { response: Response; schema: z.ZodType<T> }): Promise<Outcome<T>> {
-    const text = await readFetchResponseText({ response: required.response }, { maxResponseBytes: 16384, strictUtf8: true });
-    const envelope = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true), value: required.schema }), z.strictObject({ ok: z.literal(false), error: appErrorSchema })]);
-    const parsed = parseBoundary({ schema: envelope, input: JSON.parse(text) as unknown });
-    if (!parsed.ok) return parsed;
-    if (!required.response.ok && parsed.value.ok) throw new Error('Contradictory callback response');
-    return parsed.value;
-}
-
 /** Callback token is derived per server-issued grant, never serialized into events/receipts.
  * Two fixed routes, 5s deadlines, no redirects/retries or arbitrary URL selection.
  */
@@ -57,7 +46,7 @@ function createContextClient(required: { config: Configuration; fetch: typeof fe
                 headers: { authorization, 'content-type': 'application/json', 'x-correlation-id': input.run.context.correlationId, 'x-trace-id': input.run.context.traceId },
                 body: input.body === undefined ? undefined : JSON.stringify(input.body), signal: AbortSignal.any([input.signal, AbortSignal.timeout(5000)]),
             });
-            const result = await readResponse({ response, schema: input.schema });
+            const result = await readCallbackResponse({ response, schema: input.schema, maxResponseBytes: 16384, envelope: 'outcome' });
             outcome = result.ok ? 'ok' : result.error.code;
             return result;
         } catch { return { ok: false, error: { code: 'unavailable', message: 'Sandbox server callback unavailable', retryable: false } }; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createFakeClock, createClockAdapter } from "../src/index.js";
+import { createFakeClock } from "../src/index.js";
 describe("Clock", () => {
     it("advances and rewinds explicitly without affecting another clock", () => {
         const clock = createFakeClock({ initial: 10 });
@@ -21,11 +21,5 @@ describe("Clock", () => {
         const clock = createFakeClock({ initial: Number.MAX_SAFE_INTEGER });
         expect(() => clock.advance({ milliseconds: 1 })).toThrow(RangeError);
         expect(clock.now({})).toBe(Number.MAX_SAFE_INTEGER);
-    });
-    it("reads actual epoch time", () => {
-        const before = 100;
-        const realClock = createClockAdapter({ readEpochMilliseconds: () => before });
-        expect(realClock.now({})).toBeGreaterThanOrEqual(before);
-        expect(realClock.now({})).toBeLessThanOrEqual(before);
     });
 });

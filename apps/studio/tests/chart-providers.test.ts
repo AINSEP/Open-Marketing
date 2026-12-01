@@ -9,7 +9,7 @@ import type { ChartMountOptions, ChartProvider, ChartProviderRegistry, ChartSpec
 import type { ChartProviderDescriptor, Outcome } from '@open-marketing/contracts';
 import { createBrowserChartHost, useStudioChartProviders, loadStudioChartProviders, mountChart } from '../src/features/chart-providers/index.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
-import type { StudioRuntime } from '../src/shared/api/index.js';
+import { testRuntime } from './support/runtime.js';
 
 const descriptor: ChartProviderDescriptor = { id: 'uploaded.example', pluginId: 'fixture-charts', version: '1.0.0',
     digest: 'a'.repeat(64), contractVersion: 1, kinds: ['bar', 'line'],
@@ -181,24 +181,16 @@ it('exposes enabled chart providers to the existing A2UI registry and renders th
     f.abort.abort();
 });
 
-/** Injected deadlines are fired explicitly; no real timers or HTTP are needed. */
-function browserRuntime() {
-    const pending = new Map<object, () => void>();
-    const runtime: StudioRuntime = { clock: { now: () => 1000 }, ids: { next: () => 'fixture-trace' }, abort: () => new AbortController(),
-        timers: { schedule(input) { const handle = {}; pending.set(handle, input.callback); return handle; },
-            cancel(input) { pending.delete(input.handle as object); }, async wait() {} } };
-    return { runtime, pending, expire() { for (const callback of [...pending.values()]) callback(); } };
-}
-
 it('loads authenticated bounded inventory with tracing, and rejects malformed/oversized responses', async () => {
-    const f = fixture(); const time = browserRuntime(); const observer = { observe: vi.fn() };
+    const f = fixture(); const time = testRuntime(); const observer = { observe: vi.fn() };
     const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ok: true, value: { providers: [descriptor] } })));
     const host = createBrowserChartHost({ document, fetch: transport, runtime: time.runtime, observer, importModule: f.importModule });
     expect(await host.readInventory({ signal: f.abort.signal })).toEqual({ ok: true, value: { providers: [descriptor] } });
-    expect(transport).toHaveBeenCalledWith('/api/addons/v1/chart-providers', expect.objectContaining({ credentials: 'same-origin', redirect: 'manual',
-        headers: expect.objectContaining({ 'x-trace-id': 'fixture-trace' }) }));
-    expect(observer.observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'studio.charts.inventory', outcome: 'succeeded' }));
-    expect(time.pending.size).toBe(0);
+    expect(transport).toHaveBeenCalledWith('/api/addons/v1/chart-providers', expect.objectContaining({ credentials: 'same-origin', redirect: 'manual' }));
+    const traceId = new Headers(transport.mock.calls[0][1]?.headers).get('x-trace-id');
+    expect(traceId).toEqual(expect.any(String));
+    expect(observer.observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'studio.charts.inventory', outcome: 'succeeded', traceId }));
+    expect(time.pending()).toBe(0);
     for (const body of ['{}', 'x'.repeat(262145), JSON.stringify({ ok: true, value: { providers: [descriptor, { ...descriptor, contractVersion: 2 }] } })]) {
         transport.mockResolvedValueOnce(new Response(body));
         expect(await host.readInventory({ signal: f.abort.signal })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
@@ -207,29 +199,29 @@ it('loads authenticated bounded inventory with tracing, and rejects malformed/ov
 });
 
 it('cancels inventory deadlines and never accepts a response after cancellation', async () => {
-    const f = fixture(); const time = browserRuntime(); const pending = Promise.withResolvers<Response>();
+    const f = fixture(); const time = testRuntime(); const pending = Promise.withResolvers<Response>();
     const transport = vi.fn<typeof fetch>(async () => pending.promise);
     const host = createBrowserChartHost({ document, fetch: transport, runtime: time.runtime, observer: { observe() {} }, importModule: f.importModule });
     const reading = host.readInventory({ signal: f.abort.signal });
-    time.expire();
+    time.advance({ ms: 15000 });
     expect(transport.mock.calls[0][1]?.signal?.aborted).toBe(true);
     pending.resolve(new Response(JSON.stringify({ ok: true, value: { providers: [] } })));
     expect(await reading).toMatchObject({ ok: false });
-    expect(time.pending.size).toBe(0);
+    expect(time.pending()).toBe(0);
     f.abort.abort();
     transport.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, value: { providers: [] } })));
     expect(await host.readInventory({ signal: f.abort.signal })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
 });
 
 it('installs/removes CSS and cleans up DOM listeners/deadlines on failure or cancellation', async () => {
-    const f = fixture(); const time = browserRuntime();
+    const f = fixture(); const time = testRuntime();
     const host = createBrowserChartHost({ document, fetch: vi.fn(), runtime: time.runtime, observer: { observe() {} }, importModule: f.importModule });
     const loading = host.loadStylesheet({ url: descriptor.stylesheet!, signal: f.abort.signal });
     const link = document.head.querySelector('link')!;
     expect(link.getAttribute('href')).toBe(descriptor.stylesheet);
     link.dispatchEvent(new Event('load'));
     const release = await loading;
-    expect(time.pending.size).toBe(0);
+    expect(time.pending()).toBe(0);
     f.abort.abort(); release();
     expect(link.isConnected).toBe(false);
     for (const reason of ['error', 'deadline', 'abort']) {
@@ -237,17 +229,17 @@ it('installs/removes CSS and cleans up DOM listeners/deadlines on failure or can
         const failed = host.loadStylesheet({ url: descriptor.stylesheet!, signal: controller.signal });
         const rejected = expect(failed).rejects.toThrow('unavailable');
         if (reason === 'error') document.head.querySelector('link')!.dispatchEvent(new Event('error'));
-        if (reason === 'deadline') time.expire();
+        if (reason === 'deadline') time.advance({ ms: 15000 });
         if (reason === 'abort') controller.abort();
         await rejected;
         expect(document.head.querySelector('link')).toBeNull();
-        expect(time.pending.size).toBe(0);
+        expect(time.pending()).toBe(0);
     }
     await expect(host.loadStylesheet({ url: descriptor.stylesheet!, signal: f.abort.signal })).rejects.toThrow('disabled');
 });
 
 it('refreshes the hook snapshot, cancels late inventory, and revokes charts/CSS on unmount', async () => {
-    const f = fixture(); const time = browserRuntime(); const late = Promise.withResolvers<Outcome<{ providers: ChartProviderDescriptor[] }>>();
+    const f = fixture(); const time = testRuntime(); const late = Promise.withResolvers<Outcome<{ providers: ChartProviderDescriptor[] }>>();
     const signals: AbortSignal[] = [];
     const readInventory = vi.fn<StudioChartHost['readInventory']>(async input => { signals.push(input.signal); return late.promise; });
     const host: StudioChartHost = { runtime: time.runtime, readInventory, loadStylesheet: f.loadStylesheet, importModule: f.importModule };
@@ -271,7 +263,7 @@ it('refreshes the hook snapshot, cancels late inventory, and revokes charts/CSS 
 });
 
 it('returns a table snapshot with an explicit hook error on failed inventory', async () => {
-    const f = fixture(); const time = browserRuntime();
+    const f = fixture(); const time = testRuntime();
     const host: StudioChartHost = { runtime: time.runtime, importModule: f.importModule, loadStylesheet: f.loadStylesheet,
         async readInventory() { return { ok: false, error: { code: 'unavailable', message: 'fixture', retryable: false } }; } };
     const view = renderHook(() => useStudioChartProviders({ host, revision: 0 }));

@@ -474,8 +474,20 @@ export function createOmTools(required: Dependencies): OmTools {
         const found = await owned({ ...input, operationId: input.response.operationId });
         if (!found.ok) return found;
         const operation = found.value;
-        if ((await state({ operation })).status !== 'pending' || operation.executing) return localFailure({ code: 'conflict', message: 'Card operation is no longer pending' });
-        if (operation.card?.cardId !== input.response.cardId) return localFailure({ code: 'forbidden', message: 'Card is not linked to this operation' });
+        const { status } = await state({ operation });
+        const { card } = operation;
+        const { response } = input;
+        // Cleanup revokes the exchange card. The scoped operation retains the exact review.
+        if (status === 'interrupted' && operation.expiresAt <= required.clock.now({})
+            && card?.cardId === response.cardId && card.operationId === response.operationId
+            && card.argumentsDigest === response.argumentsDigest && card.allowedChoices.includes(response.choice))
+            return localFailure({ code: 'expired', message: 'Confirmation expired' });
+        if (status !== 'pending' || operation.executing) return localFailure({ code: 'conflict', message: 'Card operation is no longer pending' });
+        if (card?.cardId !== response.cardId) return localFailure({ code: 'forbidden', message: 'Card is not linked to this operation' });
+        return confirmAndInvoke({ ...input, operation });
+    }
+    async function confirmAndInvoke(input: { context: CallContext; response: ApprovalResponse; approver: ApproverRef; operation: Operation }): Promise<Outcome<void>> {
+        const { operation } = input;
         const latest = await catalog({ context: operation.context });
         if (!latest.ok) return latest;
         const definition = latest.value.find(tool => tool.name === operation.call.name);
@@ -483,10 +495,6 @@ export function createOmTools(required: Dependencies): OmTools {
             await interrupt({ operation, status: 'interrupted' });
             return localFailure({ code: 'conflict', message: 'Tool changed or was removed. Request fresh approval.' });
         }
-        return confirmAndInvoke({ ...input, operation, definition });
-    }
-    async function confirmAndInvoke(input: { context: CallContext; response: ApprovalResponse; approver: ApproverRef; operation: Operation; definition: OmToolDefinition }): Promise<Outcome<void>> {
-        const { operation } = input;
         const confirmed = await required.confirmations.confirm({ context: input.context, response: input.response, approver: input.approver });
         if (!confirmed.ok) return confirmed;
         if (input.response.choice === 'cancel') return interrupt({ operation, status: 'cancelled' });
@@ -496,18 +504,20 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!verified.ok) return verified;
         operation.approvalId = input.response.cardId;
         operation.grantChoice = input.response.choice;
-        await invoke({ operation, definition: input.definition, context: input.context });
+        await invoke({ operation, definition, context: input.context });
         return { ok: true, value: undefined };
     }
     return {
         list: input => boundary({ ...input, operation: 'om.tools.list', run: async () => {
             const result = await catalog(input);
-            return result.ok ? listOmTools({ ...input, definitions: result.value }) : result;
+            if (!result.ok) return result;
+            const definitions = input.context.principal.kind === 'agent' ? result.value.filter(tool => !tool.unavailableReason) : result.value;
+            return listOmTools({ ...input, definitions });
         } }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {
             const result = await catalog(input);
             if (!result.ok) return result;
-            const definition = result.value.find(tool => tool.name === input.name);
+            const definition = result.value.find(tool => tool.name === input.name && (input.context.principal.kind !== 'agent' || !tool.unavailableReason));
             return definition ? { ok: true, value: descriptor({ definition }) } : localFailure({ code: 'not_implemented', message: 'Tool is not connected' });
         } }),
         dispatch: input => boundary({ ...input, operation: 'om.tools.dispatch', run: () => execute(input) }),
@@ -727,9 +737,7 @@ function conversionSettingsDefinitions(required: { integrations?: AddonToolDepen
     ];
 }
 
-/** Already-public feature services supplied by composition, never constructed in a catalog module.
- * Missing services produce named coverage NEEDS rather than callable stubs.
- */
+/** Composition supplies public feature services. The catalog lists tools for the supplied services. */
 export interface OmFeatureServices {
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
     brand?: { repo: BrandRepoPort; clock: ClockPort };

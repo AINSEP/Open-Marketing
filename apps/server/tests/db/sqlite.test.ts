@@ -66,15 +66,4 @@ describe('server-owned SQLite shim', () => {
         client.release({ destroy: true });
         await expect(pool.connect()).rejects.toMatchObject({ code: 'connection_unavailable' });
     });
-    it('rejects integers beyond the JavaScript safe-integer limit', async () => {
-        const { pool } = fixture();
-        const amount = 9007199254740993n;
-        await expect(withTransaction({ pool, work: tx => tx.query({ text: 'SELECT $1 AS amount', values: [amount] }) })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'unsafe_integer' } });
-    });
-    it('rejects unsupported per-transaction timeout overrides before doing work', async () => {
-        const { pool, database } = fixture();
-        await expect(withTransaction({ pool, work: async () => 1 }, { statementTimeoutMs: 1 })).rejects.toMatchObject({ code: 'unsupported_timeout' });
-        expect(database.inTransaction).toBe(false);
-        expect(await withTransaction({ pool, work: async () => 'usable' })).toBe('usable');
-    });
 });

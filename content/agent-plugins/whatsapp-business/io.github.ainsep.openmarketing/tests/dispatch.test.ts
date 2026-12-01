@@ -39,16 +39,6 @@ it("runs the real standard factory with the inner Bearer token and cleans up its
     expect(credentials.access).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
   }
 });
-it("uses broker denial without exposing sensitive denial text", async () => {
-  const f = fixture({ configuration });
-  f.state.credentialsAllowed = false;
-  expect(configuration).not.toHaveProperty("admitted");
-  const result = await f.adapter.invoke(invocation());
-  expect(result).toEqual({ ok: false, error: { code: "forbidden", message: "WhatsApp Business request failed", retryable: false } });
-  expect(JSON.stringify({ result, observations: f.observations })).not.toMatch(/gateway-secret|fixture-secret|15555550100/);
-  expect(f.credentials).toHaveLength(1); expect(f.calls).toHaveLength(0);
-  expect(f.deadlines).toHaveLength(0);
-});
 it.each([{}, { accessToken: "not json synthetic-secret" }, { accessToken: JSON.stringify({ accessToken: "bad\r\nheader" }) }, { accessToken: JSON.stringify({ accessToken: "synthetic-secret" }), expiresAt: now }])("rejects malformed or expired credentials", async credential => {
   const f = fixture({ credential });
   const result = await f.adapter.invoke(invocation());

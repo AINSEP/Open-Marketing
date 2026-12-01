@@ -66,10 +66,6 @@ export function sameScope(required: { left: Scope; right: Scope }): boolean { re
 export function ingestionContext(required: { source: VerifiedConversionSource; event: ConversionInput }): CallContext {
   return required.source.context ?? { scope: required.source.scope, principal: { kind: "service", serviceId: required.source.sourceId }, correlationId: required.event.eventId, traceId: required.event.eventId };
 }
-export function validTimezone(required: { timezone: string }): boolean {
-  try { new Intl.DateTimeFormat("en", { timeZone: required.timezone }); return true; }
-  catch { return false; }
-}
 /** Detach domain data so caller mutation cannot alter stored evidence. */
 export function clone<T>(required: { value: T }): T { return structuredClone(required.value); }
 /** Invalid limits deny storage; caller config cannot accidentally create an

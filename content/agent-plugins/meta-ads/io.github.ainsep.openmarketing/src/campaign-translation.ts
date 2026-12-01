@@ -1,12 +1,13 @@
 import { z } from "zod";
-import type { CallContext, CallOptions, NeutralCampaignLaunch, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
+import type { CallContext, CallOptions, CampaignDeploymentRequired, NeutralCampaignLaunch, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { digestSchema, idSchema } from "@open-marketing/contracts";
+import { readReviewedAdImage } from "./ad-image.js";
 import { vendorIdSchema } from "./commands.js";
 import { campaignDeploymentPlanSchema } from "./campaign-deployment.js";
 import { digest, failure, parse } from "./boundary.js";
 import { adsGraphVersion, createConfiguredDispatch } from "./instagram-fetch.js";
 import type { MetaInstagramDispatch } from "./instagram.js";
-import { checkPayment, checkInstagramLink } from "./connection-doctor.js";
+import { checkAccountStatus, checkPayment, checkInstagramLink } from "./connection-doctor.js";
 import { boundContext } from "./read-capabilities.js";
 
 /** Canonical schema-validated v2 intent; plugins depend only on contracts. */
@@ -16,6 +17,7 @@ export interface CampaignTranslationInput {
   resolved: unknown;
   context: CallContext;
   dependencies: PluginCapabilityDependencies;
+  assets?: CampaignDeploymentRequired["assets"];
 }
 /** Fixed parent slots accept only earlier acknowledged IDs; these are not executable commands. */
 export type MetaPausedPlan = z.infer<typeof campaignDeploymentPlanSchema>;
@@ -25,18 +27,31 @@ const resolvedSchema = z.strictObject({
   ageMin: z.number().int().min(18).max(65), ageMax: z.number().int().min(18).max(65),
   specialAdCategories: z.array(z.never()).max(0),
 });
+const targetOptionsSchema = z.strictObject({
+  pageId: z.string().optional(), instagramUserId: z.string().optional(),
+  primaryText: z.string().optional(), headline: z.string().optional(),
+  callToAction: z.string().optional(), pixelId: z.string().optional(),
+  placements: z.never({ error: "Meta supports automatic placements only." }).optional(),
+}, { error: "Unsupported Meta campaign target option" }).optional();
 
 /** Website traffic/leads/sales translation; supports USD fixtures or live account/Page reads.
  * @param required - Parsed v2 intent, target, account/creative metadata and call-scoped guarded dependencies.
- * @param optional - Caller cancellation, shared with every postal lookup.
+ * @param optional - Caller cancellation for preparation reads.
  * @returns A fixed PAUSED plan or a typed validation, binding or transport failure.
  * The destination is bound into the plan; existing creatives require a scoped GET at deployment.
  * @example await translateCampaign({ campaign: parsedLaunch, target, resolved: accountAndCreative, context, dependencies })
- * @complexity ≤23 sequential GETs, ≤15 s/GET, ≤1 MiB each; postal batch ≤30 s; O(p log p) sorting, O(p) keys; no writes.
+ * @complexity ≤23 sequential GETs, ≤15 s/GET, ≤1 MiB each; postal batch ≤30 s; O(p log p) sorting, O(p) keys; one image read ≤8 MiB; no writes.
  */
 export async function translateCampaign(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<MetaPausedPlan>> {
   const { campaign, target } = required;
   if (campaign.ads.length !== 1 || campaign.audience.searchTerms !== undefined) return failure({ code: "not_implemented", message: "Meta supports one single-link image ad" });
+  const options = targetOptionsSchema.safeParse(target.options);
+  if (!options.success) return failure({ code: "invalid_input", message: options.error.issues[0].message });
+  const schedule = campaignDeploymentPlanSchema.shape.adset.shape.schedule.safeParse(campaign.schedule.window);
+  if (!schedule.success) {
+    const field = ["schedule.window", ...schedule.error.issues[0].path].join(".");
+    return failure({ code: "invalid_input", message: `Meta ${field} must use whole seconds and start must precede end` });
+  }
   const objective = await objectiveOptions(required, optional);
   if (!objective.ok) return objective;
   const metadata = required.resolved === null ? await liveMetadata(required, optional) : parse({ schema: resolvedSchema, input: required.resolved });
@@ -51,7 +66,7 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
     campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, specialAdCategories: resolved.specialAdCategories },
     adset: { kind: "create-adset", name: campaign.name, campaignId: { from: "campaign" },
       targeting: { ...geography.value, age_min: resolved.ageMin, age_max: resolved.ageMax },
-      billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), dailyBudgetMinor: target.dailyBudget.minorUnits, schedule: campaign.schedule.window },
+      billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), dailyBudgetMinor: target.dailyBudget.minorUnits, schedule: schedule.data },
     ad: { kind: "create-ad", name: campaign.name, ...ad, adsetId: { from: "adset" }, destinationUrl: campaign.ads[0].destinationUrl },
   } });
 }
@@ -139,6 +154,10 @@ const objectiveSettings = {
   sales: { objective: "OUTCOME_SALES", optimizationGoal: "OFFSITE_CONVERSIONS", callToAction: "SHOP_NOW" },
 } as const;
 const ctaSchema = z.enum(["LEARN_MORE", "SIGN_UP", "SHOP_NOW", "CONTACT_US"]);
+const pixelPageSchema = z.object({
+  data: z.array(z.object({ id: vendorIdSchema })).max(100),
+  paging: z.object({ next: z.string().min(1).max(8192).optional() }).optional(),
+});
 type ObjectiveOptions = { objective: MetaPausedPlan["campaign"]["objective"]; optimizationGoal: MetaPausedPlan["adset"]["optimizationGoal"]; callToAction: z.infer<typeof ctaSchema>; promotedObject?: { pixel_id: string; custom_event_type: "LEAD" | "PURCHASE" } };
 
 /** Website leads/sales never degrade to traffic; one account-bound pixel read, no paging/retries. */
@@ -152,25 +171,38 @@ async function objectiveOptions(required: CampaignTranslationInput, optional?: C
   const read = metadataRead(required, optional);
   if (!read.ok) return read;
   const response = await read.value({ path: `act_${required.target.accountId}/adspixels`, fields: "id" });
-  const pixels = z.object({ data: z.array(z.object({ id: vendorIdSchema })).max(100) }).safeParse(response.ok ? response.value : null);
-  if (!pixels.success || !pixels.data.data.some(row => row.id === pixel.data)) return failure({ code: "conflict", message: "Assign the selected pixel to this ad account in Meta Business Settings" });
-  return { ok: true, value: { ...settings, callToAction: cta.data, promotedObject: { pixel_id: pixel.data, custom_event_type: required.campaign.objective === "leads" ? "LEAD" : "PURCHASE" } } };
+  if (!response.ok) return response;
+  const pixels = pixelPageSchema.safeParse(response.value);
+  if (!pixels.success) return failure({ code: "invalid_input", message: "Invalid Meta pixel list response" });
+  if (pixels.data.data.some(row => row.id === pixel.data)) {
+    return { ok: true, value: { ...settings, callToAction: cta.data, promotedObject: { pixel_id: pixel.data, custom_event_type: required.campaign.objective === "leads" ? "LEAD" : "PURCHASE" } } };
+  }
+  return failure({ code: "conflict", message: pixels.data.paging?.next
+    ? "Meta returned an incomplete pixel list. Check the selected pixel in Meta Business Settings."
+    : "Assign the selected pixel to this ad account in Meta Business Settings" });
 }
 
-/** Account and Page setup run during preparation, before any approval card or creation. */
+/** Verify account, Page and reviewed image during preparation, before any approval card or creation. */
 async function liveMetadata(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<z.infer<typeof resolvedSchema> & { pageId: string; instagramUserId: string }>> {
   const read = metadataRead(required, optional);
   if (!read.ok) return read;
-  const account = await read.value({ path: `act_${required.target.accountId}`, fields: "account_id,currency,timezone_name,funding_source" });
-  if (!account.ok) return failure({ code: "conflict", message: "Check account access and payment method in Meta Billing" });
+  const account = await read.value({ path: `act_${required.target.accountId}`, fields: "account_id,currency,timezone_name,account_status,funding_source" });
+  if (!account.ok) return account;
+  const status = checkAccountStatus({ input: account.value });
+  if (status.status !== "pass") return failure({ code: "conflict", message: status.fix });
   const payment = checkPayment({ input: account.value });
   if (payment.status !== "pass") return failure({ code: "conflict", message: payment.fix });
   const facts = parse({ schema: z.object({ account_id: vendorIdSchema, currency: z.literal("USD"), timezone_name: idSchema }), input: account.value });
   if (!facts.ok) return failure({ code: "invalid_input", message: "Meta account must provide a valid account ID, USD currency and timezone" });
   const page = await livePage({ read: read.value, pageId: required.target.options?.pageId, instagramUserId: required.target.options?.instagramUserId });
   if (!page.ok) return page;
+  const { creativeDigest, ads } = required.campaign;
+  const signal = AbortSignal.any([AbortSignal.timeout(60000), ...(optional?.signal ? [optional.signal] : [])]);
+  const image = await readReviewedAdImage({ assets: required.assets, assetId: ads[0].creativeId, digest: creativeDigest }, { signal });
+  if (!image.ok) return failure({ code: image.error.code, message: image.error.code === "invalid_input"
+    ? "Select or re-upload the campaign image as JPEG or PNG" : "Select or re-upload the campaign image" });
   return { ok: true, value: { accountId: facts.value.account_id, currency: facts.value.currency, currencyExponent: 2, timezone: facts.value.timezone_name,
-    creativeId: required.campaign.ads[0].creativeId, creativeDigest: required.campaign.creativeDigest, vendorCreativeId: "1", ageMin: 18, ageMax: 65, specialAdCategories: [], ...page.value } };
+    creativeId: ads[0].creativeId, creativeDigest, vendorCreativeId: "1", ageMin: 18, ageMax: 65, specialAdCategories: [], ...page.value } };
 }
 
 /** Select exactly one Page and bind its linked Instagram identity; discard raw Page metadata. */

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { createAgentPluginLayout, createAgentPluginLifecycle, parseAgentPluginManifest } from '@jini-ai/agent-plugins/lifecycle';
+import { AgentPluginInstallError, AgentPluginUpdateError, createAgentPluginLayout, createAgentPluginLifecycle, isAgentPluginName, parseAgentPluginManifest, planAgentPluginUpdate } from '@jini-ai/agent-plugins/lifecycle';
 import type { AgentPluginLayout, AgentPluginLifecycleRequired, InstalledAgentPlugin } from '@jini-ai/agent-plugins/lifecycle';
 import { createNodeAgentPluginEffects } from '@jini-ai/agent-plugins/lifecycle/node';
 import { createNodeSkillFilesystem, createSkillInstaller, createSkillLayout, createYauzlSkillArchiveReader, validateSkillMarkdown, validateSkillPath } from '@jini-ai/agentic/skills/install';
@@ -16,7 +16,7 @@ import type { DefinedPlugin, ManifestHostPorts, PluginActivationRepoPort, Plugin
 import { sitePluginRoot, snapshotPluginModuleGraph, snapshotSitePluginPackage } from '@jini-ai/plugins/host/node';
 import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
-import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema } from '@open-marketing/contracts';
+import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
 import { createSqlAddonRepository } from '../addons.js';
 import { withConversionSettings } from '../integrations.js';
 import { createPluginService, addonBoundary, addonFailure } from '@open-marketing/plugins';
@@ -31,7 +31,7 @@ import { createChartAssets, handleChartAssetRequest } from '../inbound/chart-ass
 import type { HttpRequest } from '../ports.js';
 import type { InspectableAddons } from '../inbound/addons.js';
 import type { AgentPluginState } from './agent-plugin-backends.js';
-import { parseCredentialCardManifest } from '../integration-credential-cards.js';
+import { credentialIcon, parseCredentialCardManifest } from '../integration-credential-cards.js';
 import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.js';
 
 /** Native effects are created ONLY here; tests inject temporary roots/readers/clock/ids.
@@ -326,19 +326,41 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     function agentAdapter(): AddonPackageAdapter {
         return {
             async prepare(input): Promise<PreparedAddon> {
-                const manifest = parseAgentPluginManifest({ value: JSON.parse(Buffer.from(input.files.get('plugin.json')!).toString('utf8')) }, { identityNamespace: 'io.github.ainsep.openmarketing' });
-                if (!manifest.ok) throw new Error('Invalid agent plugin');
+                const bytes = input.files.get('plugin.json')!;
+                if (bytes.byteLength > 65536) throw addonFailure({ code: 'invalid_input', message: 'Keep plugin.json within 64 KiB.' }).error;
+                const raw = Buffer.from(bytes).toString('utf8');
+                let manifest: unknown;
+                try { manifest = JSON.parse(raw); }
+                catch { throw addonFailure({ code: 'invalid_input', message: 'Use valid JSON in plugin.json.' }).error; }
+                const fields = z.object({
+                    name: z.custom<string>(value => typeof value === 'string' && isAgentPluginName({ value }), 'Provide a valid name in plugin.json.'),
+                    version: z.custom<string>(value => typeof value === 'string' && Boolean(value.trim()) && idSchema.safeParse(value).success,
+                        'Use a nonempty string for plugin.json version.').optional(),
+                }, { error: 'Use an object in plugin.json.' }).safeParse(manifest);
+                if (!fields.success) throw addonFailure({ code: 'invalid_input', message: fields.error.issues[0].message }).error;
+                const cards = parseCredentialCardManifest({ raw, pluginId: fields.data.name });
+                if (!cards.ok || Object.entries(cards.value.credentialAssets).some(([path, digest]) => {
+                    const asset = input.files.get(path);
+                    if (!asset) return true;
+                    if (/\.(svg|png)$/.test(path)) return !credentialIcon({ path, digest, bytes: asset }).ok;
+                    return asset.byteLength > 262144 || createHash('sha256').update(asset).digest('hex') !== digest;
+                })) throw addonFailure({ code: 'invalid_input', message: 'Check plugin.json credentialCards and credentialAssets. Include every declared asset with matching bytes and type.' }).error;
                 const archive = Buffer.from(input.revision, 'hex');
                 const args = { archive, expectedSha256: createHash('sha256').update(archive).digest('hex'), archiveReader: addonAgentArchiveReader(input), layout, workspaceId: scopeId };
                 // Preview owns Jini's full format/identity validation, including bounded staging cleanup.
-                const preview = await lifecycle.installAgentPlugin(args, { previewOnly: true });
-                if (await lifecycle.isAgentPluginRecordedAsBundled({ workspaceRoot: world.root, pluginId: preview.pluginId })) throw new Error('Bundled agent plugin');
+                const preview = await lifecycle.installAgentPlugin(args, { previewOnly: true }).catch(error => refuseAgentInstall({ error }));
+                if (await lifecycle.isAgentPluginRecordedAsBundled({ workspaceRoot: world.root, pluginId: preview.pluginId }))
+                    throw addonFailure({ code: 'conflict', message: 'Bundled plugins are managed by the host.' }).error;
+                const previous = (await repo.list(input)).find(row => row.kind === 'agent-plugin' && row.id === preview.pluginId);
+                const current = previous ? await credentialPackage({ pluginId: previous.id, catalog: previous }) : undefined;
+                if (current && planAgentPluginUpdate({ installed: current, candidate: preview }).action === 'downgrade-refused')
+                    throw addonFailure(agentDowngrade).error;
                 const summary = agentSummary({ plugin: preview, enabled: false, revision: input.revision });
-                return { summary, async commit({ previous }) {
-                    const current = previous ? await credentialPackage({ pluginId: previous.id, catalog: previous }) : undefined;
-                    const installed = current ? (await lifecycle.updateAgentPlugin({ ...args, pluginId: previous!.id,
+                return { summary, async commit() {
+                    const installed = current ? (await lifecycle.updateAgentPlugin({ ...args, pluginId: current.pluginId,
                         expectedOldDigest: current.archiveDigest, actor: actorId({ context: input.context }),
-                        snapshotSettings: async () => ({}) })).plugin : await lifecycle.installAgentPlugin(args);
+                        snapshotSettings: async () => ({}) }).catch(error => refuseAgentInstall({ error }))).plugin
+                        : await lifecycle.installAgentPlugin(args).catch(error => refuseAgentInstall({ error }));
                     await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: installed.pluginId, enabled: false, actor: actorId({ context: input.context }) });
                     await provisionInstalled({ installed });
                 } };
@@ -429,6 +451,20 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 }
 
 type AgentPluginLifecycle = ReturnType<typeof createAgentPluginLifecycle>;
+const agentDowngrade = { code: 'conflict', message: 'Choose a newer plugin version. Downgrades are refused.' } as const;
+
+/** Jini errors may include manifest values or local paths. Forward only fixed OM diagnostics. */
+function refuseAgentInstall(required: { error: unknown }): never {
+    if (required.error instanceof AgentPluginInstallError) {
+        if (required.error.code === 'MANIFEST_INVALID' || required.error.code === 'MANIFEST_MISSING')
+            throw addonFailure({ code: 'invalid_input', message: 'Use a supported $schema and valid fields in the Agent Plugin manifest.' }).error;
+        if (required.error.code === 'DIGEST_MISMATCH')
+            throw addonFailure({ code: 'invalid_input', message: 'The Agent Plugin failed its integrity check. Upload a verified copy.' }).error;
+    }
+    if (required.error instanceof AgentPluginUpdateError && required.error.code === 'PLUGIN_DOWNGRADE_REFUSED')
+        throw addonFailure(agentDowngrade).error;
+    throw required.error;
+}
 type BundledScan = { files: Map<string, Uint8Array>; bytes: number; entries: number };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
     z.array(z.unknown()), z.record(z.string(), z.object({ binding: z.string().optional() }).passthrough()),

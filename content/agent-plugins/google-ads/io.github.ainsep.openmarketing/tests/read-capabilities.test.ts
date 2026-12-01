@@ -418,6 +418,24 @@ test("REST: split a response over 1 MiB into successful child windows without pa
   assert.equal(batch.complete, true); assert.equal(batch.rows.length, 1200); assert.equal(setup.calls.length, 4);
   assert.equal(batch.rows.some(row => row.entity.grain === "campaign" && row.entity.vendorCampaignId === "999"), false);
 });
+test("does not split a quota response into more date queries", async () => {
+  let searches = 0;
+  const deferred: number[] = [];
+  const reads = createCapabilities({ configuration, clock: { now: () => now }, observer: { observe() {} },
+    wait: async () => ({ ok: true, value: undefined }), pace: { defer: ({ untilMs }) => { deferred.push(untilMs); } },
+    credentials: { access: async () => ({ ok: true, value: { accessToken: "fixture" } }) },
+    fetch: async (_url, init) => {
+      const query = String(JSON.parse(String(init?.body)).query);
+      if (query.includes("FROM customer LIMIT 2")) return Response.json(customerMetadata);
+      searches += 1;
+      return Response.json({ error: { status: "RESOURCE_EXHAUSTED" } }, { status: 429 });
+    },
+  });
+  const result = await reads["report.metrics.v1"]({ context, connection, input: { grain: "campaign", days } });
+  assert.ok(!result.ok);
+  assert.equal(result.error.code, "limit_exceeded"); assert.equal(result.error.retryable, true);
+  assert.equal(searches, 1); assert.deepEqual(deferred, [now + 60000]);
+});
 test("REST: single-day response overflow remains a typed limit failure", async () => {
   const setup = harness({ real: true, respond: () => "x".repeat(1048577) });
   error({ outcome: await setup.reads["report.metrics.v1"]({ context, connection, input: { grain: "campaign", days: { start: "2026-03-01", end: "2026-03-02" } } }), code: "limit_exceeded" });

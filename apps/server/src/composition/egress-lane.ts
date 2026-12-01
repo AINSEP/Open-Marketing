@@ -4,7 +4,9 @@ import type { AppError, CallOptions, ClockPort, Outcome, PluginCapabilityDepende
 
 type Ticket = { start(): Promise<void>; cancel(): void };
 type Entry = { lock: TurnLock; active: boolean; pending: Ticket[]; lastStart: number; untilMs: number; cleanup?: AbortController };
-type LaneCall<T> = { key: string; effect: 'read' | 'write'; work(): Promise<Outcome<T>> };
+/** Owned by the reporting invocation and shared across all its fetches. */
+export type EgressAttempt = { reachedWire: boolean; refused: boolean; cooldownUntil?: number };
+type LaneCall<T> = { key: string; attempt?: EgressAttempt; effect: 'read' | 'write'; work(): Promise<Outcome<T>> };
 
 function refusal(required: { code: AppError['code']; message: string }): { ok: false; error: AppError } {
     return { ok: false, error: { ...required, retryable: required.code === 'limit_exceeded' } };
@@ -60,8 +62,14 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
         entries.set(input.key, entry);
         return { ok: true, value: entry };
     }
-    function cooldown(input: { entry: Entry; effect: 'read' | 'write' }): Outcome<void> {
+    function recordCooldown(input: { entry: Entry; untilMs: number; attempt?: EgressAttempt }): void {
+        const { entry } = input;
+        entry.untilMs = Math.max(entry.untilMs, input.untilMs);
+        if (input.attempt) input.attempt.cooldownUntil = Math.max(input.attempt.cooldownUntil ?? 0, Math.ceil(entry.untilMs));
+    }
+    function cooldown(input: { entry: Entry; effect: 'read' | 'write'; attempt?: EgressAttempt }): Outcome<void> {
         if (input.effect === 'read' && input.entry.untilMs > required.clock.now({})) {
+            if (input.attempt) Object.assign(input.attempt, { refused: true, cooldownUntil: Math.ceil(input.entry.untilMs) });
             return refusal({ code: 'limit_exceeded', message: 'The ad platform asked OM to wait until ' + new Date(input.entry.untilMs).toISOString() });
         }
         return { ok: true, value: undefined };
@@ -80,10 +88,8 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
             if (!allowed.ok) return allowed;
             entry.lastStart = required.clock.now({});
             const result = await input.work();
-            if (result.ok) {
-                const untilMs = retryUntil({ response: result.value, now: required.clock.now({}) });
-                if (untilMs !== undefined) entry.untilMs = Math.max(entry.untilMs, untilMs);
-            }
+            const untilMs = result.ok ? retryUntil({ response: result.value, now: required.clock.now({}) }) : undefined;
+            if (untilMs !== undefined) recordCooldown({ ...input, untilMs });
             return result;
         } finally { entry.lock.release('exclusive'); }
     }
@@ -95,13 +101,13 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
     }
     return {
         /** Monotonic call-local feedback; invalid values cannot erase pressure or create keys. */
-        defer(input: { key: string; untilMs: number }): void {
+        defer(input: { key: string; untilMs: number; attempt?: EgressAttempt }): void {
             if (!Number.isFinite(input.untilMs) || input.untilMs < 0 || input.untilMs > 8640000000000000) return;
             const existing = entries.get(input.key);
             const reserved = existing ? { ok: true as const, value: existing } : reserve(input);
             if (!reserved.ok) return;
             const entry = reserved.value;
-            entry.untilMs = Math.max(entry.untilMs, input.untilMs);
+            recordCooldown({ ...input, entry });
             cleanup({ ...input, entry });
         },
         /** Typed admission/cancellation failures occur before work; a thrown work effect still rejects. */
@@ -109,11 +115,14 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
             if (options?.signal?.aborted) return refusal({ code: 'cancelled', message: 'Outbound request cancelled' });
             const current = entries.get(input.key);
             if (current) {
-                const allowed = cooldown({ entry: current, effect: input.effect });
+                const allowed = cooldown({ ...input, entry: current });
                 if (!allowed.ok) return allowed;
             }
             const reserved = reserve(input);
-            if (!reserved.ok) return reserved;
+            if (!reserved.ok) {
+                if (input.attempt) input.attempt.refused = true;
+                return reserved;
+            }
             const entry = reserved.value;
             return new Promise<Outcome<T>>((resolve, reject) => {
                 const ticket: Ticket = {

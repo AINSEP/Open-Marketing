@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { callContextSchema, digestSchema, effectEnvelopeSchema, epochSchema, idSchema, moneySchema, parseBoundary, scopeSchema, timeWindowSchema } from "@open-marketing/contracts";
+import { callContextSchema, digestSchema, effectEnvelopeSchema, epochSchema, idSchema, moneySchema, parseBoundary, scopeSchema, timeWindowSchema, validTimezone } from "@open-marketing/contracts";
 import type { AppError, Outcome, Scope } from "@open-marketing/contracts";
 import type { ApprovedLaunchRequest, CampaignJob, CampaignReadback, LaunchProposal } from "./types.js";
 
 const ids = z.array(idSchema).min(1).max(100).refine(values => new Set(values).size === values.length);
 export const draftSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, accountId: idSchema, name: z.string().trim().min(1).max(256), objective: idSchema, creativeIds: ids, creativeDigest: digestSchema, placements: ids });
-export const flightSchema = z.strictObject({ window: timeWindowSchema, expectedExposure: moneySchema, timezone: idSchema }).refine(value => validTimezone({ timezone: value.timezone }));
+export const flightSchema = z.strictObject({ window: timeWindowSchema, expectedExposure: moneySchema, timezone: idSchema }).refine(value => validTimezone({ value: value.timezone }));
 export const requestSchema = z.strictObject({ campaignId: idSchema, operationId: idSchema, approvalId: idSchema, argumentsDigest: digestSchema, creativeDigest: digestSchema });
 export const receiptSchema = z.strictObject({ campaignId: idSchema, desiredState: z.literal("paused"), observedState: z.enum(["paused", "unknown"]) });
 export const launchReceiptSchema = z.strictObject({ operationId: idSchema, status: z.enum(["pending", "submitted", "unknown"]) });
@@ -33,10 +33,6 @@ export function digest(required: { value: unknown }): string { return createHash
 export function scopeKey(required: { scope: Scope }): string { return JSON.stringify([required.scope.ownerId, required.scope.workspaceId]); }
 export function scopedKey(required: { scope: Scope; id: string }): string { return JSON.stringify([required.scope.ownerId, required.scope.workspaceId, required.id]); }
 export function campaignId(required: { operationId: string }): string { return "campaign-" + digest({ value: required.operationId }).slice(0, 40); }
-function validTimezone(required: { timezone: string }): boolean {
-  try { new Intl.DateTimeFormat("en", { timeZone: required.timezone }); return true; }
-  catch { return false; }
-}
 /** Reject drift independently of safety, including a substituted immutable proposal. */
 export function exactMatch(required: { request: ApprovedLaunchRequest; proposal: LaunchProposal }): boolean {
   const { request, proposal } = required;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { digestSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
+import { digestSchema, epochSchema, idSchema, measurementGrantSchema, scopeSchema, serviceContextSchema } from "@open-marketing/contracts";
 import type { PluginCapability, CallContext, CallOptions, ClockPort, EffectEnvelope, ObserverPort, Outcome, Scope } from "@open-marketing/contracts";
 
 export const vendorId = z.string().regex(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/);
@@ -25,14 +25,10 @@ export type SnapchatCommand = z.input<typeof commandSchema>;
 export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorId.nullable(), currency: z.string().regex(/^[A-Z]{3}$/),
   timezone: z.string().min(1).max(100), apiVersion: z.literal("v1"), pluginDigest: digestSchema });
 
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const eventSchema = z.strictObject({ eventId: idSchema, definitionId: idSchema, subjectId: idSchema, occurredAt: epochSchema,
-  destination: idSchema, purpose: idSchema, identifiers: z.strictObject({ email: digest }), identifierDigests: z.strictObject({ email: digest }) });
-const grantSchema = z.strictObject({ kind: z.literal("measurement"), grantId: idSchema, scope: scopeSchema, connectionId: idSchema,
-  accountId: idSchema, definitionIds: z.array(idSchema).min(1).max(16), destination: idSchema, purpose: idSchema, payloadSchema: idSchema,
-  payloadVersion: z.literal(1), expiresAt: epochSchema, revoked: z.boolean() });
-export const requestSchema = z.strictObject({ context: z.strictObject({ scope: scopeSchema, serviceId: idSchema, correlationId: idSchema, traceId: idSchema }),
-  event: eventSchema, grant: grantSchema, deliveryId: idSchema });
+  destination: idSchema, purpose: idSchema, identifiers: z.strictObject({ email: digestSchema }), identifierDigests: z.strictObject({ email: digestSchema }) });
+export const requestSchema = z.strictObject({ context: serviceContextSchema,
+  event: eventSchema, grant: measurementGrantSchema, deliveryId: idSchema });
 export const capiConfigurationSchema = configurationSchema.extend({ accountId: vendorId, mode: z.literal("production-server"),
   destination: idSchema, purpose: idSchema, payloadSchema: idSchema, pixelId: vendorId, pixelAccountId: vendorId,
   definition: z.strictObject({ id: idSchema, actionSource: z.literal("OFFLINE"), eventName: z.literal("SIGN_UP") }) });

@@ -7,32 +7,26 @@ export const campaignDeploymentPlanSchema = z.never();
 interface Input { context: CallContext; operationId: string; plan: unknown; dependencies: VkDependencies }
 
 /** Hold paused creation before credentials, checkpoints or egress; no active-then-pause fallback.
- * @param required - Owning job's input; plan and checkpoint stay opaque and unused.
- * @param optional - Caller cancellation.
  * @returns Cancelled if aborted, otherwise unavailable; never a receipt.
- * @example await deployCampaignPaused({ context, operationId, plan, dependencies, checkpoint })
  * @complexity O(1) time/space; zero I/O and zero retries.
  */
-export function deployCampaignPaused(required: Input & { checkpoint: unknown }, optional?: CallOptions): Promise<Outcome<never>> {
-  return Promise.resolve(deploymentHold({ dependencies: required.dependencies }, optional));
+export function deployCampaignPaused(_required: Input & { checkpoint: unknown }, optional?: CallOptions): Promise<Outcome<never>> {
+  return Promise.resolve(deploymentHold(optional));
 }
 
 /** Hold readback until scoped hierarchy and non-serving response contracts are verified.
- * @param required - Saved job input; references remain caller-owned and unchanged.
- * @param optional - Caller cancellation.
  * @returns Cancelled or unavailable; no invented verification or read/write dispatch.
- * @example await readCampaignDeployment({ context, operationId, plan, references, dependencies })
  * @complexity O(1) time/space; zero I/O and zero retries.
  */
-export function readCampaignDeployment(required: Input & { references: unknown }, optional?: CallOptions): Promise<Outcome<never>> {
-  return Promise.resolve(deploymentHold({ dependencies: required.dependencies }, optional));
+export function readCampaignDeployment(_required: Input & { references: unknown }, optional?: CallOptions): Promise<Outcome<never>> {
+  return Promise.resolve(deploymentHold(optional));
 }
 
 /** Cancellation precedes the operation evidence hold; no input payload is read.
  * @returns A fixed, non-retryable failure without secrets or provider content.
  * @complexity O(1) time/space; no I/O.
  */
-function deploymentHold(_required: { dependencies: VkDependencies }, optional?: CallOptions): Outcome<never> {
+function deploymentHold(optional?: CallOptions): Outcome<never> {
   const code = optional?.signal?.aborted ? "cancelled" : "unavailable";
   return { ok: false, error: { code, message: "VK request " + code, retryable: false } };
 }

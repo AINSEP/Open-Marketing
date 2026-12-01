@@ -7,23 +7,10 @@ import { Shell } from "../src/app/shell/Shell.js";
 import { useOMChatPane } from "../src/widgets/om-chat/OMChatPane.hooks.js";
 import { useDockDraft } from '../src/widgets/om-chat/dock-draft.hooks.js';
 import { testStudio } from "./support/studio.js";
+import { createHttpStudioApi } from '../src/shared/api/index.js';
+import { testRuntime } from './support/runtime.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
-it("keyboard opens the global panel, Escape closes it, and focus returns to the FAB", async () => {
-  const host = testStudio();
-  try {
-    const user = userEvent.setup(); render(createElement(Shell, host.props));
-    await screen.findByRole("heading", { name: "Workspace overview", level: 2 });
-    const fab = screen.getByRole("button", { name: "Assistant" });
-    fab.focus(); await user.keyboard("{Enter}");
-    expect(fab.getAttribute("aria-expanded")).toBe("true");
-    expect(document.activeElement).toBe(screen.getByRole("complementary", { name: "Assistant" }));
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
-    await user.keyboard("{Escape}");
-    expect(fab.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(fab);
-  } finally { host.dispose(); }
-});
 it("a sample chat requests native navigation and acknowledges only the rendered canvas", async () => {
   const host = testStudio();
   try {
@@ -59,6 +46,44 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     expect(await screen.findByRole('button', { name: 'Model: Sample Large' })).toBeDefined();
     expect(screen.queryByText(/coming soon/i)).toBeNull();
   } finally { host.dispose(); }
+});
+
+it('Escape closes history and keeps the assistant open', async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup(); render(createElement(Shell, host.props));
+    await user.click(await screen.findByRole('button', { name: 'Assistant' }));
+    const trigger = screen.getByRole('button', { name: 'Chat history' });
+    await user.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{Escape}');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('complementary', { name: 'Assistant' })).toBeTruthy();
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Assistant' }));
+  } finally { host.dispose(); }
+});
+
+it('distinguishes the UTF-8 prompt cap from the JSON body cap in Studio', async () => {
+  const { runtime } = testRuntime();
+  const receipt = { ok: true, value: { runId: 'run', status: 'requested', expiresAt: 2000 } };
+  const wireLimit = { ok: false, error: { code: 'limit_exceeded', message: 'Request body exceeds route limit', retryable: false } };
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json(receipt)).mockResolvedValueOnce(Response.json(receipt))
+    .mockResolvedValueOnce(Response.json(wireLimit, { status: 413 }));
+  const api = createHttpStudioApi({ baseUrl: 'https://fixture.test', runtime, fetch, observer: { observe() {} } });
+  const start = (input: { text: string }) => api.start({ message: { id: 'msg', role: 'user', text: input.text }, signal: runtime.abort().signal });
+  const promptError = { ok: false, error: { code: 'invalid_input', message: 'Prompt must contain text and be at most 65,536 UTF-8 bytes.', retryable: false } };
+  expect(await start({ text: '界'.repeat(21846) })).toEqual(promptError);
+  expect(await start({ text: ' \n ' })).toEqual(promptError);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await start({ text: 'a'.repeat(65536) })).toEqual(receipt);
+  expect(await start({ text: '😀'.repeat(16384) })).toEqual(receipt);
+  expect(await start({ text: '\n'.repeat(65535) + 'a' })).toEqual(wireLimit);
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 
 it('loads the chosen server conversation into Jini and uses server model choices with the existing settings write', async () => {

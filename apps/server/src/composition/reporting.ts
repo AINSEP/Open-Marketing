@@ -8,6 +8,7 @@ import { campaignResults, createSqlMetricsRepo, metricSyncRequestSchema, syncMet
 import type { LeadsService } from '@open-marketing/leads';
 import { digestArguments } from '@open-marketing/safety';
 import type { HttpEffects } from '../inbound/http.js';
+import type { EgressAttempt } from './egress-lane.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
@@ -116,11 +117,11 @@ export function bindReporting(required: {
         },
         /** Abort at 25 s inside the 30 s job lease; host execution honors the signal and
          * syncMetrics rejects late responses before append. Always release the injected timer. */
-        async sync(input: { context: CallContext; request: MetricSyncRequest }, options?: CallOptions): Promise<Outcome<MetricSyncReceipt>> {
+        async sync(input: { context: CallContext; request: MetricSyncRequest; egress?: EgressAttempt }, options?: CallOptions): Promise<Outcome<MetricSyncReceipt>> {
             return withDeadline({ schedule: required.schedule, work: async ({ signal }) => {
-                const result = await syncMetrics({ ...input, repo, clock: required.clock, report: (call, callOptions) => {
+                const result = await syncMetrics({ context: input.context, request: input.request, repo, clock: required.clock, report: (call, callOptions) => {
                     if (!required.host) return Promise.resolve(localFailure({ code: 'unavailable', message: 'Reporting host unavailable' }));
-                    return required.host.invokeCapability({ ...call, context: input.context, pluginId: input.request.pluginId, capabilityId: 'report.metrics.v1' }, callOptions);
+                    return required.host.invokeCapability({ ...call, context: input.context, pluginId: input.request.pluginId, capabilityId: 'report.metrics.v1', egress: input.egress }, callOptions);
                 } }, { ...options, signal, observer: required.observer });
                 if (result.ok && input.request.input.grain === 'campaign') {
                     const { pluginId, connectionId, accountId } = input.request;

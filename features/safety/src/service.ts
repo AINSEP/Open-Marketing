@@ -141,7 +141,7 @@ async function dispatchLocked<T>(required: { runtime: Runtime; context: CallCont
  const frozen = freezeJson({ value: structuredClone(parsed.data) });
  const validated = validateEffect({ request: stripDispatch({ request: frozen }) });
  if (!validated.ok) return validated;
- const lock = await required.runtime.dependencies.accountLocks.acquire({ context: required.context, accountId: frozen.generation ? GENERATION_LOCK_KEY : frozen.envelope.accountId ?? `connection:${frozen.envelope.connectionId}` }, optional);
+ const lock = await required.runtime.dependencies.accountLocks.acquire({ purpose: "dispatch", context: required.context, accountId: frozen.generation ? GENERATION_LOCK_KEY : frozen.envelope.accountId ?? `connection:${frozen.envelope.connectionId}` }, optional);
  if (!lock.ok) return lock;
  try {
   const permit = await admit({ runtime: required.runtime, context: required.context, request: frozen }, optional);
@@ -230,7 +230,7 @@ export function createSafetyService(required: Dependencies, optional: Options = 
 /** Halt commits locally under the transport barrier. Later audit failure never clears the durable halt. @complexity O(1) queue plus bounded transaction. */
 async function haltLocked(required: { runtime: Runtime; context: CallContext; adAccountId: string }, optional?: CallOptions): Promise<Outcome<import("./types.js").HaltReceipt>> {
  if (!idSchema.safeParse(required.adAccountId).success || !validContext({ context: required.context, ownerOnly: true })) return failure({ message: "Halt requires scoped owner" });
- const lock = await required.runtime.dependencies.accountLocks.acquire({ context: required.context, accountId: required.adAccountId }, optional);
+ const lock = await required.runtime.dependencies.accountLocks.acquire({ purpose: "halt", context: required.context, accountId: required.adAccountId }, optional);
  if (!lock.ok) return lock;
  try {
   const halted = await required.runtime.dependencies.repo.halt({ context: required.context, adAccountId: required.adAccountId }, optional);
@@ -274,7 +274,7 @@ async function settleLocked(required: { runtime: Runtime; context: ServiceContex
 }
 /** One generation barrier covers reservations, settings and actual-charge observations for a scope. @complexity O(1) queue plus bounded injected operation. */
 async function allowanceBarrier<T>(required: { runtime: Runtime; context: CallContext; execute: () => Promise<Outcome<T>> }, optional?: CallOptions): Promise<Outcome<T>> {
- const lock = await required.runtime.dependencies.accountLocks.acquire({ context: required.context, accountId: GENERATION_LOCK_KEY }, optional);
+ const lock = await required.runtime.dependencies.accountLocks.acquire({ purpose: "dispatch", context: required.context, accountId: GENERATION_LOCK_KEY }, optional);
  if (!lock.ok) return lock;
  try { return await required.execute(); }
  finally {

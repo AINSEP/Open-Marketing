@@ -4,7 +4,6 @@ import { dirname, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '../..');
 
-/** Build declared agent-plugin packages in order; stop on the first failure. */
 for (const manifestPath of globSync('content/agent-plugins/*/package.json', { cwd: root }).sort()) {
  const manifest = JSON.parse(readFileSync(resolve(root, manifestPath), 'utf8'));
  if (typeof manifest.scripts?.build !== 'string') continue;

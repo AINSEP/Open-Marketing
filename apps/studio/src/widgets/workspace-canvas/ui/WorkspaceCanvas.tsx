@@ -35,10 +35,6 @@ function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasPr
       content: canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" /> },
   ]} />;
 }
-/** Activity slot for the shell integrator; alerts are supplied to their own tab separately. */
-export function ActivityEvidence(props: WorkspaceCanvasProps): ReactElement {
-  return <WorkspaceCanvas {...props} />;
-}
 function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly target: Exclude<NavigationTarget, "workspaces"> }): ReactElement {
   switch (props.target) {
     case "creative":

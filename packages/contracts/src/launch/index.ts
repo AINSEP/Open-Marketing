@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { callContextSchema, digestSchema, idSchema, moneySchema, scopeSchema, timeWindowSchema } from "../values/index.js";
+import { callContextSchema, digestSchema, idSchema, moneySchema, scopeSchema, timeWindowSchema, validTimezone } from "../values/index.js";
 import type { CallContext, Outcome } from "../values/index.js";
 import type { PluginCapabilityDependencies } from "../capabilities/index.js";
 
@@ -65,9 +65,4 @@ function boundLaunchJson(required: { value: unknown; context: z.RefinementCtx })
   } catch { /* Cycles and non-JSON values are invalid boundary input. */ }
   required.context.addIssue({ code: "custom", message: "Launch must be JSON of at most 64 KiB" });
   return z.NEVER;
-}
-/** Pure timezone validity check; constant bounded work, no clock reads. */
-function validTimezone({ value }: { value: string }): boolean {
-  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
-  catch { return false; }
 }
