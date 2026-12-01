@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "meta-ads",
   "version": "0.1.0",
-  "description": "Meta paused campaign deployment, status and account discovery; activation, publishing and conversions remain unadmitted.",
+  "description": "Meta paused deployment, live campaign controls, status and account discovery.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
@@ -128,18 +128,28 @@
           "capabilityId": "campaign.activate-exact.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "ce052214ff285af7b9ee97f3e7b172b4cdcc75991d808c8ff734dadc25ceb624",
-          "admitted": false,
+          "schemaFingerprint": "13a77f7068d61c623f7edf1b90d89f661f4c144b4a29c69619e64a9718a85119",
+          "admitted": true,
           "effects": [
             "ad_spend"
+          ]
+        },
+        {
+          "capabilityId": "campaign.cut.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "13a77f7068d61c623f7edf1b90d89f661f4c144b4a29c69619e64a9718a85119",
+          "admitted": true,
+          "effects": [
+            "write"
           ]
         },
         {
           "capabilityId": "campaign.stop-only.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "dc0db6251abe0e0c0fab19601fa4b6bbe36c5c1fd7ce77b0da2ba1b07050ea7f",
-          "admitted": false,
+          "schemaFingerprint": "13a77f7068d61c623f7edf1b90d89f661f4c144b4a29c69619e64a9718a85119",
+          "admitted": true,
           "effects": [
             "halt_stop"
           ]
@@ -148,8 +158,8 @@
           "capabilityId": "campaign.limit-readback.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "b989c774a672f5c890be9afc55640d23861167f726e1165e721792f1996f35c0",
-          "admitted": false,
+          "schemaFingerprint": "13a77f7068d61c623f7edf1b90d89f661f4c144b4a29c69619e64a9718a85119",
+          "admitted": true,
           "effects": [
             "read"
           ]
@@ -238,7 +248,7 @@
           "capabilityId": "report.metrics.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "aca9939c1ac388efad38cb7e9f8e3cd2d81cf292e445f73b2cbad25afc04bc20",
+          "schemaFingerprint": "8efd08369be21286ea83383a518885b27b6ae535ffb1f82bcacc0af4d79939de",
           "admitted": true,
           "effects": [
             "read"
@@ -248,7 +258,7 @@
           "capabilityId": "campaign.status.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "aca9939c1ac388efad38cb7e9f8e3cd2d81cf292e445f73b2cbad25afc04bc20",
+          "schemaFingerprint": "8efd08369be21286ea83383a518885b27b6ae535ffb1f82bcacc0af4d79939de",
           "admitted": true,
           "effects": [
             "read"
@@ -258,7 +268,7 @@
           "capabilityId": "tracking.tag.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "aca9939c1ac388efad38cb7e9f8e3cd2d81cf292e445f73b2cbad25afc04bc20",
+          "schemaFingerprint": "8efd08369be21286ea83383a518885b27b6ae535ffb1f82bcacc0af4d79939de",
           "admitted": false,
           "effects": [
             "read"
