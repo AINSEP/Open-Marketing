@@ -13,7 +13,7 @@ import { createCheckedSqliteClient, createSqlitePool, withTransaction, type PgOb
  * @complexity O(1) construction; operation cost is the supplied bounded SQL work.
  */
 export function bindServerDatabase(required: { native: Database.Database; observer: ObserverPort; context: CallContext }) {
-    const kernel = sqliteKernel(createCheckedSqliteClient({ database: required.native }));
+    const kernel = sqliteKernel({ source: createCheckedSqliteClient({ database: required.native }) });
     const pool = createSqlitePool({ database: required.native, kernel });
     const observe: PgObserver = event => required.observer.observe({ operation: `server.db.${event.operation}`, outcome: event.errorClass ? `${event.status}.${event.errorClass}` : event.status,
         correlationId: required.context.correlationId, traceId: required.context.traceId });

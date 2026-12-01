@@ -23,8 +23,8 @@
     "om:serve": "pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... build && pnpm om:build-plugins && node apps/server/dist/composition/serve.js"
   },
   "devDependencies": {
-    "@jini-ai/mcp": "0.6.23",
-    "@jini-ai/platform": "0.6.23",
+    "@jini-ai/mcp": "0.7.4",
+    "@jini-ai/platform": "0.7.4",
     "@open-marketing/contracts": "workspace:*",
     "zod": "4.1.13",
     "@typescript-eslint/parser": "8.48.1",

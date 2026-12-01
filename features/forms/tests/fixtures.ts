@@ -152,7 +152,7 @@ export function createFixture(required: { kind: "memory" | "sql" }): Fixture {
   const fixture: Fixture = {
     get unitOfWork() { return binding.unitOfWork; }, get publications() { return binding.publications; }, get receipts() { return binding.receipts; }, get subjects() { return binding.subjects; },
     get definitions() { return binding.definitions; }, get submissions() { return binding.submissions; }, jobs, acceptance,
-    service(overrides = {}) { return createFormsService({ ...binding, jobs, acceptance, clock, ids, ...overrides }); },
+    service(overrides = {}) { return createFormsService({ ...binding, jobs, acceptance, clock, ids, crypto: globalThis.crypto, ...overrides }); },
     worker(input) { return acceptFormSubmission({ ...binding, acceptance, context, submissionId: input.receipt.submissionId, publicationId: input.receipt.publicationId }); },
     async prepare(input) {
       await binding.unitOfWork.transaction({ work: async ({ session }) => {

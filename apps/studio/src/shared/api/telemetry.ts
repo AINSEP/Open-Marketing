@@ -1,7 +1,7 @@
 /** Local best-effort telemetry. No SDK, provider configuration, queue, or module state. */
 import { approvalResponseSchema, captureEventSchema } from '@open-marketing/contracts';
 import type { ApprovalResponse, Outcome } from '@open-marketing/contracts';
-import type { ObservabilityPort } from '@jini-ai/diagnostics/observability';
+import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { StudioApiPort, StudioRuntime, StudioTrace, StudioTrack } from './types.js';
 
 /** Diagnostic dependencies may throw; they must never replace or repeat application work. */

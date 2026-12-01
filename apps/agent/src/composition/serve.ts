@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
-import { spawn } from 'node:child_process';
 import * as attachmentFiles from 'node:fs/promises';
-import { createNativeAgentRuntime, resolveModelForLaunch, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
+import { createAgentRuntimeBindings, createNativeAgentRuntime, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
+import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
+import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
+import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
+import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
 import { createCliRuntime } from '../runtime/cli.js';
 import { prepareCliBridge } from '../runtime/cli-bridge.js';
@@ -64,6 +68,17 @@ function createContextClient(required: { config: Configuration; fetch: typeof fe
     };
 }
 
+/** Supply Jini's Node executor with the host's selected environment and OS ports. */
+export function createNodeCliExecutorPorts(required: { hostEnv: NodeJS.ProcessEnv }): AgentExecutorRuntimePorts {
+    return {
+        spawn: nodeSpawnPort,
+        processes: createProcessControlPort({ functions: { listProcessSnapshots, stopProcesses, waitForProcessExit } }),
+        fileLock: createFileLockPort({ withFileLock }),
+        writer: createAtomicWriterPort({ backupOriginalOnce, writeFileAtomicAsync, writeJsonFileAtomicAsync }),
+        commandShell: nodeCommandShell({ env: required.hostEnv }),
+    };
+}
+
 /** Compose one sandbox instance, verify the assigned instance on every run, and reap on signals. */
 async function main(): Promise<void> {
     const config = parseAgentEnvironment({ env: process.env });
@@ -80,7 +95,8 @@ async function main(): Promise<void> {
     const modelClient = createOmModelClient({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch, observer,
         deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
             return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } });
-    const cli = createCliRuntime({ native, lifecycle, attachmentFiles, cwd: process.cwd(), system: modelClient.system, resolveModel: (input, options) => resolveModelForLaunch(input, { ...options, deps: getRuntimeModelDiscoveryDeps({ state: native.state }) }), createExecutor: createAgentExecutor, spawn,
+    const cli = createCliRuntime({ native, lifecycle, attachmentFiles, cwd: process.cwd(), system: modelClient.system, createExecutor: createAgentExecutor,
+        agentRuntime: createAgentRuntimeBindings({ runtime: native }), executorRuntime: createNodeCliExecutorPorts({ hostEnv: native.hostEnv }),
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
     const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli });
     const runtimes = new Map<string, typeof sandbox | typeof model>();

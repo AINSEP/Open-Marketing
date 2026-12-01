@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createStudioApp } from '../src/composition/index.js';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { createNoopObservabilityPort } from '@jini-ai/diagnostics/observability';
+import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { captureEventSchema } from '@open-marketing/contracts';
 import type { CaptureEvent, Outcome } from '@open-marketing/contracts';
 import { createHttpStudioApi, createSampleStudioApi, instrumentStudioApi } from '../src/shared/api/index.js';

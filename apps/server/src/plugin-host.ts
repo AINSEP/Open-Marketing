@@ -2,7 +2,8 @@
 import { createPluginContributionCapture, PluginConflictError, pluginCapabilitySet, resolvePluginConflicts,
     setPluginEnabled, uninstallPlugin, validateBrowserProviders } from '@jini-ai/plugins/host';
 import type { CapabilityScopedSdkCoreDeps, ManifestHostPorts, PluginActivationRepoPort,
-    PluginContributionRegistry, PluginDiscoveryRecord, PluginManifest, PluginSdk, PluginTierPolicy, AdmittedBrowserProvider } from '@jini-ai/plugins/host';
+    PluginContributionRegistry, PluginDiscoveryRecord, PluginManifest, PluginTierPolicy, AdmittedBrowserProvider } from '@jini-ai/plugins/host';
+import type { PluginSdk } from '@jini-ai/core/contracts/plugin-sdk';
 import { discoverPlugins, installSitePlugin, loadPlugin, PluginInstallError, previewSitePluginInstall, siteEntryPath, verifyPluginSnapshotIntegrity } from '@jini-ai/plugins/host/node';
 import type { VerifyDigestPort } from '@jini-ai/plugins/host';
 import type { CallContext } from '@open-marketing/contracts';

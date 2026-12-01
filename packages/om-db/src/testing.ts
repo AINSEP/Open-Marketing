@@ -28,7 +28,7 @@ export function createSqliteFixture(required: { migrations: readonly string[] },
     try {
         native.pragma('foreign_keys = ON');
         for (const sql of required.migrations) native.exec(sql);
-        const kernel = sqliteKernel(createCheckedSqliteClient({ database: native }));
+        const kernel = sqliteKernel({ source: createCheckedSqliteClient({ database: native }) });
         const pool = createSqlitePool({ database: native, kernel });
         let tail: Promise<unknown> = Promise.resolve();
         const database: SqlSession = {

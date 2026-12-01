@@ -1,7 +1,7 @@
 /** Server-owned request evidence. No agent-supplied number can establish a charge. */
 import { z } from 'zod';
 import { sql } from 'kysely';
-import type { StorageKernel } from '@jini-ai/db/kernel';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { AssistantUsage, ModelProvider, RunGrantMetadata } from '@open-marketing/contracts';
 import { decimalToMicros, reportedUsageSchema } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
@@ -47,7 +47,7 @@ export async function appendUsage(required: { db: CampaignSqlPort; grant: RunGra
  if (written.rowCount !== 1) throw new Error('Model request limit reached');
 }
 /** One scoped conversation-prefix query; CLI reports remain separate from charge evidence. */
-export async function readUsage(required: { kernel: Pick<StorageKernel<unknown>, 'query'>; runId: string; ownerId: string; workspaceId: string }): Promise<AssistantUsage> {
+export async function readUsage(required: { kernel: Pick<KyselyKernel<unknown>, 'query'>; runId: string; ownerId: string; workspaceId: string }): Promise<AssistantUsage> {
  const rows = await required.kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, json_extract(r.settings_json,'$.settings.mode') AS mode,
  COUNT(CASE WHEN u.kind='intent' THEN 1 END) AS intents, COUNT(CASE WHEN u.kind='completion' THEN 1 END) AS receipts,
  COUNT(json_extract(u.evidence_json,'$.costUsdMicros')) AS priced, SUM(u.input_tokens) AS input_tokens, SUM(u.output_tokens) AS output_tokens,

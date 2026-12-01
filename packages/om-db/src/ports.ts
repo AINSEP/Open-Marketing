@@ -1,4 +1,4 @@
-import type { StorageKernel } from '@jini-ai/db/kernel';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
 
 /** Minimal result shape compatible with node-postgres, without a driver dependency. */
 export interface QueryResult<Row extends Record<string, unknown> = Record<string, unknown>> {
@@ -23,7 +23,7 @@ export interface PgClient extends PgQueryable {
 /** Caller owns pool construction, connection timeout, shutdown and credentials. */
 export interface PgPool {
     /** Required: composition injects the ONE kernel shared with Jini repositories. */
-    kernel?: StorageKernel<unknown>;
+    kernel?: KyselyKernel<unknown>;
     connect(): Promise<PgClient>;
 }
 /** Low-cardinality lifecycle signals. SQL, parameters and driver errors are never emitted. */

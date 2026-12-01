@@ -1,9 +1,9 @@
-import type { UploadMediaDeps, ResolveMediaRenditionDeps, PutBlobInput, BlobStorePort as JiniBlobStorePort } from '@jini-ai/cms/media';
+import type { UploadMediaDeps, ResolveMediaRenditionDeps, UpdateMediaMetadataRequired, PutBlobInput, BlobStorePort as JiniBlobStorePort } from '@jini-ai/cms/media';
 import type { Outcome, CallContext, CallOptions } from '@open-marketing/contracts';
 import type { MediaLibrary, Asset, AssetDetails, AssetCost, AssetImportRequest, AssetQuery, AssetPage, ImportedAsset, PlacementCropRequest, PlacementCrop, ProvenanceLink, ImageInspection } from './types.js';
 
 /** Public upstream dependencies for the feature adapter; no Jini internals or driver types. */
-export type JiniMediaDependencies = UploadMediaDeps & ResolveMediaRenditionDeps;
+export type JiniMediaDependencies = UploadMediaDeps & ResolveMediaRenditionDeps & Pick<UpdateMediaMetadataRequired["deps"], "mediaRepo">;
 /** OM-owned append-only marketing metadata only. Canonical assets/blobs are owned by Jini. */
 export interface MediaRepoPort {
     saveCrop(required: { context: CallContext; crop: PlacementCrop }, optional?: CallOptions): Promise<Outcome<PlacementCrop>>;

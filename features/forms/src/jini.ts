@@ -48,13 +48,19 @@ function rootCause(required: { error: unknown }): unknown {
  * @example submitWithJini({ context, publication, body, attemptId, digest, session, ...ports }); */
 export async function submitWithJini(required: {
   context: CallContext; publication: FormPublication; body: Record<string, unknown>; attemptId: string; digest: string; visitToken?: string;
-  session: SqlSession; definitions: FormDefinitionRepoPort; submissions: FormSubmissionRepoPort; jobs: FormJobsPort; receipts: FormReceiptPort; clock: ClockPort; ids: IdPort;
+  session: SqlSession; definitions: FormDefinitionRepoPort; submissions: FormSubmissionRepoPort; jobs: FormJobsPort; receipts: FormReceiptPort; clock: ClockPort; ids: IdPort; crypto: Parameters<typeof submitForm>[0]["deps"]["crypto"];
 }, optional?: CallOptions): Promise<SubmissionReceipt> {
   let receipt: SubmissionReceipt | undefined;
   const publication = required.publication;
   const body = { ...required.body, om_publication: publication.publicationId, ...(required.visitToken === undefined ? {} : { om_vt: required.visitToken }) };
   await submitForm({ input: { workspaceId: required.context.scope.workspaceId, slug: publication.slug, body, sourceIp: "" }, deps: {
-    definitionRepo: required.definitions, submissionRepo: required.submissions,
+    definitionRepo: required.definitions, crypto: required.crypto,
+    submissionRepo: {
+      findById: input => required.submissions.findById(input),
+      listByDefinition: (input, options) => required.submissions.listByDefinition(input, options),
+      // OM already retains the publication snapshot. Keep the persisted answers within the original bound.
+      create: ({ evidence: _evidence, ...record }) => required.submissions.create(record),
+    },
     clock: { nowMs: () => required.clock.now({}) }, idGen: { newId: () => idSchema.parse(required.ids.next({})) },
     rateLimiter: { check: () => ({ allowed: true }) }, logger: { warn() {} }, dispatcher: { async dispatch() {} },
     // Scalar-only Jini writes are awaited inside the caller's already-open root transaction.

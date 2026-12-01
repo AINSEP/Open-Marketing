@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { mcpUiSurfaceFrameSchema, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
 import { createDomPageDriver } from '@jini-ai/agentic/dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
-import { isValidElementHandle, PAGE_CAPABILITIES, resolveHandleSelector } from '@jini-ai/agentic';
+import { executePageCapability, PAGE_CAPABILITIES } from '@jini-ai/agentic';
+import { isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent-handles';
 import type { PageDriver } from '@jini-ai/agentic';
 import { createPageEffects } from './page-effects.js';
 import type { PageEffectsRequired } from './page-effects.js';
@@ -103,7 +104,11 @@ export function bindPageActions(required: {
         source.addEventListener('error', () => { if (currentSource === source) sessionId = undefined; });
         return source;
     } };
-    const bridge = createFrontendSessionBridge(transport, { pageDriver: required.driver,
+    const bridge = createFrontendSessionBridge(transport, {
+        page: {
+            capabilityIds: PAGE_CAPABILITIES.map(capability => capability.id),
+            execute: (input, options) => executePageCapability({ ...input, driver: required.driver }, options),
+        },
         onError: error => {
             required.onError({ error });
             if (recovery.signal.aborted || reconnecting) return;

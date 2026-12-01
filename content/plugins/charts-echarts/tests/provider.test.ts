@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createChartProviderRegistry, type ChartSpec } from '@jini-ai/ui/charts';
+import { createChartProviderRegistry } from '@jini-ai/ui/charts';
+import type { ChartSpec } from '@jini-ai/core/contracts/charts';
 import { mountChart } from '@jini-ai/ui/charts/browser';
 import { ChartProviderError, mount } from '../src/provider.js';
 

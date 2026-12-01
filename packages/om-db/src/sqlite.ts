@@ -1,5 +1,5 @@
 import type { UnitOfWork } from '@open-marketing/contracts';
-import type { SqliteClient, SqliteStatement } from '@jini-ai/db/sqlite';
+import type { SqliteClient, SqliteStatement } from '@jini-ai/core/contracts/storage';
 import type { SqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { withTransaction } from './transaction.js';
 import type Database from 'better-sqlite3';
@@ -89,7 +89,7 @@ function checkedStatement(required: { statement: Database.Statement }): SqliteSt
 
 /** Wrap a server-owned handle for Jini without opening/closing it. OM and Kysely share checked integers.
  * exec/prepare/pragma/backup implement the foreign SqliteClient ABI. Transaction control stays in Jini.
- * @example const kernel = sqliteKernel(createCheckedSqliteClient({ database }));
+ * @example const kernel = sqliteKernel({ source: createCheckedSqliteClient({ database }) });
  * @returns An inert native-client adapter; close is a no-op because composition owns the handle.
  * @throws PgFoundationError for unsafe integers or failed transaction control, preserving native causes.
  * @complexity O(1) factory space; statement decoding is proportional to returned cells.

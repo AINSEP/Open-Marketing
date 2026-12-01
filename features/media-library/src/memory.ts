@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { InMemoryMediaRepo, InMemoryAssetBlobRepo, InMemoryAssetRenditionRepo, InMemoryTransformDefinitionRepo, InMemoryBlobStore, InMemoryImageTransformer, sniffContentType } from '@jini-ai/cms/media';
 import { idSchema, notImplemented, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, ObserverEvent, Scope, ObserverPort } from '@open-marketing/contracts';
@@ -18,7 +19,7 @@ const testScope: Scope = { ownerId: 'owner', workspaceId: 'workspace' };
  * @example createMemoryJiniDependencies({ clock, ids }) @complexity O(1) setup, no effects.
  */
 export function createMemoryJiniDependencies(required: { clock: ClockPort; ids: IdPort }): JiniMediaDependencies {
-  return { mediaRepo: new InMemoryMediaRepo({}), blobRepo: new InMemoryAssetBlobRepo({}), renditionRepo: new InMemoryAssetRenditionRepo({}),
+  return { createHash, mediaRepo: new InMemoryMediaRepo({}), blobRepo: new InMemoryAssetBlobRepo({}), renditionRepo: new InMemoryAssetRenditionRepo({}),
     transformRepo: new InMemoryTransformDefinitionRepo({}), blobStore: new InMemoryBlobStore(), imageTransformer: new InMemoryImageTransformer(),
     clock: { nowMs() { return required.clock.now({}); } }, idGen: { newId() { return required.ids.next({}); } } };
 }

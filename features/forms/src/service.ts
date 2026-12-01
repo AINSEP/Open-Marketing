@@ -24,8 +24,8 @@ function replay(required: { receipt: unknown; digest: string; publicationId: str
 /** Inert service. Publication snapshots append; public writes commit submission/receipt/one job.
  * Acceptance is performed only by the separate worker. Definition factories never start services.
  * O(b + f) bounded validation/render work, fixed submission writes, one bounded list page.
- * @example createFormsService({ definitions, submissions, publications, receipts, unitOfWork, jobs, acceptance, clock, ids }); */
-export function createFormsService(required: { definitions: FormDefinitionRepoPort; submissions: FormSubmissionRepoPort; publications: FormPublicationPort; receipts: FormReceiptPort; unitOfWork: UnitOfWork; jobs: FormJobsPort; acceptance: FormAcceptancePort; clock: ClockPort; ids: IdPort }): FormsService {
+ * @example createFormsService({ definitions, submissions, publications, receipts, unitOfWork, jobs, acceptance, clock, ids, crypto }); */
+export function createFormsService(required: { definitions: FormDefinitionRepoPort; submissions: FormSubmissionRepoPort; publications: FormPublicationPort; receipts: FormReceiptPort; unitOfWork: UnitOfWork; jobs: FormJobsPort; acceptance: FormAcceptancePort; clock: ClockPort; ids: IdPort; crypto: Parameters<typeof submitWithJini>[0]["crypto"] }): FormsService {
   return {
     publish(input, optional) { return formsBoundary<FormPublication>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });

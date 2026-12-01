@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { createRecentEvents } from '../src/recent-events.js';
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createDurableRunStore, createChatRunLedger } from '@jini-ai/chat/store/runtime';
-import type { StorageKernel } from '@jini-ai/db/kernel';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { uploadMedia } from '@jini-ai/cms/media';
 import { createMemoryJiniDependencies, createMemoryJiniMedia, createMemoryMediaRepo, createMemoryMediaAudit, createMemoryGuardedAssetImport, createMemoryImageTransform, createMediaLibrary } from '@open-marketing/media-library';
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
@@ -431,11 +431,11 @@ it.each([
 /** Existing real SQLite/Jini acceptance plus canonical memory media; no process/model effects. */
 async function attachmentRunFixture() {
     const f = await ownerFixture({});
-    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
-    const kernel = f.db.kernel as unknown as StorageKernel<AssistantDatabase>;
+    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0008_chat_store_compatibility.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
+    const kernel = f.db.kernel as unknown as KyselyKernel<AssistantDatabase>;
     const conversations = createConversations({ kernel, ids: f.ids, observer: f.observer,
         db: { query: input => f.db.unit.transaction({ work: ({ session }) => session.query(input) }) },
-        stores: ({ scope }) => createSqliteChatStore({ kernel, scope }, { clock: { nowMs: () => 1000 } }),
+        stores: ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
         integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
     const deps = createMemoryJiniDependencies({ clock: f.clock, ids: f.ids });
     const media = createMediaLibrary({ media: createMemoryJiniMedia({ scope: f.context.scope, dependencies: deps }),

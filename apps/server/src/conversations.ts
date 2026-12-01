@@ -1,7 +1,7 @@
 import { z } from 'zod';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
 import { deriveConversationTitle } from '@jini-ai/chat';
-import type { ChatStore, ChatStoreFactory, ChatConversation } from '@jini-ai/chat/store';
+import type { ChatHistoryStore, ChatStore, ChatStoreFactory, ChatConversation } from '@jini-ai/chat/store';
 import { assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
@@ -11,10 +11,12 @@ import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog 
 import { readUsage } from './model-usage.js';
 import { localFailure } from './composition/local-auth.js';
 
+type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
+
 /** History/settings are owner HTTP capabilities, not recursive agent tools. */
 export interface Conversations {
  usage(required: { context: CallContext; runId: string }): Promise<Outcome<AssistantUsage>>;
- store(required: { context: CallContext }): ChatStore;
+ store(required: { context: CallContext }): ConversationStore;
  rename(required: { context: CallContext; conversationId: string; title: string }): Promise<Outcome<ConversationSummary>>;
  delete(required: { context: CallContext; conversationId: string }): Promise<Outcome<{ deleted: true }>>;
  create(required: { context: CallContext }): Promise<Outcome<ConversationSummary>>;
@@ -25,7 +27,7 @@ export interface Conversations {
  setSettings(required: { context: CallContext; settings: AssistantSettings }): Promise<Outcome<AssistantSettingsStatus>>;
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }): Promise<Outcome<AssistantContext>>;
 }
-interface Dependencies { cliInventory?: CliInventoryReader; stores: ChatStoreFactory; db: CampaignSqlPort; kernel: Parameters<typeof readUsage>[0]['kernel']; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+interface Dependencies { cliInventory?: CliInventoryReader; stores(required: Parameters<ChatStoreFactory>[0]): ConversationStore; db: CampaignSqlPort; kernel: Parameters<typeof readUsage>[0]['kernel']; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 function modelChoices(required: { declaration?: ModelProvider }) {
  return (required.declaration?.models ?? []).map(model => ({ id: model.id, label: model.label.slice(0, 80), reasoning: model.efforts.map(({ id, label }) => ({ id, label: label.slice(0, 80) })) }));
@@ -44,7 +46,7 @@ export async function nameConversation(required: { store: Pick<ChatStore, 'renam
  return await store.rename({ id: conversation.id, title }, { source: 'generated' }) ?? conversation;
 }
 /** Chats saved before naming existed take their name from their first stored user message. */
-async function namedFromHistory(required: { store: ChatStore; conversation: ChatConversation }): Promise<ChatConversation> {
+async function namedFromHistory(required: { store: ConversationStore; conversation: ChatConversation }): Promise<ChatConversation> {
  const { store, conversation } = required;
  if (conversation.titleSource !== 'fallback' && conversation.title) return conversation;
  const page = await store.pageMessages({ conversationId: conversation.id }, { limit: 8 });
@@ -66,7 +68,7 @@ export async function conversationBoundary<T>(required: { context: CallContext; 
  * @complexity Bounded pages (<=100), model context <=40 messages/128 KiB; no key reads.
  */
 export function createConversations(required: Dependencies): Conversations {
- const store = (input: { context: CallContext }): ChatStore => required.stores({ scope: { scopeId: input.context.scope.workspaceId, ownerKind: 'user', ownerId: input.context.scope.ownerId } });
+ const store = (input: { context: CallContext }): ConversationStore => required.stores({ scope: { scopeId: input.context.scope.workspaceId, ownerKind: 'user', ownerId: input.context.scope.ownerId } });
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  async function settings(input: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>> {
   return boundary({ ...input, operation: 'assistant.settings.read', work: async () => {
@@ -103,7 +105,7 @@ export function createConversations(required: Dependencies): Conversations {
     const text = z.string().trim().min(1).max(200).safeParse(input.query.query);
     if (!text.success) return localFailure({ code: 'invalid_input', message: 'Search must be 1–200 characters' });
     if (!owned.history) return localFailure({ message: 'History search unavailable' });
-    const items = await owned.history.list({}, { query: text.data, limit: input.query.limit });
+    const { items } = await owned.history.list({}, { query: text.data, limit: input.query.limit });
     return parseBoundary({ schema: conversationListSchema, input: { items: items.map(conversation => summary({ conversation })), cursor: null } });
    }
    const page = await owned.pageConversations({}, input.query);
