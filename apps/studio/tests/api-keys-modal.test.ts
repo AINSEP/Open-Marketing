@@ -1,0 +1,157 @@
+/** @vitest-environment jsdom */
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { AddonSummary, CredentialCard, IntegrationSummary } from '@open-marketing/contracts';
+import type { StudioApiPort } from '../src/shared/api/index.js';
+import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
+import { testStudio } from './support/studio.js';
+
+afterEach(() => {
+  cleanup();
+  for (const method of ['showModal', 'close']) Reflect.deleteProperty(HTMLDialogElement.prototype, method);
+});
+
+function plugin(required: { id: string; name: string; enabled?: boolean }): AddonSummary {
+  return { ...required, enabled: required.enabled ?? true, kind: 'agent-plugin', version: '1', revision: '1', description: '' };
+}
+function card(required: { id: string; kind: CredentialCard['saveKind'] }): CredentialCard {
+  const key = required.kind === 'api-key';
+  return { pluginId: required.id, target: required.id, title: 'Connect account', label: key ? 'Account credential' : 'Account sign-in',
+    category: 'Testing', intro: 'Account setup', usedFor: [], helpUrl: 'https://example.test/setup', helpLabel: 'Get credentials',
+    baseUrl: 'https://example.test', actionSupported: true, saveKind: required.kind,
+    ...(key ? { tokenPattern: '^fixture-[a-z]+$', secretFields: [{ name: 'token', label: 'Access key', required: true }] } : {}) };
+}
+
+function stubNativeDialog() {
+  const opener = { element: null as HTMLElement | null };
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) {
+      opener.element = document.activeElement as HTMLElement;
+      this.open = true;
+      this.querySelector('button')?.focus();
+    } },
+    close: { configurable: true, value(this: HTMLDialogElement) {
+      this.open = false;
+      opener.element?.focus();
+    } },
+  });
+}
+
+it('opens from chat, lists enabled credentials, validates and saves through tokenPaste, and never renders the secret', { timeout: 15_000 }, async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const secret = 'fixture-privatekey';
+  const plugins = [
+    plugin({ id: 'oauth-fixture', name: 'Alpha account' }),
+    plugin({ id: 'key-fixture', name: 'Zulu account' }),
+    plugin({ id: 'disabled-fixture', name: 'Disabled account', enabled: false }),
+    plugin({ id: 'no-credentials', name: 'No credentials' }),
+  ];
+  const connections: IntegrationSummary[] = [{ pluginId: 'oauth-fixture', connectionId: 'oauth-transaction', status: 'saved' }];
+  const addons = host.props.api.addons!;
+  const list: typeof addons.list = async () => ({ ok: true, value: { items: plugins, cursor: null } });
+  const integrations: typeof addons.integrations = async () => ({ ok: true, value: { items: connections, cursor: null } });
+  const oauthStatus = vi.fn<typeof addons.oauthStatus>(async ({ query }) => ({ ok: true, value: {
+    configured: false, connectionsCursor: null,
+    credentialCards: 'pluginId' in query && query.pluginId !== 'no-credentials'
+      ? [card({ id: query.pluginId, kind: query.pluginId === 'oauth-fixture' ? 'oauth' : 'api-key' })] : [],
+    connections: connections.filter(row => 'pluginId' in query && query.pluginId === row.pluginId),
+  } }));
+  const tokenPaste = vi.fn<NonNullable<StudioApiPort['tokenPaste']>>(async () => {
+    connections.push({ pluginId: 'key-fixture', connectionId: 'key-fixture', status: 'saved' });
+    return { ok: true, value: { status: 'saved', pluginId: 'key-fixture', target: 'key-fixture', title: secret, text: secret } };
+  });
+  const api: StudioApiPort = { ...host.props.api, tokenPaste, addons: { ...addons, list, integrations, oauthStatus } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    const trigger = screen.getByRole('button', { name: 'API keys' });
+    const settings = screen.getByRole('button', { name: 'Chat settings' });
+    expect(trigger.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'API keys' });
+    const modal = within(dialog);
+    await modal.findByRole('heading', { name: 'Zulu account' });
+    expect(modal.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Zulu account', 'Alpha account']);
+    expect(modal.queryByText('Disabled account')).toBeNull();
+    expect(modal.queryByText('No credentials')).toBeNull();
+    expect(modal.getByText('Connected')).toBeTruthy();
+    expect(modal.getByRole('link', { name: 'Open Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
+
+    const input = modal.getByLabelText<HTMLInputElement>('Access key');
+    const save = modal.getByRole('button', { name: 'Save' });
+    expect(input.type).toBe('password');
+    fireEvent.change(input, { target: { value: 'wrong-format' } });
+    fireEvent.click(save);
+    expect(modal.getByText('The key does not match the required format.')).toBeTruthy();
+    expect(tokenPaste).not.toHaveBeenCalled();
+
+    tokenPaste.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: secret, retryable: false } });
+    fireEvent.change(input, { target: { value: secret } });
+    fireEvent.click(save);
+    await modal.findByText('Save could not be confirmed. Reopen API keys to check status.');
+    expect(dialog.outerHTML).not.toContain(secret);
+
+    fireEvent.change(input, { target: { value: secret } });
+    fireEvent.click(save);
+    await modal.findByText('Credential saved.');
+    expect(tokenPaste).toHaveBeenCalledWith({ request: { text: secret }, signal: expect.any(AbortSignal) });
+    expect(input.value).toBe('');
+    expect(modal.getByText('Saved')).toBeTruthy();
+    expect(modal.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Alpha account', 'Zulu account']);
+    expect(dialog.outerHTML).not.toContain(secret);
+    expect(oauthStatus.mock.calls.filter(([input]) => 'pluginId' in input.query && input.query.pluginId === 'key-fixture')).toHaveLength(2);
+
+    const pluginsLink = modal.getByRole('link', { name: 'Open Plugins' });
+    pluginsLink.focus();
+    fireEvent.keyDown(pluginsLink, { key: 'Tab' });
+    expect(document.activeElement).toBe(modal.getByRole('button', { name: 'Close API keys' }));
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(screen.queryByRole('dialog', { name: 'API keys' })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  } finally { host.dispose(); }
+});
+
+it('saves declared plugin fields and uses the existing browser sign-in flow', { timeout: 15_000 }, async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const { api: sample, runtime } = host.props;
+  const addons = sample.addons!;
+  const pluginId = 'mixed-fixture', transactionId = 'sign-in-fixture';
+  const plugins = [plugin({ id: pluginId, name: 'Partner account' })];
+  const secretCard: CredentialCard = { ...card({ id: pluginId, kind: 'plugin-secret' }), target: 'settings',
+    label: 'Partner settings', secretFields: [{ name: 'access', label: 'Partner access key', required: true }] };
+  let configured = false;
+  const pluginSecretStatus = vi.fn<typeof addons.pluginSecretStatus>(async () => ({ ok: true, value: { configured } }));
+  const setPluginSecret = vi.fn<typeof addons.setPluginSecret>(async () => {
+    configured = true;
+    return { ok: true, value: { configured } };
+  });
+  const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async () => ({
+    ok: true, value: { status: 'completed', output: { transactionId, authorizationUrl: 'https://example.test/sign-in', expiresAt: runtime.clock.now({}) + 1000 } },
+  }));
+  const oauthStatus: typeof addons.oauthStatus = async ({ query }) => 'pluginId' in query
+    ? { ok: true, value: { configured: false, credentialCards: [secretCard, card({ id: pluginId, kind: 'oauth' })], connections: [], connectionsCursor: null } }
+    : { ok: true, value: { status: 'complete', connection: { pluginId, connectionId: transactionId, status: 'saved' } } };
+  const api: StudioApiPort = { ...sample, tool, addons: { ...addons, oauthStatus, setPluginSecret, pluginSecretStatus,
+    list: async () => ({ ok: true, value: { items: plugins, cursor: null } }) } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
+    const modal = within(screen.getByRole('dialog', { name: 'API keys' }));
+    const input = await modal.findByLabelText<HTMLInputElement>('Partner access key');
+    fireEvent.change(input, { target: { value: 'fixture-value' } });
+    fireEvent.click(modal.getByRole('button', { name: 'Save' }));
+    await modal.findByText('Credential saved.');
+    expect(setPluginSecret).toHaveBeenCalledWith({ request: { pluginId, values: { access: 'fixture-value' } }, signal: expect.any(AbortSignal) });
+    expect(pluginSecretStatus).toHaveBeenCalledTimes(2);
+    expect(input.value).toBe('');
+
+    fireEvent.click(modal.getByRole('button', { name: 'Connect' }));
+    expect(tool).toHaveBeenCalledWith({ call: { name: 'integrations_oauth_start', operationId: expect.any(String), input: { pluginId } }, signal: expect.any(AbortSignal) });
+    expect((await modal.findByRole('link', { name: 'Continue to Partner account' })).getAttribute('href')).toBe('https://example.test/sign-in');
+    fireEvent.click(modal.getByRole('button', { name: 'Check sign-in status' }));
+    expect(await modal.findByText('Connected')).toBeTruthy();
+  } finally { host.dispose(); }
+});
