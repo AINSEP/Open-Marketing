@@ -85,6 +85,38 @@ function observe(required: { observer: ObserverPort; context: CallContext; outco
         correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
     catch { /* Diagnostics cannot change a durable acknowledgement. */ }
 }
+/** Settle reporting through the existing lease and cooldown rules. */
+async function syncReportingClaim(required: ClaimedJob & { outbox: JobRepoPort['outbox']; clock: ClockPort; observer: ObserverPort;
+    reporting: Pick<ReturnType<typeof bindReporting>, 'sync'> }, options?: Parameters<JobHandler['handle']>[1]) {
+    const { context, job, lease, outbox, clock, reporting } = required;
+    const fence = { id: lease.id, tenantId: lease.tenantId, token: lease.leaseToken! };
+    const live = await outbox.beginDispatch({ ...fence, now: clock.now({}) });
+    if (!live || clock.now({}) >= lease.leaseExpiresAt!) return localFailure({ code: 'conflict', message: 'Reporting lease is stale' });
+    const egress: EgressAttempt = { reachedWire: false, refused: false };
+    const result = await reporting.sync({ context, request: metricSyncRequestSchema.parse(job.payload), egress }, options).catch(() => null);
+    observe({ ...required, context, outcome: result?.ok ? 'metrics_stored' : result?.error.code ?? 'reconcile' });
+    const now = clock.now({});
+    const completion = reportingCompletion({ result, egress, now, attempt: lease.attempts });
+    const settled = await outbox.complete({ ...fence, now }, completion);
+    return { ok: true as const, value: settled };
+}
+
+/** Defer an unissued rate-limited read and honor cooldowns on retries after a wire attempt. */
+function reportingCompletion(required: { result: Awaited<ReturnType<ReturnType<typeof bindReporting>['sync']>> | null;
+    egress: EgressAttempt; now: number; attempt: number }): Completion {
+    const { result, egress, now, attempt } = required;
+    if (result?.ok) return { state: 'succeeded' };
+    const code = result?.error.code;
+    const cooldown = egress.cooldownUntil ?? 0;
+    if (code === 'limit_exceeded' && egress.refused && !egress.reachedWire) {
+        return { state: 'deferred', until: cooldown > now ? cooldown : now + retryDelay({ attempt, policy: formRetryPolicy }) };
+    }
+    const retry = ['unavailable', 'expired', 'cancelled', 'limit_exceeded'].includes(code ?? '');
+    const completion = failureCompletion({ kind: !result ? 'unknown' : retry ? 'transient' : 'permanent', attempt, now, policy: formRetryPolicy, idempotent: false });
+    if (code === 'limit_exceeded' && completion.state === 'retry') return { ...completion, availableAt: Math.max(completion.availableAt, cooldown) };
+    return completion;
+}
+
 /** Register at most eight inert handlers in order; throw before polling if registration fails.
  * Unbound email fails permanently without quota reservation; each handler retains its retry policy.
  * @complexity O(1) time and space: at most eight entries, no I/O until dispatch. */
@@ -99,30 +131,8 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
         } },
         ...(reporting ? [{ name: 'measure.sync_metrics',
             async handle(): Promise<TransportResult> { return { kind: 'failure', classification: 'unknown' }; },
-            async handleClaim({ context, job, lease }: ClaimedJob, options?: Parameters<JobHandler['handle']>[1]) {
-                const { outbox, clock } = required;
-                const fence = { id: lease.id, tenantId: lease.tenantId, token: lease.leaseToken! };
-                const live = await outbox.beginDispatch({ ...fence, now: clock.now({}) });
-                if (!live || clock.now({}) >= lease.leaseExpiresAt!) return localFailure({ code: 'conflict', message: 'Reporting lease is stale' });
-                const egress: EgressAttempt = { reachedWire: false, refused: false };
-                const result = await reporting.sync({ context, request: metricSyncRequestSchema.parse(job.payload), egress }, options)
-                    .catch(() => null);
-                const outcome = result?.ok ? 'metrics_stored' : result?.error.code ?? 'reconcile';
-                observe({ ...required, context, outcome });
-                const now = clock.now({});
-                const cooldown = egress.cooldownUntil ?? 0;
-                const code = result && !result.ok ? result.error.code : undefined;
-                const retry = ['unavailable', 'expired', 'cancelled', 'limit_exceeded'].includes(code ?? '');
-                let completion: Completion = result?.ok ? { state: 'succeeded' } : failureCompletion({
-                    kind: !result ? 'unknown' : retry ? 'transient' : 'permanent', attempt: lease.attempts, now, policy: formRetryPolicy, idempotent: false,
-                });
-                if (code === 'limit_exceeded' && egress.refused && !egress.reachedWire) {
-                    completion = { state: 'deferred', until: cooldown > now ? cooldown : now + retryDelay({ attempt: lease.attempts, policy: formRetryPolicy }) };
-                } else if (code === 'limit_exceeded' && completion.state === 'retry') {
-                    completion = { ...completion, availableAt: Math.max(completion.availableAt, cooldown) };
-                }
-                const settled = await outbox.complete({ ...fence, now }, completion);
-                return { ok: true as const, value: settled };
+            handleClaim(input: ClaimedJob, options?: Parameters<JobHandler['handle']>[1]) {
+                return syncReportingClaim({ ...required, ...input, reporting }, options);
             },
         }, { name: 'alerts.weekly_report', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
             const payload = weeklyReportPayloadSchema.parse(input.job.payload);

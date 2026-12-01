@@ -196,7 +196,16 @@ async function nativeExecutor(required: { deps: Dependencies; input: CliInput; l
   try { return await deps.lifecycle.finish(args, options); }
   catch { required.failed({ category: 'cli_failed' }); return { ...started, state: 'failed' }; }
  } };
- const agentRuntime: CreateAgentExecutorOptions['agentRuntime'] = { ...deps.agentRuntime, models: {
+ const agentRuntime: CreateAgentExecutorOptions['agentRuntime'] = { ...deps.agentRuntime, defs: {
+  ...deps.agentRuntime.defs,
+  get(input) {
+   const def = deps.agentRuntime.defs.get(input);
+   const delivery = def?.externalMcpInjection;
+   // Jini 0.7.4 implements these isolated delivery strategies but omits their planRun metadata.
+   if (!def?.mcpHttp || def.mcpIsolation || (delivery !== 'codex-toml' && delivery !== 'claude-mcp-json')) return def;
+   return { ...def, mcpIsolation: { perRun: delivery } };
+  },
+ }, models: {
   ...deps.agentRuntime.models,
   async resolveForLaunch(args, options) {
    const selection = await deps.agentRuntime.models.resolveForLaunch(args, { ...options, signal: input.signal });

@@ -235,7 +235,10 @@ it('enabled package lookup matches installed name and ID', async () => {
     try {
         const files = agentFiles({});
         delete files['skills/fixture-skill/SKILL.md'];
-        files['plugin.json'] = JSON.stringify({ ...JSON.parse(files['plugin.json']), displayName: 'Reporting Companion', description: 'Summarizes saved data.' });
+        const manifest = JSON.parse(files['plugin.json']);
+        manifest.description = 'Summarizes saved data.';
+        manifest.extensions['io.github.ainsep.openmarketing'].displayName = 'Reporting Companion';
+        files['plugin.json'] = JSON.stringify(manifest);
         const dependencies = tools({ addons: f.binding.addons });
         const addon = value({ result: await dependencies.addons.install({ context, request: { upload: filesUpload({ files }) } }) });
         expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toEqual([]);

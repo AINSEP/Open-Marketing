@@ -22,11 +22,24 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { removeStateRoot } from './state-root.js';
 
+async function higgsfieldPackage() {
+  const manifest = JSON.parse(await fs.readFile(new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/plugin.json', import.meta.url), 'utf8'));
+  const overlay = hostOverlaySchema.parse(JSON.parse(await fs.readFile(new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url), 'utf8')));
+  return { manifest, overlay };
+}
+
+it('projects the shipped Jini registry manifest with OM hosted-tool restrictions', async () => {
+  const projected = projectHostManifest(await higgsfieldPackage());
+  expect(projected.extensions).toMatchObject({ 'io.github.ainsep.openmarketing': {
+    servers: { higgsfield: { authMode: 'oauth', riskHints: { job_status: ['read'] },
+      argumentConstraints: { generate_image: { path: ['params', 'count'], equals: 1 } }, unavailableTools: { generate_video: expect.any(String) } } },
+  } });
+});
+
 /** Use the shipped registry manifest and OM overlay with a synthetic OAuth inventory and bounded HTTP. */
 async function higgsfieldFixture() {
   const f = federationFixture();
-  const manifest = JSON.parse(await fs.readFile(new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/plugin.json', import.meta.url), 'utf8'));
-  const overlay = hostOverlaySchema.parse(JSON.parse(await fs.readFile(new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url), 'utf8')));
+  const { manifest, overlay } = await higgsfieldPackage();
   const connection = { ...f.connection, pluginId: 'higgsfield-media', connectionId: 'hosted:higgsfield', credentialConnectionId: undefined,
     server: { type: 'streamable-http' as const, url: 'https://fixture.invalid/mcp' } };
   const agent: CallContext = { ...f.context, principal: { kind: 'agent', agentInstanceId: 'fixture-agent', runId: 'fixture-run' }, runId: 'fixture-run', traceId: 'agent-trace' };
@@ -38,12 +51,12 @@ async function higgsfieldFixture() {
   const terminal = { content: [{ type: 'text', text: 'Job succeeded' }, { type: 'resource_link', name: 'Image', uri, mimeType: 'image/png' }] };
   const calls: { tool: string; arguments: unknown }[] = [];
   const controls = { saved: 'initial-credential', constraint: true, fixtureWrite: false,
-    reply: undefined as ((signal?: AbortSignal | null) => Response | Promise<Response>) | undefined };
+    reply: undefined as ((required: { signal?: AbortSignal | null }) => Response | Promise<Response>) | undefined };
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
     const frame = JSON.parse(String(init?.body));
     if (frame.method === 'tools/call') {
       calls.push({ tool: frame.params.name, arguments: frame.params.arguments });
-      if (controls.reply) return controls.reply(init?.signal);
+      if (controls.reply) return controls.reply({ signal: init?.signal });
     }
     const result = frame.method === 'initialize' ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
       : frame.method === 'tools/list' ? { tools: definitions } : terminal;
@@ -175,7 +188,7 @@ it('hosted reads report safe failures and deferred video stays unavailable', asy
       { reply: () => new Response('fixture-secret', { status: 503 }), code: 'unavailable', message: 'HTTP 503', retryable: true },
       { reply: () => new Response('fixture-secret', { headers: { 'content-type': 'application/json' } }), code: 'protocol_mismatch', message: 'reply invalid', retryable: false },
       { reply: () => new Response('a'.repeat(262145)), code: 'protocol_mismatch', message: 'reply invalid', retryable: false },
-      { reply: (signal?: AbortSignal | null) => new Promise<Response>((_, reject) => {
+      { reply: ({ signal }: { signal?: AbortSignal | null }) => new Promise<Response>((_, reject) => {
         signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
         deadline.abort();
       }), code: 'unavailable', message: 'timed out', retryable: true },

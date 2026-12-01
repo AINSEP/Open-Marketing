@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 /** A5 written-only fixtures: real Jini renderer/driver, no model or vendor calls. */
 import { createElement } from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import type { ReactElement, ReactNode } from 'react';
+import { act, cleanup, render as renderWithOptions, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createLabCatalog, parseAgentToRendererMessage } from '@jini-ai/protocol/a2ui';
 import { executePageCapability } from '@jini-ai/agentic';
@@ -16,6 +17,18 @@ import { createPageEffects } from '../src/features/chat-run/model/page-effects.j
 import { createSampleStudioApi, createHttpStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+
+import { StudioUiProvider } from '../src/shared/ui/StudioUiProvider.js';
+import { ChatSurfacesProvider } from '@jini-ai/chat/react';
+import { chatSurfaces } from '../src/widgets/om-chat/chat-surfaces.js';
+
+function BrowserFixtureProviders({ children }: { children: ReactNode }) {
+  return createElement(StudioUiProvider, { children: createElement(ChatSurfacesProvider, { surfaces: chatSurfaces, children }) });
+}
+
+function render(element: ReactElement, options?: { container?: HTMLElement }) {
+  return renderWithOptions(element, { ...options, wrapper: BrowserFixtureProviders });
+}
 
 afterEach(cleanup);
 function surface(required: { components?: unknown[]; runId?: string; frontendSessionId?: string } = {}): A2uiSurfacePayload {
@@ -394,9 +407,9 @@ for (const scenario of [{ voided: 'cancelled', status: 'cancelled', code: 'cance
     const session = createChatSession({ api, runtime: f.host.runtime, frontendSessionId: () => 'frontend', frontendBindToken: () => 'fixture-current-token',
         async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
     const events: unknown[] = [], errors: string[] = [], statuses: unknown[] = [];
-    await session.transport.startRun({ history: [{ id: 'm', role: 'user', content: 'Fixture' }], signal: new AbortController().signal } as never, {
-        onEvent: (event: unknown) => { events.push(event); }, onToolInputDelta() {}, onError: (error: Error) => { errors.push(error.message); },
-        onCheckpoint: (message: { runStatus?: unknown }) => { statuses.push(message.runStatus); }, onDone() {} } as never);
+    await session.transport.startRun({ history: [{ id: 'm', role: 'user', content: 'Fixture' }], signal: new AbortController().signal }, {
+        onEvent(event) { events.push(event); }, onError({ message }) { errors.push(message); },
+        onCheckpoint({ runStatus }) { statuses.push(runStatus); }, onDone() {} });
     session.voidFrontendRun({ runId: 'run', status: scenario.voided });
     const state = session.getSnapshot();
     expect(state.status).toBe(scenario.status);
