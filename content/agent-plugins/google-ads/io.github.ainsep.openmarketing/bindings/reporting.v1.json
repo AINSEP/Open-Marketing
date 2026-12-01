@@ -2,7 +2,7 @@
   "capabilityId": "google-ads.reporting.v1",
   "version": 1,
   "pluginId": "google-ads",
-  "schemaFingerprint": "cd0de4d65255610ec743c1eb46720b5289d8ce27b0702b3f329feff80962167d",
+  "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
   "admitted": false,
   "effects": [
     "read"
