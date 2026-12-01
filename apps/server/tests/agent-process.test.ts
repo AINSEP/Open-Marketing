@@ -33,6 +33,25 @@ it('reports an agent process exit before readiness', async () => {
     } finally { await fs.rmdir(emptyRoot); }
 });
 
+it('accepts agent readiness after a slow cold start', async () => {
+    const slowRoot = await fs.mkdtemp(join(tmpdir(), 'om-agent-slow-entry-'));
+    const effects = createNodeAgentEffects({ projectRoot: slowRoot, ids: { next: () => randomUUID() } });
+    try {
+        const entry = join(slowRoot, 'apps/agent/dist/composition');
+        await fs.mkdir(entry, { recursive: true });
+        await fs.writeFile(join(entry, 'serve.js'), `
+            setTimeout(() => {
+                console.log('OM_AGENT_READY ' + JSON.stringify({ origin: 'http://127.0.0.1:31000', pid: process.pid }));
+                setInterval(() => {}, 1000);
+            }, 7760);
+        `);
+        const result = await effects.launch({ serverUrl: 'http://127.0.0.1:31000', instanceId: 'fixture',
+            controlToken: 'fixture-control', grantKey: 'fixture-grant', exited() {} });
+        if (result.ok) expect(await result.value.stop({})).toEqual({ ok: true, value: undefined });
+        expect(result).toMatchObject({ ok: true, value: { origin: 'http://127.0.0.1:31000', pid: expect.any(Number) } });
+    } finally { await fs.rm(slowRoot, { recursive: true, force: true }); }
+});
+
 function value<T>(required: { result: Outcome<T> }): T {
     if (!required.result.ok) throw new Error(required.result.error.message);
     return required.result.value;

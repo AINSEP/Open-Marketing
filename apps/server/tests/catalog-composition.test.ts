@@ -273,6 +273,27 @@ describe('shared generation completion', () => {
 });
 
 describe('real feature catalog composition', () => {
+    it('uploads an owner PNG and persists the original rendition digest', async () => {
+        const f = await fixture();
+        try {
+            const response = await handleOwnerRequest({ context: f.owner, services: f.services, request: {
+                method: 'POST', path: '/api/attachments', query: { name: 'fixture.png' },
+                async readRawBody() { return { ok: true, value: imageBytes }; },
+            } });
+            expect(response).toMatchObject({ status: 200, body: { ok: true } });
+            const { items } = value({ result: await f.reopenMedia().list({ context: f.owner, query: { limit: 10 } }) });
+            expect(items).toHaveLength(1);
+            const [asset] = items;
+            expect(response.body).toEqual({ ok: true, value: { path: asset.record.id, name: 'fixture.png', kind: 'image', size: imageBytes.length } });
+            expect(asset.record.captions).toBeNull();
+            const reader = f.native.prepare("SELECT payload FROM server_media_record WHERE kind='rendition'").pluck();
+            const rendition = JSON.parse(String(reader.get()));
+            expect(rendition).toMatchObject({ assetId: asset.record.id, transformName: 'original', storageKey: asset.blob.storageKey,
+                sha256: createHash('sha256').update(imageBytes).digest('hex') });
+            expect(Buffer.from(await f.readMediaBlob({ storageKey: asset.blob.storageKey }))).toEqual(imageBytes);
+        } finally { await f.close(); }
+    });
+
     it.each([null, 'commit_failed', 'rollback_failed', 'release_after_failure'])('preserves measure denials only after checked rollback: %s', async code => {
         const f = await fixture();
         try {

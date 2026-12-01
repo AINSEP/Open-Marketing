@@ -1,10 +1,11 @@
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
+import type { SecretReveal, SecretRevealOptional, SecretRevealRequired } from '@jini-ai/ui/react-kit';
 import { formatUsageCost } from '@jini-ai/chat';
 import type { AgentEvent, ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { clampChatFabToViewport, createExtEventRendererRegistry, useChatFabDrag, useChatSettingsDialog } from '@jini-ai/chat/react';
-import type { ConversationListProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
+import type { ConversationListProps, ConversationTitleProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
@@ -31,6 +32,7 @@ export interface OMChatPaneModel {
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
   readonly panelRef: RefObject<HTMLElement | null>; readonly fab: ReturnType<typeof useChatFabDrag> & { onClick: (event: MouseEvent<HTMLButtonElement>) => void };
+  readonly overlayContainer: () => HTMLElement | null;
   readonly keyDown: (event: KeyboardEvent<HTMLElement>) => void;
   readonly click: (event: MouseEvent<HTMLElement>) => void;
   readonly history: ReturnType<typeof useOMChatHistory>; readonly subagents: boolean; readonly title: string;
@@ -50,6 +52,19 @@ const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdo
 export const chatPermissions: ChatPermissionsPort = { enabled: false, canEdit: false, capabilities: [],
   unavailableReason: 'Open Marketing manages tool permissions. Local CLI runs use a read-only sandbox. Each action that increases ad spend requires approval.', onChange() {} };
 
+/** Jini's UiKit delegates local secret visibility to the host. Clearing a saved value remasks it. */
+export function useStudioSecretReveal(required: SecretRevealRequired, optional?: SecretRevealOptional): SecretReveal {
+  const [localReveal, setLocalReveal] = useState(false);
+  const empty = required.value === '';
+  useEffect(() => { if (empty) setLocalReveal(false); }, [empty]);
+  const revealed = optional?.revealed ?? localReveal;
+  function toggle() {
+    if (optional?.revealed === undefined) setLocalReveal(!revealed);
+    optional?.onRevealedChange?.(!revealed);
+  }
+  return { revealed, inputType: revealed ? 'text' : 'password', toggleLabel: revealed ? required.labels.hide : required.labels.show, toggle };
+}
+
 /** The dock stays mounted when hidden; device-local display choices survive reloads.
  * Effects use the existing owner API and cancel stale reads on unmount.
  * @complexity O(messages + add-ons), bounded by the session and one <=100 add-on page.
@@ -57,6 +72,7 @@ export const chatPermissions: ChatPermissionsPort = { enabled: false, canEdit: f
 export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartProviderRegistry }): OMChatPaneModel {
   const state = usePortSnapshot(required.session);
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
+  const overlayContainer = () => panelRef.current?.ownerDocument.body ?? null;
   const draft = useDockDraft({ ...required, state, panelRef });
   // Jini owns the drag gesture. Only validated viewport coordinates are persisted.
   const tap = useRef(false);
@@ -276,7 +292,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   };
-  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
+  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, overlayContainer, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
     title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
     attachmentNotice: overLimit?.quota === quota ? overLimit.message : '',
     navigationText: navigationText({ state }), statusNotice: statusNotice({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
@@ -299,7 +315,7 @@ function useOMChatHistory(required: { state: ChatState; session: ChatSession; bu
   const select: ConversationListProps['onSelect'] = id => { if (!required.busy) void required.session.selectConversation({ conversationId: id }); };
   const create: ConversationListProps['onCreate'] = async () => { if (!required.busy) await required.session.newConversation(); };
   const rename: ConversationListProps['onRename'] = async (id, title) => { if (!required.busy) await required.session.renameConversation({ conversationId: id, title }); };
-  const renameActive = async (title: string) => {
+  const renameActive: ConversationTitleProps['onRename'] = async title => {
     if (required.state.conversationId) await rename(required.state.conversationId, title);
   };
   const remove: ConversationListProps['onDelete'] = async id => { if (!required.busy) await required.session.deleteConversation({ conversationId: id }); };
