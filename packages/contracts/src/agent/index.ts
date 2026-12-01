@@ -30,12 +30,15 @@ export const toolResultPayloadSchema = z.strictObject({
  result: z.union([toolResultSchema, z.strictObject({
   status: z.literal("failed"),
   error: z.strictObject({ code: appErrorSchema.shape.code, message: z.literal("OM tool call failed.") }),
+ }), z.strictObject({
+  status: z.literal("unknown"),
+  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.literal("OM could not verify the outcome. Reconcile before retrying.") }),
  })]),
 });
 export type ToolResultPayload = z.infer<typeof toolResultPayloadSchema>;
 export const approvalPayloadSchema = z.discriminatedUnion("type", [
  z.strictObject({ type: z.literal("confirmation"), card: confirmationCardSchema.refine(card => boundedJsonSchema.safeParse(card.arguments).success, "Confirmation arguments exceed JSON limits") }),
- z.strictObject({ type: z.literal("confirmation_resolved"), cardId: idSchema, operationId: idSchema, status: z.enum(["completed", "cancelled", "interrupted"]) }),
+ z.strictObject({ type: z.literal("confirmation_resolved"), cardId: idSchema, operationId: idSchema, status: z.enum(["completed", "cancelled", "interrupted", "unknown"]) }),
 ]);
 export type ApprovalPayload = z.infer<typeof approvalPayloadSchema>;
 /** Polling is cancellable via the caller's signal. deadlineAt MUST equal the run's deadline. */

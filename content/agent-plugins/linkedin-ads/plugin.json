@@ -24,7 +24,7 @@
           "capabilityId": "campaign.read.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "dfcf1ee0f70063d28c06203d69e2b2a96ad0317e121c44e8f0c277f67e982e87",
+          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
           "admitted": false,
           "effects": [
             "read"
@@ -44,7 +44,7 @@
           "capabilityId": "campaign.create-paused.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "dfcf1ee0f70063d28c06203d69e2b2a96ad0317e121c44e8f0c277f67e982e87",
+          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
           "admitted": false,
           "effects": [
             "write"
@@ -54,7 +54,7 @@
           "capabilityId": "campaign.activate-exact.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "dfcf1ee0f70063d28c06203d69e2b2a96ad0317e121c44e8f0c277f67e982e87",
+          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
           "admitted": false,
           "effects": [
             "ad_spend"
@@ -64,7 +64,7 @@
           "capabilityId": "campaign.pause.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "dfcf1ee0f70063d28c06203d69e2b2a96ad0317e121c44e8f0c277f67e982e87",
+          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
           "admitted": false,
           "effects": [
             "write"
@@ -74,7 +74,7 @@
           "capabilityId": "campaign.stop-only.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "462e95f7311787c17cfb3fe805620966ef3d05b5ec5c1a3caf9d76bfbf801c9a",
+          "schemaFingerprint": "cfd474c004968eef3d76a84b2df5bbdf5c2dd1d7f4658dd131e6acd59fd27102",
           "admitted": false,
           "effects": [
             "halt_stop"
@@ -94,7 +94,7 @@
           "capabilityId": "conversion.rules-read.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "dfcf1ee0f70063d28c06203d69e2b2a96ad0317e121c44e8f0c277f67e982e87",
+          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
           "admitted": false,
           "effects": [
             "read"
@@ -104,7 +104,7 @@
           "capabilityId": "conversion.setup.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "dfcf1ee0f70063d28c06203d69e2b2a96ad0317e121c44e8f0c277f67e982e87",
+          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
           "admitted": false,
           "effects": [
             "write"
@@ -124,7 +124,7 @@
           "capabilityId": "lead.forms-read.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "dfcf1ee0f70063d28c06203d69e2b2a96ad0317e121c44e8f0c277f67e982e87",
+          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
           "admitted": false,
           "effects": [
             "read"

@@ -85,6 +85,8 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
     const observed = { observer: required.observer };
     const inspection = createImageInspectionAdapter({ scope, decode: required.effects.decode }, observed);
     const adapter = createJiniMediaAdapter({ scope, dependencies }, observed);
+    const attachmentAdapter = createJiniMediaAdapter({ scope,
+        dependencies: { ...dependencies, ...catalogMediaRepos(required) } }, observed);
     const library = createMediaLibrary({
         repo: createSqlMediaRepo({ db: required.db, scope }, observed),
         media: adapter,
@@ -93,7 +95,10 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
         audit: { record: input => catalogAuditPort(required).record({ ...input, outcome: 'media:' + input.assetId }) },
     }, observed);
     return { ...library,
-        readAttachment: (input, options) => adapter.read({ ...input, includeDocuments: true }, options),
+        readAttachment(input, options) {
+            const reader = input.includeProvisional ? attachmentAdapter : adapter;
+            return reader.read({ ...input, includeDocuments: true }, options);
+        },
         async uploadAttachment(input, options) {
             if (!sameMediaScope({ expected: scope, context: input.context })) return localFailure({ code: 'forbidden', message: 'Media scope mismatch' });
             const attachmentDeps = { ...dependencies, ...catalogMediaRepos({ ...required, batchId: input.batchId }) };
@@ -113,7 +118,7 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
 }
 
 export interface ChatMedia {
-    readAttachment: MediaLibrary['readImage'];
+    readAttachment(required: Parameters<MediaLibrary['readImage']>[0] & { includeProvisional?: true }, optional?: CallOptions): ReturnType<MediaLibrary['readImage']>;
     uploadAttachment(required: Parameters<MediaLibrary['uploadImage']>[0] & { kind: 'media' | 'document'; batchId?: string }, optional?: CallOptions): ReturnType<MediaLibrary['uploadImage']>;
     rollbackAttachments(required: { context: CallContext; batchId: string }): Promise<Outcome<void>>;
 }
@@ -140,7 +145,7 @@ const mediaIso = z.iso.datetime({ offset: true });
 const mediaBlob = z.strictObject({ id: idSchema, workspaceId: idSchema, sha256: digestSchema, storageKey: z.string().max(1024),
     createdByPrincipal: idSchema, createdAt: mediaIso, status: z.enum(['active', 'tombstoned']), tombstonedAt: mediaIso.optional(), documentOwned: z.boolean().optional() });
 const mediaRendition = z.strictObject({ id: idSchema, workspaceId: idSchema, assetId: idSchema, transformName: idSchema,
-    version: z.number().int().positive(), storageKey: z.string().max(1024), createdAt: mediaIso });
+    version: z.number().int().positive(), storageKey: z.string().max(1024), sha256: digestSchema.optional(), createdAt: mediaIso });
 const mediaTransform = z.strictObject({ id: idSchema, workspaceId: idSchema, name: idSchema, version: z.number().int().positive(),
     params: z.strictObject({ width: z.number().int().positive().max(8000).optional(), height: z.number().int().positive().max(8000).optional(),
         fit: z.enum(['cover', 'contain', 'fill', 'inside', 'outside']).optional(), format: z.enum(['jpeg', 'png', 'webp', 'gif']), quality: z.number().int().min(1).max(100).optional() }),
@@ -154,11 +159,12 @@ type MediaSql = { db: CampaignSqlPort; context: CallContext };
  */
 function catalogMediaRepos(required: MediaSql & { batchId?: string; publishedOnly?: boolean }): Pick<JiniMediaDependencies, 'mediaRepo' | 'blobRepo' | 'renditionRepo' | 'transformRepo'> {
     const read = <T>(input: { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[] }) => readMediaRows({ ...required, ...input });
+    const published = required.publishedOnly ? "AND json_extract(payload,'$.chatBatch') IS NULL" : "";
     return {
         mediaRepo: {
-            async findById(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: 'AND record_key=$4', values: [input.id] }))[0] ?? null; },
+            async findById(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: 'AND record_key=$4 ' + published, values: [input.id] }))[0] ?? null; },
             async findBySlug(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: "AND json_extract(payload,'$.slug')=$4", values: [input.slug] }))[0] ?? null; },
-            list: input => read({ ...input, kind: 'media', schema: mediaRecord, where: required.publishedOnly ? "AND json_extract(payload,'$.chatBatch') IS NULL" : undefined }),
+            list: input => read({ ...input, kind: 'media', schema: mediaRecord, where: published }),
             async save(record) {
                 const previous = (await read({ kind: 'media', workspaceId: record.workspaceId, schema: mediaRecord, where: 'AND record_key=$4', values: [record.id] }))[0];
                 if (previous && previous.source.sha256 !== record.source.sha256) throw new MediaConflictError({ message: 'Media source is immutable' });

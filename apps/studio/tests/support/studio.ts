@@ -1,3 +1,9 @@
+import { ChatSurfacesProvider } from "@jini-ai/chat/react";
+import { UiKitProvider } from "@jini-ai/ui/react-kit";
+import { fakeUiKit } from "@jini-ai/ui/react/testing";
+import { createElement } from "react";
+import type { PropsWithChildren } from "react";
+import { chatSurfaces } from "../../src/widgets/om-chat/OMChatPane.js";
 import { createSampleStudioApi } from "../../src/shared/api/index.js";
 import type { ShellProps } from "../../src/app/shell/Shell.hooks.js";
 import { createChatSession } from "../../src/features/chat-run/index.js";
@@ -15,4 +21,10 @@ export function testStudio() {
   const session = createChatSession({ api, runtime: timer.runtime, navigate: input => navigation.apply({ input: input.action }) });
   const props: ShellProps = { api, session, navigation, runtime: timer.runtime };
   return { props, timer, route: () => route, dispose: () => { session.dispose(); navigation.dispose(); } };
+}
+
+/** Isolated widget and hook tests have their own React root. */
+export function TestChatProviders({ children }: PropsWithChildren) {
+  return createElement(UiKitProvider, { kit: fakeUiKit,
+    children: createElement(ChatSurfacesProvider, { surfaces: chatSurfaces, children }) });
 }

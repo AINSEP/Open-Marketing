@@ -1,4 +1,4 @@
-import type { createEgressLane, EgressAttempt } from './egress-lane.js';
+import { cooldownRefusal, type createEgressLane, type EgressAttempt } from './egress-lane.js';
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -576,6 +576,11 @@ function conversionOutcome(required: { result: unknown; attempt: MailAttempt; ac
     return { ok: true, value: { status: 'not_sent', reason: result?.error.code ?? 'unavailable' } };
 }
 
+function egressKey(required: Pick<Execution, 'context' | 'pluginId' | 'input'>): string {
+    const { scope } = required.context;
+    return JSON.stringify([scope.ownerId, scope.workspaceId, required.pluginId, required.input.accountId ?? required.input.connectionId]);
+}
+
 /** Build one call's standard effects after validating its configuration.
  * @returns Typed configuration failure before any credentials or egress.
  * @complexity O(k) metadata keys; construction performs no I/O and retains no tokens.
@@ -584,8 +589,7 @@ function pluginDependencies<C extends PluginConfiguration | PluginConnectionConf
 function pluginDependencies(required: Execution): Outcome<PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>> {
     const configuration = pluginConfiguration(required);
     if (!configuration.ok) return configuration;
-    const key = JSON.stringify([required.context.scope.ownerId, required.context.scope.workspaceId, required.pluginId,
-        required.input.accountId ?? required.input.connectionId]);
+    const key = egressKey(required);
     const lane = required.dependencies.egressLane;
     const effect = toolPolicy({ effects: required.contribution.effects }) === 'read' ? 'read' : 'write';
     // Fetch is a foreign ABI. Preserve typed admission refusals even when a plugin catches the throw.
@@ -616,9 +620,10 @@ async function pluginEgressOutcome<T extends Outcome<unknown>>(required: { execu
     try {
         const result = await required.work();
         if (required.execution.egressFailure) return required.execution.egressFailure;
-        const until = required.execution.egress?.cooldownUntil;
-        if (until !== undefined && !result.ok && result.error.code === 'limit_exceeded' && result.error.retryable) {
-            return { ok: false, error: { ...result.error, message: 'The ad platform asked OM to wait until ' + new Date(until).toISOString() } };
+        if (!result.ok && result.error.code === 'limit_exceeded') {
+            const { egress, dependencies } = required.execution;
+            if (egress?.cooldownUntil !== undefined) return cooldownRefusal({ untilMs: egress.cooldownUntil, now: dependencies.clock.now({}) });
+            if (egress?.throttled) return { ok: false, error: { ...result.error, retryable: true } };
         }
         return result;
     }
@@ -1422,6 +1427,9 @@ async function haltStop(required: { dependencies: Dependencies; context: CallCon
  * @complexity One factory/invocation; existing binding/egress fences own all external I/O.
  */
 async function executePlugin(required: Execution): Promise<Outcome<unknown>> {
+    if (required.contribution.capability?.capabilityId === 'report.metrics.v1') {
+        return required.dependencies.egressLane.runReport({ key: egressKey(required), attempt: required.egress, work: () => executeCapability(required) });
+    }
     if (required.contribution.capability) return executeCapability(required);
     const dependencies = pluginDependencies<PluginConfiguration | PluginConnectionConfiguration>(required);
     if (!dependencies.ok) return dependencies;

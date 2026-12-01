@@ -15,7 +15,7 @@ import { usageEvents } from '../src/features/chat-run/index.js';
 import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import { getAgentDef } from '@jini-ai/agent-runtime';
 import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
-import { testStudio } from './support/studio.js';
+import { testStudio, TestChatProviders } from './support/studio.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 
@@ -92,7 +92,7 @@ it('explains how to enable chat and disables Send in sandbox without credentials
   } });
   try {
     await host.props.session.refresh();
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect((screen.getByPlaceholderText('Ask the assistant to do something…') as HTMLTextAreaElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('Chat needs a signed-in CLI or a connected API model.').closest('[role="status"]')).toBeTruthy();
@@ -104,7 +104,7 @@ it('renders real model and effort drop-ups in sample mode and never writes previ
   host.props.api.setSettings = async input => { writes.push(input); return { ok: true, value: status() }; };
   try {
     const user = userEvent.setup();
-    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(screen.queryByRole('button', { name: 'Agents' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Choose AI runtime' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Chat history' })).toBeDefined();
@@ -121,7 +121,7 @@ it('Escape dismisses the active Jini effort menu before closing the dock', async
   const host = testStudio(); let closes = 0;
   try {
     const user = userEvent.setup();
-    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() { closes++; } }));
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
     await user.click(screen.getByRole('button', { name: 'Reasoning: Default' }));
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu', { name: 'Reasoning' })).toBeNull();
@@ -134,7 +134,7 @@ it('Escape inside chat settings leaves the dock open', async () => {
   const host = testStudio(); let closes = 0;
   try {
     const user = userEvent.setup();
-    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() { closes++; } }));
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
     await user.click(screen.getByRole('button', { name: 'Chat settings' }));
     fireEvent.keyDown(document.querySelector('dialog')!, { key: 'Escape' });
     expect(closes).toBe(0);
@@ -146,7 +146,7 @@ const fixedPermissionsCopy = 'Open Marketing manages tool permissions. Local CLI
 it.skip('shows fixed OM permissions without edit instructions or a master switch', async () => {
   const host = testStudio(), user = userEvent.setup();
   try {
-    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(screen.getByRole('button', { name: 'Chat settings' }));
     await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     const permissions = within(screen.getByRole('tabpanel', { name: 'Agent permissions' }));
@@ -229,7 +229,7 @@ it('saves a back-to-back model and effort on the latest model before sending', a
   try {
     await host.props.session.refresh();
     host.props.api.settings = () => inventory.promise;
-    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     const { selection, onSelectionChange } = view.result.current.pane;
     act(() => {
       onSelectionChange!({ ...selection!, model: 'next-model' });
@@ -263,7 +263,7 @@ it('keeps a search-only active title and applies the durable rename despite stal
   host.props.api.deleteConversation = async () => ({ ok: true, value: { deleted: true } });
   try {
     await host.props.session.refresh();
-    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
     await user.type(screen.getByPlaceholderText('Search conversations'), 'Search-only');
     await user.click(await screen.findByTestId('conversation-select-found'));
@@ -292,7 +292,7 @@ it.each(['ready', 'failed'] as const)('shows history loading then %s while CLI i
   host.props.api.conversations = () => list.promise;
   host.props.api.settings = () => inventory.promise;
   try {
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
     expect(screen.getByText('Loading chat history…')).toBeDefined();
     expect(screen.queryByText('No conversations yet')).toBeNull();
@@ -312,7 +312,7 @@ it('keeps unconnected vendors browsable with a connection explanation while send
   host.props.api.settings = async () => ({ ok: true, value: config });
   try {
     await host.props.session.refresh();
-    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(view.result.current.pane.byokRuntime?.models).toHaveLength(4);
     expect(view.result.current.pane.disabled).toBe(true);
     expect(view.result.current.modeText).toBe("Sample provider A can't run in chat yet. Choose another runtime.");
@@ -325,7 +325,7 @@ it('deduplicates enabled plugin context and removes it without granting any tool
   const addon = { id: 'fixture-plugin', kind: 'agent-plugin' as const, name: 'Fixture plugin', description: 'Fixture context', version: '1', revision: '1', enabled: true };
   host.props.api.addons!.list = async () => ({ ok: true, value: { items: [addon], cursor: null } });
   try {
-    const view = renderHook(() => useOMChatPane({ ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const view = renderHook(() => useOMChatPane({ ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await act(async () => {});
     const item = view.result.current.pane.composerSlots!.discoveryGroups![0].items[0];
     expect(item.insertText).toBe('');
@@ -406,7 +406,7 @@ it.fails.each([
   try {
     await host.props.session.refresh();
     const user = userEvent.setup();
-    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Report progress');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     const reply = (await screen.findByText('Server reply')).closest<HTMLElement>('.jini-message-assistant')!;
@@ -436,7 +436,7 @@ it.fails('a server run keeps streaming while the dock is closed and reopened', a
     await host.props.session.refresh();
     const user = userEvent.setup();
     const props = { ...host.props, sample: false, available: true, open: true, toggle() {} };
-    const view = render(createElement(OMChatPane, props));
+    const view = render(createElement(OMChatPane, props), { wrapper: TestChatProviders });
     await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Report progress');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByText('Server reply');
@@ -508,7 +508,7 @@ it('starts an empty dock on an available CLI once without inference or API crede
  const start = vi.spyOn(host.props.api, 'start');
  try {
   await host.props.session.refresh();
-  const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   expect(screen.getByText('Hello! Ask me to help with your marketing.')).toBeDefined();
   expect(screen.getByRole('heading', { name: 'Open Marketing assistant' })).toBeDefined();
   await act(async () => {});
@@ -542,7 +542,7 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
  host.props.api.setSettings = async input => ({ ok: true, value: { ...config, settings: input.settings, ready: false, status: 'unavailable' } });
  try {
   await host.props.session.refresh(); const user = userEvent.setup();
-  render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   await user.click(screen.getByRole('button', { name: 'Choose AI runtime' }));
   expect(screen.getByRole('radio', { name: /OpenCode/ }).textContent).toMatch(/sign-in required/i);
   expect(pickerAgents({ runtimes: config.runtimes!, selection: { agentId: 'opencode' } }).find(row => row.id === 'opencode'))
@@ -561,7 +561,7 @@ it('shows restricted CLI full access off and read-only while preserving scanning
   host.props.api.settings = async () => ({ ok: true, value: config });
   try {
     await host.props.session.refresh();
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(screen.getByRole('button', { name: 'Chat settings' }));
     await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     const master = screen.getByRole<HTMLInputElement>('switch', { name: 'Full CLI access' });
@@ -608,7 +608,7 @@ it('Jini normalization cannot turn a selected server-model path into a different
  host.props.api.settings = async () => ({ ok: true, value: config });
  host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { ...config, settings: input.settings } }; };
  try {
-  await host.props.session.refresh(); render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  await host.props.session.refresh(); render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   await act(async () => {});
   expect(writes).toEqual([]); expect(host.props.session.getSnapshot().settings?.settings.mode).toBe('model');
  } finally { host.dispose(); }
@@ -619,7 +619,7 @@ it('the only full-access-only runtime stays OFF when Jini normalizes an empty se
  host.props.api.settings = async () => ({ ok: true, value: config });
  host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { ...config, settings: input.settings } }; };
  try {
-  await host.props.session.refresh(); render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  await host.props.session.refresh(); render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   await act(async () => {}); expect(writes).toEqual([]);
   expect(host.props.session.getSnapshot().settings?.settings.mode).toBe('sandbox');
  } finally { host.dispose(); }
@@ -633,7 +633,7 @@ for (const mode of ['model', 'cli'] as const) it(mode + ' preflights the entire 
  host.props.api.settings = async () => ({ ok: true, value: config });
  try {
   await host.props.session.refresh();
-  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   const uploader = view.result.current.pane.uploadAttachments!;
   const screenshot = new File([new Uint8Array(chatImageMaxBytes)], 'shot.png', { type: 'image/png' });
   const document = new File([new Uint8Array(chatDocumentMaxBytes)], 'notes.markdown');
@@ -668,7 +668,7 @@ for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages four imag
  };
  try {
   await host.props.session.refresh();
-  render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   await user.click(await screen.findByRole('button', { name: 'Add context' }));
   await user.click(screen.getByRole('menuitem', { name: 'Attach files' }));
   const files = imageFiles({ count: 5, prefix: 'shot' });
@@ -692,7 +692,7 @@ it('rejects a ZIP as unsupported with four images staged', async () => {
   host.props.api.attachments = { upload };
   try {
     await host.props.session.refresh();
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     const target = screen.getByTestId('chat-pane-file-drop-target');
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 4, prefix: 'shot' }) }) });
     expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(4);
@@ -716,7 +716,7 @@ it('shares ten document slots across picker, paste and drop and sends an attachm
   const drop = (input: { files: File[] }) => fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), { dataTransfer: fileTransfer(input) });
   try {
     await host.props.session.refresh();
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(await screen.findByRole('button', { name: 'Add context' }));
     await user.click(screen.getByRole('menuitem', { name: 'Attach files' }));
     await user.upload(screen.getByTestId('composer-attachment-input'), files.slice(0, 4));
@@ -767,7 +767,7 @@ it('rolls back only the failed selection even when its first upload acknowledgem
     } });
   host.props.api.attachments = api.attachments;
   try {
-    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     const upload = view.result.current.pane.uploadAttachments!;
     const [kept, partial, rejected, lost, skipped] = ['kept.txt', 'partial.csv', 'rejected.pdf', 'lost.txt', 'skipped.md']
       .map(name => new File(['fixture'], name));
@@ -796,7 +796,7 @@ it('deletes the whole upload batch when the first success response has no attach
     baseUrl: 'http://localhost', runtime: host.props.runtime, fetch, observer: { observe() {} },
   }).attachments;
   try {
-    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await act(async () => {
       await expect(view.result.current.pane.uploadAttachments!([new File(['fixture'], 'first.txt')])).rejects.toThrow('Boundary validation failed');
     });
@@ -823,7 +823,7 @@ it('opens a document from reloaded chat history through the scoped media downloa
   } });
   try {
     await host.props.session.selectConversation({ conversationId: 'restored' });
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(await screen.findByRole('button', { name: 'Open saved-plan.pdf' }));
     expect(open).toHaveBeenCalledWith('/api/media/saved-document/content', '_blank', 'noopener');
   } finally { open.mockRestore(); host.dispose(); }
@@ -833,9 +833,9 @@ it('reserves overlapping batches before upload and releases failed or aborted re
  const host = testStudio(), files = imageFiles({ count: 4, prefix: 'batch' });
  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.attachments>['upload']>>>();
  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
- host.props.api.attachments = { upload: vi.fn(input => input.file === files[1] ? pending.promise : upload(input)) };
+ host.props.api.attachments = { upload: vi.fn((input: { file: File }) => input.file === files[1] ? pending.promise : upload(input)) };
  try {
-  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   const controller = new AbortController(), second = { batchId: 'other', signal: new AbortController().signal };
   const uploader = view.result.current.pane.uploadAttachments!;
   const incoming = uploader(files, { signal: controller.signal, batchId: 'in-flight' });
@@ -844,7 +844,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
   pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture upload failed', retryable: false } });
   await expect(incoming).rejects.toThrow('Fixture upload failed');
   const delayed = Promise.withResolvers<Awaited<ReturnType<typeof upload>>>();
-  host.props.api.attachments.upload = vi.fn(input => input.file === files[0] ? delayed.promise : upload(input));
+  host.props.api.attachments.upload = vi.fn((input: { file: File }) => input.file === files[0] ? delayed.promise : upload(input));
   const aborted = uploader(files, { signal: controller.signal, batchId: 'in-flight' });
   const cancelled = expect(aborted).rejects.toThrow(/abort|cancel/i);
   controller.abort();
@@ -875,7 +875,7 @@ it('counts queued images and documents until cancellation or run acceptance and 
   };
   try {
     await host.props.session.refresh();
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await send({ text: 'Begin run' });
     await screen.findByText('Server reply');
     drop({ files: batch });
@@ -905,7 +905,7 @@ it('clamps a saved FAB position and keeps keyboard activation', async () => {
   const host = testStudio(), user = userEvent.setup(), toggle = vi.fn();
   localStorage.setItem('om.chat-fab.v1', JSON.stringify({ x: -500, y: 1_000_000 }));
   try {
-    render(createElement(OMChatPane, { ...host.props, storage: localStorage, sample: true, available: true, open: false, toggle }));
+    render(createElement(OMChatPane, { ...host.props, storage: localStorage, sample: true, available: true, open: false, toggle }), { wrapper: TestChatProviders });
     const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Assistant' });
     expect(parseFloat(button.style.left)).toBeGreaterThanOrEqual(0);
     expect(parseFloat(button.style.top)).toBeLessThan(window.innerHeight);
@@ -922,7 +922,7 @@ it.each(['click', 'enter'] as const)('keeps token paste out of Jini transcript a
   host.props.api.start = async input => { starts.push(input.message); return { ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 61000 } }; };
   try {
     const user = userEvent.setup();
-    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
     fireEvent.change(composer, { target: { value: token + ' Check it' } });
     if (method === 'click') await user.click(screen.getByRole('button', { name: 'Send' }));
@@ -942,7 +942,7 @@ it.each(['ambiguous', 'failure'] as const)('retains the unsent token draft on %s
   host.props.api.start = start;
   host.props.api.tokenPaste = async () => status === 'ambiguous' ? { ok: true, value: { status } } : { ok: false, error: { code: 'unavailable', message: token, retryable: false } };
   try {
-    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
     fireEvent.change(composer, { target: { value: token } }); await user.click(screen.getByRole('button', { name: 'Send' }));
     expect((composer as HTMLTextAreaElement).value).toBe(token); expect(start).not.toHaveBeenCalled();
@@ -954,7 +954,7 @@ it('shows a refusal by the composer and keeps the draft when a token-like messag
   host.props.api.start = start;
   host.props.api.tokenPaste = async () => ({ ok: true, value: { status: 'no-match' } });
   try {
-    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
     fireEvent.change(composer, { target: { value: token } }); await user.click(screen.getByRole('button', { name: 'Send' }));
     await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toContain('so it was not sent'));
@@ -968,7 +968,7 @@ it.each(['disabled', 'edited'] as const)('tells the owner when the send cannot f
   host.props.api.start = start;
   host.props.api.tokenPaste = vi.fn(() => pending.promise);
   try {
-    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
     const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
     fireEvent.change(composer, { target: { value: text } }); await user.click(send);
@@ -988,7 +988,7 @@ it('saves a token during an active run and queues only its sanitized continuatio
   };
   host.props.api.tokenPaste = vi.fn(async () => ({ ok: true as const, value: { status: 'saved' as const, pluginId: 'fixture', title: 'Fixture', target: 'fixture-token', text: 'Verify now' } }));
   try {
-    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const user = userEvent.setup(); render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
     fireEvent.change(composer, { target: { value: 'Start reading' } }); await user.click(screen.getByRole('button', { name: 'Send' }));
     await vi.waitFor(() => expect(starts).toEqual(['Start reading']));
@@ -1011,7 +1011,7 @@ for (const installed of [false, true]) it('keeps the connection composer entry a
  const addon = { id: 'fixture-plugin', kind: 'agent-plugin' as const, name: 'Fixture plugin', description: 'Fixture context', version: '1', revision: '1', enabled: true };
  host.props.api.addons!.list = async () => ({ ok: true, value: { items: installed ? [addon] : [], cursor: null } });
  try {
-  const view = renderHook(() => useOMChatPane({ ...host.props, sample: true, available: true, open: true, toggle() {} }));
+  const view = renderHook(() => useOMChatPane({ ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   await act(async () => {});
   expect(view.result.current.pane.composerSlots!.plusMenuItems).toBeUndefined();
   expect(view.result.current.pane.composerSlots!.discoveryGroups!.flatMap(group => group.items.map(item => item.label))).toEqual([...(installed ? ['Fixture plugin'] : []), 'Connect an account']);

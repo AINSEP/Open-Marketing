@@ -7,7 +7,7 @@ import { Shell } from "../src/app/shell/Shell.js";
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { useOMChatPane } from "../src/widgets/om-chat/OMChatPane.hooks.js";
 import { useDockDraft } from '../src/widgets/om-chat/dock-draft.hooks.js';
-import { testStudio } from "./support/studio.js";
+import { testStudio, TestChatProviders } from "./support/studio.js";
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -123,7 +123,7 @@ it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted'] as const)
     });
     Object.assign(host.props.api, { start: api.start, conversations: api.conversations, conversation: api.conversation, events: api.events });
     try {
-      render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+      render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
       await user.type(screen.getByRole('textbox'), draft);
       await user.click(screen.getByRole('button', { name: 'Send' }));
       if (outcome === 'refused') {
@@ -174,7 +174,7 @@ it('loads the chosen server conversation into Jini and uses server model choices
     await user.click(screen.getByTestId('conversation-select-saved'));
     expect(await screen.findByText('Saved answer from the server')).toBeDefined();
     expect(screen.queryByText('Second answer from the server')).toBeNull();
-    const hook = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const hook = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(hook.result.current.pane.byokRuntime?.models).toContainEqual({ id: 'acme-models / fixture-model', label: 'Acme models · Fixture model from server', provider: 'acme-models', model: 'fixture-model' });
     await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-runtime:acme-models', model: 'fixture-model' }); });
     expect(writes).toEqual([{ mode: 'model', provider: 'acme-models', model: 'fixture-model', connectionId: 'connection' }]);
@@ -185,8 +185,8 @@ it('loads the chosen server conversation into Jini and uses server model choices
 });
 it('owns renderer registrations per dock and unregisters them independently', () => {
   const first = testStudio(), second = testStudio();
-  const one = renderHook(() => useOMChatPane({ ...first.props, sample: true, available: false, open: false, toggle() {} }));
-  const two = renderHook(() => useOMChatPane({ ...second.props, sample: true, available: false, open: false, toggle() {} }));
+  const one = renderHook(() => useOMChatPane({ ...first.props, sample: true, available: false, open: false, toggle() {} }), { wrapper: TestChatProviders });
+  const two = renderHook(() => useOMChatPane({ ...second.props, sample: true, available: false, open: false, toggle() {} }), { wrapper: TestChatProviders });
   try {
     const firstRegistry = one.result.current.registry, secondRegistry = two.result.current.registry;
     expect(firstRegistry).not.toBe(secondRegistry); expect(firstRegistry.get({ name: 'om.approval' })).toBeDefined();
