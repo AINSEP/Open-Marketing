@@ -225,8 +225,8 @@ it('aborts an in-flight decision when the host replaces its card key', async () 
   expect(choices().disabled).toBe(false);
 });
 
-// The campaign draft canvas reuses approval state for a new server card on the same draft.
-it.fails('unlocks a fresh exact decision for the same campaign draft after the old card failed', async () => {
+// Regression: the campaign draft canvas reused approval state for a new server card on the same draft.
+it('unlocks a fresh exact decision for the same campaign draft after the old card failed', async () => {
   const f = controlledApproval();
   const draft = sampleSnapshot({ clock: f.host.runtime.clock }).pages!.campaigns.drafts[0];
   const fresh = { ...f.card, cardId: 'fresh-campaign-card', argumentsDigest: 'e'.repeat(64) };
