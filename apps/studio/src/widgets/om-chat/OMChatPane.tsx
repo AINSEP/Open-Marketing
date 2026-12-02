@@ -1,3 +1,4 @@
+import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { ChatSettingsDialog, ChatSurfacesProvider, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
 import type { ChatSurfaces } from '@jini-ai/chat/react';
@@ -51,6 +52,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
           <ChatSettingsDialog open={chat.settings.open} onClose={chat.settings.close} displaySections={chat.displaySections} permissions={chatPermissions} />
       </JiniChatProvider>
     </aside>
+    {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} />}
   </UiKitProvider>;
 }
 
@@ -71,6 +73,7 @@ function ChatHeader({ chat }: { chat: OMChatPaneModel }) {
       ? <ConversationTitle key={chat.state.conversationId} title={chat.history.title} displayTitle={chat.title} onRename={chat.history.renameActive} disabled={chat.busy} />
       : chat.title}</h2></div>
     {chat.subagents && <span className="om-chat-subagents" role="img" tabIndex={0} aria-label="This chat can use subagents" title="This chat can use subagents"><RemixIcon name="group-line" size={18} /></span>}
+    <button className="om-chat-icon" type="button" onClick={chat.keys.show} aria-label="API keys" aria-haspopup="dialog"><RemixIcon name="key-2-line" size={18} /></button>
     <div className="om-chat-history"><ConversationList hooks={defaultConversationListHooks} conversations={chat.history.items} activeConversationId={chat.state.conversationId} onSelect={chat.history.select} onCreate={chat.history.create} onRename={chat.history.rename} onDelete={chat.history.remove} onSearch={chat.history.search} createDisabled={chat.busy} emptyState={chat.history.emptyState} triggerLabel="Chat history" /></div>
     <button className="om-chat-icon" type="button" onClick={chat.settings.show} aria-label="Chat settings" title="Chat settings"><RemixIcon name="settings-3-line" size={18} /></button>
     <button className="om-chat-icon" type="button" onClick={chat.toggle} aria-label="Close assistant" title="Close assistant"><RemixIcon name="close-line" size={18} /></button>
