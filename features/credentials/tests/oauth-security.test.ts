@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { createBoundOAuthClient, createCredentialService, createMemoryCredentialRepo, createMemoryCredentialAudit, createMemoryCredentialLock, createMemoryKeyring, createMemorySecretSealer } from "../index.js";
-import type { BrowserOAuthCallback, OAuthChallengeRules } from "../index.js";
+import type { BrowserOAuthCallback, OAuthChallengeRules, OAuthPendingConnections } from "../index.js";
 import { createJiniFixture } from "./jini-fixture.js";
 import { clock, context, request, value } from "./fixtures.js";
 
 /** Provider fixture is deliberately tainted by the case under test. OM must reject before UI/exchange. */
-function client(required: { mutate?: (required: { url: URL }) => void; maxPending?: number; expired?: boolean; challengeRules?: ReadonlyMap<string, OAuthChallengeRules> }) {
+function client(required: { mutate?: (required: { url: URL }) => void; maxPending?: number; expired?: boolean; challengeRules?: ReadonlyMap<string, OAuthChallengeRules>;
+  pending?: Parameters<typeof createBoundOAuthClient>[0]["pending"] }) {
   const sealer = createMemorySecretSealer({});
   let nextId = 0;
   let exchanges = 0;
-  const port = createBoundOAuthClient({ clock, ids: { next() { return `txn-${++nextId}`; } }, maxPending: required.maxPending, challengeRules: required.challengeRules,
+  const port = createBoundOAuthClient({ clock, ids: { next() { return `txn-${++nextId}`; } }, maxPending: required.maxPending, challengeRules: required.challengeRules, pending: required.pending,
     allowedReturnUris: [request.returnUri], allowedAuthorizationOrigins: ["https://oauth.example"], bindings: {
       async authorize(input) {
         const url = new URL("https://oauth.example/authorize");
@@ -38,7 +39,7 @@ function nonPkce(required: { url: URL }) {
 function serviceFor(required: { client: ReturnType<typeof client>; challengeRules?: ReadonlyMap<string, OAuthChallengeRules> }) {
   return createCredentialService({ clock, repo: createMemoryCredentialRepo({}), sealer: required.client.sealer,
     keyring: createMemoryKeyring({}), locks: createMemoryCredentialLock({}), audit: createMemoryCredentialAudit({}),
-    oauth: required.client.port, challengeRules: required.challengeRules });
+    oauth: required.client.port, challengeRules: ({ pluginId }) => required.challengeRules?.get(pluginId) });
 }
 
 describe("trusted challenge rules", () => {
@@ -71,12 +72,17 @@ describe("trusted challenge rules", () => {
     const h = client({ challengeRules, mutate(input) { nonPkce(input); input.url.searchParams.delete("config_id"); input.url.searchParams.delete("response_type"); input.url.searchParams.set("app_id", "1234"); } });
     expect(await serviceFor({ client: h, challengeRules }).beginConnect({ context, request })).toMatchObject({ ok: true });
   });
-  it("snapshots host rules against later mutation", async () => {
+  it("reads a rule added after construction and snapshots it for the in-flight begin", async () => {
     const mutable = { ...rule, additionalParameters: ["config_id" as const] };
-    const challengeRules = new Map([[request.pluginId, mutable]]);
-    const h = client({ challengeRules, mutate: nonPkce });
+    const challengeRules = new Map<string, OAuthChallengeRules>();
+    const h = client({ challengeRules: new Map([[request.pluginId, rule]]), mutate(input) {
+      nonPkce(input);
+      mutable.usesPkce = true;
+      mutable.additionalParameters.length = 0;
+      challengeRules.clear();
+    } });
     const service = serviceFor({ client: h, challengeRules });
-    mutable.usesPkce = true; mutable.additionalParameters.length = 0; challengeRules.clear();
+    challengeRules.set(request.pluginId, mutable);
     expect(await service.beginConnect({ context, request })).toMatchObject({ ok: true });
   });
 });
@@ -226,5 +232,15 @@ describe("OAuth boundary validation", () => {
     expect(results.filter(result => result.ok)).toHaveLength(1);
     expect(results.filter(result => !result.ok && result.error.code === "limit_exceeded")).toHaveLength(1);
     expect((await client({ expired: true }).port.begin({ context, request })).ok).toBe(false);
+  });
+  it("retains the initiating exchange when the bound adapter is rebuilt", async () => {
+    const boundConnections: OAuthPendingConnections = { entries: new Map(), inFlight: 0 };
+    const pending = Object.assign(createJiniFixture({}).pending, { boundConnections });
+    const original = client({ pending });
+    const challenge = value({ outcome: await original.port.begin({ context, request }) });
+    const replacement = client({ pending });
+    const callback = { transactionId: challenge.transactionId, state: "S".repeat(43), code: "code", redirectUri: request.returnUri };
+    expect(await replacement.port.complete({ callback })).toMatchObject({ ok: true });
+    expect([original.exchanges(), replacement.exchanges()]).toEqual([1, 0]);
   });
 });

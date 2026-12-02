@@ -10,7 +10,7 @@ import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy } from './campaigns.js';
 import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from './catalog.js';
 import type { OmFeatureServices } from '../om-tools.js';
-import { bindServerAddons, type AddonEffects } from './addons.js';
+import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addons.js';
 import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
@@ -39,7 +39,7 @@ import { isSandboxProxyRequest, sandboxProxyResponse } from '../inbound/sandbox-
 import { createConsentLimiter } from '../inbound/consent-limit.js';
 import { createAesGcmSecretSealer, createCredentialBroker, createCredentialKeyring, createCredentialService,
     createMemoryCredentialLock, createSqlCredentialAudit, createSqlCredentialRepo, createJiniOAuthClient, createJiniCredentialRefresh } from '@open-marketing/credentials';
-import type { KeyringConfiguration, OAuthClientPort, CredentialBrokerPort } from '@open-marketing/credentials';
+import type { KeyringConfiguration, OAuthClientPort, OAuthPendingConnections, CredentialBrokerPort } from '@open-marketing/credentials';
 import { createPendingAuthorizationStore, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { oauthChallengeRules, oauthCallbackPath, oauthMetadataSchema, type IntegrationOAuthProvider } from '../integration-oauth-contracts.js';
 import { createVendorOAuthBindings } from '../integration-oauth-vendors.js';
@@ -61,6 +61,7 @@ import { bindAgentPluginHaltJobs, createFormWorkers } from './workers.js';
 import { createLocalAgent, createNodeAgentEffects, type AgentEffects } from './agent.js';
 import { createFrontendSessions, type FrontendSessions } from '../inbound/frontend.js';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { createConsentFileRecords, createNodeConsentFiles } from '@jini-ai/cookie-consent/node';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
@@ -318,7 +319,8 @@ export async function bootServer(required: {
                 return recorded.ok ? { ok: true, value: undefined } : recorded;
             } });
         const campaignDb: CampaignSqlPort = database.workspace;
-        const providers = new Map<string, IntegrationOAuthProvider>();
+        const providers: OAuthProviderRegistry = Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
+        const syncProvider: SyncAddonOAuth = input => syncOAuthProvider({ ...input, providers, addons: resources.addons, observer: required.observer });
         const integrations = bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
             observer: required.observer, io: required.io, stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY,
             providers,
@@ -336,7 +338,7 @@ export async function bootServer(required: {
             confirmations: resources.confirmations, integrations, approver: localApprover({ credentials: credentials.value }),
             campaignWrites: required.env.OM_CAMPAIGN_WRITES === 'paused' ? 'paused' : 'off',
         };
-        resources.addons = bindBootAddons({ ...required, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations });
+        resources.addons = bindBootAddons({ ...required, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider });
         services.addons = resources.addons?.addons;
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const visits = createVisitTokens({ key: localKey({ ownerToken: credentials.value.token, domain: 'visits' }), clock: required.clock, ids: required.ids });
@@ -452,7 +454,7 @@ export async function bootServer(required: {
         const runtime = await startBootRuntime({ listener, agent, resources, setPhase: input => { phase = input.phase; } });
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
         const origin = runtime.value;
-        (await loadOAuthProviders({ context, addons: resources.addons, observer: required.observer })).forEach((value, key) => providers.set(key, value));
+        await syncInstalledOAuthProviders({ context, addons: resources.addons, observer: required.observer }, { providers });
         phase = 'creative recovery';
         await recoverBootCreative({ creative: services.creative, context, observer: required.observer });
         const workersStarted = resources.workers.start({});
@@ -554,7 +556,7 @@ async function failedBoot(required: { resources: BootResources; context?: CallCo
 export function bindServerIntegrations(required: {
     db: CampaignSqlPort; clock: ClockPort; ids: IdPort; observer: ObserverPort; io: ServerBootIo; stateRoot: string; masterHex?: string;
     connected?: IntegrationDependencies['connected'];
-    providers?: ReadonlyMap<string, IntegrationOAuthProvider>; redirectUri?: () => string | null;
+    providers?: ReadonlyMap<string, IntegrationOAuthProvider> & Partial<Pick<OAuthProviderRegistry, 'generation' | 'syncing'>>; redirectUri?: () => string | null;
     agentPluginState?: NonNullable<ReturnType<typeof bindBootAddons>>['agentPluginState'];
     readCredentialCards?: IntegrationDependencies['readCredentialCards']; readCredentialAsset?: IntegrationDependencies['readCredentialAsset'];
 }): Integrations {
@@ -571,52 +573,88 @@ export function bindServerIntegrations(required: {
     const locks = createMemoryCredentialLock({});
     const repo = createSqlCredentialRepo({ db: required.db, clock: required.clock });
     const audit = createSqlCredentialAudit({ db: required.db, ids: required.ids, clock: required.clock });
-    const providers = required.providers ?? new Map<string, IntegrationOAuthProvider>();
+    const providers: NonNullable<typeof required.providers> = required.providers ?? new Map<string, IntegrationOAuthProvider>();
     const randomBytesFn = ({ byteLength }: { byteLength: number }) => new Uint8Array(Buffer.from(z.string().regex(/^[a-f0-9]{64}$/).parse(required.io.randomToken({})), 'hex').subarray(0, byteLength));
-    const pending = createPendingAuthorizationStore({ clock: { nowMs: () => required.clock.now({}) }, randomBytesFn });
+    const boundConnections: OAuthPendingConnections = { entries: new Map(), inFlight: 0 };
+    const pending = Object.assign(createPendingAuthorizationStore({ clock: { nowMs: () => required.clock.now({}) }, randomBytesFn }),
+        { boundConnections });
     const http = required.io.oauth;
     const dependencies = http ? { ...http, providers, clock: required.clock, sealer, observer: required.observer } : undefined;
     const broker: CredentialBrokerPort = createCredentialBroker({ repo, sealer, locks, audit, refresh: dependencies ? { refresh: (input, options) =>
         createJiniCredentialRefresh({ ...dependencies, refreshStorage: { repo, leases: locks }, clientCredentials: { repo, broker } }).refresh(input, options) } : undefined });
-    let oauth: OAuthClientPort | undefined;
-    const build = () => createCredentialService({ repo, sealer, keyring, locks, audit, clock: required.clock, challengeRules: oauthChallengeRules({ providers }),
+    let oauth: { generation: number; client: OAuthClientPort } | undefined;
+    const service = createCredentialService({ repo, sealer, keyring, locks, audit, clock: required.clock,
+        challengeRules: ({ pluginId }) => {
+            const metadata = providers.get(pluginId);
+            if (!metadata || !('exchange' in metadata)) return undefined;
+            return oauthChallengeRules({ providers: new Map([[pluginId, metadata]]) }).get(pluginId);
+        },
         oauth: {
             async begin(input, options) {
                 const redirect = required.redirectUri?.();
-                if (!dependencies || !redirect || providers.size === 0) return localFailure({ message: 'OAuth configuration unavailable' });
-                oauth ??= createJiniOAuthClient({ ...dependencies, clientCredentials: { repo, broker }, pending, randomBytesFn, ids: required.ids, allowedReturnUris: [redirect], challengeRules: oauthChallengeRules({ providers }),
-                    allowedAuthorizationOrigins: [...providers.values()].map(value => new URL(value.provider.authorizationEndpoint!).origin),
-                    bindings: ({ standard }) => createVendorOAuthBindings({ locks, standard, providers, repo, broker, sealer, readCredentialCards: required.readCredentialCards,
-                        pending, randomBytesFn, clock: required.clock, http: dependencies, observer: required.observer,
-                        agentPluginState: required.agentPluginState, loadModule: required.io.agentPlugins?.loadModule, moduleDigest: required.io.agentPlugins?.moduleDigest,
-                        deadline: { create({ timeoutMs }) {
-                            const controller = new AbortController();
-                            const dispose = required.io.schedule({ callback: () => controller.abort(), delayMs: timeoutMs });
-                            return { signal: controller.signal, dispose };
-                        } } }),
-                    clientDisplayName: 'Open Marketing', softwareId: 'io.github.ainsep.openmarketing' });
-                return oauth.begin(input, options);
+                if (!dependencies || !redirect || !providers.has(input.request.pluginId)) return localFailure({ message: 'OAuth configuration unavailable' });
+                const generation = providers.generation ?? 0;
+                if (oauth?.generation !== generation) oauth = { generation, client: buildClient({ dependencies, redirect }) };
+                return oauth.client.begin(input, options);
             },
-            async complete(input, options) { return oauth ? oauth.complete(input, options) : localFailure({ code: 'expired', message: 'Sign-in expired' }); },
+            async complete(input, options) { return oauth ? oauth.client.complete(input, options) : localFailure({ code: 'expired', message: 'Sign-in expired' }); },
         } });
-    // Discovery follows listener start. A premature request must not cache empty challenge rules.
-    let cached: ReturnType<typeof build> | undefined;
-    const current = () => cached ?? (providers.size > 0 ? (cached = build()) : build());
-    const service = { beginConnect: (i, o) => current().beginConnect(i, o), completeConnect: (i, o) => current().completeConnect(i, o),
-        connectStatus: (i, o) => current().connectStatus(i, o), revoke: (i, o) => current().revoke(i, o) } satisfies IntegrationDependencies['service'];
     return createIntegrations({ connected: required.connected, repo, sealer, locks, audit, broker, service, db: required.db, observer: required.observer, redirectUri: required.redirectUri, oauthProviders: providers,
         readCredentialCards: required.readCredentialCards, readCredentialAsset: required.readCredentialAsset });
+
+    function buildClient(input: { dependencies: NonNullable<typeof dependencies>; redirect: string }): OAuthClientPort {
+        // Keep the descriptor identities for this generation, including in-flight starts.
+        const snapshot = new Map(providers);
+        return createJiniOAuthClient({ ...input.dependencies, providers: snapshot, clientCredentials: { repo, broker }, pending,
+            randomBytesFn, ids: required.ids, allowedReturnUris: [input.redirect], challengeRules: oauthChallengeRules({ providers: snapshot }),
+            allowedAuthorizationOrigins: [...snapshot.values()].map(value => new URL(value.provider.authorizationEndpoint).origin),
+            bindings: ({ standard }) => {
+                const bindings = createVendorOAuthBindings({ locks, standard, providers: snapshot, repo, broker, sealer, readCredentialCards: required.readCredentialCards,
+                    pending, randomBytesFn, clock: required.clock, http: input.dependencies, observer: required.observer,
+                    agentPluginState: required.agentPluginState, loadModule: required.io.agentPlugins?.loadModule, moduleDigest: required.io.agentPlugins?.moduleDigest,
+                    deadline: { create({ timeoutMs }) {
+                        const controller = new AbortController();
+                        const dispose = required.io.schedule({ callback: () => controller.abort(), delayMs: timeoutMs });
+                        return { signal: controller.signal, dispose };
+                    } } });
+                return { ...bindings, async exchange(grant, options) {
+                    while (providers.syncing) await providers.syncing;
+                    const { pluginId } = grant.request;
+                    if (providers.get(pluginId) !== snapshot.get(pluginId)) return localFailure({ code: 'expired', message: 'Sign-in expired' });
+                    return bindings.exchange(grant, options);
+                } };
+            },
+            clientDisplayName: 'Open Marketing', softwareId: 'io.github.ainsep.openmarketing' });
+    }
 }
 
-/** Discover installed OAuth metadata regardless of activation; invalid rows are skipped and observed.
- * No add-ons or a failed catalog leaves an empty map; client secrets stay in sealed storage.
+type OAuthProviderRegistry = Map<string, IntegrationOAuthProvider> & { generation: number; syncing?: Promise<void> };
+type OAuthAddonReader = { addons: Pick<Addons, 'list'>; readOAuthMetadata: ReturnType<typeof bindServerAddons>['readOAuthMetadata'] };
+
+/** Reconcile one committed catalog change. Preserve identity while its OAuth descriptor is equal. */
+function syncOAuthProvider(required: Parameters<SyncAddonOAuth>[0] & {
+    providers: OAuthProviderRegistry; addons?: OAuthAddonReader; observer: ObserverPort;
+}): Promise<void> {
+    const { providers, pluginId, addons } = required;
+    // A callback arriving during the installed-file read waits for reconciliation before exchange.
+    const syncing = Promise.resolve(providers.syncing).then(async () => {
+        const provider = addons && !required.removed ? await readOAuthProvider({ ...required, addons }) : undefined;
+        if (isDeepStrictEqual(providers.get(pluginId), provider)) return;
+        if (provider) providers.set(pluginId, provider);
+        else providers.delete(pluginId);
+        providers.generation++;
+    });
+    providers.syncing = syncing;
+    return syncing.finally(() => { if (providers.syncing === syncing) delete providers.syncing; });
+}
+
+/** Walk installed catalog rows at boot, using the same reconciliation as add-on mutations.
  * @complexity <=1000 rows; each reader walks installed packages, O(rows × installed) boot work.
  * Metadata is bounded to 16 KiB per row; retained space is O(valid providers), no vendor calls.
  */
-export async function loadOAuthProviders(required: { context: CallContext; observer: ObserverPort;
-    addons: { addons: Pick<Addons, 'list'>; readOAuthMetadata: ReturnType<typeof bindServerAddons>['readOAuthMetadata'] } | undefined;
-}): Promise<ReadonlyMap<string, IntegrationOAuthProvider>> {
-    const providers = new Map<string, IntegrationOAuthProvider>();
+async function syncInstalledOAuthProviders(required: { context: CallContext; observer: ObserverPort; addons?: OAuthAddonReader },
+    optional?: { providers: OAuthProviderRegistry }): Promise<ReadonlyMap<string, IntegrationOAuthProvider>> {
+    const providers = optional?.providers ?? Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
     const addons = required.addons;
     if (!addons) return providers;
     const catalog = await readAddonCatalog({ context: required.context, addons: addons.addons, kind: 'agent-plugin' });
@@ -624,18 +662,18 @@ export async function loadOAuthProviders(required: { context: CallContext; obser
         observeBoot({ ...required, operation: 'server.boot.oauth', outcome: 'invalid' });
         return providers;
     }
-    for (const row of catalog.value) {
-        const provider = await readOAuthProvider({ ...required, addons, pluginId: row.id });
-        if (provider) providers.set(row.id, provider);
-    }
+    for (const row of catalog.value) await syncOAuthProvider({ ...required, providers, pluginId: row.id });
     return providers;
 }
+
+// Keep the isolated discovery fixture's existing import.
+export { syncInstalledOAuthProviders as loadOAuthProviders };
 
 /** Isolate tainted metadata/read failures to one installed package; never log its file text.
  * @complexity One bounded installed read and <=16 KiB JSON parse; absent metadata skips quietly.
  */
 async function readOAuthProvider(required: { context: CallContext; observer: ObserverPort; pluginId: string;
-    addons: NonNullable<Parameters<typeof loadOAuthProviders>[0]['addons']>;
+    addons: OAuthAddonReader;
 }): Promise<IntegrationOAuthProvider | undefined> {
     try {
         const raw = await required.addons.readOAuthMetadata({ context: required.context, pluginId: required.pluginId });
@@ -723,7 +761,8 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  * Test/server shell hosts without these adapters retain explicit unavailable owner routes.
  * @complexity O(1) construction; start/dispose remain owned by bootResources.
  */
-function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort; observer: ObserverPort; integrations: Integrations }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
+function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
+    observer: ObserverPort; integrations: Integrations; syncOAuthProvider: SyncAddonOAuth }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
     const federation = required.io.addonFederation
