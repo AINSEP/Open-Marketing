@@ -10,7 +10,7 @@ import { installAddonSchema } from '@open-marketing/contracts';
 import type { AddonKind, AddonSummary, AddonPackageFiles, InstallAddon, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
-export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; onOpenChat?: () => void; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
+export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
 export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionActions?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled(required: { addon: AddonSummary }): Promise<void>; uninstall(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.
@@ -78,7 +78,7 @@ export function usePackages(required: PackagePageProps) {
   useEffect(() => {
     mounted.current = true;
     const controller = required.runtime.abort();
-    void load({ signal: controller.signal });
+    setError(''); void load({ signal: controller.signal, preserveOrder: true });
     const reactivate = (): void => {
       if (document.visibilityState !== 'visible') return;
       if (lock.current) { reactivationPending.current = true; return; }
@@ -90,7 +90,7 @@ export function usePackages(required: PackagePageProps) {
       mounted.current = false; readEpoch.current++; controller.abort();
       document.removeEventListener('visibilitychange', reactivate);
     };
-  }, [required.api, required.kind, required.runtime]);
+  }, [required.api, required.kind, required.runtime, required.reconnectVersion]);
   const mutate = async <T>(input: { run: () => Promise<Outcome<T>>; message: (input: { value: T }) => string }): Promise<void> => {
     if (lock.current || reading.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');

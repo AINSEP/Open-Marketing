@@ -3,7 +3,7 @@ import { useCampaignOutcome } from "./WorkspaceCanvas.hooks.js";
 import type { LaunchOutcomeRow } from "./WorkspaceCanvas.hooks.js";
 import type { ReactElement } from "react";
 import { ApprovalCard } from "../../../features/approve/index.js";
-import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
+import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchReviewProps, GenerationAllowanceView } from "./WorkspaceCanvas.hooks.js";
 
 const draftStatuses = { paused: 'paused' };
 const reviewStatuses = { ready: 'ready', blocked: 'blocked', unavailable: 'unavailable' };
@@ -59,6 +59,16 @@ function AllowanceCard(props: { readonly item: AllowanceView }): ReactElement {
   return <section className="settings-card" aria-label={t(props.item.title)}><h2>{t(props.item.title)}</h2>
     <dl><div><dt>{t('Daily allowance')}</dt><dd>{t('{amount}/day', { amount: props.item.dailyText })}</dd></div><div><dt>{t('Used')}</dt><dd>{props.item.usedText}</dd></div><div><dt>{t('Reservations')}</dt><dd>{props.item.reservedText}</dd></div><div><dt>{t('Remaining')}</dt><dd>{props.item.remainingText}</dd></div><div><dt>{t('Owner timezone')}</dt><dd>{props.item.timezone}</dd></div></dl>
     <p>{t(props.item.reset)}</p><p>{t('Revision outcome: {outcome}', { outcome: t(props.item.revision) })}</p>
+  </section>;
+}
+/** The connected snapshot supplies these three values even without the optional allowance ledger. */
+export function GenerationAllowanceCard(props: { readonly allowance: GenerationAllowanceView }): ReactElement {
+  const t = useT();
+  return <section className="settings-card" aria-label={t("Generation allowance")}>
+    <h2>{t("Generation allowance")}</h2>
+    <dl><div><dt>{t("Daily allowance")}</dt><dd>{t("{amount}/day", { amount: props.allowance.dailyText })}</dd></div>
+      <div><dt>{t("Remaining")}</dt><dd>{props.allowance.remainingText}</dd></div>
+      <div><dt>{t("Owner timezone")}</dt><dd>{props.allowance.timezone}</dd></div></dl>
   </section>;
 }
 // Render scalar lists outside component bodies without defining nested callbacks.

@@ -11,7 +11,7 @@ import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections } from './message-composer.hooks.js';
 import type { MessageConnection } from './message-composer.hooks.js';
 
-export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void }
+export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void; reconnectVersion?: number }
 /** Owner mail selection; server acknowledgements alone update saved state. No write retries.
  * @example useMailProvider({ api, runtime });
  * @complexity O(c) render time/space for c <=1000 candidates; one bounded request per action.
@@ -118,15 +118,15 @@ export function useIntegrations(required: IntegrationsPageProps) {
         return settings?.ok && settings.value.declaration ? plugin.id : null;
       }));
       if (current()) setConversionPlugins(conversions.filter((id): id is string => id !== null));
-    } catch { if (mounted.current) { setPlugins([]); setError('Integrations could not be loaded.'); } }
+    } catch { if (current()) { setPlugins([]); setError('Integrations could not be loaded.'); } }
     finally { if (mounted.current && epoch === readEpoch.current) setLoading(false); }
   };
   useEffect(() => {
     mounted.current = true;
     const controller = required.runtime.abort();
-    void load({ signal: controller.signal });
+    setError(''); void load({ signal: controller.signal });
     return () => { mounted.current = false; readEpoch.current++; controller.abort(); };
-  }, [required.api, required.runtime]);
+  }, [required.api, required.runtime, required.reconnectVersion]);
   const submitFor = (input: { pluginId: string; card: CredentialCard }) => async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     const form = readCardForm({ event, card: input.card });
     if (lock.current) return;
@@ -177,6 +177,7 @@ export function useConnectionRow(required: ConnectionRowProps) {
 }
 export interface OAuthVendorProps extends IntegrationsPageProps {
   pluginId: string; label: string; connections: readonly IntegrationSummary[];
+  hasCredentialCards?: boolean;
   submitFor: ReturnType<typeof useIntegrations>['pluginRows'][number]['submitFor']; busy: boolean;
 }
 
@@ -184,12 +185,15 @@ export interface OAuthVendorProps extends IntegrationsPageProps {
  * O(cards × fields + connections), <=32 cards/16 fields/100 connections; 15s HTTP deadlines, no retries. */
 export function useOAuthVendor(required: OAuthVendorProps) {
   const t = useT();
-  const flow = usePluginOAuth(required);
+  const flow = usePluginOAuth({ ...required, deferStatus: required.hasCredentialCards !== undefined });
   const saveClientFor = (input: { card: CredentialCard }) => (event: FormEvent<HTMLFormElement>): void => { flow.saveClient({ client: readCardForm({ event, card: input.card }).values }); };
   const clearClient = (event: MouseEvent<HTMLButtonElement>): void => { event.currentTarget.form?.reset(); flow.saveClient({ client: null }); };
   const [expanded, setExpanded] = useState(false);
-  const connect = (): void => { setExpanded(value => !value); };
-  return { busy: flow.busy, expanded, connect, offersConnection: flow.cards.length > 0 || flow.error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice: t(flow.notice), error: t(flow.error), connectionStatus: t(vendorStatus({ connections: required.connections, pluginId: required.pluginId })),
+  const connect = (): void => {
+    if (!expanded && required.hasCredentialCards !== undefined) flow.refresh();
+    setExpanded(!expanded);
+  };
+  return { busy: flow.busy, expanded, connect, offersConnection: (required.hasCredentialCards ?? flow.cards.length > 0) || flow.error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice: t(flow.notice), error: t(flow.error), connectionStatus: t(vendorStatus({ connections: required.connections, pluginId: required.pluginId })),
     cardRows: flow.cards.map(credential => ({ ...required, ...flow, credential, busy: flow.busy || required.busy,
       saveClient: saveClientFor({ card: credential }), clearClient,
       submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: flow.busy || required.busy }),

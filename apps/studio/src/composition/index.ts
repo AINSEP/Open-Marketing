@@ -39,7 +39,14 @@ export function createStudioApp(required: StudioAppDependencies) {
       const uiKit = createStudioUiKit({ doc: required.doc ?? required.frontend?.root.ownerDocument });
       let mounted = true;
       let chartRevision = 0;
+      let online: boolean | undefined;
+      let reconnectVersion = 0;
       const refreshCharts = () => { if (!mounted) return; chartRevision++; paint(); };
+      const frontendConnection = (input: { online: boolean }): void => {
+        if (!mounted || online === input.online) return;
+        if (online === false && input.online) reconnectVersion++;
+        online = input.online; paint();
+      };
       const { api, runtime } = instrumentStudioApi({ api: chartAwareApi({ api: required.api ?? createSampleStudioApi({ runtime: required.runtime }), changed: refreshCharts }), runtime: required.runtime, observability: createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
@@ -47,13 +54,13 @@ export function createStudioApp(required: StudioAppDependencies) {
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken() });
       const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun }) : undefined;
       if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
-        currentRun: session.currentRun, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface,
+        currentRun: session.currentRun, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onConnection: frontendConnection,
         onError: () => { /* Individual requests report typed failures via the server relay. */ } });
       const controller = runtime.abort();
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc, ...language,
+        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc, ...language, online, reconnectVersion,
           charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined });
         const content = createElement(UiKitProvider, { kit: uiKit, children: shell });
         required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, content));

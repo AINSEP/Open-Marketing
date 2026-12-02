@@ -5,7 +5,7 @@ import type { StudioMetric, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
-import { CampaignSafetyCanvas, CampaignLaunchReview } from "./CampaignSafetyCanvas.js";
+import { CampaignSafetyCanvas, CampaignLaunchReview, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { BrandProfile } from "./BrandProfile.js";
@@ -30,17 +30,21 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
 function CanvasContent({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
   const t = useT();
   const { target } = props;
-  if (target === "workspaces") {
-    return <>{canvas.rows.length > 0 && <>
-      <div className="section-heading"><h2>{t("Workspace overview")}</h2><span className="muted">{props.snapshot.mode === "sample" ? t("SAMPLE CONTENT") : t("WORKSPACE CONTENT")}</span></div>
-      <div className="canvas-grid">{canvas.rows.map(renderRow)}</div>
-    </>}</>;
-  }
-  if (target === "campaigns" && canvas.rows.length > 0 && (!canvas.campaigns || canvas.emptyState)) return <div className="canvas-grid">{canvas.rows.map(renderRow)}</div>;
+  const overviewCaption = props.snapshot.mode === "sample" ? t("SAMPLE CONTENT") : t("WORKSPACE CONTENT");
+  if (target === "workspaces") return <SnapshotRows rows={canvas.rows} label={t("Workspace overview")} caption={overviewCaption} />;
+  if (target === "settings" && canvas.generationAllowance && !canvas.campaigns?.allowances.length)
+    return <GenerationAllowanceCard allowance={canvas.generationAllowance} />;
   if (target === "measure" && props.snapshot.mode === "connected" && !canvas.operations) return null;
   if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} />;
-  if (target === "campaigns" && canvas.launches.length > 0) return null;
+  const label = target === "campaigns" ? t("Recorded campaigns") : t("Recorded activity");
+  if ((target === "campaigns" || target === "activity") && props.snapshot.mode === 'connected' && canvas.rows.length) return <SnapshotRows rows={canvas.rows} label={label} />;
+  if (target === "campaigns" && canvas.launches.length) return null;
   return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
+}
+function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label: string; readonly caption?: string }) {
+  return props.rows.length === 0 ? null : <>
+    <div className="section-heading"><h2>{props.label}</h2>{props.caption && <span className="muted">{props.caption}</span>}</div><div className="canvas-grid">{props.rows.map(renderRow)}</div>
+  </>;
 }
 function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
   const t = useT();

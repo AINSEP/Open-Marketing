@@ -1,6 +1,5 @@
 import { UiKitProvider } from "@jini-ai/ui/react-kit";
 import type { KitSecretInputProps, UiKit } from "@jini-ai/ui/react-kit";
-import type { ReactNode } from 'react';
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
@@ -46,7 +45,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "settings" && <SettingsSections language={<WorkspaceLanguage {...props.language} />} allowance={shell.snapshot && <WorkspaceCanvas target="settings" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} developer={<Events api={props.api} runtime={props.runtime} />} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
-        {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} /> : ["measure", "settings", "activity", "appearance"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">{t('Opening your workspace…')}</p>}
+        {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} reconnectVersion={props.reconnectVersion} /> : ["measure", "settings", "activity", "appearance"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">{t('Opening your workspace…')}</p>}
       </div>
     </main>
     <OMChatPane doc={props.doc} storage={props.appearance?.storage} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
@@ -58,33 +57,21 @@ function Sidebar(props: { shell: ReturnType<typeof useShell> }) {
   return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} overview', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true">om</span><span className="brand-label">Open Marketing</span></a>
     <div className="workspace-label"><strong>{props.shell.workspace}</strong><span>{t('Marketing workspace')}</span></div>
-    <div className="nav-groups">{renderNavGroups({ groups: props.shell.sidebar.groups, rail: props.shell.sidebar.rail })}</div>
+    <div className="nav-groups">{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel}><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;
 }
-function renderNavGroups(required: { groups: readonly NavGroup[]; rail: boolean }) {
-  const views: ReactNode[] = [];
-  for (const group of required.groups) views.push(renderNavGroup({ group, rail: required.rail }));
-  return views;
-}
-function renderNavGroup(required: { group: NavGroup; rail: boolean }) {
-  const { group, rail } = required;
+function renderNavGroup(group: NavGroup) {
   return <section className="nav-group" key={group.id} aria-label={group.label}>
     <button className="group-toggle" type="button" onClick={group.toggle} aria-expanded={group.open} aria-controls={group.id}><span>{group.label}</span><NavIcon markup={NAV_ICONS.chevron} /></button>
-    <div id={group.id} className="nav-links" hidden={!group.open}>{renderNavLinks({ links: group.links, rail })}</div>
+    <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(renderNavLink)}</div>
   </section>;
 }
-function renderNavLinks(required: { links: readonly NavLink[]; rail: boolean }) {
-  const views: ReactNode[] = [];
-  for (const link of required.links) views.push(renderNavLink({ link, rail: required.rail }));
-  return views;
-}
 /** The title labels collapsed sidebar icons. */
-function renderNavLink(required: { link: NavLink; rail: boolean }) {
-  const { link, rail } = required;
-  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={rail ? link.label : undefined} aria-current={link.active ? "page" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
+function renderNavLink(link: NavLink) {
+  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={link.title} aria-current={link.active ? "page" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
     <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>
   </a>;
 }
@@ -93,12 +80,12 @@ function NavIcon(props: { markup: string }) {
   return <svg className="nav-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: props.markup }} />;
 }
 /** App composition mounts pages through their public entry; widgets never import upward. */
-function AddonPage(props: Pick<ShellProps, 'api' | 'runtime'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
-  switch (props.target) {
-    case '/addons/plugins': return <PluginsPage api={props.api} runtime={props.runtime} />;
-    case '/addons/agent-plugins': return <AgentPluginsPage api={props.api} runtime={props.runtime} onOpenChat={props.onOpenChat} />;
-    case '/addons/skills': return <SkillsPage api={props.api} runtime={props.runtime} />;
-    case '/addons/integrations': return <AgentPluginsPage api={props.api} runtime={props.runtime} onOpenChat={props.onOpenChat} />;
-    default: { const exhaustive: never = props.target; throw new Error('Unsupported add-ons page: ' + exhaustive); }
+function AddonPage({ target, ...props }: Pick<ShellProps, 'api' | 'runtime' | 'reconnectVersion'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
+  switch (target) {
+    case '/addons/plugins': return <PluginsPage {...props} />;
+    case '/addons/agent-plugins':
+    case '/addons/integrations': return <AgentPluginsPage {...props} />;
+    case '/addons/skills': return <SkillsPage {...props} />;
+    default: { const exhaustive: never = target; throw new Error('Unsupported add-ons page: ' + exhaustive); }
   }
 }

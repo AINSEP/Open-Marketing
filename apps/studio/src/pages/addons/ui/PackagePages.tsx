@@ -56,7 +56,7 @@ function renderPackageRow(row: PackageRowProps) { return row.connection ? <Conne
 /** Skills-only plugins declare no credential cards, so they show no connection controls. */
 function ConnectedPackageRow(props: PackageRowProps) {
   const t = useT();
-  const plugin = useOAuthVendor(props.connection!);
+  const plugin = useOAuthVendor({ ...props.connection!, hasCredentialCards: props.addon.hasCredentialCards });
   if (!plugin.offersConnection) return <PackageRow {...props} />;
   return <PackageRow {...props} connectionExpanded={plugin.expanded}
     connectionActions={<><span className="integration-status">{plugin.connectionStatus}</span><button type="button" onClick={plugin.connect} aria-label={t('Connect {name}', { name: props.addon.name })} aria-expanded={plugin.expanded} data-agent-element="integration-connect" data-addon-id={props.addon.id}>{t('Connect')}</button></>}
