@@ -100,11 +100,11 @@ it('adds and removes translated offers without changing the editor hook order', 
   try {
     const page = createElement(BrandProfile, f.props);
     render(createElement(I18nProvider, { initialLocale: 'es', dictionaries: workspaceCanvasI18n, children: page }));
-    await screen.findByRole('group', { name: 'Oferta 1', exact: true });
+    await screen.findByRole('group', { name: 'Oferta 1' });
     fireEvent.click(screen.getByRole('button', { name: 'Añadir oferta' }));
-    expect(screen.getByRole('group', { name: 'Oferta 2', exact: true })).toBeDefined();
+    expect(screen.getByRole('group', { name: 'Oferta 2' })).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Quitar oferta 2' }));
-    expect(screen.queryByRole('group', { name: 'Oferta 2', exact: true })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Oferta 2' })).toBeNull();
     expect(errors.mock.calls.flat().join(' ')).not.toContain('change in the order of Hooks');
   } finally {
     errors.mockRestore();
