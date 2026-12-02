@@ -1,0 +1,189 @@
+/** @vitest-environment jsdom */
+import { createElement } from 'react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import { AgentPluginsPage } from '../src/pages/addons/index.js';
+import { createSampleStudioApi } from '../src/shared/api/index.js';
+import type { StudioApiPort } from '../src/shared/api/index.js';
+import { sampleCredentialCards } from '../src/shared/api/sample-data.js';
+import { testRuntime } from './support/runtime.js';
+
+type Addons = NonNullable<StudioApiPort['addons']>;
+const pluginId = 'sample-key-service';
+const connectionId = 'owner-token';
+const connectName = 'Connect Sample key service';
+const oauthPortError = { code: 'unavailable', message: 'Fixture is temporarily offline', retryable: true } as const;
+afterEach(() => { cleanup(); sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
+
+async function fixture() {
+  const host = testRuntime();
+  const api = createSampleStudioApi({ runtime: host.runtime });
+  const addons = api.addons!;
+  expect(await addons.connect({ request: { pluginId, connectionId, plaintext: 'sample-test-token' } })).toEqual({
+    ok: true, value: { pluginId, connectionId, status: 'saved' },
+  });
+  return { host, api, addons };
+}
+async function openConnection(user: ReturnType<typeof userEvent.setup>) {
+  const connect = await screen.findByRole('button', { name: connectName });
+  await user.click(connect);
+  expect(connect.getAttribute('aria-expanded')).toBe('true');
+  return within(screen.getByRole('listitem', { name: 'Sample key service' }));
+}
+async function openAdvanced(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('tab', { name: 'Advanced' }));
+  return within(screen.getByRole('tabpanel', { name: 'Advanced' }));
+}
+
+it('I1 announces loading credential choices then explains that the saved service has no setup options', async () => {
+  const { api, addons, host } = await fixture();
+  const lookup = Promise.withResolvers<Awaited<ReturnType<Addons['oauthStatus']>>>();
+  const oauthStatus: Addons['oauthStatus'] = input => 'pluginId' in input.query && input.query.pluginId === pluginId ? lookup.promise : addons.oauthStatus(input);
+  render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, oauthStatus } }, runtime: host.runtime }));
+  const row = await openConnection(userEvent.setup());
+  expect(row.getByRole('status').textContent).toBe('Loading connection options…');
+  await act(async () => lookup.resolve({ ok: true, value: { configured: false } }));
+  const hint = 'Ask the assistant to help connect this service. Connection options are not available yet.';
+  expect(row.getByText(hint).textContent).toBe(hint);
+  expect(row.getByRole('button', { name: 'Disconnect' }).matches(':disabled')).toBe(false);
+});
+
+it('I2 preserves the saved connection on refusal and disables disconnect after the explicit retry', async () => {
+  const { api, addons, host } = await fixture();
+  let accept = false;
+  const disconnect: Addons['disconnect'] = async input => {
+    expect(input.request).toEqual({ connectionId });
+    return accept ? addons.disconnect(input) : { ok: false, error: oauthPortError };
+  };
+  const user = userEvent.setup();
+  render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, disconnect } }, runtime: host.runtime }));
+  const row = await openConnection(user);
+  const action = row.getByRole('button', { name: 'Disconnect' });
+  await user.click(action);
+  expect((await screen.findByRole('alert')).textContent).toBe('Disconnect response unavailable. Refresh before another submission.');
+  expect(row.getByText('Saved').textContent).toBe('Saved');
+  accept = true;
+  await user.click(action);
+  expect((await row.findByText('Disconnected')).textContent).toBe('Disconnected');
+  expect(action.matches(':disabled')).toBe(true);
+  expect(await addons.integrations({ query: { limit: 100 } })).toEqual({ ok: true, value: { items: [{ connectionId, pluginId, status: 'disconnected' }], cursor: null } });
+});
+
+it('I3 keeps unconnected mail providers unavailable and saves the plugin default From address', async () => {
+  const { api, addons, host } = await fixture();
+  await addons.setMailProviderSettings({ request: { selected: 'sample-mail-service', alertFrom: 'overridden@example.test' } });
+  const user = userEvent.setup();
+  render(createElement(AgentPluginsPage, { api: api, runtime: host.runtime }));
+  const panel = await openAdvanced(user);
+  const mail = within(panel.getByRole('region', { name: 'Mail provider' }));
+  const picker = mail.getByRole<HTMLSelectElement>('combobox', { name: 'Mail provider' });
+  const disconnected = mail.getByRole<HTMLOptionElement>('option', { name: 'Sample mail relay (Unavailable)' });
+  expect(disconnected.disabled).toBe(true);
+  await user.selectOptions(picker, disconnected);
+  expect(picker.value).toBe('sample-mail-service');
+  const from = mail.getByRole<HTMLInputElement>('textbox', { name: 'From address' });
+  expect(from.value).toBe('overridden@example.test');
+  await user.click(mail.getByRole('button', { name: 'Use plugin default' }));
+  expect(from.value).toBe('');
+  await user.click(mail.getByRole('button', { name: 'Save mail provider' }));
+  expect((await mail.findByRole('status')).textContent).toBe('Mail provider saved.');
+  const saved = await addons.mailProviderSettings({});
+  if (!saved.ok) throw new Error(saved.error.message);
+  expect([saved.value.selected, saved.value.alertFrom]).toEqual(['sample-mail-service', null]);
+});
+
+it('I4 makes the conversion assistant action available only when the owner can open chat', async () => {
+  const { api, addons, host } = await fixture();
+  const conversionSettings: Addons['conversionSettings'] = async input => {
+    expect(input.pluginId).toBe(pluginId);
+    return { ok: true, value: { pluginId, declaration: { fields: [{ name: 'code', label: 'Source code', kind: 'string', format: 'code' }] }, values: null } };
+  };
+  const props = { api: { ...api, addons: { ...addons, conversionSettings } }, runtime: host.runtime };
+  const view = render(createElement(AgentPluginsPage, { ...props }));
+  const user = userEvent.setup();
+  const panel = await openAdvanced(user);
+  const section = within(await panel.findByRole('region', { name: 'Sample key service conversion sharing' }));
+  const action = section.getByRole('button', { name: 'Ask the assistant to configure conversions' });
+  expect(action.matches(':disabled')).toBe(true);
+  const opened = document.createElement('dialog');
+  view.rerender(createElement(AgentPluginsPage, { ...props, onOpenChat: () => { opened.open = true; } }));
+  await user.click(action);
+  expect(opened.open).toBe(true);
+});
+
+it('I5 exposes safe help and withholds form controls for an unsupported credential declaration', async () => {
+  const { api, addons, host } = await fixture();
+  const token = sampleCredentialCards.find(card => card.pluginId === pluginId && card.saveKind === 'api-key')!;
+  const oauthStatus: Addons['oauthStatus'] = async input => {
+    if (!('pluginId' in input.query) || input.query.pluginId !== pluginId) return addons.oauthStatus(input);
+    return { ok: true, value: { configured: false, credentialCards: [{ ...token, actionSupported: false }], connections: [], connectionsCursor: null } };
+  };
+  render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, oauthStatus } }, runtime: host.runtime }));
+  const row = await openConnection(userEvent.setup());
+  const card = within(await row.findByRole('article', { name: 'Token connection' }));
+  const help = card.getByRole('link', { name: 'Token help' });
+  expect([help.getAttribute('href'), help.getAttribute('rel')]).toEqual([token.helpUrl, 'noopener noreferrer']);
+  expect(card.getByText('Setup unavailable on this server.').textContent).toBe('Setup unavailable on this server.');
+  expect(card.queryByRole('button', { name: 'Save token' })).toBeNull();
+  await waitFor(() => expect(row.getByRole('button', { name: 'Disconnect' }).matches(':disabled')).toBe(false));
+});
+
+it('I6 announces clipboard failure and leaves the exact inbound webhook visible for manual copy', async () => {
+  const { api, host } = await fixture();
+  const url = 'https://owner.example/hooks/test-account';
+  const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) => {
+    expect([call.name, call.input]).toEqual(['om_message_connections', {}]);
+    return { ok: true, value: { status: 'completed', output: { items: [{ pluginId, connectionId, accountId: 'fixture-account', channel: 'sms', inboundWebhookUrl: url }] } } };
+  };
+  const user = userEvent.setup();
+  let copied: string | undefined;
+  const clipboard = vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(async text => {
+    copied = text;
+    throw new DOMException('Clipboard permission denied', 'NotAllowedError');
+  });
+  try {
+    render(createElement(AgentPluginsPage, { api: { ...api, tool }, runtime: host.runtime }));
+    const row = await openConnection(user);
+    await user.click(await row.findByRole('button', { name: 'Copy webhook URL' }));
+    const feedback = 'Copy failed. Select the URL manually.';
+    expect((await row.findByText(feedback)).getAttribute('role')).toBe('status');
+    expect(row.getByText(url).textContent).toBe(url);
+    expect(copied).toBe(url);
+  } finally { clipboard.mockRestore(); }
+});
+
+// The Advanced panel hides a messaging connections error whenever the tool returns zero rows.
+it.fails('I7 exposes messaging failure in Advanced even when the messaging read supplied no rows', async () => {
+  const { api, host } = await fixture();
+  const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) => {
+    expect([call.name, call.input]).toEqual(['om_message_connections', {}]);
+    return { ok: false, error: oauthPortError };
+  };
+  render(createElement(AgentPluginsPage, { api: { ...api, tool }, runtime: host.runtime }));
+  const panel = await openAdvanced(userEvent.setup());
+  expect(panel.getByRole('region', { name: 'Mail provider' }).getAttribute('aria-label')).toBe('Mail provider');
+  const reason = `Messaging connections could not be loaded: ${oauthPortError.message}`;
+  expect((await panel.findByText(reason)).getAttribute('role')).toBe('status');
+});
+
+it('I8 ignores credential options from the old API after credentials for the current scope render', async () => {
+  const { api, addons, host } = await fixture();
+  const stale = Promise.withResolvers<Awaited<ReturnType<Addons['oauthStatus']>>>();
+  let oldSignal: AbortSignal | undefined;
+  const oauthStatus: Addons['oauthStatus'] = input => {
+    if (!('pluginId' in input.query) || input.query.pluginId !== pluginId) return addons.oauthStatus(input);
+    oldSignal = input.signal;
+    return stale.promise;
+  };
+  const view = render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, oauthStatus } }, runtime: host.runtime }));
+  const row = await openConnection(userEvent.setup());
+  expect(row.getByRole('status').textContent).toBe('Loading connection options…');
+  view.rerender(createElement(AgentPluginsPage, { api, runtime: host.runtime }));
+  const credential = await row.findByRole('article', { name: 'Token connection' });
+  expect(within(credential).getByRole('heading').textContent).toBe('Access token');
+  await act(async () => stale.resolve({ ok: false, error: oauthPortError }));
+  expect(oldSignal?.aborted).toBe(true);
+  expect(row.queryByRole('alert')).toBeNull();
+  expect(within(credential).getByRole('button', { name: 'Save token' }).textContent).toBe('Save token');
+});
