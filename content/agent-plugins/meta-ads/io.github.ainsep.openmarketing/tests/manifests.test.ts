@@ -8,6 +8,12 @@ const root = new URL("../../", import.meta.url);
 type Manifest = { $schema: string; name: string; extensions: Record<string, { version: number; enabled: boolean; admitted: boolean; capabilities: readonly unknown[] }> };
 const manifest = JSON.parse(readFileSync(new URL("plugin.json", root), "utf8")) as Manifest;
 const mcp = JSON.parse(readFileSync(new URL("mcp.json", root), "utf8")) as unknown;
+const liveControls = {
+  "campaign.activate-exact.v1": ["ad_spend"],
+  "campaign.cut.v1": ["write"],
+  "campaign.stop-only.v1": ["halt_stop"],
+  "campaign.limit-readback.v1": ["read"],
+};
 
 describe("actual packaged Meta manifests and evidence", () => {
   it("binds admitted advertising discovery to its handler source", () => {
@@ -31,13 +37,15 @@ describe("actual packaged Meta manifests and evidence", () => {
     expect(manifest.name).toBe("meta-ads");
     expect(mcp).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: {} });
   });
-  it("admits only paused deployment, status, account discovery and the token diagnostic under the exact namespace", () => {
+  it("admits the declared Meta capabilities under the exact namespace", () => {
     expect(Object.keys(manifest.extensions)).toEqual(["io.github.ainsep.openmarketing"]);
     const extension = manifest.extensions["io.github.ainsep.openmarketing"];
     expect(extension.enabled).toBe(false); expect(extension.admitted).toBe(true);
     const envelopes = extension.capabilities.map(value => capabilityEnvelopeSchema.parse({ ...(value as object), pluginDigest }));
-    expect(envelopes).toHaveLength(17);
-    expect(envelopes.every(value => value.admitted === (["campaign.create-paused.v1", "campaign.status.v1", "accounts.discover.v1", "token.access.v1", "instagram.accounts.v1", "setup.check.v1", "report.metrics.v1"].includes(value.capabilityId)) && value.pluginId === "meta-ads")).toBe(true);
+    expect(envelopes).toHaveLength(18);
+    const admitted = ["campaign.create-paused.v1", "campaign.status.v1", "accounts.discover.v1", "token.access.v1", "instagram.accounts.v1",
+      "setup.check.v1", "report.metrics.v1", ...Object.keys(liveControls)];
+    expect(envelopes.every(value => value.admitted === admitted.includes(value.capabilityId) && value.pluginId === "meta-ads")).toBe(true);
     expect(new Set(envelopes.map(value => value.capabilityId)).size).toBe(envelopes.length);
   });
   it("binds the four organic Instagram effects to their handler source", () => {
@@ -49,9 +57,17 @@ describe("actual packaged Meta manifests and evidence", () => {
       ["instagram.accounts.v1", ["read"]], ["instagram.publish-post.v1", ["write"]],
       ["instagram.post-status.v1", ["read"]], ["instagram.media-insights.v1", ["read"]],
     ]);
-    expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(13);
+    expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(14);
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/instagram.ts", root))).digest("hex");
     expect(envelopes.filter(value => value.capabilityId.startsWith("instagram.")).every(value => value.schemaFingerprint === fingerprint)).toBe(true);
+  });
+  it("binds all four admitted live controls to the same exact handler source", () => {
+    const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/campaign-controls.ts", root))).digest("hex");
+    const extension = manifest.extensions["io.github.ainsep.openmarketing"];
+    const declarations = extension.capabilities.filter(value => Object.hasOwn(liveControls, (value as { capabilityId: string }).capabilityId));
+    expect(declarations).toEqual(Object.entries(liveControls).map(([capabilityId, effects]) => ({
+      capabilityId, version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects,
+    })));
   });
   it("declares the three frozen read capabilities with matching source fingerprints", () => {
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/read-capabilities.ts", root))).digest("hex");

@@ -31,7 +31,9 @@ it("types catalog-keyed factories without authority fields or reserved handlers"
 
 it("owns immutable effect-set floors and returns fresh unions without lowering any floor", () => {
   const floors = { "report.metrics.v1": ["read"], "campaign.status.v1": ["read"], "tracking.tag.v1": ["read"], "campaign.validate.v1": ["read"],
-    "campaign.deploy": ["write", "ad_spend"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"], "organic.publish.v1": ["write"], "audience.member.add.v1": ["write"] };
+    "campaign.deploy": ["write", "ad_spend"], "campaign.activate-exact.v1": ["ad_spend"], "campaign.cut.v1": ["write"],
+    "campaign.limit-readback.v1": ["read"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"],
+    "organic.publish.v1": ["write"], "audience.member.add.v1": ["write"] };
   for (const capabilityId of capabilityIdSchema.options) {
     expect(capabilityCatalog[capabilityId].requiredEffects).toEqual(floors[capabilityId]);
     expect(Object.isFrozen(capabilityCatalog[capabilityId])).toBe(true);
@@ -63,7 +65,41 @@ it("types halt handlers separately from the catalog read map", () => {
   expect(catalog.input.parse(request)).toEqual(request);
   expect(catalog.input.safeParse({ ...request, action: "activate" }).success).toBe(false);
   expect(catalog.output.parse({ status: "acknowledged", entityIds: ["e"] }).status).toBe("acknowledged");
+  expect(catalog.output.parse({ status: "stopped", entityIds: ["e"] }).status).toBe("stopped");
   expect(catalog.output.safeParse({ status: "acknowledged", entityIds: Array(101).fill("e") }).success).toBe(false);
+});
+it("bounds an exact activation and retains configured and effective readback", () => {
+  const catalog = capabilityCatalog["campaign.activate-exact.v1"];
+  const input = { operationId: "op", entityIds: ["campaign", "set", "ad"], maxDailyBudgetMinor: 1000 };
+  expect(catalog.input.parse(input)).toEqual(input);
+  for (const entityIds of [[], ["ad", "ad"], Array.from({ length: 11 }, (_, i) => String(i))]) {
+    expect(catalog.input.safeParse({ ...input, entityIds }).success).toBe(false);
+  }
+  expect(catalog.input.safeParse({ ...input, maxDailyBudgetMinor: 0 }).success).toBe(false);
+  expect(catalog.input.safeParse({ ...input, approved: true }).success).toBe(false);
+  const output = { status: "unknown", entities: [{ entityId: "ad", configured: "active", effective: "CAMPAIGN_PAUSED" }] };
+  expect(catalog.output.parse(output)).toEqual(output);
+});
+it("accepts only a pause or a bounded budget cut", () => {
+  const catalog = capabilityCatalog["campaign.cut.v1"];
+  const pause = { operationId: "op", entityId: "ad", action: "pause" };
+  const lower = { ...pause, action: "lower_daily_budget", dailyBudgetMinor: 50 };
+  expect(catalog.input.parse(pause)).toEqual(pause);
+  expect(catalog.input.parse(lower)).toEqual(lower);
+  expect(catalog.input.safeParse({ ...pause, dailyBudgetMinor: 50 }).success).toBe(false);
+  expect(catalog.input.safeParse({ ...lower, dailyBudgetMinor: 0 }).success).toBe(false);
+  expect(catalog.output.parse({ status: "observed", configured: "paused" })).toEqual({ status: "observed", configured: "paused" });
+});
+it("binds hard-limit evidence to the dedicated catalog handler", () => {
+  const catalog = capabilityCatalog["campaign.limit-readback.v1"];
+  expect(catalog.input.parse({})).toEqual({});
+  expect(catalog.input.safeParse({ accountId: "other" }).success).toBe(false);
+  const evidence = { evidenceId: "a".repeat(64), amount: { minorUnits: 9000, currency: "USD" }, semantics: "hard_limit", observedAt: 1, window: { start: 1, end: 10 } };
+  expect(catalog.output.parse(evidence)).toEqual(evidence);
+  expect(catalog.output.safeParse({ ...evidence, semantics: "average_budget" }).success).toBe(false);
+  // @ts-expect-error Limit evidence is callable only through the dedicated host path.
+  const readId: CallableCapabilityId = "campaign.limit-readback.v1";
+  expect(readId).toEqual("campaign.limit-readback.v1");
 });
 it("reserves later IDs without a callable payload schema or ABI", () => {
   for (const id of ["campaign.deploy", "brand.extract.v1"] as const) {
