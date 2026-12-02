@@ -2,7 +2,7 @@
 /** Written-only parity regressions: published Jini controls + fixture server boundaries. */
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, renderHook, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
 import { chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
@@ -264,12 +264,16 @@ it('renames the active conversation through Jini’s title callback despite stal
   host.props.api.deleteConversation = async () => ({ ok: true, value: { deleted: true } });
   try {
     await host.props.session.refresh();
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
     await user.type(screen.getByPlaceholderText('Search conversations'), 'Search-only');
     await user.click(await screen.findByTestId('conversation-select-found'));
-    const active = await screen.findByRole('button', { name: 'Rename chat' });
-    expect(active.textContent).toBe(saved.title);
+    const active = await waitFor(() => {
+      const heading = view.container.querySelector<HTMLElement>('.jini-chat-pane__heading')!;
+      const button = within(heading).getByRole('button', { name: 'Rename chat' });
+      expect(button.textContent).toBe(saved.title);
+      return button;
+    });
     await user.click(active);
     const title = screen.getByRole('textbox', { name: 'Rename chat' });
     fireEvent.change(title, { target: { value: 'My requested title' } });
