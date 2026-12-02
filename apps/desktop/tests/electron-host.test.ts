@@ -121,9 +121,9 @@ it("lets only the card page through, under the server's own policy", async () =>
  const adapter = fixture();
  await adapter.host.open(opening);
  const card = "http://localhost:43210/sandbox-proxy";
- const allowed = (url: string) => { const callback = vi.fn(); adapter.session.webRequest.onBeforeRequest.mock.calls[0][0]!({ url } as Parameters<RequestGuard>[0], callback); return callback.mock.calls[0][0].cancel === false; };
- expect(allowed(card)).toBe(true);
- for (const url of [card + "?x=1", "http://localhost:43210/", "http://localhost:1/sandbox-proxy", "data:text/html,x"]) expect(allowed(url)).toBe(false);
+ const allowed = ({ url }: { url: string }) => { const callback = vi.fn(); adapter.session.webRequest.onBeforeRequest.mock.calls[0][0]!({ url } as Parameters<RequestGuard>[0], callback); return callback.mock.calls[0][0].cancel === false; };
+ expect(allowed({ url: card })).toBe(true);
+ for (const url of [card + "?x=1", "http://localhost:43210/", "http://localhost:1/sandbox-proxy", "data:text/html,x"]) expect(allowed({ url })).toBe(false);
  const responseHeaders = { "Content-Security-Policy": ["default-src 'none'"] };
  const callback = vi.fn();
  adapter.session.webRequest.onHeadersReceived.mock.calls[0][0]!({ url: card, responseHeaders } as unknown as Parameters<HeaderGuard>[0], callback);
