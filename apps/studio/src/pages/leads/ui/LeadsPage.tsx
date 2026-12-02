@@ -1,16 +1,20 @@
+import { useT } from '@jini-ai/ui';
 import { useLeads } from '../model/leads.hooks.js';
 import type { LeadRowProps, LeadsProps } from '../model/leads.hooks.js';
 
+const sourceKinds = { form: "form", call: "call", booking: "booking", manual: "manual" };
+
 /** First 50 leads; history remains available through the shared assistant/CLI tools. */
 export function LeadsPage(props: LeadsProps) {
+  const t = useT();
   const inbox = useLeads(props);
-  return <section className="settings-card" aria-label="Lead inbox">
-    <h2>Lead inbox</h2>
-    <p>First 50 enquiries. Attribution uses the last observed paid touch within 30 days.</p>
-    {inbox.busy && <p role="status">Loading leads…</p>}
+  return <section className="settings-card" aria-label={t("Lead inbox")}>
+    <h2>{t("Lead inbox")}</h2>
+    <p>{t("First 50 enquiries. Attribution uses the last observed paid touch within 30 days.")}</p>
+    {inbox.busy && <p role="status">{t("Loading leads…")}</p>}
     {inbox.error && <p role="alert">{inbox.error}</p>}
-    {!inbox.busy && !inbox.error && inbox.rows.length === 0 && <p>No leads yet.</p>}
-    <ul aria-label="Leads">{inbox.rows.map(renderLead)}</ul>
+    {!inbox.busy && !inbox.error && inbox.rows.length === 0 && <p>{t("No leads yet.")}</p>}
+    <ul aria-label={t("Leads")}>{inbox.rows.map(renderLead)}</ul>
   </section>;
 }
 
@@ -19,14 +23,15 @@ const renderLead = ((row: LeadRowProps) => <LeadRow key={row.lead.leadId} {...ro
 
 /** Render scoped references only; no contact details or form answers enter the inbox. */
 function LeadRow(props: LeadRowProps) {
+  const t = useT();
   const campaign = props.lead.attribution.campaign;
   return <li>
-    <p><strong>{props.lead.source.kind}: {props.lead.source.ref}</strong></p>
-    <p>{campaign ? <>{campaign.pluginId} / {campaign.accountId} / {campaign.vendorCampaignId}</> : 'Unattributed'}</p>
-    <label>Stage for {props.lead.source.ref}
+    <p><strong>{t("{source}: {reference}", { source: t(sourceKinds[props.lead.source.kind]), reference: props.lead.source.ref })}</strong></p>
+    <p>{campaign ? <>{campaign.pluginId} / {campaign.accountId} / {campaign.vendorCampaignId}</> : t('Unattributed')}</p>
+    <label>{t('Stage for {reference}', { reference: props.lead.source.ref })}
       <select data-agent-element={"lead-stage-" + props.lead.leadId} value={props.lead.stage} onChange={props.onChange} disabled={props.disabled}>
-        <option value="new">New</option><option value="qualified">Qualified</option><option value="won">Won</option>
-        <option value="disqualified">Disqualified</option><option value="spam">Spam</option>
+        <option value="new">{t("New")}</option><option value="qualified">{t("Qualified")}</option><option value="won">{t("Won")}</option>
+        <option value="disqualified">{t("Disqualified")}</option><option value="spam">{t("Spam")}</option>
       </select>
     </label>
   </li>;

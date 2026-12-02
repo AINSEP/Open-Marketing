@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 /** Tracking setup uses the shared tool transport; all generated code stays inert text. */
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
@@ -41,6 +42,7 @@ async function trackingCall(required: TrackingProps & { name: string; input: Too
  * @complexity <=2 campaign keys and one bounded tool request per action, no background work.
  */
 export function useTracking(required: TrackingProps) {
+  const t = useT();
   const [destinationUrl, setDestination] = useState('');
   const [campaignKeys, setCampaignKeys] = useState<TrackingCampaignKey[]>([
     { pluginId: '', accountId: '', vendorCampaignId: '' }, { pluginId: '', accountId: '', vendorCampaignId: '' },
@@ -94,6 +96,6 @@ export function useTracking(required: TrackingProps) {
   const changeFallback = (event: ChangeEvent<HTMLInputElement>) => { setFallback(event.target.value); setReadiness(null); };
   const selectSource = () => { sourceRef.current?.focus(); sourceRef.current?.select(); };
   const selectFallback = () => { if (readiness?.fallbackUrl) { setDestination(readiness.fallbackUrl); setSetup(null); setReadiness(null); } };
-  return { destinationUrl, campaignKeys, fallbackSlug, consentBanner, setup, readiness, busy, error, sourceRef,
+  return { destinationUrl, campaignKeys, fallbackSlug, consentBanner, setup, readiness, busy, error: error && t(error), sourceRef,
     generate, checkReadiness, changeDestination, changeKeys, changeConsentBanner, changeFallback, selectSource, selectFallback };
 }

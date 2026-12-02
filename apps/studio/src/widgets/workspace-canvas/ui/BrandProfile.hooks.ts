@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 /** Brand presentation and the existing tool/card/operation lifecycle; the server owns validation. */
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
@@ -21,6 +22,7 @@ type DisplayRevision = z.infer<typeof revisionDisplaySchema>;
 export interface BrandProfileProps { api: StudioApiPort; runtime: StudioRuntime; sample: boolean; onOpenChat: () => void }
 const emptyKit: DisplayKit = { business: { name: '', facts: [] }, offers: [], audience: { pains: [], goals: [] }, voice: { use: [], avoid: [] },
   prohibitedClaims: [], colours: [], fonts: [], logoAssetIds: [], assetIds: [] };
+const operationStatuses = { cancelled: 'cancelled', interrupted: 'interrupted', failed: 'failed' };
 const conflictNotice = 'Brand changed elsewhere. Copy your edits, then Refresh';
 
 /** Preserve list edits as text until Save; O(b) time/space for the bounded kit. */
@@ -54,6 +56,7 @@ function editedKit(required: { form: BrandForm; original: DisplayKit }): Display
  * @complexity O(b) form work for a server-bounded kit; constant requests per action, HTTP adapter deadlines.
  */
 export function useBrandProfile(required: BrandProfileProps) {
+  const t = useT();
   const [latest, setLatest] = useState<DisplayRevision | null>(null);
   const [confirmed, setConfirmed] = useState<DisplayRevision | null>(null);
   const [form, setForm] = useState(() => editForm({ kit: emptyKit }));
@@ -62,6 +65,7 @@ export function useBrandProfile(required: BrandProfileProps) {
   const [pending, setPending] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [notice, setNotice] = useState('');
+  const [operationStatus, setOperationStatus] = useState<'cancelled' | 'interrupted' | 'failed' | null>(null);
   const [error, setError] = useState('');
   const [card, setCard] = useState<ConfirmationCard | null>(null);
   const operation = useRef<{ id: string; kind: 'save' | 'confirm'; cardId?: string } | null>(null);
@@ -110,7 +114,7 @@ export function useBrandProfile(required: BrandProfileProps) {
         else setError('Outcome unresolved. Refresh before another submission.');
         return null;
       default:
-        operation.current = null; setPending(false); setCard(null); setNotice('Operation ' + value.status + '. Review before submitting again.');
+        operation.current = null; setPending(false); setCard(null); setOperationStatus(value.status);
         return null;
     }
   };
@@ -126,7 +130,7 @@ export function useBrandProfile(required: BrandProfileProps) {
   const perform = async (input: { work: () => Promise<unknown> }): Promise<void> => {
     if (lock.current || controller.current?.signal.aborted) return;
     const signal = controller.current?.signal;
-    lock.current = true; setBusy(true); setError(''); setNotice('');
+    lock.current = true; setBusy(true); setError(''); setNotice(''); setOperationStatus(null);
     try { await input.work(); }
     catch { if (!signal?.aborted) setError('Brand response unavailable. Refresh before another submission.'); }
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
@@ -171,10 +175,12 @@ export function useBrandProfile(required: BrandProfileProps) {
     void perform({ work: () => write({ kind: 'confirm', name: 'om_brand_confirm', input: { revision: latest.revision } }) });
   };
   const refresh = (): void => { void perform({ work: refreshData }); };
-  return { latest, confirmed, busy, pending, notice, error, card, save, confirm, refresh, addOffer,
+  return { latest, confirmed, busy, pending,
+    notice: operationStatus ? t('Operation {status}. Review before submitting again.', { status: t(operationStatuses[operationStatus]) }) : notice && t(notice),
+    error: error && t(error), card, save, confirm, refresh, addOffer,
     disabled: busy || pending || conflict || !loaded || !required.api.operation,
     businessName: { value: form.businessName, onChange: changeText({ field: 'businessName' }) },
-    fields: textFields.map(item => ({ ...item, value: form[item.field], onChange: changeText(item) })),
+    fields: textFields.map(item => ({ ...item, label: t(item.label), value: form[item.field], onChange: changeText(item) })),
     offers: form.offers.map((offer, index) => ({ ...offer, index, onNameChange: changeOffer({ index, field: 'name' }), onFactsChange: changeOffer({ index, field: 'facts' }), remove: removeOffer({ index }) })),
     visualDetails: JSON.stringify({ colours: latest?.kit.colours ?? [], fonts: latest?.kit.fonts ?? [], logoAssetIds: latest?.kit.logoAssetIds ?? [], assetIds: latest?.kit.assetIds ?? [] }, null, 2) };
 }

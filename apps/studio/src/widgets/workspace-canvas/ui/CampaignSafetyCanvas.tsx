@@ -5,17 +5,23 @@ import type { ReactElement } from "react";
 import { ApprovalCard } from "../../../features/approve/index.js";
 import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
 
+const draftStatuses = { paused: 'paused' };
+const reviewStatuses = { ready: 'ready', blocked: 'blocked', unavailable: 'unavailable' };
+const barrierStatuses = { blocked: 'blocked', unconfirmed: 'unconfirmed' };
+const stopStatuses = { stopped: 'stopped', pending: 'pending', partial: 'partial', unknown: 'unknown' };
+
 /** Show server draft review, separate halt receipts, or allowance settings without mutations. */
 export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyModel; readonly target: "campaigns" | "settings" }): ReactElement {
+  const t = useT();
   return props.target === "settings" ? <AllowanceSettings model={props.model} /> : <>
-    <div className="section-heading"><h2>Paused drafts and exact approvals</h2></div>
-    <p className="muted domain-note">Review the grouped exact arguments, then inspect the server outcome. Activation requires a separate exact approval.</p>
+    <div className="section-heading"><h2>{t("Paused drafts and exact approvals")}</h2></div>
+    <p className="muted domain-note">{t("Review the grouped exact arguments, then inspect the server outcome. Activation requires a separate exact approval.")}</p>
     <div className="canvas-grid">{props.model.drafts.map(renderDraft)}</div>
-    {props.model.drafts.length === 0 && <p>Your draft campaigns will appear here. Ask the assistant to prepare a draft.</p>}
-    <section className="domain-section" aria-label="Account halt status"><div className="section-heading"><h2>Account halt status</h2></div>
-      <p className="muted domain-note">A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.</p>
+    {props.model.drafts.length === 0 && <p>{t("Your draft campaigns will appear here. Ask the assistant to prepare a draft.")}</p>}
+    <section className="domain-section" aria-label={t("Account halt status")}><div className="section-heading"><h2>{t("Account halt status")}</h2></div>
+      <p className="muted domain-note">{t("A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.")}</p>
       <div className="canvas-grid">{props.model.halts.map(renderHalt)}</div>
-      {props.model.halts.length === 0 && <p>No halt receipts supplied; remote serving is unconfirmed.</p>}
+      {props.model.halts.length === 0 && <p>{t("No halt receipts supplied; remote serving is unconfirmed.")}</p>}
     </section>
   </>;
 }
@@ -30,20 +36,22 @@ function AllowanceSettings(props: { readonly model: CampaignSafetyModel }) {
   </>;
 }
 function DraftCard(props: { readonly item: DraftView }): ReactElement {
+  const t = useT();
   const outcome = useCampaignOutcome({ operationId: props.item.operationId, api: props.item.api, runtime: props.item.runtime });
   return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body">
-    <span className="row-status" data-review={props.item.review}>{props.item.status} · Review: {props.item.review}</span><h3>{props.item.title}</h3>
+    <span className="row-status" data-review={props.item.review}>{t('{status} · Review: {review}', { status: t(draftStatuses[props.item.status]), review: t(reviewStatuses[props.item.review]) })}</span><h3>{props.item.title}</h3>
     <ul className="domain-evidence">{renderReasons({ reasons: props.item.reasons })}</ul>
-    {props.item.approval ? <ApprovalCard {...props.item.approval} /> : <p className="campaign-refusal">Launch approval unavailable · request a ready review and fresh exact card from the server.</p>}
-    {outcome.available && <section className="launch-outcomes measure-panel" aria-label="Launch outcomes"><h3>Per-vendor launch outcomes</h3><p role="status" className="measure-notice">{outcome.status}</p>
-      <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>Refresh launch outcome</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>Reconcile deployment (read only)</button></div>
+    {props.item.approval ? <ApprovalCard {...props.item.approval} /> : <p className="campaign-refusal">{t("Launch approval unavailable · request a ready review and fresh exact card from the server.")}</p>}
+    {outcome.available && <section className="launch-outcomes measure-panel" aria-label={t("Launch outcomes")}><h3>{t("Per-vendor launch outcomes")}</h3><p role="status" className="measure-notice">{outcome.status}</p>
+      <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>{t("Refresh launch outcome")}</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>{t("Reconcile deployment (read only)")}</button></div>
     </section>}
   </div></article>;
 }
 function HaltCard(props: { readonly item: CampaignSafetyModel["halts"][number] }): ReactElement {
+  const t = useT();
   return <article className="canvas-card" aria-label={props.item.account}><div className="canvas-card-body measure-panel"><h3>{props.item.account}</h3>
-    <dl className="domain-facts"><div><dt>Local dispatch barrier</dt><dd>{props.item.localBarrier}</dd></div><div><dt>Remote stop</dt><dd data-remote-stop={props.item.remoteStop}>{props.item.remoteStop}</dd></div></dl><p className="measure-notice">{props.item.detail}</p>
-    <details><summary>Operation and audit evidence</summary><code>Operation: {props.item.operationId}</code><code>Audit: {props.item.auditId}</code><a href="#activity">Inspect correlated activity</a></details>
+    <dl className="domain-facts"><div><dt>{t("Local dispatch barrier")}</dt><dd>{t(barrierStatuses[props.item.localBarrier])}</dd></div><div><dt>{t("Remote stop")}</dt><dd data-remote-stop={props.item.remoteStop}>{t(stopStatuses[props.item.remoteStop])}</dd></div></dl><p className="measure-notice">{props.item.detail}</p>
+    <details><summary>{t("Operation and audit evidence")}</summary><code>{t('Operation: {id}', { id: props.item.operationId })}</code><code>{t('Audit: {id}', { id: props.item.auditId })}</code><a href="#activity">{t("Inspect correlated activity")}</a></details>
   </div></article>;
 }
 function AllowanceCard(props: { readonly item: AllowanceView }): ReactElement {
@@ -63,14 +71,20 @@ function renderDraft(item: DraftView): ReactElement { return <DraftCard key={ite
 function renderHalt(item: CampaignSafetyModel["halts"][number]): ReactElement { return <HaltCard key={item.id} item={item} />; }
 function renderAllowance(item: AllowanceView): ReactElement { return <AllowanceCard key={item.id} item={item} />; }
 
-function renderOutcome(row: LaunchOutcomeRow): ReactElement { return <li key={row.id}><strong>{row.vendor}</strong><p>{row.account}</p><span className="integration-status">{row.status}</span><code>{row.id}</code><code>{row.references}</code></li>; }
+function renderOutcome(row: LaunchOutcomeRow): ReactElement { return <LaunchOutcome key={row.id} row={row} />; }
+
+function LaunchOutcome({ row }: { row: LaunchOutcomeRow }): ReactElement {
+  const t = useT();
+  return <li><strong>{row.vendor}</strong><p>{row.connectionId} / {row.accountId ?? t("Unknown account")}</p><span className="integration-status">{t(row.status)}</span><code>{row.id}</code><code>{row.references}</code></li>;
+}
 
 /** Session cards supply live authority; retained operation IDs keep outcomes reachable after resolution. */
 export function CampaignLaunchReview(props: CampaignLaunchReviewProps): ReactElement {
+  const t = useT();
   const outcome = useCampaignOutcome({ operationId: props.operationId, api: props.api, runtime: props.runtime });
-  return <section className="settings-card" aria-label="Campaign launch review">{props.approval && <ApprovalCard key={props.approval.card.cardId} {...props.approval} />}
-    <section className="launch-outcomes measure-panel" aria-label="Launch outcomes"><h3>Per-vendor launch outcomes</h3><p role="status" className="measure-notice">{outcome.status}</p>
-      <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>Refresh launch outcome</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>Reconcile deployment (read only)</button></div>
+  return <section className="settings-card" aria-label={t("Campaign launch review")}>{props.approval && <ApprovalCard key={props.approval.card.cardId} {...props.approval} />}
+    <section className="launch-outcomes measure-panel" aria-label={t("Launch outcomes")}><h3>{t("Per-vendor launch outcomes")}</h3><p role="status" className="measure-notice">{outcome.status}</p>
+      <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>{t("Refresh launch outcome")}</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>{t("Reconcile deployment (read only)")}</button></div>
     </section>
   </section>;
 }
