@@ -85,7 +85,7 @@ function validCard(required: { card: ConfirmationCard; request: EffectRequest; c
  const card = parsed.data;
  return card.expiresAt > required.now && card.operationId === required.request.envelope.operationId && card.argumentsDigest === required.request.envelope.argumentsDigest && card.classification === required.classification && sameValue({ left: card.arguments, right: required.request.arguments }) && sameValue({ left: card.allowedChoices, right: choices({ classification: required.classification, grantable: !!required.request.operationScope }) });
 }
-/** Generate one review card; presentation creates no authority. @complexity O(n log n + g), bounded ports. */
+/** Generate one review card after checking workspace ad-spend room; presentation creates no authority. */
 async function prepare(required: { runtime: Runtime; context: CallContext; request: EffectRequest }, optional?: CallOptions): Promise<Outcome<ConfirmationCard>> {
  const validated = validateEffect(required);
  if (!validated.ok) return validated;
@@ -94,6 +94,11 @@ async function prepare(required: { runtime: Runtime; context: CallContext; reque
  if (!verified.ok) return verified;
  const classification = await approvalClassification(input, optional);
  if (!classification.ok) return classification;
+ const exposure = input.request.envelope.moneyExposure;
+ if (exposure !== null) {
+  const assessed = await required.runtime.dependencies.repo.assessAdSpend({ context: input.context, exposure }, optional);
+  if (!assessed.ok) return assessed;
+ }
  const card = await required.runtime.dependencies.confirmations.present({ context: input.context, request: input.request, policyRevision: required.runtime.options.policyRevision ?? 0, classification: classification.value }, optional);
  if (!card.ok) return card;
  return validCard({ card: card.value, request: input.request, classification: classification.value, now: required.runtime.dependencies.clock.now({}) }) ? card : failure({ message: "Confirmation adapter changed review or authority" });

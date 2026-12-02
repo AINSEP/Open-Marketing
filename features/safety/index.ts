@@ -3,6 +3,7 @@ export type { CampaignConstituent, EffectRequest, FrozenDispatchRequest, Dispatc
 export type { SafetyRepoPort, SpendPolicyPort, ConfirmationExchangePort, VerifiedEffectResolverPort, PlatformLimitEvidencePort, AccountDispatchLockPort, SafetyAuditPort } from "./src/ports.js";
 export { createMemorySafetyRepo, createMemorySpendPolicy, createMemoryConfirmationExchange, createMemoryVerifiedEffectResolver, createMemoryPlatformLimitEvidence, createMemoryAccountDispatchLock, createMemorySafetyAudit } from "./src/memory.js";
 export type { DispatchAdmission, GenerationReservation, GenerationSettlement, GenerationAuthorization } from "./src/types.js";
+export type { AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./src/types.js";
 export { digestArguments } from "./src/rules.js";
 export { effectRequestSchema } from "./src/rules.js";
 export { mayAnswer } from "./src/confirmation.js";
