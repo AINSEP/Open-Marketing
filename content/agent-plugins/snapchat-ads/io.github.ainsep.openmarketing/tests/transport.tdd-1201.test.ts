@@ -38,8 +38,8 @@ it("preserves exact integer lexemes from the canonical metrics transport", async
   expect(result).toEqual({ ok: true, value: { status: 200, body: { spend: "9007199254740993", clicks: 4 } } });
 });
 
-// The canonical transport classifies a plain-text HTTP 429 as malformed before rate-limit mapping.
-it.fails("maps canonical HTTP rate limits even when the provider body is plain text", async () => {
+// Regression: A plain-text HTTP 429 in a canonical read returns a rate-limit error.
+it("maps canonical HTTP rate limits even when the provider body is plain text", async () => {
   const deps = dependencies({ fetch: async (url, init) => {
     if (String(url) !== request.url || init?.method !== "GET") throw new Error("Unexpected Snapchat request");
     return new Response("Rate limit exceeded", { status: 429 });
