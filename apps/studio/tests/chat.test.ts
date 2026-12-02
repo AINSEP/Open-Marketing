@@ -52,10 +52,12 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     await user.click(screen.getByRole('button', { name: 'Assistant' }));
     await user.click(screen.getByRole('button', { name: 'Choose AI runtime' }));
     await user.click(screen.getByRole('radio', { name: /Sample provider A/ }));
+    await screen.findByRole('button', { name: 'Model: Sample Large' });
     await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Keep this draft');
+    expect(screen.getByDisplayValue('Keep this draft')).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Close assistant' }));
     await user.click(screen.getByRole('button', { name: 'Assistant' }));
-    expect(screen.getByDisplayValue('Keep this draft')).toBeDefined();
+    expect(await screen.findByDisplayValue('Keep this draft')).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
     await user.click(screen.getByRole('button', { name: 'New' }));
     expect(screen.queryByDisplayValue('Keep this draft')).toBeNull();

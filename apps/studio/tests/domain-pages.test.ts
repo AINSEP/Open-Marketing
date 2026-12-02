@@ -24,7 +24,7 @@ async function domainHost() {
 }
 function show(required: { host: Awaited<ReturnType<typeof domainHost>>; target: NavigationTarget; snapshot?: StudioSnapshot; brandProfile?: boolean }) {
   const view = render(createElement(WorkspaceCanvas, { ...required.host, target: required.target, snapshot: required.snapshot ?? required.host.snapshot }));
-  if (required.target === "creative" && !required.brandProfile) fireEvent.click(screen.getByRole("tab", { name: "Generations" }));
+  if (required.target === "creative") fireEvent.click(screen.getByRole("tab", { name: required.brandProfile ? "Brand profile" : "Generations" }));
   return view;
 }
 function pages(required: { snapshot: StudioSnapshot }): NonNullable<StudioSnapshot["pages"]> {

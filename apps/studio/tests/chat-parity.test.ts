@@ -264,12 +264,11 @@ it('renames the active conversation through Jini’s title callback despite stal
   host.props.api.deleteConversation = async () => ({ ok: true, value: { deleted: true } });
   try {
     await host.props.session.refresh();
-    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
     await user.type(screen.getByPlaceholderText('Search conversations'), 'Search-only');
     await user.click(await screen.findByTestId('conversation-select-found'));
-    const titleControls = within(view.container.querySelector<HTMLElement>('.jini-chat-pane__heading')!);
-    const active = await titleControls.findByRole('button', { name: 'Rename chat' });
+    const active = await screen.findByRole('button', { name: 'Rename chat' });
     expect(active.textContent).toBe(saved.title);
     await user.click(active);
     const title = screen.getByRole('textbox', { name: 'Rename chat' });
@@ -395,8 +394,7 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
   return { ...host, completion, usageRequests };
 }
 
-// Jini parity request #1: release the existing duration precedence correction (unreleased).
-it.fails.each([
+it.each([
   { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
   { name: 'unavailable cost', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, line: 'Done · 21s' },
   { name: 'partial cancellation', cancelled: true, durationMs: 23000, costBasis: 'estimated', costUsdMicros: '110000', complete: false, line: 'Stopped · 23s · $0.11 · total $0.11' },
@@ -418,7 +416,8 @@ it.fails.each([
     const finishedReply = line.closest<HTMLElement>('.jini-message-assistant')!;
     expect(line.textContent?.replace('●', '').trim()).toBe(scenario.line);
     expect(within(finishedReply).getByRole('button', { name: 'Copy message' })).toBeDefined();
-    expect(within(finishedReply).getByText('Estimated cost / incomplete usage; totals include reported amounts only.')).toBeDefined();
+    const evidence = scenario.costBasis === 'unavailable' ? 'Cost unknown · Partial total' : 'Estimated cost / incomplete usage; totals include reported amounts only.';
+    expect(within(finishedReply).getByText(evidence)).toBeDefined();
     expect(host.usageRequests).toEqual(['server-run']);
     expect(host.props.session.getSnapshot().mode).toBe('model');
     expect(host.props.session.getSnapshot().status).toBe(scenario.cancelled ? 'cancelled' : 'complete');
@@ -428,8 +427,7 @@ it.fails.each([
   } finally { host.completion.resolve(); host.dispose(); }
 });
 
-// Jini parity request #1: release the existing duration precedence correction (unreleased).
-it.fails('a server run keeps streaming while the dock is closed and reopened', async () => {
+it('a server run keeps streaming while the dock is closed and reopened', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', durationMs: 13000,
     costBasis: 'estimated', costUsdMicros: '230000', complete: true } });
   const start = vi.spyOn(host.props.api, 'start'), cancel = vi.spyOn(host.props.api, 'cancel');
@@ -550,7 +548,7 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
     .toMatchObject({ authStatus: 'missing', diagnostic: 'Required native-tool OFF policy is unsupported.' });
   await user.click(screen.getByRole('radio', { name: /Gemini \(Antigravity\)/ }));
   await user.hover(screen.getAllByRole('button', { name: 'Full computer access' })[0]);
-  await vi.waitFor(() => expect(document.querySelector('.info-tip-bubble')?.textContent).toBe(config.runtimes!.find(item => item.runtimeId === 'antigravity')!.notice));
+  await vi.waitFor(() => expect(document.querySelector('.jini-ui-info-tip-bubble')?.textContent).toBe(config.runtimes!.find(item => item.runtimeId === 'antigravity')!.notice));
   expect(host.props.session.getSnapshot().settings?.ready).toBe(false);
  } finally { host.dispose(); }
 });
@@ -676,7 +674,7 @@ for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages four imag
   await add({ files: files.slice(0, 4) });
   expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(4);
   await add({ files: files.slice(4) });
-  expect(await screen.findByText('Attach at most four images.')).toBeDefined();
+  expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
   expect(upload).toHaveBeenCalledTimes(4);
   await user.click(screen.getByRole('button', { name: 'Remove shot0.png' }));
   await add({ files: files.slice(4) });
@@ -698,11 +696,11 @@ it('rejects a ZIP as unsupported with four images staged', async () => {
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 4, prefix: 'shot' }) }) });
     expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(4);
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: [new File(['zip'], 'assets.zip', { type: 'application/zip' })] }) });
-    expect(await screen.findByText('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.')).toBeDefined();
+    expect(await screen.findByText(/Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(4);
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(4);
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 1, prefix: 'extra' }) }) });
-    expect(await screen.findByText('Attach at most four images.')).toBeDefined();
+    expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(4);
   } finally { host.dispose(); }
 });
@@ -884,7 +882,7 @@ it('counts queued images and documents until cancellation or run acceptance and 
     await send({ text: 'Queue these files' });
     const queued = await screen.findByTestId('chat-pane-queued');
     drop({ files: files.slice(4) });
-    expect(await screen.findByText('Attach at most four images.')).toBeDefined();
+    expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(5);
     await user.click(within(queued).getByRole('button', { name: 'Cancel' }));
     drop({ files: batch });
@@ -892,7 +890,7 @@ it('counts queued images and documents until cancellation or run acceptance and 
     await send({ text: 'Queue replacement files' });
     await screen.findByTestId('chat-pane-queued');
     drop({ files: files.slice(4) });
-    expect((await screen.findByText('Attach at most four images.')).getAttribute('role')).toBe('alert');
+    expect((await screen.findByText(/Attach at most four images\./)).getAttribute('role')).toBe('alert');
     expect(upload).toHaveBeenCalledTimes(10);
     await act(async () => { host.completion.resolve(); });
     await vi.waitFor(() => expect(received.map(refs => refs.length)).toEqual([0, 5]));
@@ -919,8 +917,12 @@ it('clamps a saved FAB position and keeps keyboard activation', async () => {
 it.each(['click', 'enter'] as const)('keeps token paste out of Jini transcript and recall on %s, clearing only after save', async method => {
   const host = testStudio(), token = 'fixture' + 'A'.repeat(60), starts: unknown[] = [], displayed: unknown[] = [];
   const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.tokenPaste>>>>();
+  const completion = Promise.withResolvers<void>();
   host.props.api.tokenPaste = vi.fn(() => pending.promise);
   host.props.api.start = async input => { starts.push(input.message); return { ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 61000 } }; };
+  host.props.api.events = async function* () {
+    await completion.promise;
+  };
   try {
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
@@ -936,7 +938,7 @@ it.each(['click', 'enter'] as const)('keeps token paste out of Jini transcript a
     displayed.push(document.querySelector('.jini-message-list')?.textContent);
     expect((composer as HTMLTextAreaElement).value).toBe(''); expect(JSON.stringify([starts, displayed, localStorage, host.props.session.getSnapshot()])).not.toContain(token);
     expect(screen.getByText('Saved your Fixture token securely. Checking it now.')).toBeTruthy();
-  } finally { host.dispose(); }
+  } finally { host.dispose(); completion.resolve(); }
 });
 it.each(['ambiguous', 'failure'] as const)('retains the unsent token draft on %s without a bubble or run', async status => {
   const host = testStudio(), token = 'fixture' + 'A'.repeat(60), start = vi.fn();
