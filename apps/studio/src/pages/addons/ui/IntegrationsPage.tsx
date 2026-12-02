@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 /** Owner-only manifest forms; private credentials go directly to the authenticated server API. */
 import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, useMailProvider } from '../model/integrations.hooks.js';
 import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, PluginCardRow } from '../model/integrations.hooks.js';
@@ -7,7 +8,8 @@ import { MessageComposer } from './MessageComposer.js';
 
 /** Advanced tools and saved mail selection are composed into Agent Plugins. */
 export function AdvancedIntegrations(props: IntegrationsPageProps & { page: ReturnType<typeof useIntegrations>; mail: ReturnType<typeof useMailProvider> }) {
-  return <section aria-label="Advanced" data-agent-element="integrations-advanced">
+  const t = useT();
+  return <section aria-label={t('Advanced')} data-agent-element="integrations-advanced">
     <MailProviderCard mail={props.mail} />
     {props.page.messaging.length > 0 && <MessageComposer {...props} connections={props.page.messaging} connectionsError={props.page.messagingError} />}
     {props.page.conversionRows.map(renderConversionTools)}
@@ -16,78 +18,96 @@ export function AdvancedIntegrations(props: IntegrationsPageProps & { page: Retu
 }
 function renderConversionTools(props: OAuthVendorProps) { return <ConversionTools key={props.pluginId} {...props} />; }
 function ConversionTools(props: OAuthVendorProps) {
-  return <section className="settings-card" aria-label={props.label + ' conversion sharing'} data-agent-element="integration-conversion-advanced"><h2>{props.label} conversion sharing</h2>
-    <p>Ask the assistant to configure conversion settings for this service.</p>
-    <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integration-conversion-settings">Ask the assistant to configure conversions</button>
+  const t = useT();
+  return <section className="settings-card" aria-label={t('{name} conversion sharing', { name: props.label })} data-agent-element="integration-conversion-advanced"><h2>{t('{name} conversion sharing', { name: props.label })}</h2>
+    <p>{t('Ask the assistant to configure conversion settings for this service.')}</p>
+    <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integration-conversion-settings">{t('Ask the assistant to configure conversions')}</button>
   </section>;
 }
 /** Labels and connection readiness come from the server's plugin declarations. */
 function MailProviderCard({ mail }: { mail: ReturnType<typeof useMailProvider> }) {
+  const t = useT();
   if (!mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
-  return <section className="settings-card" aria-label="Mail provider"><h2>Mail provider</h2>
-    <label>Mail provider<select value={mail.selected} onChange={mail.change} disabled={mail.busy || !mail.settings}>
-      <option value="">None</option>
-      {mail.stale && <option value={mail.settings?.selected ?? ''} disabled>{mail.settings?.selected} (Unavailable)</option>}
+  return <section className="settings-card" aria-label={t('Mail provider')}><h2>{t('Mail provider')}</h2>
+    <label>{t('Mail provider')}<select value={mail.selected} onChange={mail.change} disabled={mail.busy || !mail.settings}>
+      <option value="">{t('None')}</option>
+      {mail.stale && <option value={mail.settings?.selected ?? ''} disabled>{t('{name} ({status})', { name: mail.settings?.selected ?? '', status: t('Unavailable') })}</option>}
       {mail.settings?.candidates.map(renderMailCandidate)}
     </select></label>
-    <label>From address<input type="email" maxLength={254} value={mail.alertFrom} onChange={mail.changeFrom} placeholder="Default from plugin" aria-describedby="mail-from-hint" disabled={mail.busy || !mail.settings} /></label>
-    <p id="mail-from-hint" className="muted">Default from plugin when empty.</p>
-    <button type="button" onClick={mail.resetFrom} disabled={mail.busy || !mail.settings}>Use plugin default</button>
-    <div className="integration-actions"><button type="button" onClick={mail.save} disabled={mail.busy || !mail.canSave}>Save mail provider</button><button type="button" onClick={mail.refresh} disabled={mail.busy}>Refresh mail providers</button></div>
+    <label>{t('From address')}<input type="email" maxLength={254} value={mail.alertFrom} onChange={mail.changeFrom} placeholder={t('Default from plugin')} aria-describedby="mail-from-hint" disabled={mail.busy || !mail.settings} /></label>
+    <p id="mail-from-hint" className="muted">{t('Default from plugin when empty.')}</p>
+    <button type="button" onClick={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</button>
+    <div className="integration-actions"><button type="button" onClick={mail.save} disabled={mail.busy || !mail.canSave}>{t('Save mail provider')}</button><button type="button" onClick={mail.refresh} disabled={mail.busy}>{t('Refresh mail providers')}</button></div>
     {mail.status && <p role="status">{mail.status}</p>}
   </section>;
 }
 /** Native option rendering ABI; no provider-specific labels or connection policy. */
 function renderMailCandidate(row: NonNullable<ReturnType<typeof useMailProvider>['settings']>['candidates'][number]) {
-  return <option key={row.pluginId} value={row.pluginId} disabled={row.status !== 'connected'}>{row.label} ({row.status === 'connected' ? 'Connected' : 'Unavailable'})</option>;
+  return <MailCandidate key={row.pluginId} row={row} />;
+}
+function MailCandidate({ row }: { row: NonNullable<ReturnType<typeof useMailProvider>['settings']>['candidates'][number] }) {
+  const t = useT();
+  return <option value={row.pluginId} disabled={row.status !== 'connected'}>{t('{name} ({status})', { name: row.label, status: row.status === 'connected' ? t('Connected') : t('Unavailable') })}</option>;
 }
 /** Narrow list-render ABI; no credential fields exist in the list contract. */
 function renderConnection(row: ConnectionRowProps) { return <ConnectionRow key={row.connection.connectionId} {...row} />; }
 function ConnectionRow(props: ConnectionRowProps) {
+  const t = useT();
   const row = useConnectionRow(props);
-  return <li><h2>{row.label}</h2><p>{row.status}</p>{row.webhooks.map(renderWebhook)}{row.copied && <p role="status">{row.copied}</p>}<button type="button" onClick={row.disconnect} disabled={props.busy || props.connection.status === 'disconnected'} data-action="integrations_disconnect" data-connection-id={props.connection.connectionId}>Disconnect</button></li>;
+  return <li><h2>{row.label}</h2><p>{row.status}</p>{row.webhooks.map(renderWebhook)}{row.copied && <p role="status">{row.copied}</p>}<button type="button" onClick={row.disconnect} disabled={props.busy || props.connection.status === 'disconnected'} data-action="integrations_disconnect" data-connection-id={props.connection.connectionId}>{t('Disconnect')}</button></li>;
 }
 /** Inbound callback URL for the vendor console, or setup guidance when the server cannot compute one. */
 function renderWebhook(webhook: ReturnType<typeof useConnectionRow>['webhooks'][number]) {
-  if (!webhook.url) return <p key={webhook.key} className="muted">Webhook URL unavailable: set OM_PUBLIC_ORIGIN / bind the account</p>;
-  return <p key={webhook.key}>Inbound webhook URL <code>{webhook.url}</code> <button type="button" onClick={webhook.copy}>Copy webhook URL</button></p>;
+  return <Webhook key={webhook.key} webhook={webhook} />;
+}
+function Webhook({ webhook }: { webhook: ReturnType<typeof useConnectionRow>['webhooks'][number] }) {
+  const t = useT();
+  if (!webhook.url) return <p className="muted">{t('Webhook URL unavailable: set OM_PUBLIC_ORIGIN / bind the account')}</p>;
+  return <p>{t('Inbound webhook URL')} <code>{webhook.url}</code> <button type="button" onClick={webhook.copy}>{t('Copy webhook URL')}</button></p>;
 }
 /** Existing credential cards and connection actions, now inside their Agent Plugin row. */
 export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[] }) {
+  const t = useT();
   return <div className="package-connection-details">
     {props.plugin.cardRows.map(renderCard)}
-    {!props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">Loading connection options…</p> : <p>Ask the assistant to help connect this service. Connection options are not available yet.</p>)}
+    {!props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
     <ul>{props.rows.map(renderConnection)}</ul>
     {props.plugin.notice && <p role="status">{props.plugin.notice}</p>}{props.plugin.error && <p role="alert" className="error-notice">{props.plugin.error}</p>}
   </div>;
 }
 /** Render only approved public guidance; unsupported declarations have no form or action. */
 function renderCard(row: PluginCardRow) {
-  return <article key={row.credential.target} aria-label={row.credential.label}>
+  return <PluginCard key={row.credential.target} row={row} />;
+}
+function PluginCard({ row }: { row: PluginCardRow }) {
+  const t = useT();
+  // Resolve credential descriptor copy with parseDescriptorI18n at the manifest boundary when locales are declared.
+  return <article aria-label={row.credential.label}>
     <h3>{row.credential.title}</h3><p>{row.credential.label}</p><p>{row.credential.intro}</p>
     {row.credential.keyHint && <p className="muted">{row.credential.keyHint}</p>}
     <a href={row.credential.helpUrl} target="_blank" rel="noopener noreferrer">{row.credential.helpLabel}</a>
-    {row.credential.actionSupported ? renderCardAction(row) : <p>Setup unavailable on this server.</p>}
+    {row.credential.actionSupported ? <CardAction row={row} /> : <p>{t('Setup unavailable on this server.')}</p>}
   </article>;
 }
 /** One dispatch point selects the existing action by manifest save kind. */
-function renderCardAction(row: PluginCardRow) {
+function CardAction({ row }: { row: PluginCardRow }) {
+  const t = useT();
   switch (row.credential.saveKind) {
     case 'oauth': return <div>
-      {row.requiresClient && <p>{row.configured === null ? 'Client status unavailable' : row.configured ? 'Client configured' : 'Client configuration required'}</p>}
+      {row.requiresClient && <p>{row.configured === null ? t('Client status unavailable') : row.configured ? t('Client configured') : t('Client configuration required')}</p>}
       {row.guidance && <p>{row.guidance}</p>}
-      <div className="integration-actions"><button type="button" className="primary-button" onClick={row.signIn} disabled={row.busy || !row.canSignIn || row.awaitingOperation}>Sign in with {row.label}</button><button type="button" onClick={row.refresh} disabled={row.busy}>Check {row.label} sign-in status</button>
-        {row.challenge && <a href={row.challenge.authorizationUrl} target="_blank" rel="noopener noreferrer">Continue to {row.label}</a>}</div>
+      <div className="integration-actions"><button type="button" className="primary-button" onClick={row.signIn} disabled={row.busy || !row.canSignIn || row.awaitingOperation}>{t('Sign in with {name}', { name: row.label })}</button><button type="button" onClick={row.refresh} disabled={row.busy}>{t('Check {name} sign-in status', { name: row.label })}</button>
+        {row.challenge && <a href={row.challenge.authorizationUrl} target="_blank" rel="noopener noreferrer">{t('Continue to {name}', { name: row.label })}</a>}</div>
       {row.card && <ApprovalCard key={row.card.cardId} card={row.card} api={row.api} runtime={row.runtime} sample={false} />}
     </div>;
     case 'oauth-client': return <form onSubmit={row.saveClient} data-private="true" data-agent-private="true">
-      {row.fields.map(renderField)}<div className="integration-actions"><button type="submit" disabled={row.busy}>Save client configuration</button><button type="button" onClick={row.clearClient} disabled={row.busy}>Clear client configuration</button></div>
+      {row.fields.map(renderField)}<div className="integration-actions"><button type="submit" disabled={row.busy}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy}>{t('Clear client configuration')}</button></div>
     </form>;
     case 'api-key': case 'app-credentials': return <form onSubmit={row.submitConnection} data-action="integrations_connect" data-private="true" data-agent-private="true">
-      {row.fields.map(renderField)}<button type="submit" className="primary-button" disabled={row.busy} data-action="integrations_connect">Save token</button>
+      {row.fields.map(renderField)}<button type="submit" className="primary-button" disabled={row.busy} data-action="integrations_connect">{t('Save token')}</button>
     </form>;
     case 'plugin-secret': return <PluginSecretForm {...row} />;
-    default: return <p>Setup unavailable on this server.</p>;
+    default: return <p>{t('Setup unavailable on this server.')}</p>;
   }
 }
 /** Hooks prepare uncontrolled inputs; credential fields stay private, declared settings are public. */
@@ -96,10 +116,11 @@ function renderField(field: PluginCardRow['fields'][number] & { defaultValue?: s
 }
 /** Only declared plugin-secret cards mount a secret status reader. */
 function PluginSecretForm(props: PluginCardRow) {
+  const t = useT();
   const field = usePluginSecret({ ...props, card: props.credential });
   return <div><p role="status">{field.status}</p>
     <form onSubmit={field.submit} data-private="true" data-agent-private="true">{field.fields.map(renderField)}
-      <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy}>Save secret</button><button type="button" onClick={field.clear} disabled={field.busy}>Clear secret</button><button type="button" onClick={field.refresh} disabled={field.busy}>Refresh secret status</button></div>
+      <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy}>{t('Save secret')}</button><button type="button" onClick={field.clear} disabled={field.busy}>{t('Clear secret')}</button><button type="button" onClick={field.refresh} disabled={field.busy}>{t('Refresh secret status')}</button></div>
     </form>
   </div>;
 }

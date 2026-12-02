@@ -1,4 +1,6 @@
 /** Owner-started single message: exact phone lookup, server segment preview and the existing send card. */
+import { useT } from '@jini-ai/ui';
+import type { TranslationVars } from '@jini-ai/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { z } from 'zod';
@@ -56,6 +58,7 @@ const NO_CONTACT = 'Subject not found';
  * @complexity O(connections) render; at most two reads and one send call per submission.
  */
 export function useMessageComposer(required: MessageComposerProps) {
+  const t = useT();
   const [phone, setPhone] = useState('');
   const [contact, setContact] = useState<{ subjectId: string; phone: string } | null>(null);
   const [connection, setConnection] = useState('');
@@ -65,7 +68,8 @@ export function useMessageComposer(required: MessageComposerProps) {
   const [intent, setIntent] = useState<'marketing' | 'transactional'>('marketing');
   const [maxCost, setMaxCost] = useState('');
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<string | { key: string; vars: TranslationVars }>('');
+  const statusText = typeof status === 'string' ? t(status) : t(status.key, status.vars);
   const [card, setCard] = useState<ConfirmationCard | null>(null);
   const [operationId, setOperationId] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
@@ -134,7 +138,7 @@ export function useMessageComposer(required: MessageComposerProps) {
     await applyResult({ id: operationId, value: result.value, signal });
   } }); };
   const changeText = (event: ChangeEvent<HTMLTextAreaElement>): void => { setContent(event.currentTarget.value); setSegments(null); };
-  return { phone, contact, connection, content, segments, purpose, intent, maxCost, busy, status, card, operationId,
+  return { phone, contact, connection, content, segments, purpose, intent, maxCost, busy, status: statusText, card, operationId,
     locked: busy || operationId !== null, options: required.connections.map(row => ({ key: connectionKey({ connection: row }), label: row.channel + ' · ' + row.pluginId + ' · ' + row.connectionId })),
     changePhone: (event: ChangeEvent<HTMLInputElement>): void => { setPhone(event.currentTarget.value); setContact(null); },
     changeConnection: (event: ChangeEvent<HTMLSelectElement>): void => { setConnection(event.currentTarget.value); setSegments(null); },
@@ -154,11 +158,13 @@ function sendInput(required: { contact: { phone: string } | null; selected: Mess
     message: { content: required.content }, maxCost: { currency: 'USD', minorUnits: cents.data } };
 }
 /** Fixed operator wording; unknown never invites a resend. */
-function operationStatus(required: { value: ToolResult | ToolOperation }): string {
+function operationStatus(required: { value: ToolResult | ToolOperation }): string | { key: string; vars: TranslationVars } {
   const value = required.value;
   if (value.status === 'completed') {
     const output = z.looseObject({ status: z.string().max(64), reason: z.string().max(256).optional() }).safeParse(value.output);
-    return output.success ? 'Send ' + output.data.status + (output.data.reason ? ': ' + output.data.reason : '') + '.' : 'Send completed.';
+    if (!output.success) return 'Send completed.';
+    const { status, reason } = output.data;
+    return reason ? { key: 'Send {status}: {reason}.', vars: { status, reason } } : { key: 'Send {status}.', vars: { status } };
   }
   const labels = { pending: 'Awaiting approval. Check status after answering.', cancelled: 'Send cancelled.', interrupted: 'Send interrupted. Start a new message.', failed: 'Send failed.',
     unknown: 'Send outcome unknown. Do not resend; check status to reconcile.' };

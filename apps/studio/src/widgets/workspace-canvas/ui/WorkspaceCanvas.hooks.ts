@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { humanizeSkillCategory } from "@jini-ai/ui";
+import { humanizeSkillCategory, useT } from "@jini-ai/ui";
 import { z } from "zod";
 import { isSafeUiValue } from "../../../shared/api/index.js";
 import type { ConfirmationCard, Money, NavigationTarget } from "@open-marketing/contracts";
@@ -41,7 +41,6 @@ const emptyStates = {
   measure: { message: "Your reports and conversion results will appear here. Connect an account to start measurement.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about measurement setup" },
   connections: { message: "Your connected accounts will appear here. Open Integrations or ask the assistant to connect one.", linkLabel: "Manage connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to connect an account" },
   plugins: { message: "Your available tools will appear here. Ask the assistant which plugins you need.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about available plugins" },
-  settings: { message: "Your daily allowances and usage will appear here. Ask the assistant to help review your settings.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about allowance settings" },
   campaigns: { message: "Your campaigns and draft reviews will appear here.", linkLabel: "Connect an ad account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to draft one" },
   "media-library": { message: "Your images, videos, and creative assets will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
   activity: { message: "Your jobs, approvals, and outcomes will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to help you get started" },
@@ -58,6 +57,7 @@ const sourceLabels: Record<Report["source"], string> = { om_ledger: "OM ledger",
  * @complexity O(n) time/space across bounded snapshot lists; retains at most 50 deployment identities, no I/O.
  */
 export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCanvasModel {
+  const t = useT();
   const pages = required.snapshot.pages;
   const current = required.cards ?? required.snapshot.cards;
   const cards = new Map(current.map(card => [card.cardId, card]));
@@ -66,10 +66,15 @@ export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCan
   useEffect(() => { setRetained(deployments); }, [deployments]);
   const operations = new Map(deployments.map(item => [item.cardId, item.operationId]));
   const draftCards = new Set(pages?.campaigns.drafts.map(draft => draft.approvalCardId));
+  const emptyState = required.target === "settings" && !pages ? {
+    message: t("Your daily allowances and usage will appear here. Ask the assistant to help review your settings."),
+    linkLabel: t("Review connections in Integrations"), href: "#/addons/integrations",
+    assistantLabel: t("Ask the assistant about allowance settings"),
+  } : canvasEmptyState({ target: required.target, pages });
   return {
     launches: deployments.filter(item => !draftCards.has(item.cardId)).map(item => ({ operationId: item.operationId, approval: approvalProps({ id: item.cardId, cards, props: required }), api: required.api, runtime: required.runtime })),
     rows: required.snapshot.rows[required.target] ?? [], metrics: required.snapshot.metrics.map(displayMetric),
-    emptyState: canvasEmptyState({ target: required.target, pages }),
+    emptyState,
     creative: pages ? creativeView({ area: pages.creative, cards, props: required }) : null,
     campaigns: pages ? campaignView({ area: pages.campaigns, cards, operations, props: required }) : null,
     operations: pages ? operationsView({ area: pages.operations }) : null,
@@ -99,8 +104,7 @@ function canvasEmptyState(required: { target: NavigationTarget; pages: StudioSna
     case "creative":
     case "measure":
     case "connections":
-    case "plugins":
-    case "settings": return !pages ? emptyStates[required.target] : null;
+    case "plugins": return !pages ? emptyStates[required.target] : null;
     case "campaigns": return !pages || (pages.campaigns.drafts.length === 0 && pages.campaigns.halts.length === 0) ? emptyStates.campaigns : null;
     case "media-library": return !pages || pages.creative.assets.length === 0 ? emptyStates["media-library"] : null;
     case "activity": return !pages || pages.operations.activity.length === 0 ? emptyStates.activity : null;

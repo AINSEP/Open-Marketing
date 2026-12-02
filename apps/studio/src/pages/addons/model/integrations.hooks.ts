@@ -8,7 +8,7 @@ import type { OAuthStatus } from '../../../shared/api/index.js';
 import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, ConfirmationCard, IntegrationSummary, MailProviderSettings, Outcome, ToolOperation, ToolResult } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { addonName } from './presentation.rules.js';
-import { copyToClipboard } from '@jini-ai/ui';
+import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections } from './message-composer.hooks.js';
 import type { MessageConnection } from './message-composer.hooks.js';
 
@@ -18,6 +18,7 @@ export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRunt
  * @complexity O(c) render time/space for c <=1000 candidates; one bounded request per action.
  */
 export function useMailProvider(required: IntegrationsPageProps) {
+  const t = useT();
   const [settings, setSettings] = useState<MailProviderSettings | null>(null);
   const [selected, setSelected] = useState('');
   const [alertFrom, setAlertFrom] = useState('');
@@ -63,14 +64,14 @@ export function useMailProvider(required: IntegrationsPageProps) {
   const resetFrom = (): void => { setAlertFrom(''); };
   const save = (): void => { void perform({ work: saveSelection }); };
   const refresh = (): void => { void perform({ work: load }); };
-  return { settings, selected, alertFrom, status, busy, canSave, change, changeFrom, resetFrom, save, refresh,
+  return { settings, selected, alertFrom, status: t(status), busy, canSave, change, changeFrom, resetFrom, save, refresh,
     hasSavedSettings: !!(settings?.selected || settings?.alertFrom),
     stale: settings?.selected && !settings.candidates.some(row => row.pluginId === settings.selected) };
 }
 /** A failed connections read keeps an explicit error beside the empty list. */
-function messagingView(required: { outcome: Outcome<MessageConnection[]> }): { items: MessageConnection[]; error: string } {
+function messagingView(required: { outcome: Outcome<MessageConnection[]> }): { items: MessageConnection[]; error: string | null } {
   const { outcome } = required;
-  return outcome.ok ? { items: outcome.value, error: '' } : { items: [], error: 'Messaging connections could not be loaded: ' + outcome.error.message };
+  return outcome.ok ? { items: outcome.value, error: null } : { items: [], error: outcome.error.message };
 }
 export interface ConnectionRowProps { connection: IntegrationSummary; label: string; busy: boolean; webhooks: readonly MessageConnection[]; disconnect(required: { connectionId: string }): Promise<void> }
 /** Private forms and connection management. Read one installed-plugin page (<=100), including disabled rows.
@@ -78,10 +79,11 @@ export interface ConnectionRowProps { connection: IntegrationSummary; label: str
 export function useIntegrations(required: IntegrationsPageProps) {
   const [items, setItems] = useState<IntegrationSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const t = useT();
   const [plugins, setPlugins] = useState<Pick<AddonSummary, 'id' | 'name'>[]>([]);
   const [conversionPlugins, setConversionPlugins] = useState<readonly string[]>([]);
   const [messaging, setMessaging] = useState<MessageConnection[]>([]);
-  const [messagingError, setMessagingError] = useState('');
+  const [messagingError, setMessagingError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -157,17 +159,19 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const refresh = (): void => { setError(''); void load(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   const pluginRows = plugins.map(plugin => ({ ...required, pluginId: plugin.id, label: plugin.name, connections: items, submitFor, busy: busy || loading }));
-  return { conversionPlugins, conversionRows: pluginRows.filter(row => conversionPlugins.includes(row.pluginId)), pluginRows, items, busy: busy || loading, updating: busy, loading, error, notice, refresh, next, cursor, messaging, messagingError,
+  return { conversionPlugins, conversionRows: pluginRows.filter(row => conversionPlugins.includes(row.pluginId)), pluginRows, items, busy: busy || loading, updating: busy, loading, error: t(error), notice: t(notice), refresh, next, cursor, messaging,
+    messagingError: messagingError === null ? '' : t('Messaging connections could not be loaded: {reason}', { reason: t(messagingError) }),
     rows: items.map(connection => ({ connection, label: plugins.find(plugin => plugin.id === connection.pluginId)?.name ?? connection.pluginId, busy: busy || loading, disconnect,
       webhooks: messaging.filter(row => row.connectionId === connection.connectionId) })) };
 }
 /** Connection row binding and labels are presentation-only; saved does not claim verification. */
 export function useConnectionRow(required: ConnectionRowProps) {
+  const t = useT();
   const labels = { saved: 'Saved', reconnect_required: 'Reconnect required', disconnected: 'Disconnected' };
   const [copied, setCopied] = useState('');
   /** Server-computed URL only; the owner pastes it into the vendor console. */
   const copy = async (input: { text: string }): Promise<void> => { setCopied(await copyToClipboard(input) ? 'Webhook URL copied.' : 'Copy failed. Select the URL manually.'); };
-  return { label: required.label, status: labels[required.connection.status], copied,
+  return { label: required.label, status: t(labels[required.connection.status]), copied: t(copied),
     webhooks: required.webhooks.map(row => ({ key: row.pluginId + '/' + row.accountId, url: row.inboundWebhookUrl,
       copy: () => { if (row.inboundWebhookUrl) void copy({ text: row.inboundWebhookUrl }); } })),
     disconnect: () => { void required.disconnect({ connectionId: required.connection.connectionId }); } };
@@ -180,6 +184,7 @@ export interface OAuthVendorProps extends IntegrationsPageProps {
 /** Cards, private client configuration and the existing cancellable, policy-owned sign-in lifecycle.
  * O(cards × fields + connections), <=32 cards/16 fields/100 connections; 15s HTTP deadlines, no retries. */
 export function useOAuthVendor(required: OAuthVendorProps) {
+  const t = useT();
   const [cards, setCards] = useState<CredentialCard[]>([]);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [guidance, setGuidance] = useState('');
@@ -299,7 +304,7 @@ export function useOAuthVendor(required: OAuthVendorProps) {
   } }); };
   const [expanded, setExpanded] = useState(false);
   const connect = (): void => { setExpanded(value => !value); };
-  return { busy, expanded, connect, offersConnection: cards.length > 0 || error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
+  return { busy, expanded, connect, offersConnection: cards.length > 0 || error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice: t(notice), error: t(error), connectionStatus: t(vendorStatus({ connections: required.connections, pluginId: required.pluginId })),
     cardRows: cards.map(credential => ({ ...required, credential, configured, requiresClient, canSignIn, guidance, busy: busy || required.busy, card, challenge,
       awaitingOperation: operationId.current !== null, saveClient: saveClientFor({ card: credential }), clearClient, signIn, refresh,
       submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: busy || required.busy }),
@@ -323,6 +328,7 @@ function vendorStatus(required: { connections: readonly IntegrationSummary[]; pl
 
 /** Plugin-scoped secret form; only boolean status survives a call. O(f), <=16 declared fields, no retries. */
 export function usePluginSecret(required: IntegrationsPageProps & { pluginId: string; card: CredentialCard }) {
+  const t = useT();
   const [status, setStatus] = useState('Status unavailable');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -349,7 +355,7 @@ export function usePluginSecret(required: IntegrationsPageProps & { pluginId: st
   };
   const clear = (event: MouseEvent<HTMLButtonElement>): void => { event.currentTarget.form?.reset(); void perform({ request: { pluginId: required.pluginId, values: null } }); };
   const refresh = (): void => { void perform({}); };
-  return { status, busy, submit, clear, refresh, fields: cardFields({ card: required.card, busy }) };
+  return { status: t(status), busy, submit, clear, refresh, fields: cardFields({ card: required.card, busy }) };
 }
 /** Read declared names, omit blanks and reset synchronously before dispatch; O(f) time/space, f <=16. */
 function readCardForm(required: { event: FormEvent<HTMLFormElement>; card: CredentialCard }) {
@@ -416,6 +422,7 @@ function conversionFormValues(required: { declaration: ConversionSettingsDeclara
  * @complexity <=8 declared fields and <=4096 stored bytes; one bounded HTTP request per action.
  */
 export function useConversionSettings(required: IntegrationsPageProps & { pluginId: string }) {
+  const t = useT();
   const [settings, setSettings] = useState<ConversionSettingsStatus | null>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
@@ -455,7 +462,7 @@ export function useConversionSettings(required: IntegrationsPageProps & { plugin
     return { ...field, id: required.pluginId + '-conversion-' + field.name, defaultValue, busy,
       inputType: 'text', maxLength: field.kind === 'string' ? 128 : 4096, required: false, nonSecret: true };
   });
-  return { declaration: settings?.declaration ?? null, fields, status, busy, submit, refresh };
+  return { declaration: settings?.declaration ?? null, fields, status: t(status), busy, submit, refresh };
 }
 
 /** An unavailable settings read cannot remove the installed service list. */
