@@ -119,7 +119,7 @@ it('keeps cooldown feedback local to a key and monotonic, while writes still run
     f.lane.defer({ key: 'one', untilMs: 5000 });
     f.lane.defer({ key: 'one', untilMs: NaN });
     expect(await f.lane.run({ key: 'one', effect: 'read', async work() { throw new Error('Cooldown read ran'); } }))
-        .toEqual({ ok: false, error: { code: 'limit_exceeded', retryable: true, message: 'The ad platform asked OM to wait until 1970-01-01T00:00:10.000Z' } });
+        .toEqual({ ok: false, error: { code: 'limit_exceeded', retryable: true, retryAfterSeconds: 10, message: 'The ad platform asked OM to wait until 1970-01-01T00:00:10.000Z' } });
     expect(await f.lane.run({ key: 'one', effect: 'write', async work() { return success; } })).toEqual(success);
     expect(await f.lane.run({ key: 'two', effect: 'read', async work() { return success; } })).toEqual(success);
     await f.tick({ ms: 10000 });

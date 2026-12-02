@@ -24,7 +24,7 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     if (!result.ok) {
-        publishToolFailure({ emit: required.emit, operationId: target.value.operationId, code: result.error.code });
+        publishToolFailure({ emit: required.emit, operationId: target.value.operationId, status: 'failed', code: result.error.code });
         return { content: JSON.stringify(result.error), isError: true };
     }
     const parsed = parseBoundary({ schema: toolResultSchema, input: result.value });
@@ -36,9 +36,12 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     return { content: JSON.stringify(completed.output) };
 }
 /** Keep the original diagnostic on the model path and publish only fixed text in the run log. */
-function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; code: AppError['code'] }): void {
-    const payload: ToolResultPayload = { type: 'tool_result', operationId: required.operationId,
-        result: { status: 'failed', error: { code: required.code, message: 'OM tool call failed.' } } };
+function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code'] }): void {
+    const { code, status, operationId } = required;
+    const result: ToolResultPayload['result'] = status === 'unknown'
+        ? { status, error: { code, message: 'OM could not verify the outcome. Reconcile before retrying.' } }
+        : { status, error: { code, message: 'OM tool call failed.' } };
+    const payload: ToolResultPayload = { type: 'tool_result', operationId, result };
     required.emit({ kind: 'tool_result', payload });
 }
 function admittedToolCall(required: ToolExecution & { call: ProviderToolCall }): { ok: true; value: ToolCall } {
@@ -77,10 +80,9 @@ async function awaitOperation(required: ToolExecution & { pending: Extract<ToolR
         switch (operation.status) {
             case 'completed': return { status: 'completed', output: operation.output };
             case 'cancelled': throw new Error('Open Marketing cancelled this approval request. Do not retry unless the user asks.');
-            case 'failed':
-                publishToolFailure({ emit: required.emit, operationId: poll.operationId, code: operation.error.code });
+            case 'failed': case 'unknown':
+                publishToolFailure({ emit: required.emit, operationId: poll.operationId, status: operation.status, code: operation.error.code });
                 throw new Error(operation.error.message);
-            case 'unknown': throw new Error(operation.error.message);
             case 'interrupted': throw new Error('Approval operation interrupted');
         }
     }
@@ -109,7 +111,8 @@ async function publishCard(required: ToolExecution & { operationId: string }): P
 }
 function resolveCard(required: ToolExecution & { card: ConfirmationCard | null; operation: ToolOperation }): void {
     if (!required.card) return;
-    const status = required.operation.status === 'completed' ? 'completed' : required.operation.status === 'cancelled' ? 'cancelled' : 'interrupted';
+    const { status: operationStatus } = required.operation;
+    const status = operationStatus === 'failed' || operationStatus === 'pending' ? 'interrupted' : operationStatus;
     required.emit({ kind: 'tool_result', payload: { type: 'confirmation_resolved', cardId: required.card.cardId,
         operationId: required.operation.operationId, status } });
 }

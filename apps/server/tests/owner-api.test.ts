@@ -14,7 +14,7 @@ import type { AssistantContext, ChatAttachmentRef, RunGrantMetadata } from '@ope
 import type { OwnerServices } from '../src/inbound/owner.js';
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
 import { fileURLToPath } from 'node:url';
@@ -656,6 +656,11 @@ it('uploads fresh CMS PNGs through both published and provisional attachment rou
         const staged = value<ChatAttachmentRef>({ result: await provisional.json() });
         expect(ref).toMatchObject({ name: 'published.png', kind: 'image', size: attachmentBytes.length });
         expect(staged).toMatchObject({ name: 'provisional.png', kind: 'image', size: attachmentBytes.length });
+        const renditions = f.native.prepare("SELECT payload FROM server_media_record WHERE kind='rendition'").all() as { payload: string }[];
+        const originals = renditions.map(row => JSON.parse(row.payload));
+        const sha256 = createHash('sha256').update(attachmentBytes).digest('hex');
+        expect(originals).toEqual(expect.arrayContaining([ref, staged].map(asset =>
+            expect.objectContaining({ assetId: asset.path, sha256 }))));
         const downloaded = await f.get({ path: '/api/media/' + ref.path + '/content' });
         expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(attachmentBytes);
         expect((await f.get({ path: '/api/media/' + staged.path + '/content' })).status).toBe(404);

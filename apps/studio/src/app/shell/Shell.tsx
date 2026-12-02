@@ -1,3 +1,5 @@
+import { UiKitProvider } from "@jini-ai/ui/react-kit";
+import type { KitSecretInputProps, UiKit } from "@jini-ai/ui/react-kit";
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { TooltipLayer } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
@@ -5,7 +7,7 @@ import { WorkspaceCanvas, AlertsFeed } from "../../widgets/workspace-canvas/inde
 import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS } from "../../shared/navigation/index.js";
-import { useShell } from "./Shell.hooks.js";
+import { useShell, useStudioSecretInput, useStudioSecretReveal } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { Events } from "./Events.js";
 import { AppearancePicker } from "./AppearancePicker.js";
@@ -14,11 +16,24 @@ import { LeadsPage } from "../../pages/leads/index.js";
 import { MeasurePage } from "../../pages/measure/index.js";
 import { MeasureSections, SettingsSections, ActivitySections } from "../../pages/sections/index.js";
 
+const studioUiKit = {
+  components: { SecretInput: StudioSecretInput },
+  hooks: { useOverlayContainer: () => null, useSecretReveal: useStudioSecretReveal },
+} satisfies UiKit;
+
+function StudioSecretInput(props: KitSecretInputProps) {
+  const { input, label, reveal, toggleAttrs } = useStudioSecretInput(props);
+  return <span>
+    <input aria-label={label} autoComplete="new-password" {...input} type={reveal.inputType} />
+    <button {...toggleAttrs} type="button" disabled={input.disabled} aria-label={reveal.toggleLabel} aria-pressed={reveal.revealed} onClick={reveal.toggle}>{reveal.toggleLabel}</button>
+  </span>;
+}
+
 /** One operator application: feature rail, central canvas, global docked assistant. */
 export function Shell(props: ShellProps) {
   const shell = useShell(props);
   useStudioTooltips();
-  return <div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
+  return <UiKitProvider kit={studioUiKit}><div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
     <TooltipLayer />
     <a className="skip-link" href="#workspace-canvas">Skip to workspace canvas</a>
     <Sidebar shell={shell} />
@@ -33,25 +48,35 @@ export function Shell(props: ShellProps) {
       </div>
     </main>
     <OMChatPane storage={props.appearance?.storage} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
-  </div>;
+  </div></UiKitProvider>;
 }
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
 function Sidebar(props: { shell: ReturnType<typeof useShell> }) {
   return <nav id="studio-sidebar" className="sidebar" aria-label="Features"><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label="Open Marketing overview"><span className="brand-mark" aria-hidden="true">om</span><span className="brand-label">Open Marketing</span></a>
     <div className="workspace-label"><strong>{props.shell.workspace}</strong><span>Marketing workspace</span></div>
-    <div className="nav-groups">{props.shell.sidebar.groups.map(group => renderNavGroup({ group, rail: props.shell.sidebar.rail }))}</div>
+    <div className="nav-groups">{renderNavGroups(props.shell.sidebar)}</div>
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel}><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;
 }
+function renderNavGroups(required: { groups: readonly NavGroup[]; rail: boolean }) {
+  const groups = [];
+  for (const group of required.groups) groups.push(renderNavGroup({ group, rail: required.rail }));
+  return groups;
+}
 function renderNavGroup(required: { group: NavGroup; rail: boolean }) {
   const { group, rail } = required;
   return <section className="nav-group" key={group.id} aria-label={group.label}>
     <button className="group-toggle" type="button" onClick={group.toggle} aria-expanded={group.open} aria-controls={group.id}><span>{group.label}</span><NavIcon markup={NAV_ICONS.chevron} /></button>
-    <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(link => renderNavLink({ link, rail }))}</div>
+    <div id={group.id} className="nav-links" hidden={!group.open}>{renderNavLinks({ links: group.links, rail })}</div>
   </section>;
+}
+function renderNavLinks(required: { links: readonly NavLink[]; rail: boolean }) {
+  const links = [];
+  for (const link of required.links) links.push(renderNavLink({ link, rail: required.rail }));
+  return links;
 }
 /** The title labels collapsed sidebar icons. */
 function renderNavLink(required: { link: NavLink; rail: boolean }) {

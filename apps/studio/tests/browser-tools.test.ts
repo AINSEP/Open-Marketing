@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 /** A5 written-only fixtures: real Jini renderer/driver, no model or vendor calls. */
+import { TestChatProviders } from "./support/studio.js";
 import { createElement } from 'react';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -322,7 +323,7 @@ it('passes the current bind token and shows surface spend approvals in the exist
     await act(async () => { await dispatchSurfaceAction({ props, runId: 'run', message: { version: 'v1.0', action: { name: 'om_campaign_propose_launch', surfaceId: 'surface',
         sourceComponentId: 'root', timestamp: 'fixture', context: { campaignId: 'fixture' } } } }); });
     // This fixture starts headlessly; Jini reads its initial transcript only when mounted.
-    const view = render(createElement(OMChatPane, { session: f.session, api: f.api, runtime: f.host.runtime, sample: false, available: true, open: true, toggle() {} }));
+    const view = render(createElement(OMChatPane, { session: f.session, api: f.api, runtime: f.host.runtime, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(f.starts).toEqual([expect.objectContaining({ frontendSessionId: 'frontend', frontendBindToken: 'fixture-current-token' })]);
     expect(f.session.getSnapshot().cards).toHaveLength(1); expect(screen.getByRole('heading', { name: 'Exact spend approval' })).toBeTruthy();
     expect(screen.queryByText('Always allow')).toBeNull(); expect(screen.queryByText('Allow for this chat')).toBeNull();
@@ -352,7 +353,7 @@ it('shares one plugin inventory across chart surfaces and refreshes it on revisi
     const other = { ...chart, surfaceId: 'surface-2', invocationId: 'invocation-2', messages: chart.messages.map(message => JSON.parse(JSON.stringify(message).replaceAll('"surface"', '"surface-2"'))) };
     f.session.receiveSurface({ input: chart }); f.session.receiveSurface({ input: other });
     const props = { session: f.session, api: f.api, runtime: f.host.runtime, sample: false, available: true, open: true, toggle() {}, charts: { host, revision: 1 } };
-    const view = render(createElement(OMChatPane, props));
+    const view = render(createElement(OMChatPane, props), { wrapper: TestChatProviders });
     await waitFor(() => expect(mount).toHaveBeenCalledTimes(2));
     expect(inventory).toHaveBeenCalledTimes(1); expect(importModule).toHaveBeenCalledTimes(1);
     view.rerender(createElement(OMChatPane, { ...props, charts: { host, revision: 2 } }));

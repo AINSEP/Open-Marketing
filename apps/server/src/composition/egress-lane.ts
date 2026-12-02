@@ -4,13 +4,21 @@ import type { AppError, CallOptions, ClockPort, Outcome, PluginCapabilityDepende
 
 type Ticket = { start(): Promise<void>; cancel(): void };
 type Entry = { lock: TurnLock; active: boolean; pending: Ticket[]; lastStart: number; untilMs: number; cleanup?: AbortController };
-/** Owned by the reporting invocation and shared across all its fetches. */
-export type EgressAttempt = { reachedWire: boolean; refused: boolean; cooldownUntil?: number };
+/** Owned by one plugin invocation and shared across all its fetches. */
+export type EgressAttempt = { reachedWire: boolean; refused: boolean; cooldownUntil?: number; throttled?: boolean };
 type LaneCall<T> = { key: string; attempt?: EgressAttempt; effect: 'read' | 'write';
     work(required: { markStarted(required: Record<string, never>): Outcome<void>; observeResponse(required: { response: Response }): void }): Promise<Outcome<T>> };
 
 function refusal(required: { code: AppError['code']; message: string }): { ok: false; error: AppError } {
     return { ok: false, error: { ...required, retryable: required.code === 'limit_exceeded' } };
+}
+
+/** Preserve a checked vendor deadline as a standard relative retry hint. */
+export function cooldownRefusal(required: { untilMs: number; now: number }): Extract<Outcome<never>, { ok: false }> {
+    const { untilMs, now } = required;
+    return { ok: false, error: { code: 'limit_exceeded', retryable: true,
+        message: 'The ad platform asked OM to wait until ' + new Date(untilMs).toISOString(),
+        retryAfterSeconds: Math.max(0, Math.ceil((untilMs - now) / 1000)) } };
 }
 
 /** Standard HTTP back-pressure only; accepts delta seconds or an HTTP date.
@@ -32,6 +40,7 @@ function retryUntil(required: { response: unknown; now: number }): number | unde
  */
 export function createEgressLane(required: { clock: ClockPort; wait: PluginCapabilityDependencies['wait'] }) {
     const entries = new Map<string, Entry>();
+    const reports = new Set<string>();
     function prune() {
         const now = required.clock.now({});
         for (const [key, entry] of entries) {
@@ -71,13 +80,15 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
     function cooldown(input: { entry: Entry; effect: 'read' | 'write'; attempt?: EgressAttempt }): Outcome<void> {
         if (input.effect === 'read' && input.entry.untilMs > required.clock.now({})) {
             if (input.attempt) Object.assign(input.attempt, { refused: true, cooldownUntil: Math.ceil(input.entry.untilMs) });
-            return refusal({ code: 'limit_exceeded', message: 'The ad platform asked OM to wait until ' + new Date(input.entry.untilMs).toISOString() });
+            return cooldownRefusal({ untilMs: input.entry.untilMs, now: required.clock.now({}) });
         }
         return { ok: true, value: undefined };
     }
     async function perform<T>(input: LaneCall<T> & { entry: Entry }, options?: CallOptions): Promise<Outcome<T>> {
         const { entry } = input;
         function observeResponse(reply: { response: unknown }) {
+            if (input.effect === 'read' && input.attempt && reply.response instanceof Response && reply.response.status === 429)
+                input.attempt.throttled = true;
             const untilMs = retryUntil({ response: reply.response, now: required.clock.now({}) });
             if (untilMs !== undefined) recordCooldown({ ...input, untilMs });
         }
@@ -110,6 +121,16 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
         void ticket.start();
     }
     return {
+        /** A multi-request report owns one slot through completion while each fetch stays paced. */
+        async runReport<T>(input: { key: string; attempt?: EgressAttempt; work(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
+            if (reports.has(input.key) || reports.size >= 1024) {
+                if (input.attempt) input.attempt.refused = true;
+                return refusal({ code: 'limit_exceeded', message: 'Outbound report capacity reached' });
+            }
+            reports.add(input.key);
+            try { return await input.work(); }
+            finally { reports.delete(input.key); }
+        },
         /** Monotonic call-local feedback; invalid values cannot erase pressure or create keys. */
         defer(input: { key: string; untilMs: number; attempt?: EgressAttempt }): void {
             if (!Number.isFinite(input.untilMs) || input.untilMs < 0 || input.untilMs > 8640000000000000) return;
