@@ -40,7 +40,7 @@ it("projects each known Twilio status into a distinct replay ID for the recipien
   }
 });
 
-it("withdraws consent for padded mixed-case opt-out and ignores ordinary inbound text", async () => {
+it("withdraws consent for padded mixed-case opt-out and reports ordinary inbound text only as a reply", async () => {
   const incoming = { ...base, From: customer, To: sender };
   for (const Body of [" stop ", " STOPALL ", " Unsubscribe ", " cancel ", " end ", " quit ", " revoke ", " OptOut "]) {
     expect(await ingestWebhook(callback({ fields: { ...incoming, Body } }))).toEqual({ ok: true, value: { events: [{
@@ -48,7 +48,9 @@ it("withdraws consent for padded mixed-case opt-out and ignores ordinary inbound
     }] } });
   }
   for (const Body of ["START", "HELP", "STOP tomorrow", "unstoppable"]) {
-    expect(await ingestWebhook(callback({ fields: { ...incoming, Body } }))).toEqual({ ok: true, value: { events: [] } });
+    expect(await ingestWebhook(callback({ fields: { ...incoming, Body } }))).toEqual({ ok: true, value: { events: [{
+      channel: "sms", kind: "reply", eventId: messageSid + ":reply", providerMessageId: messageSid, sender: customer, text: Body,
+    }] } });
   }
 });
 
