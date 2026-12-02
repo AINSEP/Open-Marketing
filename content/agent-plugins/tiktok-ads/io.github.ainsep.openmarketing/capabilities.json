@@ -132,7 +132,7 @@
         "write"
       ]
     },
-    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "bde82db7773c22b3a105834083ecb5389070889f2640c3032cef8130b268be0b", "admitted": false, "effects": ["read"]},
-    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "bde82db7773c22b3a105834083ecb5389070889f2640c3032cef8130b268be0b", "admitted": false, "effects": ["read"]}
+    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "8922ae63c4882e3ce5f77a5443885d66020b6b9b7a38ba04d4f6469eb89b8cbb", "admitted": false, "effects": ["read"]},
+    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "tiktok-ads", "schemaFingerprint": "8922ae63c4882e3ce5f77a5443885d66020b6b9b7a38ba04d4f6469eb89b8cbb", "admitted": false, "effects": ["read"]}
   ]
 }

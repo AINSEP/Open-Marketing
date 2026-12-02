@@ -31,8 +31,8 @@ it("keeps configured DISABLE and active secondary evidence unknown", async () =>
   } });
 });
 
-// A secondary status matching an inherited object key makes the campaign status read return unavailable.
-it.fails("treats any unrecognized secondary status as unknown", async () => {
+// Regression: Inherited object keys are unknown secondary statuses and leave the campaign read incomplete.
+it("treats any unrecognized secondary status as unknown", async () => {
   const status = statusCapability({ operation_status: "ENABLE", secondary_status: "constructor" });
   expect(await status(statusQuery)).toEqual({ ok: true, value: {
     observedAt: now, complete: false, campaigns: [{ vendorCampaignId: "456", status: "unknown", disapprovalDescriptions: [] }],

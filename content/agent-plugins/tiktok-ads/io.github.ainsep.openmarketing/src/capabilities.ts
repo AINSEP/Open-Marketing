@@ -202,7 +202,7 @@ function campaignState(required: { item: z.infer<typeof statusResponse>["data"][
   if (!item) return "unknown";
   if (item.operation_status !== "ENABLE" && item.operation_status !== "DISABLE") return "unknown";
   if (!item.secondary_status) return item.operation_status === "DISABLE" ? "paused" : "unknown";
-  const state = secondaryStates[item.secondary_status] ?? "unknown";
+  const state = Object.hasOwn(secondaryStates, item.secondary_status) ? secondaryStates[item.secondary_status] : "unknown";
   if (item.operation_status === "DISABLE" && state === "active") return "unknown";
   return state;
 }
