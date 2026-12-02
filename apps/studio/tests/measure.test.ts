@@ -35,11 +35,12 @@ function fixture(required: { reconnect?: boolean; malformed?: boolean } = {}) {
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, integrations }, tool };
   return { ...host, api, tool, integrations };
 }
-async function choosePeriod() {
-  await waitFor(() => expect((screen.getByLabelText('Connection') as HTMLSelectElement).value).toBe(query.connectionId));
-  fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: query.accountId } });
-  fireEvent.change(screen.getByLabelText('Start date'), { target: { value: query.days.start } });
-  fireEvent.change(screen.getByLabelText('End date (exclusive)'), { target: { value: query.days.end } });
+async function choosePeriod(required: { panel?: HTMLElement } = {}) {
+  const fields = required.panel ? within(required.panel) : screen;
+  await waitFor(() => expect((fields.getByLabelText('Connection') as HTMLSelectElement).value).toBe(query.connectionId));
+  fireEvent.change(fields.getByLabelText('Account ID'), { target: { value: query.accountId } });
+  fireEvent.change(fields.getByLabelText('Start date'), { target: { value: query.days.start } });
+  fireEvent.change(fields.getByLabelText('End date (exclusive)'), { target: { value: query.days.end } });
 }
 
 it('separates platform conversions and OM leads, preserving zero/unavailable and attribution evidence', async () => {
@@ -75,8 +76,9 @@ it('shows connected saved results without the legacy measurement setup prompt', 
     render(createElement(Shell, { ...host.props, api }));
     fireEvent.click(screen.getByRole('link', { name: 'Measure' }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Campaign results' }));
-    await choosePeriod();
-    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Campaign results' });
+    await choosePeriod({ panel });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Load' }));
     expect(await screen.findByRole('rowheader', { name: 'campaign-zero' })).toBeDefined();
     expect(screen.queryByText(/Connect an account to start measurement/)).toBeNull();
   } finally { host.dispose(); }

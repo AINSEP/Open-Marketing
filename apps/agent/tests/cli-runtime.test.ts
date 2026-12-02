@@ -141,8 +141,14 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
   expect(launched.env).not.toHaveProperty('OM_AGENT_CONTROL_TOKEN'); expect(launched.env).not.toHaveProperty('ANTHROPIC_API_KEY');
   expect(launched.env).not.toHaveProperty('OM_AGENT_GRANT_KEY'); expect(launched.env).not.toHaveProperty('OM_OWNER_TOKEN');
   expect(launched.argv).toContain(f.context.settings.model); expect(launched.argv).not.toContain(f.request.prompt);
-  if (runtimeId === 'claude') expect(launched.env.CLAUDE_CONFIG_DIR).toBeUndefined();
-  else expect(launched.argv).toContain('sandbox_mode="read-only"');
+  if (runtimeId === 'claude') {
+   expect(launched.env.CLAUDE_CONFIG_DIR).toBeUndefined();
+   expect(launched.argv).toContain('--strict-mcp-config');
+  } else {
+   expect(launched.argv).toContain('sandbox_mode="read-only"');
+   expect(launched.env.CODEX_HOME).toEqual(expect.any(String));
+   expect(launched.env.CODEX_HOME).not.toBe(join(f.home, '.codex'));
+  }
   await f.emitText({ text: 'offline result' }); await f.finish();
   await vi.waitFor(async () => expect((await f.cli.inventory({}))).toMatchObject({ ok: true, value: { launches: [{ runtimeId }] } }));
  } finally { await f.close(); }
