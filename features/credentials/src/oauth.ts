@@ -1,8 +1,8 @@
-import { secureEqualsForOwnerBinding } from "@jini-ai/oauth";
+import { secureEqualsForOwnerBinding, type PendingAuthorizationStore } from "@jini-ai/oauth";
 import type { CallContext, CallOptions, ClockPort, IdPort, Outcome } from "@open-marketing/contracts";
 import type { OAuthClientPort } from "./ports.js";
 import type { ConnectRequest, CredentialReference, SealedSecret, VerifiedOAuthCallback } from "./types.js";
-import { boundary, callbackSchema, connectSchema, failure, secretSchema } from "./rules.js";
+import { boundary, callbackSchema, connectSchema, failure, scopeKey, secretSchema } from "./rules.js";
 import { validChallenge } from "./service.js";
 import type { OAuthChallengeRules } from "./service.js";
 
@@ -13,10 +13,19 @@ export interface OAuthHostBindings {
   authorize(required: { context: CallContext; request: ConnectRequest; reference: CredentialReference }, optional?: CallOptions): Promise<Outcome<{ authorizationUrl: string; expiresAt: number }>>;
   exchange(required: { context: CallContext; request: ConnectRequest; reference: CredentialReference; callback: VerifiedOAuthCallback }, optional?: CallOptions): Promise<Outcome<SealedSecret>>;
 }
-interface PendingOAuth { context: CallContext; request: ConnectRequest; reference: CredentialReference; state: string; expiresAt: number }
+interface PendingOAuth {
+  context: CallContext; request: ConnectRequest; reference: CredentialReference; state: string; expiresAt: number;
+  exchange: OAuthHostBindings["exchange"];
+}
+/** The host can retain the bound entries alongside Jini's pending verifier store across client rebuilds. */
+export interface OAuthPendingConnections {
+  entries: Map<string, PendingOAuth>;
+  inFlight: number;
+}
 
 /** Bound OAuth lifecycle adapter. Validates exact redirects, trusted challenge rules, state, expiry and one-shot use.
  * In-memory OM bindings deliberately expire on server restart. Injected Jini binding owns PKCE.
+ * Rebuilt Jini clients can share the same owner-bound entries and verifier store.
  * @complexity O(pending count) on begin, O(1) completion; cap includes in-flight authorizations.
  */
 export function createBoundOAuthClient(required: {
@@ -24,10 +33,11 @@ export function createBoundOAuthClient(required: {
   allowedReturnUris: readonly string[]; allowedAuthorizationOrigins: readonly string[];
   maxPending?: number;
   challengeRules?: ReadonlyMap<string, OAuthChallengeRules>;
+  pending?: PendingAuthorizationStore & { readonly boundConnections?: OAuthPendingConnections };
 }): OAuthClientPort {
   const dependencies = { ...required, challengeRules: new Map(Array.from(required.challengeRules ?? [], ([id, rules]) => [id, structuredClone(rules)])) };
-  const pending = new Map<string, PendingOAuth>();
-  let inFlight = 0;
+  const connections = required.pending?.boundConnections ?? { entries: new Map<string, PendingOAuth>(), inFlight: 0 };
+  const pending = connections.entries;
   return {
     async begin(input, options) {
       return boundary({ run: async () => {
@@ -35,11 +45,11 @@ export function createBoundOAuthClient(required: {
         if (!Number.isSafeInteger(required.maxPending ?? 256) || (required.maxPending ?? 256) < 1 || (required.maxPending ?? 256) > 256) return failure({ code: "invalid_input" });
         if (!required.allowedReturnUris.includes(input.request.returnUri)) return failure({ code: "forbidden" });
         prune({ pending, now: required.clock.now({}) });
-        if (pending.size + inFlight >= (required.maxPending ?? 256)) return failure({ code: "limit_exceeded" });
-        inFlight++;
+        if (pending.size + connections.inFlight >= (required.maxPending ?? 256)) return failure({ code: "limit_exceeded" });
+        connections.inFlight++;
         try {
           return await authorize({ dependencies, pending, input }, options);
-        } finally { inFlight--; }
+        } finally { connections.inFlight--; }
       } }, options);
     },
     async complete(input, options) {
@@ -52,7 +62,11 @@ export function createBoundOAuthClient(required: {
         pending.delete(input.callback.transactionId);
         if (entry.expiresAt <= required.clock.now({})) return failure({ code: "expired" });
         if (!secureEqualsForOwnerBinding({ a: entry.state, b: input.callback.state }) || entry.request.returnUri !== input.callback.redirectUri) return failure({ code: "forbidden" });
-        const exchanged = await required.bindings.exchange({ context: entry.context, request: entry.request, reference: entry.reference, callback: input.callback }, options);
+        const exchanged = await entry.exchange({ context: entry.context, request: entry.request, reference: entry.reference, callback: input.callback }, options);
+        if (!exchanged.ok && exchanged.error.code === "expired") {
+          await required.pending?.take({ state: entry.state, ownerKey: scopeKey(entry.reference) }).catch(() => undefined);
+          return exchanged;
+        }
         if (input.callback.error !== undefined) return failure({ code: "unauthenticated" });
         if (!exchanged.ok) return exchanged;
         if (!secretSchema.safeParse(exchanged.value).success) return failure({ code: "protocol_mismatch" });
@@ -76,7 +90,8 @@ async function authorize(required: {
   const url = new URL(challenge.authorizationUrl);
   if (!required.dependencies.allowedAuthorizationOrigins.includes(url.origin)) return failure({ code: "forbidden" });
   if (required.pending.has(transactionId)) return failure({ code: "conflict" });
-  required.pending.set(transactionId, { ...input, reference, state: url.searchParams.get("state")!, expiresAt: challenge.expiresAt });
+  required.pending.set(transactionId, { ...input, reference, state: url.searchParams.get("state")!, expiresAt: challenge.expiresAt,
+    exchange: required.dependencies.bindings.exchange.bind(required.dependencies.bindings) });
   return { ok: true, value: challenge };
 }
 /** Bounded expiry cleanup; no timers. @complexity O(pending count). */

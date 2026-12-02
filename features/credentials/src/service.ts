@@ -8,7 +8,7 @@ interface PendingConnection { context: CallContext; request: ConnectRequest; cha
 interface ServiceDependencies {
   repo: CredentialRepoPort; sealer: SecretSealerPort; keyring: KeyringPort;
   oauth: OAuthClientPort; clock: ClockPort; locks: CredentialLockPort; audit: CredentialAuditPort;
-  challengeRules?: ReadonlyMap<string, OAuthChallengeRules>;
+  challengeRules?: (required: { pluginId: string }) => OAuthChallengeRules | undefined;
 }
 
 /** Trusted host configuration, keyed by plugin ID at both lifecycle layers; never callback input.
@@ -28,7 +28,6 @@ export interface OAuthChallengeRules {
  * @example service.completeConnect({ callback: { state, code, redirectUri } })
  */
 export function createCredentialService(required: ServiceDependencies, optional?: { observer?: ObserverPort }): CredentialService {
-  const challengeRules = new Map(Array.from(required.challengeRules ?? [], ([id, rules]) => [id, structuredClone(rules)]));
   const pending = new Map<string, PendingConnection>();
   let inFlight = 0;
   return {
@@ -40,7 +39,7 @@ export function createCredentialService(required: ServiceDependencies, optional?
         if (pending.size + inFlight >= 256) return failure({ code: "limit_exceeded" });
         inFlight++;
         try {
-          return await beginConnection({ dependencies: { ...required, challengeRules }, pending, input, observer: optional?.observer }, options);
+          return await beginConnection({ dependencies: required, pending, input, observer: optional?.observer }, options);
         } finally { inFlight--; }
       } }, options);
     },
@@ -141,6 +140,7 @@ async function completeConnection(required: { dependencies: ServiceDependencies;
   const reference: CredentialReference = { scope: required.entry.context.scope, connectionId: required.callback.transactionId, version: 1 };
   return withCredentialLock({ locks: required.dependencies.locks, reference, run: async () => {
     const secret = await required.dependencies.oauth.complete({ callback: required.callback }, optional);
+    if (!secret.ok && secret.error.code === "expired") return secret;
     if (required.callback.error !== undefined) return failure({ code: "unauthenticated" });
     if (!secret.ok) return secret;
     return persistConnection({ dependencies: required.dependencies, entry: required.entry, reference, secret: secret.value }, optional);
@@ -168,9 +168,10 @@ function observe(required: { observer?: ObserverPort; context: CallContext; oper
 /** Reserve capacity before awaited authorization; bind a detached owner/request snapshot. @complexity O(1) plus provider work. */
 async function beginConnection(required: { dependencies: ServiceDependencies; pending: Map<string, PendingConnection>; input: { context: CallContext; request: ConnectRequest }; observer?: ObserverPort }, optional?: CallOptions): Promise<Outcome<ConnectChallenge>> {
   const input = structuredClone(required.input);
+  const rules = structuredClone(required.dependencies.challengeRules?.({ pluginId: input.request.pluginId }));
   const begun = await required.dependencies.oauth.begin(input, optional);
   if (!begun.ok) return begun;
-  if (!validChallenge({ challenge: begun.value, now: required.dependencies.clock.now({}), redirectUri: input.request.returnUri, rules: required.dependencies.challengeRules?.get(input.request.pluginId) })) return failure({ code: "protocol_mismatch" });
+  if (!validChallenge({ challenge: begun.value, now: required.dependencies.clock.now({}), redirectUri: input.request.returnUri, rules })) return failure({ code: "protocol_mismatch" });
   if (required.pending.has(begun.value.transactionId)) return failure({ code: "conflict" });
   required.pending.set(begun.value.transactionId, structuredClone({ ...input, challenge: begun.value }));
   observe({ observer: required.observer, context: input.context, operation: "credentials.beginConnect" });
