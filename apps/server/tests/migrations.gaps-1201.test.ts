@@ -233,3 +233,19 @@ describe('server migrations 30–32', () => {
             .toEqual({ status: 'completed' });
     });
 });
+
+it('refuses to open a newer database with an older valid release and leaves the newer schema usable', async () => {
+    const { native, pool } = await openOlderDatabase({ version: 31 });
+    seedLegacyRun({ native });
+    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32] });
+
+    const olderRelease = migrations.filter(({ version }) => version <= 31);
+    await expect(runMigrations({ pool, migrations: olderRelease })).rejects.toMatchObject({
+        code: 'transaction_failed', cause: { code: 'migration_drift' },
+    });
+
+    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [] });
+    expect(native.prepare("DELETE FROM ai_chats WHERE id = 'old-chat'").run().changes).toBe(1);
+    expect(native.prepare("SELECT event_id FROM om_assistant_events WHERE run_id = 'old-run'").all())
+        .toEqual([{ event_id: 'old-event' }]);
+});

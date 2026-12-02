@@ -66,6 +66,26 @@ export function SafetyRepoPortSuite(required: { create: () => { repo: SafetyRepo
    expect(await fixture.repo.snapshot({ context, accountId: "account" })).toMatchObject({ ok: true, value: { reserved: { minorUnits: 600 }, settled: { minorUnits: 0 } } });
    fixture.close();
   });
+  it("counts an overlapping commitment but releases cap space at the next window boundary", async () => {
+   const fixture = required.create();
+   const boundary = NOW + 10_000;
+   const end = NOW + 20_000;
+   const maximum = { minorUnits: 1000, currency: "USD" };
+   async function reserve(input: { operationId: string; start: number; end: number }) {
+    const window = { start: input.start, end: input.end };
+    const base = spendRequest({ operationId: input.operationId, amount: 600 });
+    const request = { ...base, approvalId: "approval-" + input.operationId, policyRevision: 0,
+     envelope: { ...base.envelope, moneyExposure: { amount: { minorUnits: 600, currency: "USD" }, window } } };
+    return fixture.repo.reserve({ context, request, admission: { maximum, window, expiresAt: NOW + 30_000 } });
+   }
+   try {
+    expect(await reserve({ operationId: "first", start: NOW, end: boundary })).toMatchObject({ ok: true });
+    expect(await reserve({ operationId: "overlap", start: boundary - 1, end })).toMatchObject({
+     ok: false, error: { code: "limit_exceeded" },
+    });
+    expect(await reserve({ operationId: "adjacent", start: boundary, end })).toMatchObject({ ok: true });
+   } finally { fixture.close(); }
+  });
   it("retains unresolved generation at midnight and after quote expiry", async () => {
    const fixture = required.create();
    const first = generationRequest();

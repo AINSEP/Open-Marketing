@@ -181,3 +181,23 @@ it('validates sandbox-only environment and refuses vendor/production runtime sel
     expect(parseAgentEnvironment({ env }).ok).toBe(true);
     for (const invalid of [{ ...env, OM_MODE: 'production' }, { ...env, OM_AGENT_SERVER_URL: 'https://vendor.invalid/' }, { ...env, OM_AGENT_CONTROL_TOKEN: undefined }]) expect(parseAgentEnvironment({ env: invalid }).ok).toBe(false);
 });
+
+it('keeps the completed sandbox trace terminal when the final publication loses its acknowledgement', async () => {
+    const attempted = vi.fn(async ({ event }: { event: RunEvent }): Promise<Outcome<void>> => {
+        if (event.kind === 'ended') throw new Error('Final acknowledgement lost');
+        return { ok: true, value: undefined };
+    });
+    let id = 0;
+    const runtime = createSandboxRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'event-' + ++id }, contextClient: {
+        async load() { return { ok: true, value: { mode: 'local-sandbox' } }; }, publish: attempted,
+    } });
+    try {
+        const { runId } = value({ result: await runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(attempted).toHaveBeenCalledWith(expect.objectContaining({ event: expect.objectContaining({ kind: 'ended' }) })));
+        const page = value({ result: await runtime.events({ runId, after: 1, limit: 100 }) });
+        expect(page.map(({ kind, sequence }) => ({ kind, sequence }))).toEqual([
+            { kind: 'delta', sequence: 2 }, { kind: 'ended', sequence: 3 },
+        ]);
+        expect(attempted).toHaveBeenCalledTimes(3);
+    } finally { await runtime.dispose({}); }
+});

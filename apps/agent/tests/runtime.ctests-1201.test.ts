@@ -185,7 +185,6 @@ describe('CLI tool routing', () => {
 });
 
 describe('CLI sandbox flags', () => {
-    // Regression: Jini 0.7.4 once refused the Codex launch with NATIVE_TOOL_POLICY_UNSUPPORTED (userMcp).
     it('passes restrictive shell, approval and web flags to the Codex launch', async () => {
         const f = await cliFixture({ adapter: 'jini', runtimeId: 'codex' });
         try {

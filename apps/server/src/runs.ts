@@ -36,6 +36,7 @@ export interface AssistantRuns {
 }
 interface Dependencies { media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
 type RunRow = AssistantDatabase['om_assistant_runs'];
+type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
 /** Stored authority is scope-bound on every read. Tokens are never persisted. */
 async function ownedRun(required: { deps: Dependencies; context: CallContext; runId: string }): Promise<RunRow | undefined> {
@@ -77,7 +78,7 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns {
   events: input => boundary({ ...input, operation: 'assistant.events.read', work: async () => {
    const row = await ownedRun({ deps: required, ...input });
    if (!row) return localFailure({ code: 'forbidden', message: 'Run unavailable in owner scope' });
-   if (row.status === 'running' && row.expires_at <= required.clock.now({})) await interruptRun({ deps: required, context: input.context, row });
+   if (row.status === 'running' && row.expires_at <= required.clock.now({})) await interruptRun({ deps: required, context: input.context, runId: row.run_id });
    return page({ deps: required, row: (await ownedRun({ deps: required, ...input }))!, after: input.after });
   } }),
   context: async input => {
@@ -102,7 +103,7 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns {
     if (!rows.length) break;
     for (const row of rows) {
      const context = callContextSchema.parse(JSON.parse(row.context_json));
-     await interruptRun({ deps: required, context, row });
+     await interruptRun({ deps: required, context, runId: row.run_id });
     }
    }
    return { ok: true, value: undefined };
@@ -192,10 +193,7 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  const conversation = await owned.get({ id: prepared.value.conversationId });
  if (conversation) await nameConversation({ store: owned, conversation, prompt: required.prompt });
  const receipt = await required.launch(dispatch);
- if (!receipt.ok) {
-  const row = await ownedRun({ deps: required.deps, context: required.context, runId: dispatch.runId });
-  if (row) await interruptRun({ deps: required.deps, context: required.context, row });
- }
+ if (!receipt.ok) await interruptRun({ deps: required.deps, context: required.context, runId: dispatch.runId });
  return receipt;
 }
 
@@ -304,27 +302,38 @@ async function documentText(required: { bytes: Uint8Array; contentType: string }
 /** Duplicate identity must match byte-for-byte; event cursor and transcript commit together.
  * No partial mutation on gaps, wrong scope, terminal writes or retained-byte exhaustion.
  */
-async function persistEvent(required: { deps: Dependencies; context: CallContext; event: RunEvent }): Promise<Outcome<void>> {
+async function persistEvent(required: EventInput): Promise<Outcome<void>> {
  return required.deps.kernel.transaction(async () => {
   await required.deps.kernel.lockKey('om-run:' + required.event.runId);
   const row = await ownedRun({ ...required, runId: required.event.runId });
   if (!row) return localFailure({ code: 'forbidden', message: 'Run unavailable' });
-  const storedContext = callContextSchema.parse(JSON.parse(row.context_json));
-  if (required.event.correlationId !== storedContext.correlationId || required.event.traceId !== storedContext.traceId) return localFailure({ code: 'invalid_input', message: 'Event tracing scope differs from accepted run' });
-  const serialized = JSON.stringify(required.event);
-  const previous = await required.deps.kernel.run(db => db.selectFrom('om_assistant_events').select('event_json').where('run_id', '=', row.run_id)
-   .where(({ eb, or }) => or([eb('sequence', '=', required.event.sequence), eb('event_id', '=', required.event.eventId)])).executeTakeFirst());
-  if (previous) return previous.event_json === serialized ? { ok: true, value: undefined } : localFailure({ code: 'conflict', message: 'Conflicting run event identity' });
-  if (row.status !== 'running') return localFailure({ code: 'expired', message: 'Run already terminal' });
-  const last = await required.deps.kernel.run(db => db.selectFrom('om_assistant_events').select('sequence').where('run_id', '=', row.run_id).orderBy('sequence', 'desc').limit(1).executeTakeFirst());
-  if (required.event.sequence !== (last?.sequence ?? 0) + 1) return localFailure({ code: 'conflict', message: 'Event cursor gap' });
-  const bytes = Buffer.byteLength(serialized); const status = finalStatus({ kind: required.event.kind });
-  if (!eventFits({ sequence: required.event.sequence, status, retainedBytes: row.retained_bytes, eventBytes: bytes })) return localFailure({ code: 'limit_exceeded', message: 'Run retained event limit exceeded' });
-  await required.deps.kernel.run(db => db.insertInto('om_assistant_events').values({ run_id: row.run_id, sequence: required.event.sequence, event_id: required.event.eventId, event_json: serialized }).execute());
-  await required.deps.kernel.run(db => db.updateTable('om_assistant_runs').set({ status, retained_bytes: row.retained_bytes + bytes }).where('run_id', '=', row.run_id).execute());
-  await projectMessage({ ...required, row, status });
-  return { ok: true, value: undefined };
+  return appendEvent({ ...required, row });
  });
+}
+
+async function lastEventSequence(required: { deps: Dependencies; runId: string }): Promise<number> {
+ const last = await required.deps.kernel.run(db => db.selectFrom('om_assistant_events').select('sequence').where('run_id', '=', required.runId).orderBy('sequence', 'desc').limit(1).executeTakeFirst());
+ return last?.sequence ?? 0;
+}
+
+/** Append and project under the same transaction and run lock. */
+async function appendEvent(required: EventInput & { row: RunRow }, optional?: { lastSequence: number }): Promise<Outcome<void>> {
+ const { row } = required;
+ const storedContext = callContextSchema.parse(JSON.parse(row.context_json));
+ if (required.event.correlationId !== storedContext.correlationId || required.event.traceId !== storedContext.traceId) return localFailure({ code: 'invalid_input', message: 'Event tracing scope differs from accepted run' });
+ const serialized = JSON.stringify(required.event);
+ const previous = await required.deps.kernel.run(db => db.selectFrom('om_assistant_events').select('event_json').where('run_id', '=', row.run_id)
+  .where(({ eb, or }) => or([eb('sequence', '=', required.event.sequence), eb('event_id', '=', required.event.eventId)])).executeTakeFirst());
+ if (previous) return previous.event_json === serialized ? { ok: true, value: undefined } : localFailure({ code: 'conflict', message: 'Conflicting run event identity' });
+ if (row.status !== 'running') return localFailure({ code: 'expired', message: 'Run already terminal' });
+ const last = optional?.lastSequence ?? await lastEventSequence({ deps: required.deps, runId: row.run_id });
+ if (required.event.sequence !== last + 1) return localFailure({ code: 'conflict', message: 'Event cursor gap' });
+ const bytes = Buffer.byteLength(serialized); const status = finalStatus({ kind: required.event.kind });
+ if (!eventFits({ sequence: required.event.sequence, status, retainedBytes: row.retained_bytes, eventBytes: bytes })) return localFailure({ code: 'limit_exceeded', message: 'Run retained event limit exceeded' });
+ await required.deps.kernel.run(db => db.insertInto('om_assistant_events').values({ run_id: row.run_id, sequence: required.event.sequence, event_id: required.event.eventId, event_json: serialized }).execute());
+ await required.deps.kernel.run(db => db.updateTable('om_assistant_runs').set({ status, retained_bytes: row.retained_bytes + bytes }).where('run_id', '=', row.run_id).execute());
+ await projectMessage({ ...required, row, status });
+ return { ok: true, value: undefined };
 }
 /** Reserve the final slot and 2 KiB for server-owned terminal evidence. */
 function eventFits(required: { sequence: number; status: RunRow['status']; retainedBytes: number; eventBytes: number }): boolean {
@@ -359,12 +368,17 @@ function deltaText(required: { event: RunEvent }): string {
  if (required.event.kind !== 'delta') return '';
  return typeof payload === 'object' && payload !== null && !Array.isArray(payload) && typeof payload.text === 'string' ? payload.text : '';
 }
-async function interruptRun(required: { deps: Dependencies; context: CallContext; row: RunRow }): Promise<void> {
- if (required.row.status !== 'running') return;
- const last = await required.deps.kernel.run(db => db.selectFrom('om_assistant_events').select('sequence').where('run_id', '=', required.row.run_id).orderBy('sequence', 'desc').limit(1).executeTakeFirst());
- const result = await persistEvent({ ...required, event: { protocolVersion: 1, eventId: required.deps.ids.next({}), runId: required.row.run_id,
-  sequence: (last?.sequence ?? 0) + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: 'unavailable' } } });
- if (!result.ok) throw new Error('Interrupted run persistence failed');
+async function interruptRun(required: { deps: Dependencies; context: CallContext; runId: string }): Promise<void> {
+ const { runId } = required;
+ await required.deps.kernel.transaction(async () => {
+  await required.deps.kernel.lockKey('om-run:' + runId);
+  const row = await ownedRun({ ...required, runId });
+  if (row?.status !== 'running') return;
+  const lastSequence = await lastEventSequence({ deps: required.deps, runId });
+  const result = await appendEvent({ ...required, row, event: { protocolVersion: 1, eventId: required.deps.ids.next({}), runId,
+   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: 'unavailable' } } }, { lastSequence });
+  if (!result.ok) throw new Error('Interrupted run persistence failed');
+ });
 }
 
 /** Sandbox turns carry no model charge. Model summaries come only from the server evidence. */
