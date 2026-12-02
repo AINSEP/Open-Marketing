@@ -1,6 +1,9 @@
 import { z } from "zod";
 /** Pure shared values; schemas reject unknown authority-bearing fields. */
 export const idSchema = z.string().min(1).max(256);
+export const supportedLocales = ['en', 'es', 'id', 'de', 'zh-CN', 'zh-TW', 'pt-BR', 'ru', 'fa', 'ar', 'ja', 'ko', 'pl', 'hu', 'fr', 'uk', 'tr', 'th', 'it', 'hi', 'ur', 'bn'] as const;
+export const localeSchema = z.enum(supportedLocales);
+export type Locale = z.infer<typeof localeSchema>;
 export const epochSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const moneySchema = z.strictObject({ minorUnits: epochSchema, currency: z.string().regex(/^[A-Z]{3}$/) });
