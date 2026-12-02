@@ -1,3 +1,4 @@
+import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import type { StudioChartHost } from '../../features/chart-providers/index.js';
 import { NAV_GROUPS, ROUTES, isAddonTarget, isCanvasTarget } from "../../shared/navigation/index.js";
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 
-export interface ShellProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly doc?: Document; readonly charts?: { host: StudioChartHost; revision: number } }
+export interface ShellProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number } }
 export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */

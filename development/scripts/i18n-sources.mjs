@@ -28,3 +28,6 @@ export function collectKeys({ file, source, areas }) {
  }
  visit({ node: ast });
 }
+
+/** Match the translator's {name} syntax and retain repeated placeholders. */
+export const placeholderSignature = ({ text }) => (text.match(/\{\w+\}/g) ?? []).sort().join(' ');

@@ -1,9 +1,35 @@
 import { z } from "zod";
 /** Pure shared values; schemas reject unknown authority-bearing fields. */
 export const idSchema = z.string().min(1).max(256);
-export const supportedLocales = ['en', 'es', 'id', 'de', 'zh-CN', 'zh-TW', 'pt-BR', 'ru', 'fa', 'ar', 'ja', 'ko', 'pl', 'hu', 'fr', 'uk', 'tr', 'th', 'it', 'hi', 'ur', 'bn'] as const;
+export const OM_LOCALES = [
+  { code: 'en', label: 'English' },
+  { code: 'es', label: 'español' },
+  { code: 'id', label: 'Bahasa Indonesia' },
+  { code: 'de', label: 'Deutsch' },
+  { code: 'zh-CN', label: '简体中文' },
+  { code: 'zh-TW', label: '繁體中文' },
+  { code: 'pt-BR', label: 'português do Brasil' },
+  { code: 'ru', label: 'русский' },
+  { code: 'fa', label: 'فارسی' },
+  { code: 'ar', label: 'العربية' },
+  { code: 'ja', label: '日本語' },
+  { code: 'ko', label: '한국어' },
+  { code: 'pl', label: 'polski' },
+  { code: 'hu', label: 'magyar' },
+  { code: 'fr', label: 'français' },
+  { code: 'uk', label: 'українська' },
+  { code: 'tr', label: 'Türkçe' },
+  { code: 'th', label: 'ไทย' },
+  { code: 'it', label: 'italiano' },
+  { code: 'hi', label: 'हिन्दी' },
+  { code: 'ur', label: 'اردو' },
+  { code: 'bn', label: 'বাংলা' },
+] as const;
+export const supportedLocales = OM_LOCALES.map(({ code }) => code);
 export const localeSchema = z.enum(supportedLocales);
 export type Locale = z.infer<typeof localeSchema>;
+export const workspaceLanguagePath = '/api/workspace/language';
+export const workspaceLanguageSchema = z.strictObject({ locale: localeSchema });
 export const epochSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const moneySchema = z.strictObject({ minorUnits: epochSchema, currency: z.string().regex(/^[A-Z]{3}$/) });

@@ -2,7 +2,7 @@ import { createNoopObservabilityPort } from "@jini-ai/core/contracts/observabili
 import { StudioErrorBoundary } from "../app/shell/StudioErrorBoundary.js";
 import { createElement } from "react";
 import type { Root } from "react-dom/client";
-import { Shell } from "../app/shell/Shell.js";
+import { StudioI18n } from "../app/shell/i18n/StudioI18n.js";
 import { createSampleStudioApi, instrumentStudioApi } from "../shared/api/index.js";
 import type { StudioApiPort } from "../shared/api/index.js";
 import type { StudioRuntime } from "../shared/api/index.js";
@@ -11,7 +11,7 @@ import type { BrowserRoutePort } from "../features/navigate/index.js";
 import { bindPageActions, createStudioPageDriver, createChatSession } from "../features/chat-run/index.js";
 import type { StudioChartHost } from '../features/chart-providers/index.js';
 import { ROUTES } from '../shared/navigation/index.js';
-import type { ObserverPort, StudioNavigationTarget } from '@open-marketing/contracts';
+import type { Locale, ObserverPort, StudioNavigationTarget } from '@open-marketing/contracts';
 import { applyAppearance } from "../shared/ui/index.js";
 import type { AppearanceHost } from "../shared/ui/index.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
@@ -46,10 +46,23 @@ export function createStudioApp(required: StudioAppDependencies) {
       if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
         currentRun: session.currentRun, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface,
         onError: () => { /* Individual requests report typed failures via the server relay. */ } });
-      function paint() { required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, createElement(Shell, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc,
-        charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined }))); }
-      paint();
-      stopCurrent = () => { mounted = false; bridge?.close(); page?.dispose(); required.root.unmount(); session.dispose(); navigation.dispose(); };
+      const controller = runtime.abort();
+      let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
+      function paint() {
+        if (!language || !mounted) return;
+        required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, createElement(StudioI18n, { api, navigation, session, runtime,
+          appearance: required.appearance, doc: required.doc, ...language,
+          charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined })));
+      }
+      async function loadLanguage() {
+        try {
+          const result = await api.workspaceLanguage?.({ signal: controller.signal });
+          language = { initialLocale: result?.ok ? result.value.locale : 'en', languageUnavailable: result?.ok === false };
+        } catch { language = { initialLocale: 'en', languageUnavailable: true }; }
+        paint();
+      }
+      stopCurrent = () => { mounted = false; controller.abort(); bridge?.close(); page?.dispose(); required.root.unmount(); session.dispose(); navigation.dispose(); };
+      void loadLanguage();
     },
     stop() { stopCurrent?.(); stopCurrent = null; },
   };

@@ -85,6 +85,17 @@ it('commits owner identity and audit together through boot HTTP, rejecting agent
         if (!presented.ok) throw new Error(presented.error.message);
         const card = presented.value;
         const origin = new URL(booted.value.studioUrl).origin;
+        const languageUrl = origin + '/api/workspace/language';
+        const headers = { authorization: 'Bearer ' + credentials.value.token, 'content-type': 'application/json' };
+        const saveLanguage = (input: { locale: string }) => fetch(languageUrl, { method: 'POST', headers, body: JSON.stringify(input) });
+        expect(await (await fetch(languageUrl, { headers })).json()).toEqual({ ok: true, value: { locale: 'en' } });
+        expect((await fetch(languageUrl, { method: 'POST', body: '{"locale":"es"}' })).status).toBe(401);
+        expect((await saveLanguage({ locale: 'invalid' })).status).toBe(400);
+        expect(await (await saveLanguage({ locale: 'es' })).json()).toEqual({ ok: true, value: { locale: 'es' } });
+        expect(await (await fetch(languageUrl, { headers })).json()).toEqual({ ok: true, value: { locale: 'es' } });
+        const approval = await fetch(origin + '/api/safety/approvals/' + card.cardId, { headers });
+        expect(approval.headers.get('Content-Language')).toBe('es');
+        expect(await approval.json()).toEqual({ ok: true, value: card });
         const path = '/api/safety/approvals/' + card.cardId + '/answer';
         const body = { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' };
         const post = (input: { token: string }) => fetch(origin + path, { method: 'POST', headers: { authorization: 'Bearer ' + input.token, 'content-type': 'application/json' }, body: JSON.stringify(body) });

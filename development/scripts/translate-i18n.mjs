@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { supportedLocales } from '../../packages/contracts/src/values/index.ts';
 import { holdsOpaqueToken } from '../../packages/contracts/src/values/chat-secret-shape.ts';
-import { collectKeys } from './i18n-sources.mjs';
+import { collectKeys, placeholderSignature } from './i18n-sources.mjs';
 
 const studio = resolve('apps/studio/src');
 const dictionaries = join(studio, 'shared/i18n/dictionaries');
@@ -17,12 +17,11 @@ const batchSize = 40;
 const maxLength = 4096;
 const maxOutput = 1024 * 1024;
 const maxDictionary = 16 * maxOutput;
-const placeholderSet = ({ text }) => (text.match(/\{\w+\}/g) ?? []).sort().join(' ');
 const replySchema = z.array(z.strictObject({ id: z.int().min(1).max(batchSize), text: z.string() })).max(batchSize);
 
 function valid({ english, text }) {
  return typeof text === 'string' && text.length <= maxLength && text.trim() !== '' &&
-  placeholderSet({ text }) === placeholderSet({ text: english });
+  placeholderSignature({ text }) === placeholderSignature({ text: english });
 }
 
 function readJson({ file, limit }) {

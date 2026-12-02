@@ -154,7 +154,7 @@ for (const transport of ['memory', 'http'] as const) describe('model runtime / '
     });
 });
 
-it.each([{ locale: 'es', instruction: '\n\nReply in español unless the user writes in another language.' }, { locale: 'en', instruction: '' }, { locale: undefined, instruction: '' }] as const)(
+it.each([{ locale: 'es', instruction: '\n\nReply in español unless the operator explicitly asks for another reply language. Use español for any approval explanation.' }, { locale: 'en', instruction: '\n\nReply in English unless the operator explicitly asks for another reply language. Use English for any approval explanation.' }, { locale: undefined, instruction: '' }] as const)(
  'adds the reply language to the model system message for $locale', async ({ locale, instruction }) => {
   const f = await fixture({ transport: 'memory', locale });
   try {

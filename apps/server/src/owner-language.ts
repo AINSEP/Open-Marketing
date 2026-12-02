@@ -30,3 +30,11 @@ export async function writeOwnerLanguage({ db, scope, locale }: ScopedSettings &
   return parsed;
  } catch { return localFailure({ message: 'Workspace language unavailable' }); }
 }
+
+/** Both the owner API and assistant context use the same workspace setting. */
+export function bindOwnerLanguage({ db }: Pick<ScopedSettings, 'db'>) {
+ return {
+  read: ({ scope }: { scope: Scope }) => readOwnerLanguage({ db, scope }),
+  write: ({ scope, locale }: { scope: Scope; locale: Locale }) => writeOwnerLanguage({ db, scope, locale }),
+ };
+}
