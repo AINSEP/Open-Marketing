@@ -118,8 +118,8 @@ describe('CLI run lifecycle', () => {
         } finally { await f.close(); }
     });
 
-    // Finishing a pending delta publication appends ended after the run has already been cancelled.
-    it.fails('keeps Stop terminal when the final CLI delta is still being published', async () => {
+    // Regression: finishing a pending delta publication must not append ended after the run has already been cancelled.
+    it('keeps Stop terminal when the final CLI delta is still being published', async () => {
         const f = await cliFixture({ adapter: 'structural' });
         const publishing = vi.fn();
         const release = Promise.withResolvers<void>();
