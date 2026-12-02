@@ -31,19 +31,22 @@ export function createStudioPageDriver(required: {
         return elements.length > 0 && Array.from(elements).every(element =>
             !element.closest('[data-agent-private], #om-chat, .approval-card, [data-a2ui-surface-id]'));
     }
-    function admitted(input: { handle?: string; write?: true }): void {
+    function admitted(input: { handle?: string; write?: true }): { runId: string } {
         const run = required.currentRun();
         if (disposed || !run || run.expiresAt <= required.runtime.clock.now({})) throw new Error('No live run is bound to this page');
         if (input.write && (!input.handle || !required.localWriteHandles.has(input.handle)))
             throw new Error('Use the OM catalog for this business action');
         if (input.handle && !visible({ handle: input.handle }))
             throw new Error('Control is unavailable to the page driver');
+        return run;
     }
     return { driver: {
         ...driver,
         async findElements(input, options) {
-            admitted({});
+            const run = admitted({});
             const elements = await driver.findElements(input, options);
+            // Discovery is async; the run may be revoked or replaced before it resolves.
+            if (admitted({}).runId !== run.runId) throw new Error('No live run is bound to this page');
             return elements.filter(element => isValidElementHandle(element) && visible(element));
         },
         async listPages(input, options) { admitted({}); return driver.listPages(input, options); },
