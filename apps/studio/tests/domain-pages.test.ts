@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
-import { act, render, screen, cleanup, within, fireEvent, waitFor } from "@testing-library/react";
+import { act, screen, cleanup, within, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
 import { WorkspaceCanvas } from "../src/widgets/workspace-canvas/index.js";
 import { createSampleStudioApi, parseStudioSnapshot } from "../src/shared/api/index.js";
@@ -21,9 +22,10 @@ async function domainHost() {
   if (!result.ok) throw new Error("Sample snapshot rejected: " + result.error.message);
   return { snapshot: result.value, api, runtime: timer.runtime, onOpenChat() {} };
 }
-function show(required: { host: Awaited<ReturnType<typeof domainHost>>; target: NavigationTarget; snapshot?: StudioSnapshot }) {
-  return render(createElement(WorkspaceCanvas, { ...required.host, target: required.target, snapshot: required.snapshot ?? required.host.snapshot }));
-  if (required.target === "creative") fireEvent.click(screen.getByRole("tab", { name: "Generations" }));
+function show(required: { host: Awaited<ReturnType<typeof domainHost>>; target: NavigationTarget; snapshot?: StudioSnapshot; brandProfile?: boolean }) {
+  const view = render(createElement(WorkspaceCanvas, { ...required.host, target: required.target, snapshot: required.snapshot ?? required.host.snapshot }));
+  if (required.target === "creative") fireEvent.click(screen.getByRole("tab", { name: required.brandProfile ? "Brand profile" : "Generations" }));
+  return view;
 }
 function pages(required: { snapshot: StudioSnapshot }): NonNullable<StudioSnapshot["pages"]> {
   if (!required.snapshot.pages) throw new Error("Domain fixtures missing");
@@ -181,7 +183,7 @@ it("keeps a failed brand read visible alongside Creative's empty state", async (
   const host = await domainHost(); const { pages: omitted, ...shell } = host.snapshot;
   expect(omitted).toBeDefined();
   const api: StudioApiPort = { ...host.api, tool: vi.fn().mockResolvedValue({ ok: false, error: { code: "unavailable", message: "Unavailable", retryable: true } }) };
-  show({ host: { ...host, api }, target: "creative", snapshot: { ...shell, mode: "connected" } });
+  show({ host: { ...host, api }, target: "creative", snapshot: { ...shell, mode: "connected" }, brandProfile: true });
   expect(screen.getByText("Your creative generation requests will appear here.")).toBeDefined();
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Brand"));
 });
@@ -196,7 +198,7 @@ it.each(emptyCanvasCases)("guides first use on $target when optional page data i
   const host = await domainHost(); const { pages: omitted, ...snapshot } = host.snapshot;
   expect(omitted).toBeDefined();
   const onOpenChat = vi.fn();
-  show({ host: { ...host, onOpenChat }, target, snapshot });
+  show({ host: { ...host, onOpenChat }, target, snapshot: { ...snapshot, rows: { ...snapshot.rows, [target]: [] } } });
   expect(screen.getByRole("status").textContent).toBe(message);
   expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe("#/addons/integrations");
   expect(screen.queryByText("Domain details unavailable")).toBeNull();
@@ -215,7 +217,7 @@ it.each(emptyCanvasCases)("guides first use on $target when the API supplies emp
     operations: { ...data.operations, activity: [] },
   } };
   const onOpenChat = vi.fn();
-  show({ host: { ...host, onOpenChat }, target, snapshot });
+  show({ host: { ...host, onOpenChat }, target, snapshot: { ...snapshot, rows: { ...snapshot.rows, [target]: [] } } });
   expect(screen.getByRole("status").textContent).toBe(message);
   expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe("#/addons/integrations");
   expect(screen.queryByRole("button", { name: /^Allow$/ })).toBeNull();

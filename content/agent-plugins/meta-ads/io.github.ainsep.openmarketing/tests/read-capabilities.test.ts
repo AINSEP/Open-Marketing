@@ -284,7 +284,7 @@ it("account read timeouts and 5xx use read diagnostics", async () => {
     { fetch: async () => { throw new DOMException("fixture", "TimeoutError"); }, code: "unavailable", message: "Meta read timed out", retryable: true },
     { fetch: async () => new Response("upstream unavailable", { status: 503 }), code: "unavailable", message: "Meta read temporarily unavailable (HTTP 503)", retryable: true },
     { fetch: async () => new Response("invalid JSON"), code: "protocol_mismatch", message: "Invalid Meta read response", retryable: false },
-    { fetch: async () => Response.json({ error: { code: 4 } }, { status: 503 }), code: "limit_exceeded", message: "Meta asked OM to wait before another request", retryable: false },
+    { fetch: async () => Response.json({ error: { code: 4 } }, { status: 503 }), code: "limit_exceeded", message: "Meta throttled this read. Wait before retrying.", retryable: true },
   ];
   for (const { fetch, ...expected } of scenarios) {
     const dispatch = createMetaInstagramFetchDispatch({ fetch, credentials: { async access() { return { ok: true, value: { accessToken: "fixture" } }; } } });

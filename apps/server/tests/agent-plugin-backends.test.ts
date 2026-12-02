@@ -590,10 +590,10 @@ it('fences rebuilt bundle bytes during credential access and changes catalog rev
 it('recognizes Higgsfield as an agent plugin while leaving its hosted descriptors to federation', async () => {
     const f = await fixture();
     try {
-        f.states.set('higgsfield-media', { entryUrl: pathToFileURL(join(fileURLToPath(new URL('../../../', import.meta.url)), 'content/agent-plugins/higgsfield-media/io.github.ainsep.openmarketing/dist/index.mjs')).href, enabled: true, bundled: true, admitted: false, revision: 'a'.repeat(64), metadata: {} });
+        f.states.set('higgsfield-media', { enabled: true, bundled: true, admitted: true, revision: 'a'.repeat(64), metadata: { hostedMcp: true } });
         const definitions = value({ result: await f.binding.definitions({ context }) });
-        expect(f.loads.some(url => url.includes('/higgsfield-media/'))).toBe(true);
-        expect(definitions.some(tool => tool.name === 'vendor_higgsfield_media_unavailable')).toBe(false);
+        expect(f.loads.some(url => url.includes('/higgsfield-media/'))).toBe(false);
+        expect(definitions.some(tool => tool.name.startsWith('vendor_higgsfield_media_'))).toBe(false);
         expect(f.calls).toEqual([]); expect(f.accesses).toEqual([]);
     } finally { f.close(); }
 });
@@ -2025,21 +2025,24 @@ it('keeps a slow body-only quota response in the account lane until Meta classif
     } });
     const state = f.states.get('meta-ads')!;
     state.capabilities = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8')).extensions['io.github.ainsep.openmarketing'].capabilities;
-    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; },
+        wait: (_input, options) => new Promise(resolve => options?.signal?.addEventListener('abort',
+            () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true })),
+    });
     const input = { context, pluginId: 'meta-ads', capabilityId: 'campaign.status.v1' as const,
         connection: { connectionId: 'connection', accountId: '123' }, input: { vendorCampaignIds: ['201'] } };
     const primaryCalls = () => f.calls.filter(call => new URL(call.url).pathname.includes('/act_123')).length;
     const first = binding.invokeCapability(input);
     let second: typeof first | undefined;
     try {
-        await started.promise;
+        await Promise.race([started.promise, first.then(outcome => { throw new Error('Expected quota response to start: ' + JSON.stringify(outcome)); })]);
         const run = f.ports.egressLane.run;
         f.ports.egressLane.run = (request, options) => {
             if (request.key.endsWith('"123"]')) queued.resolve();
             return run(request, options);
         };
         second = binding.invokeCapability(input);
-        await queued.promise;
+        await Promise.race([queued.promise, second.then(outcome => { throw new Error('Expected a queued account call: ' + JSON.stringify(outcome)); })]);
         expect((await binding.invokeCapability({ ...input, connection: { ...input.connection, accountId: '124' } })).ok).toBe(true);
         expect(primaryCalls()).toBe(1);
         body.resolve();

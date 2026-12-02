@@ -1,3 +1,5 @@
+import { UiKitProvider } from "@jini-ai/ui";
+import { createStudioUiKit } from "../shared/ui/studio-ui-kit.js";
 import { createNoopObservabilityPort } from "@jini-ai/core/contracts/observability";
 import { StudioErrorBoundary } from "../app/shell/StudioErrorBoundary.js";
 import { createElement } from "react";
@@ -34,6 +36,7 @@ export function createStudioApp(required: StudioAppDependencies) {
     start() {
       if (stopCurrent) return;
       if (required.appearance) applyAppearance(required.appearance);
+      const uiKit = createStudioUiKit({ doc: required.doc ?? required.frontend?.root.ownerDocument });
       let mounted = true;
       let chartRevision = 0;
       const refreshCharts = () => { if (!mounted) return; chartRevision++; paint(); };
@@ -46,8 +49,12 @@ export function createStudioApp(required: StudioAppDependencies) {
       if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
         currentRun: session.currentRun, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface,
         onError: () => { /* Individual requests report typed failures via the server relay. */ } });
-      function paint() { required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, createElement(Shell, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc,
-        charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined }))); }
+      function paint() {
+        const shell = createElement(Shell, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc,
+          charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined });
+        const content = createElement(UiKitProvider, { kit: uiKit, children: shell });
+        required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, content));
+      }
       paint();
       stopCurrent = () => { mounted = false; bridge?.close(); page?.dispose(); required.root.unmount(); session.dispose(); navigation.dispose(); };
     },

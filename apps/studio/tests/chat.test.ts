@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
-import { render, renderHook, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
+import { renderHook, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
@@ -51,10 +52,14 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     await user.click(screen.getByRole('button', { name: 'Assistant' }));
     await user.click(screen.getByRole('button', { name: 'Choose AI runtime' }));
     await user.click(screen.getByRole('radio', { name: /Sample provider A/ }));
-    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Keep this draft');
+    await screen.findByRole('button', { name: 'Model: Sample Large' });
+    const composer = screen.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…');
+    expect(composer.disabled).toBe(false);
+    fireEvent.change(composer, { target: { value: 'Keep this draft' } });
+    expect(screen.getByDisplayValue('Keep this draft')).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Close assistant' }));
     await user.click(screen.getByRole('button', { name: 'Assistant' }));
-    expect(screen.getByDisplayValue('Keep this draft')).toBeDefined();
+    expect(await screen.findByDisplayValue('Keep this draft')).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
     await user.click(screen.getByRole('button', { name: 'New' }));
     expect(screen.queryByDisplayValue('Keep this draft')).toBeNull();

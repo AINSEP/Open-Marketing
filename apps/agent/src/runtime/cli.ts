@@ -196,7 +196,8 @@ async function nativeExecutor(required: { deps: Dependencies; input: CliInput; l
   try { return await deps.lifecycle.finish(args, options); }
   catch { required.failed({ category: 'cli_failed' }); return { ...started, state: 'failed' }; }
  } };
- const agentRuntime: CreateAgentExecutorOptions['agentRuntime'] = { ...deps.agentRuntime, models: {
+ const agentRuntime: CreateAgentExecutorOptions['agentRuntime'] = {
+  ...deps.agentRuntime, launch: { ...deps.agentRuntime.launch, planRun: planIsolatedHttpRun({ deps, input }) }, models: {
   ...deps.agentRuntime.models,
   async resolveForLaunch(args, options) {
    const selection = await deps.agentRuntime.models.resolveForLaunch(args, { ...options, signal: input.signal });
@@ -220,9 +221,29 @@ async function nativeExecutor(required: { deps: Dependencies; input: CliInput; l
  };
  return deps.createExecutor({ lifecycle, hostEnv: deps.native.hostEnv, runtime, agentRuntime }, {
   bufferedStdoutMaxBytes: 2097152,
-  mcpJsonInjection: { command: '', daemonUrl: 'http://127.0.0.1', prepareHttp: async () => bridge, probeOnFailure: false, toolApprovalOwner: 'host' },
+  mcpJsonInjection: { command: '', daemonUrl: 'http://127.0.0.1', httpPolicy: 'required', prepareHttp: async () => bridge, probeOnFailure: false, toolApprovalOwner: 'host' },
   onCleanupFailure() { required.failed({ category: 'cli_failed' }); },
  });
+}
+/**
+ * Jini 0.7.4 ships private HTTP config strategies without declaring their isolation to planRun.
+ * Attest only the bound strategies that suppress personal MCP. Required HTTP keeps setup fail-closed.
+ * Remove when the published definitions declare the isolation themselves.
+ */
+function planIsolatedHttpRun(required: { deps: Dependencies; input: CliInput }): Dependencies['agentRuntime']['launch']['planRun'] {
+ const { deps, input } = required;
+ const def = deps.native.getAgentDef({ id: input.context.settings.runtimeId ?? '' });
+ const runtime = deps.agentRuntime;
+ return request => {
+  if (request.def.mcpIsolation !== undefined || !def?.mcpHttp || request.policy.nativeCapabilities?.userMcp !== false) {
+   return runtime.launch.planRun(request);
+  }
+  const strategy = runtime.strategies.for({ def });
+  const isolated = strategy.mcpConfigFile !== undefined || strategy.mcpHome?.turnsOffPersonalConfig(request.policy) === true;
+  return runtime.launch.planRun(isolated
+   ? { ...request, def: { ...request.def, mcpIsolation: { perRun: 'Private HTTP MCP configuration through Jini 0.7.4' } } }
+   : request);
+ };
 }
 const subagentGuidance = 'Hand long or many-step work to a subagent so this chat stays short, and keep quick answers here. Subagents use the same tools and approvals; approval cards still go to the owner.';
 /** The durable snapshot supplies model/effort and policy; Jini supplies all vendor flags. */

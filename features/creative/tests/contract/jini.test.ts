@@ -14,7 +14,7 @@ GenerationCapabilityPortSuite({ create: async () => {
 } });
 
 /** Exercises published algorithms and captured transport output, not a runtime-function mock. */
-describe("Jini 0.4.2 runtime integration", () => {
+describe("Published Jini runtime integration", () => {
   it("submits original prompt/model once and polls after a capability restart", async () => {
     const fixture = jiniFixture();
     value({ outcome: await fixture.repo.save({ context, status: { ...intentFor(), dispatchState: "dispatching", reservationId: "reservation" } }) });

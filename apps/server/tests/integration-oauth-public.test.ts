@@ -89,7 +89,7 @@ it('signs in, approves one image, polls its job and imports its URL into Media',
   const wire: string[] = [];
   const sessions = bindAddonFederationSessions({ context, observer: { observe() {} },
     pluginState: async () => ({ enabled: true, admitted: true, bundled: true, revision: 'a'.repeat(64), metadata: { servers: { fixture: {
-      authMode: 'oauth', riskHints: { generate_image: ['write', 'generation'], job_status: ['read'] } } } } }),
+      authMode: 'oauth', riskHints: { generate_image: ['write'], job_status: ['read'] } } } } }),
     integrations: { async list() { return { ok: true, value: { items: [{ pluginId: request.pluginId, connectionId: reference.connectionId, status: 'saved' }], cursor: null } }; },
       async access(input) {
         const current = value(await f.broker.use({ context: input.context, reference, operationId: 'dispatch' }));
