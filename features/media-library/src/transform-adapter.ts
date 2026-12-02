@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { registerTransform, resolveMediaRendition, withTransformRegistryLock, sniffContentType, mimeForTransformFormat, MediaValidationError } from '@jini-ai/cms/media';
 import type { TransformDefinitionRecord, ImageTransformerPort as JiniImageTransformerPort } from '@jini-ai/cms/media';
 import { parseBoundary } from '@open-marketing/contracts';
@@ -68,8 +69,14 @@ async function renderCrop(required: { scope: Scope; dependencies: JiniMediaDepen
   const rendition = await required.dependencies.renditionRepo.findOne(input);
   const crop = cropSchema.safeParse({ ...required.request, cropId: rendition?.id, rendition });
   if (!crop.success) return fail({ code: 'unavailable', message: 'Invalid rendition metadata' });
-  if (crop.data.rendition.workspaceId !== required.scope.workspaceId || crop.data.rendition.transformName !== name || crop.data.rendition.version !== 1) return fail({ code: 'forbidden', message: 'Rendition identity mismatch' });
-  return success({ value: crop.data });
+  return verifiedCrop({ crop: crop.data, bytes: resolved.bytes, scope: required.scope, name });
+}
+/** Published rendition identity and SHA-256 must both match the bytes served, including cached reads. @complexity O(bytes). */
+function verifiedCrop(required: { crop: PlacementCrop; bytes: Uint8Array; scope: Scope; name: string }): Outcome<PlacementCrop> {
+  const { rendition } = required.crop;
+  if (rendition.workspaceId !== required.scope.workspaceId || rendition.transformName !== required.name || rendition.version !== 1) return fail({ code: 'forbidden', message: 'Rendition identity mismatch' });
+  if (createHash('sha256').update(required.bytes).digest('hex') !== rendition.sha256) return fail({ code: 'unavailable', message: 'Rendition bytes do not match their digest' });
+  return success({ value: required.crop });
 }
 
 /** Protect original memory-store references and bound codec input/output; reuse Jini's public type sniffer.
