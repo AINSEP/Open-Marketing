@@ -1,4 +1,5 @@
 /** Jini owns refresh coordination; OM supplies sealed storage and the shared credential lease. */
+import { createHash } from 'node:crypto';
 import { createTokenRefresher, OAuthError } from '@jini-ai/oauth';
 import type { OAuthTokenSet } from '@jini-ai/oauth';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
@@ -17,7 +18,10 @@ export async function coordinateCredentialRefresh(required: { context: CallConte
   let releaseFailed = false;
   const reference = { ...required.record.reference, version: required.record.reference.version + 1 };
   const coordinator = createTokenRefresher({ clock: { nowMs: required.now }, sleep: async () => { throw refreshFailure(); }, port: {
-    async load() { return decode({ sealer: required.sealer, record: required.record }); },
+    async load() {
+      await requireCurrentVersion(required);
+      return decode({ sealer: required.sealer, record: required.record });
+    },
     async refresh() {
       const result = await required.run();
       if (!result.ok) throw new OAuthError({ code: result.error.code === 'unauthenticated' ? 'OAUTH_INVALID_GRANT' : 'OAUTH_PROVIDER_UNREACHABLE', message: 'Credential refresh unavailable', operatorAction: 'Reconnect the provider' });
@@ -34,7 +38,7 @@ export async function coordinateCredentialRefresh(required: { context: CallConte
       if (!marked.ok) throw refreshFailure();
     },
     async tryAcquireRefreshLease() {
-      const lease = await required.leases.acquire({ reference: { ...reference, connectionId: 'refresh.' + reference.connectionId } });
+      const lease = await required.leases.acquire({ reference: { ...reference, connectionId: refreshLeaseId({ connectionId: reference.connectionId }) } });
       if (!lease.ok) throw refreshFailure();
       leaseId = lease.value.lockId;
       return true;
@@ -50,6 +54,18 @@ export async function coordinateCredentialRefresh(required: { context: CallConte
   return { ok: true, value: rotated };
 }
 
+/** A queued coordinator reloads under the lease; once another rotation committed, its snapshot is stale
+ * and must not refresh or mark reconnect. @complexity One scoped repository read. */
+async function requireCurrentVersion(required: { context: CallContext; record: CredentialRecord; repo: CredentialRepoPort }): Promise<void> {
+  const current = await required.repo.getSecret({ context: required.context, connectionId: required.record.reference.connectionId });
+  if (!current.ok || current.value?.reference.version !== required.record.reference.version) throw refreshFailure();
+}
+/** Lease key distinct from the connection lock and within the 256-character ID bound; long IDs use a digest. @complexity O(id). */
+function refreshLeaseId(required: { connectionId: string }): string {
+  const prefixed = 'refresh.' + required.connectionId;
+  if (prefixed.length <= 256) return prefixed;
+  return 'refresh.sha256.' + createHash('sha256').update(required.connectionId).digest('hex');
+}
 /** Decode only authenticated ciphertext at the host port; foreign tokens never leave the broker. */
 async function decode(required: { sealer: SecretSealerPort; record: CredentialRecord }): Promise<OAuthTokenSet> {
   const opened = await required.sealer.open({ reference: required.record.reference, secret: required.record.secret });

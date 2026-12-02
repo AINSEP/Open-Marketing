@@ -74,7 +74,9 @@ async function maybeRefresh(required: { dependencies: BrokerDependencies; input:
 /** Revocation from provider becomes a useful typed public status; transient failures retain authority state. @complexity O(1). */
 async function markFailedRefresh(required: { dependencies: BrokerDependencies; context: CallContext; record: CredentialRecord; code: string }): Promise<Outcome<void>> {
   if (required.code !== "unauthenticated" && required.code !== "forbidden") return { ok: true, value: undefined };
-  const marked = await required.dependencies.repo.requireReconnect({ context: required.context, connectionId: required.record.reference.connectionId });
+  // Fence on the refreshed version so an obsolete rejection cannot mark a concurrently installed credential.
+  const expected = { pluginId: required.record.summary.pluginId, version: required.record.reference.version };
+  const marked = await required.dependencies.repo.requireReconnect({ context: required.context, connectionId: required.record.reference.connectionId, expected });
   if (!marked.ok) return marked;
   return { ok: true, value: undefined };
 }
