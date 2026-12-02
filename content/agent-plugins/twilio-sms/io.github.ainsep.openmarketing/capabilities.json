@@ -1,7 +1,9 @@
 {
   "version": 1,
-  "admitted": false,
+  "enabled": true,
+  "admitted": true,
   "capabilities": [
+    {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "twilio-sms", "schemaFingerprint": "29458a6a60762f891f0687512a70cdec560bcedb9ffe487e9162d326db849c1d", "admitted": true, "effects": ["read"]},
     {
       "capabilityId": "sms.read.v1",
       "version": 1,
@@ -14,6 +16,7 @@
     }
   ],
   "tools": [
+    {"name": "accounts_discover", "effects": ["read"], "capabilityId": "accounts.discover.v1", "connectionOnly": true},
     {
       "name": "om_twilio_account_status",
       "effects": [
@@ -29,5 +32,5 @@
       "capabilityId": "sms.read.v1"
     }
   ],
-  "fingerprintBasis": "SHA-256 of src/commands.ts; compatibility metadata, not a trust allowlist."
+  "fingerprintBasis": "SHA-256 of src/commands.ts for sms.read.v1 and src/account-discovery.ts for accounts.discover.v1; compatibility metadata, not a trust allowlist."
 }

@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
 import type { PluginCapabilityDependencies } from "@open-marketing/contracts";
-import { ingestWebhook } from "../src/index.js";
+import { ingestWebhook, twilioWebhookEventSchema } from "../src/index.js";
 import { resourceBinding as binding } from "./fixtures.js";
 const sender = "+15555550200";
 const path = "/hooks/agent-plugins/fixture/connection/account";
@@ -32,8 +32,16 @@ it("returns STOP via the real generic export and fresh server-shaped credentials
   expect(await ingestWebhook(event)).toEqual(expected);
   expect(await ingestWebhook(event)).toEqual(expected);
   expect(event.dependencies.credentials.access).toHaveBeenCalledTimes(2);
-  for (const Body of ["START", "HELP"]) expect(await ingestWebhook(webhook({ fields: { Body } }))).toEqual({ ok: true, value: { events: [] } });
+  for (const Body of ["START", "HELP"]) expect(await ingestWebhook(webhook({ fields: { Body } }))).toMatchObject({ ok: true, value: { events: [{ kind: "reply", text: Body }] } });
   expect(event.dependencies.fetch).not.toHaveBeenCalled();
+});
+it("projects only a bounded reply for signed ordinary text", async () => {
+  const text = "  Hello! " + "x".repeat(1591);
+  const providerMessageId = "SM" + "c".repeat(32);
+  const reply = { kind: "reply", eventId: providerMessageId + ":reply", channel: "sms", providerMessageId, sender: "+15555550100", text };
+  expect(await ingestWebhook(webhook({ fields: { Body: text + "😀" } }))).toEqual({ ok: true, value: { events: [reply] } });
+  expect(twilioWebhookEventSchema.parse(reply)).toEqual(reply);
+  expect(await ingestWebhook(webhook({ fields: { Body: "" } }))).toEqual({ ok: true, value: { events: [] } });
 });
 it("projects delivery, pooled senders, Advanced Opt-Out and signed MMS without raw text", async () => {
   const variants: Record<string, string>[] = [{ Body: "custom", OptOutType: "STOP" }, { To: "+15555550999" },
@@ -45,7 +53,7 @@ it("projects delivery, pooled senders, Advanced Opt-Out and signed MMS without r
     .toMatchObject({ ok: true, value: { events: [{ kind: "delivery", status: "delivered", recipient: "+15555550100" }] } });
 });
 it("rejects forged/foreign signatures, path and credential bindings with secret-free errors", async () => {
-  const event = webhook();
+  const event = webhook({ fields: { Body: "Ordinary reply" } });
   const cases = [{ ...event, path: "/other" }, { ...event, rawBody: Buffer.from(event.rawBody.toString().replace("also+signed", "tampered")) },
     { ...event, rawBody: Buffer.from(event.rawBody.toString() + "&Body=START") }, webhook({ fields: { AccountSid: "AC" + "f".repeat(32) } }),
     webhook({ fields: { MessagingServiceSid: "MG" + "e".repeat(32) } }), webhook({ noService: true }), { ...event, rawBody: Buffer.alloc(262145) }];

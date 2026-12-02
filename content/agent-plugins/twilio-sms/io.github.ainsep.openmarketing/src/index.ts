@@ -1,5 +1,6 @@
 /** Sole public entry. Import and factory creation perform no I/O or registration. */
 export { createTwilioSmsAdapter, tools, parseTool, createTools } from "./transport.js";
+export { accountDiscoveryInput } from "./account-discovery.js";
 export { sendMessage, messageChannel, countMessageSegments, twilioMessageSchema, twilioDeliveryReceiptSchema } from "./broadcast.js";
 export type { TwilioMessage, TwilioDeliveryReceipt, TwilioMessageDependencies } from "./broadcast.js";
 export { ingestWebhook, twilioWebhookConfigurationSchema, twilioWebhookEventSchema } from "./webhooks.js";

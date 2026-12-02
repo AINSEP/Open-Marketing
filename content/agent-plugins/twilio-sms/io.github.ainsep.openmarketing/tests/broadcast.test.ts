@@ -69,6 +69,17 @@ for (const transport of ["memory", "http"] as const) {
   });
 }
 
+it.each(["https://example.com/hooks/fixture", "", undefined])("sets StatusCallback only for a configured URL (%s)", async webhookUrl => {
+  const f = broadcastFixture();
+  const access = f.dependencies.credentials.access;
+  f.dependencies.credentials.access = async (required, optional) => {
+    const envelope = await access(required, optional);
+    if (!envelope.ok) return envelope;
+    return { ok: true, value: { ...envelope.value, accessToken: JSON.stringify({ ...JSON.parse(envelope.value.accessToken), webhookUrl }) } };
+  };
+  expect(await deliver({ ...intent, dependencies: f.dependencies })).toMatchObject({ ok: true });
+  expect(new URLSearchParams(String(f.calls[0]!.init!.body)).get("StatusCallback")).toBe(webhookUrl || null);
+});
 it("rejects malformed card JSON before authority without exposing credentials", async () => {
   const f = broadcastFixture();
   f.dependencies.credentials.access = async () => ({ ok: true, value: { accessToken: "not json fixture-secret" } });

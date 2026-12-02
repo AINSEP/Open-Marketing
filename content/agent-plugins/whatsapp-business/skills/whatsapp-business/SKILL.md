@@ -9,7 +9,10 @@ Production remains read_only and current primary numeric rates are unavailable: 
 
 Free-form is refused because OM cannot prove the 24-hour service window. No broadcasts, scheduling, media/button/header/named parameters or template creation. Never disguise a MARKETING template as transactional intent: host-to-plugin intent enforcement is still deferred.
 
-Reuse a server-held Meta credential with verified WABA/phone ownership. Sending needs whatsapp_business_messaging plus management permission. Never put credentials in chat/tool arguments. Host policy rechecks WhatsApp opt-in, suppression/erasure and current authority under the subject lane; unknown pricing refuses. Accepted is provider submission, not handset delivery; unknown requires reconciliation without resubmission. Signed webhook STOP is authoritative; START/HELP never restores consent. GET challenge/subscription and phone-less identity alias capture remain deferred.
+Run `om_message_connections` and paste the URL for your WhatsApp connection into the Meta App Dashboard as the callback URL. Subscribe to `messages` for inbound messages and delivery status.
+Set the same webhook verify token in the WhatsApp credentials card and Meta App Dashboard. Use the separate Meta app secret for webhook signatures.
+
+Reuse a server-held Meta credential with verified WABA/phone ownership. Sending needs whatsapp_business_messaging plus management permission. Never put credentials in chat/tool arguments. Host policy rechecks WhatsApp opt-in, suppression/erasure and current authority under the subject lane; unknown pricing refuses. Accepted is provider submission, not handset delivery; unknown requires reconciliation without resubmission. Signed webhook STOP is authoritative; START/HELP never restores consent. Phone-less identity alias capture remains deferred.
 
 ## Marketing guidance
 
