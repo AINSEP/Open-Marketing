@@ -31,7 +31,7 @@ export interface AgentEffects {
  */
 function awaitReadiness(required: { child: ChildProcess; runtime: HttpRuntime }): Promise<Outcome<{ origin: string; pid: number }>> {
     return new Promise(resolve => {
-        const deadline = required.runtime.deadline.create({ timeoutMs: 5000 });
+        const deadline = required.runtime.deadline.create({ timeoutMs: 15_000 });
         let output = '';
         function finish({ result }: { result: Outcome<{ origin: string; pid: number }> }) {
             deadline.dispose({}); deadline.signal.removeEventListener('abort', expired);
