@@ -3,6 +3,7 @@ import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from '../src/composition/subject-lane.js';
 /** Written-only A4b regressions: real in-memory SQLite and public feature services, no vendor I/O. */
 import Database from 'better-sqlite3';
+import sharp from 'sharp';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -65,7 +66,7 @@ function answerAudit() {
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error('Fixture precondition: ' + required.result.error.message); return required.result.value; }
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
 const imageUrl = 'https://fixture.invalid/generated.png';
-async function fixture() {
+async function fixture(required: { decodeWithSharp?: boolean } = {}) {
     const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
     const clock: ClockPort = { now: () => 1792000000123 }; const ids: IdPort = { next: () => randomUUID() }; const observer = { observe() {} };
@@ -91,13 +92,14 @@ async function fixture() {
     const stateRoot = await mkdtemp(join(tmpdir(), 'om-creative-media-'));
     const fetched: string[] = [];
     let rejectImport = false;
-    const mediaEffects = { ...createCatalogMediaEffects({ stateRoot, clock }),
+    const nativeMediaEffects = createCatalogMediaEffects({ stateRoot, clock });
+    const mediaEffects = { ...nativeMediaEffects,
         outboundGuard: { async send(input: { request: { url: string } }) {
             if (input.request.url !== imageUrl) throw new Error('Unconfigured fixture URL');
             fetched.push(input.request.url);
             if (rejectImport) throw new Error('Fixture import unavailable');
             return { status: 200, headers: {}, bodyText: '', bodyBytes: imageBytes, bodyBytesTruncated: false, finalUrl: imageUrl };
-        } }, async decode() { return { width: 1, height: 1, frames: 1 }; } };
+        } }, decode: required.decodeWithSharp ? nativeMediaEffects.decode : async () => ({ width: 1, height: 1, frames: 1 }) };
     const media = bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects });
     const creative = bindSandboxCreative({ unit: database.unit, media, safetyRepo: safety, confirmations, clock, ids, observer, audit });
     const services: OwnerServices & OmFeatureServices = { campaigns, safety, confirmations, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents,
@@ -292,6 +294,31 @@ describe('shared generation completion', () => {
 });
 
 describe('real feature catalog composition', () => {
+    it('uploads an owner PNG and persists the original rendition digest', async () => {
+        const png = await sharp({ create: { width: 600, height: 600, channels: 3, background: '#4499dd' } }).png().toBuffer();
+        const f = await fixture({ decodeWithSharp: true });
+        try {
+            const upload = ({ name, batch }: { name: string; batch?: string }) => handleOwnerRequest({ context: f.owner, services: f.services, request: {
+                method: 'POST', path: '/api/attachments', query: { name, ...(batch ? { batch } : {}) },
+                async readRawBody() { return { ok: true, value: png }; },
+            } });
+            const response = await upload({ name: 'fixture.png' });
+            expect(response).toMatchObject({ status: 200, body: { ok: true } });
+            expect(await upload({ name: 'staged.png', batch: 'fixture-batch' })).toMatchObject({ status: 200, body: { ok: true } });
+            const { items } = value({ result: await f.reopenMedia().list({ context: f.owner, query: { limit: 10 } }) });
+            expect(items).toHaveLength(1);
+            const [asset] = items;
+            expect(response.body).toEqual({ ok: true, value: { path: asset.record.id, name: 'fixture.png', kind: 'image', size: png.length } });
+            expect(asset.record.captions).toBeNull();
+            const reader = f.native.prepare("SELECT payload FROM server_media_record WHERE kind='rendition' ORDER BY record_key").pluck();
+            const renditions = reader.all().map(payload => JSON.parse(String(payload)));
+            const original = { transformName: 'original', storageKey: asset.blob.storageKey, sha256: createHash('sha256').update(png).digest('hex') };
+            expect(renditions).toMatchObject([original, original]);
+            expect(renditions).toContainEqual(expect.objectContaining({ assetId: asset.record.id }));
+            expect(Buffer.from(await f.readMediaBlob({ storageKey: asset.blob.storageKey }))).toEqual(png);
+        } finally { await f.close(); }
+    });
+
     it.each([null, 'commit_failed', 'rollback_failed', 'release_after_failure'])('preserves measure denials only after checked rollback: %s', async code => {
         const f = await fixture();
         try {
