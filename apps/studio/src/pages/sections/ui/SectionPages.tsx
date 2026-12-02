@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import type { ReactNode } from 'react';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 
@@ -9,9 +10,10 @@ export function MeasureSections(props: { readonly tracking: ReactNode; readonly 
 }
 
 export function SettingsSections(props: { readonly allowance: ReactNode; readonly developer: ReactNode }) {
+  const t = useT();
   return <PageTabs page="settings" tabs={[
-    { id: 'allowance', label: 'Allowance', icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" />, content: props.allowance },
-    { id: 'developer', label: 'Developer', icon: <PageTabIcon path="m8 7-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16" />, content: props.developer },
+    { id: 'allowance', label: t('Allowance'), icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" />, content: props.allowance },
+    { id: 'developer', label: t('Developer'), icon: <PageTabIcon path="m8 7-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16" />, content: props.developer },
   ]} />;
 }
 

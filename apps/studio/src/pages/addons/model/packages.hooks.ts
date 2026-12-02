@@ -1,10 +1,10 @@
 /** Package page state and native upload boundary; components contain markup only. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { packageTree } from './package-tree.rules.js';
-import { useFileDropzone } from '@jini-ai/ui';
+import { useFileDropzone, useI18n, useT } from '@jini-ai/ui';
 import type { ReactNode } from 'react';
 import type { OAuthVendorProps, useIntegrations, useMailProvider } from './integrations.hooks.js';
-import { addonName, addonDescription } from './presentation.rules.js';
+import { addonName } from './presentation.rules.js';
 import type { ChangeEvent, MouseEvent, KeyboardEvent } from 'react';
 import { installAddonSchema } from '@open-marketing/contracts';
 import type { AddonKind, AddonSummary, AddonPackageFiles, InstallAddon, Outcome } from '@open-marketing/contracts';
@@ -46,6 +46,7 @@ function uploadFailure(): Outcome<never> { return { ok: false, error: { code: 'i
  * @complexity <=100 rows/page; one upload plus one refresh per owner mutation.
  */
 export function usePackages(required: PackagePageProps) {
+  const { locale, t } = useI18n();
   const inspection = usePackageInspection(required);
   const [search, setSearch] = useState('');
   const changeSearch = (event: ChangeEvent<HTMLInputElement>): void => { setSearch(event.currentTarget.value); };
@@ -125,9 +126,10 @@ export function usePackages(required: PackagePageProps) {
   const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: () => 'Uninstalled.', run: () => required.api.addons!.uninstall({ request: { kind: required.kind, id: input.addon.id } }) });
   const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
-  const visible = items.map(addon => ({ ...addon, name: addonName(addon), description: addonDescription({ description: addon.description }) }))
+  // parseDescriptorI18n belongs at the manifest boundary once package descriptions carry locale entries.
+  const visible = items.map(addon => ({ ...addon, name: addonName(addon) }))
     .filter(addon => (addon.name + ' ' + addon.description + ' ' + addon.id).toLowerCase().includes(search.trim().toLowerCase()));
-  return { inspection, loading, staged, stagedLabel: stagedSummary({ files: staged }), drop, install, clearStage, addSkill, search, changeSearch, items, busy: busy || loading, error, notice, upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
+  return { inspection, loading, staged, stagedLabel: stagedSummary({ files: staged, locale, t }), drop: { ...drop, dropReadError: drop.dropReadError && t(drop.dropReadError) }, install, clearStage, addSkill, search, changeSearch, items, busy: busy || loading, error: t(error), notice: t(notice), upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
 }
 /** Sort fresh pages once; mutation refreshes retain existing positions and append new rows.
  * O(n log n) time/O(n) space for at most 100 rows from the existing list request.
@@ -141,12 +143,14 @@ function orderPackages(required: { items: readonly AddonSummary[]; previous: rea
 }
 /** React/native click wrappers bind one row, never define callbacks inside TSX. */
 export function usePackageRow(required: PackageRowProps) {
+  const t = useT();
   const [expanded, setExpanded] = useState(false);
-  return { expanded, expand: () => setExpanded(value => !value), inspect: () => required.inspect({ addon: required.addon }), toggle: () => { if (required.addon.kind === 'agent-plugin' && required.addon.enabled && !window.confirm('Disable ' + required.addon.name + '?')) return; void required.setEnabled({ addon: required.addon }); }, remove: () => { if (window.confirm('Uninstall ' + required.addon.name + '? This removes the installed package.')) void required.uninstall({ addon: required.addon }); } };
+  return { expanded, expand: () => setExpanded(value => !value), inspect: () => required.inspect({ addon: required.addon }), toggle: () => { if (required.addon.kind === 'agent-plugin' && required.addon.enabled && !window.confirm(t('Disable {name}?', { name: required.addon.name }))) return; void required.setEnabled({ addon: required.addon }); }, remove: () => { if (window.confirm(t('Uninstall {name}? This removes the installed package.', { name: required.addon.name }))) void required.uninstall({ addon: required.addon }); } };
 }
 
 /** One abortable read per selected package; closing or changing pages discards late responses. */
 function usePackageInspection(required: PackagePageProps) {
+  const t = useT();
   const [addon, setAddon] = useState<AddonSummary | null>(null);
   const [listing, setListing] = useState<AddonPackageFiles | null>(null);
   const [status, setStatus] = useState('');
@@ -168,7 +172,7 @@ function usePackageInspection(required: PackagePageProps) {
   const open = (input: { addon: AddonSummary }): void => { setAddon(input.addon); };
   const close = (): void => { setAddon(null); setListing(null); };
   const select = (event: MouseEvent<HTMLButtonElement>): void => { setSelected(event.currentTarget.value); };
-  return { addon, listing, status, open, close, select, selected, tree, wrap, toggleWrap, file: listing?.files.find(file => file.relativePath === selected) };
+  return { addon, listing, status: t(status), open, close, select, selected, tree, wrap, toggleWrap, file: listing?.files.find(file => file.relativePath === selected) };
 }
 
 /** Uses the authenticated API port; a host without inspection fails visibly. */
@@ -205,10 +209,11 @@ export function usePackageModal() {
 }
 
 /** Review labels are derived from native file metadata; bytes are read only after Install. */
-function stagedSummary(required: { files: readonly File[] }): string {
+function stagedSummary(required: { files: readonly File[]; locale: string; t: ReturnType<typeof useT> }): string {
   const first = required.files[0];
   if (!first) return '';
   const name = first.webkitRelativePath?.split('/')[0] || first.name;
   const bytes = required.files.reduce((total, file) => total + file.size, 0);
-  return name + ' · ' + required.files.length + ' file(s) · ' + bytes.toLocaleString() + ' bytes';
+  const t = required.t;
+  return t('{name} · {count} file(s) · {bytes} bytes', { name, count: required.files.length, bytes: bytes.toLocaleString(required.locale === 'en' ? undefined : required.locale) });
 }

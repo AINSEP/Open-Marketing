@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { resolveTabBarTabIndex } from '@jini-ai/ui/tab-strip';
@@ -9,11 +10,12 @@ export type { PageSection, PageTabsProps } from './page-tabs.types.js';
 
 /** Chrome-shaped section tabs. Panels stay mounted so form state survives switching. */
 export function PageTabs(props: PageTabsProps) {
+  const t = useT();
   const tabs = usePageTabs(props);
   const id = useId();
   const views = sectionViews({ props, state: tabs, id });
   return <div className="om-tabs">
-    <div className="om-tabs-strip" role="tablist" aria-label="Page sections" onKeyDown={tabs.onKeyDown}>{views.buttons}</div>
+    <div className="om-tabs-strip" role="tablist" aria-label={t('Page sections')} onKeyDown={tabs.onKeyDown}>{views.buttons}</div>
     {views.panels}
   </div>;
 }
