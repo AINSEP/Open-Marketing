@@ -1,4 +1,7 @@
 /** @vitest-environment jsdom */
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import ts from 'typescript';
 import { interpolate } from '@jini-ai/core/text';
@@ -21,11 +24,20 @@ const dictionaries: Record<string, Record<string, Record<string, string>>> = {
   leads: leadsI18n, measure: measureI18n, sections: sectionsI18n, tracking: trackingI18n, 'workspace-canvas': workspaceCanvasI18n,
 };
 
-const sources = import.meta.glob<string>([
-  '../src/pages/{leads,measure,sections,tracking}/**/*.{ts,tsx}',
-  '../src/widgets/workspace-canvas/**/*.{ts,tsx}',
-  '!**/*-i18n.ts',
-], { eager: true, query: '?raw', import: 'default' });
+const sourceFolders = {
+  leads: 'pages/leads',
+  measure: 'pages/measure',
+  sections: 'pages/sections',
+  tracking: 'pages/tracking',
+  'workspace-canvas': 'widgets/workspace-canvas',
+};
+
+function readSources({ folder }: { folder: string }) {
+  const directory = resolve(dirname(fileURLToPath(import.meta.url)), '../src', folder);
+  return readdirSync(directory, { recursive: true, encoding: 'utf8' })
+    .filter(file => /\.tsx?$/.test(file) && !file.endsWith('-i18n.ts'))
+    .map(file => ({ file, source: readFileSync(resolve(directory, file), 'utf8') }));
+}
 
 function translationArguments({ node }: { node: ts.Node }): string[] {
   if (ts.isStringLiteralLike(node)) return [node.text];
@@ -47,9 +59,9 @@ function sourceKeys({ file, source }: { file: string; source: string }): string[
 }
 
 it('includes every literal English lookup in the owning dictionary', () => {
-  for (const [file, source] of Object.entries(sources)) {
-    const feature = file.split('/')[3];
-    for (const key of sourceKeys({ file, source })) expect(dictionaries[feature].es, file).toHaveProperty([key]);
+  for (const [feature, folder] of Object.entries(sourceFolders)) {
+    const keys = readSources({ folder }).flatMap(sourceKeys);
+    for (const key of keys) expect(dictionaries[feature].es, folder).toHaveProperty([key]);
   }
 });
 
