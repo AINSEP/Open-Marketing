@@ -33,8 +33,8 @@ export function createConversionDispatcher(required: Dependencies, optional?: { 
     },
   };
 }
-/** Read saved accepted receipts. Failed reads cannot erase a send; identity is
- * checked before invoking the port without resolving visitor identifiers.
+/** Read saved accepted receipts. Failed or refused reads cannot erase a send; identity is
+ * checked and egress authorized before invoking the port without resolving visitor identifiers.
  * @complexity O(k) bounded identity, one ledger read, at most one GET and append. */
 async function reconcileOnce(required: { dependencies: Dependencies; input: DispatchInput }, optional?: CallOptions): Promise<Outcome<ConversionDeliveryOutcome>> {
   const deps = required.dependencies;
@@ -46,12 +46,19 @@ async function reconcileOnce(required: { dependencies: Dependencies; input: Disp
   const record = parsed.value;
   if (record.deliveryId !== required.input.deliveryId || record.identity !== deliveryIdentity({ input: required.input })) return failure({ code: "conflict", message: "Delivery readback identity mismatch" });
   if (record.status !== "delivered" || !record.receiptId) return settledOutcome({ record });
-  const result = await invokeCapability({ ...required, input: { ...required.input, receiptId: record.receiptId }, action: "reconcile" }, optional);
+  const result = await readReceipt({ ...required, record, receiptId: record.receiptId }, optional);
   if (!result.ok || result.value.status !== "delivered") return settledOutcome({ record });
   const outcome = { ...result.value, receiptId: result.value.receiptId ?? record.receiptId, diagnostics: mergeDeliveryDiagnostics({ before: record.diagnostics, after: result.value.diagnostics }) };
   const appended = await deps.ledger.append({ context: required.input.context, record: { ...record, ...outcome, recordedAt: deps.clock.now({}) } });
   if (!appended.ok) return appended;
   return settledOutcome({ record: appended.value });
+}
+/** Explicit receipt readback is egress: audit it as pending and refresh current grant and consent first.
+ * A refused gate keeps the saved receipt local. @complexity One audit, two gates, at most one GET. */
+async function readReceipt(required: { dependencies: Dependencies; input: DispatchInput; record: ConversionDispatchRecord; receiptId: string }, optional?: CallOptions): Promise<Outcome<ConversionDeliveryOutcome>> {
+  const authorized = await authorizeEgress({ ...required, action: "reconcile" }, optional);
+  if (!authorized.ok) return authorized;
+  return invokeCapability({ dependencies: required.dependencies, input: { ...required.input, receiptId: required.receiptId }, action: "reconcile" }, optional);
 }
 async function dispatchOnce(required: { dependencies: Dependencies; input: DispatchInput }, optional?: CallOptions): Promise<Outcome<ConversionDeliveryOutcome>> {
   const deps = required.dependencies;

@@ -432,8 +432,8 @@ describe("conversion dispatcher with durable SQLite evidence", () => {
     });
   });
 
-  // Bug: explicit receipt readback bypasses the current-grant and consent gate.
-  it.fails("keeps a saved receipt local after its grant has been revoked", async () => {
+  // Regression: explicit receipt readback refreshes the current grant and consent gate, so a revoked grant keeps the saved receipt local.
+  it("keeps a saved receipt local after its grant has been revoked", async () => {
     const f = await worker();
     expect(await f.dispatcher.dispatch(input)).toEqual({ ok: true, value: settled });
     expect(await f.grants.revoke({ context, grantId: grant.grantId })).toEqual({ ok: true, value: { ...grant, revoked: true } });
@@ -441,8 +441,8 @@ describe("conversion dispatcher with durable SQLite evidence", () => {
     expect(f.provider.readbackEvidence).toEqual([]);
   });
 
-  // Bug: explicit receipt readback reaches the provider without a pending egress audit.
-  it.fails("persists a pending audit for explicit receipt readback", async () => {
+  // Regression: explicit receipt readback persists a pending egress audit before reaching the provider.
+  it("persists a pending audit for explicit receipt readback", async () => {
     const f = await worker();
     expect(await f.dispatcher.dispatch(input)).toEqual({ ok: true, value: settled });
     expect(await f.dispatcher.reconcile(input)).toEqual({ ok: true, value: refreshed });
