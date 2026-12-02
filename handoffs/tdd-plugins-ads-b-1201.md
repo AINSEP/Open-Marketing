@@ -19,7 +19,7 @@ Added 98 behavior tests across the 35 source modules with no direct import from 
 
 All eight suites ran with `npx vitest run io.github.ainsep.openmarketing/tests` from their respective plugin directories. Both V8 coverage runs included the full `io.github.ainsep.openmarketing/src` tree in each plugin. The pristine VK baseline was rerun with `--coverage.reportOnFailure` so the stale manifest assertion did not prevent recording coverage.
 
-The eight plugin TypeScript checks and the changed-file ESLint check passed. `corepack pnpm om:check` stopped in repository-wide lint with 42 findings in untouched files under `apps/` and `content/plugins/`.
+The eight plugin TypeScript checks and the changed-file ESLint check passed. `corepack pnpm om:check` stopped in repository-wide lint. It reported 42 code findings in untouched app, chart plugin, and CI script files, plus 169 stale or invalid generated app outputs and two generated `features/jobs` checksum mismatches. The standalone boundary check, 93 development gate tests, and metrics integrity check passed.
 
 ## Coverage for the 35 target modules
 
