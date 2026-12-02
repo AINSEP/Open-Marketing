@@ -618,18 +618,23 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     function reportAgentRestore(input: { outcome: 'uncataloged_package' | 'package_disabled' }): void {
+        reportRestore({ operation: 'addons.agent-plugin.restore', outcome: input.outcome });
+    }
+
+    function reportRestore(input: { operation: 'addons.agent-plugin.restore' | 'addons.restore'; outcome: 'uncataloged_package' | 'package_disabled' }): void {
         const { correlationId, traceId, runId } = required.context;
-        try { required.observer.observe({ operation: 'addons.agent-plugin.restore', outcome: input.outcome, correlationId, traceId, runId }); }
+        try { required.observer.observe({ operation: input.operation, outcome: input.outcome, correlationId, traceId, runId }); }
         catch { /* Observation cannot change boot admission. */ }
     }
 
-    /** Boot restores enabled runtimes; a failed restore closes catalog authority and reports failure. */
+    /** Boot restores enabled runtimes; a failed restore disables only that package, reports it and lets
+     * the rest of the catalog restore. Catalog and disable errors still propagate. */
     async function restore(input: { addon: AddonSummary }): Promise<void> {
         try { await packages[input.addon.kind].setEnabled({ context: required.context, ...input, enabled: input.addon.enabled }); }
         catch {
             await repo.save({ context: required.context, addon: { ...input.addon, enabled: false } });
             await packages[input.addon.kind].setEnabled({ context: required.context, addon: input.addon, enabled: false });
-            throw new Error('Add-on restore failed');
+            reportRestore({ operation: 'addons.restore', outcome: 'package_disabled' });
         }
     }
 }
