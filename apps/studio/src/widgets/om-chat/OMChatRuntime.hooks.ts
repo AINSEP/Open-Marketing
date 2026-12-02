@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChatPaneRuntimeInventory } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState, ChatSession } from '../../features/chat-run/index.js';
-import { pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
+import { localRuntimeTarget, pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
 
 /** Controlled Jini selections; preview changes stay local, real changes use the session's server write.
  * @complexity O(r*m), bounded by the validated catalogue. No vendor/network effect in preview.
@@ -49,7 +49,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const changeMode: NonNullable<ChatPaneProps['onExecutionModeChange']> = mode => {
     if (required.busy || mode === executionMode) return;
     if (mode === 'api' && byok) { byokChange(byok.id); return; }
-    const target = runtimes.find(item => item.mode === 'cli' && !item.fullAccessOnly);
+    const target = localRuntimeTarget({ runtimes });
     if (target) change(pickerSelection({ settings: null, runtimes: [target] }));
   };
   const effortOptions = selected?.models.find(model => model.id === choice?.model)?.reasoning ?? selected?.reasoningOptions ?? [];

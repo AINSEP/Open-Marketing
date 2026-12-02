@@ -133,8 +133,8 @@ it('withholds actions at the deadline until a fresh run binds and removes author
   } finally { f.dispose(); }
 });
 
-// A page inventory can still resolve with the old run's controls after that run is revoked.
-it.fails('rejects inventory when the live run is revoked before discovery resolves', async () => {
+// Regression: a page inventory could still resolve with the old run's controls after that run was revoked.
+it('rejects inventory when the live run is revoked before discovery resolves', async () => {
   const f = page();
   try {
     const inventory = f.driver.findElements({});

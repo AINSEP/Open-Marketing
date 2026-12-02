@@ -55,7 +55,8 @@ export function useTracking(required: TrackingProps) {
   const [error, setError] = useState('');
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => { active.current?.abort(); }, []);
+  // A replaced API or runtime scope cancels the request still running against the previous scope.
+  useEffect(() => () => { active.current?.abort(); }, [required.api, required.runtime]);
   const request = async (input: { name: string; input: ToolCall['input'] }) => {
     if (active.current) return unavailable({ message: 'A tracking request is already running.' });
     const controller = required.runtime.abort();

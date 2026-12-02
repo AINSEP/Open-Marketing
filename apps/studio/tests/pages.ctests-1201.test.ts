@@ -169,8 +169,8 @@ describe('Measure', () => {
     expect(screen.queryByRole('table')).toBeNull();
   });
 
-  // Bug: Measure renders results for a different account when the response echoes the wrong query.
-  it.fails('refuses a saved report returned for a different account', async () => {
+  // Regression: Measure rendered results for a different account when the response echoed the wrong query.
+  it('refuses a saved report returned for a different account', async () => {
     const tool = vi.fn<NonNullable<StudioApiPort['tool']>>().mockResolvedValue({ ok: true, value: {
       status: 'completed', output: reportWithCampaign({ accountId: 'northwind-display', campaignId: 'other-account-campaign' }),
     } });

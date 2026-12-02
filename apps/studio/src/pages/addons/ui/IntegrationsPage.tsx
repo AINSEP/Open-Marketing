@@ -12,6 +12,7 @@ export function AdvancedIntegrations(props: IntegrationsPageProps & { page: Retu
   return <section aria-label={t('Advanced')} data-agent-element="integrations-advanced">
     <MailProviderCard mail={props.mail} />
     {props.page.messaging.length > 0 && <MessageComposer {...props} connections={props.page.messaging} connectionsError={props.page.messagingError} />}
+    {!props.page.messaging.length && props.page.messagingError && <p role="status" className="error-notice">{props.page.messagingError}</p>}
     {props.page.conversionRows.map(renderConversionTools)}
     {props.page.conversionRows.length > 0 && <ConversionGrants {...props} />}
   </section>;

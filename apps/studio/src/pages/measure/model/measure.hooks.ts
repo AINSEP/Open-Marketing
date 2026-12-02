@@ -20,6 +20,12 @@ const resultsSchema = z.object({ query: querySchema, currency: z.string().length
   campaigns: z.array(z.object({ campaign: campaignKeySchema, metrics: metricValuesSchema, verifiedLeads: leadSchema })).max(5000),
   observations: z.array(z.object({ day: z.iso.date(), retrievedAt: epochSchema, dataThrough: epochSchema,
     freshness: z.enum(['fresh', 'stale']), finality: z.enum(['provisional', 'final']), restated: z.boolean() })).max(31) });
+/** A report is displayed only for the exact scope that was requested. */
+function sameQuery(required: { actual: z.infer<typeof querySchema>; expected: z.infer<typeof querySchema> }): boolean {
+  const { actual, expected } = required;
+  return actual.pluginId === expected.pluginId && actual.connectionId === expected.connectionId && actual.accountId === expected.accountId
+    && actual.days.start === expected.days.start && actual.days.end === expected.days.end;
+}
 const receiptSchema = z.object({ jobId: idSchema, operationId: idSchema, status: z.enum(['enqueued', 'existing']) });
 const savedReceiptSchema = z.strictObject({ receipt: receiptSchema, query: querySchema });
 const receiptKey = 'om.measure.refresh.v1';
@@ -159,7 +165,9 @@ export function useMeasure(required: MeasureProps) {
         setError(result.error.message); return;
       }
       if (!result.ok || result.value.status !== 'completed') throw new Error('Reporting request unavailable');
-      setReport(resultsSchema.parse(result.value.output));
+      const parsed = resultsSchema.parse(result.value.output);
+      if (!sameQuery({ actual: parsed.query, expected: query.data })) throw new Error('Reporting response mismatch');
+      setReport(parsed);
     } });
   }
   function update(input: Partial<typeof form>) {
