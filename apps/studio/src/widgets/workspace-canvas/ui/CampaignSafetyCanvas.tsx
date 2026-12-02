@@ -41,7 +41,7 @@ function DraftCard(props: { readonly item: DraftView }): ReactElement {
   return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body">
     <span className="row-status" data-review={props.item.review}>{t('{status} · Review: {review}', { status: t(draftStatuses[props.item.status]), review: t(reviewStatuses[props.item.review]) })}</span><h3>{props.item.title}</h3>
     <ul className="domain-evidence">{renderReasons({ reasons: props.item.reasons })}</ul>
-    {props.item.approval ? <ApprovalCard {...props.item.approval} /> : <p className="campaign-refusal">{t("Launch approval unavailable · request a ready review and fresh exact card from the server.")}</p>}
+    {props.item.approval ? <ApprovalCard key={props.item.approval.card.cardId} {...props.item.approval} /> : <p className="campaign-refusal">{t("Launch approval unavailable · request a ready review and fresh exact card from the server.")}</p>}
     {outcome.available && <section className="launch-outcomes measure-panel" aria-label={t("Launch outcomes")}><h3>{t("Per-vendor launch outcomes")}</h3><p role="status" className="measure-notice">{outcome.status}</p>
       <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>{t("Refresh launch outcome")}</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>{t("Reconcile deployment (read only)")}</button></div>
     </section>}
