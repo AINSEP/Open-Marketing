@@ -70,8 +70,8 @@ it("uses the parsed stage while the repository read is in flight", async () => {
     .toEqual(stageEvidence({ revision: 2, from: "new", to: "qualified", eventId: "qualify", retractsEventId: null, at: 1000 }));
 });
 
-// A thrown stage-read dependency escapes the typed lead service boundary.
-it.fails("returns a redacted unavailable outcome when a stage read throws", async () => {
+// Regression: a thrown stage-read dependency stays inside the typed lead service boundary as a redacted unavailable outcome.
+it("returns a redacted unavailable outcome when a stage read throws", async () => {
   const memory = createMemoryLeadsRepo({});
   const repo: LeadsRepoPort = { ...memory, async get(input, options) {
     if (input.leadId === change.leadId) throw new Error("private database connection details");
