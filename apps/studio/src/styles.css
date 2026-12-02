@@ -935,4 +935,11 @@ input[type=date] { background:var(--jini-control-bg); color:var(--jini-text); bo
 .package-code-scroll pre[data-wrap=false] { white-space:pre; overflow-wrap:normal; width:max-content; min-width:100% }
 .package-folder>div { padding-left:var(--jini-space-4) }
 .package-file-browser .package-folder { margin:0 }
+@media (max-width: 600px) {
+  .package-file-browser { flex-direction:column }
+  .package-file-browser nav { flex:0 1 35%; min-height:0; border-right:0; border-bottom:var(--jini-border-width) solid var(--jini-panel-border) }
+  .package-file-browser section { min-height:0 }
+  .package-file-header { flex-wrap:wrap }
+  .package-file-header h3 { padding-right:0 }
+}
 .package-folder summary { font-size:var(--jini-font-size-xs); font-family:var(--jini-font-mono); padding:var(--jini-space-2) 0; min-height:var(--jini-space-7); overflow-wrap:anywhere }

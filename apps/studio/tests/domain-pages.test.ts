@@ -210,7 +210,7 @@ it.each(emptyCanvasCases)("guides first use on $target when optional page data i
 
 it.each(emptyCanvasCases)("guides first use on $target when the API supplies empty lists", async ({ target, message, link, button }) => {
   const host = await domainHost(); const data = pages({ snapshot: host.snapshot });
-  const snapshot: StudioSnapshot = { ...host.snapshot, mode: "connected", pages: {
+  const snapshot: StudioSnapshot = { ...host.snapshot, mode: "connected", rows: { ...host.snapshot.rows, [target]: [] }, pages: {
     ...data,
     creative: { ...data.creative, assets: [] },
     campaigns: { ...data.campaigns, drafts: [], halts: [] },

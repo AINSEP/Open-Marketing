@@ -18,7 +18,7 @@ export function MediaLibrary(props: MediaLibraryProps) {
       <button type="button" onClick={page.refresh} disabled={page.busy} data-agent-element="media-refresh">{t("Refresh")}</button>
       {page.canUpload && <label className="media-upload" data-disabled={page.busy}><RemixIcon name="upload-2-line" size={16} />{t("Upload images")}<input type="file" multiple accept="image/png,image/jpeg,image/webp" disabled={page.busy} onChange={page.choose} data-agent-element="media-upload" /></label>}
     </div>
-    {page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    {page.error && !page.editor.item && <p role="alert" className="error-notice">{page.error}</p>}
     {page.drop.dropReadError && <p role="alert" className="error-notice">{t("Could not read one or more dropped files or folders. Make sure they still exist and try again.")}</p>}
     {page.notice && <p role="status" className="media-notice">{page.notice}</p>}
     <PageTabs page="media-library" tabs={[
@@ -87,6 +87,7 @@ function MediaEditor({ page }: { page: MediaLibraryModel }) {
       <label>{t("Caption")}<textarea name="caption" rows={3} value={editor.details.caption} onChange={editor.change} data-agent-element="media-edit-caption" /></label>
       <label>{t("Credit")}<input name="credit" value={editor.details.credit} onChange={editor.change} data-agent-element="media-edit-credit" /></label>
       {editor.item?.filename && <p className="muted">{t('File: {filename}', { filename: editor.item.filename })}</p>}
+      {editor.item && page.error && <p role="alert" className="error-notice">{page.error}</p>}
       <div className="media-dialog-actions">
         <button type="button" onClick={editor.close} data-agent-element="media-edit-cancel">{t("Cancel")}</button>
         <button type="submit" disabled={page.busy} data-agent-element="media-edit-save">{t("Save")}</button>
