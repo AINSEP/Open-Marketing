@@ -1,9 +1,11 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
+import { I18nProvider } from '@jini-ai/ui';
 import { createElement } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { ConfirmationCard, ToolCall, ToolOperation } from '@open-marketing/contracts';
+import { workspaceCanvasI18n } from '../src/widgets/workspace-canvas/index.js';
 import { BrandProfile } from '../src/widgets/workspace-canvas/ui/BrandProfile.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
@@ -90,4 +92,21 @@ it('shows Confirmed only after a completed operation and both reloads, never on 
   expect(screen.getByText('Revision 8 · Fixture studio')).toBeDefined();
   const readNames = f.tool.mock.calls.slice(-2).map(([input]) => input.call.name);
   expect(readNames).toEqual(['om_brand_get', 'om_brand_confirmed']);
+});
+
+it('adds and removes translated offers without changing the editor hook order', async () => {
+  const f = fixture();
+  const errors = vi.spyOn(console, 'error');
+  try {
+    const page = createElement(BrandProfile, f.props);
+    render(createElement(I18nProvider, { initialLocale: 'es', dictionaries: workspaceCanvasI18n, children: page }));
+    await screen.findByRole('group', { name: 'Oferta 1', exact: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir oferta' }));
+    expect(screen.getByRole('group', { name: 'Oferta 2', exact: true })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar oferta 2' }));
+    expect(screen.queryByRole('group', { name: 'Oferta 2', exact: true })).toBeNull();
+    expect(errors.mock.calls.flat().join(' ')).not.toContain('change in the order of Hooks');
+  } finally {
+    errors.mockRestore();
+  }
 });
