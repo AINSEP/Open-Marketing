@@ -37,6 +37,7 @@ export interface OMChatPaneModel {
   readonly click: (event: MouseEvent<HTMLElement>) => void;
   readonly history: ReturnType<typeof useOMChatHistory>; readonly subagents: boolean; readonly title: string;
   readonly registry: ExtEventRendererRegistry;
+  readonly keys: { open: boolean; show(): void; close(): void };
   readonly settings: Omit<ReturnType<typeof useChatSettingsDialog>, 'show'> & { show: () => void };
   readonly displaySections: readonly ChatSettingsSection[];
   readonly selectedPlugins: readonly { id: string; label: string; remove: () => void }[];
@@ -223,6 +224,9 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
   const display = useChatDisplay({ storage: required.storage });
+  const [keysOpen, setKeysOpen] = useState(false);
+  const keys = { open: keysOpen, show: () => setKeysOpen(true), close: () => setKeysOpen(false) };
+  useEffect(() => { if (!required.open) setKeysOpen(false); }, [required.open]);
   const dialog = useChatSettingsDialog({});
   const settings = { ...dialog, show: () => dialog.show({}) };
   useEffect(() => {
@@ -292,7 +296,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   };
-  return { toggle: draft.toggle, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, overlayContainer, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
+  return { toggle: draft.toggle, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, overlayContainer, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
     title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
     attachmentNotice: overLimit?.quota === quota ? overLimit.message : '',
     navigationText: navigationText({ state }), statusNotice: statusNotice({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };

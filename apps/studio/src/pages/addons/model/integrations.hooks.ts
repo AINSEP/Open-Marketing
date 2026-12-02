@@ -1,11 +1,10 @@
 /** Secure owner form state. Tokens never enter snapshots, messages, or local storage. */
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, Dispatch, FormEvent, MouseEvent, SetStateAction } from 'react';
+import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
 import { setConversionSettingsSchema, connectIntegrationTokenSchema, pluginSecretSetSchema } from '@open-marketing/contracts';
-import type { z } from 'zod';
-import { oauthClientSetSchema, oauthChallengeSchema } from '../../../shared/api/index.js';
-import type { OAuthStatus } from '../../../shared/api/index.js';
-import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, ConfirmationCard, IntegrationSummary, MailProviderSettings, Outcome, ToolOperation, ToolResult } from '@open-marketing/contracts';
+import { usePluginOAuth } from '../../../shared/api/plugin-oauth.hooks.js';
+import { cardFields, connectionPlaintext, readCardForm } from '../../../shared/integrations/credential-form.js';
+import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, IntegrationSummary, MailProviderSettings, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { addonName } from './presentation.rules.js';
 import { copyToClipboard } from '@jini-ai/ui';
@@ -180,140 +179,19 @@ export interface OAuthVendorProps extends IntegrationsPageProps {
 /** Cards, private client configuration and the existing cancellable, policy-owned sign-in lifecycle.
  * O(cards × fields + connections), <=32 cards/16 fields/100 connections; 15s HTTP deadlines, no retries. */
 export function useOAuthVendor(required: OAuthVendorProps) {
-  const [cards, setCards] = useState<CredentialCard[]>([]);
-  const [configured, setConfigured] = useState<boolean | null>(null);
-  const [guidance, setGuidance] = useState('');
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [card, setCard] = useState<ConfirmationCard | null>(null);
-  const [challenge, setChallenge] = useState<z.infer<typeof oauthChallengeSchema> | null>(null);
-  const operationId = useRef<string | null>(null);
-  const pendingCardId = useRef<string | null>(null);
-  const controller = useRef<AbortController | null>(null);
-  const lock = useRef(false);
-  const expiry = useRef<unknown>(null);
-  const requiresClient = cards.some(candidate => candidate.saveKind === 'oauth-client');
-  const canSignIn = cards.some(candidate => candidate.saveKind === 'oauth' && candidate.actionSupported) && (!requiresClient || configured === true);
-  /** Replace the active expiry timer; an elapsed deadline schedules the same callback immediately. */
-  const scheduleExpiry = (input: { expiresAt: number; onExpire: () => void }): void => {
-    required.runtime.timers.cancel({ handle: expiry.current });
-    expiry.current = required.runtime.timers.schedule({ delayMs: Math.max(0, input.expiresAt - required.runtime.clock.now({})), callback: input.onExpire });
-  };
-  const acceptChallenge = (input: { output: unknown }): void => {
-    const parsed = oauthChallengeSchema.safeParse(input.output);
-    if (!parsed.success || parsed.data.expiresAt <= required.runtime.clock.now({})) { operationId.current = null; setCard(null); setError('Sign-in link unavailable or expired. Start a new sign-in.'); return; }
-    setCard(null); setChallenge(parsed.data); setNotice('Sign-in pending. Open the secure sign-in link.');
-    scheduleExpiry({ expiresAt: parsed.data.expiresAt, onExpire: () => {
-      setChallenge(null); operationId.current = null; setNotice('Sign-in expired. Start again.');
-    } });
-  };
-  const readStatus = async (): Promise<void> => {
-    const signal = controller.current?.signal;
-    if (!required.api.addons) { setError('Sign-in status unavailable.'); return; }
-    const query = challenge ? { transactionId: challenge.transactionId } : { pluginId: required.pluginId };
-    const result = await required.api.addons.oauthStatus({ query, signal });
-    if (signal?.aborted) return;
-    if (!result.ok) { setError('Sign-in status unavailable. Refresh before another submission.'); return; }
-    applyOAuthStatus({ status: result.value, setConfigured, setGuidance, setNotice, setCards });
-    if ('status' in result.value && result.value.status !== 'pending') {
-      setChallenge(null); operationId.current = null; required.runtime.timers.cancel({ handle: expiry.current });
-    }
-  };
-  const perform = async (input: { work: () => Promise<void> }): Promise<void> => {
-    if (lock.current || controller.current?.signal.aborted) return;
-    const signal = controller.current?.signal;
-    lock.current = true; setBusy(true); setError('');
-    try { await input.work(); }
-    catch { if (!signal?.aborted) setError('Response unavailable. Refresh before another submission.'); }
-    finally { if (!signal?.aborted) lock.current = false; if (!signal?.aborted) setBusy(false); }
-  };
-  /** Fetch/recover the same receipt's card; a failed read preserves its identity for the next check. */
-  const readApproval = async (input: { id: string; cardId: string }): Promise<void> => {
-    pendingCardId.current = input.cardId;
-    const signal = controller.current?.signal;
-    const pending = await required.api.approvalCard?.({ cardId: input.cardId, signal });
-    if (signal?.aborted) return;
-    if (!pending?.ok) { setError('Sign-in approval unavailable. Check sign-in status to try loading it again.'); return; }
-    if (pending.value.operationId !== input.id || pending.value.cardId !== input.cardId) { setCard(null); setError('Sign-in approval identity mismatch.'); return; }
-    setCard(pending.value); setNotice('Review the sign-in request, then check sign-in status.');
-    scheduleExpiry({ expiresAt: pending.value.expiresAt, onExpire: () => {
-      setCard(null); setNotice('Sign-in approval expired. Check status before starting again.');
-    } });
-  };
-  /** Check any supplied identity before applying UI transitions; unknown outcomes retain the operation.
-   * @complexity O(1) time/space, at most one identity-checked approval read; no write retries.
-   */
-  const applyOperation = async (input: { id: string; value: ToolResult | ToolOperation }): Promise<void> => {
-    if ('operationId' in input.value && input.value.operationId !== input.id) { setError('Sign-in operation identity mismatch.'); return; }
-    if (input.value.status === 'completed') { acceptChallenge({ output: input.value.output }); return; }
-    if (input.value.status === 'pending') {
-      const cardId = input.value.cardId ?? pendingCardId.current;
-      if (cardId) { await readApproval({ id: input.id, cardId }); return; }
-      setNotice('Awaiting sign-in outcome.'); return;
-    }
-    setCard(null); required.runtime.timers.cancel({ handle: expiry.current });
-    if (input.value.status === 'unknown') { setNotice('Sign-in outcome unresolved. Check status again before starting another sign-in.'); return; }
-    operationId.current = null; pendingCardId.current = null; setNotice('Sign-in did not complete. Start again.');
-  };
-  const readOperation = async (input: { id: string }): Promise<void> => {
-    const signal = controller.current?.signal;
-    const result = await required.api.operation?.({ operationId: input.id, signal });
-    if (signal?.aborted) return;
-    if (!result?.ok) { setError('Sign-in operation unavailable.'); return; }
-    await applyOperation({ id: input.id, value: result.value });
-  };
-  const refresh = (): void => { void perform({ work: async () => {
-    if (operationId.current && !challenge) {
-      await readOperation({ id: operationId.current }); return;
-    }
-    await readStatus();
-  } }); };
-  useEffect(() => {
-    const active = required.runtime.abort(); controller.current = active; lock.current = false;
-    void perform({ work: readStatus });
-    return () => { active.abort(); required.runtime.timers.cancel({ handle: expiry.current }); };
-  }, [required.api, required.runtime, required.pluginId]);
-  /** Save and clear share one private ingress; fixed notices never reflect supplied fields. */
-  const setClient = (input: { client: unknown }): void => { void perform({ work: async () => {
-    const signal = controller.current?.signal;
-    const request = oauthClientSetSchema.safeParse({ pluginId: required.pluginId, client: input.client });
-    if (!request.success) { setError('Enter a client ID and valid client configuration.'); return; }
-    const result = await required.api.addons?.setOAuthClient({ request: request.data, signal });
-    if (signal?.aborted) return;
-    if (!result?.ok) { setError('Client configuration could not be confirmed. Refresh before resubmitting.'); return; }
-    setConfigured(result.value.configured); setNotice(result.value.configured ? 'Client configured on the server. Sign-in is a separate step.' : 'Client configuration cleared.');
-  } }); };
-  const saveClientFor = (input: { card: CredentialCard }) => (event: FormEvent<HTMLFormElement>): void => { setClient({ client: readCardForm({ event, card: input.card }).values }); };
-  const clearClient = (event: MouseEvent<HTMLButtonElement>): void => { event.currentTarget.form?.reset(); setClient({ client: null }); };
-  const signIn = (): void => {
-    if (!canSignIn || operationId.current) return;
-    void perform({ work: async () => {
-    const signal = controller.current?.signal;
-    setChallenge(null); setCard(null); required.runtime.timers.cancel({ handle: expiry.current });
-    const id = required.runtime.ids.next({}); operationId.current = id; pendingCardId.current = null;
-    const result = await required.api.tool?.({ call: { name: 'integrations_oauth_start', operationId: id, input: { pluginId: required.pluginId } }, signal });
-    if (signal?.aborted) return;
-    if (!result?.ok) { setError('Sign-in could not be confirmed. Check status before starting again.'); return; }
-    await applyOperation({ id, value: result.value });
-  } }); };
+  const flow = usePluginOAuth(required);
+  const saveClientFor = (input: { card: CredentialCard }) => (event: FormEvent<HTMLFormElement>): void => { flow.saveClient({ client: readCardForm({ event, card: input.card }).values }); };
+  const clearClient = (event: MouseEvent<HTMLButtonElement>): void => { event.currentTarget.form?.reset(); flow.saveClient({ client: null }); };
   const [expanded, setExpanded] = useState(false);
   const connect = (): void => { setExpanded(value => !value); };
-  return { busy, expanded, connect, offersConnection: cards.length > 0 || error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice, error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
-    cardRows: cards.map(credential => ({ ...required, credential, configured, requiresClient, canSignIn, guidance, busy: busy || required.busy, card, challenge,
-      awaitingOperation: operationId.current !== null, saveClient: saveClientFor({ card: credential }), clearClient, signIn, refresh,
-      submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: busy || required.busy }),
+  return { busy: flow.busy, expanded, connect, offersConnection: flow.cards.length > 0 || flow.error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice: flow.notice, error: flow.error, connectionStatus: vendorStatus({ connections: required.connections, pluginId: required.pluginId }),
+    cardRows: flow.cards.map(credential => ({ ...required, ...flow, credential, busy: flow.busy || required.busy,
+      saveClient: saveClientFor({ card: credential }), clearClient,
+      submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: flow.busy || required.busy }),
     })),
   };
 }
 export type PluginCardRow = ReturnType<typeof useOAuthVendor>['cardRows'][number];
-/** Configuration and saved account status remain separate; neither claims a working vendor connection. */
-function applyOAuthStatus(required: { status: OAuthStatus; setConfigured: Dispatch<SetStateAction<boolean | null>>; setGuidance: Dispatch<SetStateAction<string>>; setNotice: Dispatch<SetStateAction<string>>; setCards: Dispatch<SetStateAction<CredentialCard[]>> }): void {
-  if ('credentialCards' in required.status) required.setCards(required.status.credentialCards);
-  if ('configured' in required.status) { required.setConfigured(required.status.configured); required.setGuidance(required.status.guidance ?? ''); return; }
-  const labels = { pending: 'Sign-in pending.', complete: 'Sign-in saved on the server.', expired: 'Sign-in expired. Start again.' };
-  required.setNotice(required.status.connection?.status === 'reconnect_required' ? 'Reconnect required.' : labels[required.status.status]);
-}
 function vendorStatus(required: { connections: readonly IntegrationSummary[]; pluginId: string }): string {
   const rows = required.connections.filter(row => row.pluginId === required.pluginId);
   if (rows.some(row => row.status === 'reconnect_required')) return 'Reconnect required';
@@ -351,36 +229,6 @@ export function usePluginSecret(required: IntegrationsPageProps & { pluginId: st
   const refresh = (): void => { void perform({}); };
   return { status, busy, submit, clear, refresh, fields: cardFields({ card: required.card, busy }) };
 }
-/** Read declared names, omit blanks and reset synchronously before dispatch; O(f) time/space, f <=16. */
-function readCardForm(required: { event: FormEvent<HTMLFormElement>; card: CredentialCard }) {
-  required.event.preventDefault();
-  const data = new FormData(required.event.currentTarget);
-  required.event.currentTarget.reset();
-  const fields = required.card.saveKind === 'plugin-secret' ? required.card.secretFields ?? [] : [...(required.card.fields ?? []), ...(required.card.secretFields ?? [])];
-  const values = Object.fromEntries(fields.map(field => [field.name, data.get(field.name)]).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
-  return { values, connectionId: String(data.get('connectionId') ?? '') };
-}
-/** Only structured connection fields coerce integers; OAuth extras always remain strings. */
-function connectionPlaintext(required: { card: CredentialCard; values: Record<string, string> }): string | null {
-  if (required.card.saveKind === 'api-key') return required.values.token ?? '';
-  const values: Record<string, string | number> = { ...required.values };
-  for (const field of required.card.fields ?? []) {
-    if (field.type !== 'integer' || !(field.name in values)) continue;
-    const value = Number(values[field.name]);
-    if (!Number.isSafeInteger(value)) return null;
-    values[field.name] = value;
-  }
-  return Object.keys(values).length ? JSON.stringify(values) : null;
-}
-/** Prepare field attributes in the hook layer; secret fields always render as private passwords. */
-function cardFields(required: { card: CredentialCard; busy: boolean }) {
-  const fields = required.card.saveKind === 'plugin-secret' ? [] : required.card.fields ?? [];
-  return [...fields.map(field => ({ ...field, inputType: field.type === 'integer' ? 'number' : 'text', maxLength: 2048 })),
-    ...(required.card.secretFields ?? []).map(field => ({ ...field, inputType: 'password', maxLength: required.card.saveKind === 'api-key' ? 65536 : 8192 }))]
-    .map(field => ({ ...field, id: required.card.pluginId + '-' + required.card.target + '-' + field.name, busy: required.busy }));
-}
-
-
 /** Textarea uses one key=value pair per line; identifiers remain strings and duplicate keys fail.
  * Native String operations only; split at the first '=' so values are never silently truncated.
  * @complexity O(text bytes), <=4096 bytes per field from the form; pure, no side effects.
