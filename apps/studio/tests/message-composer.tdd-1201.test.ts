@@ -208,8 +208,8 @@ it('C8 holds an unknown send for reconciliation and unlocks only on a terminal r
   expect(button({ name: 'Review and send' }).matches(':disabled')).toBe(false);
 });
 
-// Unmount aborts the preview but the submit continuation still dispatches a send through the API port.
-it.fails('C9 never dispatches a send after unmount aborts its prerequisite preview', async () => {
+// Regression: unmount aborted the preview but the submit continuation still dispatched a send through the API port.
+it('C9 never dispatches a send after unmount aborts its prerequisite preview', async () => {
   const preview = Promise.withResolvers<ToolOutcome>();
   const deliveries: unknown[] = [];
   let previewSignal: AbortSignal | undefined;
@@ -295,8 +295,8 @@ it('C12 keeps a pending send checkable after a failed operation read and reconci
   expect(button({ name: 'Review and send' }).matches(':disabled')).toBe(false);
 });
 
-// Switching API scope aborts the old lookup but leaves the composer's busy fieldset locked.
-it.fails('C13 enables a fresh contact lookup when the API changes during an active lookup', async () => {
+// Regression: switching API scope aborted the old lookup but left the composer's busy fieldset locked.
+it('C13 enables a fresh contact lookup when the API changes during an active lookup', async () => {
   let requestSignal: AbortSignal | undefined;
   const response = Promise.withResolvers<ToolOutcome>();
   const ports = fixture({ tool: ({ call, signal }) => { checkLookup(call); requestSignal = signal; return response.promise; } });
