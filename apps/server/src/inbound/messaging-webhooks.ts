@@ -11,7 +11,8 @@ import type { HttpRequest, HttpResponse } from '../ports.js';
 const stopSchema = z.object({ kind: z.literal('stop'), eventId: z.string().min(1).max(544),
     channel: z.string().min(1).max(100).regex(/^[a-z][a-z0-9_-]*$/), recipient: z.string().regex(/^\+[1-9][0-9]{7,14}$/).optional() });
 const batchSchema = z.object({ events: z.array(z.unknown()).max(100) });
-const deliverySchema = z.object({ kind: z.literal('delivery') });
+/** Delivery receipts and inbound replies are observations only; the server stores suppression alone. */
+const observationSchema = z.object({ kind: z.enum(['delivery', 'reply']) });
 type Input = { request: HttpRequest; context: CallContext; clock: ClockPort; observer: ObserverPort;
     identity: Pick<ReturnType<typeof bindIdentity>, 'contacts' | 'policy'>;
     webhooks?: ReturnType<typeof bindAgentPluginBackends>['ingestWebhook'] };
@@ -41,13 +42,13 @@ async function suppress(required: Input & { pluginId: string; connectionId: stri
     return result.ok || result.error.code === 'conflict' ? 'applied' : 'retry';
 }
 
-/** Validate the whole batch before any mutation; delivery observations are deliberately discarded.
+/** Validate the whole batch before any mutation; delivery and reply observations are deliberately discarded.
  * Record valid STOPs before reporting any unresolved subjects in the batch.
  * @complexity O(n) validation/space, n<=100; at most two owning-service calls per STOP. */
 async function applyEvents(required: Input & { pluginId: string; connectionId: string; output: unknown }): Promise<HttpResponse> {
     const batch = batchSchema.safeParse(required.output);
     if (!batch.success) return failed({ status: 400 });
-    const stops = z.array(stopSchema).max(100).safeParse(batch.data.events.filter(event => !deliverySchema.safeParse(event).success));
+    const stops = z.array(stopSchema).max(100).safeParse(batch.data.events.filter(event => !observationSchema.safeParse(event).success));
     if (!stops.success || !epochSchema.safeParse(required.clock.now({})).success) return failed({ status: 400 });
     const unmapped = stops.data.filter(event => !event.recipient).length;
     if (unmapped > 0) {
