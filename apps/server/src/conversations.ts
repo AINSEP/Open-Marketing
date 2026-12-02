@@ -161,7 +161,7 @@ export function createConversations(required: Dependencies): Conversations {
    const locale = await readOwnerLanguage({ db: required.db, scope: input.context.scope });
    if (!locale.ok) return locale;
    return parseBoundary({ schema: assistantContextSchema, input: { settings, ...(cli.value ? { cliLaunch: cli.value } : {}),
-    protocol: protocol.value, messages, ...(locale.value === 'en' ? {} : { locale: locale.value }) } });
+    protocol: protocol.value, messages, locale: locale.value } });
   } }),
  };
 }

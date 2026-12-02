@@ -97,7 +97,7 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
  });
 });
 
-it.each([{ locale: 'es', instruction: '\n\nReply in español unless the user writes in another language.' }, { locale: 'en', instruction: '' }, { locale: undefined, instruction: '' }] as const)(
+it.each([{ locale: 'es', instruction: '\n\nReply in español unless the operator explicitly asks for another reply language. Use español for any approval explanation.' }, { locale: 'en', instruction: '\n\nReply in English unless the operator explicitly asks for another reply language. Use English for any approval explanation.' }, { locale: undefined, instruction: '' }] as const)(
  'adds the reply language to the CLI prompt prefix for $locale', async ({ locale, instruction }) => {
   const f = await cliFixture({ adapter: 'structural' });
   if (locale) Object.assign(f.context, { locale });

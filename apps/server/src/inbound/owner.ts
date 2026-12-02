@@ -8,7 +8,7 @@ import type { Integrations } from '../integrations.js';
 import { z } from 'zod';
 import { guardUserText, redactUserText } from '@jini-ai/chat';
 import type { createRecentEvents } from '../recent-events.js';
-import { captureEventSchema, recentEventsSchema, redactKeepingSafeIds } from '@open-marketing/contracts';
+import { captureEventSchema, recentEventsSchema, redactKeepingSafeIds, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from '@open-marketing/contracts';
 import type { UiFrontendPort } from '../ui-tools.js';
 import type { FrontendSessions } from './frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
@@ -26,6 +26,7 @@ import { readCard } from '../cli/approval.js';
 import { localFailure } from '../composition/local-auth.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { Conversations } from '../conversations.js';
+import type { bindOwnerLanguage } from '../owner-language.js';
 import type { OwnerRunPort } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
 import { listOwnerMedia, ownerMediaResource } from './media.js';
@@ -52,6 +53,7 @@ export interface OwnerServices {
     media?: Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ChatMedia, 'uploadAttachment' | 'rollbackAttachments'>>;
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
+    ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     integrations?: Integrations;
@@ -211,7 +213,10 @@ async function approval(required: OwnerInput & { id: string }): Promise<HttpResp
     const result = await required.services.confirmations.get({ context: required.context, cardId: required.id });
     if (!result.ok) return respond({ outcome: result, schema: routes.approval.schema });
     if (!result.value) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Card unavailable in scope' }) };
-    return respond({ outcome: readCard({ input: result.value }), schema: routes.approval.schema });
+    const response = respond({ outcome: readCard({ input: result.value }), schema: routes.approval.schema });
+    if (response.status !== 200) return response;
+    const language = await required.services.ownerLanguage?.read({ scope: required.context.scope });
+    return { ...response, headers: { ...response.headers, 'Content-Language': language?.ok ? language.value : 'en' } };
 }
 
 /** Authentication precedes this lazy body read. The path must agree with the exact response. */
@@ -272,6 +277,20 @@ async function acknowledgeAlert(required: OwnerInput): Promise<HttpResponse> {
     return respond({ outcome: result.ok ? { ok: true, value: { status: 'acknowledged' as const } } : result, schema: routes.acknowledgeAlert.schema });
 }
 
+function languageResponse({ outcome }: { outcome: Outcome<Locale> }): HttpResponse {
+    return respond({ outcome: outcome.ok ? { ok: true, value: { locale: outcome.value } } : outcome, schema: workspaceLanguageSchema });
+}
+
+async function workspaceLanguage(required: OwnerInput): Promise<HttpResponse> {
+    const { request, context: { scope }, services: { ownerLanguage } } = required;
+    if (!ownerLanguage) return languageResponse({ outcome: localFailure({ message: 'Workspace language unavailable' }) });
+    if (request.method === 'GET') return languageResponse({ outcome: await ownerLanguage.read({ scope }) });
+    const body = await requestBody(required);
+    const parsed = body.ok ? parseBoundary({ schema: workspaceLanguageSchema, input: body.value }) : body;
+    if (!parsed.ok) return languageResponse({ outcome: parsed });
+    return languageResponse({ outcome: await ownerLanguage.write({ scope, locale: parsed.value.locale }) });
+}
+
 /** Fixed owner route dispatcher. Caller MUST authenticate and derive scope before invocation.
  * Success on answer is recorded only; no route constructs or dispatches vendor dependencies.
  * @example handleOwnerRequest({ request, context: authenticatedOwner, services });
@@ -300,6 +319,8 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'GET /api/conversations': return conversationList(required);
         case 'POST /api/conversations': return conversationCreate(required);
         case 'GET /api/assistant/cli-launches': return cliLaunches(required);
+        case 'GET ' + workspaceLanguagePath:
+        case 'POST ' + workspaceLanguagePath: return workspaceLanguage(required);
         case 'GET /api/assistant/settings': return assistantSettings(required);
         case 'POST /api/assistant/settings': return assistantSettingsWrite(required);
         case 'POST /api/leads/stage': return setLeadStage(required);

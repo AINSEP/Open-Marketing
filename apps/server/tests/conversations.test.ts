@@ -119,8 +119,7 @@ it.each([{ locale: 'es' }, { locale: undefined }])('builds model context for loc
   const { conversationId } = value({ result: await f.conversations.create({ context }) });
   const settings = { mode: 'sandbox' as const, model: 'sandbox', connectionId: null };
   const snapshot = value({ result: await f.conversations.modelContext({ context, conversationId, settings }) });
-  if (locale) expect(snapshot.locale).toBe(locale);
-  else expect(snapshot).not.toHaveProperty('locale');
+  expect(snapshot.locale).toBe(locale ?? 'en');
  } finally { f.close(); }
 });
 

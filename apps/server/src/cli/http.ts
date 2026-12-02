@@ -3,10 +3,10 @@ import { addonPackageFilesSchema, conversionSettingsStatusSchema, mailProviderSe
 import { z } from "zod";
 import { oauthStartResultSchema, oauthStatusSchema } from '../integration-oauth-contracts.js';
 import {
-  cliLaunchAuditSchema, assistantUsageSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
+  cliLaunchAuditSchema, assistantUsageSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, localeSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
   toolDescriptorSchema, toolOperationSchema, toolResultSchema,
 } from "@open-marketing/contracts";
-import type { AppError, Outcome } from "@open-marketing/contracts";
+import type { AppError, Locale, Outcome } from "@open-marketing/contracts";
 import { leadSchema } from '../lead-route-schema.js';
 
 const campaign = z.strictObject({
@@ -137,6 +137,7 @@ interface HttpRequest<T> {
   readonly query?: { readonly limit: number; readonly cursor?: string; readonly kind?: string } | { readonly after: number } | { readonly transactionId: string } | { readonly pluginId: string } | { readonly name: string };
   readonly body?: unknown;
   readonly rawBody?: Uint8Array;
+  readonly onContentLanguage?: (required: { locale: Locale }) => void;
   readonly signal?: AbortSignal;
 }
 
@@ -237,6 +238,10 @@ export async function requestOm<T>(required: HttpRequest<T>): Promise<Outcome<T>
     });
     const parsed = await receiveResponse({ response, schema: route.schema });
     if (!parsed.ok) return transportFailure({ method: route.method, ...parsed.error });
+    if (parsed.value.ok && required.onContentLanguage) {
+      const locale = localeSchema.safeParse(response.headers.get('content-language')).data ?? 'en';
+      required.onContentLanguage({ locale });
+    }
     return parsed.value;
   } catch {
     return transportFailure({ method: route.method, code: "unavailable", message: "HTTP request failed or response could not be read" });

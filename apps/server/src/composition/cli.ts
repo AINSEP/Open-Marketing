@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import type { Readable, Writable } from 'node:stream';
-import type { Outcome } from '@open-marketing/contracts';
+import { approvalText } from '@jini-ai/core/contracts/site/approval-i18n';
+import type { Locale, Outcome } from '@open-marketing/contracts';
 import { runOmCli, type CliRuntime } from '../cli/index.js';
 import { terminalText } from '../cli/http.js';
 import { createFolderReader } from '../cli/folder.js';
@@ -60,10 +61,12 @@ async function* readPrompt(required: { path: string; signal: AbortSignal; stdin:
 }
 
 /** Native terminal confirmation: exactly "yes" records the displayed choice; non-TTY denies. */
-async function confirmOwner(required: { input: NodeJS.ReadStream; output: Writable }): Promise<boolean> {
+async function confirmOwner(required: { input: NodeJS.ReadStream; output: Writable; locale: Locale }): Promise<boolean> {
     if (!required.input.isTTY) return false;
     const terminal = createInterface({ input: required.input, output: required.output });
-    try { return (await terminal.question('Record this exact approval answer? Type yes: ')).trim() === 'yes'; }
+    const prompt = required.locale === 'en' ? 'Record this exact approval answer? Type yes: '
+        : approvalText({ locale: required.locale, key: 'Confirm action?' }) + ' [yes]: ';
+    try { return (await terminal.question(prompt)).trim() === 'yes'; }
     finally { terminal.close(); }
 }
 
@@ -75,7 +78,7 @@ function createRuntime(required: { env: Readonly<Record<string, string | undefin
         stderr: { write: ({ text }) => { process.stderr.write(text); } },
         readPrompt: input => readPrompt({ ...input, signal: AbortSignal.any([input.signal, required.signal]), stdin: process.stdin }),
         addonFiles: createFolderReader({ fs }),
-        confirm: () => confirmOwner({ input: process.stdin, output: process.stderr }),
+        confirm: ({ locale }) => confirmOwner({ input: process.stdin, output: process.stderr, locale }),
         deadline: { create({ timeoutMs }) {
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), timeoutMs);

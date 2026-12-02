@@ -323,6 +323,18 @@ describe("exact approval exchange", () => {
     expect(f.requests[1].headers.get("x-trace-id")).toBe(f.requests[0].headers.get("x-trace-id"));
   });
 
+  it("passes the authenticated approval response locale to the terminal prompt", async () => {
+    const response = success({ value: card });
+    response.headers.set("Content-Language", "es");
+    const f = fixture({ responses: [response, success({ value: { status: "recorded" } })] });
+    const confirm: CliRuntime["confirm"] = async input => {
+      expect(input).toMatchObject({ card, choice: "allow", locale: "es" });
+      return true;
+    };
+    expect((await runOmCli({ argv, runtime: { ...f.runtime, confirm } })).ok).toBe(true);
+    expect(f.requests).toHaveLength(2);
+  });
+
   it("requires explicit confirmation even with --json", async () => {
     const f = fixture({ responses: [success({ value: card })] });
     expect(await runOmCli({ argv, runtime: f.runtime })).toMatchObject({ ok: false, error: { code: "cancelled" } });
