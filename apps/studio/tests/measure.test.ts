@@ -59,8 +59,8 @@ it('separates platform conversions and OM leads, preserving zero/unavailable and
   expect(within(screen.getByRole('rowheader', { name: 'lead-only' }).closest('tr')!).getAllByRole('cell', { name: 'Unavailable' })).toHaveLength(4);
   expect(screen.getByText(/Workspace unattributed enquiries: 2/)).toBeTruthy();
   expect(screen.getByText(/Last paid touch within 30 days.*last_paid_touch_30d.v1/).textContent).toContain('only after consent');
-  expect(screen.getByText(/Coverage: Incomplete. Missing days: 10\/2\/26/)).toBeTruthy();
-  expect(screen.getByText(/10\/1\/26: stale; provisional;.*restated/)).toBeTruthy();
+  expect(screen.getByText(/Coverage: Incomplete. Missing days: 2026-10-02/)).toBeTruthy();
+  expect(screen.getByText(/2026-10-01: stale; provisional;.*restated/)).toBeTruthy();
   expect(f.integrations).toHaveBeenCalledWith({ query: { limit: 100 }, signal: expect.any(AbortSignal) });
   fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: 'other-account' } });
   expect(screen.queryByRole('table')).toBeNull();

@@ -2,7 +2,7 @@ import { useI18n, type I18nContextValue } from '@jini-ai/ui';
 import { approvalText } from '@jini-ai/core/contracts/site/approval-i18n';
 import { createDictionaryTranslator, interpolate } from '@jini-ai/core/text';
 import type { ConfirmationCard } from '@open-marketing/contracts';
-import { approvalDictionaries } from './approval-i18n.js';
+import { approvalDictionaries } from '../approve-i18n.js';
 
 export type ApprovalText = I18nContextValue['t'];
 

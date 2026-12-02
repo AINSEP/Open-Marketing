@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChatPaneRuntimeInventory } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
@@ -8,6 +9,7 @@ import { pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtime
  * @complexity O(r*m), bounded by the validated catalogue. No vendor/network effect in preview.
  */
 export function useOMChatRuntime(required: { sample: boolean; state: ChatState; session: ChatSession; busy: boolean; available: boolean }) {
+  const t = useT();
   const runtimes = runtimeInventory({ sample: required.sample, settings: required.state.settings });
   const initialized = useRef(false);
   useEffect(() => {
@@ -59,14 +61,14 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
       await required.session.refresh(input);
       const settings = required.session.getSnapshot().settings;
       const rows = runtimeInventory({ sample: false, settings }).filter(item => item.mode === 'cli');
-      return pickerAgents({ runtimes: rows, selection: pickerSelection({ settings, runtimes: rows }) });
+      return pickerAgents({ runtimes: rows, selection: pickerSelection({ settings, runtimes: rows }), t });
     };
     return { listAgents: () => list({ rescan: false }), rescanAgents: () => list({ rescan: true }), daemonOnline: async () => required.available };
-  }, [required.session, required.available]);
+  }, [required.session, required.available, t]);
   const inventory = useChatPaneRuntimeInventory({ access: required.sample ? undefined : runtimeAccess });
-  return { subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection }), selection, change,
+  return { subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
-    byokRuntime: { providerLabel: selected?.mode === 'cli' ? 'Server models' : selected?.name, model: byok?.id, models: choices },
-    effortOptions, effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents || runtimes.some(runtime => runtime.discoveryPending), daemonOnline: required.available,
-    ...runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice }) };
+    byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices },
+    effortOptions: effortOptions.map(option => ({ ...option, label: t(option.label) })), effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents || runtimes.some(runtime => runtime.discoveryPending), daemonOnline: required.available,
+    ...runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice, t }) };
 }

@@ -3,6 +3,8 @@ import type { Locale } from '@open-marketing/contracts';
 /** English source text is the lookup key and the English fallback. */
 export const shellDictionaries = {
   es: {
+    "Reconnecting": "Reconectando",
+    "Reconnecting to server": "Reconectando con el servidor",
     "Skip to workspace canvas": "Saltar al área de trabajo",
     "Workspace canvas": "Área de trabajo",
     "Opening your workspace…": "Abriendo tu espacio de trabajo…",
@@ -56,6 +58,8 @@ export const shellDictionaries = {
     "SYSTEM": "SISTEMA",
   },
   id: {
+    "Reconnecting": "Menyambung kembali",
+    "Reconnecting to server": "Menyambung kembali ke server",
     "Skip to workspace canvas": "Lewati ke kanvas ruang kerja",
     "Workspace canvas": "Kanvas ruang kerja",
     "Opening your workspace…": "Membuka ruang kerja…",
@@ -109,6 +113,8 @@ export const shellDictionaries = {
     "SYSTEM": "SISTEM",
   },
   de: {
+    "Reconnecting": "Verbindung wird wiederhergestellt",
+    "Reconnecting to server": "Serververbindung wird wiederhergestellt",
     "Skip to workspace canvas": "Zum Arbeitsbereich springen",
     "Workspace canvas": "Arbeitsfläche",
     "Opening your workspace…": "Arbeitsbereich wird geöffnet …",
@@ -162,6 +168,8 @@ export const shellDictionaries = {
     "SYSTEM": "SYSTEM",
   },
   "zh-CN": {
+    "Reconnecting": "正在重新连接",
+    "Reconnecting to server": "正在重新连接服务器",
     "Skip to workspace canvas": "跳转到工作区画布",
     "Workspace canvas": "工作区画布",
     "Opening your workspace…": "正在打开工作区…",
@@ -215,6 +223,8 @@ export const shellDictionaries = {
     "SYSTEM": "系统",
   },
   "zh-TW": {
+    "Reconnecting": "正在重新連線",
+    "Reconnecting to server": "正在重新連線至伺服器",
     "Skip to workspace canvas": "跳至工作區畫布",
     "Workspace canvas": "工作區畫布",
     "Opening your workspace…": "正在開啟工作區…",
@@ -268,6 +278,8 @@ export const shellDictionaries = {
     "SYSTEM": "系統",
   },
   "pt-BR": {
+    "Reconnecting": "Reconectando",
+    "Reconnecting to server": "Reconectando ao servidor",
     "Skip to workspace canvas": "Ir para a área de trabalho",
     "Workspace canvas": "Área de trabalho",
     "Opening your workspace…": "Abrindo seu espaço de trabalho…",
@@ -321,6 +333,8 @@ export const shellDictionaries = {
     "SYSTEM": "SISTEMA",
   },
   ru: {
+    "Reconnecting": "Переподключение",
+    "Reconnecting to server": "Переподключение к серверу",
     "Skip to workspace canvas": "Перейти к рабочей области",
     "Workspace canvas": "Рабочая область",
     "Opening your workspace…": "Открываем рабочее пространство…",
@@ -374,6 +388,8 @@ export const shellDictionaries = {
     "SYSTEM": "СИСТЕМА",
   },
   fa: {
+    "Reconnecting": "در حال اتصال دوباره",
+    "Reconnecting to server": "در حال اتصال دوباره به سرور",
     "Skip to workspace canvas": "رفتن به بوم فضای کاری",
     "Workspace canvas": "بوم فضای کاری",
     "Opening your workspace…": "در حال باز کردن فضای کاری…",
@@ -427,6 +443,8 @@ export const shellDictionaries = {
     "SYSTEM": "سیستم",
   },
   ar: {
+    "Reconnecting": "جارٍ إعادة الاتصال",
+    "Reconnecting to server": "جارٍ إعادة الاتصال بالخادم",
     "Skip to workspace canvas": "التخطي إلى لوحة مساحة العمل",
     "Workspace canvas": "لوحة مساحة العمل",
     "Opening your workspace…": "جارٍ فتح مساحة عملك…",
@@ -480,6 +498,8 @@ export const shellDictionaries = {
     "SYSTEM": "النظام",
   },
   ja: {
+    "Reconnecting": "再接続中",
+    "Reconnecting to server": "サーバーに再接続中",
     "Skip to workspace canvas": "作業キャンバスへ移動",
     "Workspace canvas": "作業キャンバス",
     "Opening your workspace…": "ワークスペースを開いています…",
@@ -533,6 +553,8 @@ export const shellDictionaries = {
     "SYSTEM": "システム",
   },
   ko: {
+    "Reconnecting": "다시 연결하는 중",
+    "Reconnecting to server": "서버에 다시 연결하는 중",
     "Skip to workspace canvas": "작업 영역 캔버스로 이동",
     "Workspace canvas": "작업 영역 캔버스",
     "Opening your workspace…": "작업 공간을 여는 중…",
@@ -586,6 +608,8 @@ export const shellDictionaries = {
     "SYSTEM": "시스템",
   },
   pl: {
+    "Reconnecting": "Ponowne łączenie",
+    "Reconnecting to server": "Ponowne łączenie z serwerem",
     "Skip to workspace canvas": "Przejdź do przestrzeni roboczej",
     "Workspace canvas": "Przestrzeń robocza",
     "Opening your workspace…": "Otwieranie przestrzeni roboczej…",
@@ -639,6 +663,8 @@ export const shellDictionaries = {
     "SYSTEM": "SYSTEM",
   },
   hu: {
+    "Reconnecting": "Újracsatlakozás",
+    "Reconnecting to server": "Újracsatlakozás a szerverhez",
     "Skip to workspace canvas": "Ugrás a munkaterület vásznára",
     "Workspace canvas": "Munkaterület vászna",
     "Opening your workspace…": "A munkaterület megnyitása…",
@@ -692,6 +718,8 @@ export const shellDictionaries = {
     "SYSTEM": "RENDSZER",
   },
   fr: {
+    "Reconnecting": "Reconnexion",
+    "Reconnecting to server": "Reconnexion au serveur",
     "Skip to workspace canvas": "Aller à la zone de travail",
     "Workspace canvas": "Zone de travail",
     "Opening your workspace…": "Ouverture de votre espace de travail…",
@@ -745,6 +773,8 @@ export const shellDictionaries = {
     "SYSTEM": "SYSTÈME",
   },
   uk: {
+    "Reconnecting": "Повторне підключення",
+    "Reconnecting to server": "Повторне підключення до сервера",
     "Skip to workspace canvas": "Перейти до робочої області",
     "Workspace canvas": "Робоча область",
     "Opening your workspace…": "Відкриваємо робочий простір…",
@@ -798,6 +828,8 @@ export const shellDictionaries = {
     "SYSTEM": "СИСТЕМА",
   },
   tr: {
+    "Reconnecting": "Yeniden bağlanıyor",
+    "Reconnecting to server": "Sunucuya yeniden bağlanılıyor",
     "Skip to workspace canvas": "Çalışma alanı tuvaline geç",
     "Workspace canvas": "Çalışma alanı tuvali",
     "Opening your workspace…": "Çalışma alanınız açılıyor…",
@@ -851,6 +883,8 @@ export const shellDictionaries = {
     "SYSTEM": "SİSTEM",
   },
   th: {
+    "Reconnecting": "กำลังเชื่อมต่อใหม่",
+    "Reconnecting to server": "กำลังเชื่อมต่อเซิร์ฟเวอร์ใหม่",
     "Skip to workspace canvas": "ข้ามไปยังพื้นที่ทำงาน",
     "Workspace canvas": "พื้นที่ทำงาน",
     "Opening your workspace…": "กำลังเปิดพื้นที่ทำงาน…",
@@ -904,6 +938,8 @@ export const shellDictionaries = {
     "SYSTEM": "ระบบ",
   },
   it: {
+    "Reconnecting": "Riconnessione",
+    "Reconnecting to server": "Riconnessione al server",
     "Skip to workspace canvas": "Vai all’area di lavoro",
     "Workspace canvas": "Area di lavoro",
     "Opening your workspace…": "Apertura dello spazio di lavoro…",
@@ -957,6 +993,8 @@ export const shellDictionaries = {
     "SYSTEM": "SISTEMA",
   },
   hi: {
+    "Reconnecting": "फिर से कनेक्ट हो रहा है",
+    "Reconnecting to server": "सर्वर से फिर कनेक्ट हो रहा है",
     "Skip to workspace canvas": "वर्कस्पेस कैनवस पर जाएँ",
     "Workspace canvas": "वर्कस्पेस कैनवस",
     "Opening your workspace…": "आपका वर्कस्पेस खोला जा रहा है…",
@@ -1010,6 +1048,8 @@ export const shellDictionaries = {
     "SYSTEM": "सिस्टम",
   },
   ur: {
+    "Reconnecting": "دوبارہ رابطہ ہو رہا ہے",
+    "Reconnecting to server": "سرور سے دوبارہ رابطہ ہو رہا ہے",
     "Skip to workspace canvas": "کام کی جگہ کے کینوس پر جائیں",
     "Workspace canvas": "کام کی جگہ کا کینوس",
     "Opening your workspace…": "آپ کی کام کی جگہ کھولی جا رہی ہے…",
@@ -1063,6 +1103,8 @@ export const shellDictionaries = {
     "SYSTEM": "سسٹم",
   },
   bn: {
+    "Reconnecting": "পুনঃসংযোগ হচ্ছে",
+    "Reconnecting to server": "সার্ভারে পুনঃসংযোগ হচ্ছে",
     "Skip to workspace canvas": "ওয়ার্কস্পেস ক্যানভাসে যান",
     "Workspace canvas": "ওয়ার্কস্পেস ক্যানভাস",
     "Opening your workspace…": "আপনার ওয়ার্কস্পেস খোলা হচ্ছে…",

@@ -125,8 +125,8 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   const groups: readonly NavGroup[] = NAV_GROUPS.map(group => ({
     label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
-    links: group.targets.map(route => ({ target: route, ...ROUTES[route], active: route === required.target,
-      title: effectiveRail ? ROUTES[route].label : undefined,
+    links: group.targets.map(route => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target,
+      title: effectiveRail ? t(ROUTES[route].label) : undefined,
       onClick: navigationClick({ target: route, navigation: required.navigation }),
     })),
   }));

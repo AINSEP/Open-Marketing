@@ -1,6 +1,11 @@
+import { interpolate } from '@jini-ai/core/text';
+import type { I18nContextValue } from '@jini-ai/ui';
 /** Server DTO -> published Jini inventory adapter. No vendor effects or credentials live here. */
 import type { ChatPaneAgent, ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
 import type { AssistantSettingsStatus } from '@open-marketing/contracts';
+
+type RuntimeText = I18nContextValue['t'];
+const english: RuntimeText = (key, vars = {}) => interpolate({ template: key, vars });
 
 const pickerPrefix = 'om-runtime:';
 const unselectedRuntime = pickerPrefix + 'unselected';
@@ -32,13 +37,14 @@ export function runtimeInventory(required: { sample: boolean; settings: Assistan
 /** Use Jini's inventory picker for server selections; availability gates sending, not browsing.
  * @complexity O(r*m), r <=32 providers and m <=64 models per server DTO. Pure, no failures/effects.
  */
-export function pickerAgents(required: { runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection }): ChatPaneAgent[] {
-  const agents = required.runtimes.map(runtime => ({ id: pickerId({ runtime }), name: runtime.name,
+export function pickerAgents(required: { runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection; t?: RuntimeText; sample?: boolean }): ChatPaneAgent[] {
+  const t = required.t ?? english;
+  const agents = required.runtimes.map(runtime => ({ id: pickerId({ runtime }), name: required.sample ? t(runtime.name) : runtime.name,
     available: true, discoveryPending: runtime.discoveryPending, authStatus: runtime.mode === 'cli' && !runtime.discoveryPending ? runtime.authStatus : 'unknown', diagnostic: runtime.diagnostic,
-    version: runtime.discoveryPending ? 'Scanning…' : [runtimeFactLabel({ runtime }), runtime.diagnostic].filter(Boolean).join(' · '), fullCliAccessOnly: runtime.fullAccessOnly, fullCliAccessNote: runtime.notice,
-    models: runtime.models, reasoningOptions: runtime.models.find(model => model.id === required.selection.model)?.reasoning ?? runtime.reasoningOptions }));
+    version: runtime.discoveryPending ? t('Scanning…') : [runtimeFactLabel({ runtime, t }), runtime.diagnostic].filter(Boolean).join(' · '), fullCliAccessOnly: runtime.fullAccessOnly, fullCliAccessNote: runtime.notice,
+    models: required.sample ? runtime.models.map(model => ({ ...model, label: t(model.label) })) : runtime.models, reasoningOptions: (runtime.models.find(model => model.id === required.selection.model)?.reasoning ?? runtime.reasoningOptions).map(option => ({ ...option, label: t(option.label) })) }));
   if (required.selection.agentId !== unselectedRuntime) return agents;
-  return [{ id: unselectedRuntime, name: 'Choose a runtime', available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: 'Not selected' }, ...agents];
+  return [{ id: unselectedRuntime, name: t('Choose a runtime'), available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: t('Not selected') }, ...agents];
 }
 
 /** Only an advertised provider/model/effort becomes a server settings request. */
@@ -65,26 +71,27 @@ export function pickerSelection(required: { settings: AssistantSettingsStatus | 
 
 /** A displayed fallback is not a persisted choice, and preview mode never implies vendor routing.
  * Runtime warnings live in the picker's tooltip; the footer only says why sending is blocked. */
-export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice> }) {
-  if (required.sample) return { ready: true, notice: 'Sample · no vendor calls' };
-  if (!required.status || required.status.runtimes?.some(runtime => runtime.discoveryPending)) return { ready: false, checking: true, notice: 'Checking your AI tools…' };
+export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice>; t?: RuntimeText }) {
+  const t = required.t ?? english;
+  if (required.sample) return { ready: true, notice: t('Sample · no vendor calls') };
+  if (!required.status || required.status.runtimes?.some(runtime => runtime.discoveryPending)) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   const configured = required.status.settings;
-  if (configured.mode === 'sandbox') return { ready: false, notice: 'Chat needs a signed-in CLI or a connected API model.' };
+  if (configured.mode === 'sandbox') return { ready: false, notice: t('Chat needs a signed-in CLI or a connected API model.') };
   if (!required.selected?.available || !required.status?.ready) return { ready: false,
-    notice: required.selected ? required.selected.name + " can't run in chat yet. Choose another runtime." : 'Select an available runtime before sending.' };
+    notice: required.selected ? t("{name} can't run in chat yet. Choose another runtime.", { name: required.selected.name }) : t('Select an available runtime before sending.') };
   const selectedId = configured.mode === 'cli' ? 'cli:' + configured.runtimeId : configured.provider;
   const matches = required.choice?.provider === selectedId && required.choice?.model === configured.model
     && (configured.effort === undefined || required.choice?.effort === configured.effort);
-  if (!matches) return { ready: false, notice: 'Select a model to start chatting.' };
+  if (!matches) return { ready: false, notice: t('Select a model to start chatting.') };
   return { ready: true, notice: '' };
 }
 
 /** Facts stay distinct even when authentication cannot be probed by a CLI. */
-function runtimeFactLabel(required: { runtime: Runtime }): string {
- const runtime = required.runtime;
- if (runtime.mode !== 'cli') return runtime.available ? 'Connected' : 'Connect in Integrations';
- const installed = runtime.installed ? 'Installed' : 'Not installed';
- const auth = runtime.authStatus === 'ok' ? 'Signed in' : runtime.authStatus === 'missing' ? 'Sign-in required' : 'Login unknown';
+function runtimeFactLabel(required: { runtime: Runtime; t: RuntimeText }): string {
+ const { runtime, t } = required;
+ if (runtime.mode !== 'cli') return runtime.available ? t('Connected') : t('Connect in Integrations');
+ const installed = runtime.installed ? t('Installed') : t('Not installed');
+ const auth = runtime.authStatus === 'ok' ? t('Signed in') : runtime.authStatus === 'missing' ? t('Sign-in required') : t('Login unknown');
  return [installed, auth, runtime.modelsSource + ' models'].join(' · ');
 }
 /** Jini's API model picker carries an opaque choice; resolve it only against this catalogue. */

@@ -1,4 +1,3 @@
-import { useT } from '@jini-ai/ui';
 import { useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
 import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
 import type { StudioMetric, StudioRow } from "../../../shared/api/index.js";
@@ -30,20 +29,30 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
 function CanvasContent({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
   const t = useT();
   const { target } = props;
-  const overviewCaption = props.snapshot.mode === "sample" ? t("SAMPLE CONTENT") : t("WORKSPACE CONTENT");
-  if (target === "workspaces") return <SnapshotRows rows={canvas.rows} label={t("Workspace overview")} caption={overviewCaption} />;
+  if (target === "workspaces") return <OverviewRows rows={canvas.rows} sample={props.snapshot.mode === "sample"} />;
   if (target === "settings" && canvas.generationAllowance && !canvas.campaigns?.allowances.length)
     return <GenerationAllowanceCard allowance={canvas.generationAllowance} />;
   if (target === "measure" && props.snapshot.mode === "connected" && !canvas.operations) return null;
   if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} />;
-  const label = target === "campaigns" ? t("Recorded campaigns") : t("Recorded activity");
-  if ((target === "campaigns" || target === "activity") && props.snapshot.mode === 'connected' && canvas.rows.length) return <SnapshotRows rows={canvas.rows} label={label} />;
+  const recorded = recordedLabel({ target, mode: props.snapshot.mode, hasRows: canvas.rows.length > 0 });
+  if (recorded !== null) return <SnapshotRows rows={canvas.rows} label={t(recorded)} />;
   if (target === "campaigns" && canvas.launches.length) return null;
   return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
 }
-function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label: string; readonly caption?: string }) {
+function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mode: WorkspaceCanvasProps['snapshot']['mode']; hasRows: boolean }) {
+  if (!hasRows) return null;
+  if (target === 'campaigns') return mode === 'connected' ? 'Recorded campaigns' : '';
+  return target === 'activity' && mode === 'connected' ? 'Recorded activity' : null;
+}
+
+function OverviewRows({ rows, sample }: { rows: readonly StudioRow[]; sample: boolean }) {
+  const t = useT();
+  return <SnapshotRows rows={rows} label={t("Workspace overview")} caption={sample ? t("SAMPLE CONTENT") : t("WORKSPACE CONTENT")} />;
+}
+
+function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly caption?: string }) {
   return props.rows.length === 0 ? null : <>
-    <div className="section-heading"><h2>{props.label}</h2>{props.caption && <span className="muted">{props.caption}</span>}</div><div className="canvas-grid">{props.rows.map(renderRow)}</div>
+    {props.label && <div className="section-heading"><h2>{props.label}</h2>{props.caption && <span className="muted">{props.caption}</span>}</div>}<div className="canvas-grid">{props.rows.map(renderRow)}</div>
   </>;
 }
 function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {

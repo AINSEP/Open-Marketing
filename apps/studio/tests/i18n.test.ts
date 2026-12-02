@@ -48,9 +48,9 @@ function mountWorkspace({ locale }: { locale: Locale }) {
 }
 
 it.each([
-  { locale: 'en', language: 'Language', chat: 'Chat settings', display: 'Display' },
-  { locale: 'es', language: 'Idioma', chat: 'Ajustes del chat', display: 'Visualización' },
-] as const)('uses saved $locale for Language settings and chat settings on the first mount', async ({ locale, language, chat, display }) => {
+  { locale: 'en', assistant: 'Assistant', language: 'Language', chat: 'Chat settings', display: 'Display' },
+  { locale: 'es', assistant: 'Asistente', language: 'Idioma', chat: 'Ajustes del chat', display: 'Visualización' },
+] as const)('uses saved $locale for Language settings and chat settings on the first mount', async ({ locale, assistant, language, chat, display }) => {
   const studio = mountWorkspace({ locale });
   try {
     await studio.start();
@@ -61,13 +61,30 @@ it.each([
     expect(group.getByRole('radio', { name: new RegExp(locale + '$') }).getAttribute('aria-checked')).toBe('true');
     expect(document.documentElement.lang).toBe(locale);
     expect(document.documentElement.dir).toBe('ltr');
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: assistant }));
     fireEvent.click(screen.getByRole('button', { name: chat }));
     expect(screen.getByRole('heading', { name: chat })).toBeDefined();
     expect(screen.getByRole('tab', { name: display })).toBeDefined();
     expect(studio.write).not.toHaveBeenCalled();
   } finally { await studio.stop(); }
 }, 30_000);
+
+it('waits for the workspace language before painting and aborts it when Studio stops', async () => {
+  const { runtime } = testRuntime();
+  const api = createSampleStudioApi({ runtime });
+  let signal: AbortSignal | undefined;
+  const deferred = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof api.workspaceLanguage>>>>();
+  api.workspaceLanguage = input => { signal = input.signal; return deferred.promise; };
+  const root = { render: vi.fn(), unmount: vi.fn() };
+  const app = createStudioApp({ root, api, runtime, browser: null });
+  app.start();
+  expect(root.render).not.toHaveBeenCalled();
+  app.stop();
+  expect(signal?.aborted).toBe(true);
+  deferred.resolve({ ok: true, value: { locale: 'ar' } });
+  await deferred.promise;
+  expect(root.render).not.toHaveBeenCalled();
+});
 
 it('updates the live provider and document direction only after the workspace save succeeds', async () => {
   const studio = mountWorkspace({ locale: 'en' });

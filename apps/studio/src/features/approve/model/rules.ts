@@ -1,3 +1,5 @@
+import { useI18n } from '@jini-ai/ui';
+import { approvalTranslator, useApprovalText } from './approval-text.js';
 import { z } from "zod";
 import { campaignValidationEvidenceSchema, confirmationCardSchema, moneySchema, neutralCampaignLaunchSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ApprovalResponse, ConfirmationCard, Outcome } from "@open-marketing/contracts";
@@ -32,36 +34,45 @@ const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_pause
   destinationReviews: z.array(z.object({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema,
     ages: z.object({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
     geography: z.string().min(1).max(1400) }).nullable()).max(4) });
-export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly budget: string;
-  readonly exposure: string; readonly state: string; readonly ages?: string; readonly geography?: string; readonly validation: string }
+export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly geography?: string; readonly validation: string }
 /** Display an optional grouped summary without replacing or altering the complete frozen arguments.
  * Invalid/oversized/secret-bearing cards yield no summary and remain subject to readApprovalCard.
  * @example useLaunchSummary({ card });
  * @complexity O(b) validation (b <=128 KiB); at most four destinations, no I/O.
  */
 export function useLaunchSummary(required: { card: unknown }) {
+  const { locale } = useI18n();
+  const t = useApprovalText();
   const card = readApprovalCard({ input: required.card });
   if (!card.ok) return null;
   const parsed = groupedLaunchSchema.safeParse(card.value.arguments);
   if (!parsed.success) return null;
   const { campaign, calls, validation, destinationReviews } = parsed.data;
-  return { name: campaign.name, objective: campaign.objective, creatives: campaign.ads.map(ad => ad.creativeId).join(', '),
+  const numbers = new Intl.NumberFormat(locale);
+  return { name: campaign.name, objective: t(campaign.objective), creatives: campaign.ads.map(ad => ad.creativeId).join(', '),
     schedule: new Date(campaign.schedule.window.start).toISOString() + ' → ' + new Date(campaign.schedule.window.end).toISOString() + ' · ' + campaign.schedule.timezone,
-    callCount: calls.length, expires: card.value.expiresAt <= 8640000000000000 ? new Date(card.value.expiresAt).toISOString() : String(card.value.expiresAt),
+    callCount: numbers.format(calls.length), expires: card.value.expiresAt <= 8640000000000000 ? new Date(card.value.expiresAt).toISOString() : String(card.value.expiresAt),
     destinations: campaign.targets.map((target, index) => {
       const review = destinationReviews[index];
       return { key: String(index), vendor: target.pluginId, account: target.connectionId + ' / ' + target.accountId,
-        budget: summaryMoney({ money: review?.dailyBudget ?? target.dailyBudget }), exposure: summaryMoney({ money: target.expectedExposure }),
-        state: review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving',
-        ages: review?.ages ? review.ages.min + '–' + review.ages.max : undefined, geography: review?.geography,
-        validation: validation[index]?.status === 'validated' ? 'Vendor validated · ' + validation[index].evidenceDigest.slice(0, 12) : 'Not vendor-validated' };
+        budgetText: t('Daily budget: {budget} · Nominal flight estimate: {exposure}', {
+          budget: summaryMoney({ money: review?.dailyBudget ?? target.dailyBudget, locale, t }),
+          exposure: summaryMoney({ money: target.expectedExposure, locale, t }),
+        }),
+        state: t(review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving'),
+        ages: review?.ages ? t('Ages {ages}', { ages: numbers.format(review.ages.min) + '–' + numbers.format(review.ages.max) }) : undefined,
+        geography: review?.geography ? t('Geography: {geography}', { geography: review.geography }) : undefined,
+        validation: validation[index]?.status === 'validated'
+          ? t('Vendor validated · {digest}', { digest: validation[index].evidenceDigest.slice(0, 12) }) : t('Not vendor-validated') };
     }),
   };
 }
 /** Currency units are formatted independently; never combine destinations or imply a spending cap. */
-export function summaryMoney(required: { money: { currency: string; minorUnits: number } }): string {
+export function summaryMoney(required: { money: { currency: string; minorUnits: number }; locale?: string; t?: ReturnType<typeof useApprovalText> }): string {
   try {
-    const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: required.money.currency });
+    const format = new Intl.NumberFormat(required.locale === 'en' ? 'en-US' : required.locale ?? 'en-US', { style: 'currency', currency: required.money.currency });
     return format.format(required.money.minorUnits / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
-  } catch { return required.money.minorUnits + ' minor units ' + required.money.currency; }
+  } catch { const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
+    const t = required.t ?? approvalTranslator({ locale: required.locale });
+    return t('{amount} minor units {currency}', args); }
 }

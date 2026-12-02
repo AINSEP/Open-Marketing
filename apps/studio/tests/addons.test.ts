@@ -239,6 +239,13 @@ it('blocks every-field-blank optional credential forms and keeps installed servi
 it('reads credential status only for the requested connection panel after list, search and toggles', async () => {
   const host = testRuntime();
   const api = createSampleStudioApi({ runtime: host.runtime });
+  const list = api.addons!.list;
+  api.addons!.list = async input => {
+    const result = await list(input);
+    return result.ok ? { ok: true, value: { ...result.value, items: result.value.items.map(item => ({
+      ...item, hasCredentialCards: item.kind === 'agent-plugin',
+    })) } } : result;
+  };
   const oauthStatus = vi.spyOn(api.addons!, 'oauthStatus');
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   const connect = await screen.findByRole('button', { name: 'Connect Sample key service' });

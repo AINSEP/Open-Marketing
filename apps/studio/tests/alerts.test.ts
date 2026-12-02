@@ -82,10 +82,10 @@ it('renders weekly vendor metrics separately from OM leads and keeps unavailable
   await screen.findByRole('article', { name: 'Weekly report' });
   expect(screen.getByRole('columnheader', { name: 'Conversions (reported by platform)' })).toBeDefined();
   expect(screen.getByRole('columnheader', { name: 'Leads (OM-verified)' })).toBeDefined();
-  expect(screen.getByRole('row', { name: 'campaign-a 9,007,199,254.740993 0 Unavailable 2 Unavailable' })).toBeDefined();
+  expect(screen.getByRole('row', { name: 'campaign-a 9007199254.740993 0 Unavailable 2 Unavailable' })).toBeDefined();
   expect(screen.getByRole('row', { name: 'campaign-b Unsupported Unsupported Unsupported Unsupported 0' })).toBeDefined();
-  expect(screen.getByText('Incomplete · Missing days: 10/20/26')).toBeDefined();
-  expect(screen.getByText(/10\/19\/26: stale; retrieved .*; restated/)).toBeDefined();
+  expect(screen.getByText('Incomplete · Missing days: 2026-10-20')).toBeDefined();
+  expect(screen.getByText(/2026-10-19: stale; retrieved .*; restated/)).toBeDefined();
   expect(screen.getByText('7 additional campaigns omitted')).toBeDefined();
 });
 
