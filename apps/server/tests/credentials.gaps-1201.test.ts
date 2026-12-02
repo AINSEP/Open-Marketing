@@ -115,8 +115,8 @@ it('refuses token paste when the installed pattern cannot be compiled', async ()
     expect(await f.list()).toEqual({ ok: true, value: { items: [], cursor: null } });
 });
 
-// A whole-token match masks a separate wrapped match, leaving its secret fragments in the continuation.
-it.fails('treats a whole token and a separate wrapped token as ambiguous', async () => {
+// Regression: a whole-token match must not mask a separate wrapped match and leave its secret fragments in the continuation.
+it('treats a whole token and a separate wrapped token as ambiguous', async () => {
     const f = fixture({});
     const wrapped = replacement.slice(0, 35) + '\n' + replacement.slice(35);
     const result = await f.paste({ text: '(' + token + ')\n\n' + wrapped });

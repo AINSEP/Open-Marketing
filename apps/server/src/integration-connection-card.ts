@@ -149,15 +149,14 @@ function tokenWords(required: { card: CredentialCard; words: string[] }): TokenM
     return required.words.filter(word => pattern.test(word)).map(token => ({ card: required.card, token }));
 }
 /** Whole words first; whitespace-joined text only when no word matches, so a token beside prose stays a word.
- * A full line that continues on the next could be a cut token, so both count and nothing is saved.
+ * Beside a whole word, every token wrapped over one-word lines also counts (a cut continuation or a second
+ * token), so nothing is saved and no wrapped fragment is echoed.
  */
 function tokenMatches(required: { cards: CredentialCard[]; text: string }): TokenMatch[] {
     const words = required.text.split(/[\s"'`,;:()<>[\]{}]+/).filter(Boolean);
     const direct = required.cards.flatMap(card => tokenWords({ card, words }));
     if (!direct.length) return joinedMatches({ cards: required.cards, runs: wrappedWordRuns({ text: required.text }) });
-    const continued = joinedMatches({ cards: required.cards, runs: oneWordLineRuns({ text: required.text }) })
-        .filter(match => direct.some(word => match.pieces?.includes(word.token)));
-    return [...direct, ...continued];
+    return [...direct, ...joinedMatches({ cards: required.cards, runs: oneWordLineRuns({ text: required.text }) })];
 }
 function joinedMatches(required: { cards: CredentialCard[]; runs: readonly (readonly string[])[] }): TokenMatch[] {
     return required.runs.flatMap(pieces => required.cards.flatMap(card => tokenWords({ card, words: [pieces.join('')] }).map(match => ({ ...match, pieces }))));
