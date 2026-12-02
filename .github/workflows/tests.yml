@@ -54,7 +54,7 @@ jobs:
           - { name: studio, filter: '@open-marketing/studio', build_filter: '@open-marketing/studio^...' }
           - { name: agent, filter: '@open-marketing/agent', build_filter: '@open-marketing/agent^...' }
           - { name: desktop, filter: '@open-marketing/desktop' }
-          - { name: features, filter: './features/**', build_filter: '{./features/**}^...' }
+          - { name: features, filter: './features/**', build_filter: '{./features/**}...' }
           - { name: packages, filter: './packages/**', build_filter: '{./packages/**}^...' }
     steps:
       - uses: actions/checkout@v4
