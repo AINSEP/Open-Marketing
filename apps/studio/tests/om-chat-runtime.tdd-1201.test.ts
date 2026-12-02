@@ -1,0 +1,248 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { assistantSettingsSchema } from '@open-marketing/contracts';
+import type { AssistantSettings, AssistantSettingsStatus, Outcome } from '@open-marketing/contracts';
+import { usePortSnapshot } from '../src/shared/ui/index.js';
+import { afterEach, expect, it } from 'vitest';
+import { useOMChatRuntime } from '../src/widgets/om-chat/OMChatRuntime.hooks.js';
+import type { Runtime } from '../src/widgets/om-chat/runtime.rules.js';
+import { sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
+import { testStudio } from './support/studio.js';
+
+const effort = [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }];
+const codex: Runtime = { id: 'cli:codex', name: 'Codex CLI', mode: 'cli', runtimeId: 'codex',
+  provider: 'openai', installed: true, available: true, authStatus: 'ok', modelsSource: 'live', supportsSubagents: true,
+  models: [{ id: 'local-model', label: 'Local model', reasoning: effort }], reasoningOptions: [{ id: 'default', label: 'Default' }] };
+const restricted: Runtime = { ...codex, id: 'cli:antigravity', runtimeId: 'antigravity', fullAccessOnly: true };
+const offline: Runtime = { ...codex, id: 'cli:opencode', name: 'OpenCode', runtimeId: 'opencode', available: false, authStatus: 'missing' };
+const sandbox: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
+const connected: AssistantSettings = { mode: 'model', provider: 'sample-provider-a', model: 'sample-large',
+  connectionId: 'connected-a', effort: 'default' };
+const local: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'local-model', connectionId: null, effort: 'low' };
+const localSelection = { agentId: 'codex', model: 'local-model', reasoning: 'low' };
+const secondSelection = { agentId: 'om-runtime:sample-provider-b', model: 'sample-balanced', reasoning: 'default' };
+const unavailable = { ok: false, error: { code: 'unavailable', message: 'Settings service unavailable', retryable: true } } as const;
+
+const hosts: ReturnType<typeof testStudio>[] = [];
+afterEach(() => {
+  cleanup();
+  hosts.splice(0).forEach(host => host.dispose());
+});
+
+async function fixture(required: { settings?: AssistantSettings; runtimes?: Runtime[] } = {}) {
+  const host = testStudio();
+  hosts.push(host);
+  const { api, session } = host.props;
+  let server: AssistantSettingsStatus = { settings: required.settings ?? connected, runtimes: required.runtimes ?? [codex, ...sampleRuntimes],
+    ready: required.settings?.mode !== 'sandbox', status: required.settings?.mode === 'sandbox' ? 'sandbox' : 'ready' };
+  const commit = (settings: AssistantSettings): Outcome<AssistantSettingsStatus> => {
+    const parsed = assistantSettingsSchema.parse(settings);
+    const id = parsed.mode === 'cli' ? 'cli:' + parsed.runtimeId : parsed.provider;
+    const advertised = server.runtimes?.find(runtime => runtime.id === id);
+    if (!advertised || !advertised.models.some(model => model.id === parsed.model)) throw new Error('Unadvertised settings write');
+    server = { ...server, settings: parsed, ready: advertised.available, status: advertised.available ? 'ready' : 'unavailable' };
+    return { ok: true, value: server };
+  };
+  api.settings = async () => ({ ok: true, value: server });
+  api.setSettings = async ({ settings }) => commit(settings);
+  await session.refresh();
+  const renderRuntime = (initialProps: { busy: boolean; sample: boolean; available: boolean } = { busy: false, sample: false, available: true }) =>
+    renderHook(props => useOMChatRuntime({ ...props, state: usePortSnapshot(session), session }), { initialProps });
+  return { api, session, renderRuntime, commit, saved: () => server.settings, catalogue: () => server };
+}
+
+it('R01 normalizes preview effort locally while retaining confirmed connected settings', async () => {
+  const host = await fixture();
+  const { result } = host.renderRuntime({ sample: true, busy: false, available: false });
+  await act(async () => { result.current.change({ ...secondSelection, reasoning: 'max' }); });
+  expect(result.current.selection).toEqual(secondSelection);
+  expect(result.current.notice).toBe('Sample · no vendor calls');
+  expect(host.saved()).toEqual(connected);
+});
+
+it('R02 automatically selects the first available restricted CLI in idle sandbox', async () => {
+  const host = await fixture({ settings: sandbox, runtimes: [restricted, offline, codex] });
+  const view = host.renderRuntime();
+  await waitFor(() => expect(host.saved()).toEqual(local));
+  expect(view.result.current.selection).toEqual(localSelection);
+  expect(view.result.current.ready).toBe(true);
+});
+
+it('R03 waits until idle before replacing sandbox with an eligible CLI', async () => {
+  const host = await fixture({ settings: sandbox });
+  const view = host.renderRuntime({ sample: false, busy: true, available: true });
+  await act(async () => {});
+  expect(host.saved()).toEqual(sandbox);
+  view.rerender({ sample: false, busy: false, available: true });
+  await waitFor(() => expect(host.saved()).toEqual(local));
+});
+
+it('R04 lets the picker recover after a refused automatic CLI write', async () => {
+  const host = await fixture({ settings: sandbox });
+  const write = host.api.setSettings!;
+  host.api.setSettings = async () => unavailable;
+  const { result } = host.renderRuntime();
+  await waitFor(() => expect(host.session.getSnapshot().notice).toBe('Assistant selection could not be saved.'));
+  expect(result.current.selection).toEqual({ agentId: 'om-runtime:unselected' });
+  host.api.setSettings = write;
+  await act(async () => { result.current.change(localSelection); });
+  expect(host.saved()).toEqual(local);
+});
+
+it('R05 keeps sandbox blocked when no restricted CLI is eligible', async () => {
+  const host = await fixture({ settings: sandbox, runtimes: [restricted, offline] });
+  const { result } = host.renderRuntime();
+  await act(async () => {});
+  expect(result.current.ready).toBe(false);
+  expect(result.current.notice).toBe('Chat needs a signed-in CLI or a connected API model.');
+  expect(host.saved()).toEqual(sandbox);
+});
+
+it('R06 preserves a confirmed model when the picker supplies an unadvertised model', async () => {
+  const host = await fixture();
+  const { result } = host.renderRuntime();
+  await act(async () => { result.current.change({ ...secondSelection, model: 'missing-model' }); });
+  expect(result.current.selection).toEqual({ agentId: 'om-runtime:sample-provider-a', model: 'sample-large', reasoning: 'default' });
+  expect(host.saved()).toEqual(connected);
+});
+
+it('R07 applies an effort-only change while the hook is busy', async () => {
+  const host = await fixture();
+  const { result } = host.renderRuntime({ busy: true, sample: false, available: true });
+  await act(async () => { result.current.change({ ...result.current.selection, reasoning: 'high' }); });
+  expect(host.saved()).toEqual({ ...connected, effort: 'high' });
+});
+
+it('R08 retains the confirmed model when the hook is busy and the picker changes provider', async () => {
+  const host = await fixture();
+  const { result } = host.renderRuntime({ busy: true, sample: false, available: true });
+  await act(async () => { result.current.change(secondSelection); });
+  expect(host.saved()).toEqual(connected);
+});
+
+it('R09 switches from CLI to the first advertised API model', async () => {
+  const host = await fixture({ settings: local });
+  const { result } = host.renderRuntime();
+  await act(async () => { result.current.changeMode('api'); });
+  expect(host.saved()).toEqual({ mode: 'model', provider: 'sample-provider-a', model: 'sample-large', connectionId: null });
+  expect(result.current.executionMode).toBe('api');
+});
+
+it('R10 keeps the confirmed API model when a BYOK change arrives while busy', async () => {
+  const host = await fixture();
+  const { result } = host.renderRuntime({ busy: true, sample: false, available: true });
+  await act(async () => { result.current.byokChange('sample-provider-b / sample-balanced'); });
+  expect(host.saved()).toEqual(connected);
+});
+
+it('R11 switches from API to a restricted local CLI', async () => {
+  const host = await fixture({ runtimes: [restricted, codex, ...sampleRuntimes] });
+  const { result } = host.renderRuntime();
+  await act(async () => { result.current.changeMode('local'); });
+  expect(host.saved()).toEqual(local);
+  expect(result.current.executionMode).toBe('local');
+});
+
+it('R12 keeps the confirmed model when a BYOK identifier is unknown', async () => {
+  const host = await fixture();
+  const { result } = host.renderRuntime();
+  await act(async () => { result.current.byokChange('sample-provider-b / unadvertised'); });
+  expect(host.saved()).toEqual(connected);
+});
+
+it('R13 saves the direct effort choice from the CLI model-specific options', async () => {
+  const host = await fixture({ settings: local });
+  const { result } = host.renderRuntime();
+  const select = document.createElement('select');
+  select.add(new Option('High', 'high'));
+  await act(async () => { result.current.changeEffort({ target: select } as React.ChangeEvent<HTMLSelectElement>); });
+  expect(result.current.effortOptions).toEqual(effort);
+  expect(result.current.effort).toBe('high');
+  expect(host.saved()).toEqual({ ...local, effort: 'high' });
+});
+
+it('R14 exposes local agents and subagent capability in local mode', async () => {
+  const host = await fixture({ settings: local });
+  const { result } = host.renderRuntime();
+  expect(result.current.agents.map(agent => agent.name)).toEqual(['Codex CLI']);
+  expect(result.current.subagents).toBe(true);
+  expect(result.current.byokRuntime.providerLabel).toBe('Server models');
+});
+
+it('R15 keeps discovery visible after daemon availability changes', async () => {
+  const host = await fixture({ settings: local, runtimes: [{ ...codex, discoveryPending: true }] });
+  const view = host.renderRuntime({ busy: false, sample: false, available: true });
+  await act(async () => {});
+  view.rerender({ busy: false, sample: false, available: false });
+  await act(async () => {});
+  expect(view.result.current.scanning).toBe(true);
+  expect(view.result.current.checking).toBe(true);
+  expect(view.result.current.notice).toBe('Checking your AI tools…');
+  expect(view.result.current.daemonOnline).toBe(false);
+});
+
+it('R16 leaves a confirmed API model in place when only full-access CLI is present', async () => {
+  const host = await fixture({ runtimes: [restricted, sampleRuntimes[1], sampleRuntimes[0]] });
+  const { result } = host.renderRuntime();
+  await act(async () => { result.current.changeMode('local'); });
+  expect(host.saved()).toEqual(connected);
+});
+
+it('R17 queues an effort change behind an in-flight model write for that model', async () => {
+  const host = await fixture();
+  const first = Promise.withResolvers<void>();
+  host.api.setSettings = async ({ settings }) => {
+    if (settings.effort === 'default') await first.promise;
+    return host.commit(settings);
+  };
+  const { result } = host.renderRuntime();
+  act(() => result.current.change(secondSelection));
+  expect(result.current.selection).toEqual(secondSelection);
+  act(() => result.current.change({ ...secondSelection, reasoning: 'high' }));
+  expect(host.saved()).toEqual(connected);
+  await act(async () => { first.resolve(); });
+  expect(host.saved()).toEqual({ mode: 'model', provider: 'sample-provider-b', model: 'sample-balanced', effort: 'high', connectionId: null });
+});
+
+it('R18 rescans the server catalogue and exposes its updated local model', async () => {
+  const host = await fixture({ settings: local });
+  const models = [{ id: 'local-model', label: 'Rescanned local model', reasoning: effort }];
+  host.api.settings = async ({ refresh }) => ({ ok: true, value: refresh ? { ...host.catalogue(), runtimes: [{ ...codex, models }] } : host.catalogue() });
+  const { result } = host.renderRuntime();
+  await act(async () => { await result.current.rescan(); });
+  expect(result.current.agents.find(agent => agent.id === 'codex')?.models).toEqual(models);
+});
+
+// Switching to local takes the first restricted CLI even when it is unavailable.
+it.fails('R19 prefers an available restricted CLI when switching out of API mode', async () => {
+  const host = await fixture({ runtimes: [offline, codex, ...sampleRuntimes] });
+  const { result } = host.renderRuntime();
+  await act(async () => { result.current.changeMode('local'); });
+  expect(host.saved()).toEqual(local);
+});
+
+it('R20 keeps the sandbox picker unselected when the available CLI has no advertised model', async () => {
+  const host = await fixture({ settings: sandbox, runtimes: [{ ...codex, models: [] }] });
+  const { result } = host.renderRuntime();
+  await act(async () => {});
+  expect(result.current.selection).toEqual({ agentId: 'om-runtime:unselected' });
+  expect(host.saved()).toEqual(sandbox);
+});
+
+it('R21 presents the runtime effort options for an unavailable CLI without models', async () => {
+  const host = await fixture({
+    settings: { ...local, runtimeId: 'opencode', model: 'unavailable', effort: 'default' },
+    runtimes: [{ ...offline, name: 'OpenCode', models: [] }],
+  });
+  const { result } = host.renderRuntime();
+  expect(result.current.effortOptions).toEqual([{ id: 'default', label: 'Default' }]);
+  expect(result.current.effort).toBe('default');
+});
+
+it('R22 keeps the current effort when API mode is selected again', async () => {
+  const settings = { ...connected, effort: 'high' };
+  const host = await fixture({ settings });
+  const { result } = host.renderRuntime();
+  await act(async () => { result.current.changeMode('api'); });
+  expect(host.saved()).toEqual(settings);
+});
