@@ -102,6 +102,17 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
  });
 });
 
+it.each([{ locale: 'es', instruction: '\n\nReply in español unless the operator explicitly asks for another reply language. Use español for any approval explanation.' }, { locale: 'en', instruction: '\n\nReply in English unless the operator explicitly asks for another reply language. Use English for any approval explanation.' }, { locale: undefined, instruction: '' }] as const)(
+ 'adds the reply language to the CLI prompt prefix for $locale', async ({ locale, instruction }) => {
+  const f = await cliFixture({ adapter: 'structural' });
+  if (locale) Object.assign(f.context, { locale });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   expect(f.prompts).toEqual(['Use OM tools.' + instruction + '\n\nuser: ' + f.request.prompt]);
+   await f.emitText({ text: 'offline result' }); await f.finish(); await f.ended;
+  } finally { await f.close(); }
+ });
+
 it('authenticates inventory before touching its query and admits only a bounded refresh boolean', async () => {
  const f = await cliFixture({ adapter: 'structural' }); const inventory = vi.fn(async () => ({ ok: true as const, value: { runtimes: [], launches: [] } }));
  const credential = { kind: 'service-control' as const, bearer: 'offline-control' };

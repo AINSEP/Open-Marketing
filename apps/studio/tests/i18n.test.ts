@@ -1,0 +1,125 @@
+/** @vitest-environment jsdom */
+import { execFileSync } from 'node:child_process';
+import { URL as FileURL, fileURLToPath } from 'node:url';
+import { I18nProvider } from '@jini-ai/ui';
+import { OM_LOCALES, type Locale } from '@open-marketing/contracts';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, expect, it, vi } from 'vitest';
+import { browserRoutes } from '../src/composition/adapters/browser.js';
+import { createStudioApp } from '../src/composition/index.js';
+import { createSampleStudioApi } from '../src/shared/api/index.js';
+import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
+import { testRuntime } from './support/runtime.js';
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+  window.sessionStorage.clear();
+  document.documentElement.removeAttribute('lang');
+  document.documentElement.removeAttribute('dir');
+});
+
+it('loads every project dictionary and checks key, translation and placeholder parity', () => {
+  const script = fileURLToPath(new FileURL('../../../development/scripts/i18n-check.mjs', import.meta.url));
+  expect(execFileSync(process.execPath, [script], { encoding: 'utf8', timeout: 30_000 })).toMatch(/i18n parity PASS/);
+}, 35_000);
+
+function mountWorkspace({ locale }: { locale: Locale }) {
+  const { runtime } = testRuntime();
+  const api = createSampleStudioApi({ runtime });
+  const write = vi.fn(api.setWorkspaceLanguage!);
+  const root = document.createElement('div');
+  document.body.append(root);
+  window.location.hash = '#settings?tab=language';
+  const app = createStudioApp({ root: createRoot(root), api: { ...api, setWorkspaceLanguage: write }, runtime, browser: browserRoutes({ host: window }), doc: document });
+  return {
+    api, write,
+    async start() {
+      await api.setWorkspaceLanguage!({ locale });
+      await act(async () => app.start());
+    },
+    async stop() {
+      await act(async () => app.stop());
+      root.remove();
+    },
+  };
+}
+
+it.each([
+  { locale: 'en', assistant: 'Assistant', language: 'Language', chat: 'Chat settings', display: 'Display' },
+  { locale: 'es', assistant: 'Asistente', language: 'Idioma', chat: 'Ajustes del chat', display: 'Visualización' },
+] as const)('uses saved $locale for Language settings and chat settings on the first mount', async ({ locale, assistant, language, chat, display }) => {
+  const studio = mountWorkspace({ locale });
+  try {
+    await studio.start();
+    const group = within(screen.getByRole('radiogroup', { name: language }));
+    expect(group.getAllByRole('radio')).toHaveLength(22);
+    expect(group.getAllByRole('radio').map(radio => radio.querySelector('.jini-settings-language-tile-code')?.textContent))
+      .toEqual(OM_LOCALES.map(option => option.code));
+    expect(group.getByRole('radio', { name: new RegExp(locale + '$') }).getAttribute('aria-checked')).toBe('true');
+    expect(document.documentElement.lang).toBe(locale);
+    expect(document.documentElement.dir).toBe('ltr');
+    fireEvent.click(screen.getByRole('button', { name: assistant }));
+    fireEvent.click(screen.getByRole('button', { name: chat }));
+    expect(screen.getByRole('heading', { name: chat })).toBeDefined();
+    expect(screen.getByRole('tab', { name: display })).toBeDefined();
+    expect(studio.write).not.toHaveBeenCalled();
+  } finally { await studio.stop(); }
+}, 30_000);
+
+it('waits for the workspace language before painting and aborts it when Studio stops', async () => {
+  const { runtime } = testRuntime();
+  const api = createSampleStudioApi({ runtime });
+  let signal: AbortSignal | undefined;
+  const deferred = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof api.workspaceLanguage>>>>();
+  api.workspaceLanguage = input => { signal = input.signal; return deferred.promise; };
+  const root = { render: vi.fn(), unmount: vi.fn() };
+  const app = createStudioApp({ root, api, runtime, browser: null });
+  app.start();
+  expect(root.render).not.toHaveBeenCalled();
+  app.stop();
+  expect(signal?.aborted).toBe(true);
+  deferred.resolve({ ok: true, value: { locale: 'ar' } });
+  await deferred.promise;
+  expect(root.render).not.toHaveBeenCalled();
+});
+
+it('updates the live provider and document direction only after the workspace save succeeds', async () => {
+  const studio = mountWorkspace({ locale: 'en' });
+  try {
+    await studio.start();
+    studio.write.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture failure', retryable: true } });
+    await act(async () => { fireEvent.click(screen.getByRole('radio', { name: /العربية/ })); });
+    expect(screen.getByRole('alert').textContent).toContain('Workspace language unavailable.');
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.documentElement.dir).toBe('ltr');
+
+    for (const locale of ['ar', 'fa', 'ur', 'en'] as const) {
+      const label = OM_LOCALES.find(option => option.code === locale)!.label;
+      await act(async () => { fireEvent.click(screen.getByRole('radio', { name: new RegExp(label) })); });
+      expect(document.documentElement.lang).toBe(locale);
+      expect(document.documentElement.dir).toBe(locale === 'en' ? 'ltr' : 'rtl');
+      expect(await studio.api.workspaceLanguage!({})).toEqual({ ok: true, value: { locale } });
+    }
+    expect(screen.queryByRole('alert')).toBeNull();
+  } finally { await studio.stop(); }
+}, 30_000);
+
+it.each([
+  { locale: 'en', title: 'Review tool call', allow: 'Allow', count: 'Count: 2' },
+  { locale: 'es', title: 'Revisar llamada a la herramienta', allow: 'Permitir', count: 'Cantidad: 2' },
+] as const)('renders $locale approval prompts with the original reviewed arguments', async ({ locale, title, allow, count }) => {
+  const { runtime } = testRuntime();
+  const api = createSampleStudioApi({ runtime });
+  const snapshot = await api.snapshot({});
+  if (!snapshot.ok) throw new Error('Expected sample approval cards');
+  const card = { ...snapshot.value.cards[0]!, classification: 'write' as const, arguments: { count: 2 } };
+  render(createElement(I18nProvider, { initialLocale: locale, syncDocumentAttributes: false, children:
+    createElement(ChatApproval, { card, api, runtime, sample: true }) }));
+  expect(screen.getByRole('heading', { name: title })).toBeDefined();
+  expect(screen.getByRole('button', { name: allow })).toBeDefined();
+  expect(screen.getByText(count)).toBeDefined();
+  expect(screen.getAllByText(/"count": 2/)).toHaveLength(2);
+});

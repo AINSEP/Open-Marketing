@@ -13,7 +13,7 @@ type OAuthFlow = {
 };
 
 /** Owners share the same policy approval, browser challenge and cancellable status reads. */
-export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRuntime; pluginId: string; initial?: z.infer<typeof credentialPluginStatusSchema> }): OAuthFlow {
+export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRuntime; pluginId: string; deferStatus?: boolean; initial?: z.infer<typeof credentialPluginStatusSchema> }): OAuthFlow {
   const [cards, setCards] = useState<CredentialCard[]>(required.initial?.credentialCards ?? []);
   const [configured, setConfigured] = useState<boolean | null>(required.initial?.configured ?? null);
   const [guidance, setGuidance] = useState(required.initial?.guidance ?? '');
@@ -107,9 +107,9 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
   } }); };
   useEffect(() => {
     const active = required.runtime.abort(); controller.current = active; lock.current = false;
-    if (!required.initial) void perform({ work: readStatus });
+    if (!required.initial && !required.deferStatus) void perform({ work: readStatus });
     return () => { active.abort(); required.runtime.timers.cancel({ handle: expiry.current }); };
-  }, [required.api, required.runtime, required.pluginId]);
+  }, [required.api, required.runtime, required.pluginId, required.deferStatus]);
   /** Save and clear share one private ingress; fixed notices never reflect supplied fields. */
   const setClient = (input: { client: unknown }): void => { void perform({ work: async () => {
     const signal = controller.current?.signal;

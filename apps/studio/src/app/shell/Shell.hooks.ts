@@ -1,6 +1,8 @@
+import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import type { KitSecretInputProps, UiKit } from "@jini-ai/ui/react-kit";
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
+import { useT } from "@jini-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget } from "@open-marketing/contracts";
@@ -32,11 +34,12 @@ export function useStudioSecretInput({ label, toggleLabels, toggleAttrs, reveale
   return { input, label, reveal, toggleAttrs };
 }
 
-export interface ShellProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly doc?: Document; readonly charts?: { host: StudioChartHost; revision: number } }
-export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
+export interface ShellProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly online?: boolean; readonly reconnectVersion?: number }
+export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {
+  const t = useT();
   const appearance = useAppearance(required.appearance ?? { root: null, storage: null });
   const originalTarget = usePortSnapshot(required.navigation);
   const target = originalTarget === "connections" || originalTarget === "/addons/integrations" ? "/addons/agent-plugins" : originalTarget;
@@ -44,25 +47,10 @@ export function useShell(required: ShellProps) {
     if (originalTarget !== target && required.doc?.defaultView) required.doc.defaultView.location.hash = target;
   }, [originalTarget, target, required.doc]);
   const session: ChatState = usePortSnapshot(required.session);
-  const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
-  const [error, setError] = useState("");
+  const { snapshot, error } = useWorkspaceSnapshot(required);
   const [chatOpen, setChatOpen] = useState(false);
   const sidebar = useSidebar({ ...required, target, chatOpen });
   const headingRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    const controller = required.runtime.abort();
-    const deadline = required.runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(); setError("Workspace request timed out. No external action is implied."); } });
-    const load = async (): Promise<void> => {
-      const result = await required.api.snapshot({ signal: controller.signal });
-      required.runtime.timers.cancel({ handle: deadline });
-      if (controller.signal.aborted) return;
-      if (!result.ok) { setError("Workspace is unavailable. No action has been dispatched."); return; }
-      const parsed = parseStudioSnapshot({ input: result.value });
-      if (!parsed.ok) { setError("Workspace data could not be safely displayed."); return; }
-      setSnapshot(parsed.value); required.session.hydrate({ input: parsed.value });
-    };
-    void load(); return () => { controller.abort(); required.runtime.timers.cancel({ handle: deadline }); };
-  }, [required.api, required.runtime, required.session]);
   useEffect(() => {
     headingRef.current?.focus();
     required.navigation.rendered({ target: originalTarget });
@@ -75,7 +63,35 @@ export function useShell(required: ShellProps) {
   const route = { target };
   const addonTarget: AddonNavigationTarget | null = isAddonTarget(route) ? route.target : null;
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
-  return { target, addonTarget, canvasTarget, snapshot, session, error, chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: ROUTES[target], workspace: workspaceLabel({ value: snapshot?.workspace }), connection: connectionLabels({ snapshot, error }), chatAvailable: snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
+  const page = ROUTES[target];
+  const connection = connectionLabels({ snapshot, error, online: required.online });
+  return { target, addonTarget, canvasTarget, snapshot, session, error: t(error), chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
+
+}
+
+/** Refresh workspace data after a new stream attachment while keeping the open conversation intact. */
+function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "session" | "reconnectVersion">) {
+  const { api, runtime, session, reconnectVersion } = required;
+  const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
+  const [error, setError] = useState("");
+  const hydrated = useRef<ChatSession | null>(null);
+  useEffect(() => {
+    const controller = runtime.abort();
+    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(); setError("Workspace request timed out. No external action is implied."); } });
+    const load = async (): Promise<void> => {
+      const result = await api.snapshot({ signal: controller.signal });
+      runtime.timers.cancel({ handle: deadline });
+      if (controller.signal.aborted) return;
+      if (!result.ok) { setError("Workspace is unavailable. No action has been dispatched."); return; }
+      const parsed = parseStudioSnapshot({ input: result.value });
+      if (!parsed.ok) { setError("Workspace data could not be safely displayed."); return; }
+      setError(""); setSnapshot(parsed.value);
+      if (hydrated.current === session) return;
+      hydrated.current = session; session.hydrate({ input: parsed.value });
+    };
+    void load(); return () => { controller.abort(); runtime.timers.cancel({ handle: deadline }); };
+  }, [api, runtime, session, reconnectVersion]);
+  return { snapshot, error };
 }
 
 /** Rail preference is device-local, best effort; a malformed value means expanded. */
@@ -88,6 +104,7 @@ function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
  * Fixed navigation is linear in 12 links; there is no registry or routing ownership change.
  */
 function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean }) {
+  const t = useT();
   const storage = required.appearance?.storage ?? null;
   const [rail, setRail] = useState(() => readRail({ storage }));
   const compact = useCompactDock(required);
@@ -106,14 +123,16 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   }, [storage, rail]);
   useSidebarEmptyClickToggle({ doc: required.doc, matchMedia: required.appearance?.matchMedia, navId: "studio-sidebar", toggleRail });
   const groups: readonly NavGroup[] = NAV_GROUPS.map(group => ({
-    label: group.label, id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
+    label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
-    links: group.targets.map(route => ({ target: route, ...ROUTES[route], active: route === required.target,
+    links: group.targets.map(route => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target,
+      title: effectiveRail ? t(ROUTES[route].label) : undefined,
       onClick: navigationClick({ target: route, navigation: required.navigation }),
     })),
   }));
-  return { rail: effectiveRail, toggleRail, groups, groupLabel: NAV_GROUPS.find(group => group.targets.includes(required.target))?.label,
-    toggleLabel: effectiveRail ? "Expand sidebar" : "Collapse sidebar" };
+  const group = NAV_GROUPS.find(group => group.targets.includes(required.target));
+  return { rail: effectiveRail, toggleRail, groups, groupLabel: group && t(group.label),
+    toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
 }
 
 /** Add-on and appearance hash links use the controller's validated browser-listen path.
@@ -129,14 +148,15 @@ function navigationClick(required: { target: StudioNavigationTarget; navigation:
   };
 }
 
-function workspaceLabel(required: { value?: string }): string {
+function workspaceLabel(required: { value?: string }): string | undefined {
   const label = required.value?.trim();
-  if (!label || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(label)) return "My workspace";
+  if (!label || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(label)) return undefined;
   return label;
 }
 
 /** Snapshot access is the only connection claim; it does not assert agent/vendor readiness. */
-function connectionLabels(required: { snapshot: StudioSnapshot | null; error: string }) {
+function connectionLabels(required: { snapshot: StudioSnapshot | null; error: string; online?: boolean }) {
+  if (required.online === false) return { state: "loading", badge: "Reconnecting", sidebar: "Reconnecting to server" };
   if (required.error) return { state: "unavailable", badge: "Unavailable", sidebar: "Server unavailable" };
   if (!required.snapshot) return { state: "loading", badge: "Connecting", sidebar: "Connecting to server" };
   const labels = {

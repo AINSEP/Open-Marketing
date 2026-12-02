@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { describe, expect, it, vi } from 'vitest';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
-import type { Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
+import type { Locale, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import { createModelRuntime, type ModelClient } from '../src/runtime/model.js';
 import { createOmModelClient } from '../src/om-client/index.js';
@@ -76,7 +76,7 @@ async function gatewayRequest(required: { incoming: IncomingMessage; outgoing: S
 }
 
 /** Jini -> OM-shaped gateway fixture, with actual tool-result feedback and abort propagation. */
-async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean }) {
+async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale }) {
     const controller = new AbortController();
     const upstreamRequests: { url: string; headers: Readonly<Record<string, string>>; body: string; signal: AbortSignal }[] = [];
     const agentRequests: { url: string; apiKey: string; body: string }[] = [];
@@ -108,7 +108,7 @@ async function fixture(required: { transport: 'memory' | 'http'; blocked?: boole
     const client: ModelClient = { brokerBaseUrl, system: 'Use OM tools.',
         tools: [{ name: 'om_campaigns_get', description: 'Read campaign', effects: ['read'], inputSchema: { type: 'object', properties: { campaignId: { type: 'string' } } } }],
         deadline: () => ({ signal: controller.signal, dispose() {} }),
-        async load() { return { ok: true, value: { settings: { mode: 'model', provider: 'acme-models', model: 'claude-sonnet-5-5', connectionId: 'connection' }, protocol: 'anthropic', messages: [] } }; },
+        async load() { return { ok: true, value: { settings: { mode: 'model', provider: 'acme-models', model: 'claude-sonnet-5-5', connectionId: 'connection' }, protocol: 'anthropic', messages: [], ...(required.locale ? { locale: required.locale } : {}) } }; },
         async publish({ event }) { published.push(event); return { ok: true, value: undefined }; },
         async executeTool({ call }) { executions.push(call); return { ok: true, value: required.pending ? { status: 'pending', operationId: call.operationId } : { status: 'completed', output: { campaignId: 'campaign', state: 'paused' } } }; },
     };
@@ -153,6 +153,16 @@ for (const transport of ['memory', 'http'] as const) describe('model runtime / '
         } finally { await f.dispose(); }
     });
 });
+
+it.each([{ locale: 'es', instruction: '\n\nReply in español unless the operator explicitly asks for another reply language. Use español for any approval explanation.' }, { locale: 'en', instruction: '\n\nReply in English unless the operator explicitly asks for another reply language. Use English for any approval explanation.' }, { locale: undefined, instruction: '' }] as const)(
+ 'adds the reply language to the model system message for $locale', async ({ locale, instruction }) => {
+  const f = await fixture({ transport: 'memory', locale });
+  try {
+   value({ result: await f.runtime.startRun(run({})) });
+   await vi.waitFor(() => expect(f.upstreamRequests).toHaveLength(2));
+   expect(JSON.parse(f.upstreamRequests[0].body).system).toBe('Use OM tools.' + instruction);
+  } finally { await f.dispose(); }
+ });
 
 it('includes clearly fenced document text in the current API turn within the broker limit', async () => {
     const f = await fixture({ transport: 'http' });

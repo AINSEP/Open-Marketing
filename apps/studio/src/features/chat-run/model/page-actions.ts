@@ -76,6 +76,7 @@ export function bindPageActions(required: {
     onVoided(required: { runId: string; status: 'cancelled' | 'interrupted' }): void;
     onSurface(required: { input: unknown }): void;
     onError(required: { error: unknown }): void;
+    onConnection?(required: { online: boolean }): void;
 }): FrontendSessionBridge & { sessionId(): string | undefined } {
     let sessionId: string | undefined;
     let currentSource: ReturnType<FrontendSessionBridgeArgs['openStream']> | undefined;
@@ -94,14 +95,21 @@ export function bindPageActions(required: {
                 const frame: unknown = JSON.parse(event.data);
                 const accepted = checkedFrontendFrame({ input: frame, sessionId, run: required.currentRun() });
                 if (!accepted.ok) { event.stopImmediatePropagation(); required.onError({ error: new Error(accepted.reason) }); return; }
-                if (accepted.type === 'attached') sessionId = accepted.sessionId;
+                if (accepted.type === 'attached') {
+                    sessionId = accepted.sessionId;
+                    required.onConnection?.({ online: true });
+                }
                 if (accepted.type === 'bound') required.onBound(accepted.binding);
                 if (accepted.type === 'voided') required.onVoided(accepted.binding);
                 if (accepted.type === 'surface') required.onSurface({ input: frame });
                 if (mcpUiSurfaceFrameSchema.safeParse(frame).success) event.stopImmediatePropagation();
             } catch { event.stopImmediatePropagation(); required.onError({ error: new Error('Invalid frontend frame') }); }
         });
-        source.addEventListener('error', () => { if (currentSource === source) sessionId = undefined; });
+        source.addEventListener('error', () => {
+            if (currentSource !== source) return;
+            sessionId = undefined;
+            required.onConnection?.({ online: false });
+        });
         return source;
     } };
     const bridge = createFrontendSessionBridge(transport, {
