@@ -4,6 +4,7 @@ import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, Provide
 import { cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
 import type { AppError, AssistantContext, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
+import { replyLanguage } from './reply-language.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
 export type { ModelClient } from '../ports.js';
@@ -135,7 +136,8 @@ async function performModelTurn(required: Turn): Promise<void> {
     const current = { role: 'user' as const, content: state.request.prompt, ...(required.context.images?.length ? { images: required.context.images } : {}) };
     const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
-    const system = deps.client.system;
+    const language = replyLanguage(required.context);
+    const system = language ? [deps.client.system, language].filter(Boolean).join('\n\n') : deps.client.system;
     if (required.documents?.length) {
         const budget = modelBrokerMaxBytes - 256 * 1024 - Buffer.byteLength(JSON.stringify({ messages, tools, system }));
         current.content += inlineDocuments({ documents: required.documents, budget });
