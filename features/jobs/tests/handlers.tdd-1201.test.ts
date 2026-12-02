@@ -202,8 +202,8 @@ describe("handler dispatch outcomes", () => {
         expect(ledger).toEqual(["operation"]);
     });
 
-    // Claim dispatch detaches handleClaim from its handler, so methods that use this fail.
-    it.fails("H07 binds a claim-owner method to its handler receiver", async () => {
+    // Regression: claim dispatch calls handleClaim on its handler, so methods that use this keep their receiver.
+    it("H07 binds a claim-owner method to its handler receiver", async () => {
         const registry = createJobHandlerRegistry({});
         const { handler, ledger } = attemptHandler();
         const receiver: JobHandler = {

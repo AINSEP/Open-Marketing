@@ -124,7 +124,14 @@ async function reconcileEvidence(required: { dependencies: CampaignDependencies;
   const parsed = parseBoundary({ schema: readbackSchema, input: read.value });
   if (!parsed.ok) return parsed;
   if (parsed.value.state.campaignId !== campaignId) return fail({ code: "conflict", message: "Readback campaign mismatch" });
-  return recordEvidence({ dependencies: ports, context, job, readback: parsed.value }, optional);
+  const readback = coveredReadback({ readback: parsed.value, creativeCount: record.value.draft.creativeIds.length });
+  return recordEvidence({ dependencies: ports, context, job, readback }, optional);
+}
+/** A vendor "complete" flag cannot vouch for missing entities: the created hierarchy must hold the campaign,
+ * at least one ad set and one ad per creative, or the readback stays partial. @complexity O(1). */
+function coveredReadback(required: { readback: CampaignReadback; creativeCount: number }): CampaignReadback {
+  const covered = required.readback.hierarchy.length >= 2 + required.creativeCount;
+  return covered ? required.readback : { ...required.readback, complete: false };
 }
 async function recordEvidence(required: { dependencies: CampaignDependencies; context: CallContext; job: CampaignJob; readback: CampaignReadback }, optional?: CallOptions): Promise<Outcome<LaunchReceipt>> {
   const { dependencies: ports, context, job, readback } = required;

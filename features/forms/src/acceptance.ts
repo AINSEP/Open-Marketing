@@ -16,19 +16,21 @@ export function acceptFormSubmission(required: {
 }, optional?: CallOptions): Promise<Outcome<{ subjectId: string }>> {
   return formsBoundary({ work: async () => {
     unwrap({ outcome: checkContext(required, optional) });
-    unwrap({ outcome: parseBoundary({ schema: idSchema, input: required.submissionId }) });
-    unwrap({ outcome: parseBoundary({ schema: idSchema, input: required.publicationId }) });
-    const saved = unwrap({ outcome: await required.publications.find(required, optional) });
+    const { context } = required;
+    const submissionId = unwrap({ outcome: parseBoundary({ schema: idSchema, input: required.submissionId }) });
+    const publicationId = unwrap({ outcome: parseBoundary({ schema: idSchema, input: required.publicationId }) });
+    const workspaceId = context.scope.workspaceId;
+    const saved = unwrap({ outcome: await required.publications.find({ context, publicationId }, optional) });
     if (!saved) return deny({ code: "unavailable", message: "Acceptance publication unavailable" });
-    const publication = unwrap({ outcome: parsePublication({ value: saved, context: required.context }) });
-    if (publication.publicationId !== required.publicationId) return deny({ code: "conflict", message: "Acceptance publication mismatch" });
+    const publication = unwrap({ outcome: parsePublication({ value: saved, context }) });
+    if (publication.publicationId !== publicationId) return deny({ code: "conflict", message: "Acceptance publication mismatch" });
     return required.unitOfWork.transaction({ work: async ({ session }): Promise<Outcome<{ subjectId: string }>> => {
-      const savedSubmission = await required.submissions.findById({ workspaceId: required.context.scope.workspaceId, id: required.submissionId });
+      const savedSubmission = await required.submissions.findById({ workspaceId, id: submissionId });
       if (!savedSubmission) return deny({ code: "unavailable", message: "Acceptance submission unavailable" });
       const submission = unwrap({ outcome: parseBoundary({ schema: submissionRecordSchema, input: savedSubmission }) });
-      if (submission.id !== required.submissionId || submission.workspaceId !== required.context.scope.workspaceId || submission.formDefinitionId !== publication.formDefinitionId) return deny({ code: "conflict", message: "Acceptance submission mismatch" });
+      if (submission.id !== submissionId || submission.workspaceId !== workspaceId || submission.formDefinitionId !== publication.formDefinitionId) return deny({ code: "conflict", message: "Acceptance submission mismatch" });
       const data = unwrap({ outcome: acceptanceData({ publication, data: submission.data }) });
-      const result = unwrap({ outcome: await required.acceptance.accept({ context: required.context, submissionId: required.submissionId, publicationId: publication.publicationId, ...data, session }, optional) });
+      const result = unwrap({ outcome: await required.acceptance.accept({ context, submissionId, publicationId: publication.publicationId, ...data, session }, optional) });
       const subjectId = unwrap({ outcome: parseBoundary({ schema: idSchema, input: result.subjectId }) });
       return { ok: true, value: { subjectId } };
     } });

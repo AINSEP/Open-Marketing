@@ -211,8 +211,8 @@ describe("sealed credential broker", () => {
     expect(await pending).toEqual({ ok: true, value: h.record.secret });
   });
 
-  // A terminal response for an obsolete refresh marks a concurrently installed version reconnect_required.
-  it.fails("preserves a newer credential when an obsolete refresh is rejected", async () => {
+  // Regression: a terminal response for an obsolete refresh is fenced to its version and cannot mark a concurrently installed version reconnect_required.
+  it("preserves a newer credential when an obsolete refresh is rejected", async () => {
     const h = await setup();
     const settled = Promise.withResolvers<void>();
     const entered = Promise.withResolvers<void>();

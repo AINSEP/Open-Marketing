@@ -20,7 +20,16 @@ export async function checkIntent(required: { dependencies: CampaignDependencies
   if (!bound.ok) return bound;
   const creation = await checkCreationForIntent({ dependencies: ports, context, job, record: record.value }, optional);
   if (!creation.ok) return creation;
-  return checkCreativeSet({ assets: ports.assets, context, creativeIds: record.value.draft.creativeIds, creativeDigest: record.value.draft.creativeDigest }, optional);
+  const creatives = await checkCreativeSet({ assets: ports.assets, context, creativeIds: record.value.draft.creativeIds, creativeDigest: record.value.draft.creativeDigest }, optional);
+  if (!creatives.ok) return creatives;
+  // The awaited reads can outlast the flight; recheck the deadline at the current time.
+  return flightLive({ job, now: ports.clock.now({}) });
+}
+/** A launch flight must still be live at the given time; creation has no flight. @complexity O(1). */
+function flightLive(required: { job: CampaignJob; now: number }): Outcome<void> {
+  const { job, now } = required;
+  if (job.intent.kind === "launch" && job.intent.proposal.arguments.flight.window.end <= now) return fail({ code: "expired", message: "Flight ended before dispatch" });
+  return success({ value: undefined });
 }
 /** Launches also require the matching creation job's verified completion. */
 async function checkCreationForIntent(required: { dependencies: CampaignDependencies; context: CallContext; job: CampaignJob; record: CampaignRecord }, optional?: CallOptions): Promise<Outcome<void>> {
@@ -40,8 +49,7 @@ function intentForRecord(required: { job: CampaignJob; record: CampaignRecord; n
   const valid = proposalForRecord({ record, proposal: job.intent.proposal });
   if (!valid.ok) return valid;
   if (record.receipt.observedState !== "paused") return fail({ code: "conflict", message: "Launch requires current paused evidence" });
-  if (job.intent.proposal.arguments.flight.window.end <= now) return fail({ code: "expired", message: "Flight ended before dispatch" });
-  return success({ value: undefined });
+  return flightLive({ job, now });
 }
 
 /** Select the campaign identity from the discriminated immutable intent. */

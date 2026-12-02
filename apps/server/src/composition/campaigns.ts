@@ -142,7 +142,7 @@ function sandboxCampaignBackend(required: { repo: CampaignRepoPort; clock: Clock
             if (!record.ok) return record;
             if (!record.value) return localFailure({ message: 'Sandbox campaign unavailable' });
             return { ok: true, value: { state: { campaignId: input.campaignId, state: 'paused', observedAt: required.clock.now({}), providerReference: 'sandbox:' + input.campaignId },
-                hierarchy: [{ entityId: input.campaignId, state: 'paused' }], complete: true, operationId: record.value.draft.operationId } };
+                hierarchy: [{ entityId: input.campaignId, state: 'paused' }, { entityId: input.campaignId + '/ad-set', state: 'paused' }, ...record.value.draft.creativeIds.map(id => ({ entityId: input.campaignId + '/ad/' + id, state: 'paused' as const }))], complete: true, operationId: record.value.draft.operationId } };
         } };
 }
 /** Real campaign service and repository, single durable jobs outbox, explicit local fixture ports.

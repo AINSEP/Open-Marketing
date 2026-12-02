@@ -1,4 +1,4 @@
-import type { CallContext, ClockPort, IdPort } from "@open-marketing/contracts";
+import type { CallContext, ClockPort, IdPort, Outcome } from "@open-marketing/contracts";
 import { captureSchema, failure, parseInput, stageSchema, validAttribution } from "./schemas.js";
 import type { LeadStageEvent } from "./schemas.js";
 import type { LeadsRepoPort, LeadsService } from "./ports.js";
@@ -26,7 +26,7 @@ export function createLeadsService(required: { repo: LeadsRepoPort; clock: Clock
       const parsed = parseInput({ schema: stageSchema, input }, options);
       if (!parsed.ok) return parsed;
       const value = parsed.value;
-      const loaded = await repo.get({ context: value.context, leadId: value.leadId }, options);
+      const loaded = await contained({ work: () => repo.get({ context: value.context, leadId: value.leadId }, options) });
       if (!loaded.ok) return loaded;
       if (!loaded.value) return failure({ code: "unavailable" });
       const current = loaded.value;
@@ -39,6 +39,14 @@ export function createLeadsService(required: { repo: LeadsRepoPort; clock: Clock
     purgeSubject: (input, options) => repo.purgeSubject(input, options),
     readCohort: (input, options) => repo.readCohort(input, options),
   };
+}
+/** Keep a thrown storage dependency inside the typed Outcome boundary as a redacted unavailable failure. */
+async function contained<T>(required: { work: () => Promise<Outcome<T>> }): Promise<Outcome<T>> {
+  try {
+    return await required.work();
+  } catch {
+    return failure({ code: "unavailable" });
+  }
 }
 /** Bounded ID-only audit evidence from the authenticated context; no I/O. */
 function evidence(required: { context: CallContext }) {

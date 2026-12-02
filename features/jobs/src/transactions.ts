@@ -3,6 +3,7 @@ import { idSchema } from "@open-marketing/contracts";
 import type { DomainIntentTransactionPort, JobRequest, JobReceipt } from "./types.js";
 import { prepareJob, storeFailure } from "./repository.js";
 import { enqueueSqlJob } from "./sql-queries.js";
+import { storeError } from "./sql.js";
 import { jobFailure } from "./errors.js";
 import { decodeJob } from "./schema.js";
 /** A feature adapts its domain intent write to this same-session callback. No external effects are permitted here.
@@ -39,7 +40,8 @@ export function createDomainIntentTransaction(required: { database: UnitOfWork; 
                     return { ok: true, value: receipt } as const;
                 } });
             } catch (error) {
-                return storeFailure({ error });
+                // The transaction owner wraps body throws after rollback; restore the typed store error (e.g. capacity).
+                return storeFailure({ error: storeError({ error }) ?? error });
             }
         },
     };

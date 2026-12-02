@@ -182,8 +182,8 @@ describe("SQLite domain intent transaction contract", () => {
         expect(persisted(fixture)).toEqual(pendingRows({ id: "id00001", availableAt: 21 }));
     });
 
-    // The transaction discards the capacity error after rollback and reports retryable unavailability.
-    it.fails("X09a refuses an over-capacity intent while preserving the existing job and domain row", async () => {
+    // Regression: the domain-intent transaction restores the typed capacity error after rollback instead of reporting retryable unavailability.
+    it("X09a refuses an over-capacity intent while preserving the existing job and domain row", async () => {
         const fixture = setup({ maxJobs: 1 });
         expect(await fixture.port.commit(input)).toEqual(firstReceipt);
         const refused = await fixture.port.commit({ ...input, intentId: "intent-capacity", job: { ...job, idempotencyKey: "key-capacity" } });

@@ -93,7 +93,8 @@ export function createJobHandlerRegistry(required: { maxHandlers?: number; maxAc
             const handleClaim = binding?.handler.handleClaim;
             if (!handleClaim) return { ok: true, value: null };
             return runBinding({ binding, optional, work: async () => {
-                const result = await handleClaim({ ...input, ...parsed.value }, optional);
+                // Call as a method so a claim owner keeps its handler receiver (`this`).
+                const result = await handleClaim.call(binding!.handler, { ...input, ...parsed.value }, optional);
                 return result.ok ? { ok: true, value: { settled: result.value } } : result;
             } });
         },

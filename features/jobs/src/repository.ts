@@ -57,12 +57,15 @@ export function createJobRepository(required: { outbox: ManagedOutboxStore; cloc
         async enqueue(input, optional): Promise<Outcome<JobReceipt>> {
             if (optional?.signal?.aborted) return jobFailure({ code: "cancelled", message: "Enqueue cancelled" });
             let pending: OutboxJob;
-            try { pending = prepareJob({ ...input, ...required }); }
-            catch { return jobFailure({ code: "invalid_input", message: "Invalid job request" }); }
+            let operationId: string;
+            try {
+                pending = prepareJob({ ...input, ...required });
+                operationId = decodeJob(pending).operationId;
+            } catch { return jobFailure({ code: "invalid_input", message: "Invalid job request" }); }
             try {
                 const result = await required.outbox.enqueue(pending);
                 if (result.kind === "conflict") return jobFailure({ code: "conflict", message: "Idempotency key already binds another request" });
-                return { ok: true, value: { jobId: result.job.id, operationId: input.job.operationId, status: result.kind === "inserted" ? "enqueued" : "existing" } };
+                return { ok: true, value: { jobId: result.job.id, operationId, status: result.kind === "inserted" ? "enqueued" : "existing" } };
             } catch (error) { return storeFailure({ error }); }
         },
         async claim(input, optional): Promise<Outcome<ClaimedJob | null>> {
