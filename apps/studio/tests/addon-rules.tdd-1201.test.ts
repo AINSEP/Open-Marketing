@@ -56,8 +56,8 @@ it('R6 supplies capability guidance for rollout-only descriptions', () => {
   }
 });
 
-// A rollout sentence in the middle removes the separator between the surrounding capability statements.
-it.fails('R7 keeps the remaining capability sentences separate when removing rollout text', () => {
+// Regression: a rollout sentence in the middle removed the separator between the surrounding capability statements.
+it('R7 keeps the remaining capability sentences separate when removing rollout text', () => {
   expect(addonDescription({ description: 'Read reports. Wiring pending on host. Keep consent enabled.' }))
     .toBe('Read reports. Keep consent enabled.');
 });
