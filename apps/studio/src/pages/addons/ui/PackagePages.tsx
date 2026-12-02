@@ -101,7 +101,7 @@ function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspe
   const files = props.inspection;
   const modal = usePackageModal();
   return <div ref={modal.ref} onKeyDown={modal.keyDown}>
-    <PreviewModalShell className="package-files-modal" title={t('{name} package files', { name: files.addon!.name })} onClose={files.close} views={[{ id: 'files', label: t('Package files'), custom:
+    <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: files.addon!.name })} onClose={files.close} views={[{ id: 'files', label: t('Package files'), custom:
       <div className="package-file-browser">
         <nav aria-label={t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}
           <p className="muted">{t('Private files are hidden.')}</p>

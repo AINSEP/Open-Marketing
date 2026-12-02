@@ -1,3 +1,4 @@
+import { useI18n, useT, type I18nContextValue } from '@jini-ai/ui';
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
@@ -12,7 +13,7 @@ import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBound
 import type { AddonSummary } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
-import { redactChatText, usageEvents, sampleReplyUsage } from '../../features/chat-run/index.js';
+import { localizedChatTransport, redactChatText, usageEvents, sampleReplyUsage } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { isSafeUiValue } from '../../shared/api/index.js';
 import { ChatApproval } from './ChatApproval.js';
@@ -40,9 +41,9 @@ export interface OMChatPaneModel {
   readonly keys: { open: boolean; show(): void; close(): void };
   readonly settings: Omit<ReturnType<typeof useChatSettingsDialog>, 'show'> & { show: () => void };
   readonly displaySections: readonly ChatSettingsSection[];
-  readonly selectedPlugins: readonly { id: string; label: string; remove: () => void }[];
+  readonly selectedPlugins: readonly { id: string; label: string; removeLabel: string; remove: () => void }[];
   readonly serverEffort: { options: readonly { id: string; label: string }[]; value: string; change: import('react').ChangeEventHandler<HTMLSelectElement>; disabled: boolean } | null;
-  readonly navigationText: string; readonly modeText: string; readonly statusNotice: string; readonly attachmentNotice: string;
+  readonly secureText: string; readonly navigationText: string; readonly modeText: string; readonly statusNotice: string; readonly attachmentNotice: string;
 }
 /** Jini's real + menu is its discovery menu; its plusMenuItems slot only draws buttons in the composer row. */
 const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
@@ -71,6 +72,9 @@ export function useStudioSecretReveal(required: SecretRevealRequired, optional?:
  * @complexity O(messages + add-ons), bounded by the session and one <=100 add-on page.
  */
 export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartProviderRegistry }): OMChatPaneModel {
+  const t = useT();
+  const currentText = useRef(t);
+  useLayoutEffect(() => { currentText.current = t; }, [t]);
   const state = usePortSnapshot(required.session);
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
   const overlayContainer = () => panelRef.current?.ownerDocument.body ?? null;
@@ -140,22 +144,25 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       maxAttachmentBytes: chatImageMaxBytes, maxAttachmentCount: chatMaxAttachments, maxBatchBytes: chatMaxAttachmentBytes, concurrency: 1,
     }) };
   }, [attachmentApi]);
-  const transport = useMemo<ChatPaneProps['transport']>(() => ({
-    ...required.session.transport,
-    async startRun(input, handlers) {
-      const receipt = await required.session.transport.startRun(input, handlers);
-      for (const attachment of input.attachments ?? []) {
-        if (!quota.refs.delete(attachment)) continue;
-        quota.count--;
-        quota.images -= Number(attachment.kind === 'image');
-      }
-      return receipt;
-    },
-  }), [required.session, quota]);
+  const transport = useMemo<ChatPaneProps['transport']>(() => {
+    const localized = localizedChatTransport({ transport: required.session.transport, t: (key, vars) => currentText.current(key, vars) });
+    return {
+      ...localized,
+      async startRun(input, handlers) {
+        const receipt = await localized.startRun(input, handlers);
+        for (const attachment of input.attachments ?? []) {
+          if (!quota.refs.delete(attachment)) continue;
+          quota.count--;
+          quota.images -= Number(attachment.kind === 'image');
+        }
+        return receipt;
+      },
+    };
+  }, [required.session, quota]);
   const upload: NonNullable<ChatPaneProps['uploadAttachments']> = async (files, options) => {
     if (!uploader) return [];
     setOverLimit(null);
-    validateAttachmentFiles({ files });
+    validateAttachmentFiles({ files, t });
     const count = files.length;
     const images = files.filter(file => !chatDocumentExtension.test(file.name)).length;
     const message = quota.count + count > chatMaxAttachments ? 'Attach at most ten files.'
@@ -179,7 +186,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     signal.addEventListener('abort', release, { once: true });
     try {
       const attachments = await uploader.upload(files, { batchId, signal });
-      if (signal.aborted) throw new Error('Attachment upload cancelled.');
+      if (signal.aborted) throw new Error(t('Attachment upload cancelled.'));
       for (const attachment of attachments) quota.refs.add(attachment);
       return attachments;
     } catch (error) {
@@ -269,9 +276,9 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (event.currentTarget.querySelector('.jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu')) return;
     event.stopPropagation(); draft.toggle();
   };
-  const selectedPlugins = selected.map(addon => ({ id: addon.id, label: addon.name, remove: () => setSelected(current => current.filter(item => item.id !== addon.id)) }));
-  const discoveryGroups = [{ id: 'addons', label: 'Enabled add-ons', items: addons.map(addon => ({ id: addon.id, label: addon.name, insertText: '', kind: addon.kind, description: addon.description })) },
-    { id: 'connections', label: 'Connections', items: [connectAccountItem] }];
+  const selectedPlugins = selected.map(addon => ({ id: addon.id, label: addon.name, removeLabel: t('Remove {name}', { name: addon.name }), remove: () => setSelected(current => current.filter(item => item.id !== addon.id)) }));
+  const discoveryGroups = [{ id: 'addons', label: t('Enabled add-ons'), items: addons.map(addon => ({ id: addon.id, label: addon.name, insertText: '', kind: addon.kind, description: addon.description })) },
+    { id: 'connections', label: t('Connections'), items: [{ ...connectAccountItem, label: t(connectAccountItem.label) }] }];
   const onDiscoverySelect: NonNullable<NonNullable<ChatPaneProps['composerSlots']>['onDiscoverySelect']> = ({ item, source }) => {
     if (item.id === connectAccountItem.id) { window.location.hash = '#/addons/agent-plugins'; return source === 'slash' ? { draft: '' } : {}; }
     const addon = addons.find(candidate => candidate.id === item.id);
@@ -288,7 +295,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     workingDirectoryControlPlacement: 'none', agentPluginsMode: 'off',
     // Typing never waits for CLI discovery or a selection save; the server still checks each send.
     disabled: !required.available || !(runtime.ready || runtime.checking),
-    placeholder: 'Ask the assistant to do something…', toolCallDisplay: display.display.tools, showUsageLine: display.display.done, showThinking: display.display.thinking,
+    placeholder: t('Ask the assistant to do something…'), toolCallDisplay: display.display.tools, showUsageLine: display.display.done, showThinking: display.display.thinking,
     runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
     composerSlots: { discoveryGroups, onDiscoverySelect },
     ...(required.api.attachments && !required.sample ? {
@@ -297,25 +304,28 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     } : {}),
   };
   return { toggle: draft.toggle, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, overlayContainer, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
-    title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || 'Open Marketing assistant',
-    attachmentNotice: overLimit?.quota === quota ? overLimit.message : '',
-    navigationText: navigationText({ state }), statusNotice: statusNotice({ state }), modeText: state.notice === 'Assistant selection could not be saved.' ? state.notice : runtime.notice };
+    title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || t('Open Marketing assistant'),
+    attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
+    secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
 }
 
 /** Check every file before the first POST. Server byte inspection remains authoritative. */
-function validateAttachmentFiles(required: { files: File[] }): void {
+function validateAttachmentFiles(required: { files: File[]; t: I18nContextValue['t'] }): void {
+  const { t } = required;
   required.files.forEach(file => {
     const document = chatDocumentExtension.test(file.name);
-    if (!document && !imageTypes.includes(file.type)) throw new Error('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.');
-    if (!chatAttachmentSchema.shape.name.safeParse(file.name).success || !file.size) throw new Error('Each attachment needs a valid name and at least one byte.');
-    if (document && file.size > chatDocumentMaxBytes) throw new Error('Each document must be 10 MiB or smaller.');
-    if (!document && file.size > chatImageMaxBytes) throw new Error('Each image must be 25 MiB or smaller.');
+    if (!document && !imageTypes.includes(file.type)) throw new Error(t('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.'));
+    if (!chatAttachmentSchema.shape.name.safeParse(file.name).success || !file.size) throw new Error(t('Each attachment needs a valid name and at least one byte.'));
+    if (document && file.size > chatDocumentMaxBytes) throw new Error(t('Each document must be 10 MiB or smaller.'));
+    if (!document && file.size > chatImageMaxBytes) throw new Error(t('Each image must be 25 MiB or smaller.'));
   });
 }
 
 /** Jini's positional callback ABI wraps the session's object-shaped history commands. */
 function useOMChatHistory(required: { state: ChatState; session: ChatSession; busy: boolean; loading: boolean }) {
-  const items = required.state.conversations.map(conversationItem);
+  const t = useT();
+  const item = (conversation: ChatState['conversations'][number]) => conversationItem({ conversation, t });
+  const items = required.state.conversations.map(item);
   const select: ConversationListProps['onSelect'] = id => { if (!required.busy) void required.session.selectConversation({ conversationId: id }); };
   const create: ConversationListProps['onCreate'] = async () => { if (!required.busy) await required.session.newConversation(); };
   const rename: ConversationListProps['onRename'] = async (id, title) => { if (!required.busy) await required.session.renameConversation({ conversationId: id, title }); };
@@ -323,13 +333,16 @@ function useOMChatHistory(required: { state: ChatState; session: ChatSession; bu
     if (required.state.conversationId) await rename(required.state.conversationId, title);
   };
   const remove: ConversationListProps['onDelete'] = async id => { if (!required.busy) await required.session.deleteConversation({ conversationId: id }); };
-  const search: NonNullable<ConversationListProps['onSearch']> = async query => (await required.session.searchConversations({ query })).map(conversationItem);
+  const search: NonNullable<ConversationListProps['onSearch']> = async query => (await required.session.searchConversations({ query })).map(item);
   const title = required.state.activeConversation?.title;
-  const emptyState = required.state.historyStatus === 'failed' ? 'Chat history could not be loaded.'
-    : required.loading && required.state.historyStatus === 'loading' ? 'Loading chat history…' : undefined;
+  const emptyState = required.state.historyStatus === 'failed' ? t('Chat history could not be loaded.')
+    : required.loading && required.state.historyStatus === 'loading' ? t('Loading chat history…') : undefined;
   return { items, select, create, rename, renameActive, remove, search, title: title === 'New chat' ? null : title ?? null, emptyState };
 }
-function conversationItem(item: ChatState['conversations'][number]) { return { id: item.conversationId, title: item.title, updatedAt: item.updatedAt, messageCount: item.messageCount }; }
+function conversationItem({ conversation, t }: { conversation: ChatState['conversations'][number]; t: I18nContextValue['t'] }) {
+  return { id: conversation.conversationId, title: conversation.title === 'New chat' ? t('New chat') : conversation.title,
+    updatedAt: conversation.updatedAt, messageCount: conversation.messageCount };
+}
 /** Share the existing chart host, including its table fallback, across every surface. */
 export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNullable<OMChatPaneProps['charts']> }): OMChatPaneModel {
   const snapshot = useStudioChartProviders(required.charts);
@@ -378,12 +391,13 @@ function statusNotice(required: { state: ChatState }): string {
   const { status, notice, transcriptNotice } = required.state;
   return status === 'unavailable' && notice !== transcriptNotice ? notice : '';
 }
-function navigationText(required: { state: ChatState }): string {
+function navigationText(required: { state: ChatState; t: I18nContextValue['t'] }): string {
+  const { t } = required;
   const result = required.state.navigation;
   if (!result) return '';
-  if (result.status === 'completed') return 'Opened ' + result.target + ' in this browser.';
-  if (result.status === 'failed') return 'Navigation failed: ' + result.error.message;
-  return 'Navigation pending browser acknowledgement.';
+  if (result.status === 'completed') return t('Opened {target} in this browser.', { target: result.target });
+  if (result.status === 'failed') return t('Navigation failed: {reason}', { reason: t(result.error.message) });
+  return t('Navigation pending browser acknowledgement.');
 }
 
 /** Creation-time registration makes the first memoized MessageRow see its slots. Layout-effect
@@ -394,16 +408,29 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: (input, init) => window.fetch(input, init) }, { path: '/api/frontend-sessions/mcp-ui/tool-calls' }),
   }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }, { slotKey: slotIdentity }),
-    required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement('small', { className: 'om-usage-evidence' }, usageEvidence({ data: render.events.at(-1) })) }),
-    required.registry.register({ name: 'om.sample-usage', renderer: () => createElement('small', { className: 'om-usage-evidence' }, 'Sample timing and cost · no vendor call') }),
+    required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement(UsageEvidence, { data: render.events.at(-1) }) }),
+    required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),
     required.registry.register({ name: 'om.surface', renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];
   return () => { dispose.forEach(unregister => unregister()); };
 }
 
-function usageEvidence(required: { data: unknown }): string {
+function SampleUsageEvidence() {
+ const t = useT();
+ return createElement('small', { className: 'om-usage-evidence' }, t('Sample timing and cost · no vendor call'));
+}
+
+function UsageEvidence(required: { data: unknown }) {
+ const { t, locale } = useI18n();
  const parsed = assistantUsageSchema.pick({ costBasis: true, complete: true, totalCostUsdMicros: true }).safeParse(required.data);
  const data = parsed.success ? parsed.data : undefined;
  const text = data?.costBasis === 'reported' ? 'Cost reported by the CLI' : data?.costBasis === 'unavailable' ? 'Cost unknown' : 'Estimated cost / incomplete usage; totals include reported amounts only.';
- const total = data?.totalCostUsdMicros === undefined ? '' : ' · total ' + formatUsageCost({ costUsd: Number(data.totalCostUsdMicros) / 1e6 });
- return text + total + (data?.costBasis !== 'estimated' && data?.complete === false ? ' · Partial total' : '');
+ const total = data?.totalCostUsdMicros === undefined ? '' : t('total {amount}', { amount: usageCost({ locale, micros: data.totalCostUsdMicros }) });
+ const partial = data?.costBasis !== 'estimated' && data?.complete === false ? t('Partial total') : '';
+ return createElement('small', { className: 'om-usage-evidence' }, [t(text), total, partial].filter(Boolean).join(' · '));
+}
+
+function usageCost(required: { locale: string; micros: string }): string {
+ const amount = Number(required.micros) / 1e6;
+ if (required.locale === 'en') return formatUsageCost({ costUsd: amount });
+ return new Intl.NumberFormat(required.locale, { style: 'currency', currency: 'USD', roundingMode: 'ceil' }).format(amount);
 }

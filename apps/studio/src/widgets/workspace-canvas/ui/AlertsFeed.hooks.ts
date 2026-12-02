@@ -35,14 +35,14 @@ type Copy = Pick<ReturnType<typeof useI18n>, 'locale' | 't'>;
 /** Missing cells preserve unsupported vs unavailable; observed zero remains visible. O(1). */
 export function metricText({ value, locale, t }: Copy & { value?: string | null }): string {
   if (value === undefined) return t('Unsupported');
-  return value === null ? t('Unavailable') : new Intl.NumberFormat(locale).format(BigInt(value));
+  return value === null ? t('Unavailable') : locale === 'en' ? value : new Intl.NumberFormat(locale).format(BigInt(value));
 }
 /** Exact six-decimal display for currency micros and platform conversion millionths, without Number rounding. */
 export function scaledMetricText(required: Copy & { value?: string | null }): string {
   if (required.value == null) return metricText(required);
   const digits = required.value.padStart(7, '0');
   const decimal = `${digits.slice(0, -6)}.${digits.slice(-6)}` as Intl.StringNumericLiteral;
-  return new Intl.NumberFormat(required.locale, { maximumFractionDigits: 6 }).format(decimal);
+  return new Intl.NumberFormat(required.locale, { maximumFractionDigits: 6, useGrouping: required.locale !== 'en' }).format(decimal);
 }
 /** Older notices predate the field and show Unavailable, never 0. O(1). */
 export function leadCountText({ value, t, locale }: Copy & { value?: z.infer<typeof leadCountSchema> }): string {
@@ -53,16 +53,18 @@ export function leadCountText({ value, t, locale }: Copy & { value?: z.infer<typ
 type ReportPeriod = { start: string; end: string };
 export function reportingPeriod({ locale, t, days, missingDays }: Copy & { days: ReportPeriod; missingDays: readonly string[] }) {
   const format = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeZone: 'UTC' });
-  return { period: t('{start} to {end} (end exclusive)', { start: format.format(Date.parse(days.start)), end: format.format(Date.parse(days.end)) }),
-    missingDays: missingDays.length ? new Intl.ListFormat(locale, { type: 'unit' }).format(missingDays.map(day => format.format(Date.parse(day)))) : t('None') };
+  const day = ({ value }: { value: string }) => locale === 'en' ? value : format.format(Date.parse(value));
+  return { period: t('{start} to {end} (end exclusive)', { start: day({ value: days.start }), end: day({ value: days.end }) }),
+    missingDays: missingDays.length ? new Intl.ListFormat(locale, { type: 'unit' }).format(missingDays.map(value => day({ value }))) : t('None') };
 }
 
 type ReportObservation = z.infer<typeof weeklySchema>['observations'][number] & { finality?: 'provisional' | 'final' };
 export function observationText({ item, locale, t }: Copy & { item: ReportObservation }) {
   const day = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeZone: 'UTC' });
   const instant = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'long', timeZone: 'UTC' });
-  const vars = { day: day.format(Date.parse(item.day)), freshness: item.freshness === 'fresh' ? t('fresh') : t('stale'),
-    retrieved: instant.format(item.retrievedAt), through: item.finality && item.dataThrough === 0 ? t('unknown') : instant.format(item.dataThrough),
+  const formatInstant = ({ value }: { value: number }) => locale === 'en' ? new Date(value).toISOString() : instant.format(value);
+  const vars = { day: locale === 'en' ? item.day : day.format(Date.parse(item.day)), freshness: item.freshness === 'fresh' ? t('fresh') : t('stale'),
+    retrieved: formatInstant({ value: item.retrievedAt }), through: item.finality && item.dataThrough === 0 ? t('unknown') : formatInstant({ value: item.dataThrough }),
     finality: item.finality === 'final' ? t('final') : t('provisional') };
   const text = item.finality ? t('{day}: {freshness}; {finality}; retrieved {retrieved}; data through {through}', vars)
     : t('{day}: {freshness}; retrieved {retrieved}; data through {through}', vars);

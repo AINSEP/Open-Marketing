@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { register } from 'tsx/esm/api';
+import ts from 'typescript';
 import { supportedLocales } from '../../packages/contracts/src/values/index.ts';
 import { collectKeys, placeholderSignature } from './i18n-sources.mjs';
 import { sourceFiles } from './workspace.mjs';
@@ -19,11 +20,58 @@ const dialogSourceKeys = [
   'Permission changes apply to the next run.',
   'Full CLI access',
   'Turn every capability below on or off at once.',
+  'Send', 'Stop run', 'Sending…', 'Add context', 'Attach files', 'Attaching files…', 'Message draft', 'Rename chat', 'Choose AI runtime', 'Files',
+  '{title} preview', 'Close', 'Fullscreen', 'Exit fullscreen',
 ];
 
-// Reviewed entries have a locale, exact English source key, and reason. No current OM entry
-// is identical to its source. Brands and technical terms should be reviewed one locale at a time.
-const identicalCopy = [];
+// Locale-specific matches are genuine shared spellings, product terms, abbreviations,
+// or templates whose punctuation and localized variables supply the full translation.
+const commonSpellings = {
+  "Assistant": ["fr"],
+  "Audit: {id}": ["de", "id", "it"],
+  "CAC": ["de", "es", "fr", "id", "it", "pl", "pt-BR", "ru"],
+  "Conversions": ["de", "fr"],
+  "Destinations": ["fr"],
+  "Dimensions": ["fr"],
+  "File: {filename}": ["it"],
+  "Impressions": ["fr"],
+  "Leads": ["de", "pt-BR"],
+  "Marketing": ["de", "es", "fr", "hu", "it", "pl", "pt-BR"],
+  "Media": ["id", "it"],
+  "Message": ["fr"],
+  "Messages": ["fr"],
+  "Modern": ["de", "hu", "id", "tr"],
+  "Modern Premium": ["de", "id", "tr"],
+  "Original": ["de", "es", "fr", "pt-BR"],
+  "Original: {reference}": ["de", "es", "pt-BR"],
+  "Plugins": ["es", "pt-BR"],
+  "Revision": ["de"],
+  "Revision {revision} · {name}": ["de"],
+  "Revision {revision} · {status} · {date}": ["de"],
+  "SYSTEM": ["de", "pl"],
+  "Skills": ["de"],
+  "Source": ["fr"],
+  "Spam": ["de", "es", "hu", "id", "it", "pl", "pt-BR", "tr"],
+  "Status": ["de", "id", "pt-BR"],
+  "Status: {status}": ["de", "id", "pt-BR"],
+  "System": ["de"],
+  "Version": ["de", "fr"],
+  "Version {version}": ["de", "fr"],
+  "Violet": ["fr"],
+  "final": ["id", "pt-BR"],
+  "form": ["tr"],
+  "leads": ["pt-BR"],
+  "manual": ["es", "id", "pt-BR"],
+  "plugin": ["es", "id", "it", "pt-BR"],
+  "provisional": ["es"],
+  "total {amount}": ["id"],
+  "{count} segment": ["fr", "pl"],
+  "{count} segments": ["fr"],
+  "{name} ({status})": ["ar", "bn", "de", "es", "fa", "fr", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"],
+  "{source}: {reference}": ["ar", "bn", "de", "es", "fa", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"]
+};
+const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =>
+  locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';
@@ -64,27 +112,39 @@ function localeProblems({ dictionary, locale, keys, allow }) {
   return issues;
 }
 
-async function checkModule({ root, file, sourceKeys, covered, loader }) {
+async function checkModule({ root, file, sourceKeys, covered, loader, allow }) {
   const module = await loader.import(pathToFileURL(join(root, file)).href, import.meta.url);
   const dictionaries = new Set(Object.values(module).filter(value => record({ value }) && Object.keys(value).some(locale => supportedLocales.includes(locale))));
   if (!dictionaries.size) return [`${file}: no locale dictionary exported`];
   const issues = [];
   for (const dictionary of dictionaries) {
-    const result = dictionaryProblems({ dictionary, sourceKeys });
+    const result = dictionaryProblems({ dictionary, sourceKeys }, { allow });
     for (const key of result.keys) covered.add(key);
     issues.push(...result.issues.map(problem => `${file}: ${problem}`));
   }
   return issues;
 }
 
+function readSourceKeys({ source, file, areas, candidates }) {
+  collectKeys({ file, source, areas });
+  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  function visit({ node }) {
+    if (ts.isStringLiteralLike(node)) candidates.add(node.text);
+    ts.forEachChild(node, child => visit({ node: child }));
+  }
+  visit({ node: ast });
+}
+
 function sourceTranslationKeys({ root, files }) {
   const areas = new Map();
+  const candidates = new Set(dialogSourceKeys);
   for (const file of files) {
     if (!/^(apps|packages|features|content)\//.test(file) || /(?:^|\/)(tests?|fixtures)\//.test(file) || file.endsWith('-i18n.ts')) continue;
     if (file.startsWith('content/plugins/') && pluginClientIntegrity({ root, file }).excluded) continue;
-    collectKeys({ file, source: readFileSync(join(root, file), 'utf8'), areas });
+    readSourceKeys({ source: readFileSync(join(root, file), 'utf8'), file, areas, candidates });
   }
-  return new Set([...dialogSourceKeys, ...Array.from(areas.values()).flatMap(keys => Array.from(keys.keys()))]);
+  const required = new Set([...dialogSourceKeys, ...Array.from(areas.values()).flatMap(keys => Array.from(keys.keys()))]);
+  return { required, candidates };
 }
 
 function settingsDictionaryKeys({ root }) {
@@ -97,13 +157,13 @@ async function checkWorkspace({ root }) {
   const files = sourceFiles({ root }).sort();
   const dictionaries = files.filter(file => file.endsWith('-i18n.ts'));
   if (!dictionaries.length) return { dictionaries, issues: ['No *-i18n.ts dictionaries found'] };
-  const sourceKeys = sourceTranslationKeys({ root, files });
+  const { required, candidates } = sourceTranslationKeys({ root, files });
   const covered = settingsDictionaryKeys({ root });
   const loader = register({ namespace: 'om-i18n-check' });
   try {
-    const checks = await Promise.all(dictionaries.map(file => checkModule({ root, file, sourceKeys, covered, loader })
+    const checks = await Promise.all(dictionaries.map(file => checkModule({ root, file, sourceKeys: candidates, covered, loader, allow: identicalCopy })
       .catch(error => [`${file}: ${error.message}`])));
-    const missing = [...sourceKeys].filter(key => !covered.has(key));
+    const missing = [...required].filter(key => !covered.has(key));
     return { dictionaries, issues: [...checks.flat(), ...missing.map(key => `No dictionary covers source key ${JSON.stringify(key)}`)] };
   } finally { await loader.unregister(); }
 }

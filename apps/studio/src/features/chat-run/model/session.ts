@@ -25,6 +25,7 @@ export interface ChatState {
   /** The notice Jini already shows in the transcript, so other surfaces do not repeat it. */
   readonly transcriptNotice?: string;
   readonly secureNotice?: string;
+  readonly secureNoticeVars?: Record<string, string>;
   /** The notice is a refusal: the message was not sent and the draft stays. */
   readonly secureRefused?: boolean;
   readonly navigation: NavigationResult | null;
@@ -150,7 +151,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   const listeners = new Set<() => void>();
   const update = (patch: Partial<ChatState>): void => {
     if (disposed) return;
-    state = { ...state, ...patch };
+    state = { ...state, ...(Object.hasOwn(patch, 'secureNotice') ? { secureNoticeVars: undefined } : {}), ...patch };
     extensions();
     if (holdRender) heldNotify = true; else notify();
   };
@@ -312,7 +313,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       const platform = parsed.data.title.replace(/^Connect\s+/, '');
       const saved = 'My ' + platform + ' token was just saved through the secure path, so do not ask for it again. Verify it with a read and tell me what you find.';
       const text = parsed.data.text.trim() ? saved + ' I also wrote: ' + parsed.data.text.trim() : saved;
-      update({ secureNotice: 'Saved your ' + platform + ' token securely. Checking it now.' });
+      update({ secureNotice: 'Saved your {platform} token securely. Checking it now.', secureNoticeVars: { platform } });
       return { ok: true, value: { text, saved: true } };
     } catch { return secureFailure({ message: 'Token save failed. Your draft is still here. Ask me for the connection card.' }); }
   }
