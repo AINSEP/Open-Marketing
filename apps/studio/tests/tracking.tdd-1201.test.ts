@@ -109,8 +109,8 @@ it('T4 rejects a shape-valid envelope with invalid source and renders the replac
   expect((await screen.findByLabelText<HTMLTextAreaElement>('Installation source')).value).toBe(output.source);
 });
 
-// A setup response from a replaced API stays active and publishes the previous scope's source.
-it.fails('T5 discards a previous API scope’s setup after the scope changes in flight', async () => {
+// Regression: a setup response from a replaced API stayed active and published the previous scope's source.
+it('T5 discards a previous API scope’s setup after the scope changes in flight', async () => {
   const deferred = Promise.withResolvers<Awaited<ReturnType<Tool>>>();
   const { host, view, api } = trackingFixture({ tool: ({ call }) => { checkSetup({ call }); return deferred.promise; } });
   request();
