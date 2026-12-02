@@ -158,8 +158,8 @@ it('rejects malformed ZIP manifest JSON and allows a corrected upload', async ()
     expect(await installPlugin({ upload: zipUpload({ files }) })).toMatchObject({ version: '1.0.0', enabled: false });
 });
 
-// A failed executable restore currently aborts add-on startup before restoring the later healthy plugin.
-it.fails('isolates a broken executable plugin on boot and restores the healthy plugin', async () => {
+// Regression: a failed executable restore must not abort add-on startup before restoring the later healthy plugin.
+it('isolates a broken executable plugin on boot and restores the healthy plugin', async () => {
     const broken = await installPlugin({ upload: zipUpload({ files: pluginFiles({ id: 'a-broken', tool: 'broken_report' }) }) });
     const healthy = await installPlugin({ upload: zipUpload({ files: pluginFiles({ id: 'z-healthy', tool: 'healthy_report' }) }) });
     await enable({ addon: broken });
