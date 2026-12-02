@@ -86,8 +86,8 @@ it('L3 aborts a previous API scope and ignores its late inbox', async () => {
   expect(screen.queryByRole('combobox', { name: 'Stage for submission-1' })).toBeNull();
 });
 
-// A successful inbox read after an API scope change leaves the old scope's error visible.
-it.fails('L4 clears a previous scope error when the replacement inbox loads', async () => {
+// Regression: a successful inbox read after an API scope change left the old scope's error visible.
+it('L4 clears a previous scope error when the replacement inbox loads', async () => {
   const { host, api } = fixture();
   const denied = inboxTool({ output: { ok: false, error: { code: 'forbidden', message: 'Old scope', retryable: false } } });
   const view = render(createElement(LeadsPage, { api: { ...api, tool: denied }, runtime: host.runtime }));
