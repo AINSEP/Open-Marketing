@@ -100,7 +100,7 @@ it('audit failure blocks publication, activation and removal but still closes di
 
 it('completion audit failure reports reconciliation without blind retry', async () => {
     const f = fixture({ audit: { async record(input) { return input.operation.endsWith('.completed') ? { ok: false, error: { code: 'unavailable', message: 'audit failed', retryable: false } } : { ok: true, value: undefined }; } } });
-    expect(await f.service.install({ context, request: { upload } })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringContaining('reconcile') } });
+    expect(await f.service.install({ context, request: { upload } })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringMatching(/reconcile/i) } });
     expect(await f.repo.list({ context })).toHaveLength(1);
 });
 

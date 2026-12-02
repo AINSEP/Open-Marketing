@@ -430,12 +430,14 @@ it('describes destination-specific paused objectives and keeps launch behind exa
     const f = await createFixture({});
     const vendor = vi.fn<typeof fetch>(async () => Response.json({ id: 'fixture-campaign' }));
     const plan = { label: 'fixture-plan' };
+    const review = { state: 'paused', dailyBudget: { currency: 'USD', minorUnits: 100 },
+        window: { start: 100000, end: 200000 }, geography: 'US' };
     const receipt = { status: 'acknowledged', state: 'paused', entityIds: ['fixture-campaign'], references: { campaign: 'fixture-campaign' } };
     try {
         const booted = await f.start({ env: { OM_CAMPAIGN_WRITES: 'paused' }, io: { agentPlugins: { ...f.io.agentPlugins!, fetch: vendor,
             async loadModule() { return {
                 campaignDeploymentPlanSchema: z.strictObject({ label: z.literal(plan.label) }),
-                translateCampaign: () => ({ ok: true, value: plan }),
+                translateCampaign: () => ({ ok: true, value: plan, review }),
                 async deployCampaignPaused(input: CampaignDeploymentRequired) {
                     await input.dependencies.fetch('https://fixture.invalid/campaign', { method: 'POST' });
                     return { ok: true, value: receipt };
@@ -470,10 +472,10 @@ it('describes destination-specific paused objectives and keeps launch behind exa
         const { workspace } = bindServerDatabase({ native, observer: f.observer, context });
         const saved = await createSqlCampaignRepo({ db: workspace }).saveNeutral({ context, campaign: {
             schemaVersion: 2, operationId: 'fixture-draft', name: 'Fixture campaign', objective: 'traffic',
-            schedule: { window: { start: 100000, end: 200000 }, timezone: 'UTC' },
+            schedule: { window: review.window, timezone: 'UTC' },
             audience: { countries: ['US'] }, ads: [{ creativeId: 'fixture-creative', destinationUrl: 'https://fixture.invalid/landing' }],
             creativeDigest: 'a'.repeat(64), targets: [{ pluginId: 'meta-ads', connectionId: 'fixture-connection', accountId: '123',
-                dailyBudget: { currency: 'USD', minorUnits: 100 }, expectedExposure: { currency: 'USD', minorUnits: 200 } }],
+                dailyBudget: review.dailyBudget, expectedExposure: review.dailyBudget }],
         } });
         if (!saved.ok) throw new Error(saved.error.message);
         const operationId = 'grouped-deploy';

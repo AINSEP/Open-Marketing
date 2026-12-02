@@ -186,7 +186,7 @@ it('redacts direct owner run prompts before dispatch', async () => {
 it('keeps readable prefixed IDs in direct owner run prompts but still removes keys', async () => {
     const f = await fixture({ attach: false });
     const prompts: string[] = [];
-    const id = 'neutral-campaign-' + '0123456789abcdef'.repeat(2) + '01234567', key = 'aB9xY7qZ'.repeat(6);
+    const id = 'neutral-campaign-' + '0123456789abcdef'.repeat(2) + '01234567', key = 'sk-proj-' + 'aB9xY7qZ'.repeat(6);
     try {
         const services = { campaigns: createMemoryCampaignRepo({}), confirmations: f.confirmations,
             safety: createMemorySafetyRepo({ clock: f.clock, ids: f.ids, ownerTimezone: 'UTC' }),

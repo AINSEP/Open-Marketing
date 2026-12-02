@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 /** A5 written-only fixtures: real Jini renderer/driver, no model or vendor calls. */
 import { createElement } from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { renderWithStudioUi as render } from './support/render.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createLabCatalog, parseAgentToRendererMessage } from '@jini-ai/protocol/a2ui';
 import { ChatSurfacesProvider } from '@jini-ai/chat/react';
@@ -362,11 +363,13 @@ it('shares one plugin inventory across chart surfaces and refreshes it on revisi
 it('accepts the server binding before the start receipt and cancels its early surface card', async () => {
     const f = browserFixture(); const receipt = Promise.withResolvers<import('@open-marketing/contracts').Outcome<import('../src/shared/api/index.js').StudioRun>>();
     const cancelled: string[] = [];
-    const api: StudioApiPort = { ...f.api, start: async () => receipt.promise,
+    const start = vi.fn(async () => receipt.promise);
+    const api: StudioApiPort = { ...f.api, start,
         async cancel({ runId }) { cancelled.push(runId); return { ok: true, value: { runId, status: 'cancelled' } }; } };
     const session = createChatSession({ api, runtime: f.host.runtime, frontendSessionId: () => 'frontend', frontendBindToken: () => 'fixture-token',
         async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
     const sending = session.send({ text: 'Fixture' });
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     session.receiveFrontendBinding({ runId: 'run', expiresAt: 301000, frontendSessionId: 'frontend' });
     expect(session.currentRun()?.runId).toBe('run'); session.receiveSurface({ input: surface() });
     session.addSurfaceApproval({ runId: 'run', card: { cardId: 'early-card', operationId: 'early-op', argumentsDigest: 'a'.repeat(64), arguments: {},
@@ -399,7 +402,7 @@ for (const scenario of [{ voided: 'cancelled', status: 'cancelled', code: 'cance
         async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
     const events: unknown[] = [], errors: string[] = [], statuses: unknown[] = [];
     await session.transport.startRun({ history: [{ id: 'm', role: 'user', content: 'Fixture' }], signal: new AbortController().signal } as never, {
-        onEvent: (event: unknown) => { events.push(event); }, onToolInputDelta() {}, onError: (error: Error) => { errors.push(error.message); },
+        onEvent: (event: { kind: string }) => { events.push(event); }, onToolInputDelta() {}, onError: (error: Error) => { errors.push(error.message); },
         onCheckpoint: (message: { runStatus?: unknown }) => { statuses.push(message.runStatus); }, onDone() {} } as never);
     session.voidFrontendRun({ runId: 'run', status: scenario.voided });
     const state = session.getSnapshot();

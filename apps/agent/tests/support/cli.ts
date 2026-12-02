@@ -46,6 +46,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   { slowRunThresholdMs: null, terminalRetentionMs: 1, maxTerminalRuns: 32, dropEventsOnEviction: true, onInternalError() {} });
  await lifecycle.rehydrate({});
  const entered = Promise.withResolvers<void>(); const ended = Promise.withResolvers<void>();
+ let launchError: unknown;
  const launches: { command: string; argv: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
  const stopped: number[][] = []; let bridgeClosed = 0; let factories = 0; let prepared = 0;
  const child = Object.assign(new EventEmitter(), { pid: 123456, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
@@ -81,7 +82,13 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   async prepareBridge() { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return bridge; },
   createExecutor(input, options) {
    factories++;
-   if (required.adapter === 'jini') return createAgentExecutor(input, options);
+   if (required.adapter === 'jini') {
+    const executor = createAgentExecutor(input, options);
+    return { ...executor, async run(args, launchOptions) {
+     try { await executor.run(args, launchOptions); }
+     catch (error) { launchError = error; throw error; }
+    } };
+   }
    return { async run(run) {
     input.lifecycle.onCancelRequested({ runId: run.runId, listener: () => {
      stopped.push([child.pid, child.pid + 1]); void input.lifecycle.finish({ runId: run.runId, status: 'cancelled', code: null, signal: null, resumable: false });
@@ -101,7 +108,12 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  };
  const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id-' + ++id }, client, cli });
  return { runtime, cli, client, native, lifecycle, detection, request, context, child, root, home, launches, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
-  entered: entered.promise, ended: ended.promise, deadlineController,
+  get entered() {
+   return Promise.race([entered.promise, ended.promise.then(() => {
+    const payload = publications.at(-1)?.payload;
+    throw new Error('Synthetic CLI run ended before spawn: ' + JSON.stringify(payload), { cause: launchError });
+   })]);
+  }, ended: ended.promise, deadlineController,
   emitNative(input: Parameters<typeof lifecycle.emit>[0]['input']) { return lifecycle.emit({ runId: request.runId, input }); },
   async emitText({ text }: { text: string }) {
    if (required.adapter === 'structural') { await lifecycle.emit({ runId: request.runId, input: { event: 'agent', data: { type: 'text_delta', delta: text } } }); return; }

@@ -19,12 +19,16 @@ const toolsSchema = z.object({ allow: z.array(z.string()).max(100), read: z.arra
 export function projectHostManifest(required: { manifest: Record<string, unknown>; overlay: HostOverlay }): Record<string, unknown> {
   const extensions = z.record(z.string(), z.unknown()).parse(required.manifest.extensions);
   const source = z.object({ credentialCards: z.array(z.record(z.string(), boundedJsonSchema)).max(32),
-    mcpServers: z.record(z.string(), z.object({ tovuAuthMode: z.enum(['oauth', 'none']), tovuDefaultTools: toolsSchema })) }).parse(extensions.tovu);
+    mcpServers: z.record(z.string(), z.union([
+      z.object({ authMode: z.enum(['oauth', 'none']), defaultTools: toolsSchema }),
+      z.object({ tovuAuthMode: z.enum(['oauth', 'none']), tovuDefaultTools: toolsSchema })
+        .transform(server => ({ authMode: server.tovuAuthMode, defaultTools: server.tovuDefaultTools })),
+    ])) }).parse(extensions.jini ?? extensions.tovu);
   const servers = Object.fromEntries(Object.entries(source.mcpServers).map(([id, server]) => [id, {
-    authMode: server.tovuAuthMode, unavailableTools: required.overlay.toolUnavailable, defaultTools: server.tovuDefaultTools,
+    authMode: server.authMode, unavailableTools: required.overlay.toolUnavailable, defaultTools: server.defaultTools,
     argumentConstraints: required.overlay.toolArgumentConstraints,
-    riskHints: Object.fromEntries(server.tovuDefaultTools.allow.map(tool => [tool,
-      required.overlay.toolEffects[tool] ?? (server.tovuDefaultTools.read.includes(tool) ? ['read'] : ['write'])])),
+    riskHints: Object.fromEntries(server.defaultTools.allow.map(tool => [tool,
+      required.overlay.toolEffects[tool] ?? (server.defaultTools.read.includes(tool) ? ['read'] : ['write'])])),
   }]));
   return { ...required.manifest, extensions: { ...extensions, 'io.github.ainsep.openmarketing': {
     hostedMcp: true, admitted: required.overlay.admitted, capabilities: required.overlay.capabilities, servers,

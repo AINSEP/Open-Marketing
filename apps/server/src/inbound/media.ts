@@ -7,7 +7,7 @@ import { localFailure } from '../composition/local-auth.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { ChatMedia } from '../composition/catalog.js';
 
-export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'trash' | 'restore' | 'purge'> & Partial<Pick<ChatMedia, 'readAttachment'>>;
+export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'trash' | 'restore' | 'purge'> & Partial<Pick<ChatMedia, 'readPublishedAttachment'>>;
 type MediaInput = { request: HttpRequest; context: CallContext; media: OwnerMedia };
 
 const listQuerySchema = z.strictObject({ limit: z.coerce.number().pipe(pageQuerySchema.shape.limit).optional(), cursor: idSchema.optional(), status: mediaStatusSchema.optional() });
@@ -38,7 +38,7 @@ export async function listOwnerMedia(required: MediaInput): Promise<HttpResponse
 }
 /** Owner-only content. Documents are forced downloads with the immutable original name. */
 async function content(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
-    const read = required.media.readAttachment ?? required.media.readImage;
+    const read = required.media.readPublishedAttachment ?? required.media.readImage;
     const loaded = await read({ context: required.context, assetId: required.assetId, maxBytes: chatImageMaxBytes, includeTrashed: true }, { signal: required.request.signal });
     if (!loaded.ok) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Attachment unavailable' }) };
     const { record } = loaded.value.asset;
@@ -49,7 +49,9 @@ async function content(required: MediaInput & { assetId: string }): Promise<Http
             'content-security-policy': "default-src 'none'; sandbox", ...(document ? { 'content-disposition': "attachment; filename*=UTF-8''" + filename } : {}) } };
 }
 async function saveDetails(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
-    const details = parseBoundary({ schema: mediaDetailsSchema, input: required.request.body });
+    const body = await required.request.readBody?.({});
+    if (body && !body.ok) return reply({ outcome: body });
+    const details = parseBoundary({ schema: mediaDetailsSchema, input: body ? body.value : required.request.body });
     if (!details.ok) return reply({ outcome: details });
     return replyItem({ outcome: await required.media.updateDetails({ context: required.context, assetId: required.assetId, details: details.value }, { signal: required.request.signal }) });
 }
