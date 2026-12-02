@@ -1,3 +1,5 @@
+import { useT, type I18nContextValue } from '@jini-ai/ui';
+import { interpolate } from '@jini-ai/core/text';
 /** Chart snapshot and actual browser acknowledgements; A2uiSurfaceCard owns interpretation. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -10,6 +12,8 @@ import { a2uiSurfacePayloadSchema, toolCallSchema } from '@open-marketing/contra
 import type { A2uiSurfacePayload, ConfirmationCard, SurfaceAcknowledgement, ToolResult } from '@open-marketing/contracts';
 import { createChartInteractiveRegistry } from '@jini-ai/ui/charts/react';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
+
+const surfaceEnglish: I18nContextValue['t'] = (key, vars = {}) => interpolate({ template: key, vars });
 
 export interface A2uiSurfaceProps {
     surface: A2uiSurfacePayload; api: StudioApiPort; runtime: StudioRuntime;
@@ -31,32 +35,33 @@ export function surfaceRenderStatus(required: { root: HTMLElement | null; surfac
  * Foreign two-positional-argument callback is wrapped by the hook below.
  * @complexity O(message bytes), <=64 KiB; one write request, no automatic retry.
  */
-export async function dispatchSurfaceAction(required: { props: A2uiSurfaceProps; runId: string | undefined; message: unknown }): Promise<A2uiAgentActionOutcome> {
-    if (!required.props.streaming && !required.props.succeeded) return { ok: false, reason: 'This run is no longer available for surface actions' };
-    if (required.runId !== required.props.surface.runId) return { ok: false, reason: 'Surface run mismatch' };
+export async function dispatchSurfaceAction(required: { props: A2uiSurfaceProps; runId: string | undefined; message: unknown; t?: I18nContextValue['t'] }): Promise<A2uiAgentActionOutcome> {
+    const t = required.t ?? surfaceEnglish;
+    if (!required.props.streaming && !required.props.succeeded) return { ok: false, reason: t('This run is no longer available for surface actions') };
+    if (required.runId !== required.props.surface.runId) return { ok: false, reason: t('Surface run mismatch') };
     const parsed = parseRendererToAgentMessage({ raw: required.message });
-    if (!parsed.ok || !('action' in parsed.message)) return { ok: false, reason: 'Unsupported surface action' };
+    if (!parsed.ok || !('action' in parsed.message)) return { ok: false, reason: t('Unsupported surface action') };
     const action = parsed.message.action;
-    if (action.surfaceId !== required.props.surface.surfaceId || !required.props.api.tool) return { ok: false, reason: 'Surface tool transport unavailable' };
+    if (action.surfaceId !== required.props.surface.surfaceId || !required.props.api.tool) return { ok: false, reason: t('Surface tool transport unavailable') };
     const call = toolCallSchema.safeParse({ name: action.name, input: action.context, operationId: required.props.runtime.ids.next({}) });
-    if (!call.success) return { ok: false, reason: 'Invalid surface tool call' };
+    if (!call.success) return { ok: false, reason: t('Invalid surface tool call') };
     const result = await required.props.api.tool({ call: call.data, runId: required.props.surface.runId, frontendSessionId: required.props.surface.frontendSessionId });
-    if (!result.ok) return { ok: false, reason: result.error.message };
+    if (!result.ok) return { ok: false, reason: t(result.error.message) };
     if (result.value.status === 'completed') return { ok: true };
-    return showSurfaceApproval({ props: required.props, result: result.value });
+    return showSurfaceApproval({ props: required.props, result: result.value, t });
 }
 
 /** Fetch the exact server card and insert it into A2's existing inline card list. */
-async function showSurfaceApproval(required: { props: A2uiSurfaceProps; result: Extract<ToolResult, { status: 'pending' }> }): Promise<A2uiAgentActionOutcome> {
-    const result = required.result;
+async function showSurfaceApproval(required: { props: A2uiSurfaceProps; result: Extract<ToolResult, { status: 'pending' }>; t: I18nContextValue['t'] }): Promise<A2uiAgentActionOutcome> {
+    const { result, t } = required;
     if (result.cardId && required.props.api.approvalCard) {
         const card = await required.props.api.approvalCard({ cardId: result.cardId });
         if (!card.ok) return { ok: false, reason: card.error.message };
         if (card.value.cardId !== result.cardId || card.value.operationId !== result.operationId)
-            return { ok: false, reason: 'Surface approval card identity mismatch' };
+            return { ok: false, reason: t('Surface approval card identity mismatch') };
         required.props.onPendingApproval?.({ runId: required.props.surface.runId, card: card.value });
     }
-    return { ok: false, reason: 'Owner approval is pending for operation ' + result.operationId + '. The action has not completed.' };
+    return { ok: false, reason: t('Owner approval is pending for operation {id}. The action has not completed.', { id: result.operationId }) };
 }
 
 /** Immutable chart registry shared with Jini validation/rendering; empty registry uses tables.
@@ -69,6 +74,7 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
     onAgentAction: NonNullable<A2uiSurfaceCardProps['onAgentAction']>;
     notice: string; cardKey: number; clock: A2uiSurfaceCardProps['clock'];
 } {
+    const t = useT();
     const root = useRef<HTMLDivElement>(null);
     const [notice, setNotice] = useState('');
     const fallback = useMemo(() => createChartProviderRegistry({ providers: [] }), []);
@@ -107,7 +113,7 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
         return () => controller.abort();
     }, [surface, required.props.api, required.props.runtime, registry]);
     const onAgentAction = useMemo<NonNullable<A2uiSurfaceCardProps['onAgentAction']>>(() => (runId, message) =>
-        dispatchSurfaceAction({ props: required.props, runId, message }), [required.props.api, required.props.runtime, required.props.streaming, required.props.succeeded, required.props.onPendingApproval, surface]);
+        dispatchSurfaceAction({ props: required.props, runId, message, t }), [required.props.api, required.props.runtime, required.props.streaming, required.props.succeeded, required.props.onPendingApproval, surface, t]);
     const sourceClock = required.props.runtime.clock;
     const clock = useMemo(() => ({ nowMs: () => sourceClock.now({}) }), [sourceClock]);
     return { root, registry, onAgentAction, notice, cardKey, clock };

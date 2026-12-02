@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { z } from 'zod';
@@ -23,6 +24,7 @@ async function readInbox(required: LeadsProps & { signal: AbortSignal }) {
  * Conflicts reread; failed writes are never repeated. O(n) state updates, n <=50.
  * @example useLeads({ api, runtime }) */
 export function useLeads(required: LeadsProps) {
+  const t = useT();
   const { api, runtime } = required;
   const [items, setItems] = useState<LeadDisplay[]>([]);
   const [busy, setBusy] = useState(true);
@@ -70,6 +72,6 @@ export function useLeads(required: LeadsProps) {
   }
   const rows = items.map(lead => ({ lead, disabled: busy || lead.erased,
     onChange: (event: ChangeEvent<HTMLSelectElement>) => { void change({ lead, to: event.target.value }); } }));
-  return { rows, busy, error };
+  return { rows, busy, error: error && t(error) };
 }
 export type LeadRowProps = ReturnType<typeof useLeads>['rows'][number];

@@ -10,7 +10,7 @@ import type { CallContext, CallOptions, Outcome } from "../values/index.js";
 export const addonKindSchema = z.enum(["plugin", "agent-plugin", "skill"]);
 export type AddonKind = z.infer<typeof addonKindSchema>;
 /** Activation is operator-owned. Installation alone never implies enabled. */
-export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), admitted: z.boolean().optional() });
+export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), admitted: z.boolean().optional(), hasCredentialCards: z.boolean().optional() });
 export type AddonSummary = z.infer<typeof addonSummarySchema>;
 export const addonListRequestSchema = pageQuerySchema.extend({ kind: addonKindSchema.optional() });
 export type AddonListRequest = z.infer<typeof addonListRequestSchema>;

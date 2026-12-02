@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import { Component } from 'react';
 import type { ReactNode } from 'react';
 import type { StudioNavigationTarget } from '@open-marketing/contracts';
@@ -11,5 +12,10 @@ export class StudioErrorBoundary extends Component<{ track: StudioTrack; screen(
     try { this.props.track({ name: 'studio.render_crash' }, { properties: { screen: this.props.screen(), errorCode: 'render_crash' } }); }
     catch { /* A diagnostic destination cannot crash the fallback. */ }
   }
-  override render() { return this.state.failed ? <div role="alert" className="error-notice">Studio could not display this screen. Reload to reopen the workspace.</div> : this.props.children; }
+  override render() { return this.state.failed ? <StudioErrorFallback /> : this.props.children; }
+}
+
+function StudioErrorFallback() {
+  const t = useT();
+  return <div role="alert" className="error-notice">{t('Studio could not display this screen. Reload to reopen the workspace.')}</div>;
 }

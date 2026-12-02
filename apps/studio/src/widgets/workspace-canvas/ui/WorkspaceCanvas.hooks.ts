@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { humanizeSkillCategory } from "@jini-ai/ui";
+import { humanizeSkillCategory, useI18n, useT } from "@jini-ai/ui";
 import { z } from "zod";
 import { isSafeUiValue } from "../../../shared/api/index.js";
 import type { ConfirmationCard, Money, NavigationTarget } from "@open-marketing/contracts";
@@ -12,6 +12,7 @@ export interface WorkspaceCanvasProps {
   readonly cards?: readonly ConfirmationCard[];
   readonly onOpenChat: () => void; readonly api: StudioApiPort; readonly runtime: StudioRuntime;
 }
+type Copy = Pick<ReturnType<typeof useI18n>, "locale" | "t">;
 type Pages = NonNullable<StudioSnapshot["pages"]>;
 type Generation = Pages["creative"]["generations"][number];
 type Asset = Pages["creative"]["assets"][number];
@@ -24,6 +25,7 @@ export type DraftView = Draft & { readonly approval: ApprovalCardProps | null; r
 interface DeploymentOperation { readonly cardId: string; readonly operationId: string }
 export interface CampaignLaunchReviewProps { readonly operationId: string; readonly approval: ApprovalCardProps | null; readonly api: StudioApiPort; readonly runtime: StudioRuntime }
 export type AllowanceView = Allowance & { readonly dailyText: string; readonly usedText: string; readonly reservedText: string; readonly remainingText: string };
+export type GenerationAllowanceView = { readonly dailyText: string; readonly remainingText: string; readonly timezone: string };
 export type ReportView = Report & { readonly sourceText: string; readonly cacText: string; readonly restatementText: string };
 /** Display models retain API evidence verbatim alongside formatted money and card associations. */
 export interface CreativeMediaModel { readonly generations: readonly GenerationView[]; readonly assets: readonly AssetView[] }
@@ -34,6 +36,7 @@ export interface CanvasEmptyStateModel { readonly message: string; readonly link
 export interface WorkspaceCanvasModel {
   readonly rows: readonly StudioRow[]; readonly metrics: readonly StudioMetric[];
   readonly creative: CreativeMediaModel | null; readonly campaigns: CampaignSafetyModel | null; readonly operations: OperationsModel | null;
+  readonly generationAllowance: GenerationAllowanceView | null;
   readonly emptyState: CanvasEmptyStateModel | null; readonly launches: readonly CampaignLaunchReviewProps[];
 }
 const emptyStates = {
@@ -41,7 +44,6 @@ const emptyStates = {
   measure: { message: "Your reports and conversion results will appear here. Connect an account to start measurement.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about measurement setup" },
   connections: { message: "Your connected accounts will appear here. Open Integrations or ask the assistant to connect one.", linkLabel: "Manage connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to connect an account" },
   plugins: { message: "Your available tools will appear here. Ask the assistant which plugins you need.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about available plugins" },
-  settings: { message: "Your daily allowances and usage will appear here. Ask the assistant to help review your settings.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about allowance settings" },
   campaigns: { message: "Your campaigns and draft reviews will appear here.", linkLabel: "Connect an ad account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to draft one" },
   "media-library": { message: "Your images, videos, and creative assets will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
   activity: { message: "Your jobs, approvals, and outcomes will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to help you get started" },
@@ -58,6 +60,8 @@ const sourceLabels: Record<Report["source"], string> = { om_ledger: "OM ledger",
  * @complexity O(n) time/space across bounded snapshot lists; retains at most 50 deployment identities, no I/O.
  */
 export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCanvasModel {
+  const { locale, t } = useI18n();
+  const numbers = new Intl.NumberFormat(locale);
   const pages = required.snapshot.pages;
   const current = required.cards ?? required.snapshot.cards;
   const cards = new Map(current.map(card => [card.cardId, card]));
@@ -66,14 +70,24 @@ export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCan
   useEffect(() => { setRetained(deployments); }, [deployments]);
   const operations = new Map(deployments.map(item => [item.cardId, item.operationId]));
   const draftCards = new Set(pages?.campaigns.drafts.map(draft => draft.approvalCardId));
+  const emptyState = required.target === "settings" && !pages ? {
+    message: t("Your daily allowances and usage will appear here. Ask the assistant to help review your settings."),
+    linkLabel: t("Review connections in Integrations"), href: "#/addons/integrations",
+    assistantLabel: t("Ask the assistant about allowance settings"),
+  } : canvasEmptyState({ target: required.target, pages });
   return {
     launches: deployments.filter(item => !draftCards.has(item.cardId)).map(item => ({ operationId: item.operationId, approval: approvalProps({ id: item.cardId, cards, props: required }), api: required.api, runtime: required.runtime })),
-    rows: required.snapshot.rows[required.target] ?? [], metrics: required.snapshot.metrics.map(displayMetric),
-    emptyState: canvasEmptyState({ target: required.target, pages }),
-    creative: pages ? creativeView({ area: pages.creative, cards, props: required }) : null,
-    campaigns: pages ? campaignView({ area: pages.campaigns, cards, operations, props: required }) : null,
-    operations: pages ? operationsView({ area: pages.operations }) : null,
+    rows: required.snapshot.rows[required.target] ?? [], metrics: required.snapshot.metrics.map(metric => displayMetric({ metric, numbers })),
+    emptyState,
+    generationAllowance: required.target === "settings" && required.snapshot.mode === "connected" ? generationAllowanceView({ allowance: required.snapshot.allowance, locale, t }) : null,
+    creative: pages ? creativeView({ area: pages.creative, cards, props: required, locale, t }) : null,
+    campaigns: pages ? campaignView({ area: pages.campaigns, cards, operations, props: required, locale, t }) : null,
+    operations: pages ? operationsView({ area: pages.operations, locale, t }) : null,
   };
+}
+function generationAllowanceView(required: Copy & { allowance: StudioSnapshot["allowance"] }): GenerationAllowanceView {
+  return { dailyText: formatMoney({ ...required, money: required.allowance.daily }), remainingText: formatMoney({ ...required, money: required.allowance.remaining }),
+    timezone: required.allowance.timezone };
 }
 /** Retain identities for outcome reads after a session removes a resolved card; never retain authority.
  * @returns The previous list unchanged when no deployment identity changed.
@@ -99,8 +113,7 @@ function canvasEmptyState(required: { target: NavigationTarget; pages: StudioSna
     case "creative":
     case "measure":
     case "connections":
-    case "plugins":
-    case "settings": return !pages ? emptyStates[required.target] : null;
+    case "plugins": return !pages ? emptyStates[required.target] : null;
     case "campaigns": return !pages || (pages.campaigns.drafts.length === 0 && pages.campaigns.halts.length === 0) ? emptyStates.campaigns : null;
     case "media-library": return !pages || pages.creative.assets.length === 0 ? emptyStates["media-library"] : null;
     case "activity": return !pages || pages.operations.activity.length === 0 ? emptyStates.activity : null;
@@ -108,9 +121,9 @@ function canvasEmptyState(required: { target: NavigationTarget; pages: StudioSna
   }
 }
 /** Null money carries no evidence of zero cost; Intl handles currency precision. */
-function formatMoney(required: { money: Money | null }): string {
-  if (required.money === null) return "Unavailable · not confirmed free";
-  const format = new Intl.NumberFormat("en-US", { style: "currency", currency: required.money.currency });
+function formatMoney(required: Copy & { money: Money | null }): string {
+  if (required.money === null) return required.t("Unavailable · not confirmed free");
+  const format = new Intl.NumberFormat(required.locale, { style: "currency", currency: required.money.currency });
   const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
   return format.format(required.money.minorUnits / 10 ** digits);
 }
@@ -120,29 +133,32 @@ function approvalProps(required: { id: string | null; cards: ReadonlyMap<string,
   if (!card) return null;
   return { card, api: required.props.api, runtime: required.props.runtime, sample: required.props.snapshot.mode === "sample" };
 }
-function creativeView(required: { area: Pages["creative"]; cards: ReadonlyMap<string, ConfirmationCard>; props: WorkspaceCanvasProps }): CreativeMediaModel {
+function creativeView(required: Copy & { area: Pages["creative"]; cards: ReadonlyMap<string, ConfirmationCard>; props: WorkspaceCanvasProps }): CreativeMediaModel {
   const originals = new Map(required.area.assets.map(asset => [asset.id, asset.title]));
+  const { locale, t } = required;
   return {
     generations: required.area.generations.map(item => ({ ...item,
-      quoteText: formatMoney({ money: item.quote }), estimatedText: formatMoney({ money: item.estimated }), actualText: formatMoney({ money: item.actual }),
-      classificationText: allowanceLabels[item.allowanceClassification],
+      quoteText: formatMoney({ locale, t, money: item.quote }), estimatedText: formatMoney({ locale, t, money: item.estimated }), actualText: formatMoney({ locale, t, money: item.actual }),
+      classificationText: t(allowanceLabels[item.allowanceClassification]),
       approval: item.status === "review" ? approvalProps({ id: item.approvalCardId, cards: required.cards, props: required.props }) : null,
     })),
-    assets: required.area.assets.map(item => ({ ...item, costText: formatMoney({ money: item.cost }),
-      originalTitle: item.originalId ? originals.get(item.originalId) ?? "Original details unavailable" : "Original asset",
+    assets: required.area.assets.map(item => ({ ...item, costText: formatMoney({ locale, t, money: item.cost }),
+      originalTitle: item.originalId ? originals.get(item.originalId) ?? t("Original details unavailable") : t("Original asset"),
     })),
   };
 }
-function campaignView(required: { area: Pages["campaigns"]; cards: ReadonlyMap<string, ConfirmationCard>; operations: ReadonlyMap<string, string>; props: WorkspaceCanvasProps }): CampaignSafetyModel {
+function campaignView(required: Copy & { area: Pages["campaigns"]; cards: ReadonlyMap<string, ConfirmationCard>; operations: ReadonlyMap<string, string>; props: WorkspaceCanvasProps }): CampaignSafetyModel {
+  const { locale, t } = required;
   return {
     drafts: required.area.drafts.map(item => ({ ...item, api: required.props.api, runtime: required.props.runtime,
       operationId: required.operations.get(item.approvalCardId ?? '') ?? null, approval: item.review === "ready" ? approvalProps({ id: item.approvalCardId, cards: required.cards, props: required.props }) : null })),
     halts: required.area.halts,
-    allowances: required.area.allowances.map(item => ({ ...item, dailyText: formatMoney({ money: item.daily }), usedText: formatMoney({ money: item.used }), reservedText: formatMoney({ money: item.reserved }), remainingText: formatMoney({ money: item.remaining }) })),
+    allowances: required.area.allowances.map(item => ({ ...item, dailyText: formatMoney({ locale, t, money: item.daily }), usedText: formatMoney({ locale, t, money: item.used }), reservedText: formatMoney({ locale, t, money: item.reserved }), remainingText: formatMoney({ locale, t, money: item.remaining }) })),
   };
 }
-function operationsView(required: { area: Pages["operations"] }): OperationsModel {
-  return { ...required.area, reports: required.area.reports.map(item => ({ ...item, sourceText: sourceLabels[item.source], cacText: item.cac === null ? "Unavailable" : formatMoney({ money: item.cac }), restatementText: item.restates ? "Restates " + item.restates : "No restatement recorded" })) };
+function operationsView(required: Copy & { area: Pages["operations"] }): OperationsModel {
+  const { locale, t } = required;
+  return { ...required.area, reports: required.area.reports.map(item => ({ ...item, sourceText: t(sourceLabels[item.source]), cacText: item.cac === null ? t("Unavailable") : formatMoney({ locale, t, money: item.cac }), restatementText: item.restates ? t("Restates {id}", { id: item.restates }) : t("No restatement recorded") })) };
 }
 const operationStatusText = { pending: 'Awaiting server outcome', cancelled: 'Cancelled', interrupted: 'Interrupted · request a fresh review',
   failed: 'Deployment failed · previous references retained', unknown: 'Unknown · reconciling' };
@@ -153,7 +169,7 @@ const launchEvidenceSchema = z.object({ complete: z.boolean(),
     result: z.object({ status: z.enum(['acknowledged', 'unknown', 'failed', 'pending', 'not_attempted']), entityIds: z.array(z.string().min(1).max(256)).max(500).optional(), references: referenceSchema.optional() }).passthrough(),
   })).min(1).max(4),
 });
-export interface LaunchOutcomeRow { readonly id: string; readonly vendor: string; readonly account: string; readonly status: string; readonly references: string }
+export interface LaunchOutcomeRow { readonly id: string; readonly vendor: string; readonly connectionId: string; readonly accountId: string | null; readonly status: string; readonly references: string }
 /** Parse the two existing deployment outputs (final submission or read-only reconciliation).
  * A mixed-invalid batch rejects intact; unknown receipts retain references without implying success.
  * @example parseLaunchOutcomes({ input: operation.output });
@@ -164,7 +180,7 @@ export function parseLaunchOutcomes(required: { input: unknown }): { rows: reado
   const submitted = z.object({ status: z.literal('submitted'), hierarchy: launchEvidenceSchema }).safeParse(required.input);
   const evidence = submitted.success ? submitted.data.hierarchy : launchEvidenceSchema.safeParse(required.input).data;
   if (!evidence || new Set(evidence.outcomes.map(item => item.operationId)).size !== evidence.outcomes.length) return null;
-  const rows = evidence.outcomes.map(item => ({ id: item.operationId, vendor: vendorLabel({ tool: item.tool }), account: item.connectionId + ' / ' + (item.accountId ?? 'Unknown account'),
+  const rows = evidence.outcomes.map(item => ({ id: item.operationId, vendor: vendorLabel({ tool: item.tool }), connectionId: item.connectionId, accountId: item.accountId,
     status: launchOutcomeStatus({ item, entities: evidence.entities }), references: JSON.stringify({ entityIds: item.result.entityIds ?? [], references: item.result.references ?? [] }),
   }));
   return { rows, status: evidence.complete ? 'Deployment evidence received' : 'Partial deployment · reconcile unresolved destinations' };
@@ -191,6 +207,7 @@ function vendorLabel(required: { tool: string }): string {
  * @complexity O(1) request state, one bounded request per click with injected HTTP cancellation.
  */
 export function useCampaignOutcome(required: { operationId: string | null; api: StudioApiPort; runtime: StudioRuntime }) {
+  const t = useT();
   const [rows, setRows] = useState<readonly LaunchOutcomeRow[]>([]);
   const [status, setStatus] = useState('Read the launch operation after recording your choice.');
   const [busy, setBusy] = useState(false);
@@ -219,10 +236,10 @@ export function useCampaignOutcome(required: { operationId: string | null; api: 
   };
   const refresh = (): void => { void read({ action: 'refresh' }); };
   const reconcile = (): void => { void read({ action: 'reconcile' }); };
-  return { rows, status, busy, available: required.operationId !== null, refresh, reconcile };
+  return { rows, status: t(status), busy, available: required.operationId !== null, refresh, reconcile };
 }
 
-/** Server wording is shown as sent; only zero-padded counts are tidied. */
-function displayMetric(metric: StudioMetric): StudioMetric {
-  return { ...metric, value: metric.value.replace(/^0+(?=\d+$)/, '') };
+/** Format integer metrics while retaining preformatted text from the snapshot. */
+function displayMetric({ metric, numbers }: { metric: StudioMetric; numbers: Intl.NumberFormat }): StudioMetric {
+  return { ...metric, value: /^\d+$/.test(metric.value) ? numbers.format(BigInt(metric.value)) : metric.value };
 }

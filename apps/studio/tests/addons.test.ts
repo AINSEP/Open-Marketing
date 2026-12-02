@@ -211,7 +211,7 @@ it('blocks every-field-blank optional credential forms and keeps installed servi
     async list(input) {
       const result = await sample.addons!.list(input);
       if (!result.ok) return result;
-      return { ok: true, value: { ...result.value, items: [...result.value.items, { ...result.value.items[0], id: 'sample-empty-service', name: 'Empty service' }] } };
+      return { ok: true, value: { ...result.value, items: [...result.value.items, { ...result.value.items[0], id: 'sample-empty-service', name: 'Empty service', hasCredentialCards: false }] } };
     },
     async oauthStatus(input) {
       if ('pluginId' in input.query && input.query.pluginId === 'sample-key-service') return { ok: true, value: { configured: false, connections: [], connectionsCursor: null, credentialCards: [
@@ -235,6 +235,31 @@ it('blocks every-field-blank optional credential forms and keeps installed servi
   await screen.findByText('Enter valid secret fields.'); await screen.findByText('Enter valid credentials and whole-number integer fields.');
   expect(secrets).toBe(0); expect(connections).toBe(0);
   view.unmount(); expect(host.pending()).toBe(0);
+});
+it('reads credential status only for the requested connection panel after list, search and toggles', async () => {
+  const host = testRuntime();
+  const api = createSampleStudioApi({ runtime: host.runtime });
+  const list = api.addons!.list;
+  api.addons!.list = async input => {
+    const result = await list(input);
+    return result.ok ? { ok: true, value: { ...result.value, items: result.value.items.map(item => ({
+      ...item, hasCredentialCards: item.kind === 'agent-plugin',
+    })) } } : result;
+  };
+  const oauthStatus = vi.spyOn(api.addons!, 'oauthStatus');
+  render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  const connect = await screen.findByRole('button', { name: 'Connect Sample key service' });
+  const search = screen.getByRole('searchbox', { name: 'Search add-ons' });
+  fireEvent.change(search, { target: { value: 'sample-oauth-service' } });
+  await screen.findByRole('button', { name: 'Connect Sample OAuth service' });
+  fireEvent.change(search, { target: { value: '' } });
+  fireEvent.click(await screen.findByRole('switch', { name: 'Enable Sample key service', checked: false }));
+  await screen.findByRole('switch', { name: 'Enable Sample key service', checked: true });
+  expect(oauthStatus).not.toHaveBeenCalled();
+  fireEvent.click(connect.isConnected ? connect : screen.getByRole('button', { name: 'Connect Sample key service' }));
+  await screen.findByRole('button', { name: 'Save token' });
+  expect(oauthStatus).toHaveBeenCalledTimes(1);
+  expect(oauthStatus).toHaveBeenCalledWith(expect.objectContaining({ query: { pluginId: 'sample-key-service' } }));
 });
 it('rejects malformed wire values and never retries a failed write', async () => {
   const host = testRuntime(); let calls = 0;

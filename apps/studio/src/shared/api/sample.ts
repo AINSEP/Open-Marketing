@@ -1,3 +1,4 @@
+import { workspaceLanguageSchema, type Locale } from '@open-marketing/contracts';
 import { setConversionSettingsSchema, mailProviderSelectionSchema, pluginSecretQuerySchema, pluginSecretSetSchema, captureEventSchema, recentEventsSchema, addonListRequestSchema, addonSummarySchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
 import type { AddonSummary, IntegrationSummary, CaptureEvent } from '@open-marketing/contracts';
 import { approvalResponseSchema, cancelRunSchema, chatMessageSchema, navigationResultSchema, navigationTargetSchema, parseBoundary } from "@open-marketing/contracts";
@@ -25,6 +26,7 @@ function fixtureEvent(required: { runId: string; sequence: number; payload: Stud
  * @complexity O(1) lookup; event count and retained runs are bounded.
  */
 export function createSampleStudioApi(required: { runtime: StudioRuntime }): StudioApiPort {
+  let locale: Locale = 'en';
   const snapshot = sampleSnapshot({ clock: required.runtime.clock });
   const recent: CaptureEvent[] = [];
   const decisions = new Map<string, string>();
@@ -45,6 +47,12 @@ export function createSampleStudioApi(required: { runtime: StudioRuntime }): Stu
     addons: sampleAddons({ runtime: required.runtime }),
     async conversations() { return unavailable(); },
     async conversation() { return unavailable(); },
+    async workspaceLanguage() { return { ok: true, value: { locale } }; },
+    async setWorkspaceLanguage(input) {
+      const parsed = parseBoundary({ schema: workspaceLanguageSchema, input: { locale: input.locale } });
+      if (parsed.ok) locale = parsed.value.locale;
+      return parsed;
+    },
     async settings() { return unavailable(); },
     async setSettings() { return unavailable(); },
     async snapshot() { return parseStudioSnapshot({ input: snapshot }); },

@@ -1,3 +1,4 @@
+import { workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
 import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
@@ -274,6 +275,14 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             parse: value => parseBoundary({ schema: conversationListSchema, input: value.input }) }),
         conversation: input => request({ dependencies: required, origin, path: '/api/conversations/' + encodeURIComponent(input.conversationId) + '?limit=100' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: conversationSchema, input: value.input }) }),
+        workspaceLanguage: ({ signal, trace }) => request({ dependencies: required, origin, path: workspaceLanguagePath, method: 'GET', signal, trace,
+            parse: value => parseBoundary({ schema: workspaceLanguageSchema, input: value.input }) }),
+        async setWorkspaceLanguage({ locale, signal, trace }) {
+            const parsed = parseBoundary({ schema: workspaceLanguageSchema, input: { locale } });
+            if (!parsed.ok) return parsed;
+            return request({ dependencies: required, origin, path: workspaceLanguagePath, method: 'POST', body: parsed.value, signal, trace,
+                parse: value => parseBoundary({ schema: workspaceLanguageSchema, input: value.input }) });
+        },
         settings: input => request({ dependencies: required, origin, path: '/api/assistant/settings' + (input.refresh ? '?refresh=true' : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) }),
         async setSettings(input) {

@@ -1,4 +1,4 @@
-import { RemixIcon, SecretInput } from '@jini-ai/ui';
+import { RemixIcon, SecretInput, useT } from '@jini-ai/ui';
 import type { CredentialCard } from '@open-marketing/contracts';
 import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
@@ -11,16 +11,17 @@ type RowProps = KeysHost & { row: KeysRow; update: UpdateKey };
 type FormProps = Omit<RowProps, 'row'> & { row: KeyCard };
 
 export function ApiKeysDialog(props: KeysHost & { close(): void }) {
+  const t = useT();
   const dialog = useApiKeysDialog(props);
   return <dialog className="om-keys-dialog" ref={dialog.ref} aria-labelledby={dialog.titleId} onCancel={dialog.cancel} onKeyDown={dialog.keyDown}>
-    <header className="jini-chat-settings-header"><h2 id={dialog.titleId}>API keys</h2>
-      <button type="button" onClick={props.close} aria-label="Close API keys"><RemixIcon name="close-line" size={18} /></button>
+    <header className="jini-chat-settings-header"><h2 id={dialog.titleId}>{t('API keys')}</h2>
+      <button type="button" onClick={props.close} aria-label={t('Close API keys')}><RemixIcon name="close-line" size={18} /></button>
     </header>
     <div className="jini-chat-settings-body om-keys-content">
-      {dialog.message && <p role="status">{dialog.message}</p>}
+      {dialog.message && <p role="status">{t(dialog.message)}</p>}
       <ul>{dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}</ul>
     </div>
-    <footer><a href="#/addons/agent-plugins" onClick={props.close}>Open Plugins</a></footer>
+    <footer><a href="#/addons/agent-plugins" onClick={props.close}>{t('Open Plugins')}</a></footer>
   </dialog>;
 }
 
@@ -41,11 +42,13 @@ function CardHelp({ card }: { card: CredentialCard }) {
 }
 
 function KeyStatus({ saved }: { saved: boolean | null }) {
-  if (saved === null) return <span>Status unavailable</span>;
-  return <span>{saved ? 'Saved' : 'Not set'}</span>;
+  const t = useT();
+  if (saved === null) return <span>{t('Status unavailable')}</span>;
+  return <span>{saved ? t('Saved') : t('Not set')}</span>;
 }
 
 function KeyForm(props: FormProps) {
+  const t = useT();
   const { card, saved } = props.row;
   const form = useKeyForm({ ...props, addons: props.api.addons! });
   return <section aria-label={card.label}>
@@ -53,11 +56,11 @@ function KeyForm(props: FormProps) {
     <form onSubmit={form.submit} data-private="true" data-agent-private="true">
       <fieldset disabled={form.busy || !form.fields.length || !card.actionSupported}>
         {form.fields.map(renderField.bind(null, { onBlur: card.saveKind === 'api-key' && !card.tokenPattern ? form.checkFormat : undefined }))}
-        {form.warning && <p role="status">Double-check the API key format.</p>}
-        <button type="submit" className="primary-button">Save</button>
+        {form.warning && <p role="status">{t('Double-check the API key format.')}</p>}
+        <button type="submit" className="primary-button">{t('Save')}</button>
       </fieldset>
     </form>
-    {form.message && <p role="status">{form.message}</p>}
+    {form.message && <p role="status">{t(form.message)}</p>}
   </section>;
 }
 
@@ -82,31 +85,33 @@ function isOAuth(row: KeyCard) { return row.card.saveKind === 'oauth'; }
 function isOAuthClient(row: KeyCard) { return row.card.saveKind === 'oauth-client'; }
 
 function OAuthSection(props: RowProps & { oauth?: KeyCard; client?: KeyCard }) {
+  const t = useT();
   const flow = usePluginOAuth({ ...props, pluginId: props.row.plugin.id, initial: props.row.status });
   return <section aria-label={props.oauth?.card.label ?? props.client?.card.label}>
     {props.client?.card.actionSupported && !flow.configured && <OAuthClientForm card={props.client.card} busy={flow.busy} saveClient={flow.saveClient} />}
     {props.oauth && <>
       <p className="om-keys-status">{flow.connected || (props.oauth.saved && !props.row.status.credentialCards.some(usesCredentialConnection))
-        ? <span>Connected</span> : <KeyStatus saved={props.oauth.saved} />} <CardHelp card={props.oauth.card} /></p>
+        ? <span>{t('Connected')}</span> : <KeyStatus saved={props.oauth.saved} />} <CardHelp card={props.oauth.card} /></p>
       <div className="integration-actions">
-        <button type="button" className="primary-button" onClick={flow.signIn} disabled={!flow.canSignIn || flow.busy || flow.awaitingOperation}>Connect</button>
-        {flow.challenge && <a href={flow.challenge.authorizationUrl} target="_blank" rel="noopener noreferrer">Continue to {props.row.plugin.name}</a>}
-        {flow.awaitingOperation && <button type="button" onClick={flow.refresh} disabled={flow.busy}>Check sign-in status</button>}
+        <button type="button" className="primary-button" onClick={flow.signIn} disabled={!flow.canSignIn || flow.busy || flow.awaitingOperation}>{t('Connect')}</button>
+        {flow.challenge && <a href={flow.challenge.authorizationUrl} target="_blank" rel="noopener noreferrer">{t('Continue to {name}', { name: props.row.plugin.name })}</a>}
+        {flow.awaitingOperation && <button type="button" onClick={flow.refresh} disabled={flow.busy}>{t('Check sign-in status')}</button>}
       </div>
       {flow.card && <ApprovalCard key={flow.card.cardId} card={flow.card} api={props.api} runtime={props.runtime} sample={false} />}
     </>}
-    {flow.notice && <p role="status">{flow.notice}</p>}
-    {flow.error && <p role="alert">{flow.error}</p>}
+    {flow.notice && <p role="status">{t(flow.notice)}</p>}
+    {flow.error && <p role="alert">{t(flow.error)}</p>}
   </section>;
 }
 
 function OAuthClientForm(props: { card: CredentialCard; busy: boolean; saveClient: ReturnType<typeof usePluginOAuth>['saveClient'] }) {
+  const t = useT();
   const form = useOAuthClientForm(props);
   return <form onSubmit={form.submit} data-private="true" data-agent-private="true">
     <p className="om-keys-status"><KeyStatus saved={false} /> <CardHelp card={props.card} /></p>
     <fieldset disabled={props.busy}>
       {form.fields.map(renderField.bind(null, {}))}
-      <button type="submit" className="primary-button">Save</button>
+      <button type="submit" className="primary-button">{t('Save')}</button>
     </fieldset>
   </form>;
 }
