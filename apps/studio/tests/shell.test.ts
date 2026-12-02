@@ -361,7 +361,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(fab).bottom).toBe("var(--jini-space-5)");
     // jsdom leaves the shorthand's custom properties unresolved.
     const stylesheet = document.querySelector<HTMLStyleElement>("style[data-shell-fixture]")!.sheet!;
-    const canvasRule = [...stylesheet.cssRules].find(rule => 'selectorText' in rule && rule.selectorText === ".canvas-content") as CSSStyleRule | undefined;
+    const canvasRule = Array.from(stylesheet.cssRules).find(rule => 'selectorText' in rule && rule.selectorText === ".canvas-content") as CSSStyleRule | undefined;
     expect(canvasRule?.style.getPropertyValue("padding")).toBe("var(--jini-space-7) var(--jini-space-gutter) calc(var(--jini-space-8) * 3)");
     expect(getComputedStyle(canvas).getPropertyValue("--jini-space-gutter")).toBe("40px");
     await user.click(screen.getByRole("link", { name: "Activity" }));
