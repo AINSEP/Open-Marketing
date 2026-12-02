@@ -95,7 +95,7 @@ export function decodeCampaignStatus(required: { input: unknown; ids: string[]; 
 }
 function projectCampaign(required: { vendorCampaignId: string; row?: z.infer<typeof statusCampaign> }): CampaignStatusOutput["campaigns"][number] {
   const reasons = required.row?.deliveryStatusReasons ?? [];
-  const descriptions = reasons.flatMap(reason => reason.code && rejectionReasons[reason.code] ? [reason.code + ": " + rejectionReasons[reason.code]] : []);
+  const descriptions = reasons.flatMap(({ code }) => code !== undefined && Object.hasOwn(rejectionReasons, code) ? [code + ": " + rejectionReasons[code]] : []);
   return { vendorCampaignId: required.vendorCampaignId, status: campaignState({ row: required.row }), disapprovalDescriptions: [...new Set(descriptions)].slice(0, 20) };
 }
 /** Delivery evidence outranks configured intent. Unrecognized reason/state combinations stay unknown. */
@@ -103,7 +103,7 @@ function campaignState({ row }: { row?: z.infer<typeof statusCampaign> }): Campa
   if (!row) return "unknown";
   if (row.configuredStatus === "REMOVED" || row.deliveryStatus === "REMOVED") return "ended";
   const codes = (row.deliveryStatusReasons ?? []).map(reason => reason.code);
-  if (codes.some(code => code !== undefined && rejectionReasons[code] !== undefined)) return "disapproved";
+  if (codes.some(code => code !== undefined && Object.hasOwn(rejectionReasons, code))) return "disapproved";
   if (codes.includes("CAMPAIGN_ENDED")) return "ended";
   if (codes.some(code => pendingReasons.includes(code ?? ""))) return "pending";
   if (row.deliveryStatus === "PAUSED") return "paused";
