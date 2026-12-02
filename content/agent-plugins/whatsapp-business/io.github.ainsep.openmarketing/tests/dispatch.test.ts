@@ -29,7 +29,7 @@ it("runs the real standard factory with the inner Bearer token and cleans up its
   expect(serialized).not.toContain(JSON.stringify(card));
   expect(serialized).not.toContain("factory-app-secret");
   expect(serialized).not.toContain("{\\\"");
-  expect(tools.map(tool => tool.name)).toEqual(whatsappBusinessTools.map(tool => tool.name));
+  expect(tools.map(tool => tool.name)).toEqual([...whatsappBusinessTools.map(tool => tool.name), "accounts_discover"]);
   expect(wait).toHaveBeenCalledExactlyOnceWith({ milliseconds: 15000 }, { signal: expect.any(AbortSignal) });
   expect(wait.mock.calls[0][1]?.signal?.aborted).toBe(true);
 
@@ -101,4 +101,32 @@ it("denies foreign or missing WABA credentials without egress or secret text", a
     expect(f.calls).toHaveLength(0);
     expect(JSON.stringify({ result, observations: f.observations })).not.toContain("synthetic-secret");
   }
+});
+
+it("discovers only the vendor-confirmed account through an unbound connection", async () => {
+  const accountId = configuration.accountId;
+  const foreignId = "999";
+  const saved = configuration;
+  const credentials = { access: vi.fn<PluginCapabilityDependencies["credentials"]["access"]>(async () => ({
+    ok: true, value: { accessToken: JSON.stringify({ accessToken: "fixture-token", wabaId: accountId, phoneNumberId: "456" }) },
+  })) };
+  const fetch = vi.fn<PluginCapabilityDependencies["fetch"]>();
+  const clock = { now: () => now };
+  const observer = { observe() {} };
+  fetch.mockResolvedValueOnce(Response.json(account)).mockResolvedValueOnce(Response.json({ data: [{ id: "456" }] }));
+  const connection = { connectionId: saved.connectionId, accountId: null };
+  const adapter = createTools({ configuration: { ...saved, ...connection }, credentials, fetch, clock, observer,
+    wait: () => new Promise(() => {}) });
+  const input = { context: invocation().context, connection, operationId: "discovery",
+    name: "accounts_discover", input: { accountId }, moneyExposure: null, requiredLimit: null };
+  expect(tools.find(tool => tool.name === input.name)).toMatchObject({ connectionOnly: true, effects: ["read"], capabilityId: "accounts.discover.v1" });
+  expect(await adapter.invoke(input)).toEqual({ ok: true, value: { accounts: [{ accountId }], hasMore: false } });
+  expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(["/v26.0/123", "/v26.0/123/phone_numbers"]);
+  expect(credentials.access).toHaveBeenCalledExactlyOnceWith(input.connection, undefined);
+  expect(await adapter.invoke({ ...input, input: { accountId: foreignId } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fetch.mockResolvedValueOnce(Response.json({ id: foreignId }));
+  expect(await adapter.invoke(input)).toMatchObject({ ok: false, error: { code: "protocol_mismatch" } });
+  fetch.mockResolvedValueOnce(Response.json(account)).mockResolvedValueOnce(Response.json({ data: [{ id: "999" }] }));
+  expect(await adapter.invoke(input)).toMatchObject({ ok: false, error: { code: "forbidden" } });
 });

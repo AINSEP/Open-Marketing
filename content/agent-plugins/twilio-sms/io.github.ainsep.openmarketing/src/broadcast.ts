@@ -80,8 +80,10 @@ function prepareRequest(required: { input: TwilioMessage; configuration: TwilioD
   if (!sender.messagingServiceSid || !registrationSid) return failure({ code: "forbidden" });
   const now = z.number().int().nonnegative().max(8640000000000000).parse(required.now);
   if ((sender.expiresAt ?? Infinity) <= now) return failure({ code: "unauthenticated" });
+  const body = new URLSearchParams({ MessagingServiceSid: sender.messagingServiceSid, To: input.recipient, Body: input.message.content });
+  if (sender.webhookUrl) body.set("StatusCallback", sender.webhookUrl);
   return { ok: true, value: Object.freeze({ method: "POST", url: `https://api.twilio.com/2010-04-01/Accounts/${sender.accountSid}/Messages.json`,
-    body: new URLSearchParams({ MessagingServiceSid: sender.messagingServiceSid, To: input.recipient, Body: input.message.content }).toString() }) };
+    body: body.toString() }) };
 }
 /** Count whole graphemes conservatively (also the server preview export); oversized graphemes return invalid_input without I/O.
  * @complexity O(n) time and O(n) segmenter storage for <=1600 UTF-16 units.

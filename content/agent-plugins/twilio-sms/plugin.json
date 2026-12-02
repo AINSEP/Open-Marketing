@@ -3,14 +3,14 @@
   "name": "twilio-sms",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "description": "Twilio reads, gated recipient delivery and signature-verified STOP/status webhooks. Disabled until server integration.",
+  "description": "Twilio account discovery, gated SMS delivery and signature-verified reply, STOP and status webhooks.",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "displayName": "Twilio SMS",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "d0923b61f6b5bf7163a0b59742bed6bd71597b4af1c0b562b061b1ef5ec6115f"},
       "version": 1,
-      "enabled": false,
-      "admitted": false,
+      "enabled": true,
+      "admitted": true,
       "credentialCards": [
         {
           "target": "twilio-sms", "title": "Twilio SMS", "label": "Save credentials", "category": "Messaging",
@@ -24,6 +24,7 @@
         }
       ],
       "capabilities": [
+        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "twilio-sms", "schemaFingerprint": "29458a6a60762f891f0687512a70cdec560bcedb9ffe487e9162d326db849c1d", "admitted": true, "effects": ["read"]},
         {
           "capabilityId": "sms.read.v1",
           "version": 1,

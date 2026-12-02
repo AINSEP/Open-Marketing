@@ -111,6 +111,20 @@ for (const transport of ["memory", "http"] as const) {
   });
 }
 
+it("keeps the saved webhook verify token out of send requests and receipts", async () => {
+  const webhookVerifyToken = "fixture-verify-token";
+  const f = broadcastFixture();
+  const access = f.dependencies.credentials.access;
+  const dependencies = { ...f.dependencies, credentials: { async access(required, optional) {
+    const envelope = await access(required, optional);
+    if (!envelope.ok) return envelope;
+    return { ok: true as const, value: { ...envelope.value, accessToken: JSON.stringify({ ...JSON.parse(envelope.value.accessToken), webhookVerifyToken }) } };
+  } } } satisfies typeof f.dependencies;
+  const result = await deliver({ ...intent, dependencies }, { rates: fixtureRates });
+  expect(result).toMatchObject({ ok: true, value: { status: "accepted" } });
+  const requests = [...f.reads, ...f.calls];
+  expect(JSON.stringify({ result, requests, observations: f.observations })).not.toContain(webhookVerifyToken);
+});
 it("returns retryable back-pressure for HTTP 429 without retrying", async () => {
   const f = broadcastFixture({ response: () => Response.json({}, { status: 429 }) });
   expect(await deliver({ ...intent, dependencies: f.dependencies }, { rates: fixtureRates })).toMatchObject({ ok: false, error: { code: "limit_exceeded", retryable: true } });
