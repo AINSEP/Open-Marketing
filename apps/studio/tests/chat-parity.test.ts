@@ -834,7 +834,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
  const host = testStudio(), files = imageFiles({ count: 4, prefix: 'batch' });
  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.attachments>['upload']>>>();
  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
- host.props.api.attachments = { upload: vi.fn(input => input.file === files[1] ? pending.promise : upload(input)) };
+ host.props.api.attachments = { upload: vi.fn((input: { file: File }) => input.file === files[1] ? pending.promise : upload(input)) };
  try {
   const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }));
   const controller = new AbortController(), second = { batchId: 'other', signal: new AbortController().signal };
@@ -845,7 +845,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
   pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture upload failed', retryable: false } });
   await expect(incoming).rejects.toThrow('Fixture upload failed');
   const delayed = Promise.withResolvers<Awaited<ReturnType<typeof upload>>>();
-  host.props.api.attachments.upload = vi.fn(input => input.file === files[0] ? delayed.promise : upload(input));
+  host.props.api.attachments.upload = vi.fn((input: { file: File }) => input.file === files[0] ? delayed.promise : upload(input));
   const aborted = uploader(files, { signal: controller.signal, batchId: 'in-flight' });
   const cancelled = expect(aborted).rejects.toThrow(/abort|cancel/i);
   controller.abort();

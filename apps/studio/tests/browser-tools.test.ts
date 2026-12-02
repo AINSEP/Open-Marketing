@@ -402,7 +402,7 @@ for (const scenario of [{ voided: 'cancelled', status: 'cancelled', code: 'cance
         async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
     const events: unknown[] = [], errors: string[] = [], statuses: unknown[] = [];
     await session.transport.startRun({ history: [{ id: 'm', role: 'user', content: 'Fixture' }], signal: new AbortController().signal } as never, {
-        onEvent: (event: unknown) => { events.push(event); }, onToolInputDelta() {}, onError: (error: Error) => { errors.push(error.message); },
+        onEvent: (event: { kind: string }) => { events.push(event); }, onToolInputDelta() {}, onError: (error: Error) => { errors.push(error.message); },
         onCheckpoint: (message: { runStatus?: unknown }) => { statuses.push(message.runStatus); }, onDone() {} } as never);
     session.voidFrontendRun({ runId: 'run', status: scenario.voided });
     const state = session.getSnapshot();

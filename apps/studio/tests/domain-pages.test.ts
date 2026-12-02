@@ -23,8 +23,9 @@ async function domainHost() {
   return { snapshot: result.value, api, runtime: timer.runtime, onOpenChat() {} };
 }
 function show(required: { host: Awaited<ReturnType<typeof domainHost>>; target: NavigationTarget; snapshot?: StudioSnapshot; brandProfile?: boolean }) {
-  render(createElement(WorkspaceCanvas, { ...required.host, target: required.target, snapshot: required.snapshot ?? required.host.snapshot }));
+  const view = render(createElement(WorkspaceCanvas, { ...required.host, target: required.target, snapshot: required.snapshot ?? required.host.snapshot }));
   if (required.target === "creative" && !required.brandProfile) fireEvent.click(screen.getByRole("tab", { name: "Generations" }));
+  return view;
 }
 function pages(required: { snapshot: StudioSnapshot }): NonNullable<StudioSnapshot["pages"]> {
   if (!required.snapshot.pages) throw new Error("Domain fixtures missing");
