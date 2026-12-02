@@ -1,5 +1,5 @@
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
-import type { ConversionSettingsStatus, SetConversionSettings, A2uiSurfacePayload, SurfaceAcknowledgement, ToolCall, ToolResult, MailProviderSelection, MailProviderSettings } from '@open-marketing/contracts';
+import type { Locale, ConversionSettingsStatus, SetConversionSettings, A2uiSurfacePayload, SurfaceAcknowledgement, ToolCall, ToolResult, MailProviderSelection, MailProviderSettings } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
 
@@ -73,6 +73,8 @@ export interface StudioApiPort {
   conversation?(required: { conversationId: string; signal?: AbortSignal; trace?: StudioTrace; cursor?: string }): Promise<Outcome<Conversation>>;
   settings?(required: { refresh?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
   setSettings?(required: { settings: AssistantSettings; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
+  workspaceLanguage?(required: { signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ locale: Locale }>>;
+  setWorkspaceLanguage?(required: { locale: Locale; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ locale: Locale }>>;
   snapshot(required: { signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<StudioSnapshot>>;
   attachments?: {
     upload(required: { file: File; signal: AbortSignal; trace?: StudioTrace; batchId?: string }): Promise<Outcome<ChatAttachmentRef>>;
