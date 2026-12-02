@@ -108,6 +108,8 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     if (parsed.value.settings.mode === 'cli') await performCliTurn(turn);
     else await performModelTurn(turn);
     await state.publications;
+    // Stop may land while the final delta is still publishing; it already owns the terminal slot.
+    if (!active(required)) throw new Error('Model run interrupted');
     state.terminal = true;
     append({ ...required, kind: 'ended', payload: { ...(state.usage ? { usage: state.usage } : {}) }, terminal: true });
     await state.publications;
