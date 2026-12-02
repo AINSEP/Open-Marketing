@@ -181,8 +181,8 @@ it("maps LINE throttling before an explicit fresh request succeeds", async () =>
   expect(await adapter.invoke(invocation())).toEqual({ ok: true, value: { ...successfulCampaign, operationId: "operation" } });
 });
 
-// LINE accepts malformed UTF-8 in campaign names by silently substituting replacement characters.
-it.fails("rejects invalid UTF-8 in LINE campaign JSON", async () => {
+// Regression: Malformed UTF-8 in a LINE campaign name returns a protocol mismatch.
+it("rejects invalid UTF-8 in LINE campaign JSON", async () => {
   const f = fixture();
   const before = Buffer.from('{"datas":[{"id":456,"name":"');
   const after = Buffer.from('","configuredStatus":"PAUSED"}],"paging":{"page":1,"size":100,"totalElements":1}}');
@@ -193,8 +193,8 @@ it.fails("rejects invalid UTF-8 in LINE campaign JSON", async () => {
   expect(await adapter.invoke(invocation())).toEqual(error({ code: "protocol_mismatch" }));
 });
 
-// LINE treats inherited Object properties as recognized campaign rejection reasons.
-it.fails("keeps unknown LINE reason codes from becoming disapprovals", () => {
+// Regression: An inherited object key leaves LINE campaign status unknown with no disapproval descriptions.
+it("keeps unknown LINE reason codes from becoming disapprovals", () => {
   const input = { datas: [{ id: 456, configuredStatus: "ACTIVE", deliveryStatus: "ACTIVE", deliveryStatusReasons: [{ code: "toString" }] }],
     paging: { page: 1, size: 100, totalElements: 1 } };
   expect(decodeCampaignStatus({ input, ids: ["456"], observedAt: now })).toEqual({ ok: true, value: {

@@ -160,7 +160,7 @@ async function readBody(required: { response: Response; text?: boolean }): Promi
       if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
       chunks.push(chunk.value);
     }
-    const text = Buffer.concat(chunks).toString("utf8");
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
     return { ok: true, value: required.text ? text : JSON.parse(text) as unknown };
   } catch { return failure({ code: "protocol_mismatch" }); }
   finally { reader.releaseLock(); }
