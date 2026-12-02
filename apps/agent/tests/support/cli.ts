@@ -47,6 +47,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  await lifecycle.rehydrate({});
  const entered = Promise.withResolvers<void>(); const ended = Promise.withResolvers<void>();
  const launches: { command: string; argv: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
+ const prompts: string[] = [];
  const stopped: number[][] = []; let bridgeClosed = 0; let factories = 0; let prepared = 0;
  const child = Object.assign(new EventEmitter(), { pid: 123456, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
   exitCode: null as number | null, signalCode: null as NodeJS.Signals | null, killed: false });
@@ -83,6 +84,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
    factories++;
    if (required.adapter === 'jini') return createAgentExecutor(input, options);
    return { async run(run) {
+    prompts.push(run.prompt);
     input.lifecycle.onCancelRequested({ runId: run.runId, listener: () => {
      stopped.push([child.pid, child.pid + 1]); void input.lifecycle.finish({ runId: run.runId, status: 'cancelled', code: null, signal: null, resumable: false });
     } }); entered.resolve();
@@ -100,7 +102,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   executeTool: async () => ({ ok: true, value: { status: 'completed', output: { from: 'OM' } } }),
  };
  const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id-' + ++id }, client, cli });
- return { runtime, cli, client, native, lifecycle, detection, request, context, child, root, home, launches, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
+ return { runtime, cli, client, native, lifecycle, detection, request, context, child, root, home, launches, prompts, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
   entered: entered.promise, ended: ended.promise, deadlineController,
   emitNative(input: Parameters<typeof lifecycle.emit>[0]['input']) { return lifecycle.emit({ runId: request.runId, input }); },
   async emitText({ text }: { text: string }) {
