@@ -198,8 +198,8 @@ function feedback(): MailFeedbackParser {
       if (input.rawBody.byteLength > 262144) return { error: "body_too_large" };
       const event = resendMailEventSchema.parse(JSON.parse(Buffer.from(input.rawBody).toString("utf8")));
       const kinds = { "email.delivered": "delivered", "email.bounced": "bounced", "email.complained": "complained" } as const;
+      if (!Object.hasOwn(kinds, event.type)) return [];
       const kind = kinds[event.type as keyof typeof kinds];
-      if (!kind) return [];
       const id = z.string().min(1).max(256).parse(input.headers["svix-id"]);
       return [...new Set(event.data.to.map(to => to.toLowerCase()))].map(recipient => ({ workspaceId: input.workspaceId,
         providerMessageId: event.data.email_id, sourceContext: { module: "unknown" }, kind, eventId: id + ":" + recipient, recipient,
