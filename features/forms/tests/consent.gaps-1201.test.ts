@@ -62,8 +62,7 @@ describe("hosted form consent", () => {
     }
   });
 
-  // Regression: hosted submission once accepted only field IDs, not the published checkbox name.
-  it("accepts the email checkbox name emitted by a published hosted form", async () => {
+  it("safely handles a custom email checkbox name at publication and submission", async () => {
     const service = fixture.service();
     const aliased: FormPublication = {
       ...hosted,

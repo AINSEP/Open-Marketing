@@ -20,3 +20,19 @@ it('groups one IPv6 /64 into a single budget and shares one bucket when the addr
     expect(limiter.allow({ address: undefined })).toBe(true);
     expect(limiter.allow({ address: undefined })).toBe(false);
 });
+
+it('refuses new addresses at capacity without evicting active limits and reopens capacity at expiry', () => {
+    const state = { now: 1000 };
+    const limiter = createConsentLimiter({ clock: clockAt(state) }, { max: 1, windowMs: 100 });
+    for (let index = 0; index < 4096; index++) {
+        expect(limiter.allow({ address: '10.20.' + Math.floor(index / 256) + '.' + index % 256 })).toBe(true);
+    }
+    state.now = 1099;
+    expect(limiter.allow({ address: '203.0.113.19' })).toBe(false);
+    expect(limiter.allow({ address: '10.20.0.0' })).toBe(false);
+
+    state.now = 1100;
+    expect(limiter.allow({ address: '203.0.113.19' })).toBe(true);
+    expect(limiter.allow({ address: '10.20.0.0' })).toBe(true);
+    expect(limiter.allow({ address: '203.0.113.19' })).toBe(false);
+});
