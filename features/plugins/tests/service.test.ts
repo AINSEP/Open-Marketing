@@ -100,8 +100,12 @@ it('audit failure blocks publication, activation and removal but still closes di
 
 it('completion audit failure reports reconciliation without blind retry', async () => {
     const f = fixture({ audit: { async record(input) { return input.operation.endsWith('.completed') ? { ok: false, error: { code: 'unavailable', message: 'audit failed', retryable: false } } : { ok: true, value: undefined }; } } });
-    expect(await f.service.install({ context, request: { upload } })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringContaining('reconcile') } });
-    expect(await f.repo.list({ context })).toHaveLength(1);
+    expect(await f.service.install({ context, request: { upload } })).toEqual({
+        ok: false, error: { code: 'unavailable', message: 'Add-on installed. Reconcile the completion audit.', retryable: false },
+    });
+    expect(await f.repo.list({ context })).toEqual([
+        { id: 'demo', kind: 'skill', name: 'Demo', version: '1', description: '', revision: 'revision1', enabled: false },
+    ]);
 });
 
 it('failed closed-state persistence still unregisters; failed enable publication closes again', async () => {
