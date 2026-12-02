@@ -54,9 +54,13 @@ function renderField(field: BrandFieldProps): ReactElement {
 }
 /** Controlled offer rows keep names and newline-separated facts together. */
 function renderOffer(offer: BrandOfferProps): ReactElement {
+  return <BrandOffer key={offer.index} offer={offer} />;
+}
+
+function BrandOffer({ offer }: { offer: BrandOfferProps }): ReactElement {
   const { t, locale } = useI18n();
   const number = new Intl.NumberFormat(locale).format(offer.index + 1);
-  return <fieldset key={offer.index}><legend>{t('Offer {number}', { number })}</legend>
+  return <fieldset><legend>{t('Offer {number}', { number })}</legend>
     <label>{t("Offer name")}<input required value={offer.name} onChange={offer.onNameChange} /></label>
     <label>{t("Offer facts")}<textarea rows={3} value={offer.facts} onChange={offer.onFactsChange} /></label>
     <button type="button" onClick={offer.remove}>{t('Remove offer {number}', { number })}</button>
