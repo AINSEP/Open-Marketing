@@ -210,8 +210,8 @@ describe("durable paid-sending accounting", () => {
   expect(await open().reserve(send(operation))).toEqual({ ok: true, value: reserved(operation) });
  });
 
- // Replaying identical settlement evidence appends a duplicate journal entry and advances revision.
- it.fails("deduplicates identical durable settlement evidence without advancing the revision", async () => {
+ // Regression: replaying identical settlement evidence is a no-op: no duplicate journal entry and no revision advance.
+ it("deduplicates identical durable settlement evidence without advancing the revision", async () => {
   const operation = { operationId: "settled-send", cents: 500 };
   unwrap({ outcome: await open().reserve(send(operation)) });
   const settlement = { reservationId: operation.operationId, observationId: "provider-receipt", actual: usd({ cents: 250 }) };

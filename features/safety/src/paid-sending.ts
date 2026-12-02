@@ -20,6 +20,12 @@ type State = z.infer<typeof stateSchema>;
 type Change<T> = (required: { current: State }) => Outcome<T>;
 type Access<T> = { context: CallContext; operation: string; operationId: string; write: boolean; evidence: unknown; change: Change<T> };
 type Store = { access<T>(required: Access<T>): Promise<Outcome<T>> };
+/** Outcomes that replay already-committed evidence; stores return them without a revision or journal write. */
+const replays = new WeakSet<object>();
+function replayed<T>(required: { outcome: Outcome<T> }): Outcome<T> {
+    replays.add(required.outcome);
+    return required.outcome;
+}
 /** Accounting only; callers must still obtain current policy/grant authority before sending.
  * Settlements append evidence; corrections must name their current predecessor.
  * @example await allowances.reserve({ context, operationId, argumentsDigest, quote }); */
@@ -115,7 +121,7 @@ function exposure(required: { record: State["reservations"][number]; day: string
 function settle(required: { current: State; settlement: z.infer<typeof settlementSchema> }): Outcome<void> {
     const { current, settlement } = required;
     const prior = current.observations.find(item => item.observationId === settlement.observationId);
-    if (prior) return sameValue({ left: prior, right: settlement }) ? success({ value: undefined }) : failure({ code: "conflict", message: "Paid sending observation changed" });
+    if (prior) return sameValue({ left: prior, right: settlement }) ? replayed({ outcome: success({ value: undefined }) }) : failure({ code: "conflict", message: "Paid sending observation changed" });
     const record = current.reservations.find(item => item.reservation.reservationId === settlement.reservationId);
     if (!record || settlement.actual.currency !== "USD") return failure({ code: "invalid_input", message: "Paid sending reservation/currency mismatch" });
     if ((settlement.correctsObservationId ?? null) !== record.latestObservation) return failure({ code: "conflict", message: "Correction must name current observation" });
@@ -140,7 +146,7 @@ export function createSqlPaidSendingAllowances(required: { db: SafetySqlDatabase
         const revision = current.revision;
         const before = settings({ current });
         const result = input.change({ current });
-        if (!result.ok || !input.write) return result;
+        if (!result.ok || !input.write || replays.has(result)) return result;
         current.revision++;
         const payload = JSON.stringify(current);
         if (payload.length > 4_194_304) return failure({ code: "limit_exceeded", message: "Paid sending storage bound exceeded" });
@@ -163,7 +169,7 @@ export function createMemoryPaidSendingAllowances(required: { timezone: string; 
     return service({ ...required, store: { async access(input) {
         const current = structuredClone(states.get(key(input)) ?? initial);
         const result = input.change({ current });
-        if (result.ok && input.write) { current.revision++; states.set(key(input), current); }
+        if (result.ok && input.write && !replays.has(result)) { current.revision++; states.set(key(input), current); }
         return result;
     } } }, optional);
 }

@@ -163,8 +163,8 @@ for (const backend of ["memory", "sql"] as const) describe("safety repository po
   expect(unwrap({ outcome: await harness.repo.reserveGeneration({ ...input, expectedRevision: 1 }) }).allowanceRevision).toBe(1);
  });
 
- // Queued reservation reads caller-owned nested arguments after validation.
- it.fails("reserves the invocation-time arguments while the repository transaction is queued", async () => {
+ // Regression: reservation snapshots the validated request, admission and context before the queued transaction, so later caller edits cannot change what is reserved.
+ it("reserves the invocation-time arguments while the repository transaction is queued", async () => {
   const args = { draft: { budget: 600 } };
   const request = exposure({ operationId: "queued-operation", arguments: args });
   const original = structuredClone(request);
