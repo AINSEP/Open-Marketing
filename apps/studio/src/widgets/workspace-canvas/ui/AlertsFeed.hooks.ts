@@ -1,5 +1,6 @@
 /** Activity reads a minimal alert projection; persistence and authority stay on the server. */
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from '@jini-ai/ui';
 import { z } from 'zod';
 import { epochSchema, idSchema, metricValuesSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
@@ -29,34 +30,56 @@ const titles: Record<Notice['candidate']['kind'], string> = {
   weekly_report: 'Weekly report',
 };
 
+type Copy = Pick<ReturnType<typeof useI18n>, 'locale' | 't'>;
+
 /** Missing cells preserve unsupported vs unavailable; observed zero remains visible. O(1). */
-export function metricText(required: { value?: string | null }): string {
-  if (required.value === undefined) return 'Unsupported';
-  return required.value === null ? 'Unavailable' : required.value;
+export function metricText({ value, locale, t }: Copy & { value?: string | null }): string {
+  if (value === undefined) return t('Unsupported');
+  return value === null ? t('Unavailable') : new Intl.NumberFormat(locale).format(BigInt(value));
 }
 /** Exact six-decimal display for currency micros and platform conversion millionths, without Number rounding. */
-export function scaledMetricText(required: { value?: string | null }): string {
+export function scaledMetricText(required: Copy & { value?: string | null }): string {
   if (required.value == null) return metricText(required);
-  const digits = required.value.padStart(7, '0'), fraction = digits.slice(-6).replace(/0+$/, '');
-  return digits.slice(0, -6) + (fraction ? '.' + fraction : '');
+  const digits = required.value.padStart(7, '0');
+  const decimal = `${digits.slice(0, -6)}.${digits.slice(-6)}` as Intl.StringNumericLiteral;
+  return new Intl.NumberFormat(required.locale, { maximumFractionDigits: 6 }).format(decimal);
 }
 /** Older notices predate the field and show Unavailable, never 0. O(1). */
-function unattributedText(required: { value?: z.infer<typeof leadCountSchema> }): string {
-  if (required.value === undefined) return 'Unavailable';
-  return required.value.status === 'available' ? String(required.value.count) : `Unavailable (${required.value.reason})`;
+export function leadCountText({ value, t, locale }: Copy & { value?: z.infer<typeof leadCountSchema> }): string {
+  if (!value) return t('Unavailable');
+  return value.status === 'available' ? new Intl.NumberFormat(locale).format(value.count) : t('Unavailable ({reason})', { reason: value.reason });
+}
+
+type ReportPeriod = { start: string; end: string };
+export function reportingPeriod({ locale, t, days, missingDays }: Copy & { days: ReportPeriod; missingDays: readonly string[] }) {
+  const format = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeZone: 'UTC' });
+  return { period: t('{start} to {end} (end exclusive)', { start: format.format(Date.parse(days.start)), end: format.format(Date.parse(days.end)) }),
+    missingDays: missingDays.length ? new Intl.ListFormat(locale, { type: 'unit' }).format(missingDays.map(day => format.format(Date.parse(day)))) : t('None') };
+}
+
+type ReportObservation = z.infer<typeof weeklySchema>['observations'][number] & { finality?: 'provisional' | 'final' };
+export function observationText({ item, locale, t }: Copy & { item: ReportObservation }) {
+  const day = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeZone: 'UTC' });
+  const instant = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'long', timeZone: 'UTC' });
+  const vars = { day: day.format(Date.parse(item.day)), freshness: item.freshness === 'fresh' ? t('fresh') : t('stale'),
+    retrieved: instant.format(item.retrievedAt), through: item.finality && item.dataThrough === 0 ? t('unknown') : instant.format(item.dataThrough),
+    finality: item.finality === 'final' ? t('final') : t('provisional') };
+  const text = item.finality ? t('{day}: {freshness}; {finality}; retrieved {retrieved}; data through {through}', vars)
+    : t('{day}: {freshness}; retrieved {retrieved}; data through {through}', vars);
+  return item.restated ? t('{observation}; restated', { observation: text }) : text;
 }
 /** Display only; no cross-campaign totals or OM/vendor arithmetic. O(rows + days), bounded by the notice. */
-function weeklyDisplay(required: { report: z.infer<typeof weeklySchema> }) {
-  const report = required.report;
-  return { period: `${report.days.start} to ${report.days.end} (end exclusive)`,
-    currency: report.currency ?? 'Unavailable', timezone: report.timezone ?? 'Unavailable',
-    coverage: report.complete ? 'Complete' : 'Incomplete', missingDays: report.missingDays.join(', ') || 'None',
-    observations: report.observations.map(item => `${item.day}: ${item.freshness}; retrieved ${new Date(item.retrievedAt).toISOString()}; data through ${new Date(item.dataThrough).toISOString()}${item.restated ? '; restated' : ''}`),
-    campaigns: report.campaigns.map(item => ({ id: item.campaign.vendorCampaignId, spend: scaledMetricText({ value: item.metrics.spend }),
-      clicks: metricText({ value: item.metrics.clicks }), impressions: metricText({ value: item.metrics.impressions }),
-      conversions: scaledMetricText({ value: item.metrics.vendorConversions }),
-      leads: item.verifiedLeads.status === 'available' ? String(item.verifiedLeads.count) : 'Unavailable' })),
-    omittedCampaigns: report.omittedCampaigns, unattributed: unattributedText({ value: report.workspaceUnattributed }) };
+function weeklyDisplay({ report, ...copy }: Copy & { report: z.infer<typeof weeklySchema> }) {
+  const { t } = copy;
+  return { ...reportingPeriod({ days: report.days, missingDays: report.missingDays, ...copy }),
+    currency: report.currency ?? t('Unavailable'), timezone: report.timezone ?? t('Unavailable'),
+    coverage: report.complete ? t('Complete') : t('Incomplete'),
+    observations: report.observations.map(item => observationText({ item, ...copy })),
+    campaigns: report.campaigns.map(item => ({ id: item.campaign.vendorCampaignId, spend: scaledMetricText({ value: item.metrics.spend, ...copy }),
+      clicks: metricText({ value: item.metrics.clicks, ...copy }), impressions: metricText({ value: item.metrics.impressions, ...copy }),
+      conversions: scaledMetricText({ value: item.metrics.vendorConversions, ...copy }),
+      leads: item.verifiedLeads.status === 'available' ? leadCountText({ value: item.verifiedLeads, ...copy }) : t('Unavailable') })),
+    omittedCampaigns: report.omittedCampaigns, unattributed: leadCountText({ value: report.workspaceUnattributed, ...copy }) };
 }
 
 /** One page per action, no polling. Refresh replaces loaded pages with current persisted state.
@@ -65,6 +88,8 @@ function weeklyDisplay(required: { report: z.infer<typeof weeklySchema> }) {
  * @complexity <=100 projected notices per read; memory grows only with explicit Load more actions.
  */
 export function useAlertsFeed(required: AlertsFeedProps) {
+  const { t, locale } = useI18n();
+  const date = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
   const [items, setItems] = useState<Notice[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -115,12 +140,12 @@ export function useAlertsFeed(required: AlertsFeedProps) {
 
   const refresh = (): void => { void load({}); };
   const loadMore = (): void => { if (cursor) void load({ cursor }); };
-  return { rows: items.map(item => ({ noticeId: item.noticeId, title: titles[item.candidate.kind],
-    createdAt: new Date(item.createdAt).toLocaleString(), acknowledged: item.acknowledgement !== null, busy,
+  return { rows: items.map(item => ({ noticeId: item.noticeId, title: t(titles[item.candidate.kind]),
+    createdAt: date.format(item.createdAt), acknowledged: item.acknowledgement !== null, busy,
     onAcknowledge: item.acknowledgement === null && required.api.acknowledgeAlert
       ? (): void => { void acknowledge({ noticeId: item.noticeId }); } : undefined,
-    weekly: item.candidate.kind === 'weekly_report' ? weeklyDisplay({ report: item.candidate.report }) : null })),
-    busy, loaded, status, hasMore: cursor !== null, refresh, loadMore };
+    weekly: item.candidate.kind === 'weekly_report' ? weeklyDisplay({ report: item.candidate.report, t, locale }) : null })),
+    busy, loaded, status: status && t(status), hasMore: cursor !== null, refresh, loadMore };
 }
 /** Row props are derived from the hook's display model. */
 export type AlertRowProps = ReturnType<typeof useAlertsFeed>['rows'][number];

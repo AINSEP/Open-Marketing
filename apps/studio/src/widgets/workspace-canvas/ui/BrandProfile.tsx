@@ -1,3 +1,4 @@
+import { useI18n, useT } from '@jini-ai/ui';
 import type { ReactElement } from 'react';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { useBrandProfile } from './BrandProfile.hooks.js';
@@ -7,39 +8,42 @@ import type { BrandProfileProps, BrandOfferProps, BrandFieldProps } from './Bran
  * @example <BrandProfile api={api} runtime={runtime} sample={false} onOpenChat={openChat} />
  */
 export function BrandProfile(props: BrandProfileProps): ReactElement {
-  return props.sample ? <section aria-label="Brand profile"><p>Connect to your workspace server to edit the brand profile</p></section> : <BrandProfileEditor {...props} />;
+  const t = useT();
+  return props.sample ? <section aria-label={t("Brand profile")}><p>{t("Connect to your workspace server to edit the brand profile")}</p></section> : <BrandProfileEditor {...props} />;
 }
 
 /** Native fields and server cards; effects and event binding stay in the hook. */
 function BrandProfileEditor(props: BrandProfileProps): ReactElement {
+  const { t, locale } = useI18n();
+  const numbers = new Intl.NumberFormat(locale);
   const brand = useBrandProfile(props);
-  return <section className="canvas-card brand-profile" aria-label="Brand profile">
+  return <section className="canvas-card brand-profile" aria-label={t("Brand profile")}>
     <div className="canvas-card-body">
-      <div className="section-heading"><button type="button" onClick={brand.refresh} disabled={brand.busy}>Refresh</button></div>
-      <section aria-label="Latest brand revision"><h3>Latest revision</h3><p>{brand.latest ? 'Revision ' + brand.latest.revision + ' · ' + brand.latest.status + ' · ' + new Date(brand.latest.at).toLocaleString() : 'No revision loaded'}</p></section>
-      <section aria-label="Confirmed brand revision"><h3>Confirmed revision</h3><p>{brand.confirmed ? 'Revision ' + brand.confirmed.revision + ' · ' + brand.confirmed.kit.business.name : 'No confirmed profile'}</p>
-        {brand.confirmed && <details><summary>Confirmed facts and guidance</summary><pre>{JSON.stringify(brand.confirmed.kit, null, 2)}</pre></details>}
+      <div className="section-heading"><button type="button" onClick={brand.refresh} disabled={brand.busy}>{t("Refresh")}</button></div>
+      <section aria-label={t("Latest brand revision")}><h3>{t("Latest revision")}</h3><p>{brand.latest ? t('Revision {revision} · {status} · {date}', { revision: numbers.format(brand.latest.revision), status: t(brand.latest.status === 'draft' ? 'draft' : 'confirmed'), date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(brand.latest.at) }) : t('No revision loaded')}</p></section>
+      <section aria-label={t("Confirmed brand revision")}><h3>{t("Confirmed revision")}</h3><p>{brand.confirmed ? t('Revision {revision} · {name}', { revision: numbers.format(brand.confirmed.revision), name: brand.confirmed.kit.business.name }) : t('No confirmed profile')}</p>
+        {brand.confirmed && <details><summary>{t("Confirmed facts and guidance")}</summary><pre>{JSON.stringify(brand.confirmed.kit, null, 2)}</pre></details>}
       </section>
       <form onSubmit={brand.save}>
         <fieldset disabled={brand.disabled}>
-          <legend>Business facts and copy guidance</legend>
-          <p className="muted">Enter one fact or rule per line. The assistant uses the confirmed revision.</p>
-          <label>Business name<input required {...brand.businessName} /></label>
+          <legend>{t("Business facts and copy guidance")}</legend>
+          <p className="muted">{t("Enter one fact or rule per line. The assistant uses the confirmed revision.")}</p>
+          <label>{t("Business name")}<input required {...brand.businessName} /></label>
           {brand.fields.map(renderField)}
-          <fieldset><legend>Offers / products and services</legend>
+          <fieldset><legend>{t("Offers / products and services")}</legend>
             {brand.offers.map(renderOffer)}
-            <button type="button" onClick={brand.addOffer} disabled={brand.offers.length >= 20}>Add offer</button>
+            <button type="button" onClick={brand.addOffer} disabled={brand.offers.length >= 20}>{t("Add offer")}</button>
           </fieldset>
-          <button type="submit">Save draft</button>
-          {brand.latest?.status === 'draft' && <button type="button" onClick={brand.confirm}>Confirm revision {brand.latest.revision}</button>}
+          <button type="submit">{t("Save draft")}</button>
+          {brand.latest?.status === 'draft' && <button type="button" onClick={brand.confirm}>{t('Confirm revision {revision}', { revision: numbers.format(brand.latest.revision) })}</button>}
         </fieldset>
       </form>
-      <details><summary>Colours, fonts and asset references (read-only)</summary><pre>{brand.visualDetails}</pre></details>
+      <details><summary>{t("Colours, fonts and asset references (read-only)")}</summary><pre>{brand.visualDetails}</pre></details>
       {brand.card && <ApprovalCard key={brand.card.cardId} card={brand.card} api={props.api} runtime={props.runtime} sample={false} />}
       {brand.error && <p role="alert">{brand.error}</p>}
       <p role="status">{brand.notice}</p>
-      <p>Ask the assistant to draft copy variants from the confirmed profile.</p>
-      <button type="button" onClick={props.onOpenChat}>Ask the assistant</button>
+      <p>{t("Ask the assistant to draft copy variants from the confirmed profile.")}</p>
+      <button type="button" onClick={props.onOpenChat}>{t("Ask the assistant")}</button>
     </div>
   </section>;
 }
@@ -50,9 +54,11 @@ function renderField(field: BrandFieldProps): ReactElement {
 }
 /** Controlled offer rows keep names and newline-separated facts together. */
 function renderOffer(offer: BrandOfferProps): ReactElement {
-  return <fieldset key={offer.index}><legend>Offer {offer.index + 1}</legend>
-    <label>Offer name<input required value={offer.name} onChange={offer.onNameChange} /></label>
-    <label>Offer facts<textarea rows={3} value={offer.facts} onChange={offer.onFactsChange} /></label>
-    <button type="button" onClick={offer.remove}>Remove offer {offer.index + 1}</button>
+  const { t, locale } = useI18n();
+  const number = new Intl.NumberFormat(locale).format(offer.index + 1);
+  return <fieldset key={offer.index}><legend>{t('Offer {number}', { number })}</legend>
+    <label>{t("Offer name")}<input required value={offer.name} onChange={offer.onNameChange} /></label>
+    <label>{t("Offer facts")}<textarea rows={3} value={offer.facts} onChange={offer.onFactsChange} /></label>
+    <button type="button" onClick={offer.remove}>{t('Remove offer {number}', { number })}</button>
   </fieldset>;
 }
