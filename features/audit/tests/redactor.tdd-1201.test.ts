@@ -111,8 +111,8 @@ describe("audit redactor contract", () => {
     });
   });
 
-  // Jini redaction ignores recognized credentials in nested local-token approval references.
-  it.fails("R11 rejects a credential in a nested approval token reference", async () => {
+  // Regression: Jini redaction checks nested approval card and approver references and fails closed on a recognized credential.
+  it("R11 rejects a credential in a nested approval token reference", async () => {
     const redactor = jiniRedactor(new Map([
       ["operation-1", "operation-1"], ["card-1", "card-1"], ["owner-1", "owner-1"], ["device-1", "device-1"],
       [credentialReference, "[redacted]"],

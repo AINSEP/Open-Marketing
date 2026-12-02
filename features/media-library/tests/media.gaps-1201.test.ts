@@ -83,8 +83,8 @@ it('publishes a rendition SHA-256 that matches its stored output bytes', async (
   expect(value({ outcome: await transforms.crop(input) }).rendition).toEqual(rendition);
 });
 
-// Cached crops accept bytes that disagree with the recorded SHA-256.
-it.fails('refuses cached rendition bytes that disagree with the published SHA-256', async () => {
+// Regression: cached crops are refused when their bytes disagree with the recorded SHA-256.
+it('refuses cached rendition bytes that disagree with the published SHA-256', async () => {
   const deps = dependencies();
   const asset = await seedAsset({ deps });
   const transforms = createJiniImageTransform({ scope: context.scope, dependencies: deps });
