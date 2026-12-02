@@ -229,8 +229,8 @@ describe("SQLite job repository contract", () => {
         expect(claimOf({ outcome: await repo.claim({ worker }) }).job).toEqual(future);
     });
 
-    // The enqueue receipt reads a mutable caller operation ID after the durable insert.
-    it.fails("S08 binds the enqueue receipt to the admitted operation after a concurrent input edit", async () => {
+    // Regression: the enqueue receipt carries the admitted operation ID snapshotted at validation, not the mutable caller input.
+    it("S08 binds the enqueue receipt to the admitted operation after a concurrent input edit", async () => {
         const { repo } = setup();
         const mutable = { ...job };
         const pending = repo.enqueue({ context, job: mutable });
