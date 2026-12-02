@@ -176,8 +176,8 @@ it("projects stable soft-bounce IDs for unique normalized recipients", () => {
   expect(parser.parse(callback)).toEqual(projected);
 });
 
-// Bug: the feedback event lookup treats inherited Object properties as recognized provider event types.
-it.fails("ignores a signed unsupported event whose name is inherited from Object.prototype", () => {
+// Regression: A signed event with an inherited object key as its type yields no delivery feedback.
+it("ignores a signed unsupported event whose name is inherited from Object.prototype", () => {
   const parser = provider().feedback!;
   const callback = feedback({ type: "constructor" });
   expect(parser.verify(callback)).toBe(true);
