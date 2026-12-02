@@ -49,7 +49,9 @@ async function content(required: MediaInput & { assetId: string }): Promise<Http
             'content-security-policy': "default-src 'none'; sandbox", ...(document ? { 'content-disposition': "attachment; filename*=UTF-8''" + filename } : {}) } };
 }
 async function saveDetails(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
-    const details = parseBoundary({ schema: mediaDetailsSchema, input: required.request.body });
+    const body = await required.request.readBody?.({});
+    if (body && !body.ok) return reply({ outcome: body });
+    const details = parseBoundary({ schema: mediaDetailsSchema, input: body ? body.value : required.request.body });
     if (!details.ok) return reply({ outcome: details });
     return replyItem({ outcome: await required.media.updateDetails({ context: required.context, assetId: required.assetId, details: details.value }, { signal: required.request.signal }) });
 }

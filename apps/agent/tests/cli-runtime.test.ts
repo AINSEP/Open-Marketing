@@ -217,11 +217,11 @@ it('the Antigravity metadata fallback repeats Jini’s exact notice and remains 
  expect(declaration.fullAccessOnly).toBe(true); expect(declaration.execution).toBe('deferred');
 });
 
-it('rejects an effort Jini clamps instead of silently launching a different effort', () => {
+it('rejects argv carrying a different effort from the frozen selection', () => {
  const native = createNativeAgentRuntime({ env: {} }); const def = native.getAgentDef({ id: 'codex' })!;
  const settings = { mode: 'cli' as const, provider: 'openai', runtimeId: 'codex', model: 'gpt-5.5', effort: 'minimal', connectionId: null };
  const declaration = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/openai/plugin.json', import.meta.url), 'utf8')).extensions['io.github.ainsep.openmarketing'].cliRuntimes[0];
- const argv = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, settings: undefined, model: settings.model, reasoning: settings.effort } });
+ const argv = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, settings: undefined, model: settings.model, reasoning: 'low' } });
  expect(argv).toContain('model_reasoning_effort="low"');
  expect(frozenCliArgv({ argv, settings, launch: { ...locked, runtimeId: 'codex', pluginId: 'openai', pluginRevision: 'revision', modelArgv: declaration.modelArgv, effortArgv: declaration.effortArgv } })).toBe(false);
 });
@@ -234,10 +234,12 @@ it('a native success receipt without OM results or assistant text cannot establi
  } finally { await f.close(); }
 });
 
-it('the actual Jini adapter rejects clamped effort at the spawn boundary with zero inference spawns', async () => {
+it('the actual Jini adapter rejects mismatched effort at the spawn boundary with zero inference spawns', async () => {
  const f = await cliFixture({ adapter: 'jini', model: 'gpt-5.5' });
  try {
-  Object.assign(f.context.settings, { effort: 'minimal' }); await f.runtime.startRun(f.request);
+  Object.assign(f.context.settings, { effort: 'high' });
+  Object.assign(f.context.cliLaunch, { effortArgv: ['-c', 'model_reasoning_effort="low"'] });
+  await f.runtime.startRun(f.request);
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'unsupported_model' } }] }));
   expect(f.launches).toEqual([]);
  } finally { await f.close(); }

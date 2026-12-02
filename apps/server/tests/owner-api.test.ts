@@ -392,7 +392,7 @@ it.each([false, true])('answers once and rejects repeated answers on catalog=%s 
     } finally { confirm.mockRestore(); await fixture.close(); }
 });
 
-const attachmentBytes = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64'));
+const attachmentBytes = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64'));
 
 it('authenticates image uploads before body reads and enforces the raw 25 MiB cap', async () => {
     const f = await ownerFixture({});
