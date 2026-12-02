@@ -153,8 +153,8 @@ it('I6 announces clipboard failure and leaves the exact inbound webhook visible 
   } finally { clipboard.mockRestore(); }
 });
 
-// The Advanced panel hides a messaging connections error whenever the tool returns zero rows.
-it.fails('I7 exposes messaging failure in Advanced even when the messaging read supplied no rows', async () => {
+// Regression: the Advanced panel hid a messaging connections error whenever the tool returned zero rows.
+it('I7 exposes messaging failure in Advanced even when the messaging read supplied no rows', async () => {
   const { api, host } = await fixture();
   const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) => {
     expect([call.name, call.input]).toEqual(['om_message_connections', {}]);
