@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import { useCampaignOutcome } from "./WorkspaceCanvas.hooks.js";
 import type { LaunchOutcomeRow } from "./WorkspaceCanvas.hooks.js";
 import type { ReactElement } from "react";
@@ -6,13 +7,7 @@ import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchRevie
 
 /** Show server draft review, separate halt receipts, or allowance settings without mutations. */
 export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyModel; readonly target: "campaigns" | "settings" }): ReactElement {
-  return props.target === "settings" ? <>
-    <div className="section-heading"><h2>Daily allowances</h2></div>
-    <p className="muted domain-note">Amounts, usage, reservations and revisions are supplied by the API. Settings editing awaits server integration.</p>
-    {props.model.allowances.map(renderAllowance)}
-    {props.model.allowances.length === 0 && <p>Your daily allowances and usage will appear here. Ask the assistant to review your settings.</p>}
-    <p className="domain-note">Neither allowance grants ad-spend authority. Every ad-spend call requires its own exact approval.</p>
-  </> : <>
+  return props.target === "settings" ? <AllowanceSettings model={props.model} /> : <>
     <div className="section-heading"><h2>Paused drafts and exact approvals</h2></div>
     <p className="muted domain-note">Review the grouped exact arguments, then inspect the server outcome. Activation requires a separate exact approval.</p>
     <div className="canvas-grid">{props.model.drafts.map(renderDraft)}</div>
@@ -22,6 +17,16 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
       <div className="canvas-grid">{props.model.halts.map(renderHalt)}</div>
       {props.model.halts.length === 0 && <p>No halt receipts supplied; remote serving is unconfirmed.</p>}
     </section>
+  </>;
+}
+function AllowanceSettings(props: { readonly model: CampaignSafetyModel }) {
+  const t = useT();
+  return <>
+    <div className="section-heading"><h2>{t('Daily allowances')}</h2></div>
+    <p className="muted domain-note">{t('Amounts, usage, reservations and revisions are supplied by the API. Settings editing awaits server integration.')}</p>
+    {props.model.allowances.map(renderAllowance)}
+    {props.model.allowances.length === 0 && <p>{t('Your daily allowances and usage will appear here. Ask the assistant to review your settings.')}</p>}
+    <p className="domain-note">{t('Neither allowance grants ad-spend authority. Every ad-spend call requires its own exact approval.')}</p>
   </>;
 }
 function DraftCard(props: { readonly item: DraftView }): ReactElement {
@@ -42,9 +47,10 @@ function HaltCard(props: { readonly item: CampaignSafetyModel["halts"][number] }
   </div></article>;
 }
 function AllowanceCard(props: { readonly item: AllowanceView }): ReactElement {
-  return <section className="settings-card" aria-label={props.item.title}><h2>{props.item.title}</h2>
-    <dl><div><dt>Daily allowance</dt><dd>{props.item.dailyText}/day</dd></div><div><dt>Used</dt><dd>{props.item.usedText}</dd></div><div><dt>Reservations</dt><dd>{props.item.reservedText}</dd></div><div><dt>Remaining</dt><dd>{props.item.remainingText}</dd></div><div><dt>Owner timezone</dt><dd>{props.item.timezone}</dd></div></dl>
-    <p>{props.item.reset}</p><p>Revision outcome: {props.item.revision}</p>
+  const t = useT();
+  return <section className="settings-card" aria-label={t(props.item.title)}><h2>{t(props.item.title)}</h2>
+    <dl><div><dt>{t('Daily allowance')}</dt><dd>{t('{amount}/day', { amount: props.item.dailyText })}</dd></div><div><dt>{t('Used')}</dt><dd>{props.item.usedText}</dd></div><div><dt>{t('Reservations')}</dt><dd>{props.item.reservedText}</dd></div><div><dt>{t('Remaining')}</dt><dd>{props.item.remainingText}</dd></div><div><dt>{t('Owner timezone')}</dt><dd>{props.item.timezone}</dd></div></dl>
+    <p>{t(props.item.reset)}</p><p>{t('Revision outcome: {outcome}', { outcome: t(props.item.revision) })}</p>
   </section>;
 }
 // Render scalar lists outside component bodies without defining nested callbacks.

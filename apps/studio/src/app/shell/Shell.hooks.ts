@@ -2,6 +2,7 @@ import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import type { KitSecretInputProps, UiKit } from "@jini-ai/ui/react-kit";
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
+import { useT } from "@jini-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget } from "@open-marketing/contracts";
@@ -38,6 +39,7 @@ export interface NavLink { readonly target: StudioNavigationTarget; readonly lab
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {
+  const t = useT();
   const appearance = useAppearance(required.appearance ?? { root: null, storage: null });
   const originalTarget = usePortSnapshot(required.navigation);
   const target = originalTarget === "connections" || originalTarget === "/addons/integrations" ? "/addons/agent-plugins" : originalTarget;
@@ -76,7 +78,9 @@ export function useShell(required: ShellProps) {
   const route = { target };
   const addonTarget: AddonNavigationTarget | null = isAddonTarget(route) ? route.target : null;
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
-  return { target, addonTarget, canvasTarget, snapshot, session, error, chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: ROUTES[target], workspace: workspaceLabel({ value: snapshot?.workspace }), connection: connectionLabels({ snapshot, error }), chatAvailable: snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
+  const page = ROUTES[target];
+  const connection = connectionLabels({ snapshot, error });
+  return { target, addonTarget, canvasTarget, snapshot, session, error: t(error), chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
 }
 
 /** Rail preference is device-local, best effort; a malformed value means expanded. */
@@ -89,6 +93,7 @@ function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
  * Fixed navigation is linear in 12 links; there is no registry or routing ownership change.
  */
 function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean }) {
+  const t = useT();
   const storage = required.appearance?.storage ?? null;
   const [rail, setRail] = useState(() => readRail({ storage }));
   const compact = useCompactDock(required);
@@ -107,14 +112,15 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   }, [storage, rail]);
   useSidebarEmptyClickToggle({ doc: required.doc, matchMedia: required.appearance?.matchMedia, navId: "studio-sidebar", toggleRail });
   const groups: readonly NavGroup[] = NAV_GROUPS.map(group => ({
-    label: group.label, id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
+    label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
-    links: group.targets.map(route => ({ target: route, ...ROUTES[route], active: route === required.target,
+    links: group.targets.map(route => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target,
       onClick: navigationClick({ target: route, navigation: required.navigation }),
     })),
   }));
-  return { rail: effectiveRail, toggleRail, groups, groupLabel: NAV_GROUPS.find(group => group.targets.includes(required.target))?.label,
-    toggleLabel: effectiveRail ? "Expand sidebar" : "Collapse sidebar" };
+  const group = NAV_GROUPS.find(group => group.targets.includes(required.target));
+  return { rail: effectiveRail, toggleRail, groups, groupLabel: group && t(group.label),
+    toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
 }
 
 /** Add-on and appearance hash links use the controller's validated browser-listen path.
@@ -130,9 +136,9 @@ function navigationClick(required: { target: StudioNavigationTarget; navigation:
   };
 }
 
-function workspaceLabel(required: { value?: string }): string {
+function workspaceLabel(required: { value?: string }): string | undefined {
   const label = required.value?.trim();
-  if (!label || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(label)) return "My workspace";
+  if (!label || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(label)) return undefined;
   return label;
 }
 

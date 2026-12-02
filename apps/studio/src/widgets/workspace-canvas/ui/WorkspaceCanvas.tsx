@@ -9,13 +9,15 @@ import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { BrandProfile } from "./BrandProfile.js";
 import { MediaLibrary } from "./MediaLibrary.js";
+import { useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 
 /** Domain inspection and grouped launch reviews through the existing server API. */
 export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
+  const t = useT();
   const canvas = useWorkspaceCanvas(props);
   return <section className="workspace-canvas" data-view={props.target}>
-    {props.snapshot.mode === "sample" && <div className="preview-notice"><span aria-hidden="true">◈</span><p>Preview workspace. All content and approvals are samples; no external call or spend will run.</p></div>}
+    {props.snapshot.mode === "sample" && <div className="preview-notice"><span aria-hidden="true">◈</span><p>{t("Preview workspace. All content and approvals are samples; no external call or spend will run.")}</p></div>}
     {props.target === "workspaces" && <div className="metrics-grid">{canvas.metrics.map(renderMetric)}</div>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
@@ -47,11 +49,12 @@ function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasPr
   ]} />;
 }
 function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly target: Exclude<NavigationTarget, "workspaces"> }): ReactElement {
+  const t = useT();
   switch (props.target) {
     case "creative":
     case "media-library": return props.model.creative ? <CreativeMediaCanvas model={props.model.creative} target={props.target} /> : <p role="status">Domain details unavailable</p>;
     case "campaigns":
-    case "settings": return props.model.campaigns ? <CampaignSafetyCanvas model={props.model.campaigns} target={props.target} /> : <p role="status">Domain details unavailable</p>;
+    case "settings": return props.model.campaigns ? <CampaignSafetyCanvas model={props.model.campaigns} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
     case "measure":
     case "connections":
     case "plugins":
