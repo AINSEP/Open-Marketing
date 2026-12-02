@@ -1,5 +1,5 @@
 import type { ApproverRef, Outcome, CallContext, CallOptions, ConfirmationCard, ApprovalResponse, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, ServiceContext, Page, PageQuery, Money } from "@open-marketing/contracts";
-import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, FrozenGenerationRequest, PlatformLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement } from "./types.js";
+import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, FrozenGenerationRequest, PlatformLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement, AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./types.js";
 /** Durable atomic financial state. All mutations and their accounting journal commit together. */
 export interface SafetyRepoPort {
  /** Read-only balance includes all unresolved reservations, even from prior days. No authority granted. */
@@ -8,6 +8,12 @@ export interface SafetyRepoPort {
  reserve(required: { context: CallContext; request: FrozenDispatchRequest; admission?: DispatchAdmission }, optional?: CallOptions): Promise<Outcome<DispatchPermit>>;
  halt(required: { context: CallContext; adAccountId: string }, optional?: CallOptions): Promise<Outcome<HaltReceipt>>;
  getHalt(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<HaltReceipt>>;
+ setCutMandate(required: { context: CallContext; connectionId: string; accountId: string; granted: boolean }, optional?: CallOptions): Promise<Outcome<void>>;
+ listCutMandates(required: { context: CallContext }, optional?: CallOptions): Promise<Outcome<readonly CutMandate[]>>;
+ useCutMandate(required: { context: CallContext; connectionId: string; accountId: string; operationId: string }, optional?: CallOptions): Promise<Outcome<void>>;
+ getAdSpendCap(required: { context: CallContext }, optional?: CallOptions): Promise<Outcome<AdSpendCapView | null>>;
+ setAdSpendCap(required: { context: CallContext; settings: AdSpendCapSettings }, optional?: CallOptions): Promise<Outcome<AdSpendCap>>;
+ assessAdSpend(required: { context: CallContext; exposure: NonNullable<EffectEnvelope["moneyExposure"]> }, optional?: CallOptions): Promise<Outcome<void>>;
  getGenerationAllowance(required: { context: CallContext }, optional?: CallOptions): Promise<Outcome<GenerationAllowanceSettings>>;
  setGenerationAllowance(required: { context: CallContext; settings: GenerationAllowanceSettings }, optional?: CallOptions): Promise<Outcome<GenerationAllowanceSettings>>;
  assessGeneration(required: { context: CallContext; request: FrozenGenerationRequest; quote: GenerationCostQuote }, optional?: CallOptions): Promise<Outcome<GenerationApprovalRequirement>>;
