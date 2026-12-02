@@ -1,12 +1,14 @@
 /** Display projections only; reporting ownership and authority stay on the server. */
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
+import { useI18n } from '@jini-ai/ui';
 import { z } from 'zod';
 import { appErrorSchema, campaignKeySchema, epochSchema, idSchema, integrationListSchema, reportMetricsInputSchema, metricValuesSchema } from '@open-marketing/contracts';
 import type { ConfirmationCard, IntegrationSummary, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { metricText, scaledMetricText } from '../../../widgets/workspace-canvas/index.js';
+import { leadCountText, metricText, observationText, reportingPeriod, scaledMetricText } from '../../../widgets/workspace-canvas/index.js';
 
+type Copy = Pick<ReturnType<typeof useI18n>, 'locale' | 't'>;
 export type MeasureProps = { api: StudioApiPort; runtime: StudioRuntime; storage?: Pick<Storage, 'getItem' | 'setItem'> | null };
 const querySchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema,
   days: reportMetricsInputSchema.shape.days.refine(days => Date.parse(days.end) - Date.parse(days.start) <= 31 * 86400000) });
@@ -38,22 +40,22 @@ async function reportingCall(required: { api: StudioApiPort; call: ToolCall; sig
   return response;
 }
 
-/** Exact count or explicit failure; unavailable never becomes a numeric zero. */
-function leadText(required: { value: z.infer<typeof leadSchema> }): string {
-  if (required.value.status === 'available') return String(required.value.count);
-  return required.value.reason === 'unavailable' ? 'Unavailable' : `Unavailable (${required.value.reason})`;
+/** The reporting API uses the generic unavailable code when it has no more specific reason. */
+function detailedLeadCount({ value }: { value: z.infer<typeof leadSchema> }) {
+  return value.status === 'unavailable' && value.reason === 'unavailable' ? undefined : value;
 }
-/** Reuse exact integer formatters; O(campaigns + days), bounded by display schemas. */
-function resultsDisplay(required: { report: z.infer<typeof resultsSchema> }) {
-  const report = required.report;
-  return { period: `${report.query.days.start} to ${report.query.days.end} (end exclusive)`, timezone: report.timezone ?? 'Unavailable',
-    coverage: report.complete ? 'Complete' : 'Incomplete', missingDays: report.missingDays.join(', ') || 'None',
-    unattributed: leadText({ value: report.workspaceUnattributed }),
+
+/** Localized display of persisted evidence, bounded by the results schema. */
+function resultsDisplay({ report, ...copy }: Copy & { report: z.infer<typeof resultsSchema> }) {
+  const { t } = copy;
+  return { ...reportingPeriod({ days: report.query.days, missingDays: report.missingDays, ...copy }), timezone: report.timezone ?? t('Unavailable'),
+    coverage: report.complete ? t('Complete') : t('Incomplete'),
+    unattributed: leadCountText({ value: detailedLeadCount({ value: report.workspaceUnattributed }), ...copy }),
     rows: report.campaigns.map(row => ({ id: row.campaign.vendorCampaignId,
-      spend: scaledMetricText({ value: row.metrics.spend }) + (typeof row.metrics.spend === 'string' ? ` ${report.currency ?? 'Unknown currency'}` : ''),
-      impressions: metricText({ value: row.metrics.impressions }), clicks: metricText({ value: row.metrics.clicks }),
-      conversions: scaledMetricText({ value: row.metrics.vendorConversions }), leads: leadText({ value: row.verifiedLeads }) })),
-    observations: report.observations.map(item => `${item.day}: ${item.freshness}; ${item.finality}; retrieved ${new Date(item.retrievedAt).toISOString()}; data through ${item.dataThrough === 0 ? 'unknown' : new Date(item.dataThrough).toISOString()}${item.restated ? '; restated' : ''}`) };
+      spend: scaledMetricText({ value: row.metrics.spend, ...copy }) + (typeof row.metrics.spend === 'string' ? ` ${report.currency ?? t('Unknown currency')}` : ''),
+      impressions: metricText({ value: row.metrics.impressions, ...copy }), clicks: metricText({ value: row.metrics.clicks, ...copy }),
+      conversions: scaledMetricText({ value: row.metrics.vendorConversions, ...copy }), leads: leadCountText({ value: detailedLeadCount({ value: row.verifiedLeads }), ...copy }) })),
+    observations: report.observations.map(item => observationText({ item, ...copy })) };
 }
 
 /** One explicit results read or enqueue per action; integrations supply readiness.
@@ -62,6 +64,7 @@ function resultsDisplay(required: { report: z.infer<typeof resultsSchema> }) {
  * @complexity <=100 connections, <=5,000 campaign rows and <=31 evidence dates.
  */
 export function useMeasure(required: MeasureProps) {
+  const { t, locale } = useI18n();
   const { api, runtime, storage } = required;
   const [connections, setConnections] = useState<IntegrationSummary[]>([]);
   const [form, setForm] = useState({ connectionId: '', accountId: '', start: '', end: '' });
@@ -183,7 +186,7 @@ export function useMeasure(required: MeasureProps) {
           case 'pending': await review({ operation: { ...followUp, cardId: value.cardId ?? followUp.cardId }, signal }); return;
           case 'failed': setFollowUp(null); setCard(null); setStatus(''); setError(value.error.message); return;
           case 'unknown': setCard(null); setStatus(''); throw new Error('Outcome unresolved');
-          case 'cancelled': case 'interrupted': setFollowUp(null); setCard(null); setStatus(`Refresh request ${value.status}.`); return;
+          case 'cancelled': case 'interrupted': setFollowUp(null); setCard(null); setStatus(value.status === 'cancelled' ? 'Refresh request cancelled.' : 'Refresh request interrupted.'); return;
         }
       } : async ({ signal }) => {
         const { jobId } = followUp;
@@ -195,8 +198,8 @@ export function useMeasure(required: MeasureProps) {
         setStatus(jobStatuses[job.state]);
       } });
   };
-  return { form, connections, busy, error, status, emptyConnections: !busy && !error && connections.length === 0, reconnect: selected?.status === 'reconnect_required',
-    disconnected: selected?.status === 'disconnected', display: report ? resultsDisplay({ report }) : null,
+  return { form, connections, busy, error: error && t(error), status: status && t(status), emptyConnections: !busy && !error && connections.length === 0, reconnect: selected?.status === 'reconnect_required',
+    disconnected: selected?.status === 'disconnected', display: report ? resultsDisplay({ report, t, locale }) : null,
     onConnection, onAccount, onStart, onEnd, load, refresh, card, checkingAvailable: followUp !== null, awaitingOperation: followUp?.kind === 'operation', checkStatus };
 }
 /** Restore a receipt only for a connection visible in the current owner scope. */
