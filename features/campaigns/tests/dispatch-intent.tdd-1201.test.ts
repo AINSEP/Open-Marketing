@@ -156,8 +156,8 @@ it("propagates cancellation when its creative read reaches the caller deadline",
   });
 });
 
-it.fails("blocks activation when the flight expires during the final creative read", async () => {
-  // Bug: the flight deadline is checked before the awaited final creative read, allowing activation after expiry.
+it("blocks activation when the flight expires during the final creative read", async () => {
+  // Regression: the flight deadline is rechecked after the awaited final creative read, so an expired flight cannot activate.
   const env = await pendingLaunch();
   const operation = { context, operationId: env.job.operationId };
   const entered = Promise.withResolvers<void>();

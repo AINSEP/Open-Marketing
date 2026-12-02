@@ -6,6 +6,7 @@ import { failure, snapshotSchema, summarySchema } from "../rules.js";
 
 /** CAC = one platform spend snapshot / attributed customer acquisitions for definitionId.
  * Consumes the service-parsed query; timezone validity is checked before provider I/O.
+ * A deadline that fires during the reads cancels before the snapshot commits.
  * Persist snapshots before returning success. Zero denominator is null (undefined CAC).
  * @complexity Adapter-dependent read; O(1) core arithmetic. */
 export async function reportCac(required: { context: CallContext; query: CacQuery; repo: MeasureRepoPort; reports: PlatformReportingPort; clock: ClockPort }, optional?: CallOptions): Promise<Outcome<CacReport>> {
@@ -17,6 +18,7 @@ export async function reportCac(required: { context: CallContext; query: CacQuer
   if (!snapshot.ok) return snapshot;
   const summary = await readSummary({ context: required.context, repo: required.repo, query }, optional);
   if (!summary.ok) return summary;
+  if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Measurement operation cancelled" });
   const persisted = await required.repo.appendSnapshot({ context: required.context, snapshot: snapshot.value }, optional);
   if (!persisted.ok) return persisted;
   const conversions = summary.value.conversions;

@@ -240,8 +240,8 @@ it("cancels a report when the deadline fires while its cohort lookup is pending"
   expect(await pending).toEqual(cancellation);
 });
 
-// Bug: a late reach read can publish campaign results after the caller's deadline.
-it.fails("cancels the report when the deadline fires while exact reach is pending", async () => {
+// Regression: a deadline that fires while exact reach is pending cancels the report instead of publishing late results.
+it("cancels the report when the deadline fires while exact reach is pending", async () => {
   const fixture = await seed();
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();

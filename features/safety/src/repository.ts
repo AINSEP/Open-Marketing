@@ -93,10 +93,11 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   },
   async reserve(input) {
    if (!validContext(input) || !dispatchRequestSchema.safeParse(input.request).success || !input.admission) return failure({ code: "invalid_input", message: "Verified admission required" });
-   return required.store.transact({ context: input.context, change: ({ state }) => {
-    const existing = state.reservations[recordKey({ id: input.request.envelope.operationId })];
-    const outcome = reserveInState({ state, request: input.request, admission: input.admission!, dependencies: required });
-    if (outcome.ok && !existing) appendJournal({ state, context: input.context, clock: required.clock, kind: "dispatch_reserved", operationId: input.request.envelope.operationId, value: outcome.value });
+   const { context, request, admission } = structuredClone({ context: input.context, request: input.request, admission: input.admission });
+   return required.store.transact({ context, change: ({ state }) => {
+    const existing = state.reservations[recordKey({ id: request.envelope.operationId })];
+    const outcome = reserveInState({ state, request, admission: admission!, dependencies: required });
+    if (outcome.ok && !existing) appendJournal({ state, context, clock: required.clock, kind: "dispatch_reserved", operationId: request.envelope.operationId, value: outcome.value });
     return outcome;
    } });
   },

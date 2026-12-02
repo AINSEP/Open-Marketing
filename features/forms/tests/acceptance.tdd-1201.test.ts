@@ -67,8 +67,8 @@ it("observes an erasure that lands while publication wording is being loaded", a
   expect(fixture.captures()).toEqual([]);
 });
 
-// Acceptance rereads a mutable request ID after awaiting publication and can accept a different submission.
-it.fails("accepts the original submission when a caller changes the ID during publication lookup", async () => {
+// Regression: acceptance snapshots validated request IDs before awaiting publication, so a caller edit cannot redirect it to another submission.
+it("accepts the original submission when a caller changes the ID during publication lookup", async () => {
   const other = { ...receipt, submissionId: "another-submission", attemptId: "another-attempt" };
   await fixture.prepare({ publication: saved, receipt: other });
   const entered = Promise.withResolvers<void>();

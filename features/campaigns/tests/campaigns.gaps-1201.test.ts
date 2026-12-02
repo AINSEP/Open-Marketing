@@ -125,8 +125,8 @@ it("audits partially successful creation as unknown until paused readback is com
   expect(env.audit.entries({}).map(entry => entry.outcome)).toEqual(["unknown", "reconciled:submitted"]);
 });
 
-// A campaign-only readback marked complete currently verifies creation despite missing ad-set and ad evidence.
-it.fails("keeps a campaign-only readback partial even when the vendor marks it complete", async () => {
+// Regression: a campaign-only readback stays partial even when the vendor marks it complete; creation needs ad-set and ad evidence.
+it("keeps a campaign-only readback partial even when the vendor marks it complete", async () => {
   const env = await fixture({ creation: "partial" });
   const { operationId, accountId, connectionId } = env.draft;
   const { campaignId } = value({ outcome: await env.service.createPaused({ context, draft: env.draft }) });

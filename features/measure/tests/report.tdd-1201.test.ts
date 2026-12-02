@@ -200,8 +200,8 @@ it("uses the updated attribution watermark on a second call without duplicating 
   expect(fixture.repo.inspect({ scope }).snapshots).toEqual([snapshot]);
 });
 
-// Bug: a late platform snapshot can be committed after the caller's deadline.
-it.fails("does not commit platform spend when the deadline fires during the platform read", async () => {
+// Regression: a deadline that fires during the platform read cancels the report before the snapshot is committed.
+it("does not commit platform spend when the deadline fires during the platform read", async () => {
   const fixture = createServiceFixture({});
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();

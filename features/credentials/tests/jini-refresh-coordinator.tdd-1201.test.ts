@@ -65,8 +65,8 @@ describe("Jini credential refresh coordination", () => {
     expect(await h.sealer.open({ reference: next, secret: envelope })).toEqual({ ok: true, value: tagged(expectedTokens) });
   }, 1500);
 
-  // A second coordinator reloads its stale snapshot under the lease and can invalidate a completed rotation.
-  it.fails("preserves a completed rotation when an independent stale coordinator was already queued", async () => {
+  // Regression: a queued coordinator rechecks the stored version under the lease and fails closed on a stale snapshot, so it cannot invalidate a completed rotation.
+  it("preserves a completed rotation when an independent stale coordinator was already queued", async () => {
     const h = await setup();
     const entered = Promise.withResolvers<void>();
     const queued = Promise.withResolvers<void>();
@@ -140,8 +140,8 @@ describe("Jini credential refresh coordination", () => {
     expect(await h.repo.getSecret(lookup)).toEqual({ ok: true, value: h.record });
   });
 
-  // Prefixing a maximum-length connection ID makes the refresh lease reference invalid.
-  it.fails("rotates credentials whose connection IDs are at the allowed length limit", async () => {
+  // Regression: a maximum-length connection ID gets a bounded digest refresh lease reference instead of an invalid prefixed one.
+  it("rotates credentials whose connection IDs are at the allowed length limit", async () => {
     const connectionId = "r".repeat(256);
     const h = await setup({ connectionId });
     expect(await coordinateCredentialRefresh(h)).toEqual(h.successful);

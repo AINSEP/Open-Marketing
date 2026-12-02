@@ -33,8 +33,17 @@ function scrubEntry(required: {
   const { entry, scrubber } = required;
   if (!safeIdentity({ value: entry.operationId, scrubber })) return failure({ code: "forbidden" });
   if (entry.correctionOf !== undefined && !safeIdentity({ value: entry.correctionOf, scrubber })) return failure({ code: "forbidden" });
+  if (!approvalIdentities({ entry }).every(value => safeIdentity({ value, scrubber }))) return failure({ code: "forbidden" });
   const references = entry.references.map(() => "[redacted]");
   return { ok: true, value: { ...entry, references } };
+}
+
+/** Nested approval identifiers (card and every approver reference) kept verbatim in the view. @complexity O(1). */
+function approvalIdentities(required: { entry: AuditEntry }): string[] {
+  const approval = required.entry.approval;
+  if (!approval) return [];
+  const { kind: _kind, ...approver } = approval.approver;
+  return [approval.response.cardId, ...Object.values(approver)];
 }
 
 function safeIdentity(required: { value: string; scrubber: { redact(required: { text: string }): string } }): boolean {

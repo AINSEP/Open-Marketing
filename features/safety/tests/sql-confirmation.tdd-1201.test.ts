@@ -119,8 +119,8 @@ describe("durable confirmation", () => {
   expect(JSON.parse(row.payload).answer).toEqual({ response, approver, answeredAt: NOW });
  });
 
- // Queued SQL presentation indexes a reviewed card under the caller’s later workspace.
- it.fails("persists a queued presentation in the workspace that invoked it", async () => {
+ // Regression: queued SQL presentation snapshots the invoking scope, so a later caller edit cannot re-home the reviewed card.
+ it("persists a queued presentation in the workspace that invoked it", async () => {
   const port = open();
   const caller = structuredClone(context);
   const entered = Promise.withResolvers<void>();

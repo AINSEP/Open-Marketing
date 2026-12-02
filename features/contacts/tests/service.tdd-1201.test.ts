@@ -90,8 +90,8 @@ it("keeps the parsed conversion purpose while identifier storage is in flight", 
   });
 });
 
-// Merge checks the committed result against mutable caller scope instead of its validated snapshot.
-it.fails("acknowledges the original scoped merge when caller scope changes during persistence", async () => {
+// Regression: merge checks the committed result against its validated scope snapshot, not the mutable caller context.
+it("acknowledges the original scoped merge when caller scope changes during persistence", async () => {
   const memory = createMemoryContactRepo({});
   const entered = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();

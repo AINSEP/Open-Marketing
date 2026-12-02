@@ -42,13 +42,20 @@ export async function campaignResults(required: { context: CallContext; query: C
     if (optional?.signal?.aborted) return metricsFailure({ code: "cancelled", message: "Reporting cancelled" });
     const missingDays = reportingDays({ days: query.value.days }).filter(day => !partitions.value.some(partition => partition.day === day));
     const observations = partitions.value.map(({ day, syncId, previousSyncId, batch }) => ({ day, syncId, previousSyncId, retrievedAt: batch.retrievedAt, dataThrough: batch.dataThrough, ageMs: now - batch.retrievedAt, complete: batch.complete, freshness: batch.freshness, finality: batch.finality, restated: batch.restated }));
-    const reach = await required.repo.readReach(parsed.value, optional);
-    if (!reach.ok) return reach;
-    const periodReach = parseBoundary({ schema: z.array(metricReachSchema).max(1), input: reach.value });
+    const periodReach = await readPeriodReach({ repo: required.repo, read: parsed.value, days: query.value.days }, optional);
     if (!periodReach.ok) return periodReach;
-    if (periodReach.value.some(value => value.days.start !== query.value.days.start || value.days.end !== query.value.days.end)) return metricsFailure({ code: "invalid_input", message: "Reach window does not match query" });
     return { ok: true, value: { query: query.value, currency: first?.currency ?? null, timezone: first?.timezone ?? null, mapping: first?.mapping ?? null, ...joined.value, attributionModel: "last_paid_touch_30d.v1", complete: missingDays.length === 0 && partitions.value.every(day => day.batch.complete), missingDays, observations, periodReach: periodReach.value } };
   } }, optional);
+}
+/** Exact period reach for the query window; a deadline during the read cancels the report. O(1), <=1 row. */
+async function readPeriodReach(required: { repo: MetricsRepoPort; read: Parameters<MetricsRepoPort["readReach"]>[0]; days: CampaignResultsQuery["days"] }, optional?: CallOptions): Promise<Outcome<CampaignResults["periodReach"]>> {
+  const reach = await required.repo.readReach(required.read, optional);
+  if (!reach.ok) return reach;
+  if (optional?.signal?.aborted) return metricsFailure({ code: "cancelled", message: "Reporting cancelled" });
+  const periodReach = parseBoundary({ schema: z.array(metricReachSchema).max(1), input: reach.value });
+  if (!periodReach.ok) return periodReach;
+  if (periodReach.value.some(value => value.days.start !== required.days.start || value.days.end !== required.days.end)) return metricsFailure({ code: "invalid_input", message: "Reach window does not match query" });
+  return periodReach;
 }
 /** Validate the repository boundary and all selected series dimensions. O(rows + days). */
 function validateRead(required: { partitions: readonly MetricDay[]; query: Parameters<MetricsRepoPort["readDays"]>[0]["query"]; now: number }): Outcome<readonly MetricDay[]> {
