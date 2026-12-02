@@ -102,13 +102,17 @@ jobs:
       - run: pnpm --filter @open-marketing/contracts build
       - run: pnpm om:build-plugins
       - name: Agent plugin tests
+        shell: bash
+        env:
+          VITEST_MAX_FORKS: '2'
+          VITEST_MAX_THREADS: '2'
         run: |
           status=0
           for dir in content/agent-plugins/*/; do
-            tests=$(find "$dir" -maxdepth 3 -type d -name tests -not -path '*/node_modules/*' | head -1)
+            tests=$(find "$dir" -maxdepth 3 -type d -name tests -not -path '*/node_modules/*' -print -quit)
             [ -n "$tests" ] || continue
             echo "::group::$dir"
-            (cd "$dir" && npx --no-install vitest run "${tests#"$dir"}" --maxWorkers=2) 2>&1 | tee -a plugins.log || status=1
+            pnpm --dir "$dir" run test 2>&1 | tee -a plugins.log || status=1
             echo "::endgroup::"
           done
           exit $status
