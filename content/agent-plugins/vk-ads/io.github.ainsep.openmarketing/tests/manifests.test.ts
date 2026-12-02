@@ -9,7 +9,7 @@ describe("VK read package", () => {
     const root = new URL("../../", import.meta.url);
     const manifest = JSON.parse(await readFile(new URL("plugin.json", root), "utf8"));
     const capabilities = JSON.parse(await readFile(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
-    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toEqual({ version: 1, enabled: false, admitted: false, capabilities: capabilities.capabilities, credentialCards: expect.any(Array), credentialAssets: expect.any(Object) });
+    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toEqual({ version: 1, enabled: false, admitted: false, displayName: "VK Ads", capabilities: capabilities.capabilities, credentialCards: expect.any(Array), credentialAssets: expect.any(Object) });
     expect(capabilities.admitted).toBe(false);
     expect(capabilities.tools.map((tool: { name: string }) => tool.name)).toEqual(["list_accounts", "list_campaigns"]);
     expect(vkAdsTools.map(tool => [tool.name, tool.effect])).toEqual([["list_accounts", "read"], ["list_campaigns", "read"]]);
