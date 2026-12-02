@@ -60,6 +60,7 @@ export interface LinkedInEncodedCommand { readonly request: LinkedInWireRequest;
  */
 export const { tools, parseTool } = definePluginTools({ tools: commandSchema.options.filter(schema => !["create_campaign_draft", "create_creative_draft"].includes(schema.shape.kind.value)).map(schema => ({
   name: schema.shape.kind.value,
+  ...(schema.shape.kind.value === "list_accounts" ? { capabilityId: "campaign.read.v1" } : {}),
   description: "LinkedIn " + schema.shape.kind.value,
   effects: [commandEffect({ kind: schema.shape.kind.value })],
   inputSchema: schema,

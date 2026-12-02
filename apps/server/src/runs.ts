@@ -237,7 +237,8 @@ function canonicalImageName(required: { record: { originalFilename?: string | nu
  */
 async function readRunAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef; signal?: AbortSignal }): Promise<Outcome<{ ref: ChatAttachmentRef; bytes: Uint8Array; contentType: string }>> {
  const reader = required.deps.media.readAttachment ?? required.deps.media.readImage;
- const read = await reader({ context: required.context, assetId: required.ref.path, maxBytes: chatImageMaxBytes }, { signal: required.signal });
+ const attachment = { context: required.context, assetId: required.ref.path, maxBytes: chatImageMaxBytes };
+ const read = await reader(attachment, { signal: required.signal });
  if (!read.ok) return read;
  const { asset, bytes } = read.value;
  if (asset.record.id !== required.ref.path || asset.record.workspaceId !== required.context.scope.workspaceId) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });

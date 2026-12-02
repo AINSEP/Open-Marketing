@@ -35,7 +35,7 @@ export interface ChatState {
   readonly settings: AssistantSettingsStatus | null;
   readonly settingsPending: boolean;
   readonly mode: 'sandbox' | 'model' | 'cli' | null;
-  readonly tools: readonly { operationId: string; name: string; status: 'running' | 'completed' | 'pending' | 'cancelled' | 'failed' }[];
+  readonly tools: readonly { operationId: string; name: string; status: 'running' | 'completed' | 'pending' | 'cancelled' | 'failed' | 'unknown' }[];
 }
 export interface ChatSession {
   /** Published Jini transport over this session; detach never requests remote cancellation. */
@@ -209,7 +209,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       case "tool_result": update({ tools: state.tools.map(tool => tool.operationId === payload.operationId ? { ...tool, status: payload.result.status } : tool) }); return;
       case "confirmation_resolved": update({ cards: state.cards.filter(card => card.cardId !== payload.cardId),
         tools: state.tools.map(tool => tool.operationId === payload.operationId
-          ? { ...tool, status: payload.status === 'completed' ? 'completed' : 'cancelled' } : tool) }); return;
+          ? { ...tool, status: payload.status === 'interrupted' ? 'cancelled' : payload.status } : tool) }); return;
       case "status": return; // Status copy is derived from lifecycle, not untrusted agent claims.
       case "navigation": {
         releaseRender(); // Navigation waits on the browser; the transcript must not wait with it.
@@ -744,7 +744,7 @@ function displayPayload(required: { payload: StudioPayload; state: ChatState }):
     case 'tool_requested': return { kind: 'tool_use', id: p.call.operationId, name: p.call.name, input: p.call.input };
     case 'tool_result':
       if (p.result.status === 'completed') return { kind: 'tool_result', toolUseId: p.operationId, content: JSON.stringify(p.result.output), isError: false };
-      if (p.result.status === 'failed') return { kind: 'tool_result', toolUseId: p.operationId, content: p.result.error.message, isError: true };
+      if (p.result.status === 'failed' || p.result.status === 'unknown') return { kind: 'tool_result', toolUseId: p.operationId, content: p.result.error.message, isError: true };
       return null;
     case 'confirmation_resolved': return p.status === 'cancelled' ? { kind: 'tool_result', toolUseId: p.operationId, content: 'Cancelled', isError: true } : null;
     case 'confirmation': case 'a2ui': case 'navigation': case 'status': return null;

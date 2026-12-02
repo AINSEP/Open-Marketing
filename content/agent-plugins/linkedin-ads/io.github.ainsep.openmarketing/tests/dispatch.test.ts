@@ -51,6 +51,23 @@ describe("fenced LinkedIn transport", () => {
     expect(await f.adapter.invoke(invocation(), { signal: controller.signal })).toMatchObject({ ok: false, error: { code: "cancelled" } });
     expect(f.calls).toHaveLength(0);
   });
+  it("returns cancelled when the caller aborts an in-flight account read", async () => {
+    const controller = new AbortController();
+    const started = Promise.withResolvers<AbortSignal>();
+    const reply = Promise.withResolvers<Response>();
+    const f = fixture({ response: () => {
+      const signal = f.calls[0].init.signal!;
+      signal.addEventListener("abort", () => reply.reject(signal.reason), { once: true });
+      started.resolve(signal);
+      return reply.promise;
+    } });
+    const read = f.adapter.invoke(invocation({ command: { kind: "list_accounts" } }), { signal: controller.signal });
+    const signal = await started.promise;
+    controller.abort();
+    expect(signal.aborted).toBe(true);
+    expect(await read).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    expect(f.calls).toHaveLength(1);
+  });
   it("marks a thrown/ambiguous write unknown, never retries or resends a claimed operation", async () => {
     const f = fixture({ response: () => { throw new Error("synthetic-secret vendor timeout"); } });
     expect(await f.adapter.invoke(invocation({ command: campaign }))).toMatchObject({ ok: true, value: { status: "unknown" } });
