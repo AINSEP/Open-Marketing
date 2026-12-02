@@ -31,7 +31,7 @@ export function createContactService(required: Dependencies): ContactService {
       const parsed = parseBoundary({ schema: z.strictObject({ context: callContextSchema, sourceSubjectId: idSchema, targetSubjectId: idSchema }), input });
       if (!parsed.ok) return parsed;
       const result = await dependencies.repo.merge({ ...parsed.value, mergedAt: dependencies.clock.now({}) }, options);
-      return requireSubject({ outcome: checkedSubject({ outcome: result, context: input.context }) });
+      return requireSubject({ outcome: checkedSubject({ outcome: result, context: parsed.value.context }) });
     } }, options); },
     async identifiersFor(input, options) { return run({ work: async () => identifiersFor({ dependencies, input, options }) }, options); },
   };
