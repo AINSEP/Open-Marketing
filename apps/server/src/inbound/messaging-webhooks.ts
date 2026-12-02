@@ -42,6 +42,14 @@ async function suppress(required: Input & { pluginId: string; connectionId: stri
     return result.ok || result.error.code === 'conflict' ? 'applied' : 'retry';
 }
 
+/** Count STOPs with no phone or no matching contact once per completed batch; a 503 batch is redelivered. */
+function observeUnmapped(required: Input & { count: number }): void {
+    if (required.count === 0) return;
+    try { required.observer.observe({ operation: 'server.messaging.webhook.unmapped_count', outcome: String(required.count),
+        correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
+    catch { /* Telemetry cannot change a safety-increasing callback result. */ }
+}
+
 /** Validate the whole batch before any mutation; delivery and reply observations are deliberately discarded.
  * Record valid STOPs before reporting any unresolved subjects in the batch.
  * @complexity O(n) validation/space, n<=100; at most two owning-service calls per STOP. */
@@ -50,19 +58,14 @@ async function applyEvents(required: Input & { pluginId: string; connectionId: s
     if (!batch.success) return failed({ status: 400 });
     const stops = z.array(stopSchema).max(100).safeParse(batch.data.events.filter(event => !observationSchema.safeParse(event).success));
     if (!stops.success || !epochSchema.safeParse(required.clock.now({})).success) return failed({ status: 400 });
-    const unmapped = stops.data.filter(event => !event.recipient).length;
-    if (unmapped > 0) {
-        try { required.observer.observe({ operation: 'server.messaging.webhook.unmapped_count', outcome: String(unmapped),
-            correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
-        catch { /* Telemetry cannot change a safety-increasing callback result. */ }
-    }
-    let unresolved = false;
+    let unresolved = 0;
     for (const event of stops.data) {
         const outcome = await suppress({ ...required, event });
         if (outcome === 'retry') return failed({ status: 503 });
-        unresolved ||= outcome === 'unresolved';
+        if (outcome === 'unresolved') unresolved++;
     }
-    return unresolved
+    observeUnmapped({ ...required, count: unresolved });
+    return unresolved > 0
         ? { status: 422, body: localFailure({ code: 'invalid_input', message: 'STOP subject unresolved' }) }
         : { status: 204, contentType: 'text/plain; charset=utf-8', body: '' };
 }

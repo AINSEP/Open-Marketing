@@ -232,8 +232,8 @@ it('refuses a signed STOP from an unknown number without creating a contact or p
     expect(JSON.stringify(observations)).not.toContain(raw);
 });
 
-// Unknown phone numbers receive 422 but never increment the unmapped webhook count.
-it.fails('counts each signed STOP from an unknown number', async () => {
+// Regression: unknown phone numbers receive 422 and must increment the unmapped webhook count.
+it('counts each signed STOP from an unknown number', async () => {
     for (const [index, From] of unknownSenders.entries()) {
         const response = await fixture.handle(sms({ fields: { From, MessageSid: 'SM' + (index + 1).toString().repeat(32) } }));
         expect(response).toMatchObject({ status: 422 });
