@@ -77,12 +77,14 @@ export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase;
    const stored = created.value;
    const payload = JSON.stringify(stored);
    if (payload.length > 262144) return failure({ code: "limit_exceeded", message: "Card storage bound exceeded" });
-   return transact<ConfirmationCard>({ context: input.context, execute: async ({ session }) => {
-    const count = await session.query({ text: "SELECT COUNT(*) AS total FROM safety_confirmations WHERE owner_id=$1 AND workspace_id=$2", values: [input.context.scope.ownerId, input.context.scope.workspaceId] });
+   const context = structuredClone(input.context);
+   const { ownerId, workspaceId } = context.scope;
+   return transact<ConfirmationCard>({ context, execute: async ({ session }) => {
+    const count = await session.query({ text: "SELECT COUNT(*) AS total FROM safety_confirmations WHERE owner_id=$1 AND workspace_id=$2", values: [ownerId, workspaceId] });
     const total = Number(count.rows[0]?.total);
     if (!Number.isSafeInteger(total) || total < 0) return failure({ code: "unavailable", message: "Invalid confirmation capacity" });
     if (total >= 10000) return failure({ code: "limit_exceeded", message: "Confirmation capacity reached" });
-    await session.query({ text: "INSERT INTO safety_confirmations (owner_id, workspace_id, card_id, status, expires_at, payload) VALUES ($1,$2,$3,'pending',$4,$5)", values: [input.context.scope.ownerId, input.context.scope.workspaceId, stored.card.cardId, stored.card.expiresAt, payload] });
+    await session.query({ text: "INSERT INTO safety_confirmations (owner_id, workspace_id, card_id, status, expires_at, payload) VALUES ($1,$2,$3,'pending',$4,$5)", values: [ownerId, workspaceId, stored.card.cardId, stored.card.expiresAt, payload] });
     return success({ value: stored.card });
    } }, options);
   },
