@@ -1,0 +1,251 @@
+/** @vitest-environment jsdom */
+import { createElement } from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, expect, it } from 'vitest';
+import type { ApprovalResponse, ConfirmationCard } from '@open-marketing/contracts';
+import { ApprovalCard } from '../src/features/approve/index.js';
+import { createSampleStudioApi } from '../src/shared/api/index.js';
+import type { StudioApiPort } from '../src/shared/api/index.js';
+import { sampleCards, sampleSnapshot } from '../src/shared/api/sample-data.js';
+import { CampaignSafetyCanvas } from '../src/widgets/workspace-canvas/ui/CampaignSafetyCanvas.js';
+import { testRuntime } from './support/runtime.js';
+
+afterEach(cleanup);
+
+function spendCard() {
+  const host = testRuntime();
+  const card = sampleCards({ clock: host.runtime.clock })[1];
+  const api = createSampleStudioApi({ runtime: host.runtime });
+  return { host, card, api, props: { card, api, runtime: host.runtime, sample: false } };
+}
+
+function groupedCard({ card, usd, jpy }: { card: ReturnType<typeof spendCard>['card']; usd: number; jpy: number }): ConfirmationCard {
+  return { ...card, arguments: {
+    tool: 'om_campaign_deploy_paused',
+    campaign: { schemaVersion: 2, operationId: 'spring-launch', audience: { countries: ['US', 'JP'] }, creativeDigest: 'a'.repeat(64),
+      name: 'Spring traffic', objective: 'traffic', schedule: { window: { start: 1000, end: 172801000 }, timezone: 'Asia/Tokyo' },
+      ads: [{ creativeId: 'spring-banner', destinationUrl: 'https://example.test/spring' }],
+      targets: [
+        { pluginId: 'google-ads', connectionId: 'west', accountId: 'display-us', dailyBudget: { minorUnits: usd, currency: 'USD' },
+          expectedExposure: { minorUnits: usd * 2, currency: 'USD' } },
+        { pluginId: 'linkedin-ads', connectionId: 'east', accountId: 'display-jp', dailyBudget: { minorUnits: jpy, currency: 'JPY' },
+          expectedExposure: { minorUnits: jpy * 2, currency: 'JPY' } },
+      ] },
+    calls: [{ arguments: { audience: { excludedCountries: ['CA'] } } }, { arguments: { bid: 413, audience: { device: 'mobile' } } }],
+    destinationReviews: [{ state: 'paused', dailyBudget: { minorUnits: usd, currency: 'USD' }, ages: { min: 23, max: 49 }, geography: 'US, excluding CA' }, null],
+    validation: [],
+  } };
+}
+
+function launch() {
+  return within(screen.getByRole('region', { name: 'Grouped campaign launch' }));
+}
+
+function decisionStatus() {
+  return screen.getByRole('status').textContent;
+}
+
+function choices() {
+  return screen.getByRole<HTMLFieldSetElement>('group', { name: 'Approval choices' });
+}
+
+function choice({ name }: { name: 'Allow' | 'Cancel' }) {
+  return within(choices()).getByRole('button', { name });
+}
+
+function exactDecision({ card, choice: answer }: { card: ReturnType<typeof spendCard>['card']; choice: ApprovalResponse['choice'] }) {
+  return { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: answer };
+}
+
+function controlledApproval() {
+  const fixture = spendCard();
+  const receipts: ApprovalResponse[] = [];
+  const approved = Promise.withResolvers<Awaited<ReturnType<StudioApiPort['approve']>>>();
+  const signal = Promise.withResolvers<AbortSignal>();
+  const approve: StudioApiPort['approve'] = input => {
+    receipts.push(input.response);
+    const expected = exactDecision({ card: fixture.card, choice: input.response.choice });
+    expect(input.response).toEqual(expected);
+    expect(['allow', 'cancel']).toContain(input.response.choice);
+    signal.resolve(input.signal!);
+    return approved.promise;
+  };
+  return { ...fixture, receipts, approved, signal, props: { ...fixture.props, api: { ...fixture.api, approve } } };
+}
+
+const recorded = { ok: true, value: { status: 'recorded' } } as const;
+const failed = { ok: false, error: { code: 'unavailable', message: 'Disconnected before acknowledgement', retryable: true } } as const;
+
+it('shows precise budgets and flight estimates on their own destination across seeded minor-unit amounts', () => {
+  const { card, props } = spendCard();
+  const view = render(createElement(ApprovalCard, { ...props, card: groupedCard({ card, usd: 1023, jpy: 481 }) }));
+  let seed = 1201;
+  for (let trial = 0; trial < 12; trial++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const usd = 101 + seed % 399;
+    const jpy = 509 + (seed >>> 12) % 320;
+    view.rerender(createElement(ApprovalCard, { ...props, card: groupedCard({ card, usd, jpy }) }));
+    const [west, east] = launch().getAllByRole('listitem').map(item => item.textContent);
+    expect(west).toBe(`google-adswest / display-usPaused · non-servingDaily budget: $${(usd / 100).toFixed(2)} · Nominal flight estimate: $${(usd * 2 / 100).toFixed(2)}Ages 23–49Geography: US, excluding CANot vendor-validated`);
+    expect(east).toBe(`linkedin-adseast / display-jpPaused or draft · non-servingDaily budget: ¥${jpy} · Nominal flight estimate: ¥${(jpy * 2).toLocaleString('en-US')}Not vendor-validated`);
+  }
+});
+
+it('keeps targeting attached to its destination and exposes the complete frozen arguments', () => {
+  const { card, props } = spendCard();
+  const grouped = groupedCard({ card, usd: 247, jpy: 302 });
+  render(createElement(ApprovalCard, { ...props, card: grouped }));
+  const [west, east] = launch().getAllByRole('listitem').map(item => within(item));
+  expect(west.getByText(/^Ages /).textContent).toBe('Ages 23–49');
+  expect(west.getByText(/^Geography: /).textContent).toBe('Geography: US, excluding CA');
+  expect(east.queryByText(/^(Ages|Geography)/)).toBeNull();
+  expect(screen.getByLabelText('Exact arguments').textContent).toBe(JSON.stringify(grouped.arguments, null, 2));
+});
+
+it('shows grouped schedule, expiry, creatives and the separate activation review in the named region', () => {
+  const { card, props } = spendCard();
+  const expiresAt = 301000;
+  render(createElement(ApprovalCard, { ...props, card: { ...groupedCard({ card, usd: 247, jpy: 302 }), expiresAt } }));
+  const summary = launch();
+  expect(summary.getByRole('heading', { name: 'Spring traffic' }).textContent).toBe('Spring traffic');
+  expect(summary.getByText(/^traffic/).textContent).toBe('traffic · 2 destination sequences');
+  expect(summary.getByText(/^1970-01-01T/).textContent).toBe('1970-01-01T00:00:01.000Z → 1970-01-03T00:00:01.000Z · Asia/Tokyo');
+  expect(summary.getByText(/^Creatives:/).textContent).toBe('Creatives: spring-banner');
+  expect(summary.getByText(/^Expires:/).textContent).toBe('Expires: 1970-01-01T00:05:01.000Z');
+  expect(summary.getByText(/Activation requires/).textContent).toBe('The nominal flight estimate multiplies the daily budget by elapsed days rounded up. Activation requires another exact review.');
+});
+
+it('identifies ordinary spend by its frozen operation and digest in the accessible disclosure', async () => {
+  const { card, props } = spendCard();
+  render(createElement(ApprovalCard, props));
+  const article = within(screen.getByRole('article', { name: 'Exact spend approval' }));
+  expect(article.queryByRole('region', { name: 'Grouped campaign launch' })).toBeNull();
+  expect(within(choices()).getAllByRole('button').map(button => button.textContent)).toEqual(['Allow', 'Cancel']);
+  const disclosure = article.getByText('Operation and argument digest');
+  await userEvent.setup().click(disclosure);
+  expect((disclosure.parentElement as HTMLDetailsElement).open).toBe(true);
+  expect(Array.from(disclosure.parentElement!.querySelectorAll('code'), code => code.textContent)).toEqual([card.operationId, card.argumentsDigest]);
+});
+
+it('refuses unsafe broad spend authority without exposing the operation digest', () => {
+  const { card, props } = spendCard();
+  render(createElement(ApprovalCard, { ...props, card: { ...card, allowedChoices: ['allow', 'always_allow'] } }));
+  const refusal = within(screen.getByRole('article', { name: 'Card cannot be displayed' }));
+  expect(refusal.getByLabelText('Exact arguments').textContent).toBe('Unsafe or invalid server card rejected.');
+  expect(refusal.queryAllByRole('button')).toEqual([]);
+  expect(refusal.queryByText(card.argumentsDigest)).toBeNull();
+});
+
+it('records exactly one Allow from repeated keyboard and pointer decisions', async () => {
+  const f = controlledApproval();
+  render(createElement(ApprovalCard, f.props));
+  const user = userEvent.setup();
+  await user.tab();
+  expect(document.activeElement).toBe(choice({ name: 'Allow' }));
+  await user.keyboard('{Enter}');
+  await user.click(choice({ name: 'Allow' }));
+  await user.click(choice({ name: 'Cancel' }));
+  expect({ disabled: choices().disabled, status: decisionStatus() }).toEqual({ disabled: true, status: 'Sending your choice…' });
+  await act(async () => f.approved.resolve(recorded));
+  expect(f.receipts).toEqual([exactDecision({ card: f.card, choice: 'allow' })]);
+  expect(decisionStatus()).toBe('Choice recorded · awaiting the server action result');
+});
+
+it('records exactly one Cancel when both controls are pressed and reports preview status', async () => {
+  const f = controlledApproval();
+  render(createElement(ApprovalCard, { ...f.props, sample: true }));
+  const cancel = choice({ name: 'Cancel' });
+  const allow = choice({ name: 'Allow' });
+  act(() => { fireEvent.click(cancel); fireEvent.click(cancel); fireEvent.click(allow); });
+  await act(async () => f.approved.resolve(recorded));
+  expect(f.receipts).toEqual([exactDecision({ card: f.card, choice: 'cancel' })]);
+  expect(decisionStatus()).toBe('Choice recorded in preview · no external call ran');
+});
+
+it('keeps an unconfirmed card locked and accepts a deliberate decision on a fresh server card', async () => {
+  const f = controlledApproval();
+  const fresh = { ...f.card, cardId: 'fresh-card', operationId: 'fresh-operation', argumentsDigest: 'c'.repeat(64) };
+  const saved: ApprovalResponse[] = [];
+  const approve: StudioApiPort['approve'] = input => {
+    if (input.response.cardId === f.card.cardId) return f.props.api.approve(input);
+    expect(input.response).toEqual(exactDecision({ card: fresh, choice: 'cancel' }));
+    saved.push(input.response);
+    return Promise.resolve(recorded);
+  };
+  const props = { ...f.props, api: { ...f.api, approve } };
+  const view = render(createElement(ApprovalCard, { ...props, key: f.card.cardId }));
+  fireEvent.click(choice({ name: 'Allow' }));
+  await act(async () => f.approved.resolve(failed));
+  expect(decisionStatus()).toBe('Choice could not be confirmed · refresh from the server before retrying');
+  await userEvent.setup().click(choice({ name: 'Allow' }));
+  expect(f.receipts).toEqual([exactDecision({ card: f.card, choice: 'allow' })]);
+  view.rerender(createElement(ApprovalCard, { ...props, card: fresh, key: fresh.cardId }));
+  await userEvent.setup().click(choice({ name: 'Cancel' }));
+  expect(saved).toEqual([exactDecision({ card: fresh, choice: 'cancel' })]);
+  expect(decisionStatus()).toBe('Choice recorded · awaiting the server action result');
+});
+
+it('aborts on the submission deadline and keeps the failure when success arrives late', async () => {
+  const f = controlledApproval();
+  render(createElement(ApprovalCard, f.props));
+  fireEvent.click(choice({ name: 'Allow' }));
+  const signal = await f.signal.promise;
+  act(() => f.host.advance({ ms: 14999 }));
+  expect(signal.aborted).toBe(false);
+  act(() => f.host.advance({ ms: 1 }));
+  expect(signal.reason).toBe('timeout');
+  await act(async () => f.approved.resolve(recorded));
+  expect(decisionStatus()).toBe('Choice could not be confirmed · refresh from the server before retrying');
+});
+
+it('disables unanswered approval at the exact expiry without writing a decision', async () => {
+  const f = controlledApproval();
+  render(createElement(ApprovalCard, f.props));
+  act(() => f.host.advance({ ms: f.card.expiresAt - f.host.runtime.clock.now({}) - 1 }));
+  expect(choices().disabled).toBe(false);
+  act(() => f.host.advance({ ms: 1 }));
+  expect({ disabled: choices().disabled, status: decisionStatus() }).toEqual({
+    disabled: true, status: 'Expired · request a fresh server card',
+  });
+  await userEvent.setup().click(choice({ name: 'Allow' }));
+  expect(f.receipts).toEqual([]);
+});
+
+it('aborts an in-flight decision when the host replaces its card key', async () => {
+  const f = controlledApproval();
+  const replacement = { ...f.card, cardId: 'next-card', operationId: 'next-operation', argumentsDigest: 'b'.repeat(64) };
+  const view = render(createElement(ApprovalCard, { ...f.props, key: f.card.cardId }));
+  fireEvent.click(choice({ name: 'Allow' }));
+  const signal = await f.signal.promise;
+  view.rerender(createElement(ApprovalCard, { ...f.props, card: replacement, key: replacement.cardId }));
+  expect(signal.aborted).toBe(true);
+  await act(async () => f.approved.resolve(recorded));
+  expect(decisionStatus()).toBe('Only the choices offered by the server are available.');
+  expect(choices().disabled).toBe(false);
+});
+
+// The campaign draft canvas reuses approval state for a new server card on the same draft.
+it.fails('unlocks a fresh exact decision for the same campaign draft after the old card failed', async () => {
+  const f = controlledApproval();
+  const draft = sampleSnapshot({ clock: f.host.runtime.clock }).pages!.campaigns.drafts[0];
+  const fresh = { ...f.card, cardId: 'fresh-campaign-card', argumentsDigest: 'e'.repeat(64) };
+  const decisions: ApprovalResponse[] = [];
+  const approve: StudioApiPort['approve'] = input => {
+    if (input.response.cardId === f.card.cardId) return f.props.api.approve(input);
+    expect(input.response).toEqual(exactDecision({ card: fresh, choice: 'allow' }));
+    decisions.push(input.response);
+    return Promise.resolve(recorded);
+  };
+  const api = { ...f.api, approve };
+  const initial = { ...draft, operationId: null, runtime: f.host.runtime, api, approval: { ...f.props, api } };
+  const model = { drafts: [initial], halts: [], allowances: [] };
+  const view = render(createElement(CampaignSafetyCanvas, { model, target: 'campaigns' }));
+  fireEvent.click(choice({ name: 'Allow' }));
+  await act(async () => f.approved.resolve(failed));
+  expect(decisionStatus()).toBe('Choice could not be confirmed · refresh from the server before retrying');
+  const changed = { ...initial, approvalCardId: fresh.cardId, approval: { ...initial.approval, card: fresh } };
+  view.rerender(createElement(CampaignSafetyCanvas, { model: { ...model, drafts: [changed] }, target: 'campaigns' }));
+  await userEvent.setup().click(choice({ name: 'Allow' }));
+  expect(decisions).toEqual([exactDecision({ card: fresh, choice: 'allow' })]);
+});
