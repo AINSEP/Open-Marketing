@@ -614,3 +614,41 @@ it('returns a definite refusal when the selected runtime is not ready', async ()
   expect(result).toMatchObject({ ok: false, error: { code: 'conflict', message: expect.stringContaining('not ready') } });
  } finally { f.close(); }
 });
+
+it('does not deliver a terminal status until the cursor page containing the terminal event', async () => {
+ const f = await fixture();
+ try {
+  const { runId, conversationId } = await accepted({ f });
+  if (!conversationId) throw new Error('Expected the accepted conversation ID');
+  value({ result: await f.runs.record({ context, event: event({ runId, sequence: 1, kind: 'started' }) }) });
+  for (let sequence = 2; sequence <= 128; sequence++) {
+   value({ result: await f.runs.record({ context, event: event({ runId, sequence, kind: 'delta', text: 'x' }) }) });
+  }
+  value({ result: await f.runs.record({ context, event: event({ runId, sequence: 129, kind: 'ended' }) }) });
+
+  const first = value({ result: await f.runs.events({ context, runId, after: 0 }) });
+  expect(first.status).toBe('running');
+  expect(first.events.map(item => item.sequence)).toEqual(Array.from({ length: 128 }, (_, index) => index + 1));
+  const terminal = value({ result: await f.runs.events({ context, runId, after: first.events.at(-1)!.sequence }) });
+  expect(terminal).toMatchObject({ status: 'completed', events: [{ kind: 'ended', sequence: 129 }] });
+  const transcript = value({ result: await f.conversations.read({ context, conversationId, query: { limit: 10 } }) });
+  expect(transcript.messages.at(-1)?.text).toBe('x'.repeat(127));
+ } finally { f.close(); }
+});
+
+it('gives overlapping deadline polls the same single interruption event', async () => {
+ const f = await fixture();
+ try {
+  const receipt = await accepted({ f });
+  const { runId } = receipt;
+  if (receipt.expiresAt === undefined) throw new Error('Expected the accepted run deadline');
+  value({ result: await f.runs.record({ context, event: event({ runId, sequence: 1, kind: 'started' }) }) });
+  f.advance({ ms: receipt.expiresAt - 1000 });
+  const [first, second] = await Promise.all([f.runs.events({ context, runId, after: 0 }), f.runs.events({ context, runId, after: 1 })]);
+  const full = value({ result: first });
+  const tail = value({ result: second });
+  expect(full).toMatchObject({ status: 'interrupted', events: [{ kind: 'started', sequence: 1 }, { kind: 'error', sequence: 2 }] });
+  expect(tail).toMatchObject({ status: 'interrupted', events: [full.events[1]] });
+  expect(await f.runs.events({ context, runId, after: 2 })).toMatchObject({ ok: true, value: { status: 'interrupted', events: [] } });
+ } finally { f.close(); }
+});

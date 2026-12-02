@@ -54,11 +54,12 @@ async function performRun(required: { state: SandboxRun; clock: ClockPort; ids: 
     const message = await emit({ ...required, kind: 'delta', payload: { text: 'Sandbox response: OM agent subprocess is connected. No model or business action was executed.' } });
     if (state.terminal) return;
     if (!message.ok || !admitted({ run: state.request, clock: required.clock })) throw new Error('Callback unavailable');
-    const ended = await emit({ ...required, kind: 'ended', payload: {} });
-    if (!ended.ok) throw new Error('Callback unavailable');
+    // Polling can recover the locally retained end even if its publication acknowledgement is lost.
+    state.terminal = true;
+    await emit({ ...required, kind: 'ended', payload: {} });
 }
 
-/** A callback failure leaves one local error, recoverable through control polling; no retry. */
+/** A callback failure before the run ends leaves one local error for control polling. */
 async function execute(required: { state: SandboxRun; clock: ClockPort; ids: IdPort; client: SandboxContextClient }): Promise<void> {
     const { state } = required;
     try { await performRun(required);

@@ -211,3 +211,17 @@ it('passes original bytes through the real listener to the plugin, caches JSON/r
         expect(observed).toHaveLength(2);
     } finally { await listener.stop({}); f.close(); }
 });
+
+it('returns the bounded transport refusal before loading a plugin or opening credentials', async () => {
+    const f = await fixture({});
+    try {
+        const response = await f.handle({ ...request(), async readRawBody() {
+            return { ok: false, error: { code: 'limit_exceeded', message: 'private transport detail', retryable: false } };
+        } });
+        expect(response).toMatchObject({ status: 413, body: { ok: false } });
+        expect(JSON.stringify(response)).not.toContain('private transport detail');
+        expect(f.loadModule).not.toHaveBeenCalled();
+        expect(f.access).not.toHaveBeenCalled();
+        expect(f.native.prepare('SELECT id FROM policy_evidence').all()).toEqual([]);
+    } finally { f.close(); }
+});

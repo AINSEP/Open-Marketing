@@ -185,8 +185,7 @@ describe('CLI tool routing', () => {
 });
 
 describe('CLI sandbox flags', () => {
-    // Jini 0.7.4 asks for userMcp approval before spawning Codex with OM's restricted policy.
-    it.fails('passes restrictive shell, approval and web flags to the Codex launch', async () => {
+    it('passes restrictive shell, approval and web flags to the Codex launch', async () => {
         const f = await cliFixture({ adapter: 'jini', runtimeId: 'codex' });
         try {
             expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true });
