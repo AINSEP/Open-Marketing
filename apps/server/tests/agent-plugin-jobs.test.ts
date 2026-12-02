@@ -310,7 +310,8 @@ it.each([
         if (method === 'GET') expect(result).toMatchObject({ ok: true, value: { receiptId: 'saved-receipt', diagnostics: { processed: true } } });
         else expect(result).toEqual(sent);
         expect(f.calls.map(call => call.options?.method ?? 'GET')).toEqual(method === 'GET' ? ['POST', 'GET'] : ['POST']);
-        expect(c.records.length).toBe(records + (method === 'GET' ? 1 : 0));
+        // Every explicit readback persists a pending egress audit first; only the allowed GET also records completion.
+        expect(c.records.length).toBe(records + (method === 'GET' ? 2 : 1));
         expect(await f.jobs.outbox.get({ tenantId: jobTenant({ context }), id: c.claim.jobId })).toEqual(job);
         expect(f.native.prepare('SELECT * FROM job_attempt ORDER BY rowid').all()).toEqual(attempts);
     } finally { f.close(); }
