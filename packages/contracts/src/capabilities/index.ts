@@ -64,9 +64,12 @@ export type CampaignValidateOutput = z.infer<typeof campaignValidateOutputSchema
 export const campaignValidationEvidenceSchema = z.strictObject({ pluginDigest: digestSchema, schemaFingerprint: digestSchema,
   argumentsDigest: digestSchema, status: z.enum(["validated", "unsupported"]), evidenceDigest: digestSchema });
 export type CampaignValidationEvidence = z.infer<typeof campaignValidationEvidenceSchema>;
-export const capabilityIdSchema = z.enum(["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy", "campaign.halt-stop.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1"]);
+export const capabilityIdSchema = z.enum(["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
+  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1"]);
 export type CapabilityId = z.infer<typeof capabilityIdSchema>;
 const readFloor = Object.freeze(["read"] as const);
+const configuredStatus = z.enum(["active", "paused", "other"]);
+const positiveMinor = moneySchema.shape.minorUnits.positive();
 /** Discovery declares effect floors, never admission or authority. Null schemas reserve an ID only. */
 export const capabilityCatalog = Object.freeze({
   "report.metrics.v1": Object.freeze({ requiredEffects: readFloor, input: reportMetricsInputSchema, output: metricBatchSchema }),
@@ -74,8 +77,20 @@ export const capabilityCatalog = Object.freeze({
   "tracking.tag.v1": Object.freeze({ requiredEffects: readFloor, input: trackingTagInputSchema, output: trackingTagOutputSchema }),
   "campaign.validate.v1": Object.freeze({ requiredEffects: readFloor, input: campaignValidateInputSchema, output: campaignValidateOutputSchema }),
   "campaign.deploy": Object.freeze({ requiredEffects: Object.freeze(["write", "ad_spend"] as const), input: null, output: null }),
+  "campaign.activate-exact.v1": Object.freeze({ requiredEffects: Object.freeze(["ad_spend"] as const),
+    input: z.strictObject({ operationId: idSchema, entityIds: z.array(idSchema).min(1).max(10).refine(ids => new Set(ids).size === ids.length), maxDailyBudgetMinor: positiveMinor }),
+    output: z.strictObject({ status: z.enum(["active", "unknown"]),
+      entities: z.array(z.strictObject({ entityId: idSchema, configured: configuredStatus, effective: idSchema })).max(10) }) }),
+  "campaign.cut.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),
+    input: z.discriminatedUnion("action", [
+      z.strictObject({ operationId: idSchema, entityId: idSchema, action: z.literal("pause") }),
+      z.strictObject({ operationId: idSchema, entityId: idSchema, action: z.literal("lower_daily_budget"), dailyBudgetMinor: positiveMinor }),
+    ]),
+    output: z.strictObject({ status: z.enum(["observed", "unknown"]), configured: configuredStatus, dailyBudgetMinor: moneySchema.shape.minorUnits.optional() }) }),
   "campaign.halt-stop.v1": Object.freeze({ requiredEffects: Object.freeze(["halt_stop"] as const), input: haltStopRequestSchema,
-    output: z.strictObject({ status: z.enum(["acknowledged", "unknown"]), entityIds: z.array(idSchema).max(100) }) }),
+    output: z.strictObject({ status: z.enum(["acknowledged", "stopped", "unknown"]), entityIds: z.array(idSchema).max(100) }) }),
+  "campaign.limit-readback.v1": Object.freeze({ requiredEffects: readFloor, input: z.strictObject({}),
+    output: z.strictObject({ evidenceId: digestSchema, amount: moneySchema, semantics: z.literal("hard_limit"), observedAt: epochSchema, window: timeWindowSchema }) }),
   "brand.extract.v1": Object.freeze({ requiredEffects: Object.freeze(["read", "generation"] as const), input: null, output: null }),
   "organic.publish.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),
     input: z.strictObject({ text: z.string().max(10000).refine(v => v.trim().length > 0), languageCode: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).optional() }),
@@ -85,8 +100,10 @@ export const capabilityCatalog = Object.freeze({
     output: z.strictObject({ audienceId: idSchema, status: z.enum(["accepted", "unknown"]) }) }),
 });
 type SchemaCapabilityId = { [K in CapabilityId]: (typeof capabilityCatalog)[K]["input"] extends z.ZodType ? K : never }[CapabilityId];
-/** Read-only callable IDs; stop handlers remain restricted to the host's halt worker. */
-export type CallableCapabilityId = { [K in SchemaCapabilityId]: (typeof capabilityCatalog)[K]["requiredEffects"] extends typeof readFloor ? K : never }[SchemaCapabilityId];
+/** Generic read calls exclude evidence restricted to dedicated host workflows. */
+export type CallableCapabilityId = Exclude<{
+  [K in SchemaCapabilityId]: (typeof capabilityCatalog)[K]["requiredEffects"] extends typeof readFloor ? K : never
+}[SchemaCapabilityId], "campaign.limit-readback.v1">;
 export type CapabilityInput<K extends SchemaCapabilityId> = z.infer<(typeof capabilityCatalog)[K]["input"]>;
 export type CapabilityOutput<K extends SchemaCapabilityId> = z.infer<(typeof capabilityCatalog)[K]["output"]>;
 /** Plugins bind their own dependencies. The server supplies context and account, never authority via discovery. */
