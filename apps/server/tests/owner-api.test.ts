@@ -540,31 +540,31 @@ it('lets the owner browse, edit, trash, restore and delete media over HTTP', asy
     const f = await attachmentRunFixture();
     f.services.mediaLibrary = f.media;
     const headers = { authorization: 'Bearer ' + f.token };
-    const get = (path: string) => fetch(f.origin + path, { headers });
+    const get = ({ path }: { path: string }) => fetch(f.origin + path, { headers });
     const id = f.asset.id;
     try {
         expect((await fetch(f.origin + '/api/media')).status).toBe(401);
         expect((await fetch(f.origin + '/api/media/' + id + '/content')).status).toBe(401);
-        const list = await (await get('/api/media?limit=10')).json() as { value: { items: { id: string; filename: string; status: string }[] } };
+        const list = await (await get({ path: '/api/media?limit=10' })).json() as { value: { items: { id: string; filename: string; status: string }[] } };
         expect(JSON.stringify(list)).not.toMatch(/sha256|storageKey/);
         expect(list.value.items.find(item => item.id === id)).toMatchObject({ filename: 'canonical.png', status: 'active' });
-        const image = await get('/api/media/' + id + '/content');
+        const image = await get({ path: '/api/media/' + id + '/content' });
         expect(image.status).toBe(200);
         expect(image.headers.get('content-type')).toBe('image/png');
         expect(image.headers.get('x-content-type-options')).toBe('nosniff');
         expect(new Uint8Array(await image.arrayBuffer())).toEqual(attachmentBytes);
-        expect((await get('/api/media/' + f.foreign.id + '/content')).status).toBe(404);
+        expect((await get({ path: '/api/media/' + f.foreign.id + '/content' })).status).toBe(404);
         const details = { title: 'Renamed', alt: 'Alt', caption: '', credit: '' };
         expect(await (await f.post({ path: '/api/media/' + id + '/details', body: details })).json()).toMatchObject({ ok: true, value: { title: 'Renamed', alt: 'Alt' } });
         expect((await f.post({ path: '/api/media/' + id + '/details', body: { ...details, title: ' ' } })).status).toBe(400);
         expect(await (await f.post({ path: '/api/media/' + id + '/trash', body: {} })).json()).toMatchObject({ ok: true, value: { status: 'trashed' } });
-        expect((await get('/api/media/' + id + '/content')).status).toBe(200);
-        expect((await (await get('/api/media?status=trashed')).json() as { value: { items: { id: string }[] } }).value.items.map(item => item.id)).toEqual([id]);
+        expect((await get({ path: '/api/media/' + id + '/content' })).status).toBe(200);
+        expect((await (await get({ path: '/api/media?status=trashed' })).json() as { value: { items: { id: string }[] } }).value.items.map(item => item.id)).toEqual([id]);
         expect(await (await f.post({ path: '/api/media/' + id + '/restore', body: {} })).json()).toMatchObject({ ok: true, value: { status: 'active' } });
         expect((await f.post({ path: '/api/media/' + id + '/purge', body: {} })).status).not.toBe(200);
         await f.post({ path: '/api/media/' + id + '/trash', body: {} });
         expect(await (await f.post({ path: '/api/media/' + id + '/purge', body: {} })).json()).toEqual({ ok: true, value: { purged: true } });
-        expect((await get('/api/media/' + id + '/content')).status).toBe(404);
+        expect((await get({ path: '/api/media/' + id + '/content' })).status).toBe(404);
         expect((await f.post({ path: '/api/media/' + id + '/unknown', body: {} })).status).toBe(400);
     } finally { await f.close(); }
 });
@@ -673,7 +673,7 @@ it('rolls back only the failed selection and serializes cleanup versus canonical
         expect((await f.postFile({ filename: 'large.csv', bytes: new Uint8Array(chatDocumentMaxBytes + 1), batch: 'large' })).status).toBe(413);
         for (const ref of [failed, image]) expect((await f.get({ path: '/api/media/' + ref.path + '/content' })).status).toBe(404);
         expect((await f.rollback({ batchId: 'failed', paths: [good.path, failed.path, image.path] })).status).toBe(200);
-        expect((await f.get({ path: '/api/media/' + good.path + '/content' })).status).toBe(200);
+        expect((await f.get({ path: '/api/media/' + good.path + '/content' })).status).toBe(404);
         const original = f.media.readAttachment;
         const entered = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
@@ -704,12 +704,12 @@ it('checks canonical attachment totals and rejects image batches that exceed the
     const asset = value({ result: await f.media.readImage({ context: f.context, assetId: f.asset.id, maxBytes: chatImageMaxBytes }) }).asset;
     try {
         const image = vi.spyOn(f.media, 'readImage').mockImplementation(async input => ({ ok: true, value: { asset: { ...asset, record: { ...asset.record, id: input.assetId } }, bytes: imageBytes } }));
-        const send = (attachments: typeof refs) => f.runs.start({ context: f.context, prompt: 'Look', attachments, launch: f.launch });
+        const send = ({ attachments }: { attachments: typeof refs }) => f.runs.start({ context: f.context, prompt: 'Look', attachments, launch: f.launch });
         expect(chatMaxAttachmentBytes).toBe(4 * chatImageMaxBytes + 6 * chatDocumentMaxBytes);
-        expect(await send(refs)).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await send({ attachments: refs })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(image).not.toHaveBeenCalled();
-        expect(await send(refs.slice(0, 5))).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('four images') } });
-        expect(await send(refs.slice(0, 1))).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('Remove or resize images') } });
+        expect(await send({ attachments: refs.slice(0, 5) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('four images') } });
+        expect(await send({ attachments: refs.slice(0, 1) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('Remove or resize images') } });
         expect(f.launch).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });

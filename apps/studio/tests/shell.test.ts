@@ -4,7 +4,7 @@ import { URL as FileURL } from "node:url";
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { act, renderHook, screen, cleanup, waitFor } from "@testing-library/react";
+import { act, render as renderRoot, renderHook, screen, cleanup, waitFor } from "@testing-library/react";
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
@@ -216,7 +216,11 @@ async function composedAppearanceFixture() {
     async *events({ signal }) { await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true })); },
   };
   const app = createStudioApp({ runtime, api, appearance: { root: appearanceRoot, storage },
-    root: { render(children: ReactNode) { const boundary = children as ReactElement<{ children: ReactElement<ComponentProps<typeof Shell>> }>; session = boundary.props.children.props.session; view = render(children, { container }); }, unmount() { view?.unmount(); } },
+    root: { render(children: ReactNode) {
+      const boundary = children as ReactElement<{ children: ReactElement<{ children: ReactElement<ComponentProps<typeof Shell>> }> }>;
+      session = boundary.props.children.props.children.props.session;
+      view = renderRoot(children, { container });
+    }, unmount() { view?.unmount(); } },
     browser: { read: () => "appearance", write: input => ({ ok: true, value: input.target }), listen: () => () => {} },
     frontend: { root: container, navigate: vi.fn(), reducedMotion: () => true, scroll: vi.fn(),
       transport: { baseUrl: "", openStream: () => source as unknown as EventSource,
