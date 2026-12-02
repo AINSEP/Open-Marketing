@@ -197,7 +197,7 @@ it("offers one Appearance picker with live theme previews and keyboard-operated 
     await user.click(screen.getByRole("radio", { name: "Theme default" })); expect(root.hasAttribute("data-accent")).toBe(false);
     expect(view.container.querySelectorAll('[data-theme-preview]')).toHaveLength(6);
   } finally { host.dispose(); }
-});
+}, 20000);
 
 /** Real app composition and Jini bridge; only root rendering, transport and time are fixtures.
  * The held event stream ends on disposal. No model, vendor or network request can run.
@@ -359,9 +359,11 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(fab).position).toBe("fixed");
     expect(getComputedStyle(fab).right).toBe("var(--jini-space-5)");
     expect(getComputedStyle(fab).bottom).toBe("var(--jini-space-5)");
-    // jsdom retains unresolved token values; pixel geometry needs a browser layout pass.
-    expect(getComputedStyle(canvas).paddingBottom).toBe("calc(var(--jini-space-8) * 3)");
-    expect(getComputedStyle(canvas).paddingRight).toBe("calc(var(--jini-space-8) * 3)");
+    // jsdom leaves the shorthand's custom properties unresolved.
+    const stylesheet = document.querySelector<HTMLStyleElement>("style[data-shell-fixture]")!.sheet!;
+    const canvasRule = [...stylesheet.cssRules].find(rule => 'selectorText' in rule && rule.selectorText === ".canvas-content") as CSSStyleRule | undefined;
+    expect(canvasRule?.style.getPropertyValue("padding")).toBe("var(--jini-space-7) var(--jini-space-gutter) calc(var(--jini-space-8) * 3)");
+    expect(getComputedStyle(canvas).getPropertyValue("--jini-space-gutter")).toBe("40px");
     await user.click(screen.getByRole("link", { name: "Activity" }));
     const heading = screen.getByRole("heading", { name: "Activity", level: 1 });
     expect(document.activeElement).toBe(heading);

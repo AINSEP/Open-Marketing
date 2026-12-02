@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState } from '../../features/chat-run/index.js';
@@ -13,11 +13,10 @@ export function useDockDraft(required: { state: ChatState; open: boolean; toggle
   const handle = useRef<NonNullable<ChatPaneProps['composerHandle']>['current']>(null);
   const key = required.state.conversationId ?? 'new:' + required.state.transcriptVersion;
   const text = saved.current?.key === key ? saved.current.text : '';
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!required.open || !text) return;
     const composer = required.panelRef.current?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input');
-    if (!composer || !handle.current) return;
-    if (composer.value === '') handle.current.insertText(text);
+    if (composer?.value === '') handle.current?.insertText(text);
     saved.current = null;
   }, [required.open, key, text, required.panelRef]);
   const toggle = (): void => {
