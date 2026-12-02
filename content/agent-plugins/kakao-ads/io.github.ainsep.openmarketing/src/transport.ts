@@ -127,8 +127,10 @@ async function readBody(required: { response: Response }): Promise<Outcome<unkno
       if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
       chunks.push(chunk.value);
     }
-    try { return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown }; }
-    catch { return failure({ code: "protocol_mismatch" }); }
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+      return { ok: true, value: JSON.parse(text) as unknown };
+    } catch { return failure({ code: "protocol_mismatch" }); }
   } finally { reader.releaseLock(); }
 }
 
