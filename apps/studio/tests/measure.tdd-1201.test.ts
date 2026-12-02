@@ -255,8 +255,8 @@ it('M9 restores exact scoped receipt data and ignores malformed, oversized, bloc
   expect(result.current.checkingAvailable).toBe(true);
 });
 
-// A schema-valid report is displayed even when its account differs from the requested account.
-it.fails('M10 refuses a valid report for another account', async () => {
+// Regression: a schema-valid report was displayed even when its account differed from the requested account.
+it('M10 refuses a valid report for another account', async () => {
   const { result } = mount(fixture({ tool: async ({ call }) => {
     checkCall(call, { name: 'om_measure_results', input: { query } });
     return completed({ output: report({ ...query, accountId: 'wrong-account' }) });
