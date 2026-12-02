@@ -48,6 +48,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const entered = Promise.withResolvers<void>(); const ended = Promise.withResolvers<void>();
  let launchError: unknown;
  const launches: { command: string; argv: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
+ const prompts: string[] = [];
  const stopped: number[][] = []; let bridgeClosed = 0; let factories = 0; let prepared = 0;
  const child = Object.assign(new EventEmitter(), { pid: 123456, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
   exitCode: null as number | null, signalCode: null as NodeJS.Signals | null, killed: false });
@@ -90,6 +91,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
     } };
    }
    return { async run(run) {
+    prompts.push(run.prompt);
     input.lifecycle.onCancelRequested({ runId: run.runId, listener: () => {
      stopped.push([child.pid, child.pid + 1]); void input.lifecycle.finish({ runId: run.runId, status: 'cancelled', code: null, signal: null, resumable: false });
     } }); entered.resolve();
@@ -107,7 +109,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   executeTool: async () => ({ ok: true, value: { status: 'completed', output: { from: 'OM' } } }),
  };
  const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id-' + ++id }, client, cli });
- return { runtime, cli, client, native, lifecycle, detection, request, context, child, root, home, launches, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
+ return { runtime, cli, client, native, lifecycle, detection, request, context, child, root, home, launches, prompts, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
   get entered() {
    return Promise.race([entered.promise, ended.promise.then(() => {
     const payload = publications.at(-1)?.payload;

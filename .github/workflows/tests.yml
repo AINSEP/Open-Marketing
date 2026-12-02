@@ -33,6 +33,10 @@ jobs:
       - name: Typecheck
         if: ${{ !cancelled() }}
         run: pnpm om:typecheck 2>&1 | tee typecheck.log
+      - name: i18n dictionary parity
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: node development/scripts/i18n-check.mjs 2>&1 | tee i18n.log
       - name: Gate tests
         if: ${{ !cancelled() }}
         run: pnpm om:gate-tests 2>&1 | tee gate-tests.log

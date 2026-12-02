@@ -20,6 +20,7 @@ import { readCliRuntimes, selectedCli } from '../src/cli-runtimes.js';
 import type { CliInventory, AssistantSettings } from '@open-marketing/contracts';
 import { emptyUsage } from '../src/model-protocols.js';
 import { createConversations, nameConversation } from '../src/conversations.js';
+import { writeOwnerLanguage } from '../src/owner-language.js';
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
 import { runDeadlineMs } from '../src/run-limits.js';
 import { bindServerDatabase } from '../src/composition/database.js';
@@ -85,6 +86,7 @@ async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?:
  const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0001_assistant.sql'), 'utf8'));
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0005_chat_backend.sql'), 'utf8'));
+ native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0006_alerts.sql'), 'utf8'));
  required.beforeChatUpgrade?.({ native });
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0008_chat_store_compatibility.sql'), 'utf8'));
  let now = 1000; const clock = { now: () => now }; let id = 0; const ids = { next: () => 'id-' + ++id }; const observer = { observe() {} };
@@ -107,6 +109,17 @@ it('lists conversations saved before the Jini 0.7.4 schema upgrade', async () =>
  try {
   const list = value({ result: await f.conversations.list({ context, query: { limit: 50 } }) });
   expect(list.items).toMatchObject([{ conversationId: 'legacy-chat', title: 'Existing chat' }]);
+ } finally { f.close(); }
+});
+
+it.each([{ locale: 'es' }, { locale: undefined }])('builds model context for locale $locale', async ({ locale }) => {
+ const f = await fixture({});
+ try {
+  if (locale) value({ result: await writeOwnerLanguage({ db: f.sql, scope: context.scope, locale }) });
+  const { conversationId } = value({ result: await f.conversations.create({ context }) });
+  const settings = { mode: 'sandbox' as const, model: 'sandbox', connectionId: null };
+  const snapshot = value({ result: await f.conversations.modelContext({ context, conversationId, settings }) });
+  expect(snapshot.locale).toBe(locale ?? 'en');
  } finally { f.close(); }
 });
 

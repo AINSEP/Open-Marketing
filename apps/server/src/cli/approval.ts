@@ -1,6 +1,6 @@
 /** Exact-card presentation only; current authorization and all effects remain server-owned. */
 import { confirmationCardSchema, parseBoundary } from "@open-marketing/contracts";
-import type { ApprovalResponse, ConfirmationCard, Outcome } from "@open-marketing/contracts";
+import type { ApprovalResponse, ConfirmationCard, Locale, Outcome } from "@open-marketing/contracts";
 import { failure, requestOm, routes, terminalText } from "./http.js";
 import type { HttpSession } from "./http.js";
 
@@ -8,7 +8,7 @@ import type { HttpSession } from "./http.js";
 export interface ApprovalRuntime {
   readonly clock: { now(required: Record<string, never>): number };
   readonly stderr: { write(required: { text: string }): void };
-  readonly confirm: (required: { card: ConfirmationCard; choice: ApprovalResponse["choice"] }) => Promise<boolean>;
+  readonly confirm: (required: { card: ConfirmationCard; choice: ApprovalResponse["choice"]; locale: Locale }) => Promise<boolean>;
 }
 
 const secretKey = /^(authorization|password|secret|client[_-]?secret|access[_-]?token|refresh[_-]?token|api[_-]?key|bearer|credentials?)$/i;
@@ -58,13 +58,13 @@ function prepareAnswer(required: { card: ConfirmationCard; cardId: string; choic
 }
 
 /** Display precedes confirmation in every mode; a supplied digest never triggers a fallback prompt. */
-async function confirmAnswer(required: { runtime: ApprovalRuntime; card: ConfirmationCard; choice: ApprovalResponse["choice"]; confirmDigest?: string }): Promise<Outcome<void>> {
+async function confirmAnswer(required: { runtime: ApprovalRuntime; card: ConfirmationCard; choice: ApprovalResponse["choice"]; locale: Locale; confirmDigest?: string }): Promise<Outcome<void>> {
   required.runtime.stderr.write({ text: "Approval card: " + terminalText({ text: JSON.stringify(required.card) }) + "\nChoice: " + required.choice + "\n" });
   if (required.confirmDigest !== undefined) {
     if (required.confirmDigest !== required.card.argumentsDigest) return failure({ code: "conflict", message: "Confirmation digest does not match the displayed card" });
     return { ok: true, value: undefined };
   }
-  const confirmed = await required.runtime.confirm({ card: required.card, choice: required.choice });
+  const confirmed = await required.runtime.confirm({ card: required.card, choice: required.choice, locale: required.locale });
   if (confirmed !== true) return failure({ code: "cancelled", message: "Explicit confirmation required; no answer submitted" });
   return { ok: true, value: undefined };
 }
@@ -78,13 +78,15 @@ export async function answerApproval(required: {
   session: HttpSession; runtime: ApprovalRuntime; cardId: string;
   choice: ApprovalResponse["choice"]; confirmDigest?: string;
 }): Promise<Outcome<{ status: "recorded" }>> {
-  const fetched = await requestOm({ session: required.session, route: routes.approval, id: required.cardId });
+  let locale: Locale = 'en';
+  const fetched = await requestOm({ session: required.session, route: routes.approval, id: required.cardId,
+    onContentLanguage: language => { locale = language.locale; } });
   if (!fetched.ok) return fetched;
   const card = readCard({ input: fetched.value });
   if (!card.ok) return card;
   const answer = prepareAnswer({ card: card.value, cardId: required.cardId, choice: required.choice, now: required.runtime.clock.now({}) });
   if (!answer.ok) return answer;
-  const confirmed = await confirmAnswer({ ...required, card: card.value });
+  const confirmed = await confirmAnswer({ ...required, card: card.value, locale });
   if (!confirmed.ok) return confirmed;
   const current = prepareAnswer({ card: card.value, cardId: required.cardId, choice: required.choice, now: required.runtime.clock.now({}) });
   if (!current.ok) return current;
