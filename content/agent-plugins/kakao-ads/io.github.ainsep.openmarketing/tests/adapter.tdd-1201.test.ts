@@ -96,8 +96,8 @@ it("preserves credential expiry at the exact Kakao clock boundary", () => {
   expect(checkCredential({ input: { accessToken: "business-token" }, now })).toEqual({ ok: true, value: "business-token" });
 });
 
-// Kakao accepts malformed UTF-8 in JSON strings as replacement characters.
-it.fails("rejects malformed UTF-8 in a Kakao success payload", async () => {
+// Regression: Malformed UTF-8 in a Kakao success payload returns a protocol mismatch.
+it("rejects malformed UTF-8 in a Kakao success payload", async () => {
   const request = { url: base + "campaigns?config=OFF", accountId: "123" };
   const bytes = Buffer.concat([Buffer.from('{"content":[{"id":456,"name":"'), Buffer.from([0xff]), Buffer.from('","config":"OFF"}]}')]);
   const result = await requestKakaoRead({ request, token: "fixture-token", dependencies: { async fetch(url, init) {
