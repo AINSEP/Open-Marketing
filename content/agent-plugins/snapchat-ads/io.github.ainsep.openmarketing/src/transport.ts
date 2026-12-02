@@ -116,7 +116,10 @@ async function send(required: { dependencies: SnapchatDependencies; prepared: Pr
     if (!body.ok) return body;
     if (optional.signal?.aborted) return failure({ code: "cancelled" });
     return decode({ ...required, body: body.value });
-  } catch { return failure({ code: optional.signal?.aborted ? "cancelled" : "unavailable" }); }
+  } catch { return fetchFailure({ signal: optional.signal }); }
+}
+function fetchFailure(required: { signal?: AbortSignal }): Outcome<never> {
+  return failure({ code: required.signal?.aborted ? "cancelled" : "unavailable" });
 }
 function rejection(required: { status: number }): Outcome<never> {
   switch (required.status) {
@@ -166,7 +169,7 @@ function observe(required: { dependencies: SnapchatDependencies; prepared: Prepa
  * @returns Bounded status/body or sanitized failure; writes treat every failure as uncertain.
  * @complexity O(b) time/space, b<=1MiB response, <=64KiB request; one <=15s fetch, no retry.
  */
-export async function requestSnapchat(required: { fetch: typeof fetch; credential: Credential; exactMetrics?: true;
+export async function requestSnapchat(required: { fetch: typeof fetch; credential: Credential; exactMetrics?: true; rejectReadErrors?: true;
   request: { url: string; method: "GET" | "POST"; body?: string; authentication?: "query" } }, optional: CallOptions = {}): Promise<Outcome<{ status: number; body: unknown }>> {
   if (optional.signal?.aborted) return failure({ code: "cancelled" });
   if (Buffer.byteLength(required.request.body ?? "") > 65536) return failure({ code: "limit_exceeded" });
@@ -178,9 +181,13 @@ export async function requestSnapchat(required: { fetch: typeof fetch; credentia
   else headers.Authorization = "Bearer " + required.credential.accessToken;
   try {
     const response = await required.fetch(url.href, { method: required.request.method, body: required.request.body, headers, signal, redirect: "error" });
+    if (required.rejectReadErrors && response.status !== 200) {
+      void response.body?.cancel().catch(() => undefined);
+      return rejection({ status: response.status });
+    }
     const body = await readBody({ response, exactMetrics: required.exactMetrics });
     return body.ok ? { ok: true, value: { status: response.status, body: body.value } } : body;
-  } catch { return failure({ code: optional.signal?.aborted ? "cancelled" : "unavailable" }); }
+  } catch { return fetchFailure({ signal: optional.signal }); }
 }
 
 /** Canonical reads use the host broker and guarded fetch; admission stays in the server.
@@ -189,7 +196,7 @@ export async function requestCapability(required: { dependencies: CapabilityDepe
   const { dependencies, context } = required;
   let result: Outcome<unknown>;
   try { result = await executeCapability({ dependencies, request: required.request }, optional); }
-  catch { result = failure({ code: optional.signal?.aborted ? "cancelled" : "unavailable" }); }
+  catch { result = fetchFailure({ signal: optional.signal }); }
   try { dependencies.observer.observe({ operation: "snapchat-ads.capability", outcome: result.ok ? "succeeded" : result.error.code, correlationId: context.correlationId, traceId: context.traceId, runId: "runId" in context ? context.runId : undefined }); }
   catch { /* Host durable audit is authoritative. */ }
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
@@ -199,17 +206,14 @@ export async function requestCapability(required: { dependencies: CapabilityDepe
  * server authority fence; expiry/cancellation failures return before egress. O(b<=1MiB). */
 async function executeCapability(required: { dependencies: CapabilityDependencies; request: SnapchatWireRequest }, optional: CallOptions = {}): Promise<Outcome<unknown>> {
   const { dependencies, request } = required;
-  let result: Outcome<unknown>;
   const access = await dependencies.credentials.access({ connectionId: dependencies.configuration.connectionId, accountId: dependencies.configuration.accountId! }, optional);
   if (!access.ok) return failure({ code: access.error.code });
   const credential = credentialSchema.safeParse(access.value);
   if (!credential.success) return failure({ code: "protocol_mismatch" });
   if (optional.signal?.aborted) return failure({ code: "cancelled" });
   if (credential.data.expiresAt !== undefined && dependencies.clock.now({}) >= credential.data.expiresAt) return failure({ code: "expired" });
-  const response = await requestSnapchat({ fetch: dependencies.fetch, credential: credential.data, request, exactMetrics: true }, optional);
-  result = response;
-  if (response.ok) result = response.value.status === 200 ? { ok: true, value: response.value.body } : rejection({ status: response.value.status });
-  return result;
+  const response = await requestSnapchat({ fetch: dependencies.fetch, credential: credential.data, request, exactMetrics: true, rejectReadErrors: true }, optional);
+  return response.ok ? { ok: true, value: response.value.body } : response;
 }
 
 /** Capability envelope and selection validated before broker/network work. O(b<=64KiB). */
