@@ -84,7 +84,7 @@ async function validateDispatchEvidence(required: { session: SqlSession; job: Ou
 }
 /** The transaction owner wraps body throws (transaction_failed with cause) after rollback; restore the
  * typed store error the body raised. Bounded walk; anything else stays opaque. @complexity O(1), depth <=4. */
-function storeError(required: { error: unknown }): JobStoreError | undefined {
+export function storeError(required: { error: unknown }): JobStoreError | undefined {
     let current = required.error;
     for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
         if (current instanceof JobStoreError) return current;
