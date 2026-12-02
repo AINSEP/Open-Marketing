@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import { useEffect, useState } from 'react';
 import { formatTimestamp } from '@jini-ai/core/text';
 import { recentEventsSchema } from '@open-marketing/contracts';
@@ -6,6 +7,7 @@ import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
 /** One bounded snapshot and manual Refresh; cleanup ignores late data. No polling or retry. */
 export function useEvents(required: { api: StudioApiPort; runtime: StudioRuntime }) {
+  const t = useT();
   const [revision, setRevision] = useState(0);
   const [items, setItems] = useState<CaptureEvent[]>([]);
   const [status, setStatus] = useState('Loading local events…');
@@ -25,7 +27,7 @@ export function useEvents(required: { api: StudioApiPort; runtime: StudioRuntime
     void load();
     return () => { controller.abort(); required.runtime.timers.cancel({ handle }); };
   }, [required.api, required.runtime, revision]);
-  return { items, status, refresh: () => { setStatus('Loading local events…'); setRevision(value => value + 1); } };
+  return { items, status: t(status), refresh: () => { setStatus('Loading local events…'); setRevision(value => value + 1); } };
 }
 /** Only schema-validated fixed fields reach the list; no error messages, payloads or stacks. */
 export function eventFields(required: { event: CaptureEvent }): string {

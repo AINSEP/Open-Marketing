@@ -1,0 +1,207 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
+import ts from 'typescript';
+import { createDictionaryTranslator } from '@jini-ai/core/text';
+import { I18nProvider, useI18n } from '@jini-ai/ui';
+import type { TranslationDict } from '@jini-ai/ui';
+import { supportedLocales } from '@open-marketing/contracts';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createElement, Fragment } from 'react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Shell } from '../src/app/shell/Shell.js';
+import { StudioErrorBoundary } from '../src/app/shell/StudioErrorBoundary.js';
+import { browserRoutes } from '../src/composition/adapters/browser.js';
+import { createNavigationController } from '../src/features/navigate/index.js';
+import { settingsDictionaries } from '../src/app/shell/settings-i18n.js';
+import { shellDictionaries } from '../src/app/shell/shell-i18n.js';
+import { AgentPluginsPage, SkillsPage, conversionGrantDictionaries, integrationDictionaries, messagingDictionaries, packageDictionaries } from '../src/pages/addons/index.js';
+import { ROUTES, NAV_GROUPS } from '../src/shared/navigation/index.js';
+import { sharedUiDictionaries } from '../src/shared/ui/index.js';
+import { ACCENTS, THEMES } from '../src/themes/registry.js';
+import { testStudio } from './support/studio.js';
+
+// The assistant and its presentation provider have their own suite and integration task.
+vi.mock('../src/widgets/om-chat/index.js', () => ({ OMChatPane: () => null }));
+
+const sections = {
+  shell: shellDictionaries,
+  settings: settingsDictionaries,
+  'shared UI': sharedUiDictionaries,
+  packages: packageDictionaries,
+  integrations: integrationDictionaries,
+  'conversion grants': conversionGrantDictionaries,
+  messaging: messagingDictionaries,
+};
+const nonEnglish = supportedLocales.slice(1).filter(locale => locale !== 'en');
+const dictionaries = Object.fromEntries(nonEnglish.map(locale => [
+  locale,
+  mergeCopy({ dictionaries: Object.values(sections).map(section => section[locale]) }),
+]));
+
+function mergeCopy({ dictionaries }: { dictionaries: readonly Readonly<TranslationDict>[] }): TranslationDict {
+  const merged: TranslationDict = {};
+  for (const dictionary of dictionaries) {
+    for (const [key, value] of Object.entries(dictionary)) {
+      if (Object.hasOwn(merged, key)) expect(merged[key], key).toBe(value);
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+function placeholders({ text }: { text: string }) {
+  return (text.match(/\{\w+\}/g) ?? []).sort();
+}
+
+describe.each(Object.entries(sections).map(([name, copy]) => ({ name, copy })))('$name dictionary', ({ copy }) => {
+  const keys = Object.keys(copy.es).sort();
+  const translate = createDictionaryTranslator({ featureDictionary: copy });
+
+  it('has the supported non-English locales in order and retains English source keys', () => {
+    expect(Object.keys(copy)).toEqual(nonEnglish);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.map(key => translate({ locale: 'en', key }))).toEqual(keys);
+  });
+
+  it.each(nonEnglish)('covers every key and preserves placeholders in %s', locale => {
+    const dictionary: Readonly<TranslationDict> = copy[locale];
+    expect(Object.keys(dictionary).sort()).toEqual(keys);
+    for (const key of keys) {
+      expect(dictionary[key].trim(), key).toBeTruthy();
+      expect(placeholders({ text: dictionary[key] }), key).toEqual(placeholders({ text: key }));
+    }
+  });
+});
+
+const literalCopySources = [
+  'app/shell/AppearancePicker.tsx',
+  'app/shell/Events.tsx',
+  'app/shell/StudioErrorBoundary.tsx',
+  'pages/addons/model/integrations.hooks.ts',
+  'pages/addons/model/packages.hooks.ts',
+  'pages/addons/ui/ConversionGrants.tsx',
+  'pages/addons/ui/IntegrationsPage.tsx',
+  'pages/addons/ui/MessageComposer.tsx',
+  'pages/addons/ui/PackagePages.tsx',
+  'shared/ui/PageTabs.tsx',
+];
+
+function literalTranslationKeys({ file }: { file: string }): string[] {
+  const source = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
+  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const keys: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 't') {
+      const key = node.arguments[0];
+      if (key && ts.isStringLiteralLike(key)) keys.push(key.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+  return keys;
+}
+
+it('covers English source keys from the owned translation call sites', () => {
+  for (const file of literalCopySources) {
+    for (const key of literalTranslationKeys({ file })) {
+      expect(Object.hasOwn(dictionaries.es, key), file + ' · ' + key).toBe(true);
+    }
+  }
+});
+
+it('covers the English source labels provided by the route and appearance registries', () => {
+  const shellCopy: Readonly<TranslationDict> = shellDictionaries.es;
+  const settingsCopy: Readonly<TranslationDict> = settingsDictionaries.es;
+  const routeKeys = Object.values(ROUTES).flatMap(route => [route.label, route.description]);
+  expect([...routeKeys, ...NAV_GROUPS.map(group => group.label)].every(key => Object.hasOwn(shellCopy, key))).toBe(true);
+  const appearanceKeys = [...THEMES.filter(theme => theme.id !== 'om-ink'), ...Object.values(ACCENTS)].map(choice => choice.label);
+  expect(appearanceKeys.every(key => Object.hasOwn(settingsCopy, key))).toBe(true);
+});
+
+function localized({ locale, children }: { locale: string; children: ReactNode }) {
+  return createElement(I18nProvider, { dictionaries, initialLocale: locale, syncDocumentAttributes: false, children });
+}
+
+function LocaleSwitch() {
+  const { setLocale } = useI18n();
+  return createElement('button', { onClick: () => setLocale('fr') }, 'Switch locale');
+}
+
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
+});
+
+it('switches the shell, page heading, settings tabs and appearance names in place', { timeout: 15_000 }, async () => {
+  const studio = testStudio();
+  const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: studio.timer.runtime.timers, timeoutMs: 5000 });
+  navigation.select({ target: 'settings' });
+  render(localized({ locale: 'en', children: createElement(Fragment, null,
+    createElement(LocaleSwitch), createElement(Shell, { ...studio.props, navigation })) }));
+  expect(screen.getByRole('heading', { name: 'Settings', level: 1 })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: 'Allowance' })).toBeTruthy();
+  expect(screen.getByRole('tablist', { name: 'Page sections' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Switch locale' }));
+  expect(screen.getByRole('heading', { name: 'Paramètres', level: 1 })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: 'Plafond de dépenses' })).toBeTruthy();
+  expect(screen.getByRole('tablist', { name: 'Sections de la page' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Extensions d’agent' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Plafond de génération d’images' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Développeur' }));
+  expect(await screen.findByText('Aucun événement local pour le moment')).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: 'Apparence' }));
+  expect(await screen.findByRole('heading', { name: 'Apparence', level: 1 })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'Moderne' })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'OM Ink' })).toBeTruthy();
+  navigation.dispose();
+  studio.dispose();
+});
+
+it('keeps the English labels in add-ons when rendered without a provider', async () => {
+  const studio = testStudio();
+  render(createElement(SkillsPage, studio.props));
+  expect(screen.getByRole('tab', { name: 'Installed' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'No skills installed' })).toBeTruthy();
+  expect(screen.getByRole('searchbox', { name: 'Search add-ons' })).toBeTruthy();
+  studio.dispose();
+});
+
+it('renders French credential actions and preserves fields and descriptions from the plugin', async () => {
+  const studio = testStudio();
+  const manifestDescription = 'Original manifest description; disabled pending verification.';
+  const result = await studio.props.api.addons!.list({ query: { kind: 'agent-plugin', limit: 100 } });
+  if (!result.ok) throw new Error('Fixture plugin list not available');
+  const plugin = result.value.items.find(item => item.id === 'sample-key-service');
+  if (!plugin) throw new Error('Fixture key plugin not available');
+  const api = { ...studio.props.api, addons: { ...studio.props.api.addons!, list: async () => ({
+    ok: true as const, value: { ...result.value, items: [{ ...plugin, description: manifestDescription }] },
+  }) } };
+  render(localized({ locale: 'fr', children: createElement(AgentPluginsPage, { ...studio.props, api }) }));
+  expect(screen.getByRole('tab', { name: 'Installés' })).toBeTruthy();
+  expect(await screen.findByText(manifestDescription)).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Connecter ' + plugin.name }));
+  expect(await screen.findByRole('button', { name: 'Enregistrer le jeton' })).toBeTruthy();
+  studio.dispose();
+});
+
+function Crash(): never {
+  throw new Error('Fixture crash');
+}
+
+it.each([
+  { locale: 'en', message: 'Studio could not display this screen. Reload to reopen the workspace.' },
+  { locale: 'fr', message: 'Studio n’a pas pu afficher cet écran. Rechargez la page pour rouvrir l’espace de travail.' },
+])('renders the safe error boundary in $locale', async ({ locale, message }) => {
+  const track = vi.fn();
+  await act(async () => {
+    const boundary = createElement(StudioErrorBoundary, { track, screen: () => 'settings' as const }, createElement(Crash));
+    render(localized({ locale, children: boundary }));
+  });
+  expect(screen.getByRole('alert').textContent).toBe(message);
+  expect(track).toHaveBeenCalledWith({ name: 'studio.render_crash' }, { properties: { screen: 'settings', errorCode: 'render_crash' } });
+});

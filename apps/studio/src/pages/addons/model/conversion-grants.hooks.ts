@@ -1,4 +1,5 @@
 /** Conversion-sharing forms use the existing tool/card/operation transport. */
+import { useI18n } from '@jini-ai/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import type { IntegrationsPageProps } from './integrations.hooks.js';
 const grantFieldsSchema = measurementGrantSchema.omit({ scope: true, kind: true, revoked: true, payloadSchema: true, payloadVersion: true });
 const grantPageSchema = z.strictObject({ items: z.array(measurementGrantSchema).max(100), cursor: idSchema.nullable() });
 const validDaysSchema = z.number().int().min(1).max(365);
+const requestNotice = { cancelled: 'Request cancelled.', interrupted: 'Request interrupted.' };
 
 /** One pending operation prevents repeated writes. An approval acknowledgement is never success:
  * Refresh must read completed, then reload the grants. Uncertain outcomes retain their identity.
@@ -16,6 +18,7 @@ const validDaysSchema = z.number().int().min(1).max(365);
  * @complexity O(p) time/space for p <=100 grants; constant bounded requests per action, no polling.
  */
 export function useConversionGrants(required: IntegrationsPageProps) {
+  const { locale, t } = useI18n();
   const [items, setItems] = useState<MeasurementGrant[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -68,7 +71,7 @@ export function useConversionGrants(required: IntegrationsPageProps) {
       }
       case 'unknown': setCard(null); setError('Outcome unresolved. Refresh before another submission.'); return;
       case 'cancelled': case 'interrupted':
-        operation.current = null; setPending(false); setCard(null); setNotice('Request ' + value.status + '.'); return;
+        operation.current = null; setPending(false); setCard(null); setNotice(requestNotice[value.status]); return;
     }
   };
   /** Runtime cancellation and a synchronous lock suppress late replies and overlapping writes. */
@@ -114,9 +117,9 @@ export function useConversionGrants(required: IntegrationsPageProps) {
   const next = (): void => { if (cursor) void perform({ work: () => load({ cursor }) }); };
   const revokeFor = (input: { grantId: string }) => (): void => { void perform({ work: () => write({ name: 'om_measure_revoke_grant', input }) }); };
   const disabled = busy || pending || !loaded || !required.api.operation;
-  return { busy, pending, notice, error, card, cursor, submit, refresh, next, disabled,
-    rows: items.map(grant => ({ grant, status: grant.revoked ? 'Revoked' : grant.expiresAt <= required.runtime.clock.now({}) ? 'Expired' : 'Active',
-      expires: new Date(grant.expiresAt).toLocaleString(), revoke: revokeFor({ grantId: grant.grantId }), disabled: disabled || grant.revoked })) };
+  return { busy, pending, notice: t(notice), error: t(error), card, cursor, submit, refresh, next, disabled,
+    rows: items.map(grant => ({ grant, status: grant.revoked ? t('Revoked') : grant.expiresAt <= required.runtime.clock.now({}) ? t('Expired') : t('Active'),
+      expires: new Date(grant.expiresAt).toLocaleString(locale === 'en' ? undefined : locale), revoke: revokeFor({ grantId: grant.grantId }), disabled: disabled || grant.revoked })) };
 }
 
 /** Presentation consumes hook-prepared callbacks; TSX never builds event closures. */
