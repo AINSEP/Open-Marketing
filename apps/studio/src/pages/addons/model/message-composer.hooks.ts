@@ -74,7 +74,7 @@ export function useMessageComposer(required: MessageComposerProps) {
   const [operationId, setOperationId] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const lock = useRef(false);
-  useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; return () => active.abort(); }, [required.api, required.runtime]);
+  useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; setBusy(false); return () => active.abort(); }, [required.api, required.runtime]);
   /** Pin the first connection by id once the list arrives, so a reordered refresh cannot change the target. */
   useEffect(() => { if (!connection && required.connections[0]) setConnection(connectionKey({ connection: required.connections[0] })); }, [required.connections, connection]);
   const selected = required.connections.find(row => connectionKey({ connection: row }) === connection) ?? null;
@@ -123,6 +123,7 @@ export function useMessageComposer(required: MessageComposerProps) {
     if (!request) { setStatus('Choose a contact and connection, then enter text, consent purpose and a whole-cent maximum.'); return; }
     void perform({ work: async ({ signal }) => {
       await readPreview({ signal });
+      if (signal?.aborted) return;
       const id = required.runtime.ids.next({});
       setOperationId(id);
       const result = await required.api.tool?.({ call: { name: 'om_message_send', operationId: id, input: { operationId: id, ...request } }, signal });

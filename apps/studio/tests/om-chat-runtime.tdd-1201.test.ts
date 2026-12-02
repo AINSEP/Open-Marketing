@@ -213,8 +213,8 @@ it('R18 rescans the server catalogue and exposes its updated local model', async
   expect(result.current.agents.find(agent => agent.id === 'codex')?.models).toEqual(models);
 });
 
-// Switching to local takes the first restricted CLI even when it is unavailable.
-it.fails('R19 prefers an available restricted CLI when switching out of API mode', async () => {
+// Regression: switching to local took the first restricted CLI even when it was unavailable.
+it('R19 prefers an available restricted CLI when switching out of API mode', async () => {
   const host = await fixture({ runtimes: [offline, codex, ...sampleRuntimes] });
   const { result } = host.renderRuntime();
   await act(async () => { result.current.changeMode('local'); });

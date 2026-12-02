@@ -33,7 +33,7 @@ export function useLeads(required: LeadsProps) {
   useEffect(() => {
     const controller = runtime.abort();
     active.current = controller;
-    setBusy(true);
+    setBusy(true); setError('');
     void load({ signal: controller.signal });
     return () => { controller.abort(); active.current = null; };
   }, [api, runtime]);

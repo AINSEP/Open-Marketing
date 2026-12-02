@@ -57,6 +57,12 @@ export function runtimeChoice(required: { selection: ChatPaneAgentSelection; run
   return { provider: runtime.id, model: model?.id ?? 'unavailable', ...(effort ? { effort } : {}) };
 }
 
+/** Local-mode target: the first restricted CLI that is available, else the first restricted CLI. */
+export function localRuntimeTarget(required: { runtimes: readonly Runtime[] }): Runtime | undefined {
+  const restricted = required.runtimes.filter(item => item.mode === 'cli' && !item.fullAccessOnly);
+  return restricted.find(item => item.available) ?? restricted[0];
+}
+
 /** Map server-owned settings into Jini's controlled, data-only selection. */
 export function pickerSelection(required: { settings: AssistantSettingsStatus | null; runtimes: readonly Runtime[] }): ChatPaneAgentSelection {
   const settings = required.settings?.settings;
