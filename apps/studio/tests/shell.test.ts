@@ -59,14 +59,14 @@ it("renders Agent Plugins and opens chat with the published Jini surfaces", asyn
   const host = testStudio({ hashRoutes: true });
   try {
     const user = userEvent.setup();
-    render(createElement(Shell, { ...host.props, navigation }));
+    render(createElement(Shell, host.props));
     expect(await screen.findByRole("heading", { name: "Workspace overview", level: 2 })).toBeDefined();
     expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
     await user.click(screen.getByRole("link", { name: "Agent Plugins" }));
     expect(await screen.findByRole("heading", { name: "Agent Plugins", level: 1 })).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Assistant" }));
     expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
-  } finally { navigation.dispose(); host.dispose(); window.location.hash = ''; }
+  } finally { host.dispose(); window.location.hash = ''; }
 });
 
 it("reads subscription-time changes, keeps a stable subscription and releases replaced stores", () => {
