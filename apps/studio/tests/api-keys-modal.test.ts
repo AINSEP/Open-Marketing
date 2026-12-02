@@ -155,3 +155,103 @@ it('saves declared plugin fields and uses the existing browser sign-in flow', { 
     expect(await modal.findByText('Connected')).toBeTruthy();
   } finally { host.dispose(); }
 });
+
+it('loads later plugin and connection pages before showing which credentials are saved', { timeout: 15_000 }, async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const addons = host.props.api.addons!;
+  const pluginId = 'later-plugin';
+  const list = vi.fn<typeof addons.list>(async ({ query }) => ({
+    ok: true, value: query.cursor
+      ? { items: [plugin({ id: pluginId, name: 'Later account' })], cursor: null }
+      : { items: [plugin({ id: 'disabled', name: 'Disabled account', enabled: false })], cursor: 'next-plugin' },
+  }));
+  const integrations = vi.fn<typeof addons.integrations>(async ({ query }) => ({
+    ok: true, value: query.cursor
+      ? { items: [{ pluginId, connectionId: pluginId, status: 'saved' }], cursor: null }
+      : { items: [], cursor: 'next-connection' },
+  }));
+  const oauthStatus = vi.fn<typeof addons.oauthStatus>(async () => ({ ok: true, value: {
+    configured: false, connections: [], connectionsCursor: null, credentialCards: [card({ id: pluginId, kind: 'api-key' })],
+  } }));
+  const api = { ...host.props.api, addons: { ...addons, list, integrations, oauthStatus } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
+    const modal = within(screen.getByRole('dialog', { name: 'API keys' }));
+    expect(await modal.findByRole('heading', { name: 'Later account' })).toBeTruthy();
+    expect(modal.getByText('Saved')).toBeTruthy();
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ cursor: 'next-plugin' }) }));
+    expect(integrations).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ cursor: 'next-connection' }) }));
+    expect(oauthStatus.mock.calls.map(([input]) => input.query)).toEqual([{ pluginId }]);
+  } finally { host.dispose(); }
+});
+
+it('saves a replacement for a disconnected patternless key under a fresh connection ID', { timeout: 15_000 }, async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const addons = host.props.api.addons!;
+  const pluginId = 'manual-fixture';
+  const declaration: CredentialCard = { ...card({ id: pluginId, kind: 'api-key' }), tokenPattern: undefined };
+  const connections: IntegrationSummary[] = [{ pluginId, connectionId: pluginId, status: 'reconnect_required' }];
+  const connect = vi.fn<typeof addons.connect>(async ({ request }) => {
+    const saved = { pluginId, connectionId: request.connectionId, status: 'saved' as const };
+    connections.push(saved);
+    return { ok: true, value: saved };
+  });
+  const oauthStatus: typeof addons.oauthStatus = async () => ({ ok: true, value: {
+    configured: false, connections, connectionsCursor: null, credentialCards: [declaration],
+  } });
+  const api: StudioApiPort = { ...host.props.api, tokenPaste: vi.fn(), addons: {
+    ...addons, connect, oauthStatus,
+    list: async () => ({ ok: true, value: { items: [plugin({ id: pluginId, name: 'Manual account' })], cursor: null } }),
+    integrations: async () => ({ ok: true, value: { items: connections, cursor: null } }),
+  } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
+    const modal = within(screen.getByRole('dialog', { name: 'API keys' }));
+    const input = await modal.findByLabelText<HTMLInputElement>('Access key');
+    fireEvent.change(input, { target: { value: 'fixture-replacement' } });
+    fireEvent.click(modal.getByRole('button', { name: 'Save' }));
+    expect(await modal.findByText('Credential saved.')).toBeTruthy();
+    expect(connect).toHaveBeenCalledExactlyOnceWith({ request: {
+      pluginId, connectionId: expect.stringMatching(/^manual-fixture\..+/), plaintext: 'fixture-replacement', replace: true,
+    }, signal: expect.any(AbortSignal) });
+    expect(api.tokenPaste).not.toHaveBeenCalled();
+    expect(input.value).toBe('');
+  } finally { host.dispose(); }
+});
+
+it('treats a paste receipt for another credential target as unconfirmed', { timeout: 15_000 }, async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const addons = host.props.api.addons!;
+  const pluginId = 'multi-fixture';
+  const oauthStatus = vi.fn<typeof addons.oauthStatus>(async () => ({ ok: true, value: {
+    configured: false, connections: [], connectionsCursor: null, credentialCards: [card({ id: pluginId, kind: 'api-key' })],
+  } }));
+  const secret = 'fixture-othertarget';
+  const tokenPaste = vi.fn<NonNullable<StudioApiPort['tokenPaste']>>(async () => ({
+    ok: true, value: { status: 'saved', pluginId, target: 'other-target', title: secret, text: secret },
+  }));
+  const api = { ...host.props.api, tokenPaste, addons: {
+    ...addons, oauthStatus, list: async () => ({ ok: true as const, value: {
+      items: [plugin({ id: pluginId, name: 'Fixture credential' })], cursor: null,
+    } }),
+  } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
+    const dialog = screen.getByRole('dialog', { name: 'API keys' });
+    const modal = within(dialog);
+    const input = await modal.findByLabelText<HTMLInputElement>('Access key');
+    fireEvent.change(input, { target: { value: secret } });
+    fireEvent.click(modal.getByRole('button', { name: 'Save' }));
+    expect(await modal.findByText('Save could not be confirmed. Reopen API keys to check status.')).toBeTruthy();
+    expect(oauthStatus).toHaveBeenCalledTimes(1);
+    expect(modal.queryByText('Saved')).toBeNull();
+    expect(dialog.textContent).not.toContain(secret);
+    expect(input.value).toBe('');
+  } finally { host.dispose(); }
+});

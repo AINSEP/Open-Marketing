@@ -287,3 +287,45 @@ it('rejects a prepared destination review with a lower daily budget than the sav
     expect(checkDestinationReview({ campaign: flight, target: flightTarget, review }))
         .toMatchObject({ ok: false, error: { code: 'conflict' } });
 });
+
+it('keeps a declined spend operation cancelled through a late Allow and agent retry', async () => {
+    const call = budgetCall({ operationId: 'owner-declined', budget: 1200 });
+    const f = approvalFixture({ calls: [call] });
+    const { response, detail } = await present({ fixture: f, call });
+    const decline = { ...response, choice: 'cancel' as const };
+    value({ result: await f.answer(decline) });
+
+    expect(await f.tools.card(detail)).toEqual({ ok: true, value: null });
+    expect(await f.answer(response)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
+    expect(await f.tools.operation(detail)).toMatchObject({ ok: true, value: { status: 'cancelled' } });
+    expect(f.answers).toEqual([decline]);
+    expect(f.sends).toEqual([]);
+    expect(f.budget()).toBe(1000);
+});
+
+it('keeps separately reviewed spend on a second account available after halting the first', async () => {
+    const call = budgetCall({ operationId: 'second-account', budget: 1800 });
+    const f = approvalFixture({ calls: [call] });
+    const { response, detail } = await present({ fixture: f, call });
+    value({ result: await f.safety.haltAccount({ context: owner, adAccountId: 'another-account' }) });
+
+    value({ result: await f.answer(response) });
+    expect(await f.tools.operation(detail)).toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(f.sends).toEqual([1800]);
+});
+
+it('fails closed when a valid daily budget would overflow the supported flight total', () => {
+    const maxDaily = { currency: 'USD', minorUnits: Number.MAX_SAFE_INTEGER };
+    const target = { ...flightTarget, dailyBudget: maxDaily, expectedExposure: maxDaily };
+    const window = { start: 2000, end: 2000 + 86400000 };
+    const campaign = { ...flight, schedule: { ...flight.schedule, window }, targets: [target] };
+    const review = { ...flightReview, dailyBudget: maxDaily, window };
+
+    expect(checkDestinationReview({ campaign, target, review })).toEqual({ ok: true, value: undefined });
+    const extended = { ...window, end: window.end + 1 };
+    expect(checkDestinationReview({
+        campaign: { ...campaign, schedule: { ...campaign.schedule, window: extended } },
+        target, review: { ...review, window: extended },
+    })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+});

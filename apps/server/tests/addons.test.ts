@@ -1073,3 +1073,35 @@ it('serves a declared bundled package display name and keeps the owner activatio
         expect(listed.body).toMatchObject({ ok: true, value: { items: [{ id: row.id, enabled: true, name: 'Fixture API tools' }] } });
     } finally { await f.dispose(); }
 });
+
+it('refuses a truncated archive entry without publishing a package and allows a complete retry', async () => {
+    const f = await fixture({});
+    const read = vi.fn(async function* () { yield Buffer.from('data'); })
+        .mockImplementationOnce(async function* () { yield Buffer.from('dat'); });
+    const archive = stubArchive({ entries: [{ kind: 'file', path: 'references/payload.txt', size: 4, read }] });
+    const binding = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, archiveReader: archive.reader } });
+    const install = { context, request: { upload: { kind: 'zip' as const, base64: 'AAAA' } } };
+    try {
+        expect(await binding.addons.install(install)).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(archive.closed()).toBe(true);
+        expect(value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
+        expect(value({ result: await binding.addons.install(install) })).toMatchObject({ kind: 'skill', enabled: false });
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it('cancels a ZIP being read, closes its reader and leaves no install behind', async () => {
+    const f = await fixture({});
+    const abort = new AbortController();
+    const archive = stubArchive({ entries: [{ kind: 'file', path: 'payload.bin', size: 4, async *read() {
+        yield Buffer.from('da');
+        abort.abort();
+        yield Buffer.from('ta');
+    } }] });
+    const binding = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, archiveReader: archive.reader } });
+    try {
+        const install = { context, request: { upload: { kind: 'zip' as const, base64: 'AAAA' } } };
+        expect(await binding.addons.install(install, { signal: abort.signal })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
+        expect(archive.closed()).toBe(true);
+        expect(value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
+    } finally { await binding.dispose(); await f.dispose(); }
+});
