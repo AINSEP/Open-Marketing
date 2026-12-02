@@ -1,3 +1,4 @@
+import { useI18n, useT } from '@jini-ai/ui';
 import type { ReactElement } from 'react';
 import { useAlertsFeed } from './AlertsFeed.hooks.js';
 import type { AlertRowProps, AlertsFeedProps } from './AlertsFeed.hooks.js';
@@ -6,40 +7,47 @@ import type { AlertRowProps, AlertsFeedProps } from './AlertsFeed.hooks.js';
  * @example <AlertsFeed api={api} runtime={runtime} />
  */
 export function AlertsFeed(props: AlertsFeedProps): ReactElement {
+  const t = useT();
   const feed = useAlertsFeed(props);
-  return <section className="canvas-card" aria-label="Alerts">
+  return <section className="canvas-card" aria-label={t("Alerts")}>
     <div className="canvas-card-body">
-      <div className="section-heading"><button type="button" onClick={feed.refresh} disabled={feed.busy}>Refresh alerts</button></div>
+      <div className="section-heading"><button type="button" onClick={feed.refresh} disabled={feed.busy}>{t("Refresh alerts")}</button></div>
       {feed.rows.map(renderAlert)}
-      {feed.loaded && feed.rows.length === 0 && <p>No alerts</p>}
-      {feed.busy && <p role="status">Loading alerts…</p>}
+      {feed.loaded && feed.rows.length === 0 && <p>{t("No alerts")}</p>}
+      {feed.busy && <p role="status">{t("Loading alerts…")}</p>}
       {feed.status && <p role="status">{feed.status}</p>}
-      {feed.hasMore && <button type="button" onClick={feed.loadMore} disabled={feed.busy}>Load more alerts</button>}
+      {feed.hasMore && <button type="button" onClick={feed.loadMore} disabled={feed.busy}>{t("Load more alerts")}</button>}
     </div>
   </section>;
 }
 
 function renderAlert(row: AlertRowProps): ReactElement {
-  return <article key={row.noticeId} aria-label={row.title}>
+  return <AlertCard key={row.noticeId} row={row} />;
+}
+
+function AlertCard({ row }: { row: AlertRowProps }): ReactElement {
+  const t = useT();
+  return <article aria-label={row.title}>
     <h3>{row.title}</h3><p>{row.createdAt}</p>
     {row.weekly && <WeeklyReport report={row.weekly} />}
-    <p>{row.onAcknowledge ? <button type="button" onClick={row.onAcknowledge} disabled={row.busy}>Acknowledge</button>
-      : row.acknowledged ? 'Acknowledged' : 'Awaiting acknowledgement'}</p>
+    <p>{row.onAcknowledge ? <button type="button" onClick={row.onAcknowledge} disabled={row.busy}>{t("Acknowledge")}</button>
+      : row.acknowledged ? t("Acknowledged") : t("Awaiting acknowledgement")}</p>
   </article>;
 }
 
 /** Existing feed notice detail; all formatting and callbacks stay in the hook module. */
 function WeeklyReport(props: { report: NonNullable<AlertRowProps['weekly']> }): ReactElement {
+  const { t, locale } = useI18n();
   return <div>
     <p>{props.report.period} · {props.report.currency} · {props.report.timezone}</p>
-    <p>{props.report.coverage} · Missing days: {props.report.missingDays}</p>
+    <p>{t('{coverage} · Missing days: {days}', { coverage: props.report.coverage, days: props.report.missingDays })}</p>
     {props.report.observations.map(renderObservation)}
-    <table aria-label="Weekly campaign results"><thead><tr>
-      <th scope="col">Campaign</th><th scope="col">Spend</th><th scope="col">Clicks</th><th scope="col">Impressions</th>
-      <th scope="col">Conversions (reported by platform)</th><th scope="col">Leads (OM-verified)</th>
+    <table aria-label={t("Weekly campaign results")}><thead><tr>
+      <th scope="col">{t("Campaign")}</th><th scope="col">{t("Spend")}</th><th scope="col">{t("Clicks")}</th><th scope="col">{t("Impressions")}</th>
+      <th scope="col">{t("Conversions (reported by platform)")}</th><th scope="col">{t("Leads (OM-verified)")}</th>
     </tr></thead><tbody>{props.report.campaigns.map(renderCampaign)}</tbody></table>
-    {props.report.omittedCampaigns > 0 && <p>{props.report.omittedCampaigns} additional campaigns omitted</p>}
-    <p>Unattributed enquiries (workspace-wide): {props.report.unattributed}</p>
+    {props.report.omittedCampaigns > 0 && <p>{t('{count} additional campaigns omitted', { count: new Intl.NumberFormat(locale).format(props.report.omittedCampaigns) })}</p>}
+    <p>{t('Unattributed enquiries (workspace-wide): {count}', { count: props.report.unattributed })}</p>
   </div>;
 }
 const renderObservation = ((text: string) => <p key={text}>{text}</p>) satisfies Parameters<string[]['map']>[0];

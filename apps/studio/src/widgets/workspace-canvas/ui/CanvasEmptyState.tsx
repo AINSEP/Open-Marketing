@@ -9,9 +9,9 @@ export function CanvasEmptyState(props: { readonly model: CanvasEmptyStateModel;
   const t = useT();
   return <article className="canvas-card canvas-empty" aria-label={t('Get started')}>
     <div className="canvas-card-body">
-      <p role="status">{props.model.message}</p>
-      <p><a href={props.model.href}>{props.model.linkLabel}</a></p>
-      <button type="button" className="primary-button" onClick={props.onOpenChat}>{props.model.assistantLabel}</button>
+      <p role="status">{t(props.model.message)}</p>
+      <p><a href={props.model.href}>{t(props.model.linkLabel)}</a></p>
+      <button type="button" className="primary-button" onClick={props.onOpenChat}>{t(props.model.assistantLabel)}</button>
     </div>
   </article>;
 }

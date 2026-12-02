@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import { useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
 import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
 import type { StudioMetric, StudioRow } from "../../../shared/api/index.js";
@@ -27,10 +28,11 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
   </section>;
 }
 function CanvasContent({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
+  const t = useT();
   const { target } = props;
   if (target === "workspaces") {
     return <>{canvas.rows.length > 0 && <>
-      <div className="section-heading"><h2>Workspace overview</h2><span className="muted">{props.snapshot.mode === "sample" ? "SAMPLE CONTENT" : "WORKSPACE CONTENT"}</span></div>
+      <div className="section-heading"><h2>{t("Workspace overview")}</h2><span className="muted">{props.snapshot.mode === "sample" ? t("SAMPLE CONTENT") : t("WORKSPACE CONTENT")}</span></div>
       <div className="canvas-grid">{canvas.rows.map(renderRow)}</div>
     </>}</>;
   }
@@ -41,10 +43,11 @@ function CanvasContent({ props, canvas }: { readonly props: WorkspaceCanvasProps
   return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
 }
 function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
+  const t = useT();
   return <PageTabs page="creative" tabs={[
-    { id: 'brand-profile', label: 'Brand profile', icon: <PageTabIcon path="M4 21V3h16v18 M8 7h8 M8 11h8 M8 15h4" />,
+    { id: 'brand-profile', label: t("Brand profile"), icon: <PageTabIcon path="M4 21V3h16v18 M8 7h8 M8 11h8 M8 15h4" />,
       content: <BrandProfile api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} onOpenChat={props.onOpenChat} /> },
-    { id: 'generations', label: 'Generations', icon: <PageTabIcon path="m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />,
+    { id: 'generations', label: t("Generations"), icon: <PageTabIcon path="m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />,
       content: canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" /> },
   ]} />;
 }
@@ -52,13 +55,13 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
   const t = useT();
   switch (props.target) {
     case "creative":
-    case "media-library": return props.model.creative ? <CreativeMediaCanvas model={props.model.creative} target={props.target} /> : <p role="status">Domain details unavailable</p>;
+    case "media-library": return props.model.creative ? <CreativeMediaCanvas model={props.model.creative} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
     case "campaigns":
     case "settings": return props.model.campaigns ? <CampaignSafetyCanvas model={props.model.campaigns} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
     case "measure":
     case "connections":
     case "plugins":
-    case "activity": return props.model.operations ? <OperationsCanvas model={props.model.operations} target={props.target} /> : <p role="status">Domain details unavailable</p>;
+    case "activity": return props.model.operations ? <OperationsCanvas model={props.model.operations} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
     default: { const exhaustive: never = props.target; throw new Error("Unsupported domain canvas: " + exhaustive); }
   }
 }
