@@ -412,17 +412,19 @@ it('lists a disabled package and pages escaped multibyte text without exposing p
     const f = await fixture({});
     try {
         const content = ('"\\🙂').repeat(15000);
+        const path = 'references/large.txt';
+        const privatePath = 'references/credentials.txt';
         const addon = value({ result: await f.binding.addons.install({ context, request: { kind: 'skill',
-            upload: filesUpload({ files: { 'SKILL.md': markdown, 'large.txt': content, 'credentials.txt': 'private-sentinel' } }) } }) });
+            upload: filesUpload({ files: { 'SKILL.md': markdown, [path]: content, [privatePath]: 'private-sentinel' } }) } }) });
         const deps = { ...tools({ addons: f.binding.addons }), packageFiles: f.binding.addons.packageFiles };
         const identity = { kind: addon.kind, id: addon.id };
         const read = (input: { path?: string; offset?: number }) => invokeAddonManagementTool({ context, dependencies: deps, name: 'addons_package_files', input: { ...identity, ...input } });
         expect(addon.enabled).toBe(false);
-        expect(await read({})).toMatchObject({ ok: true, value: { files: expect.arrayContaining([{ relativePath: 'large.txt', sizeBytes: Buffer.byteLength(content), content: null, omitted: null }]) } });
-        expect(await read({ path: 'credentials.txt' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
-        const first = value({ result: await read({ path: 'large.txt' }) }) as { files: { content: string }[]; nextOffset: number };
+        expect(await read({})).toMatchObject({ ok: true, value: { files: expect.arrayContaining([{ relativePath: path, sizeBytes: Buffer.byteLength(content), content: null, omitted: null }]) } });
+        expect(await read({ path: privatePath })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        const first = value({ result: await read({ path }) }) as { files: { content: string }[]; nextOffset: number };
         expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(65536);
-        const next = value({ result: await read({ path: 'large.txt', offset: first.nextOffset }) }) as typeof first;
+        const next = value({ result: await read({ path, offset: first.nextOffset }) }) as typeof first;
         expect(first.files[0].content + next.files[0].content).toBe(content.slice(0, next.nextOffset));
     } finally { await f.dispose(); }
 });

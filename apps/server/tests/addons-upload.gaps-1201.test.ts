@@ -23,17 +23,19 @@ const manifestPath = 'jini.plugin.json';
 const entryPath = 'server/index.mjs';
 
 // Same executable manifest and SDK fixture as addons.test.ts, with distinct tools for restart.
-function pluginFiles(required: { id?: string; tool?: string; version?: string; result?: boolean }): Zippable {
+function pluginFiles(required: { id?: string; tool?: string; version?: string; result?: boolean; extraFiles?: Record<string, Uint8Array> }): Zippable {
     const tool = required.tool ?? 'report';
     const code = 'export default {definition:{setup(sdk){sdk.tools.add({name:' + JSON.stringify(tool)
         + ',description:"Fixture report",inputSchema:{type:"object"},handler(){return {fixture:'
         + JSON.stringify(required.result ?? true) + '}}})}}};';
+    const files = { ...required.extraFiles, [entryPath]: Buffer.from(code) };
+    const integrity = Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, 'sha256-' + createHash('sha256').update(bytes).digest('hex')]));
     const manifest = {
         id: required.id ?? 'fixture-plugin', name: 'Fixture plugin', version: required.version ?? '1.0.0',
         sdkRange: '^1.0.0', engine: 1, tier: 'tier-3', capabilities: ['tools.register'], hooks: [], fields: [],
-        contributes: { tools: [tool] }, integrity: { [entryPath]: 'sha256-' + createHash('sha256').update(code).digest('hex') },
+        contributes: { tools: [tool] }, integrity,
     };
-    return { [manifestPath]: Buffer.from(JSON.stringify(manifest)), [entryPath]: Buffer.from(code) };
+    return { [manifestPath]: Buffer.from(JSON.stringify(manifest)), ...files };
 }
 
 function zipUpload(required: { files: Zippable; comment?: string }): AddonUpload {
@@ -182,7 +184,7 @@ it('isolates a broken executable plugin on boot and restores the healthy plugin'
 });
 
 it.each([true, false])('uses the real archive reader for a scoped attachment reference (valid: %s)', async valid => {
-    const files: Zippable = { ...pluginFiles({}), 'padding.txt': new Uint8Array(70000) };
+    const files = pluginFiles({ extraFiles: { 'padding.txt': new Uint8Array(70000) } });
     if (!valid) files['package/../blocked.txt'] = Buffer.from('fixture only');
     const bytes = zipSync(files, { level: 0 });
     const ref = { id: 'opaque-ref', name: 'fixture.zip' };
@@ -193,5 +195,5 @@ it.each([true, false])('uses the real archive reader for a scoped attachment ref
             integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; }, async disconnect() { throw new Error('Unexpected credential effect'); } } } });
     expect(bytes.length).toBeGreaterThan(65536);
     if (valid) expect(result).toMatchObject({ ok: true, value: { kind: 'plugin', enabled: false } });
-    else expect(result).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    else expect(result).toMatchObject(invalidZip.body);
 });

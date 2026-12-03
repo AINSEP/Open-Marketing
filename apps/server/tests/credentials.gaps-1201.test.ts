@@ -12,7 +12,9 @@ import { handleIntegrationRequest } from '../src/inbound/integrations.js';
 import { createIntegrationConnectionCard, createTokenPaste } from '../src/integration-connection-card.js';
 import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
 import { createIntegrations, pluginBackendCredentialServiceId } from '../src/integrations.js';
+import type { OmTools } from '../src/om-tool-types.js';
 import type { HttpRequest } from '../src/ports.js';
+import { credentialClearFixture } from './credential-clear-fixture.js';
 
 const owner: CallContext = {
     scope: { ownerId: 'fixture-owner', workspaceId: 'fixture-workspace' },
@@ -79,12 +81,13 @@ function fixture(required: { tokenPattern?: string }) {
         },
     };
     const tokenPaste = createTokenPaste({ integrations, ids, readCredentialCards, addons });
-    const http = (request: HttpRequest, optional?: { context: CallContext }) =>
-        handleIntegrationRequest({ context: optional?.context ?? owner, integrations, services: { tokenPaste }, request });
-    return { native, events, audit, enabled, integrations, clock, ids, readCredentialCards, addons, http,
+    const http = (request: HttpRequest, optional?: { context?: CallContext; tools?: Pick<OmTools, 'dispatch'> }) =>
+        handleIntegrationRequest({ context: optional?.context ?? owner, integrations, services: { tokenPaste, tools: optional?.tools }, request });
+    return { native, events, audit, enabled, integrations, clock, ids, observer, readCredentialCards, addons, http,
         paste: (input: { text: string }) => http({ method: 'POST', path: root + '/token-paste', body: input }),
         status: (input: { pluginId: string }) => http({ method: 'GET', path: root + '/plugin-secret', query: input }),
-        setSecret: (input: { pluginId: string; values: Record<string, string> | null }) => http({ method: 'POST', path: root + '/plugin-secret', body: input }),
+        setSecret: (input: { pluginId: string; values: Record<string, string> | null }, optional?: { tools: Pick<OmTools, 'dispatch'>; operationId: string }) =>
+            http({ method: 'POST', path: root + '/plugin-secret', body: input, headers: optional && { 'idempotency-key': optional.operationId } }, optional),
         list: () => integrations.list({ context: owner, query: { limit: 10 } }),
         access: (input: { connectionId: string }, optional?: { context: CallContext }) =>
             integrations.access({ context: optional?.context ?? backend, pluginId, ...input }),
@@ -232,7 +235,11 @@ it('keeps plugin-secret status independent when another plugin is cleared', asyn
     expect(await f.setSecret({ pluginId: otherPlugin, values: { operatorKey: 'other-fixture-secret' } })).toMatchObject({
         status: 200, body: { value: { configured: true } },
     });
-    expect(await f.setSecret({ pluginId, values: null })).toMatchObject({ status: 200, body: { value: { configured: false } } });
+    const { tools, approveClear } = credentialClearFixture({ ...f, context: owner });
+    const operationId = 'clear-plugin-secret';
+    expect(await f.setSecret({ pluginId, values: null }, { tools, operationId })).toMatchObject({ status: 200, body: { value: { status: 'pending', operationId } } });
+    expect((await f.status({ pluginId })).body).toEqual({ ok: true, value: { configured: true } });
+    await approveClear({ name: 'integrations_plugin_secret_clear', input: { pluginId }, operationId });
     expect((await f.status({ pluginId })).body).toEqual({ ok: true, value: { configured: false } });
     expect((await f.status({ pluginId: otherPlugin })).body).toEqual({ ok: true, value: { configured: true } });
     expect(await f.list()).toEqual({ ok: true, value: { items: [], cursor: null } });
