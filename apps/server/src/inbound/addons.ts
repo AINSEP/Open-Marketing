@@ -27,11 +27,11 @@ export async function handleAddonRequest(required: { request: HttpRequest; conte
     if (context.data.principal.kind !== 'owner' || context.data.principal.ownerId !== context.data.scope.ownerId) return respond({ outcome: addonFailure({ code: 'forbidden' }) });
     try {
         switch (required.request.method + ' ' + required.request.path) {
-            case 'GET /api/addons/v1/package-files': return await packageFiles(required);
-            case 'GET /api/addons/v1/packages': return list(required);
-            case 'POST /api/addons/v1/install': return mutation({ ...required, schema: installAddonSchema, invoke: ({ value: request }) => required.addons.install({ context: required.context, request }) });
-            case 'POST /api/addons/v1/set-enabled': return mutation({ ...required, schema: setAddonEnabledSchema, invoke: ({ value: request }) => required.addons.setEnabled({ context: required.context, request }) });
-            case 'POST /api/addons/v1/uninstall': return mutation({ ...required, schema: uninstallAddonSchema, invoke: ({ value: request }) => required.addons.uninstall({ context: required.context, request }) });
+            case addonRoutes.package_files: return await packageFiles(required);
+            case addonRoutes.packages: return list(required);
+            case addonRoutes.install: return mutation({ ...required, schema: installAddonSchema, invoke: ({ value: request }) => required.addons.install({ context: required.context, request }) });
+            case addonRoutes.set_enabled: return mutation({ ...required, schema: setAddonEnabledSchema, invoke: ({ value: request }) => required.addons.setEnabled({ context: required.context, request }) });
+            case addonRoutes.uninstall: return mutation({ ...required, schema: uninstallAddonSchema, invoke: ({ value: request }) => required.addons.uninstall({ context: required.context, request }) });
             default: return { status: 404, body: addonFailure({ code: 'not_implemented' }) };
         }
     } catch { return respond({ outcome: addonFailure({ code: 'unavailable' }) }); }
@@ -97,3 +97,11 @@ function secretContent(required: { content: string | null }): boolean {
     if (required.content === null) return false;
     return /-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|password|authorization)["'\s]*[:=]\s*["']?[^\s"',}]{4,}|(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{12,}|AKIA[A-Z0-9]{16}|https?:\/\/[^\s/:]+:[^\s/@]+@/i.test(required.content);
 }
+
+export const addonRoutes = {
+    package_files: 'GET /api/addons/v1/package-files',
+    packages: 'GET /api/addons/v1/packages',
+    install: 'POST /api/addons/v1/install',
+    set_enabled: 'POST /api/addons/v1/set-enabled',
+    uninstall: 'POST /api/addons/v1/uninstall',
+} as const;

@@ -1,3 +1,4 @@
+import { browserToolDefinitions, isBrowserControl } from '../browser-tools.js';
 import { createEgressLane } from './egress-lane.js';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createIntegrationConnectionCard, createTokenPaste } from '../integration-connection-card.js';
@@ -432,6 +433,8 @@ export async function bootServer(required: {
             invoke: input => runOmSiteGuide({ ...input, catalog: siteGuideCatalog, tools: resources.tools!, ids: required.ids, definitions, authorize }, { signal: input.signal }),
         };
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
+                if (services.browser && isBrowserControl(input))
+                    return { ok: true, value: await browserToolDefinitions({ ...input, browser: services.browser }) };
                 const base = await buildOmToolDefinitions({ ...input, services, siteGuide,
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,

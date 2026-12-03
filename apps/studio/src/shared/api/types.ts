@@ -4,10 +4,10 @@ import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, M
 import type { StudioPages } from "./snapshot-pages.js";
 import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState } from '@open-marketing/contracts';
 /** Owner browser commands; each maps to POST /api/browser/<kind>. */
-export type BrowserCommand = { kind: 'stop' } | { kind: 'resume' }
+export type BrowserCommand =
   | { kind: 'sites'; body: { url: string; mode: 'read' | 'block' | 'allow' } }
   | { kind: 'backend'; body: { backendPluginId: string | null; values?: Record<string, string> } }
-  | { kind: 'handoff'; body: { tabId: string; op: 'take_over' | 'resume' } };
+  | { kind: 'handoff'; body: { tabId: string; op: 'take_over' } };
 
 export interface StudioRow { readonly id: string; readonly title: string; readonly detail: string; readonly status: string }
 export interface StudioMetric { readonly label: string; readonly value: string; readonly detail: string }

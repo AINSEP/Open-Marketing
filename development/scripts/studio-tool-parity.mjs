@@ -1,0 +1,122 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import fg from 'fast-glob';
+import ts from 'typescript';
+
+const adapter = 'apps/studio/src/shared/api/http.ts';
+const writes = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const ingress = new Set([
+  'POST /api/tools/call', 'POST /api/attachments', 'DELETE /api/attachments', 'POST /api/runs',
+  'POST /api/runs/:id/surfaces', 'POST /api/safety/approvals/:id/answer',
+  'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
+]);
+const credentialClears = new Map([
+  ['POST /api/addons/v1/integrations/plugin-secret', 'values=null'],
+  ['POST /api/addons/v1/integrations/oauth/client', 'client=null'],
+]);
+
+/** @param {{ node?: ts.Node, constants: Map<string, string[]> }} input @returns {string[]} */
+function values({ node, constants }) {
+  if (!node) return [];
+  if (ts.isStringLiteralLike(node)) return [node.text];
+  if (ts.isIdentifier(node)) return constants.get(node.text) ?? [];
+  if (ts.isParenthesizedExpression(node)) return values({ node: node.expression, constants });
+  if (ts.isTemplateExpression(node)) return [node.head.text + node.templateSpans.map(span => ':id' + span.literal.text).join('')];
+  if (ts.isCallExpression(node) && node.expression.getText() === 'encodeURIComponent') return [':id'];
+  return compoundValues({ node, constants });
+}
+
+/** @param {{ node: ts.Node, constants: Map<string, string[]> }} input @returns {string[]} */
+function compoundValues({ node, constants }) {
+  if (ts.isConditionalExpression(node)) {
+    const yes = values({ node: node.whenTrue, constants });
+    const no = values({ node: node.whenFalse, constants });
+    return yes.length && no.length ? [...yes, ...no] : [];
+  }
+  if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.PlusToken) return [];
+  const right = values({ node: node.right, constants });
+  return values({ node: node.left, constants }).flatMap(left => right.map(suffix => left + suffix));
+}
+
+/** @param {{ node: ts.CallExpression, constants: Map<string, string[]> }} input @returns {string[]} */
+function routeKeys({ node, constants }) {
+  const call = node.expression.getText();
+  const arg = node.arguments[0];
+  if (call !== 'addonWrite' && call !== 'request') return [];
+  if (!arg || !ts.isObjectLiteralExpression(arg)) return ['unresolved Studio request'];
+  const props = new Map(arg.properties.filter(prop => ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop))
+    .map(prop => [prop.name.getText(), prop.initializer ?? prop.name]));
+  if (call === 'request' && node.parent.parent.parent.name?.text === 'addonWrite'
+    && !props.has('path') && arg.properties.some(prop => ts.isSpreadAssignment(prop) && prop.expression.getText() === 'required')) return [];
+  const methods = call === 'addonWrite' ? ['POST'] : values({ node: props.get('method'), constants });
+  if (!methods.length || methods.some(method => !writes.has(method) && method !== 'GET' && method !== 'READ_POST'))
+    return ['unresolved Studio request method'];
+  if (!methods.some(method => writes.has(method))) return [];
+  const paths = values({ node: props.get('path'), constants });
+  if (!paths.length || paths.some(path => !path.startsWith('/'))) return ['unresolved Studio request path'];
+  return methods.filter(method => writes.has(method)).flatMap(method => paths.map(path => method + ' ' + path.split('?')[0]));
+}
+
+export function studioWriteOccurrences({ file, source }) {
+  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']]]);
+  const occurrences = [];
+  /** @param {{ node: ts.Node }} input */
+  function visit({ node }) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) constants.set(node.name.text, values({ node: node.initializer, constants }));
+    if (ts.isCallExpression(node)) {
+      const keys = file === adapter ? routeKeys({ node, constants }) : directFetch({ node, file });
+      const line = ast.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+      for (const key of keys.filter(key => !ingress.has(key))) occurrences.push({ key: studioWriteKey({ key }), location: file + ':' + line });
+    }
+    ts.forEachChild(node, child => visit({ node: child }));
+  }
+  visit({ node: ast });
+  return occurrences;
+}
+
+function studioWriteKey({ key }) {
+  const clear = credentialClears.get(key);
+  return clear ? key + ' [' + clear + ']' : key;
+}
+
+/** @param {{ node: ts.CallExpression, file: string }} input @returns {string[]} */
+function directFetch({ node, file }) {
+  if (!/(^|\.)fetch$/.test(node.expression.getText())) return [];
+  const arg = node.arguments[0];
+  const path = arg && ts.isStringLiteralLike(arg) ? arg.text : arg?.getText();
+  return ['fetch ' + file + ' ' + (path ?? '<missing>')];
+}
+
+export function checkStudioWriteBaseline({ occurrences, baseline }) {
+  const counts = new Map();
+  const failures = [];
+  for (const { key, location } of occurrences) {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    if (count > (baseline[key] ?? 0) || key.startsWith('unresolved')) failures.push(location + ': ' + key);
+  }
+  for (const [key, count] of Object.entries(baseline))
+    if ((counts.get(key) ?? 0) < count) failures.push('Stale Studio tool parity baseline: ' + key);
+  return failures;
+}
+
+export function checkStudioToolParity({ root, print = false }) {
+  const files = fg.sync('apps/studio/src/**/*.{ts,tsx}', { cwd: root });
+  if (!files.length) return [];
+  const occurrences = files.flatMap(file => studioWriteOccurrences({ file, source: readFileSync(resolve(root, file), 'utf8') }));
+  if (print) {
+    const keys = occurrences.map(row => row.key).sort();
+    console.log(JSON.stringify(Object.fromEntries([...new Set(keys)].map(key => [key, keys.filter(item => item === key).length])), null, 2));
+    return [];
+  }
+  const baseline = JSON.parse(readFileSync(resolve(root, 'development/studio-tool-parity-baseline.json'), 'utf8'));
+  return checkStudioWriteBaseline({ occurrences, baseline });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const failures = checkStudioToolParity({ root: process.cwd(), print: process.argv.includes('--print') });
+  if (failures.length) console.error(failures.join('\n'));
+  process.exitCode = Number(failures.length > 0);
+}

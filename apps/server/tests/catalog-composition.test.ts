@@ -1,3 +1,4 @@
+import { createMemoryBrowserDriver } from '@open-marketing/browser';
 import { removeStateRoot } from './state-root.js';
 import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from '../src/composition/subject-lane.js';
@@ -33,26 +34,26 @@ import { buildOmToolDefinitions, createOmTools } from '../src/om-tools.js';
 import type { OmFeatureServices } from '../src/om-tools.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
 import type { OwnerServices } from '../src/inbound/owner.js';
-import { routes } from '../src/cli/http.js';
+import { bindAgentPluginBackends } from '../src/composition/agent-plugin-backends.js';
+import { toolSideEffects } from '../src/om-tool-types.js';
+import type { OmToolDefinition } from '../src/om-tool-types.js';
+import { routeDispositions } from '../src/inbound/route-parity.js';
+import { mountedRouteVariants, parityFailures, studioToolReferences } from './route-parity.js';
 
-const ownerRouteDisposition = {
-    tools: 'Catalog transport', describeTool: 'Catalog transport', callTool: 'Catalog dispatcher transport', toolOperation: 'Catalog operation transport',
-    addonPackageFiles: 'Owner-only package file inspection in Studio',
-    addons: 'optional add-on', addonInstall: 'optional add-on', addonSetEnabled: 'optional add-on', addonUninstall: 'optional add-on',
-    integrations: 'optional add-on', integrationConnect: 'Owner credential ingress', integrationDisconnect: 'optional add-on',
-    chartProviders: 'catalog', mailProvider: 'catalog', setMailProvider: 'catalog', setLeadStage: 'catalog',
-    integrationPluginSecretStatus: 'optional add-on',
-    integrationConversionSettings: 'optional add-on', setIntegrationConversionSettings: 'optional add-on',
-    integrationOAuthStart: 'optional add-on', integrationOAuthStatus: 'optional add-on',
-    integrationOAuthClient: 'Owner-only sealed OAuth client ingress',
-    integrationOAuthCallback: 'Single-use browser or authenticated CLI continuation',
-    status: 'catalog', snapshot: 'catalog', campaigns: 'catalog', campaign: 'catalog', approvals: 'catalog', approval: 'catalog',
-    answer: 'Authenticated owner approval continuation', halt: 'catalog', acknowledgeAlert: 'catalog', allowance: 'catalog',
-    ask: 'Run transport; no recursive runs', conversations: 'catalog', conversation: 'catalog', createConversation: 'catalog', renameConversation: 'catalog',
-    deleteConversation: 'catalog', uploadAttachment: 'Owner binary image ingress',
-    cliLaunches: 'Owner-only sanitized native launch diagnostics',
-    assistantSettings: 'catalog', setAssistantSettings: 'catalog', runEvents: 'catalog', cancelRun: 'catalog',
-} satisfies Record<keyof typeof routes, string>;
+const expectedEffects = {
+    om_status: 'none', om_approvals_list: 'none', integrations_plugin_secret_status: 'none',
+    om_browser_stop: 'local', om_browser_settings: 'local', om_browser_handoff: 'local',
+    om_browser_tabs: 'local', om_runs_cancel: 'local', 'page.click': 'local',
+    om_message_send: 'external', integrations_disconnect: 'external',
+} as const;
+
+function effectFailures({ definitions }: { definitions: readonly OmToolDefinition[] }): string[] {
+    return Object.entries(expectedEffects).flatMap(([name, expected]) => {
+        const definition = definitions.find(tool => tool.name === name);
+        const actual = definition ? toolSideEffects({ definition }) : 'missing';
+        return actual === expected ? [] : [name + ': expected ' + expected + ', actual ' + actual];
+    });
+}
 
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {
@@ -293,6 +294,45 @@ describe('shared generation completion', () => {
     });
 });
 
+function assertCatalogParity({ definitions }: { definitions: readonly OmToolDefinition[] }): void {
+    const mounted = mountedRouteVariants();
+    expect(parityFailures({ mounted, definitions })).toEqual([]);
+    const omitted = definitions.filter(tool => tool.name !== 'addons_uninstall' && tool.name !== 'om_media_purge');
+    expect(parityFailures({ mounted, definitions: omitted }).sort()).toEqual([
+        expect.stringContaining('addons_uninstall'), expect.stringContaining('om_media_purge'),
+    ]);
+    expect(effectFailures({ definitions })).toEqual([]);
+    expect(effectFailures({ definitions: definitions.map(tool => tool.name === 'om_browser_stop' ? { ...tool, sideEffects: 'none' } : tool) }))
+        .toEqual(['om_browser_stop: expected local, actual none']);
+    const references = studioToolReferences();
+    const unknown = references.filter(ref => !definitions.some(tool => tool.name === ref.name));
+    expect(unknown).toEqual([
+        { name: 'integrations_connect', location: expect.stringMatching(/^apps\/studio\/src\/pages\/addons\/ui\/IntegrationsPage\.tsx:/) },
+        { name: 'integrations_connect', location: expect.stringMatching(/^apps\/studio\/src\/pages\/addons\/ui\/IntegrationsPage\.tsx:/) },
+    ]);
+}
+
+it('reports new and stale mounted routes, and refuses typed exemptions for sensitive operations', () => {
+    const added = mountedRouteVariants({ ownerSource: "switch (required.request.method + ' ' + required.request.path) { case 'POST /api/new': break; }" });
+    expect(added).toContain('POST /api/new');
+    const sensitive = new Set(['POST /api/spend']);
+    const dispositions = new Map(routeDispositions);
+    dispositions.set('POST /api/spend', { kind: 'exempt', reason: 'human-act', detail: 'synthetic exemption' });
+    const failures = parityFailures({ mounted: ['POST /api/new', 'POST /api/spend'], definitions: [], dispositions, gaps: {}, sensitive });
+    expect(failures).toContain('Unclassified: POST /api/new');
+    expect(failures).toContain('Sensitive route exempted: POST /api/spend');
+    expect(failures).toContain('Stale parity evidence: GET /api/status');
+    const secret = 'POST /api/addons/v1/integrations/plugin-secret';
+    expect(routeDispositions.get(secret + ' [values=object]')).toMatchObject({ kind: 'exempt', reason: 'secret-once' });
+    const clear = secret + ' [values=null]';
+    const purge = 'POST /api/media/:id/purge';
+    dispositions.set(clear, { kind: 'exempt', reason: 'secret-once', detail: 'invalid classification' });
+    dispositions.set(purge, { kind: 'exempt', reason: 'human-act', detail: 'invalid classification' });
+    const refused = parityFailures({ mounted: [clear, purge], definitions: [], dispositions, gaps: {} });
+    expect(refused).toContain('Sensitive route exempted: ' + clear);
+    expect(refused).toContain('Sensitive route exempted: ' + purge);
+});
+
 describe('real feature catalog composition', () => {
     it('uploads an owner PNG and persists the original rendition digest', async () => {
         const png = await sharp({ create: { width: 600, height: 600, channels: 3, background: '#4499dd' } }).png().toBuffer();
@@ -383,7 +423,7 @@ describe('real feature catalog composition', () => {
             expect(await tools.dispatch({ context: f.owner, call: corrected })).toMatchObject({ ok: true, value: { status: 'pending' } });
         } finally { await tools.dispose({}); await f.close(); }
     });
-    it('closes the feature composition gaps, retaining only the separately optional add-on routes', async () => {
+    it('checks mounted route variants, Studio references and side effects against actual catalog bindings', async () => {
         const f = await fixture();
         try {
             // Inert stand-ins for the feature seams real composition injects (definitions are only built, never invoked here).
@@ -391,10 +431,22 @@ describe('real feature catalog composition', () => {
             const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting: { results: unavailable, enqueue: unavailable },
                 alerts: { list: unavailable, acknowledge: unavailable } } as unknown as typeof f.services;
             const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
-            const definitions = value({ result: await buildOmToolDefinitions({ context: f.owner, services, providerSettings }) });
-            const boundRoutes = definitions.flatMap(tool => tool.ownerRoute === undefined ? [] : [tool.ownerRoute]);
-            const expectedRoutes = Object.entries(ownerRouteDisposition).filter(([, disposition]) => disposition === 'catalog').map(([route]) => route);
-            expect(new Set(boundRoutes)).toEqual(new Set(expectedRoutes));
+            const addons = {
+                addons: { list: async () => ({ ok: true as const, value: { items: [], cursor: null } }),
+                    install: unavailable, setEnabled: unavailable, uninstall: unavailable, describe: unavailable },
+                integrations: { list: unavailable, disconnect: unavailable, oauthStatus: unavailable, startOAuth: unavailable,
+                    pluginSecretStatus: unavailable, conversionSettings: unavailable, setConversionSettings: unavailable },
+                observer: { observe() {} },
+            };
+            const driver = createMemoryBrowserDriver({ pages: {} });
+            services.browser = { service: {} as never, capabilities: async () => ({ ok: true, value: driver.capabilities({}) }) };
+            const backends = bindAgentPluginBackends({ addons: addons.addons, mode: 'read_only' } as unknown as Parameters<typeof bindAgentPluginBackends>[0]);
+            const definitions = [...value({ result: await buildOmToolDefinitions({ context: f.owner, services, providerSettings,
+                addons }) }),
+                ...value({ result: await backends.definitions({ context: f.owner }) })];
+            assertCatalogParity({ definitions });
+            const missing = await handleOwnerRequest({ request: { method: 'POST', path: '/api/browser/stop' }, context: f.owner, services: f.services });
+            expect(missing.status).toBe(503);
             expect(definitions.some(tool => tool.name === 'om_account_bind')).toBe(false);
             for (const name of ['om_contacts_resolve', 'om_forms_publish', 'om_jobs_get', 'om_jobs_list', 'om_jobs_cancel', 'om_workspaces_list', 'om_audit_list', 'om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_measure_report_cac', 'om_paid_sending_allowance_set']) {
                 expect(definitions.some(tool => tool.name === name)).toBe(true);

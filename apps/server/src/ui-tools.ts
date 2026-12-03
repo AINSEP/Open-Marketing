@@ -90,7 +90,7 @@ export function checkedSurfaceAcknowledgement(required: { input: unknown; surfac
 export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; ids: IdPort } | null; frontend?: UiFrontendPort }): readonly OmToolDefinition[] {
     const catalog = createUiCatalog({});
     const definition = (input: { name: string; description: string; schema: z.ZodType; policy: 'read' | 'write'; invoke: OmToolDefinition['invoke']; frontend?: true }): OmToolDefinition => ({
-        name: input.name, capability: input.description, description: input.description, revision: 'a5-1', effects: [input.policy], policy: input.policy,
+        name: input.name, capability: input.description, description: input.description, revision: 'a5-1', effects: [input.policy], policy: input.policy, sideEffects: input.policy === 'write' ? 'local' : 'none',
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(input.schema, { io: 'input' })),
         unavailableReason: input.frontend && (!required.frontend || !required.runtime) ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
         parse: value => parseBoundary({ schema: input.schema, input: value.input }), invoke: input.invoke,
@@ -122,8 +122,8 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 if (!result.ok) return result;
                 return checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId ?? '' });
             } }),
-        ...PAGE_CAPABILITIES.map(capability => ({ name: capability.id, capability: capability.description, description: capability.description,
-            revision: 'a5-1', effects: [capability.risk], policy: capability.risk,
+        ...PAGE_CAPABILITIES.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description, description: capability.description,
+            revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || capability.id === 'page.highlight' || capability.id === 'page.scroll_to' ? 'local' : 'none',
             inputSchema: toolDescriptorSchema.shape.inputSchema.parse(capability.inputSchema),
             unavailableReason: !required.frontend ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
             parse: (input: { input: unknown }) => checkedPageInput({ capability, input: input.input }),

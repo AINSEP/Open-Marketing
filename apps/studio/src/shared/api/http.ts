@@ -177,8 +177,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             parse: value => parseBoundary({ schema: browserBackendListSchema, input: value.input }) }),
         browserBackend: input => request({ dependencies: required, origin, path: '/api/browser/backend?pluginId=' + encodeURIComponent(input.pluginId), method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserBackendFormSchema, input: value.input }) }),
-        browserCommand: input => request({ dependencies: required, origin, path: '/api/browser/' + input.command.kind, method: 'POST',
-            body: 'body' in input.command ? input.command.body : {}, signal: input.signal, parse: () => ({ ok: true as const, value: null }) }),
+        browserCommand: input => request({ dependencies: required, origin, path: input.command.kind === 'sites' ? '/api/browser/sites'
+            : input.command.kind === 'backend' ? '/api/browser/backend' : '/api/browser/handoff', method: 'POST',
+            body: input.command.body, signal: input.signal, parse: () => ({ ok: true as const, value: null }) }),
         setLeadStage: input => addonWrite({ dependencies: required, origin, path: '/api/leads/stage', schema: leadDisplaySchema, inputSchema: leadStageRequestSchema, ...input }),
         tokenPaste: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/token-paste', schema: tokenPasteSchema.response, inputSchema: tokenPasteSchema.request, ...input }),
         async captureEvent(input) {

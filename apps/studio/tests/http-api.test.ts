@@ -24,6 +24,23 @@ it('sends the owner stage path/body, validates its response, and keeps sample le
     expect(host.pending()).toBe(0);
 });
 
+it('sends browser pilot controls over the generic call endpoint', async () => {
+    const host = testRuntime();
+    const calls: unknown[] = [];
+    const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: host.runtime, observer: { observe() {} },
+        async fetch(input, init) {
+            calls.push({ path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) });
+            return Response.json({ ok: true, value: { status: 'completed', output: { stopped: true } } });
+        } });
+    const controls: import('@open-marketing/contracts').ToolCall[] = [
+        { name: 'om_browser_stop', operationId: 'stop', input: {} },
+        { name: 'om_browser_settings', operationId: 'resume', input: { op: 'resume' } },
+        { name: 'om_browser_handoff', operationId: 'tab-resume', input: { op: 'resume', tabId: 'tab' } },
+    ];
+    for (const call of controls) expect(await api.tool!({ call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(calls).toEqual(controls.map(body => ({ path: '/api/tools/call', body })));
+});
+
 function value<T>(required: { result: Outcome<T> }): T {
     if (!required.result.ok) throw new Error(required.result.error.message);
     return required.result.value;

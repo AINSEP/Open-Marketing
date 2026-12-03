@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, expect, it, vi } from 'vitest';
 import { browserSettingsSuite } from '@open-marketing/browser/testing';
-import type { BrowserDriverDescriptor } from '@open-marketing/contracts';
+import type { BrowserDriverDescriptor, CallContext } from '@open-marketing/contracts';
+import type { OmTools } from '../src/om-tools.js';
 import { bindServerDatabase } from '../src/composition/database.js';
-import { backendValues, createOwnerBrowserSettings } from '../src/composition/browser.js';
+import { backendValues, bindBrowser, createOwnerBrowserSettings } from '../src/composition/browser.js';
 
 const opened: Database.Database[] = [];
 afterAll(() => { for (const native of opened) native.close(); });
@@ -27,4 +28,27 @@ it('checks owner backend values against the declared fields and applies defaults
     expect(backendValues({ descriptor, input: { companionPath: '/opt/c.mjs', profile: '' } })).toEqual({ ok: true, value: { companionPath: '/opt/c.mjs', browser: 'chrome' } });
     expect(backendValues({ descriptor, input: {} })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     expect(backendValues({ descriptor, input: { companionPath: '/opt/c.mjs', browser: 'safari' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+});
+
+it('translates legacy controls to exact dispatcher calls using the request signal and idempotency key', async () => {
+    const db = ownerSettingsDb();
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'generated-id' },
+        audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable } });
+    const dispatch = vi.fn<OmTools['dispatch']>(async () => ({ ok: true, value: { status: 'completed', output: null } }));
+    const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
+    const signal = new AbortController().signal;
+    const requests = [
+        { path: 'stop', call: { name: 'om_browser_stop', input: {} } },
+        { path: 'resume', call: { name: 'om_browser_settings', input: { op: 'resume' } } },
+        { path: 'handoff', body: { op: 'resume', tabId: 'tab' }, call: { name: 'om_browser_handoff', input: { op: 'resume', tabId: 'tab' } } },
+        { path: 'handoff', body: { op: 'take_over', tabId: 'tab' }, call: { name: 'om_browser_handoff', input: { op: 'request', tabId: 'tab', reason: 'manual' } } },
+    ];
+    try {
+        for (const { path, call, body } of requests) {
+            expect(await browser.handleRequest({ context, tools: { dispatch },
+                request: { method: 'POST', path: '/api/browser/' + path, body, signal, headers: { 'idempotency-key': 'same-id' } } })).toMatchObject({ status: 200 });
+            expect(dispatch).toHaveBeenLastCalledWith({ context, signal, call: { ...call, operationId: 'same-id' } });
+        }
+    } finally { await browser.dispose(); }
 });

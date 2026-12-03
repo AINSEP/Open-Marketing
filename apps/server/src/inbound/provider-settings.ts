@@ -14,8 +14,8 @@ export async function handleProviderSettingsRequest(required: ProviderReaders & 
     if (!context.success) return denied({ code: 'invalid_input' });
     if (context.data.principal.kind !== 'owner' || context.data.principal.ownerId !== context.data.scope.ownerId) return denied({ code: 'forbidden' });
     switch (required.request.method + ' ' + required.request.path) {
-        case 'GET /api/addons/v1/provider-settings/mail': return respond({ outcome: await getMailProviderSettings(required) });
-        case 'POST /api/addons/v1/provider-settings/mail': {
+        case providerRoutes.read: return respond({ outcome: await getMailProviderSettings(required) });
+        case providerRoutes.write: {
             const body = await readBody(required);
             if (!body.ok) return respond({ outcome: body });
             const parsed = parseBoundary({ schema: mailProviderSelectionSchema, input: body.value });
@@ -44,3 +44,8 @@ function respond(required: { outcome: Outcome<unknown> }): HttpResponse {
 function denied(required: { code: 'forbidden' | 'invalid_input' }): HttpResponse {
     return respond({ outcome: { ok: false, error: { code: required.code, message: 'Invalid provider settings request or owner scope', retryable: false } } });
 }
+
+export const providerRoutes = {
+    read: 'GET /api/addons/v1/provider-settings/mail',
+    write: 'POST /api/addons/v1/provider-settings/mail',
+} as const;

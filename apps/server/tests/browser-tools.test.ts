@@ -1,6 +1,8 @@
-import { expect, it } from 'vitest';
-import { createBrowserService, createMemoryBrowserSettings } from '@open-marketing/browser';
-import type { CallContext } from '@open-marketing/contracts';
+import { createMemoryConfirmationExchange } from '@open-marketing/safety';
+import { createOmTools } from '../src/om-tools.js';
+import { expect, it, vi } from 'vitest';
+import { createBrowserService, createMemoryBrowserDriver, createMemoryBrowserSettings } from '@open-marketing/browser';
+import type { CallContext, ToolCall } from '@open-marketing/contracts';
 import { browserToolDefinitions } from '../src/browser-tools.js';
 import type { BrowserToolBinding } from '../src/browser-tools.js';
 
@@ -10,13 +12,14 @@ const cron = { ...owner, principal: { kind: 'service', serviceId: 'cron' } } as 
 const unavailable = { ok: false as const, error: { code: 'unavailable' as const, message: 'Pick a browser in Settings → Browser', retryable: false } };
 
 function fixture(optional: { chooseBackend?: BrowserToolBinding['chooseBackend'] } = {}) {
-    const settings = createMemoryBrowserSettings();
+    const driver = createMemoryBrowserDriver({ pages: {} });
+    const settings = createMemoryBrowserSettings({ value: { backendPluginId: 'memory', sites: {}, stopped: false } });
     const service = createBrowserService({ settings, digest: () => 'digest',
-        backends: { resolve: async () => unavailable },
+        backends: { resolve: async () => ({ ok: true, value: driver }) },
         audit: { record: async () => ({ ok: true, value: undefined }) },
         files: { save: async () => unavailable, localPath: async () => unavailable } });
     const browser: BrowserToolBinding = { service, capabilities: async () => unavailable, ...(optional.chooseBackend ? { chooseBackend: optional.chooseBackend } : {}) };
-    return { settings, browser };
+    return { settings, browser, driver };
 }
 async function tool(required: { browser: BrowserToolBinding; name: string }) {
     const definitions = await browserToolDefinitions({ context: owner, browser: required.browser });
@@ -78,10 +81,93 @@ it('picks the backend through the owner-route chooser, and explains when plugins
     expect(await settings.invoke({ context: owner, input: { op: 'set_site', url: 'https://example.com', mode: 'allow' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
 });
 
-it('acts as the owner once the dispatcher has the owner approval for an assistant call', async () => {
+const agent: CallContext = { ...owner, runId: 'run', principal: { kind: 'agent', runId: 'run', agentInstanceId: 'instance' } };
+const approver = { kind: 'local_token' as const, ownerId: 'owner', deviceId: 'device', tokenId: 'token' };
+
+function dispatcher() {
     const f = fixture();
-    const agent: CallContext = { ...owner, runId: 'run', principal: { kind: 'agent', runId: 'run', agentInstanceId: 'instance' } };
-    const settings = await tool({ browser: f.browser, name: 'om_browser_settings' });
-    expect(await settings.invoke({ context: agent, input: { op: 'set_site', url: 'https://example.com', mode: 'read' } })).toMatchObject({ ok: true });
-    expect(f.settings.current().sites).toEqual({ 'https://example.com': 'read' });
+    const clock = { now: () => 1000 };
+    const ids = { next: () => crypto.randomUUID() };
+    const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
+    const capabilities = vi.fn(async () => ({ ok: true as const, value: f.driver.capabilities({}) }));
+    const define = vi.fn((input: { context: CallContext; name?: string }) => browserToolDefinitions({ ...input, browser: { ...f.browser, capabilities } }));
+    const tools = createOmTools({ clock, confirmations, observer: { observe() {} },
+        authorize: ({ context }) => context.scope.workspaceId === scope.workspaceId ? { ok: true, value: undefined } : unavailable,
+        definitions: async input => ({ ok: true, value: await define(input) }) });
+    return { ...f, tools, capabilities };
+}
+
+const controlCalls: ToolCall[] = [
+    { name: 'om_browser_stop', input: {}, operationId: 'stop' },
+    { name: 'om_browser_settings', input: { op: 'resume' }, operationId: 'latch' },
+    { name: 'om_browser_handoff', input: { op: 'resume', tabId: 'tab' }, operationId: 'handback' },
+];
+it.each(controlCalls)('applies caller-specific authority to $operationId', async call => {
+    const f = dispatcher();
+    const handoff = vi.spyOn(f.browser.service, 'handoff').mockImplementation(async ({ context }) =>
+        context.principal.kind === 'owner' ? { ok: true, value: { state: 'resumed', tabId: 'tab' } } : unavailable);
+    const refused = await f.tools.dispatch({ context: { ...owner, scope: { ...scope, workspaceId: 'foreign' } }, call });
+    expect(refused.ok).toBe(false);
+    expect(await f.tools.dispatch({ context: { ...owner, principal: { kind: 'fake' } } as unknown as CallContext, call })).toMatchObject({ ok: false });
+    const scheduled = await f.tools.dispatch({ context: cron, call: { ...call, operationId: 'scheduled' } });
+    expect(scheduled).toMatchObject(call.name === 'om_browser_stop' ? { ok: true, value: { status: 'completed' } }
+        : { ok: false, error: { message: expect.stringMatching(/^browser\.attended_only/) } });
+    expect(await f.tools.dispatch({ context: owner, call: { ...call, operationId: 'owner-call' } })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    handoff.mockClear();
+    const result = await f.tools.dispatch({ context: agent, call });
+    if (call.name === 'om_browser_stop') {
+        expect(result).toMatchObject({ ok: true, value: { status: 'completed', output: { stopped: true } } });
+        expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        expect(f.capabilities).not.toHaveBeenCalled();
+    } else {
+        expect(result).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(handoff).not.toHaveBeenCalled();
+        const card = await f.tools.card({ context: owner, operationId: call.operationId });
+        if (!card.ok || !card.value) throw new Error('Missing approval card');
+        expect(card.value.allowedChoices).toEqual(['allow', 'cancel']);
+        const response = { cardId: card.value.cardId, operationId: call.operationId, argumentsDigest: card.value.argumentsDigest, choice: 'allow' as const };
+        expect(await f.tools.answer({ context: owner, approver, response })).toMatchObject({ ok: true });
+        expect(await f.tools.operation({ context: owner, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await f.tools.dispatch({ context: agent, call: { ...call, operationId: 'later' } })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(await f.tools.answer({ context: owner, approver, response: { ...response, operationId: 'later' } })).toMatchObject({ ok: false });
+    }
+});
+
+it('dispatches Stop while a browser call is waiting and skips capability discovery', async () => {
+    const f = dispatcher();
+    let enter!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    vi.spyOn(f.driver, 'tabs').mockImplementationOnce(async (_request, options) => {
+        enter();
+        await new Promise<void>(resolve => options?.signal?.addEventListener('abort', () => resolve(), { once: true }));
+        return unavailable;
+    });
+    const running = f.tools.dispatch({ context: agent, call: { name: 'om_browser_tabs', input: { op: 'list' }, operationId: 'running' } });
+    await entered;
+    f.capabilities.mockClear();
+    const stopped = await f.tools.dispatch({ context: agent, call: { name: 'om_browser_stop', input: {}, operationId: 'stop' } });
+    expect(stopped).toMatchObject({ ok: true, value: { status: 'completed', output: { stopped: true } } });
+    expect(f.settings.current().stopped).toBe(true);
+    expect(f.capabilities).not.toHaveBeenCalled();
+    expect(await f.tools.card({ context: owner, operationId: 'stop' })).toEqual({ ok: true, value: null });
+    expect(await running).toMatchObject({ ok: false });
+});
+
+it('advertises and parses handoff request, status and exact resume', async () => {
+    const handoff = await tool({ browser: fixture().browser, name: 'om_browser_handoff' });
+    for (const input of [{ op: 'request', tabId: 'tab', reason: 'manual' }, { op: 'status', tabId: 'tab' }, { op: 'resume', tabId: 'tab' }]) {
+        expect(handoff.parse({ input })).toEqual({ ok: true, value: input });
+        expect(JSON.stringify(handoff.inputSchema)).toContain('"const":"' + input.op + '"');
+    }
+    const settings = await tool({ browser: fixture().browser, name: 'om_browser_settings' });
+    expect(await settings.invoke({ context: agent, input: { op: 'resume' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+});
+
+it('refuses a stale Stop receipt after Resume and accepts a fresh Stop', async () => {
+    const f = dispatcher();
+    const call: ToolCall = { name: 'om_browser_stop', operationId: 'stop', input: {} };
+    expect(await f.tools.dispatch({ context: owner, call })).toMatchObject({ ok: true });
+    expect(await f.tools.dispatch({ context: owner, call: { name: 'om_browser_settings', operationId: 'resume', input: { op: 'resume' } } })).toMatchObject({ ok: true });
+    expect(await f.tools.dispatch({ context: owner, call })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(await f.tools.dispatch({ context: owner, call: { ...call, operationId: 'fresh-stop' } })).toMatchObject({ ok: true });
 });

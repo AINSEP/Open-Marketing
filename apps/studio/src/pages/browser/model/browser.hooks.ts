@@ -1,3 +1,4 @@
+import type { ToolCall } from '@open-marketing/contracts';
 import { useT } from '@jini-ai/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
@@ -29,7 +30,18 @@ function handle(required: { prefix: string; value: string }): string {
   return required.prefix + '-' + (slug || 'item');
 }
 
-function failureText(required: { command: BrowserCommand }): string {
+type Command = BrowserCommand | { kind: 'stop' } | { kind: 'resume' } | { kind: 'handback'; tabId: string };
+
+function controlTool({ command }: { command: Command }): Omit<ToolCall, 'operationId'> | undefined {
+  switch (command.kind) {
+    case 'stop': return { name: 'om_browser_stop', input: {} };
+    case 'resume': return { name: 'om_browser_settings', input: { op: 'resume' } };
+    case 'handback': return { name: 'om_browser_handoff', input: { op: 'resume', tabId: command.tabId } };
+    default: return undefined;
+  }
+}
+
+function failureText(required: { command: Command }): string {
   return required.command.kind === 'backend' ? 'Could not save. Check the settings and try again.' : 'That did not work. The page shows the latest state.';
 }
 
@@ -77,13 +89,20 @@ export function useBrowserPage(required: BrowserPageProps) {
     } catch { if (!input.signal.aborted) setError('Browser unavailable.'); }
     finally { if (!input.signal.aborted) setBusy(false); }
   }
-  async function command(input: { command: BrowserCommand }) {
+  async function invokeCommand({ command, signal }: { command: Command; signal: AbortSignal }): Promise<boolean> {
+    if (command.kind === 'sites' || command.kind === 'backend' || command.kind === 'handoff')
+      return (await api.browserCommand?.({ command, signal }))?.ok ?? false;
+    const tool = controlTool({ command })!;
+    const result = await api.tool?.({ call: { ...tool, operationId: runtime.ids.next({}) }, signal });
+    return result?.ok === true && result.value.status === 'completed';
+  }
+  async function command(input: { command: Command }) {
     const controller = active.current;
     if (!controller || (busy && input.command.kind !== 'stop')) return;
     setBusy(true); setError('');
-    const result = await api.browserCommand?.({ command: input.command, signal: controller.signal }).catch(() => null);
+    const completed = await invokeCommand({ ...input, signal: controller.signal }).catch(() => false);
     if (controller.signal.aborted) return;
-    if (!result?.ok) setError(failureText(input));
+    if (!completed) setError(failureText(input));
     await refresh({ signal: controller.signal, pick: false });
   }
   function addSite(event: FormEvent<HTMLFormElement>) {
@@ -100,7 +119,7 @@ export function useBrowserPage(required: BrowserPageProps) {
     if (controller) void choose({ pluginId: event.target.value, signal: controller.signal });
   }
   const settings = loaded?.state.settings;
-  const tabs = (loaded?.state.tabs ?? []).map(tab => ({ tab, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: { kind: 'handoff', body: { tabId: tab.tabId, op: tab.controller === 'user' ? 'resume' : 'take_over' } } }); } }));
+  const tabs = (loaded?.state.tabs ?? []).map(tab => ({ tab, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
   const sites = Object.entries(settings?.sites ?? {}).sort(([a], [b]) => a.localeCompare(b))
     .map(([origin, mode]) => ({ origin, mode, handle: handle({ prefix: 'browser-site-remove', value: origin }), onRemove: () => { void command({ command: { kind: 'sites', body: { url: origin, mode: 'allow' } } }); } }));
   const fields = (form?.fields ?? []).map((field: BrowserDriverSettingField) => ({ field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),

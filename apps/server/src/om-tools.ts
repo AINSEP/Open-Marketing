@@ -3,7 +3,7 @@ export { toolInputSchema } from './om-tool-schema.js';
 /** One OM catalog and dispatcher. SDK/HTTP adapters share these exact operations. */
 import { z } from 'zod';
 import { buildUiToolDefinitions } from './ui-tools.js';
-import { browserToolDefinitions } from './browser-tools.js';
+import { browserControlPolicy, browserToolDefinitions, checkBrowserStopReplay } from './browser-tools.js';
 import type { BrowserToolBinding } from './browser-tools.js';
 import { conversionSettingsStatusSchema, setConversionSettingsSchema, approvalResponseSchema, approverRefSchema, assistantSettingsSchema, boundedJsonSchema, callContextSchema, generationAllowanceSettingsSchema, idSchema, pageQuerySchema, timeWindowSchema, digestSchema, moneySchema,
     parseBoundary, toolCallSchema, toolDescriptorSchema, toolSearchSchema, addonToolEffectsSchema, neutralCampaignLaunchSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, recentEventsSchema, workspaceLanguageSchema } from '@open-marketing/contracts';
@@ -457,7 +457,7 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!digest.ok) return digest;
         const prior = await lookup({ ...input, operationId: parsed.value.operationId });
         if (!prior.ok) return prior;
-        if (prior.value) return replay({ prior: prior.value, context: input.context, digest: digest.value });
+        if (prior.value) return replay({ ...input, prior: prior.value, definition, digest: digest.value });
         return reserveAndDispatch({ ...input, call: parsed.value, definition, digest: digest.value });
     }
     /** Reserve identity before asynchronous verification. Duplicate dispatch observes pending and
@@ -465,16 +465,13 @@ export function createOmTools(required: Dependencies): OmTools {
      */
     async function reserveAndDispatch(input: { context: CallContext; call: ToolCall; definition: OmToolDefinition; digest: string; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
         const { definition } = input;
-        const valid = definition.parse({ input: input.call.input });
-        if (!valid.ok) return valid;
-        const policy = toolPolicy({ effects: definition.effects });
-        if (policy === 'internal') return localFailure({ code: 'forbidden', message: 'Conversion delivery and halt stops require typed server jobs; generic tool authority is insufficient' });
-        if (definition.unavailableReason) return localFailure({ code: 'not_implemented', message: definition.unavailableReason });
-        const operation = freezeOperation({ ...input, policy, clock: required.clock });
+        const policy = reviewedDispatchPolicy(input);
+        if (!policy.ok) return policy;
+        const operation = freezeOperation({ ...input, policy: policy.value, clock: required.clock });
         const retained = await retain({ operation });
         if (!retained.ok) return retained;
         const prior = operations.get(operationKey({ ...input, operationId: operation.call.operationId }));
-        if (prior) return replay({ prior, context: input.context, digest: input.digest });
+        if (prior) return replay({ ...input, prior });
         operations.set(operationKey({ ...input, operationId: operation.call.operationId }), operation);
         if (!await persist({ operation })) return resultOf({ operation });
         const prepared = await prepareFinancial({ operation, definition, signal: input.signal });
@@ -641,6 +638,15 @@ function fits(required: { operations: ReadonlyMap<string, Operation>; operation:
     const retained = [...others, ...required.replays.values()].reduce((total, operation) => total + Buffer.byteLength(JSON.stringify(operation)), 0);
     return retained + Buffer.byteLength(JSON.stringify(required.operation)) <= 2097152;
 }
+function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {
+    const valid = definition.parse({ input: call.input });
+    if (!valid.ok) return valid;
+    const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: toolPolicy({ effects: definition.effects }) };
+    if (!policy.ok) return policy;
+    if (policy.value === 'internal') return localFailure({ code: 'forbidden', message: 'Conversion delivery and halt stops require typed server jobs; generic tool authority is insufficient' });
+    if (definition.unavailableReason) return localFailure({ code: 'not_implemented', message: definition.unavailableReason });
+    return policy;
+}
 function freezeOperation(required: { context: CallContext; call: ToolCall; definition: OmToolDefinition; policy: OmToolPolicy; digest: string; clock: ClockPort }): Operation {
     const argumentsValue = { tool: required.call.name, input: structuredClone(required.call.input),
         ...(required.definition.review ? { review: required.definition.review } : {}) };
@@ -656,10 +662,13 @@ function freezeOperation(required: { context: CallContext; call: ToolCall; defin
             envelope: { operationId: required.call.operationId, connectionId: required.definition.name, accountId: null,
                 effects: addonToolEffectsSchema.parse(required.definition.effects), argumentsDigest, moneyExposure: null, requiredLimit: null } } };
 }
-function replay(required: { prior: Operation; context: CallContext; digest: string }): Outcome<ToolResult> {
+async function replay(required: { prior: Operation; definition: OmToolDefinition; context: CallContext; digest: string; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
     if (!sameRun({ context: required.context, operation: required.prior }) || required.prior.digest !== required.digest)
         return localFailure({ code: 'conflict', message: 'Operation identity has different arguments or run scope' });
-    return resultOf({ operation: required.prior });
+    const result = resultOf({ operation: required.prior });
+    if (!result.ok || result.value.status !== 'completed' || required.definition.name !== 'om_browser_stop') return result;
+    const current = await checkBrowserStopReplay(required);
+    return current.ok ? result : current;
 }
 function resultOf(required: { operation: Operation }): Outcome<ToolResult> {
     switch (required.operation.state.status) {
@@ -822,10 +831,10 @@ export interface OmFeatureServices {
  * @complexity O(input bytes) validation; one injected service call, no dependency construction.
  */
 function serviceDefinition<T>(required: { name: string; capability: string; schema: z.ZodType<T>; policy: 'read' | 'write' | 'destructive';
-    ownerRoute?: keyof typeof routes; ownerOnly?: true; outputSchema?: z.ZodType;
+    ownerRoute?: keyof typeof routes; ownerOnly?: true; outputSchema?: z.ZodType; sideEffects?: OmToolDefinition['sideEffects'];
     invoke(input: { context: CallContext; value: T; signal?: AbortSignal }): Promise<Outcome<unknown>> }): OmToolDefinition {
     return { name: required.name, capability: required.capability, description: required.capability + '. Returns the scoped service result. Invalid inputs or missing authority fail explicitly.',
-        effects: [required.policy], policy: required.policy, revision: '1', ownerRoute: required.ownerRoute, ownerOnly: required.ownerOnly,
+        effects: [required.policy], policy: required.policy, revision: '1', ownerRoute: required.ownerRoute, ownerOnly: required.ownerOnly, sideEffects: required.sideEffects,
         inputSchema: toolInputSchema({ schema: required.schema }), parse: input => parseBoundary({ schema: required.schema, input: input.input }),
         invoke: async input => {
             const parsed = parseBoundary({ schema: required.schema, input: input.input });
@@ -898,7 +907,7 @@ function assistantDefinitions(required: { services: OwnerServices }): OmToolDefi
         ...workspaceSettingsDefinitions(required),
         serviceDefinition({ name: 'om_runs_events', capability: 'Run events; continue after the last returned sequence', policy: 'read', schema: run.extend({ after: z.number().int().nonnegative().safe() }), ownerRoute: 'runEvents',
             invoke: async ({ context, value }) => runEventsOutput({ outcome: await (services.runs?.events({ context, ...value }) ?? localFailure({ message: 'Run storage unavailable' })) }) }),
-        serviceDefinition({ name: 'om_runs_cancel', capability: 'Cancel run; self-cancellation can end this turn before a result returns', policy: 'write', schema: run, ownerRoute: 'cancelRun',
+        serviceDefinition({ name: 'om_runs_cancel', sideEffects: 'local', capability: 'Cancel run; self-cancellation can end this turn before a result returns', policy: 'write', schema: run, ownerRoute: 'cancelRun',
             invoke: async ({ context, value }) => services.runs?.cancel({ context, ...value }) ?? localFailure({ message: 'Run control unavailable' }) }),
     ];
 }
@@ -1051,7 +1060,7 @@ function coreDefinitions(required: { services: OwnerServices }): OmToolDefinitio
             invoke: ({ context, signal }) => services.safety.getGenerationAllowance({ context }, { signal }) }),
         serviceDefinition({ name: 'om_allowance_set', capability: 'Generation allowance setting', schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
             invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }),
-        serviceDefinition({ name: 'om_halt_account', capability: 'Local account halt', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
+        serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Local account halt', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
             invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }),
     ];
 }
@@ -1281,7 +1290,7 @@ function creativeDefinitions(required: { creative: CreativeToolBinding }): OmToo
             } },
         serviceDefinition({ name: 'om_creative_status', capability: 'Creative status', policy: 'read', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.refreshJob({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_creative_cancel', capability: 'Creative cancellation', policy: 'write', schema: generationId,
+        serviceDefinition({ name: 'om_creative_cancel', sideEffects: 'local', capability: 'Creative cancellation', policy: 'write', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.cancelGeneration({ context, ...value }, { signal }) }) }),
     ];
 }
