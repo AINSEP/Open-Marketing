@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
-import { idSchema, digestSchema } from '@open-marketing/contracts';
+import { addonPackageMaxBytes, addonFolderJsonMaxBytes, addonUploadSchema, chatAttachmentSchema, idSchema, digestSchema } from '@open-marketing/contracts';
 import { mimeForTransformFormat, preserveMediaCreator, MediaConflictError, MediaValidationError, withSha256Lock } from '@jini-ai/cms/media';
 import { LocalFsBlobStore } from '@jini-ai/cms/media/node';
 import { createHttpClient, createNodeGuardedHttpPorts } from '@jini-ai/platform/http/guarded';
@@ -93,7 +93,7 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
         transforms: createJiniImageTransform({ scope, dependencies }, { ...observed, inspection }),
         audit: { record: input => catalogAuditPort(required).record({ ...input, outcome: 'media:' + input.assetId }) },
     }, observed);
-    return { ...library,
+    return { ...library, ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
         readAttachment: (input, options) => attachmentAdapter.read({ ...input, includeDocuments: true }, options),
         readPublishedAttachment: (input, options) => adapter.read({ ...input, includeDocuments: true }, options),
         async uploadAttachment(input, options) {
@@ -114,7 +114,7 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
     };
 }
 
-export interface ChatMedia {
+export interface ChatMedia extends ReturnType<typeof packageAttachments> {
     readAttachment: MediaLibrary['readImage'];
     readPublishedAttachment: MediaLibrary['readImage'];
     uploadAttachment(required: Parameters<MediaLibrary['uploadImage']>[0] & { kind: 'media' | 'document'; batchId?: string }, optional?: CallOptions): ReturnType<MediaLibrary['uploadImage']>;
@@ -126,6 +126,59 @@ function sameMediaScope(required: { expected: Scope; context: CallContext }): bo
 /** One scope lock covers whole-turn acceptance and all provisional writes/rollback in that library. */
 export function chatAttachmentLockKey(required: { scope: Scope }): string {
     return 'om-chat:' + JSON.stringify([required.scope.ownerId, required.scope.workspaceId]);
+}
+
+const packageRow = z.strictObject({ workspaceId: idSchema, name: chatAttachmentSchema.shape.name, size: z.number().int().positive().max(addonFolderJsonMaxBytes),
+    packageKind: z.enum(['zip', 'files']), storageKey: z.string(), chatBatch: idSchema.optional() });
+
+/** Opaque packages share the scoped attachment rows, blob store and provisional batch lock. */
+function packageAttachments(deps: MediaSql & { ids: IdPort; blobStore: JiniMediaDependencies['blobStore'] }) {
+    return {
+        async uploadPackage(input: { context: CallContext; name: string; kind: 'zip' | 'files'; bytes: Uint8Array; batchId?: string; signal?: AbortSignal }) {
+            const scope = deps.context.scope;
+            if (!sameMediaScope({ expected: scope, context: input.context })) return localFailure<never>({ code: 'forbidden', message: 'Attachment scope mismatch' });
+            return withSha256Lock({ key: chatAttachmentLockKey({ scope }), criticalSection: async () => {
+                const result = await storePackage({ ...deps, input });
+                if (input.batchId && (!result.ok || input.signal?.aborted)) await rollbackChatRows({ ...deps, batchId: input.batchId });
+                return input.signal?.aborted ? localFailure<never>({ code: 'cancelled', message: 'Attachment upload cancelled' }) : result;
+            } });
+        },
+        async packageAttachment(input: { context: CallContext; id: string }) {
+            const scope = deps.context.scope;
+            if (!sameMediaScope({ expected: scope, context: input.context })) return;
+            const [row] = await readMediaRows({ ...deps, kind: 'media', workspaceId: scope.workspaceId, schema: packageRow,
+                where: "AND record_key=$4 AND json_extract(payload,'$.packageKind') IS NOT NULL", values: [input.id] });
+            if (!row) return;
+            return { ...row, bytes: () => deps.blobStore.get({ storageKey: row.storageKey }) };
+        },
+    };
+}
+
+async function storePackage(required: MediaSql & { ids: IdPort; blobStore: JiniMediaDependencies['blobStore'];
+    input: { name: string; kind: 'zip' | 'files'; bytes: Uint8Array; batchId?: string; signal?: AbortSignal } }) {
+    const { input } = required;
+    if (!validPackageBytes(input) || input.signal?.aborted) return localFailure<never>({ code: 'invalid_input', message: 'Invalid package attachment' });
+    try {
+        const { ownerId, workspaceId } = required.context.scope;
+        const id = required.ids.next({});
+        const sha256 = createHash('sha256').update(input.bytes).digest('hex');
+        const { storageKey } = await required.blobStore.put({ workspaceId, sha256, bytes: input.bytes });
+        const record = packageRow.parse({ workspaceId, name: input.name, size: input.bytes.byteLength,
+            packageKind: input.kind, storageKey, chatBatch: input.batchId });
+        await required.db.query({ text: "INSERT INTO server_media_record (owner_id,workspace_id,kind,record_key,payload) VALUES ($1,$2,'media',$3,$4)",
+            values: [ownerId, workspaceId, id, JSON.stringify(record)] });
+        return { ok: true as const, value: { path: id, name: record.name, size: record.size } };
+    } catch { return localFailure<never>({ message: 'Package attachment unavailable' }); }
+}
+
+function validPackageBytes(input: { kind: 'zip' | 'files'; bytes: Uint8Array }): boolean {
+    if (input.kind === 'zip') {
+        const signature = Buffer.from(input.bytes.subarray(0, 4)).toString('hex');
+        return input.bytes.byteLength <= addonPackageMaxBytes && (signature === '504b0304' || signature === '504b0506');
+    }
+    if (input.bytes.byteLength > addonFolderJsonMaxBytes) return false;
+    try { return addonUploadSchema.safeParse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes))).data?.kind === 'files'; }
+    catch { return false; }
 }
 
 /** Atomically remove this selection's provisional records and renditions. Blobs stay digest-addressed. */
@@ -157,7 +210,8 @@ type MediaSql = { db: CampaignSqlPort; context: CallContext };
  */
 function catalogMediaRepos(required: MediaSql & { batchId?: string; publishedOnly?: boolean }): Pick<JiniMediaDependencies, 'mediaRepo' | 'blobRepo' | 'renditionRepo' | 'transformRepo'> {
     const published = required.publishedOnly ? " AND json_extract(payload,'$.chatBatch') IS NULL" : "";
-    const read = <T>(input: { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[] }) => readMediaRows({ ...required, ...input });
+    const read = <T>(input: { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[] }) => readMediaRows({ ...required, ...input,
+        where: input.kind === 'media' ? "AND json_extract(payload,'$.packageKind') IS NULL " + (input.where ?? '') : input.where });
     return {
         mediaRepo: {
             async findById(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: 'AND record_key=$4' + published, values: [input.id] }))[0] ?? null; },

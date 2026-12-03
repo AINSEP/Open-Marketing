@@ -7,7 +7,7 @@ import { decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withS
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import { chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
+import { addonZipExtension, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, AssistantContext, CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
@@ -34,7 +34,7 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
+interface Dependencies { media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -70,7 +70,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  * @example const runs = createAssistantRuns({ kernel, durable, ledger, conversations, media, clock, ids, observer });
  * @complexity <=8,192 events/2 MiB per run; indexed reads and one locked transaction per accepted event.
  */
-export function createAssistantRuns(required: Dependencies): AssistantRuns {
+export function createAssistantRuns(required: Dependencies): AssistantRuns & { hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  return {
   start: input => boundary({ context: input.context, operation: 'assistant.run.accept', work: () => startAssistantRun({ deps: required, ...input }) }),
@@ -95,6 +95,14 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns {
   document(input) {
    const context = grantContext(input);
    return boundary({ context, operation: 'assistant.document.read', work: () => runDocument({ deps: required, context, ...input }) });
+  },
+  async hasRunZip(input) {
+   const runId = input.context.runId ?? (input.context.principal.kind === 'agent' ? input.context.principal.runId : undefined);
+   if (!runId) return input.context.principal.kind === 'owner';
+   const row = await ownedRun({ ...input, deps: required, runId });
+   if (!row || row.status !== 'running' || row.expires_at <= required.clock.now({})) return false;
+   const frozen = assistantContextSchema.parse(JSON.parse(row.settings_json));
+   return frozen.attachments?.some(ref => ref.kind === 'file' && addonZipExtension.test(ref.name) && ref.path === input.id && ref.name === input.name) ?? false;
   },
   initialize: input => boundary({ ...input, operation: 'assistant.runs.interrupt', work: async () => {
    // Bounded boot batches interrupt, never reissue a model request or restore a token.
@@ -204,11 +212,21 @@ async function acceptAttachments(required: { deps: Dependencies; context: CallCo
  if (parsed.data.length && required.mode === 'sandbox') return localFailure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
  const refs: ChatAttachmentRef[] = [];
  for (const ref of parsed.data) {
-  const loaded = await readRunAttachment({ ...required, ref });
-  if (!loaded.ok) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
-  refs.push(loaded.value.ref);
+  const canonical = await acceptedAttachment({ ...required, ref });
+  if (!canonical) return localFailure({ code: 'invalid_input', message: 'Invalid attachment.' });
+  refs.push(canonical);
  }
  return checkTurnAttachments({ refs, mode: required.mode });
+}
+async function acceptedAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef }): Promise<ChatAttachmentRef | undefined> {
+ const { deps, context, ref } = required;
+ if (ref.kind === 'file' && addonZipExtension.test(ref.name)) {
+  const stored = await deps.media.packageAttachment?.({ context, id: ref.path });
+  if (stored?.packageKind === 'zip' && stored.name === ref.name && stored.size === ref.size) return ref;
+  return;
+ }
+ const loaded = await readRunAttachment(required);
+ if (loaded.ok) return loaded.value.ref;
 }
 function checkTurnAttachments(required: { refs: ChatAttachmentRef[]; mode: 'sandbox' | 'model' | 'cli' }): Outcome<ChatAttachmentRef[]> {
  const { refs } = required;
@@ -282,7 +300,7 @@ async function runDocument(required: { deps: Dependencies; context: CallContext;
  const frozen = assistantContextSchema.parse(JSON.parse(row.settings_json));
  const mode = frozen.settings.mode;
  if (mode === 'sandbox' || !grant.capabilities.includes(mode)) return unavailable();
- const ref = frozen.attachments?.find(item => item.kind === 'file' && item.path === required.assetId);
+ const ref = frozen.attachments?.find(item => item.kind === 'file' && !addonZipExtension.test(item.name) && item.path === required.assetId);
  if (!ref) return unavailable();
  const loaded = await readRunAttachment({ ...required, ref });
  if (!loaded.ok || loaded.value.ref.kind !== 'file' || loaded.value.ref.size !== ref.size) return unavailable();

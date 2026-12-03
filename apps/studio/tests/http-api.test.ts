@@ -198,3 +198,25 @@ it('holds the deadline through streamed response consumption and rejects uncerta
     expect(cancelled).toBe(true);
     expect(host.pending()).toBe(0);
 });
+
+it('stages large picker ZIPs and folder DTOs through the same binary ingress', async () => {
+    const host = testRuntime();
+    const bodies: unknown[] = [];
+    const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime: host.runtime, observer: { observe() {} },
+        async fetch(url, init) {
+            const target = new URL(String(url));
+            expect(target.pathname).toBe('/api/attachments');
+            expect(init?.method).toBe('POST');
+            bodies.push(init?.body);
+            return Response.json({ ok: true, value: { path: 'staged', name: target.searchParams.get('name'),
+                kind: target.searchParams.has('kind') ? 'files' : 'file', size: (init?.body as Blob).size } });
+        },
+    });
+    const zip = new File([new Uint8Array(26 * 1024 * 1024)], 'fixture.zip');
+    expect(await api.attachments!.upload({ file: zip, signal: host.runtime.abort().signal }))
+        .toMatchObject({ ok: true, value: { path: 'staged', kind: 'file', size: zip.size } });
+    expect(bodies[0]).toBe(zip);
+    const upload = { kind: 'files' as const, files: [{ path: 'root/SKILL.md', base64: 'AAAA'.repeat(20000) }] };
+    expect(await api.attachments!.uploadFolder!({ name: 'root', upload })).toEqual({ ok: true, value: { id: 'staged', name: 'root' } });
+    expect((bodies[1] as Blob).size).toBeGreaterThan(65536);
+});

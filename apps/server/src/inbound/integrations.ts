@@ -1,12 +1,12 @@
 /** Owner-only integration HTTP boundary; authentication must precede the lazy body reader. */
 import { z } from 'zod';
-import { setConversionSettingsSchema, pluginSecretQuerySchema, callContextSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, digestSchema, idSchema,
+import { setConversionSettingsSchema, pluginSecretQuerySchema, pluginSecretSetSchema, callContextSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, digestSchema, idSchema,
     pageQuerySchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import type { Integrations } from '../integrations.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
-import { oauthCallbackPath, oauthStartSchema, oauthStatusQuerySchema } from '../integration-oauth-contracts.js';
+import { oauthCallbackPath, oauthClientSetSchema, oauthStartSchema, oauthStatusQuerySchema } from '../integration-oauth-contracts.js';
 
 /** Owner integration management. Trusted boot supplies authenticated scope; never take it from JSON.
  * Rechecks the principal before any body read, including direct/test callers.
@@ -26,10 +26,7 @@ export async function handleIntegrationRequest(required: {
         case integrationRoutes.asset: return credentialAsset(required);
         case integrationRoutes.secretWrite: return setPluginSecret(required);
         case integrationRoutes.secretRead: return pluginSecretStatus(required);
-        case integrationRoutes.client: {
-            const body = await readBody(required);
-            return respond({ outcome: body.ok ? await required.integrations.setOAuthClient({ context: required.context, request: body.value }, { signal: required.request.signal }) : body });
-        }
+        case integrationRoutes.client: return setOAuthClient(required);
         case integrationRoutes.list: return list(required);
         case integrationRoutes.token: return token(required);
         case integrationRoutes.disconnect: return disconnect(required);
@@ -73,7 +70,25 @@ async function credentialAsset(required: IntegrationInput): Promise<HttpResponse
 /** Authenticated owner ingress; the service parses declared fields inside its redacted boundary. */
 async function setPluginSecret(required: IntegrationInput): Promise<HttpResponse> {
     const body = await readBody(required);
-    return respond({ outcome: body.ok ? await required.integrations.setPluginSecret({ context: required.context, request: body.value }, { signal: required.request.signal }) : body });
+    const parsed = body.ok ? parseBoundary({ schema: pluginSecretSetSchema, input: body.value }) : body;
+    if (!parsed.ok) return respond({ outcome: parsed });
+    if (parsed.value.values === null) return clearIntegration({ ...required, pluginId: parsed.value.pluginId, name: 'integrations_plugin_secret_clear' });
+    return respond({ outcome: await required.integrations.setPluginSecret({ context: required.context, request: parsed.value }, { signal: required.request.signal }) });
+}
+
+async function setOAuthClient(required: IntegrationInput): Promise<HttpResponse> {
+    const body = await readBody(required);
+    const schema = oauthClientSetSchema.extend({ client: z.record(z.string(), z.unknown()).nullable() });
+    const parsed = body.ok ? parseBoundary({ schema, input: body.value }) : body;
+    if (!parsed.ok) return respond({ outcome: parsed });
+    if (parsed.value.client === null) return clearIntegration({ ...required, pluginId: parsed.value.pluginId, name: 'integrations_oauth_client_clear' });
+    return respond({ outcome: await required.integrations.setOAuthClient({ context: required.context, request: parsed.value }, { signal: required.request.signal }) });
+}
+
+async function clearIntegration(required: IntegrationInput & { pluginId: string; name: string }): Promise<HttpResponse> {
+    const outcome = await required.services?.tools?.dispatch({ context: required.context, signal: required.request.signal,
+        call: { name: required.name, input: { pluginId: required.pluginId }, operationId: required.request.headers?.['idempotency-key'] ?? required.context.correlationId } });
+    return respond({ outcome: outcome ?? { ok: false, error: { code: 'unavailable', message: 'Integration approval unavailable', retryable: false } } });
 }
 
 /** Secret-free status accepts only a plugin identity, never credential material. */

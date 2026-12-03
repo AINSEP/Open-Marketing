@@ -120,3 +120,16 @@ it('keeps credential clears visible and reports direct Studio fetch calls', () =
  expect(studioWriteOccurrences({ file, source })).toEqual([{ key: 'POST /api/addons/v1/integrations/plugin-secret [values=null]', location: file + ':1' }]);
  expect(studioWriteOccurrences({ file: 'apps/studio/src/example.ts', source: "window.fetch('/new')" })).toHaveLength(1);
 });
+
+it.each([
+ ['plugin-secret', 'values', 'pluginSecretSaveSchema', '@open-marketing/contracts'],
+ ['oauth/client', 'client', 'oauthClientSetSchema', './validation.js'],
+])('exempts only the schema-bound %s save', (path, field, schema, module) => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const route = '/api/addons/v1/integrations/' + path;
+ const source = `import { ${schema} } from '${module}'; addonWrite({ ...input, path: '${route}', inputSchema: ${schema} });`;
+ expect(studioWriteOccurrences({ file, source })).toEqual([]);
+ for (const unsafe of [source.replace('...input, ', '').replace(' });', ', ...input });'), source.replace('inputSchema: ' + schema, 'inputSchema: nullable'), `request({ method: 'POST', path: '${route}', body: { ${field}: null } });`]) {
+  expect(studioWriteOccurrences({ file, source: unsafe })).toEqual([expect.objectContaining({ key: 'POST ' + route + ' [' + field + '=null]' })]);
+ }
+});

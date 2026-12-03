@@ -438,7 +438,8 @@ export async function bootServer(required: {
                 const base = await buildOmToolDefinitions({ ...input, services, siteGuide,
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,
-                    addons: services.addons ? { addons: services.addons, integrations, observer: required.observer } : undefined });
+                    addons: services.addons ? { addons: services.addons, integrations, observer: required.observer,
+                        packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunZip: persistence.hasRunZip } : undefined });
                 if (!base.ok || input.name === savedResultsToolName) return base;
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,

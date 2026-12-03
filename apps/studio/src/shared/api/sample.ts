@@ -1,6 +1,6 @@
 import { workspaceLanguageSchema, type Locale } from '@open-marketing/contracts';
-import { setConversionSettingsSchema, mailProviderSelectionSchema, pluginSecretQuerySchema, pluginSecretSetSchema, captureEventSchema, recentEventsSchema, addonListRequestSchema, addonSummarySchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
-import type { AddonSummary, IntegrationSummary, CaptureEvent } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, addonPackageMaxBytes, addonZipExtension, chatAttachmentSchema, installAddonToolSchema, toolOperationSchema, toolResultSchema, setConversionSettingsSchema, mailProviderSelectionSchema, pluginSecretQuerySchema, pluginSecretSetSchema, captureEventSchema, recentEventsSchema, addonListRequestSchema, addonSummarySchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
+import type { AddonSummary, IntegrationSummary, CaptureEvent, ToolCall, ToolOperation } from '@open-marketing/contracts';
 import { approvalResponseSchema, cancelRunSchema, chatMessageSchema, navigationResultSchema, studioNavigationTargetSchema, parseBoundary } from "@open-marketing/contracts";
 import type { Outcome, RunEvent, NavigationResult, ConfirmationCard, ApprovalResponse } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioRun, StudioPayload } from "./types.js";
@@ -32,6 +32,7 @@ export function createSampleStudioApi(required: { runtime: StudioRuntime }): Stu
   const decisions = new Map<string, string>();
   const runs = new Map<string, SampleRun>();
   const acknowledgements: NavigationResult[] = [];
+  const { addons, tool, operation, attachments } = sampleAddons({ runtime: required.runtime });
   return {
     async captureEvent(input) {
       const event = parseBoundary({ schema: captureEventSchema, input: input.event });
@@ -42,9 +43,9 @@ export function createSampleStudioApi(required: { runtime: StudioRuntime }): Stu
       return { ok: true, value: { status: 'recorded' } };
     },
     async recentEvents() { return parseBoundary({ schema: recentEventsSchema, input: { items: recent } }); },
-    async operation() { return unavailable(); },
+    operation, tool, attachments,
     async setLeadStage() { return unavailable(); },
-    addons: sampleAddons({ runtime: required.runtime }),
+    addons,
     async conversations() { return unavailable(); },
     async conversation() { return unavailable(); },
     async workspaceLanguage() { return { ok: true, value: { locale } }; },
@@ -112,7 +113,7 @@ function matchesCard(required: { card: ConfirmationCard; response: ApprovalRespo
  * @example createSampleStudioApi({ runtime }).addons
  * @complexity <=100 packages/connections; no network, filesystem, or retained tokens.
  */
-function sampleAddons(required: { runtime: StudioRuntime }): NonNullable<StudioApiPort['addons']> {
+function sampleAddons(required: { runtime: StudioRuntime }) {
   const packages: AddonSummary[] = sampleIntegrationPlugins.map(row => ({ ...row }));
   const connections = new Map<string, IntegrationSummary>();
   const clients = new Map<string, string>();
@@ -120,27 +121,17 @@ function sampleAddons(required: { runtime: StudioRuntime }): NonNullable<StudioA
   let mailSelected: string | null = null;
   let mailAlertFrom: string | null = null;
   const invalid = (): Outcome<never> => ({ ok: false, error: { code: 'invalid_input', message: 'Invalid sample add-on request', retryable: false } });
-  return {
+  const addons: NonNullable<StudioApiPort['addons']> = {
     async conversionSettings(input) {
       const parsed = setConversionSettingsSchema.pick({ pluginId: true }).safeParse({ pluginId: input.pluginId });
       return parsed.success ? { ok: true, value: { pluginId: parsed.data.pluginId, declaration: null, values: null } } : invalid();
     },
-    async setConversionSettings() { return { ok: false, error: { code: 'unavailable', message: 'Conversion settings are unavailable in sample mode', retryable: false } }; },
     async mailProviderSettings() { return { ok: true, value: { selected: mailSelected, alertFrom: mailAlertFrom, candidates: structuredClone(sampleMailCandidates) } }; },
-    async setMailProviderSettings(input) {
-      const parsed = mailProviderSelectionSchema.safeParse(input.request);
-      if (!parsed.success) return invalid();
-      if (parsed.data.selected !== null && !sampleMailCandidates.some(row => row.pluginId === parsed.data.selected)) return invalid();
-      mailSelected = parsed.data.selected;
-      if (parsed.data.alertFrom !== undefined) mailAlertFrom = parsed.data.alertFrom;
-      return { ok: true, value: parsed.data };
-    },
     async setOAuthClient(input) {
       const parsed = oauthClientSetSchema.safeParse(input.request);
       if (!parsed.success) return invalid();
-      if (parsed.data.client) clients.set(parsed.data.pluginId, parsed.data.client.clientId);
-      else clients.delete(parsed.data.pluginId);
-      return { ok: true, value: parsed.data.client ? { configured: true, clientId: parsed.data.client.clientId } : { configured: false } };
+      clients.set(parsed.data.pluginId, parsed.data.client.clientId);
+      return { ok: true, value: { configured: true, clientId: parsed.data.client.clientId } };
     },
     async oauthStatus(input) {
       if (!oauthStatusQuerySchema.safeParse(input.query).success) return invalid();
@@ -154,7 +145,8 @@ function sampleAddons(required: { runtime: StudioRuntime }): NonNullable<StudioA
     async setPluginSecret(input) {
       const parsed = pluginSecretSetSchema.safeParse(input.request);
       if (!parsed.success) return invalid();
-      secrets.set(parsed.data.pluginId, parsed.data.values !== null);
+      if (!parsed.data.values) return invalid();
+      secrets.set(parsed.data.pluginId, true);
       return { ok: true, value: { configured: secrets.get(parsed.data.pluginId)! } };
     },
     async pluginSecretStatus(input) { if (!pluginSecretQuerySchema.safeParse({ pluginId: input.pluginId }).success) return invalid(); return { ok: true, value: { configured: secrets.get(input.pluginId) ?? false } }; },
@@ -162,32 +154,6 @@ function sampleAddons(required: { runtime: StudioRuntime }): NonNullable<StudioA
       const parsed = addonListRequestSchema.safeParse(input.query);
       if (!parsed.success) return invalid();
       return samplePage({ items: packages.filter(row => !parsed.data.kind || row.kind === parsed.data.kind), query: parsed.data });
-    },
-    async install(input) {
-      const parsed = installAddonSchema.safeParse(input.request);
-      if (!parsed.success || packages.length >= 100) return invalid();
-      const kind = sampleKind({ request: parsed.data });
-      if (!kind) return invalid();
-      const id = required.runtime.ids.next({});
-      const row = addonSummarySchema.parse({ id, kind, name: 'Uploaded sample ' + kind, description: 'Preview fixture; no code executed', version: '1', revision: id, enabled: false });
-      packages.push(row);
-      return { ok: true, value: { ...row } };
-    },
-    async setEnabled(input) {
-      const parsed = setAddonEnabledSchema.safeParse(input.request);
-      if (!parsed.success) return invalid();
-      const index = packages.findIndex(row => row.id === parsed.data.id && row.kind === parsed.data.kind);
-      if (index < 0) return unavailable();
-      packages[index] = { ...packages[index], enabled: parsed.data.enabled };
-      return { ok: true, value: { ...packages[index] } };
-    },
-    async uninstall(input) {
-      const parsed = uninstallAddonSchema.safeParse(input.request);
-      if (!parsed.success) return invalid();
-      const index = packages.findIndex(row => row.id === parsed.data.id && row.kind === parsed.data.kind);
-      if (index < 0) return unavailable();
-      packages.splice(index, 1);
-      return { ok: true, value: { ...parsed.data, removed: true } };
     },
     async integrations(input) {
       const query = pageQuerySchema.safeParse(input.query);
@@ -202,7 +168,48 @@ function sampleAddons(required: { runtime: StudioRuntime }): NonNullable<StudioA
       connections.set(row.connectionId, row);
       return { ok: true, value: { ...row } };
     },
-    async disconnect(input) {
+  };
+  const refs = new Map<string, string>();
+  const receipts = new Map<string, ToolOperation>();
+  const handlers = {
+    async setMailProviderSettings(input: { request: unknown }): Promise<Outcome<unknown>> {
+      const parsed = mailProviderSelectionSchema.safeParse(input.request);
+      if (!parsed.success) return invalid();
+      if (parsed.data.selected !== null && !sampleMailCandidates.some(row => row.pluginId === parsed.data.selected)) return invalid();
+      mailSelected = parsed.data.selected;
+      if (parsed.data.alertFrom !== undefined) mailAlertFrom = parsed.data.alertFrom;
+      return { ok: true, value: parsed.data };
+    },
+    async install(input: { request: unknown }): Promise<Outcome<unknown>> {
+      const parsed = installAddonToolSchema.safeParse(input.request);
+      if (!parsed.success || packages.length >= 100) return invalid();
+      const { upload } = parsed.data;
+      if (upload.kind === 'attachmentRef' && refs.get(upload.ref.id) !== upload.ref.name) return invalid();
+      const inline = installAddonSchema.safeParse(parsed.data);
+      const kind = inline.success ? sampleKind({ request: inline.data }) : parsed.data.kind;
+      if (!kind) return invalid();
+      const id = required.runtime.ids.next({});
+      const row = addonSummarySchema.parse({ id, kind, name: 'Uploaded sample ' + kind, description: 'Preview fixture; no code executed', version: '1', revision: id, enabled: false });
+      packages.push(row);
+      return { ok: true, value: { ...row } };
+    },
+    async setEnabled(input: { request: unknown }): Promise<Outcome<unknown>> {
+      const parsed = setAddonEnabledSchema.safeParse(input.request);
+      if (!parsed.success) return invalid();
+      const index = packages.findIndex(row => row.id === parsed.data.id && row.kind === parsed.data.kind);
+      if (index < 0) return unavailable();
+      packages[index] = { ...packages[index], enabled: parsed.data.enabled };
+      return { ok: true, value: { ...packages[index] } };
+    },
+    async uninstall(input: { request: unknown }): Promise<Outcome<unknown>> {
+      const parsed = uninstallAddonSchema.safeParse(input.request);
+      if (!parsed.success) return invalid();
+      const index = packages.findIndex(row => row.id === parsed.data.id && row.kind === parsed.data.kind);
+      if (index < 0) return unavailable();
+      packages.splice(index, 1);
+      return { ok: true, value: { ...parsed.data, removed: true } };
+    },
+    async disconnect(input: { request: unknown }): Promise<Outcome<unknown>> {
       const parsed = disconnectIntegrationSchema.safeParse(input.request);
       if (!parsed.success) return invalid();
       const row = connections.get(parsed.data.connectionId);
@@ -211,7 +218,60 @@ function sampleAddons(required: { runtime: StudioRuntime }): NonNullable<StudioA
       connections.set(row.connectionId, disconnected);
       return { ok: true, value: { ...disconnected } };
     },
+    async clearSecret(input: { request: unknown }): Promise<Outcome<unknown>> {
+      const parsed = pluginSecretQuerySchema.safeParse(input.request);
+      if (!parsed.success) return invalid();
+      secrets.delete(parsed.data.pluginId);
+      return { ok: true, value: { configured: false } };
+    },
+    async clearClient(input: { request: unknown }): Promise<Outcome<unknown>> {
+      const parsed = pluginSecretQuerySchema.safeParse(input.request);
+      if (!parsed.success) return invalid();
+      clients.delete(parsed.data.pluginId);
+      return { ok: true, value: { configured: false } };
+    },
   };
+  const actions = new Map([
+    ['addons_install', handlers.install], ['addons_set_enabled', handlers.setEnabled], ['addons_uninstall', handlers.uninstall],
+    ['integrations_disconnect', handlers.disconnect], ['om_mail_provider_set', handlers.setMailProviderSettings],
+    ['integrations_oauth_client_clear', handlers.clearClient], ['integrations_plugin_secret_clear', handlers.clearSecret],
+  ]);
+  return { addons,
+    tool: async ({ call }: { call: ToolCall }) => {
+      if (call.name === 'om_message_connections') return parseBoundary({ schema: toolResultSchema, input: { status: 'completed', output: { items: [] } } });
+      if (call.name === 'integrations_conversion_settings_set') return { ok: false as const, error: { code: 'unavailable' as const, message: 'Conversion settings are unavailable in sample mode', retryable: false } };
+      const existing = receipts.get(call.operationId);
+      if (existing?.status === 'completed') return parseBoundary({ schema: toolResultSchema, input: { status: 'completed', output: existing.output } });
+      const outcome = await actions.get(call.name)?.({ request: call.input });
+      if (!outcome?.ok) return outcome ?? invalid();
+      const result = parseBoundary({ schema: toolOperationSchema, input: { status: 'completed', operationId: call.operationId, output: outcome.value } });
+      if (!result.ok) return result;
+      if (receipts.size === 100) receipts.delete(receipts.keys().next().value!);
+      receipts.set(call.operationId, result.value);
+      return parseBoundary({ schema: toolResultSchema, input: { status: 'completed', output: outcome.value } });
+    },
+    operation: async ({ operationId }: { operationId: string }) => {
+      const value = receipts.get(operationId);
+      return value ? { ok: true as const, value } : unavailable<ToolOperation>();
+    },
+    attachments: {
+      async upload(input: { file: File }) {
+        if (!addonZipExtension.test(input.file.name) || input.file.size > addonPackageMaxBytes) return invalid();
+        const ref = stage({ name: input.file.name });
+        return ref.ok ? parseBoundary({ schema: chatAttachmentSchema, input: { path: ref.value.id, name: ref.value.name, kind: 'file', size: input.file.size } }) : ref;
+      },
+      async uploadFolder(input: { name: string }) { return stage(input); },
+    },
+  };
+  function stage(input: { name: string }) {
+    const id = required.runtime.ids.next({});
+    const ref = parseBoundary({ schema: addonAttachmentRefSchema, input: { id, name: input.name } });
+    if (ref.ok) {
+      if (refs.size === 100) refs.delete(refs.keys().next().value!);
+      refs.set(id, ref.value.name);
+    }
+    return ref;
+  }
 }
 /** Fixture pagination uses the same opaque index cursor on HTTP and memory; <=100 rows. */
 function samplePage<T>(required: { items: T[]; query: { limit: number; cursor?: string } }): Outcome<{ items: T[]; cursor: string | null }> {

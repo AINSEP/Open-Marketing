@@ -39,6 +39,9 @@ export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
 export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
 const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
+export const addonPackageMaxBytes = 32 * 1024 * 1024;
+export const addonZipExtension = /\.zip$/i;
+export const addonAttachmentNameSchema = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
 export const chatImageMaxBytes = 25 * 1024 * 1024;
 export const chatDocumentMaxBytes = 10 * 1024 * 1024;
 export const chatMaxImages = 4;
@@ -46,15 +49,16 @@ export const chatMaxAttachments = 10;
 export const chatMaxAttachmentBytes = chatMaxImages * chatImageMaxBytes + (chatMaxAttachments - chatMaxImages) * chatDocumentMaxBytes;
 export const modelBrokerMaxBytes = 8 * 1024 * 1024;
 export const chatDocumentExtension = /\.(pdf|csv|txt|md|markdown|json)$/i;
-export function chatUploadKind(required: { name: string; kind?: string }): 'media' | 'document' {
+export function chatUploadKind(required: { name: string; kind?: string }): 'media' | 'document' | 'zip' {
+ if (addonZipExtension.test(required.name)) return 'zip';
  return required.kind === 'document' || chatDocumentExtension.test(required.name) ? 'document' : 'media';
 }
 
 /** Saved image refs keep their original shape. Documents use the existing Jini file kind. */
 export const chatAttachmentSchema = z.strictObject({ path: idSchema,
- name: z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/), kind: z.enum(['image', 'file']),
- size: z.number().int().positive().max(chatImageMaxBytes) })
- .refine(ref => ref.kind === 'image' || ref.size <= chatDocumentMaxBytes, 'Document exceeds the 10 MiB limit');
+ name: addonAttachmentNameSchema, kind: z.enum(['image', 'file']),
+ size: z.number().int().positive().max(addonPackageMaxBytes) })
+ .refine(ref => ref.size <= (ref.kind === 'image' ? chatImageMaxBytes : addonZipExtension.test(ref.name) ? addonPackageMaxBytes : chatDocumentMaxBytes), 'Invalid attachment kind or size');
 export const chatAttachmentsSchema = z.array(chatAttachmentSchema).max(chatMaxAttachments);
 /** Owner media browser: what a person needs to see and edit, never storage keys or digests. */
 export const mediaStatusSchema = z.enum(['active', 'trashed']);

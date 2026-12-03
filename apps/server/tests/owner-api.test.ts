@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate';
 /** Written-only I2 HTTP/CLI coverage. Public feature dist exports must be built by Coordinator. */
 import { expect, it, vi } from 'vitest';
 import { createRecentEvents } from '../src/recent-events.js';
@@ -804,4 +805,41 @@ it('serves the same Developer buffer over Settings HTTP and the generic tool CLI
         expect(fixture.output.join('')).toContain(call.name);
         expect(fixture.output.join('')).toMatch(/"at":\s*27/);
     } finally { await tools.dispose({}); await fixture.close(); }
+});
+
+it('stages a large ZIP, confines it to the accepting turn, and installs once after approval', async () => {
+    const f = await documentFixture();
+    const zip = zipSync({ 'SKILL.md': strToU8('---\n{"name":"zip-fixture","description":"Fixture install"}\n---\nValid skill'), 'notes.txt': new Uint8Array(70000) }, { level: 0 });
+    const install = vi.fn(async () => ({ ok: true as const, value: { id: 'zip-fixture', kind: 'skill' as const,
+        name: 'Fixture', description: 'Fixture install', version: '1', revision: 'fixture', enabled: false } }));
+    const listing = async () => ({ ok: true as const, value: { items: [], cursor: null } });
+    const addons = { observer: f.observer, packages: f.media.packageAttachment, hasRunZip: f.runs.hasRunZip,
+        addons: { list: listing, install, describe: vi.fn(), setEnabled: vi.fn(), uninstall: vi.fn() },
+        integrations: { list: listing, disconnect: vi.fn() } };
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media }, addons }) });
+    try {
+        const bad = await f.postFile({ filename: 'fake.zip', bytes: strToU8('plain text'), batch: 'rejected' });
+        expect(bad.status).toBe(400);
+        const ref = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'notes.zip', bytes: zip, batch: 'zip' })).json() });
+        expect(ref).toMatchObject({ name: 'notes.zip', kind: 'file', size: zip.length });
+        expect((await f.get({ path: '/api/media/' + ref.path + '/content' })).status).toBe(404);
+        const run = value({ result: await f.runs.start({ context: f.context, prompt: 'Install', attachments: [ref], launch: f.launch }) });
+        const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', scope: f.context.scope,
+            conversationId: run.conversationId!, runId: run.runId, capabilities: ['context', 'model'], authenticationEpoch: 1000, expiresAt: 10000, revoked: false };
+        expect(await f.runs.context({ grant })).toMatchObject({ ok: true, value: { attachments: [ref] } });
+        expect(await f.runs.document!({ grant, assetId: ref.path })).toMatchObject({ ok: false });
+        await f.rollback({ batchId: 'zip', paths: [ref.path] });
+        const agent: CallContext = { ...f.context, runId: run.runId, principal: { kind: 'agent', agentInstanceId: 'agent', runId: run.runId } };
+        const call = { name: 'addons_install', operationId: 'install', input: { upload: { kind: 'attachmentRef', ref: { id: ref.path, name: ref.name } } } };
+        expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'renamed', input: { upload: { ...call.input.upload, ref: { id: ref.path, name: 'renamed.zip' } } } } })).toMatchObject({ ok: false, error: { code: 'expired' } });
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
+        expect(install).not.toHaveBeenCalled();
+        const card = value({ result: await tools.card({ context: f.context, operationId: call.operationId }) })!;
+        expect(card.arguments).toMatchObject({ tool: call.name, input: call.input });
+        await tools.answer({ context: f.context, approver: f.services.approver!, response: { cardId: card.cardId, operationId: card.operationId,
+            argumentsDigest: card.argumentsDigest, choice: 'allow' } });
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false } } });
+        expect(install).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: { kind: undefined, upload: { kind: 'zip', base64: Buffer.from(zip).toString('base64') } } }), expect.anything());
+    } finally { await tools.dispose({}); await f.close(); }
 });

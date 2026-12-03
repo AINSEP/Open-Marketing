@@ -1,3 +1,6 @@
+import { realpath } from 'node:fs/promises';
+import { readPluginPackageFiles } from '@jini-ai/plugins/host/node';
+import { createPackageInspection, type PackageDirectory } from '../addon-package-files.js';
 /** Independent add-on composition; boot integration is sequenced by the Coordinator. */
 import * as fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
@@ -139,8 +142,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const service = createPluginService({ repo: scopedRepo, packages, ids: { next: () => required.effects.ids.newId() }, observer: required.observer, audit: required.audit, runningJobs: required.runningJobs,
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
     const builtInCharts = new Set<string>();
-    const addons: InspectableAddons = { ...service, list: listWithOrigin, packageDirectory };
-    return { addons, externalMcp, registry, charts,
+    const addons: InspectableAddons = { ...service, list: listWithOrigin, packageFiles: createPackageInspection({ packageDirectory, realpath, readFiles: readPluginPackageFiles }) };
+    return { addons, packageDirectory, externalMcp, registry, charts,
         /** Installed data includes disabled/uploaded packages; no contribution admission or imports. */
         readCredentialCards: (input: { context: CallContext; pluginId: string }) => addonBoundary({ ...input, dependencies: required, operation: 'addons.credential-cards', run: async () => {
             assertScope(input);
@@ -262,7 +265,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
      * Bundled and uploaded Agent Plugins share the current-revision resolver; disabled packages
      * remain inspectable. Jini's bounded reader checks realpath containment before traversal.
      */
-    async function packageDirectory(input: Parameters<NonNullable<InspectableAddons['packageDirectory']>>[0]) {
+    async function packageDirectory(input: Parameters<PackageDirectory>[0]) {
         assertScope(input);
         const row = (await repo.list({ context: input.context })).find(row => row.kind === input.query.kind && row.id === input.query.id);
         if (!row) throw new Error('Package unavailable');

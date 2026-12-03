@@ -50,7 +50,7 @@ export interface OwnerServices {
     runs?: Omit<OwnerRunPort, 'start'> & {
         start(required: Parameters<OwnerRunPort['start']>[0], optional?: Omit<AssistantRunRequest, 'prompt'>): ReturnType<OwnerRunPort['start']>;
     };
-    media?: Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ChatMedia, 'uploadAttachment' | 'rollbackAttachments'>>;
+    media?: Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ChatMedia, 'uploadAttachment' | 'rollbackAttachments' | 'uploadPackage'>>;
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
@@ -404,15 +404,16 @@ function mediaUnavailable(): HttpResponse { return { status: 503, body: localFai
  */
 async function uploadAttachment(required: OwnerInput): Promise<HttpResponse> {
     const query = parseBoundary({ schema: z.strictObject({ name: chatAttachmentSchema.shape.name, batch: idSchema.optional(),
-        kind: z.literal('document').optional() }), input: required.request.query ?? {} });
+        kind: z.enum(['document', 'files']).optional() }), input: required.request.query ?? {} });
     if (!query.ok) return respond({ outcome: localFailure({ code: 'invalid_input', message: 'Invalid attachment.' }), schema: chatAttachmentSchema });
     if (!required.services.media || !required.request.readRawBody) return respond({ outcome: localFailure({ message: 'Image upload unavailable' }), schema: chatAttachmentSchema });
-    const kind = chatUploadKind(query.value);
+    const kind = query.value.kind === 'files' ? 'files' : chatUploadKind(query.value);
     const bytes = await required.request.readRawBody({});
     if (!bytes.ok) {
         if (query.value.batch) await required.services.media.rollbackAttachments?.({ context: required.context, batchId: query.value.batch });
         return respond({ outcome: bytes, schema: chatAttachmentSchema });
     }
+    if (kind === 'zip' || kind === 'files') return uploadPackageAttachment({ ...required, ...query.value, bytes: bytes.value, kind });
     const input = { context: required.context, bytes: bytes.value, filename: query.value.name, contentTypes: ['image/png', 'image/jpeg', 'image/webp'] };
     const options = { signal: required.request.signal };
     const provisional = query.value.batch !== undefined || kind === 'document';
@@ -426,6 +427,15 @@ async function uploadAttachment(required: OwnerInput): Promise<HttpResponse> {
         return respond({ outcome: { ok: true, value: { path: asset.value.record.id, name: asset.value.record.originalFilename ?? query.value.name,
             kind: kind === 'document' ? 'file' as const : 'image' as const, size: bytes.value.length } }, schema: chatAttachmentSchema });
     });
+}
+
+async function uploadPackageAttachment(required: OwnerInput & { name: string; batch?: string; bytes: Uint8Array; kind: 'zip' | 'files' }): Promise<HttpResponse> {
+    const outcome = await required.services.media?.uploadPackage?.({ context: required.context, kind: required.kind, bytes: required.bytes,
+        name: required.name, batchId: required.batch, signal: required.request.signal });
+    if (!outcome?.ok) return respond({ outcome: outcome ?? localFailure({ message: 'Package upload unavailable' }), schema: chatAttachmentSchema });
+    if (required.kind === 'zip') return respond({ outcome: { ok: true, value: { ...outcome.value, kind: 'file' } }, schema: chatAttachmentSchema });
+    return respond({ outcome: { ok: true, value: { ...outcome.value, kind: 'files' } },
+        schema: z.strictObject({ path: idSchema, name: chatAttachmentSchema.shape.name, kind: z.literal('files'), size: z.number().int().positive() }) });
 }
 
 /** Validate Jini's cleanup envelope and roll back the full batch, including responses lost in transit. */

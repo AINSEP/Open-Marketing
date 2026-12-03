@@ -15,8 +15,8 @@ import { toolInputSchema } from './om-tool-schema.js';
 import type { OmToolDefinition } from './om-tool-types.js';
 
 const inputSchema = z.strictObject({ pluginId: idSchema, target: idSchema });
-type Saved = { connectionId: string };
-type Dependencies = { ids: IdPort; integrations: Pick<Integrations, 'connect' | 'setOAuthClient' | 'list'>; addons: Pick<PluginService, 'setEnabled'>;
+type Saved = { connectionId?: string };
+type Dependencies = { ids: IdPort; integrations: Pick<Integrations, 'connect' | 'setOAuthClient' | 'list' | 'setPluginSecret'>; addons: Pick<PluginService, 'setEnabled'>;
     readCredentialCards(required: { context: CallContext; pluginId: string }): Promise<Outcome<CredentialCardManifest>>;
     frontend: Pick<FrontendSessions, 'surface'>; surfaceExchanges: SurfaceExchangeStore };
 
@@ -32,17 +32,19 @@ export function connectionCardForm(required: { card: CredentialCard }): SecretCa
         ...(card.secretFields ?? []).map(field => ({ kind: 'string' as const, secret: true as const,
             name: field.name, label: field.label, hint: field.hint, required: field.required, allowBlank: !field.required })),
     ];
+    if (card.saveKind === 'plugin-secret') return { title: card.title, description: card.intro, fields, submitLabel: 'Save secret' };
     return { title: card.title, description: card.intro, fields, submitLabel: 'Save and enable plugin',
         warning: 'Submitting saves these credentials sealed and turns this plugin on. Saved credentials are unverified until the assistant checks a read.' };
 }
 
 /** Existing sealed-store use cases own validation, audit and persistence; no provider call here. */
-async function saveConnection(required: { dependencies: Pick<Dependencies, 'integrations' | 'addons' | 'ids'>; context: CallContext; card: CredentialCard; values: Readonly<Record<string, unknown>>; signal: AbortSignal }): Promise<Saved> {
+async function saveConnection(required: { dependencies: Pick<Dependencies, 'addons' | 'ids'> & { integrations: Omit<Dependencies['integrations'], 'setPluginSecret'> & Partial<Pick<Integrations, 'setPluginSecret'>> }; context: CallContext; card: CredentialCard; values: Readonly<Record<string, unknown>>; signal: AbortSignal }): Promise<Saved> {
     const { dependencies, context, card, signal } = required;
     const answered = Object.fromEntries(Object.entries(required.values).filter(([, value]) => value !== undefined && value !== ''));
     const values = credentialConnectionValues({ card, values: answered });
     if (!values) throw new ConnectionSaveError({ code: 'invalid_input' });
     if (signal.aborted) throw new ConnectionSaveError({ code: 'cancelled' });
+    if (card.saveKind === 'plugin-secret') return savePluginSecret({ ...required, values });
     const connectionId = card.saveKind === 'oauth-client' ? 'oauth-client.' + card.pluginId : await connectionTarget(required);
     const result = card.saveKind === 'oauth-client'
         ? await dependencies.integrations.setOAuthClient({ context, request: { pluginId: card.pluginId, client: values } }, { signal })
@@ -54,12 +56,19 @@ async function saveConnection(required: { dependencies: Pick<Dependencies, 'inte
     return { connectionId };
 }
 
+async function savePluginSecret(required: Pick<Parameters<typeof saveConnection>[0], 'dependencies' | 'context' | 'card' | 'signal'> & { values: unknown }): Promise<Saved> {
+    const { dependencies, context, card, values, signal } = required;
+    const saved = await dependencies.integrations.setPluginSecret?.({ context, request: { pluginId: card.pluginId, values } }, { signal });
+    if (!saved?.ok) throw new ConnectionSaveError({ code: saved?.error.code ?? 'unavailable' });
+    return {};
+}
+
 /** Server-owned exact human card; dispatcher must detach this wait from the agent HTTP request. */
-const cardKinds: readonly string[] = ['api-key', 'app-credentials', 'oauth-client'];
+const cardKinds: readonly string[] = ['api-key', 'app-credentials', 'oauth-client', 'plugin-secret'];
 export function createIntegrationConnectionCard(required: Dependencies): OmToolDefinition {
-    return { name: 'integrations_request_connection', revision: 'connection-card-v1', policy: 'write', effects: ['write'],
+    return { name: 'integrations_request_connection', revision: 'connection-card-v2', policy: 'write', effects: ['write'],
         capability: 'Human-only sealed connection', humanInteraction: true,
-        description: 'Ask the owner for a connection using a secure card. Supply only pluginId and declared target. Pass the plugin ID as target if unsure; the refusal names the valid targets; never ask for or pass secrets in chat. Submission enables the plugin. Saved is unverified: follow with a plugin read before claiming connected.',
+        description: 'Ask the owner for a connection using a secure card. Supply only pluginId and declared target. Pass the plugin ID as target if unsure; the refusal names the valid targets; never ask for or pass secrets in chat. Connection submission enables the plugin. A plugin-secret card only saves the declared secret fields. Saved is unverified: follow with a plugin read before claiming connected.',
         inputSchema: toolInputSchema({ schema: inputSchema }), parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
         async invoke(input) {
             const parsed = inputSchema.safeParse(input.input);
@@ -76,9 +85,9 @@ export function createIntegrationConnectionCard(required: Dependencies): OmToolD
                 toolId: 'integrations_request_connection', prepare: async () => card,
                 form: ({ prep }) => connectionCardForm({ card: prep }),
                 save: ({ values, signal }) => saveConnection({ dependencies: required, context, card, values, signal }),
-                result: ({ run }) => run.status === 'saved' ? { status: 'saved, unverified', connectionId: run.saved.connectionId } : { status: run.status },
+                result: ({ run }) => run.status === 'saved' ? run.saved.connectionId ? { status: 'saved, unverified', connectionId: run.saved.connectionId } : { status: 'saved' } : { status: run.status },
                 outcome: ({ run }) => ({ title: card.title, state: run.status === 'saved' ? 'success' : 'failure',
-                    message: run.status === 'saved' ? 'Saved, unverified. Plugin enabled. The assistant must check a read.' : run.status === 'failed' ? run.safeMessage : 'Connection was not completed. Review Integrations or retry.' }),
+                    message: run.status === 'saved' ? savedMessage({ card }) : run.status === 'failed' ? run.safeMessage : 'Connection was not completed. Review Integrations or retry.' }),
             }, { safeError: error => error instanceof ConnectionSaveError ? error.message : undefined });
             try {
                 const value = await tool.handler({ surfaceExchanges: required.surfaceExchanges, askThenReport })({
@@ -89,6 +98,9 @@ export function createIntegrationConnectionCard(required: Dependencies): OmToolD
             } catch { return refusal({ message: 'Secure card unavailable; nothing was submitted' }); }
         },
     };
+}
+function savedMessage(required: { card: CredentialCard }): string {
+    return required.card.saveKind === 'plugin-secret' ? 'Secret saved.' : 'Saved, unverified. Plugin enabled. The assistant must check a read.';
 }
 /** Names the cards that can open here, so the agent can correct itself instead of guessing. */
 function unsupportedTarget(required: { requested: string; cards: readonly CredentialCard[] }): string {
@@ -106,7 +118,8 @@ type TokenMatch = { card: CredentialCard; token: string; pieces?: readonly strin
 /** Owner-only token ingress reuses the exact card save and enable path. No input is observed or echoed
  * on refusal. O(plugins * cards * words + runs); installed catalog capped at 1,000, cards at 32.
  */
-export function createTokenPaste(required: Pick<Dependencies, 'integrations' | 'readCredentialCards' | 'ids'> & {
+export function createTokenPaste(required: Pick<Dependencies, 'readCredentialCards' | 'ids'> & {
+    integrations: Omit<Dependencies['integrations'], 'setPluginSecret'>;
     addons: Pick<PluginService, 'list' | 'setEnabled'>;
 }): (input: { context: CallContext; request: unknown; signal?: AbortSignal }) => Promise<Outcome<TokenPasteResult>> {
     return async input => {
@@ -187,7 +200,7 @@ class ConnectionSaveError extends Error {
     constructor(required: { code: string }) { super(saveReasons[required.code] ?? 'Connection save failed. Try again later.'); }
 }
 /** Keep revoked IDs terminal. A reconnect gets new authority; later saves replace its saved row. */
-async function connectionTarget(required: { dependencies: Pick<Dependencies, 'integrations' | 'ids'>; context: CallContext; card: CredentialCard; signal: AbortSignal }): Promise<string> {
+async function connectionTarget(required: { dependencies: { ids: IdPort; integrations: Pick<Integrations, 'list'> }; context: CallContext; card: CredentialCard; signal: AbortSignal }): Promise<string> {
     const { card, dependencies, context, signal } = required;
     const listed = await dependencies.integrations.list({ context, query: { pluginId: card.pluginId, limit: 100 } }, { signal });
     if (!listed.ok) throw new ConnectionSaveError({ code: listed.error.code });

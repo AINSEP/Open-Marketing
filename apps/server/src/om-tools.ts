@@ -1,3 +1,4 @@
+import { oauthClientStatusSchema, pluginSecretStatusSchema } from '@open-marketing/contracts';
 import { toolInputSchema } from './om-tool-schema.js';
 export { toolInputSchema } from './om-tool-schema.js';
 /** One OM catalog and dispatcher. SDK/HTTP adapters share these exact operations. */
@@ -10,9 +11,9 @@ import { conversionSettingsStatusSchema, setConversionSettingsSchema, approvalRe
 import type { AppError, ApproverRef, ApprovalResponse, CallContext, ClockPort, ConfirmationCard, Locale, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
 import { digestArguments, mayAnswer } from '@open-marketing/safety';
 import type { DispatchPermit, EffectRequest, FrozenDispatchRequest, ConfirmationExchangePort, SafetyService } from '@open-marketing/safety';
-import { addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool, readAddonCatalog } from './addon-tools.js';
+import { preflightPackage, addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool, readAddonCatalog } from './addon-tools.js';
 import type { AddonToolDependencies } from './addon-tools.js';
-import { getMailProviderSettings, putMailProviderSettings, type ProviderReaders } from './alerts/provider-settings.js';
+import { readMailProviderSummary, putMailProviderSettings, type ProviderReaders } from './alerts/provider-settings.js';
 import { alertQuerySchema } from './alerts/index.js';
 import type { bindAlerts } from './composition/alerts.js';
 import type { bindReporting } from './composition/reporting.js';
@@ -778,7 +779,7 @@ function mailProviderDefinitions(required: { readers?: ProviderReaders }): OmToo
     return [
         serviceDefinition({ name: 'om_mail_provider_get', capability: 'Mail provider selection', policy: 'read', schema: z.strictObject({}),
             ownerRoute: 'mailProvider', outputSchema: mailProviderSettingsSchema,
-            invoke: ({ context }) => getMailProviderSettings({ ...readers, context }) }),
+            invoke: ({ context }) => readMailProviderSummary({ ...readers, context }) }),
         serviceDefinition({ name: 'om_mail_provider_set', capability: 'Mail provider selection', policy: 'write', schema: mailProviderSelectionSchema,
             ownerOnly: true, ownerRoute: 'setMailProvider', outputSchema: mailProviderSelectionSchema,
             invoke: ({ context, value }) => putMailProviderSettings({ ...readers, context, ...value }) }),
@@ -1305,27 +1306,42 @@ function creativeStatusOutput(required: { outcome: Outcome<GenerationStatus> }):
 
 const addonRoutes = { addons_list: 'addons', addons_install: 'addonInstall', addons_set_enabled: 'addonSetEnabled',
     addons_uninstall: 'addonUninstall', integrations_list: 'integrations', integrations_disconnect: 'integrationDisconnect',
-    integrations_plugin_secret_status: 'integrationPluginSecretStatus',
+    integrations_plugin_secret_status: 'integrationPluginSecretStatus', addons_package_files: undefined,
+    integrations_plugin_secret_clear: undefined, integrations_oauth_client_clear: undefined,
     integrations_oauth_start: 'integrationOAuthStart', agent_plugin_connect: undefined, integrations_oauth_status: 'integrationOAuthStatus' } as const;
 /** D2 owns installation/lifecycle and credential custody; all management calls use its one seam.
  * After dispatcher admission, only secret-free integration listing uses trusted service identity;
  * the verified scope and trace IDs survive, while mutations retain the caller's identity.
  */
 function addonDefinitions(required: { dependencies: AddonToolDependencies }): OmToolDefinition[] {
-    return [...addonManagementTools, ...integrationOAuthTools].map(tool => {
-        const name = tool.name as keyof typeof addonToolSchemas;
-        const schema: z.ZodType = addonToolSchemas[name];
-        return { ...tool, effects: addonToolEffectsSchema.parse(tool.effects), inputSchema: toolDescriptorSchema.shape.inputSchema.parse(tool.inputSchema), revision: '1',
-            capability: 'Add-on management: ' + name, policy: toolPolicy({ effects: tool.effects }), ownerRoute: addonRoutes[name],
-            parse: input => parseBoundary({ schema, input: input.input }),
-            invoke: async input => {
-                // Dispatcher verified current caller authority. Only this secret-free summary read
-                // uses trusted server identity, preserving the verified scope and trace IDs.
-                const context: CallContext = name === 'integrations_list'
-                    ? { ...input.context, principal: { kind: 'service', serviceId: 'integration-summary' } } : input.context;
-                return redactAddonOutcome({ outcome: await invokeAddonManagementTool({ ...input, context, name, dependencies: required.dependencies }, { signal: input.signal }) });
-            } };
-    });
+    return [...addonManagementTools, ...integrationOAuthTools].map(tool => bindAddonDefinition({ ...required, tool }));
+}
+
+function bindAddonDefinition(required: { dependencies: AddonToolDependencies; tool: typeof addonManagementTools[number] }): OmToolDefinition {
+    const { tool, dependencies } = required;
+    const name = tool.name as keyof typeof addonToolSchemas;
+    const schema: z.ZodType = addonToolSchemas[name];
+    return { ...tool, effects: addonToolEffectsSchema.parse(tool.effects), inputSchema: toolDescriptorSchema.shape.inputSchema.parse(tool.inputSchema), revision: '1',
+        capability: 'Add-on management: ' + name, policy: toolPolicy({ effects: tool.effects }), ownerRoute: addonRoutes[name],
+        ownerOnly: name === 'integrations_plugin_secret_clear' || name === 'integrations_oauth_client_clear' ? true : undefined,
+        preflight: name === 'addons_install' ? input => preflightPackage({ ...input, dependencies }) : undefined,
+        parse: input => parseBoundary({ schema, input: input.input }),
+        invoke: async input => {
+            // Dispatcher verified current caller authority. Only this secret-free summary read
+            // uses trusted server identity, preserving the verified scope and trace IDs.
+            const context: CallContext = name === 'integrations_list'
+                ? { ...input.context, principal: { kind: 'service', serviceId: 'integration-summary' } } : input.context;
+            const outcome = await invokeAddonManagementTool({ ...input, context, name, dependencies }, { signal: input.signal });
+            return addonPublicResult({ name, outcome });
+        } };
+}
+
+function addonPublicResult(required: { name: keyof typeof addonToolSchemas; outcome: Outcome<unknown> }): Outcome<unknown> {
+    const { name, outcome } = required;
+    if (!outcome.ok) return name === 'addons_install' && outcome.error.code === 'expired' ? outcome : redactAddonOutcome({ outcome });
+    if (name === 'integrations_plugin_secret_clear') return parseBoundary({ schema: pluginSecretStatusSchema, input: outcome.value });
+    if (name === 'integrations_oauth_client_clear') return parseBoundary({ schema: oauthClientStatusSchema, input: outcome.value });
+    return outcome;
 }
 /** Third-party messages never reach addonBoundary's schema-valid failure passthrough.
  * Keep the parsed OM code and retry flag, replacing all content with an OM-owned message.

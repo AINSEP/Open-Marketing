@@ -1,3 +1,5 @@
+import { createPackageInspection } from '../src/addon-package-files.js';
+import { readPluginPackageFiles } from '@jini-ai/plugins/host/node';
 /** D2 written-only fixtures: native SQLite and published Jini hosts; no vendors or real credentials. */
 import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
@@ -888,7 +890,7 @@ it('refuses invalid MCP before publication and boots around an old bad revision'
         const orphan = await binding.addons.install({ context, request: request({ id: 'orphan-agent', version: '1.0.0', declaration: mcp({ servers: { stray: server } }) }) });
         for (const addon of [updated, value({ result: healthy }), value({ result: orphan })]) value({ result: await enable({ id: addon.id }) });
         await repo.remove({ context, kind: 'agent-plugin', id: 'orphan-agent' });
-        const directory = await binding.addons.packageDirectory!({ context, query: { kind: 'agent-plugin', id: updated.id } });
+        const directory = await binding.packageDirectory({ context, query: { kind: 'agent-plugin', id: updated.id } });
         const file = join(directory.rootDir, 'mcp.json');
         await fs.chmod(file, 0o600);
         await fs.writeFile(file, '{legacy malformed data');
@@ -968,7 +970,7 @@ it('merges scoped conversion settings into live plugin metadata without disablin
 
 it('package inspection rejects traversal and non-owner callers before directory resolution', async () => {
     const f = await fixture({}); let resolutions = 0;
-    const addons = { ...f.binding.addons, async packageDirectory() { resolutions++; return { rootDir: f.root, containerDir: f.root }; } };
+    const addons = { ...f.binding.addons, packageFiles: createPackageInspection({ realpath: fs.realpath, readFiles: readPluginPackageFiles, async packageDirectory() { resolutions++; return { rootDir: f.root, containerDir: f.root }; } }) };
     try {
         for (const id of ['../outside', '%2e%2e%2foutside', '%252e%252e', '/absolute', '..', 'a/../../b', 'a\\b']) {
             expect((await handleAddonRequest({ context, addons, request: { method: 'GET', path: '/api/addons/v1/package-files', query: { kind: 'plugin', id } } })).status).toBe(400);
@@ -991,7 +993,7 @@ it('package inspection hides secrets and escaping symlinks and bounds text and b
         await fs.writeFile(join(rootDir, 'large.txt'), 'x'.repeat(262145));
         await fs.writeFile(join(f.root, 'outside.txt'), 'outside-sentinel');
         await fs.symlink(join(f.root, 'outside.txt'), join(rootDir, 'escape.txt'));
-        const addons = { ...f.binding.addons, async packageDirectory() { return { rootDir, containerDir: f.root }; } };
+        const addons = { ...f.binding.addons, packageFiles: createPackageInspection({ realpath: fs.realpath, readFiles: readPluginPackageFiles, async packageDirectory() { return { rootDir, containerDir: f.root }; } }) };
         const result = await handleAddonRequest({ context, addons, request: { method: 'GET', path: '/api/addons/v1/package-files', query: { kind: 'plugin', id: 'fixture' } } });
         expect(result.status).toBe(200); expect(result.headers).toMatchObject({ 'cache-control': 'no-store' });
         expect(result.body).toMatchObject({ ok: true, value: { files: expect.arrayContaining([
@@ -1000,7 +1002,7 @@ it('package inspection hides secrets and escaping symlinks and bounds text and b
             { relativePath: 'large.txt', sizeBytes: 262145, content: null, omitted: 'too-large' },
         ]) } });
         expect(JSON.stringify(result.body)).not.toMatch(/private-sentinel|outside-sentinel|credentials.json|escape.txt|config.txt|\.env/);
-        const escaped = { ...addons, async packageDirectory() { return { rootDir: f.root, containerDir: rootDir }; } };
+        const escaped = { ...addons, packageFiles: createPackageInspection({ realpath: fs.realpath, readFiles: readPluginPackageFiles, async packageDirectory() { return { rootDir: f.root, containerDir: rootDir }; } }) };
         expect((await handleAddonRequest({ context, addons: escaped, request: { method: 'GET', path: '/api/addons/v1/package-files', query: { kind: 'plugin', id: 'fixture' } } })).status).toBe(503);
     } finally { await f.dispose(); }
 });
@@ -1028,7 +1030,7 @@ it('seeds a declared registry package unchanged and retains activation on restar
         const state = await binding.agentPluginState({ context, pluginId: row.id });
         expect(state).toMatchObject({ admitted: true, capabilities: [], metadata: { servers: { higgsfield: { riskHints: {
             generate_image: ['write', 'generation'], jobs_wait: ['read'], reveal_generation: ['write'], generate_video: ['write', 'generation'] } } } } });
-        const directory = await binding.addons.packageDirectory!({ context, query: { kind: 'agent-plugin', id: row.id } });
+        const directory = await binding.packageDirectory({ context, query: { kind: 'agent-plugin', id: row.id } });
         for (const path of ['plugin.json', 'mcp.json', 'skills/higgsfield-media/SKILL.md', 'skills/higgsfield-media/references/failure-modes.md']) {
             expect(await fs.readFile(join(directory.rootDir, path))).toEqual(await fs.readFile(new URL(path, upstream)));
         }

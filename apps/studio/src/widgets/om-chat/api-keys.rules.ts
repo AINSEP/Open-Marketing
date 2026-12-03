@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { connectIntegrationTokenSchema, pluginSecretSetSchema } from '@open-marketing/contracts';
+import { connectIntegrationTokenSchema, pluginSecretSaveSchema } from '@open-marketing/contracts';
 import type { AddonSummary, CredentialCard, IntegrationSummary, Outcome, credentialPluginStatusSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { connectionPlaintext } from '../../shared/integrations/credential-form.js';
@@ -92,7 +92,7 @@ export async function saveKey(required: { api: StudioApiPort; addons: KeysApi; r
   const { api, addons, row: { card, connections }, values, signal } = required;
   const { pluginId, target, tokenPattern } = card;
   if (card.saveKind === 'plugin-secret') {
-    const request = pluginSecretSetSchema.safeParse({ pluginId, values });
+    const request = pluginSecretSaveSchema.safeParse({ pluginId, values });
     return request.success && (await addons.setPluginSecret({ request: request.data, signal })).ok;
   }
   if (tokenPattern) {

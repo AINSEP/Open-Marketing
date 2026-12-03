@@ -1,3 +1,4 @@
+import { addonZipExtension } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
@@ -71,7 +72,7 @@ export function createOmModelClient(required: {
   async load(input) {
    const context = await modelRequest({ ...required, ...input, operation: 'context', schema: assistantContextSchema });
    if (!context.ok) return context;
-   const refs = context.value.attachments?.filter(ref => ref.kind === 'file') ?? [];
+   const refs = context.value.attachments?.filter(ref => ref.kind === 'file' && !addonZipExtension.test(ref.name)) ?? [];
    if (!refs.length) return context;
    try {
     const documents: RunDocument[] = [];

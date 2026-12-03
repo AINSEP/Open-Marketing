@@ -39,6 +39,7 @@ function MailProviderCard({ mail }: { mail: ReturnType<typeof useMailProvider> }
     <p id="mail-from-hint" className="muted">{t('Default from plugin when empty.')}</p>
     <button type="button" onClick={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</button>
     <div className="integration-actions"><button type="button" onClick={mail.save} disabled={mail.busy || !mail.canSave}>{t('Save mail provider')}</button><button type="button" onClick={mail.refresh} disabled={mail.busy}>{t('Refresh mail providers')}</button></div>
+    <AddonApproval operation={mail.operation} />
     {mail.status && <p role="status">{mail.status}</p>}
   </section>;
 }
@@ -101,11 +102,11 @@ function CardAction({ row }: { row: PluginCardRow }) {
         {row.challenge && <a href={row.challenge.authorizationUrl} target="_blank" rel="noopener noreferrer">{t('Continue to {name}', { name: row.label })}</a>}</div>
       {row.card && <ApprovalCard key={row.card.cardId} card={row.card} api={row.api} runtime={row.runtime} sample={false} />}
     </div>;
-    case 'oauth-client': return <form onSubmit={row.saveClient} data-private="true" data-agent-private="true">
-      {row.fields.map(renderField)}<div className="integration-actions"><button type="submit" disabled={row.busy}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy}>{t('Clear client configuration')}</button></div>
-    </form>;
-    case 'api-key': case 'app-credentials': return <form onSubmit={row.submitConnection} data-action="integrations_connect" data-private="true" data-agent-private="true">
-      {row.fields.map(renderField)}<button type="submit" className="primary-button" disabled={row.busy} data-action="integrations_connect">{t('Save token')}</button>
+    case 'oauth-client': return <><form onSubmit={row.saveClient} data-private="true" data-agent-private="true">
+      {row.fields.map(renderField)}<div className="integration-actions"><button type="submit" disabled={row.busy}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy} data-action="integrations_oauth_client_clear">{t('Clear client configuration')}</button></div>
+    </form><AddonApproval operation={row.clear} /></>;
+    case 'api-key': case 'app-credentials': return <form onSubmit={row.submitConnection} data-private="true" data-agent-private="true">
+      {row.fields.map(renderField)}<button type="submit" className="primary-button" disabled={row.busy}>{t('Save token')}</button>
     </form>;
     case 'plugin-secret': return <PluginSecretForm {...row} />;
     default: return <p>{t('Setup unavailable on this server.')}</p>;
@@ -121,7 +122,14 @@ function PluginSecretForm(props: PluginCardRow) {
   const field = usePluginSecret({ ...props, card: props.credential });
   return <div><p role="status">{field.status}</p>
     <form onSubmit={field.submit} data-private="true" data-agent-private="true">{field.fields.map(renderField)}
-      <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy}>{t('Save secret')}</button><button type="button" onClick={field.clear} disabled={field.busy}>{t('Clear secret')}</button><button type="button" onClick={field.refresh} disabled={field.busy}>{t('Refresh secret status')}</button></div>
+      <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy}>{t('Save secret')}</button><button type="button" onClick={field.clear} disabled={field.busy} data-action="integrations_plugin_secret_clear">{t('Clear secret')}</button><button type="button" onClick={field.refresh} disabled={field.busy}>{t('Refresh secret status')}</button></div>
     </form>
+    <AddonApproval operation={field.operation} />
   </div>;
+}
+
+export function AddonApproval({ operation }: { operation: ReturnType<typeof usePluginSecret>['operation'] }) {
+  const t = useT();
+  if (operation.card) return <ApprovalCard key={operation.card.cardId} card={operation.card} api={operation.api} runtime={operation.runtime} sample={false} />;
+  return operation.waiting ? <p role="status">{t('Updating add-ons…')}</p> : null;
 }

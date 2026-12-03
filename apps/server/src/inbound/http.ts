@@ -2,7 +2,7 @@
 import type { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
-import { chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
+import { addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
 import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
@@ -52,12 +52,16 @@ function allowedMethod(required: { method: string | undefined; url: string | und
 
 /** Raw uploads and model requests have explicit bounds; ordinary JSON stays at 128 KiB. */
 function bodyLimit(required: { path: string; query: Record<string, string> }): number {
-    if (required.path === '/api/attachments' && required.query.name !== undefined) {
-        return chatUploadKind({ name: required.query.name, kind: required.query.kind }) === 'document' ? chatDocumentMaxBytes : chatImageMaxBytes;
-    }
+    if (required.path === '/api/attachments' && required.query.name !== undefined) return attachmentLimit({ name: required.query.name, kind: required.query.kind });
     if (required.path === '/api/dev/events') return 2048;
-    if (required.path === '/api/addons/v1/install') return 50331648;
+    if (required.path === '/api/addons/v1/install') return addonFolderJsonMaxBytes;
     return required.path.startsWith('/api/agent/v1/model/') ? modelBrokerMaxBytes : 131072;
+}
+
+function attachmentLimit(required: { name: string; kind?: string }): number {
+    if (required.kind === 'files') return addonFolderJsonMaxBytes;
+    const limits = { zip: addonPackageMaxBytes, document: chatDocumentMaxBytes, media: chatImageMaxBytes };
+    return limits[chatUploadKind(required)];
 }
 
 /** Lazy JSON/form edge; handlers call only after authentication.

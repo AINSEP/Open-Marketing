@@ -1,10 +1,10 @@
 import { workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
-import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
+import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
-import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
+import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
-import { chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
@@ -217,20 +217,14 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         addons: {
             packageFiles: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/package-files', schema: addonPackageFilesSchema, querySchema: addonPackageFilesQuerySchema, ...input }),
             conversionSettings: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/conversion-settings', schema: conversionSettingsStatusSchema, querySchema: setConversionSettingsSchema.pick({ pluginId: true }), query: { pluginId: input.pluginId }, signal: input.signal, trace: input.trace }),
-            setConversionSettings: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/conversion-settings', schema: conversionSettingsStatusSchema, inputSchema: setConversionSettingsSchema, ...input }),
             mailProviderSettings: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/provider-settings/mail', schema: mailProviderSettingsSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal, trace: input.trace }),
-            setMailProviderSettings: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/provider-settings/mail', schema: mailProviderSelectionSchema, inputSchema: mailProviderSelectionSchema, ...input }),
-            setOAuthClient: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/oauth/client', schema: oauthClientStatusSchema, inputSchema: oauthClientSetSchema, ...input }),
+            setOAuthClient: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/oauth/client', schema: oauthClientStatusSchema, inputSchema: oauthClientSetSchema }),
             oauthStatus: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/oauth/status', schema: pluginOAuthStatusSchema, querySchema: oauthStatusQuerySchema, ...input }),
-            setPluginSecret: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, inputSchema: pluginSecretSetSchema, ...input }),
+            setPluginSecret: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, inputSchema: pluginSecretSaveSchema }),
             pluginSecretStatus: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, querySchema: pluginSecretQuerySchema, query: { pluginId: input.pluginId }, signal: input.signal, trace: input.trace }),
             list: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/packages', schema: addonListSchema, querySchema: addonListRequestSchema, ...input }),
             integrations: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations', schema: integrationListSchema, querySchema: pageQuerySchema, ...input }),
-            install: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/install', schema: addonSummarySchema, inputSchema: installAddonSchema, ...input }),
-            setEnabled: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/set-enabled', schema: addonSummarySchema, inputSchema: setAddonEnabledSchema, ...input }),
-            uninstall: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/uninstall', schema: addonUninstallReceiptSchema, inputSchema: uninstallAddonSchema, ...input }),
             connect: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/token', schema: integrationSummarySchema, inputSchema: connectIntegrationTokenSchema, ...input }),
-            disconnect: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/disconnect', schema: integrationSummarySchema, inputSchema: disconnectIntegrationSchema, ...input }),
         },
         snapshot: input => request({ dependencies: required, origin, path: '/api/studio/snapshot', method: 'GET', signal: input.signal, trace: input.trace, parse: parseStudioSnapshot }),
         async approve(input) {
@@ -250,15 +244,27 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         },
         attachments: {
             async upload(input) {
-                const document = chatUploadKind({ name: input.file.name }) === 'document';
-                const kind = document ? 'file' : 'image';
+                const uploadKind = chatUploadKind({ name: input.file.name });
+                const kind = uploadKind === 'media' ? 'image' : 'file';
                 const file = chatAttachmentSchema.safeParse({ path: 'upload', name: input.file.name, size: input.file.size, kind });
                 if (!file.success) return failure({ code: 'invalid_input', message: 'Invalid attachment.' });
                 const batch = input.batchId === undefined ? '' : '&batch=' + encodeURIComponent(input.batchId);
-                const path = '/api/attachments?name=' + encodeURIComponent(file.data.name) + batch + (document ? '&kind=document' : '');
+                const path = '/api/attachments?name=' + encodeURIComponent(file.data.name) + batch + (uploadKind === 'document' ? '&kind=document' : '');
                 return request({ dependencies: required, origin, path,
                     method: 'POST', rawBody: input.file, signal: input.signal, trace: input.trace,
                     parse: value => parseBoundary({ schema: chatAttachmentSchema.refine(ref => ref.kind === kind), input: value.input }) });
+            },
+            async uploadFolder(input) {
+                const parsed = addonUploadSchema.safeParse(input.upload);
+                const identity = addonAttachmentRefSchema.shape.name.safeParse(input.name);
+                if (parsed.data?.kind !== 'files' || !identity.success) return failure({ code: 'invalid_input', message: 'Invalid package attachment.' });
+                const rawBody = new Blob([JSON.stringify(parsed.data)]);
+                if (rawBody.size > addonFolderJsonMaxBytes) return failure({ code: 'limit_exceeded', message: 'Folder exceeds the upload limit.' });
+                return request({ dependencies: required, origin, path: '/api/attachments?name=' + encodeURIComponent(identity.data) + '&kind=files', method: 'POST',
+                    rawBody, signal: input.signal, parse: ({ input: value }) => {
+                        const ref = z.object({ path: idSchema, name: addonAttachmentRefSchema.shape.name, kind: z.literal('files') }).safeParse(value);
+                        return ref.success ? { ok: true, value: { id: ref.data.path, name: ref.data.name } } : failure({ code: 'protocol_mismatch', message: 'Invalid package attachment.' });
+                    } });
             },
             rollback: input => request({ dependencies: required, origin, path: '/api/attachments', method: 'DELETE',
                 body: { batchId: input.batchId, paths: [] }, signal: input.signal,

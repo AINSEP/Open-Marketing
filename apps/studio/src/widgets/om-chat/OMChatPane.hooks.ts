@@ -9,7 +9,7 @@ import { clampChatFabToViewport, createExtEventRendererRegistry, useChatFabDrag,
 import type { ConversationListProps, ConversationTitleProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
-import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
+import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
 import type { AddonSummary } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
@@ -49,7 +49,7 @@ export interface OMChatPaneModel {
 const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
 const fabPositionKey = 'om.chat-fab.v1';
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
-const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdown', '.json'].join(',');
+const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdown', '.json', '.zip'].join(',');
 /** Permission presentation never creates another approval policy. */
 export const chatPermissions: ChatPermissionsPort = { enabled: false, canEdit: false, capabilities: [],
   unavailableReason: 'Open Marketing manages tool permissions. Local CLI runs use a read-only sandbox. Each action that increases ad spend requires approval.', onChange() {} };
@@ -141,7 +141,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       return ref.success ? Response.json({ attachment: ref.data }) : new Response(null, { status: 502 });
     };
     return { cleanupAttempted, upload: createDaemonAttachmentUploader({ baseUrl: '', fetch }, {
-      maxAttachmentBytes: chatImageMaxBytes, maxAttachmentCount: chatMaxAttachments, maxBatchBytes: chatMaxAttachmentBytes, concurrency: 1,
+      maxAttachmentBytes: addonPackageMaxBytes, maxAttachmentCount: chatMaxAttachments, maxBatchBytes: chatMaxAttachmentBytes, concurrency: 1,
     }) };
   }, [attachmentApi]);
   const transport = useMemo<ChatPaneProps['transport']>(() => {
@@ -164,7 +164,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     setOverLimit(null);
     validateAttachmentFiles({ files, t });
     const count = files.length;
-    const images = files.filter(file => !chatDocumentExtension.test(file.name)).length;
+    const images = files.filter(file => chatUploadKind({ name: file.name }) === 'media').length;
     const message = quota.count + count > chatMaxAttachments ? 'Attach at most ten files.'
       : quota.images + images > chatMaxImages ? 'Attach at most four images.' : null;
     if (message) {
@@ -212,7 +212,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (queued) {
       const chips = Array.from(queued.querySelectorAll('.jini-message-attachment-chip'));
       quota.count -= chips.length;
-      quota.images -= chips.filter(item => !chatDocumentExtension.test(item.textContent ?? '')).length;
+      quota.images -= chips.filter(item => chatUploadKind({ name: item.textContent ?? '' }) === 'media').length;
       setOverLimit(null);
     }
     // A restored Jini chip has no in-memory File. Use the saved message's scoped document ID.
@@ -221,7 +221,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (row && sent) {
       const index = Array.from(row.querySelectorAll('.jini-message-attachment-chip')).indexOf(sent);
       const attachment = state.messages.find(message => message.id === row.dataset.messageId)?.attachments?.[index];
-      if (attachment?.kind === 'file' && required.api.media) {
+      if (attachment?.kind === 'file' && !addonZipExtension.test(attachment.name) && required.api.media) {
         event.stopPropagation();
         window.open(required.api.media.contentUrl({ id: attachment.path }), '_blank', 'noopener');
       }
@@ -313,11 +313,12 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
 function validateAttachmentFiles(required: { files: File[]; t: I18nContextValue['t'] }): void {
   const { t } = required;
   required.files.forEach(file => {
-    const document = chatDocumentExtension.test(file.name);
-    if (!document && !imageTypes.includes(file.type)) throw new Error(t('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.'));
+    const kind = chatUploadKind({ name: file.name });
+    if (kind === 'media' && !imageTypes.includes(file.type)) throw new Error(t('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.'));
     if (!chatAttachmentSchema.shape.name.safeParse(file.name).success || !file.size) throw new Error(t('Each attachment needs a valid name and at least one byte.'));
-    if (document && file.size > chatDocumentMaxBytes) throw new Error(t('Each document must be 10 MiB or smaller.'));
-    if (!document && file.size > chatImageMaxBytes) throw new Error(t('Each image must be 25 MiB or smaller.'));
+    if (kind === 'document' && file.size > chatDocumentMaxBytes) throw new Error(t('Each document must be 10 MiB or smaller.'));
+    if (kind === 'zip' && file.size > addonPackageMaxBytes) throw new Error(t('Choose a folder or ZIP up to 32 MiB and 4096 files.'));
+    if (kind === 'media' && file.size > chatImageMaxBytes) throw new Error(t('Each image must be 25 MiB or smaller.'));
   });
 }
 

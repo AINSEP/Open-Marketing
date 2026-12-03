@@ -1,3 +1,4 @@
+import { addonCall, installFixture } from './support/addon-calls.js';
 import type { AddonSummary, ApprovalResponse, IntegrationSummary, Outcome } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
@@ -197,7 +198,7 @@ function fileUpload(required: { path: string }) {
 }
 
 it('A15 classifies nested upload manifests and installs each fixture disabled', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const manifests = [
     ['charts/jini.plugin.json', 'plugin'], ['agent/plugin.json', 'agent-plugin'], ['skills/writer/SKILL.md', 'skill'],
   ] as const;
@@ -205,31 +206,31 @@ it('A15 classifies nested upload manifests and installs each fixture disabled', 
   for (const [index, [path, kind]] of manifests.entries()) {
     const id = 'test-' + (index + 1);
     const row = { id, kind, name: 'Uploaded sample ' + kind, description: 'Preview fixture; no code executed', version: '1', revision: id, enabled: false } as const;
-    expect(await addons.install({ request: fileUpload({ path }) })).toEqual({ ok: true, value: row });
+    expect(await installFixture({ api: api, input: fileUpload({ path }) })).toEqual({ ok: true, value: row });
     rows.push(row);
   }
   expect(await addons.list({ query: { limit: 5 } })).toEqual({ ok: true, value: { items: [...sampleIntegrationPlugins, ...rows], cursor: null } });
 });
 
 it('A16 rejects an unidentified folder and accepts a valid manifest on retry', async () => {
-  const { addons } = fixture();
-  expect(await addons.install({ request: fileUpload({ path: 'unrecognized.txt' }) })).toEqual(invalidAddon);
-  expect(await addons.install({ request: fileUpload({ path: 'SKILL.md' }) })).toEqual({ ok: true, value: {
+  const { addons, api } = fixture();
+  expect(await installFixture({ api: api, input: fileUpload({ path: 'unrecognized.txt' }) })).toEqual(invalidAddon);
+  expect(await installFixture({ api: api, input: fileUpload({ path: 'SKILL.md' }) })).toEqual({ ok: true, value: {
     id: 'test-1', kind: 'skill', name: 'Uploaded sample skill', description: 'Preview fixture; no code executed', version: '1', revision: 'test-1', enabled: false,
   } });
 });
 
 it('A17 applies enable and remove to the matched add-on in subsequent listings', async () => {
-  const { addons } = fixture();
-  const row = value({ result: await addons.install({ request: fileUpload({ path: 'SKILL.md' }) }) });
+  const { addons, api } = fixture();
+  const row = value({ result: await installFixture({ api: api, input: fileUpload({ path: 'SKILL.md' }) }) });
   const scope = { id: row.id, kind: row.kind };
-  expect(await addons.setEnabled({ request: { ...scope, kind: 'plugin', enabled: true } })).toEqual(unavailable);
+  expect(await addonCall({ api: api, name: 'addons_set_enabled', input: { ...scope, kind: 'plugin', enabled: true } })).toEqual(unavailable);
   const enabled = { ...row, enabled: true };
-  expect(await addons.setEnabled({ request: { ...scope, enabled: true } })).toEqual({ ok: true, value: enabled });
+  expect(await addonCall({ api: api, name: 'addons_set_enabled', input: { ...scope, enabled: true } })).toEqual({ ok: true, value: enabled });
   expect(await addons.list({ query: { limit: 10, kind: row.kind } })).toEqual({ ok: true, value: { items: [enabled], cursor: null } });
-  expect(await addons.uninstall({ request: scope })).toEqual({ ok: true, value: { ...scope, removed: true } });
+  expect(await addonCall({ api: api, name: 'addons_uninstall', input: scope })).toEqual({ ok: true, value: { ...scope, removed: true } });
   expect(await addons.list({ query: { limit: 10, kind: row.kind } })).toEqual({ ok: true, value: { items: [], cursor: null } });
-  expect(await addons.uninstall({ request: scope })).toEqual(unavailable);
+  expect(await addonCall({ api: api, name: 'addons_uninstall', input: scope })).toEqual(unavailable);
 });
 
 it('A19 records a corrected navigation acknowledgement after boundary rejection', async () => {
@@ -262,59 +263,59 @@ it('A21 refuses a duplicate integration ID without replacing the existing record
 });
 
 it('A22 exposes only public OAuth client status and clears it on removal', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const pluginId = 'sample-oauth-service';
   const configured = { configured: true, clientId: 'preview-app' };
   const status = { credentialCards: sampleCredentialCards.filter(card => card.pluginId === pluginId), connections: [], connectionsCursor: null };
   expect(await addons.setOAuthClient({ request: { pluginId, client: { clientId: 'preview-app', clientSecret: 'private-fixture' } } }))
     .toEqual({ ok: true, value: configured });
   expect(await addons.oauthStatus({ query: { pluginId } })).toEqual({ ok: true, value: { ...status, ...configured } });
-  expect(await addons.setOAuthClient({ request: { pluginId, client: null } })).toEqual({ ok: true, value: { configured: false } });
+  expect(await addonCall({ api, name: 'integrations_oauth_client_clear', input: { pluginId } })).toEqual({ ok: true, value: { configured: false } });
   expect(await addons.oauthStatus({ query: { pluginId } })).toEqual({ ok: true, value: { ...status, configured: false } });
 });
 
 it('A23 reflects plugin secret configuration and clearing without returning the submitted value', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const pluginId = 'sample-key-service';
   await addons.setPluginSecret({ request: { pluginId, values: { token: 'private-fixture' } } });
   expect(await addons.pluginSecretStatus({ pluginId })).toEqual({ ok: true, value: { configured: true } });
-  await addons.setPluginSecret({ request: { pluginId, values: null } });
+  await addonCall({ api, name: 'integrations_plugin_secret_clear', input: { pluginId } });
   expect(await addons.pluginSecretStatus({ pluginId })).toEqual({ ok: true, value: { configured: false } });
 });
 
 it('A24 preserves the alert sender when only the mail provider selection changes', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const request = { selected: 'sample-mail-service', alertFrom: 'alerts@example.test' };
-  expect(await addons.setMailProviderSettings({ request })).toEqual({ ok: true, value: request });
-  expect(await addons.setMailProviderSettings({ request: { selected: null } })).toEqual({ ok: true, value: { selected: null } });
+  expect(await addonCall({ api: api, name: 'om_mail_provider_set', input: request })).toEqual({ ok: true, value: request });
+  expect(await addonCall({ api: api, name: 'om_mail_provider_set', input: { selected: null } })).toEqual({ ok: true, value: { selected: null } });
   const { selected, alertFrom } = value({ result: await addons.mailProviderSettings({}) });
   expect({ selected, alertFrom }).toEqual({ selected: null, alertFrom: request.alertFrom });
 });
 
 it('A25 refuses a mail provider outside the candidate set without persisting it', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const request = { selected: 'sample-mail-relay' };
-  expect(await addons.setMailProviderSettings({ request })).toEqual({ ok: true, value: request });
-  expect(await addons.setMailProviderSettings({ request: { selected: 'not-a-mail-provider' } })).toEqual(invalidAddon);
+  expect(await addonCall({ api: api, name: 'om_mail_provider_set', input: request })).toEqual({ ok: true, value: request });
+  expect(await addonCall({ api: api, name: 'om_mail_provider_set', input: { selected: 'not-a-mail-provider' } })).toEqual(invalidAddon);
   expect(value({ result: await addons.mailProviderSettings({}) }).selected).toBe(request.selected);
 });
 
 it('A26 persists a disconnected public integration status in later pages', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const { connectionId, pluginId } = connection({ index: 8 });
   const request = { connectionId };
-  expect(await addons.disconnect({ request })).toEqual(unavailable);
+  expect(await addonCall({ api: api, name: 'integrations_disconnect', input: request })).toEqual(unavailable);
   await addons.connect({ request: { connectionId, pluginId, plaintext: 'preview-only-fixture' } });
   const row = { connectionId, pluginId, status: 'disconnected' };
-  expect(await addons.disconnect({ request })).toEqual({ ok: true, value: row });
+  expect(await addonCall({ api: api, name: 'integrations_disconnect', input: request })).toEqual({ ok: true, value: row });
   expect(await addons.integrations({ query: { limit: 1 } })).toEqual({ ok: true, value: { items: [row], cursor: null } });
 });
 
 it('A27 requires an explicit kind for a ZIP upload and installs the repaired request disabled', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const upload = { kind: 'zip', base64: 'YQ==' } as const;
-  expect(await addons.install({ request: { upload } })).toEqual(invalidAddon);
-  expect(await addons.install({ request: { upload, kind: 'agent-plugin' } })).toEqual({ ok: true, value: {
+  expect(await installFixture({ api: api, input: { upload } })).toEqual(invalidAddon);
+  expect(await installFixture({ api: api, input: { upload, kind: 'agent-plugin' } })).toEqual({ ok: true, value: {
     id: 'test-1', kind: 'agent-plugin', name: 'Uploaded sample agent-plugin', description: 'Preview fixture; no code executed',
     version: '1', revision: 'test-1', enabled: false,
   } });
@@ -366,7 +367,7 @@ it('A33 rejects a malformed approval before recording a repaired response', asyn
 });
 
 it('A34 rejects an OAuth update without a client ID and accepts valid input on retry', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const pluginId = 'sample-oauth-service';
   expect(await addons.setOAuthClient({ request: { pluginId, client: { clientId: '' } } })).toEqual(invalidAddon);
   expect(await addons.setOAuthClient({ request: { pluginId, client: { clientId: 'preview-retry' } } }))
@@ -380,12 +381,12 @@ it('A35 rejects malformed OAuth status queries and accepts a plugin status looku
 });
 
 it('A36 reports an expired sign-in transaction in preview without inventing a connection', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   expect(await addons.oauthStatus({ query: { transactionId: 'fixture-transaction' } })).toEqual({ ok: true, value: { status: 'expired' } });
 });
 
 it('A37 refuses a malformed plugin secret and keeps the saved configuration', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const pluginId = 'sample-key-service';
   await addons.setPluginSecret({ request: { pluginId, values: { token: 'fixture-value' } } });
   expect(await addons.setPluginSecret({ request: { pluginId, values: { token: '' } } })).toEqual(invalidAddon);
@@ -405,40 +406,40 @@ it('A39 rejects a zero-sized add-on page and serves the first row on corrected i
 });
 
 it('A40 rejects malformed upload bytes without reserving a sample install ID', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const request = { upload: { kind: 'files' as const, files: [{ path: 'SKILL.md', base64: '!' }] } };
-  expect(await addons.install({ request })).toEqual(invalidAddon);
-  const installed = value({ result: await addons.install({ request: fileUpload({ path: 'SKILL.md' }) }) });
+  expect(await installFixture({ api: api, input: request })).toEqual(invalidAddon);
+  const installed = value({ result: await installFixture({ api: api, input: fileUpload({ path: 'SKILL.md' }) }) });
   expect(installed.id).toBe('test-1');
 });
 
 it('A41 refuses an install beyond capacity and keeps the last admitted row', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const request = fileUpload({ path: 'SKILL.md' });
   const installed = [];
   for (let index = sampleIntegrationPlugins.length; index < 100; index++) {
-    installed.push(value({ result: await addons.install({ request }) }));
+    installed.push(value({ result: await installFixture({ api: api, input: request }) }));
   }
   const last = installed.at(-1);
   expect(last?.id).toBe('test-98');
-  expect(await addons.install({ request })).toEqual(invalidAddon);
+  expect(await installFixture({ api: api, input: request })).toEqual(invalidAddon);
   expect(await addons.list({ query: { cursor: '99', limit: 1 } })).toEqual({ ok: true, value: { items: [last], cursor: null } });
 });
 
 it('A42 rejects an invalid enable scope and updates the correctly scoped row', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const first = sampleIntegrationPlugins[0];
   const request = { id: first.id, kind: first.kind, enabled: true };
-  expect(await addons.setEnabled({ request: { ...request, id: '' } })).toEqual(invalidAddon);
-  expect(await addons.setEnabled({ request })).toEqual({ ok: true, value: { ...first, enabled: true } });
+  expect(await addonCall({ api: api, name: 'addons_set_enabled', input: { ...request, id: '' } })).toEqual(invalidAddon);
+  expect(await addonCall({ api: api, name: 'addons_set_enabled', input: request })).toEqual({ ok: true, value: { ...first, enabled: true } });
 });
 
 it('A43 rejects an invalid uninstall scope and removes the correctly scoped row', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const first = sampleIntegrationPlugins[0];
   const request = { id: first.id, kind: first.kind };
-  expect(await addons.uninstall({ request: { ...request, id: '' } })).toEqual(invalidAddon);
-  expect(await addons.uninstall({ request })).toEqual({ ok: true, value: { ...request, removed: true } });
+  expect(await addonCall({ api: api, name: 'addons_uninstall', input: { ...request, id: '' } })).toEqual(invalidAddon);
+  expect(await addonCall({ api: api, name: 'addons_uninstall', input: request })).toEqual({ ok: true, value: { ...request, removed: true } });
   expect(await addons.list({ query: { limit: 2 } })).toEqual({ ok: true, value: { items: [sampleIntegrationPlugins[1]], cursor: null } });
 });
 
@@ -470,9 +471,9 @@ it('A46 refuses a connection over the bound and preserves the saved records', as
 });
 
 it('A47 rejects a malformed disconnect and accepts the corrected ID', async () => {
-  const { addons } = fixture();
+  const { addons, api } = fixture();
   const { connectionId, pluginId } = connection({ index: 3 });
   await addons.connect({ request: { connectionId, pluginId, plaintext: 'fixture-value' } });
-  expect(await addons.disconnect({ request: { connectionId: '' } })).toEqual(invalidAddon);
-  expect(await addons.disconnect({ request: { connectionId } })).toEqual({ ok: true, value: { connectionId, pluginId, status: 'disconnected' } });
+  expect(await addonCall({ api: api, name: 'integrations_disconnect', input: { connectionId: '' } })).toEqual(invalidAddon);
+  expect(await addonCall({ api: api, name: 'integrations_disconnect', input: { connectionId } })).toEqual({ ok: true, value: { connectionId, pluginId, status: 'disconnected' } });
 });

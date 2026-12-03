@@ -257,3 +257,20 @@ it('offers Connect an account in the + menu, not the composer row, regardless of
   await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''));
  } finally { host.dispose(); }
 });
+
+it('offers ZIPs in the chat picker and stages a package as a file chip', async () => {
+  const host = testStudio();
+  const upload = vi.fn<NonNullable<typeof host.props.api.attachments>['upload']>(async ({ file }) => ({
+    ok: true, value: { path: 'archive-ref', kind: 'file', name: file.name, size: file.size },
+  }));
+  host.props.api.attachments = { upload };
+  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+  try {
+    expect(view.result.current.pane.attachmentAccept).toContain('.zip');
+    const file = new File([new Uint8Array(70000)], 'package.zip', { type: 'application/zip' });
+    await act(async () => expect(await view.result.current.pane.uploadAttachments?.([file])).toEqual([
+      { path: 'archive-ref', kind: 'file', name: 'package.zip', size: 70000 },
+    ]));
+    expect(upload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ file }));
+  } finally { view.unmount(); }
+});
