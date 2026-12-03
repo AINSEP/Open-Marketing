@@ -1,5 +1,21 @@
 # Open Marketing — todos
 
+
+## Iron-rule follow-ups from Tovu's structure debate (2026-12-03)
+Source: /Users/la/Programming/Tovu/ADS-memory/reports/swarm-consensus/runs/2026-12-02-app-structure-debate/SYNTHESIS.md (read only).
+- NEXT, before the remaining iron-rule jobs:
+  - O1: fix the parity test's blind spots (owner.ts switch, composition route maps, blanket add-on exemptions).
+  - O2: lint rule: Studio writes go only through api.tool, with tool ids that exist.
+  - O3: split side effects from approval policy on tool definitions (om_browser_stop is 'read' but changes state).
+  - Fix the false parity: browser handoff 'resume' is in Studio but missing from the tool.
+  - O4: route browser Stop/Resume/handback through the dispatcher.
+  - O9: watch mode by default (the AI visibly drives the real UI; risky writes wait for the user's click).
+- LATER:
+  - O6: split om-tools.ts into per-feature tool files, and move composition SQL into adapters.
+  - O7: contract-suite gate plus backfill for 6 features; memory doubles move to ./testing.
+  - O8: graph ratchets and tighter agent-process isolation.
+- Rejected: one generated capability definition. The tool is the action; UI buttons call /api/tools/call, and only a closed list of hand-written routes remains.
+
 ## 🆕 SAVED, NOT NOW — owner ideas 2026-12-02 (Marketplace, search, geo, logo)
 - **Marketplace** (sidebar section added 12-02 as "Soon" placeholders): Creators (UGC, influencers, affiliates/ambassadors, on-camera talent, local/event help), Sponsorships (newsletters, podcasts, streams), Freelancers (editors, designers, copywriters, voice-over, translators, social media managers, media buyers), Plugins (tabs: plugins / agent plugins; free downloads, keep a price field for later). Add-ons pages link to the marketplace too.
 - **Creator data:** no bundled directory. Find creators by AI-assisted web search, plus a sign-up form where creators save their own profile. Profiles need a location, and searches need distance ("within 50 km") for creators who must be local.
