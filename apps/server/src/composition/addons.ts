@@ -763,7 +763,8 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
         ...entries.filter(entry => ['plugin.json', 'mcp.json', 'skills', 'LICENSE', 'NOTICE'].includes(entry.name)).map(entry => entry.name),
         ...Object.keys(cards.ok ? cards.value.credentialAssets : {}).filter(path => assets.some(entry => path === 'io.github.ainsep.openmarketing/assets/' + entry.name)),
         ...metadata.filter(entry => ['capabilities.json', 'oauth.json'].includes(entry.name)).map(entry => 'io.github.ainsep.openmarketing/' + entry.name),
-        ...runtime.filter(entry => entry.name === 'index.mjs').map(entry => 'io.github.ainsep.openmarketing/dist/' + entry.name),
+        // The runtime folder, not just index.mjs: a bundle may read files shipped next to it at load time. Dotfiles (.gitkeep) stay out.
+        ...(runtime.some(entry => entry.name === 'index.mjs') ? runtime.filter(entry => !entry.name.startsWith('.')).map(entry => 'io.github.ainsep.openmarketing/dist/' + entry.name) : []),
         ...bundledBindings({ value: manifest.manifest.extensions?.['io.github.ainsep.openmarketing'] }),
     ]);
     const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };

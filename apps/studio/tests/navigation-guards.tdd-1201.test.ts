@@ -161,3 +161,14 @@ it('N12 reports invalid actions and unavailable browser separately', async () =>
   }));
   route.dispose();
 });
+
+it('N13 lets assistant navigation open Browser and Marketplace pages', async () => {
+  const { route, path } = fixture();
+  for (const target of ['browser', '/marketplace/creators'] as const) {
+    const pending = route.apply({ input: { kind: 'navigate', actionId: 'open-' + target.replace(/\W/g, ''), target } });
+    expect(path()).toBe(target);
+    route.rendered({ target });
+    expect(await pending).toEqual({ status: 'completed', actionId: 'open-' + target.replace(/\W/g, ''), target });
+  }
+  route.dispose();
+});

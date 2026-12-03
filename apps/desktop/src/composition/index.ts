@@ -1,9 +1,10 @@
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { Outcome } from "@open-marketing/contracts";
-import type { ElectronHostPort, ChildSupervisorPort } from "../ports.js";
+import type { ElectronHostPort, ChildSupervisorPort, ServerChannel } from "../ports.js";
 import { createServerSupervisor, type ServerEffects } from "../om-server.js";
 import { createElectronHost, type ElectronEffects } from "../electron-host.js";
+import { createBrowserHost, type BrowserHostEffects } from "../browser-host.js";
 
 const success: Outcome<void> = { ok: true, value: undefined };
 const cancelled: Outcome<void> = { ok: false, error: { code: "cancelled", message: "Desktop startup was stopped", retryable: false } };
@@ -43,7 +44,9 @@ export function packagedEnv(required: { resourcesPath: string; home: string }): 
  * @example createDesktopApp({ host, children }).start();
  * @complexity O(1) owned state, excluding injected lifecycle calls.
  */
-export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string } & (
+type AttachBrowser = (required: { channel: ServerChannel }) => { close(): void };
+
+export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string; attachBrowser?: AttachBrowser } & (
  { mode?: "local-sandbox"; children: ChildSupervisorPort } | { mode: "remote"; children?: ChildSupervisorPort }
 )): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>> } {
  let starting: Promise<Outcome<void>> | undefined;
@@ -51,10 +54,12 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
  let stopped = false;
  let unsubscribe = () => {};
  let terminal: Outcome<void> | undefined;
+ let browser: { close(): void } | undefined;
  const { mode, children } = required;
 
  /** Attempt both owned resources; a failed window close must not leak the server. */
  async function cleanup(): Promise<Outcome<void>> {
+  browser?.close();
   const closed = await required.host.close({});
   if (mode === "remote") return closed;
   const reaped = await children.stop({ child: "server" });
@@ -66,6 +71,8 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
  async function startLocal(input: { children: ChildSupervisorPort }): Promise<Outcome<string>> {
   const ready = await input.children.start({ child: "server" });
   if (!ready.ok) return ready;
+  // The in-app browser is driven only by the owned local server, over its IPC channel.
+  if (ready.value.channel && required.attachBrowser) browser = required.attachBrowser({ channel: ready.value.channel });
   unsubscribe = ready.value.onExit({ listener: outcome => {
    terminal = outcome;
    void stop();
@@ -129,7 +136,7 @@ function resolveRemote(required: { studioUrl?: string }): Outcome<string> {
  * @returns An inert desktop lifecycle, or a safe configuration failure.
  * @complexity O(1) bounded configuration and adapter construction.
  */
-export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; showError: (required: { message: string }) => void }, optional: { studioDevUrl?: string } = {}): Outcome<ReturnType<typeof createDesktopApp>> {
+export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; showError: (required: { message: string }) => void }, optional: { studioDevUrl?: string; browser?: BrowserHostEffects } = {}): Outcome<ReturnType<typeof createDesktopApp>> {
  const mode = required.env.OM_MODE ?? "local-sandbox";
  let input: unknown;
  if (mode === "remote") input = { mode, studioUrl: required.env.OM_STUDIO_URL };
@@ -152,5 +159,8 @@ export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: Serve
   },
   stop(input) { closing = true; return supervisor.stop(input); },
  };
- return { ok: true, value: createDesktopApp({ host, children }) };
+ const effects = optional.browser;
+ const downloadsDir = join(parsed.data.stateRoot, "browser-downloads");
+ const attachBrowser: AttachBrowser | undefined = effects && (input => createBrowserHost({ ...effects, channel: input.channel, downloadsDir }));
+ return { ok: true, value: createDesktopApp({ host, children, attachBrowser }) };
 }

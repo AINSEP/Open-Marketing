@@ -1,0 +1,163 @@
+/** In-app browser host: separate guest windows driven by the local server over the child's Node IPC channel.
+ * Each tab's in-process debugger (webContents.debugger) carries raw CDP; nothing listens on a port.
+ * Windows open only when the server asks. Ported from the S0 spike (ADS-memory/.local-artifacts/browser-driver-design-2026-12-02).
+ */
+import type { BrowserWindow, BrowserWindowConstructorOptions, DownloadItem, Event, Session, WebContents } from "electron";
+import { z } from "zod";
+import type { ServerChannel } from "./ports.js";
+
+
+/** Electron and filesystem effects injected by main.ts. */
+export interface BrowserHostEffects {
+ createSession(required: { partition: string }): Session;
+ createWindow(required: BrowserWindowConstructorOptions): BrowserWindow;
+ fromWebContents(required: { contents: WebContents }): BrowserWindow | null;
+ makeDirectory(required: { path: string }): Promise<void>;
+ chromeVersion: string;
+}
+
+const tag = "browser";
+const partition = "persist:om-browser-default";
+const allowedPermissions = new Set(["clipboard-sanitized-write", "fullscreen"]);
+const requestProtocols = new Set(["http:", "https:", "ws:", "wss:", "data:", "blob:", "about:"]);
+const commandSchema = z.discriminatedUnion("t", [
+ z.strictObject({ om: z.literal(tag), t: z.literal("connect"), id: z.number().int() }),
+ z.strictObject({ om: z.literal(tag), t: z.literal("cmd"), id: z.number().int(), tabId: z.number().int(), method: z.string().min(1).max(128),
+  params: z.record(z.string(), z.unknown()).optional(), sessionId: z.string().max(128).optional() }),
+ z.strictObject({ om: z.literal(tag), t: z.literal("open"), id: z.number().int(), url: z.string().max(2048).optional() }),
+ z.strictObject({ om: z.literal(tag), t: z.literal("close"), id: z.number().int(), tabId: z.number().int() }),
+ z.strictObject({ om: z.literal(tag), t: z.literal("focus"), id: z.number().int(), tabId: z.number().int() }),
+]);
+type Command = z.infer<typeof commandSchema>;
+
+/** Top-level pages: http(s) and about:blank only. */
+export function pageUrlAllowed(required: { url: string }): boolean {
+ if (required.url === "about:blank") return true;
+ return URL.canParse(required.url) && ["http:", "https:"].includes(new URL(required.url).protocol);
+}
+
+/** Chrome's UA without the Electron and app tokens (Google sign-in rejects embedded browsers that announce themselves). */
+export function strippedUserAgent(required: { userAgent: string }): string {
+ return required.userAgent.replace(/ Electron\/\S+/, "").replace(/\(KHTML, like Gecko\) .*?Chrome\//, "(KHTML, like Gecko) Chrome/");
+}
+
+/** A download name that cannot leave the OM folder. */
+function safeName(required: { name: string }): string {
+ return required.name.replace(/[^A-Za-z0-9._ -]/g, "_").replace(/^\.+/, "").slice(0, 120) || "download";
+}
+
+/** Guest pages never get Node, a preload or OM's own session. */
+const guestPreferences = (required: { session: Session }) => ({ session: required.session, sandbox: true, contextIsolation: true,
+ nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webviewTag: false, preload: undefined });
+
+/** Opens, relays and closes in-app browser windows for the server. Construction only subscribes to the channel.
+ * @example const host = createBrowserHost({ ...effects, channel, downloadsDir }); host.close();
+ * @complexity O(tabs) state; one CDP command per server message. */
+export function createBrowserHost(required: BrowserHostEffects & { channel: ServerChannel; downloadsDir: string }): { close(): void } {
+ const tabs = new Map<number, { contents: WebContents; opener?: number }>();
+ let session: Session | undefined;
+ let connected = false;
+ let seq = 0;
+ let closed = false;
+ const send = (message: { t: string; [key: string]: unknown }) => { if (connected && !closed) required.channel.send({ message: { om: tag, seq: ++seq, ...message } }); };
+
+ function onDownload(item: DownloadItem, contents: WebContents | undefined): void {
+  const name = safeName({ name: item.getFilename() });
+  const path = required.downloadsDir + "/" + Date.now().toString(36) + "-" + name;
+  item.setSavePath(path);
+  item.once("done", (_event, state) => send({ t: "download", tabId: contents?.id, name, path, bytes: item.getReceivedBytes(), state }));
+ }
+
+ /** One hardened partition, set up once before any page loads. */
+ function guestSession(): Session {
+  if (session) return session;
+  const created = required.createSession({ partition });
+  created.setUserAgent(strippedUserAgent({ userAgent: created.getUserAgent() }));
+  created.setPermissionRequestHandler((_contents, permission, callback) => callback(allowedPermissions.has(permission)));
+  created.setPermissionCheckHandler((_contents, permission) => allowedPermissions.has(permission));
+  created.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !URL.canParse(details.url) || !requestProtocols.has(new URL(details.url).protocol) }));
+  created.on("will-download", (event, item, contents) => {
+   void required.makeDirectory({ path: required.downloadsDir }).then(() => onDownload(item, contents), () => item.cancel());
+  });
+  session = created;
+  return created;
+ }
+
+ function attach({ contents, opener }: { contents: WebContents; opener?: number }): void {
+  if (contents.debugger.isAttached()) return;
+  try { contents.debugger.attach("1.3"); } catch { return; } // DevTools still open: the page stays with the user
+  tabs.set(contents.id, { contents, opener });
+  send({ t: "tab", tabId: contents.id, opener });
+ }
+
+ /** Lifetime wiring for one guest page (top window or adopted popup). */
+ function register({ contents, opener }: { contents: WebContents; opener?: number }): number {
+  const tabId = contents.id;
+  contents.debugger.on("message", (_event, method, params, sessionId) => send({ t: "cdp", tabId, method, params, sessionId: sessionId || undefined }));
+  contents.debugger.on("detach", (_event, reason) => { tabs.delete(tabId); send({ t: "gone", tabId, reason }); });
+  contents.once("destroyed", () => { if (tabs.delete(tabId)) send({ t: "gone", tabId, reason: "destroyed" }); });
+  // DevTools and the debugger cannot share a page: the agent lets go while DevTools is open and takes the page back after.
+  contents.on("devtools-opened", () => { if (contents.debugger.isAttached()) contents.debugger.detach(); });
+  contents.on("devtools-closed", () => { if (!contents.isDestroyed()) attach({ contents, opener }); });
+  // Electron decides beforeunload itself; agent-driven tabs always leave the page (otherwise navigation and quit hang).
+  contents.on("will-prevent-unload", (event: Event) => event.preventDefault());
+  contents.on("will-navigate", event => { if (!pageUrlAllowed({ url: event.url })) event.preventDefault(); });
+  contents.setWindowOpenHandler(details => pageUrlAllowed({ url: details.url })
+   ? { action: "allow", overrideBrowserWindowOptions: { show: false, width: 1100, height: 800, webPreferences: guestPreferences({ session: contents.session }) } }
+   : { action: "deny" });
+  contents.on("did-create-window", window => { window.showInactive(); register({ contents: window.webContents, opener: tabId }); });
+  attach({ contents, opener });
+  return tabId;
+ }
+
+ function open(input: { url?: string }): number {
+  const url = input.url ?? "about:blank";
+  if (!pageUrlAllowed({ url })) throw new Error("Only http(s) pages open in the in-app browser");
+  const window = required.createWindow({ show: false, width: 1200, height: 860, title: "Open Marketing browser", webPreferences: guestPreferences({ session: guestSession() }) });
+  window.showInactive();
+  const tabId = register({ contents: window.webContents });
+  window.loadURL(url).catch(() => undefined);
+  return tabId;
+ }
+
+ function tab(input: { tabId: number }): WebContents {
+  const contents = tabs.get(input.tabId)?.contents;
+  if (!contents || contents.isDestroyed()) throw new Error("tab " + input.tabId + " gone");
+  return contents;
+ }
+
+ /** connect answers first, then replays every open tab, so a new server-side driver sees the windows already open. */
+ function connect(command: { id: number }): void {
+  connected = true;
+  seq = 0; // each connect starts a new sequence: the server checks seq from 1 on every relay
+  send({ t: "res", id: command.id, result: { chrome: required.chromeVersion, userAgent: guestSession().getUserAgent() } });
+  for (const [tabId, entry] of tabs) send({ t: "tab", tabId, opener: entry.opener });
+ }
+
+ async function run(command: Exclude<Command, { t: "connect" }>): Promise<unknown> {
+  switch (command.t) {
+   case "cmd": return tab(command).debugger.sendCommand(command.method, command.params ?? {}, command.sessionId);
+   case "open": return { tabId: open(command) };
+   case "close": required.fromWebContents({ contents: tab(command) })?.close(); return {};
+   case "focus": { const window = required.fromWebContents({ contents: tab(command) }); window?.show(); window?.focus(); return {}; }
+  }
+ }
+
+ const unsubscribe = required.channel.onMessage({ listener: input => {
+  const parsed = commandSchema.safeParse(input.message);
+  if (!parsed.success || closed) return;
+  const command = parsed.data;
+  if (command.t === "connect") return connect(command);
+  run(command).then(result => send({ t: "res", id: command.id, result }), (error: unknown) => send({ t: "res", id: command.id, error: error instanceof Error ? error.message : "Browser command failed" }));
+ } });
+
+ return {
+  close() {
+   if (closed) return;
+   closed = true;
+   unsubscribe();
+   for (const { contents } of tabs.values()) { if (!contents.isDestroyed()) required.fromWebContents({ contents })?.destroy(); }
+   tabs.clear();
+  },
+ };
+}

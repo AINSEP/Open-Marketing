@@ -5,7 +5,7 @@ import type { TimerPort, StudioTrack } from "../../../shared/api/index.js";
 /** Browser route writes are separate from React's rendered-route acknowledgement. */
 export interface BrowserRoutePort {
   read(required: Record<string, never>): unknown;
-  write(required: { target: NavigationTarget }): Outcome<NavigationTarget>;
+  write(required: { target: StudioNavigationTarget }): Outcome<StudioNavigationTarget>;
   listen(required: { listener: () => void }): () => void;
 }
 export interface NavigationController {
@@ -16,7 +16,7 @@ export interface NavigationController {
   rendered(required: { target: StudioNavigationTarget }): void;
   dispose(): void;
 }
-interface Pending { target: NavigationTarget; actionId: string; handle: unknown; finish: (input: { result: NavigationResult }) => void }
+interface Pending { target: StudioNavigationTarget; actionId: string; handle: unknown; finish: (input: { result: NavigationResult }) => void }
 function failed(required: { actionId: string; code: "unavailable" | "invalid_input" | "conflict" | "limit_exceeded"; message: string }): NavigationResult {
   return { status: "failed", actionId: required.actionId, error: { code: required.code, message: required.message, retryable: false } };
 }
@@ -37,7 +37,7 @@ export function createNavigationController(required: { browser: BrowserRoutePort
   let disposed = false;
   let renderedTarget: StudioNavigationTarget | undefined;
   const listeners = new Set<() => void>();
-  const results = new Map<string, { target: NavigationTarget; result: Promise<NavigationResult> }>();
+  const results = new Map<string, { target: StudioNavigationTarget; result: Promise<NavigationResult> }>();
   const publish = (): void => { for (const listener of listeners) listener(); };
   const finish = (input: { result: NavigationResult }): void => {
     if (!pending) return;
@@ -58,7 +58,7 @@ export function createNavigationController(required: { browser: BrowserRoutePort
     const parsed = readBrowserTarget(required);
     if (parsed.success) { target = parsed.data; publish(); }
   } });
-  const begin = (input: { actionId: string; target: NavigationTarget }): Promise<NavigationResult> => {
+  const begin = (input: { actionId: string; target: StudioNavigationTarget }): Promise<NavigationResult> => {
     if (pending) finish({ result: failed({ actionId: pending.actionId, code: "conflict", message: "Navigation superseded" }) });
     const deferred = Promise.withResolvers<NavigationResult>();
     const handle = required.timers.schedule({ delayMs: required.timeoutMs, callback: () => finish({ result: failed({ actionId: input.actionId, code: "unavailable", message: "Browser did not acknowledge navigation before timeout" }) }) });

@@ -125,7 +125,7 @@ describe('OM site guide', () => {
     it.each([
         undefined, { ...catalog, unexpected: true }, { ...catalog, topics: [catalog.topics[0], catalog.topics[0]] },
         { ...catalog, topics: [{ ...catalog.topics[0], explanation: 'x'.repeat(6001) }] },
-        { ...catalog, topics: Array.from({ length: 13 }, () => catalog.topics[0]) },
+        { ...catalog, topics: Array.from({ length: 17 }, () => catalog.topics[0]) },
         { ...catalog, topics: catalog.topics.map((topic: Record<string, unknown>) => ({ ...topic, explanation: 'x'.repeat(6000) })) },
         { ...catalog, version: 'x'.repeat(300) },
     ])('fails explicitly for missing or malformed catalogs', async malformed => {

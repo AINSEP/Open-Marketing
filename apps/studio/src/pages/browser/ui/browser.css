@@ -1,0 +1,17 @@
+.om-browser { display: grid; gap: var(--jini-space-4, 16px); max-width: 880px }
+.om-browser-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--jini-space-4, 16px) }
+.om-browser-status[data-stopped="true"] { border-color: var(--jini-danger); background: var(--jini-danger-bg) }
+.om-browser-big { min-height: 48px; padding: var(--jini-space-3, 12px) var(--jini-space-5, 20px); font-size: var(--jini-font-size-md, 1rem); font-weight: var(--jini-font-weight-semibold) }
+.om-browser-stop {
+  border: var(--jini-border-width, 1px) solid var(--jini-danger);
+  border-radius: var(--jini-radius-lg);
+  background: var(--jini-danger);
+  color: var(--jini-panel-bg);
+  cursor: pointer;
+}
+.om-browser-list { display: grid; gap: var(--jini-space-2, 8px); margin: var(--jini-space-3, 12px) 0 0; padding: 0; list-style: none }
+.om-browser-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--jini-space-3, 12px); padding: var(--jini-space-2, 8px) 0; border-top: var(--jini-border-width, 1px) solid var(--jini-panel-border) }
+.om-browser-muted { color: var(--jini-panel-muted, var(--jini-muted)); font-size: var(--jini-font-size-xs) }
+.om-browser-row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--jini-space-3, 12px); margin-top: var(--jini-space-3, 12px) }
+.om-browser-form { display: grid; gap: var(--jini-space-3, 12px); max-width: 480px; margin-top: var(--jini-space-3, 12px) }
+.om-browser-row label, .om-browser-form label { display: grid; gap: var(--jini-space-1, 4px) }
