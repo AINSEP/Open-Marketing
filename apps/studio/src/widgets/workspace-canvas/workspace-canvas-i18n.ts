@@ -1,5 +1,6 @@
 export const workspaceCanvasI18n = {
   "es": {
+    "You can restore this item from Trash.": "Puedes restaurar este elemento desde la papelera.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Bloquear los envíos locales no confirma que los anuncios se hayan detenido en la plataforma. El envío de la orden de detención está pendiente de integración con el servidor.",
     "Account halt status": "Estado de detención de la cuenta",
     "Acknowledge": "Confirmar recepción",
@@ -286,6 +287,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "Se eliminará {title} definitivamente. Los chats que la usaron dejarán de mostrar la imagen."
   },
   "id": {
+    "You can restore this item from Trash.": "Anda dapat memulihkan item ini dari sampah.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Pemblokiran pengiriman lokal tidak memastikan iklan berhenti di platform. Pengajuan penghentian menunggu integrasi server.",
     "Account halt status": "Status penghentian akun",
     "Acknowledge": "Tandai sudah dibaca",
@@ -572,6 +574,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} akan dihapus permanen. Gambar akan hilang dari obrolan yang memakainya."
   },
   "de": {
+    "You can restore this item from Trash.": "Du kannst dieses Element aus dem Papierkorb wiederherstellen.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Die lokale Versandsperre bestätigt keinen Anzeigenstopp auf der Plattform. Das Anfordern eines Stopps wartet auf die Serverintegration.",
     "Account halt status": "Stoppstatus des Kontos",
     "Acknowledge": "Bestätigen",
@@ -858,6 +861,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} wird endgültig gelöscht. Chats, die das Bild verwenden, zeigen es nicht mehr an."
   },
   "zh-CN": {
+    "You can restore this item from Trash.": "你可以从回收站恢复此项目。",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "本地发送拦截无法确认平台上的广告已停止投放。提交停止请求需等待服务器集成。",
     "Account halt status": "账户停止状态",
     "Acknowledge": "确认收到",
@@ -1144,6 +1148,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} 将永久删除。使用过它的聊天将不再显示这张图片。"
   },
   "zh-TW": {
+    "You can restore this item from Trash.": "你可以從垃圾桶還原這個項目。",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "本機送出封鎖無法確認平台已停止放送廣告。提交停止要求需等待伺服器整合。",
     "Account halt status": "帳戶停止狀態",
     "Acknowledge": "確認收到",
@@ -1430,6 +1435,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} 將永久刪除。使用過它的對話將不再顯示這張圖片。"
   },
   "pt-BR": {
+    "You can restore this item from Trash.": "Você pode restaurar este item da lixeira.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "O bloqueio local de envio não confirma a interrupção dos anúncios na plataforma. O envio do pedido depende da integração com o servidor.",
     "Account halt status": "Status da interrupção da conta",
     "Acknowledge": "Confirmar recebimento",
@@ -1716,6 +1722,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} será excluída para sempre. As conversas que a usaram perderão a imagem."
   },
   "ru": {
+    "You can restore this item from Trash.": "Этот элемент можно восстановить из корзины.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Блокировка отправки не подтверждает остановку объявлений на платформе. Отправка команды остановки ожидает интеграции с сервером.",
     "Account halt status": "Статус остановки аккаунта",
     "Acknowledge": "Подтвердить получение",
@@ -2002,6 +2009,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "Файл {title} будет удалён навсегда. В чатах, где он использовался, изображение пропадёт."
   },
   "fa": {
+    "You can restore this item from Trash.": "می‌توانید این مورد را از سطل زباله بازیابی کنید.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "مسدود کردن ارسال محلی، توقف تبلیغات در پلتفرم را تأیید نمی‌کند. ارسال درخواست توقف به یکپارچه‌سازی سرور نیاز دارد.",
     "Account halt status": "وضعیت توقف حساب",
     "Acknowledge": "تأیید دریافت",
@@ -2288,6 +2296,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} برای همیشه حذف می‌شود. تصویر از گفت‌وگوهایی که از آن استفاده کرده‌اند ناپدید می‌شود."
   },
   "ar": {
+    "You can restore this item from Trash.": "يمكنك استعادة هذا العنصر من سلة المهملات.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "لا يؤكّد حظر الإرسال محليًا توقف الإعلانات على المنصة. إرسال طلب الإيقاف بانتظار التكامل مع الخادم.",
     "Account halt status": "حالة إيقاف الحساب",
     "Acknowledge": "تأكيد الاستلام",
@@ -2574,6 +2583,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "سيُحذف {title} نهائيًا. لن تظهر الصورة بعد ذلك في المحادثات التي استخدمتها."
   },
   "ja": {
+    "You can restore this item from Trash.": "この項目はゴミ箱から復元できます。",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "ローカル送信を止めても、プラットフォーム側で広告が停止したかは確認できません。停止リクエストの送信はサーバー連携後に利用できます。",
     "Account halt status": "アカウント停止状況",
     "Acknowledge": "受領確認",
@@ -2860,6 +2870,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} は完全に削除されます。使用したチャットにも画像は表示されなくなります。"
   },
   "ko": {
+    "You can restore this item from Trash.": "이 항목은 휴지통에서 복원할 수 있습니다.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "로컬 전송을 차단해도 플랫폼에서 광고가 중지되었는지는 확인할 수 없습니다. 중지 요청을 보내려면 서버 연동이 필요합니다.",
     "Account halt status": "계정 중지 상태",
     "Acknowledge": "수신 확인",
@@ -3146,6 +3157,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} 항목을 영구 삭제합니다. 이 이미지를 사용한 채팅에서도 이미지가 사라집니다."
   },
   "pl": {
+    "You can restore this item from Trash.": "Możesz przywrócić ten element z kosza.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Blokada wysyłania lokalnego nie potwierdza zatrzymania reklam na platformie. Wysłanie polecenia zatrzymania wymaga integracji z serwerem.",
     "Account halt status": "Stan wstrzymania konta",
     "Acknowledge": "Potwierdź odbiór",
@@ -3432,6 +3444,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "Plik {title} zostanie usunięty na zawsze. Obraz zniknie z rozmów, w których go użyto."
   },
   "hu": {
+    "You can restore this item from Trash.": "Ez az elem visszaállítható a kukából.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "A helyi küldési zárolás nem igazolja, hogy a platformon leálltak a hirdetések. A leállítási kérelem a kiszolgáló integrálására vár.",
     "Account halt status": "A fiók leállítási állapota",
     "Acknowledge": "Nyugtázás",
@@ -3718,6 +3731,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "A(z) {title} végleg törlődik. A kép a korábbi beszélgetésekből is eltűnik."
   },
   "fr": {
+    "You can restore this item from Trash.": "Vous pouvez restaurer cet élément depuis la corbeille.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Le blocage des envois locaux ne confirme pas l’arrêt des annonces sur la plateforme. L’envoi de la demande d’arrêt attend l’intégration au serveur.",
     "Account halt status": "État de l’arrêt du compte",
     "Acknowledge": "Accuser réception",
@@ -4004,6 +4018,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} sera supprimé définitivement. L’image disparaîtra des conversations qui l’utilisent."
   },
   "uk": {
+    "You can restore this item from Trash.": "Цей елемент можна відновити з кошика.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Блокування локального надсилання не підтверджує зупинки оголошень на платформі. Надсилання команди зупинки очікує інтеграції із сервером.",
     "Account halt status": "Статус зупинки облікового запису",
     "Acknowledge": "Підтвердити отримання",
@@ -4290,6 +4305,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "Файл {title} буде видалено назавжди. Зображення зникне з чатів, де його використали."
   },
   "tr": {
+    "You can restore this item from Trash.": "Bu öğeyi çöp kutusundan geri yükleyebilirsiniz.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Yerel gönderim engeli, reklamların platformda durduğunu doğrulamaz. Durdurma isteğinin gönderilmesi sunucu entegrasyonunu bekliyor.",
     "Account halt status": "Hesap durdurma durumu",
     "Acknowledge": "Alındı olarak işaretle",
@@ -4576,6 +4592,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} kalıcı olarak silinecek. Görsel, kullanıldığı sohbetlerde de kaybolacak."
   },
   "th": {
+    "You can restore this item from Trash.": "คุณกู้คืนรายการนี้จากถังขยะได้",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "การบล็อกการส่งภายในไม่ได้ยืนยันว่าโฆษณาบนแพลตฟอร์มหยุดแล้ว การส่งคำขอหยุดรอการผสานรวมกับเซิร์ฟเวอร์",
     "Account halt status": "สถานะการหยุดบัญชี",
     "Acknowledge": "ยืนยันว่าได้รับ",
@@ -4862,6 +4879,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "ระบบจะลบ {title} ถาวร รูปจะหายไปจากแชตที่ใช้รูปนี้"
   },
   "it": {
+    "You can restore this item from Trash.": "Puoi ripristinare questo elemento dal cestino.",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Il blocco dell’invio locale non conferma l’arresto degli annunci sulla piattaforma. L’invio della richiesta di arresto attende l’integrazione con il server.",
     "Account halt status": "Stato di arresto dell’account",
     "Acknowledge": "Conferma ricezione",
@@ -5148,6 +5166,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} verrà eliminata definitivamente. L’immagine sparirà anche dalle chat che la usano."
   },
   "hi": {
+    "You can restore this item from Trash.": "आप इस आइटम को ट्रैश से वापस ला सकते हैं।",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "लोकल डिस्पैच रोकने से यह पक्का नहीं होता कि प्लैटफ़ॉर्म पर विज्ञापन रुक गए हैं। रोक का अनुरोध भेजने के लिए सर्वर इंटीग्रेशन बाकी है।",
     "Account halt status": "खाता रोकने की स्थिति",
     "Acknowledge": "प्राप्ति की पुष्टि करें",
@@ -5434,6 +5453,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} हमेशा के लिए मिट जाएगी। जिन चैट में यह इमेज इस्तेमाल हुई थी, वहाँ से भी हट जाएगी।"
   },
   "ur": {
+    "You can restore this item from Trash.": "آپ اس آئٹم کو کوڑے دان سے بحال کر سکتے ہیں۔",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "مقامی ارسال روکنے سے یہ تصدیق نہیں ہوتی کہ پلیٹ فارم پر اشتہارات رک گئے ہیں۔ روکنے کی درخواست بھیجنے کے لیے سرور کا انضمام باقی ہے۔",
     "Account halt status": "اکاؤنٹ روکنے کی حالت",
     "Acknowledge": "وصولی کی تصدیق کریں",
@@ -5720,6 +5740,7 @@ export const workspaceCanvasI18n = {
     "{title} will be gone for good. Chats that used it lose the picture.": "{title} ہمیشہ کے لیے حذف ہو جائے گی۔ جن چیٹس میں یہ تصویر استعمال ہوئی وہ بھی اسے کھو دیں گی۔"
   },
   "bn": {
+    "You can restore this item from Trash.": "আপনি এই আইটেমটি ট্র্যাশ থেকে ফিরিয়ে আনতে পারেন।",
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "লোকাল পাঠানো বন্ধ করলেই প্ল্যাটফর্মে বিজ্ঞাপন বন্ধ হয়েছে বলে নিশ্চিত হয় না। বন্ধের অনুরোধ পাঠাতে সার্ভার ইন্টিগ্রেশন বাকি।",
     "Account halt status": "অ্যাকাউন্ট বন্ধের অবস্থা",
     "Acknowledge": "প্রাপ্তি নিশ্চিত করুন",
