@@ -25,7 +25,7 @@
     "@jini-ai/agentic": "0.7.4",
     "@jini-ai/core": "0.7.4",
     "@open-marketing/contracts": "workspace:*",
-    "zod": "4.1.13"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "vitest": "3.2.4"
