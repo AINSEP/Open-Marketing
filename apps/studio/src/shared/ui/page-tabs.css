@@ -45,6 +45,19 @@
   color: var(--jini-panel-text);
 }
 .om-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Not-yet-open sections: muted contents (the tab surface stays opaque), still selectable. */
+.om-tabs--soon .om-tab > * { opacity: .55; }
+.om-tabs--soon .om-tab:hover > *, .om-tabs--soon .om-tabs-strip .om-tab--active > * { opacity: .85; }
+.om-tab-soon {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  padding: 0 var(--jini-space-2);
+  border: var(--jini-border-width) solid currentColor;
+  border-radius: var(--jini-radius-pill);
+  font-size: var(--jini-font-size-xs);
+  font-weight: var(--jini-font-weight-semibold);
+  text-transform: uppercase;
+}
 .om-tab-icon { display: flex; flex-shrink: 0; width: var(--jini-space-4); height: var(--jini-space-4); }
 .om-tab-icon svg { width: 100%; height: 100%; }
 .om-tabpanel { padding: var(--jini-space-panel); min-width: 0; border: var(--jini-border-width) solid var(--jini-panel-border); border-radius: var(--jini-radius-lg); background: var(--jini-panel-bg); }

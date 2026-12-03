@@ -5,6 +5,7 @@ import { chatRunDictionaries } from '../../../features/chat-run/index.js';
 import { omChatDictionaries } from '../../../widgets/om-chat/index.js';
 import { integrationDictionaries, packageDictionaries, messagingDictionaries, conversionGrantDictionaries } from '../../../pages/addons/index.js';
 import { leadsI18n } from '../../../pages/leads/index.js';
+import { marketplaceI18n } from '../../../pages/marketplace/index.js';
 import { measureI18n } from '../../../pages/measure/index.js';
 import { sectionsI18n } from '../../../pages/sections/index.js';
 import { trackingI18n } from '../../../pages/tracking/index.js';
@@ -18,7 +19,7 @@ type LocaleDictionary = Partial<Record<Locale, Record<string, string>>>;
 
 const sources: readonly LocaleDictionary[] = [
   SETTINGS_DIALOG_DICTIONARIES, sharedUiDictionaries, packageDictionaries, integrationDictionaries, messagingDictionaries,
-  conversionGrantDictionaries, leadsI18n, measureI18n, sectionsI18n, trackingI18n, workspaceCanvasI18n,
+  conversionGrantDictionaries, leadsI18n, marketplaceI18n, measureI18n, sectionsI18n, trackingI18n, workspaceCanvasI18n,
   shellDictionaries, settingsDictionaries, chatSettingsDictionaries, approvalDictionaries, chatRunDictionaries, omChatDictionaries,
 ];
 
