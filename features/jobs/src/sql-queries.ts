@@ -30,7 +30,7 @@ export async function appendTransition(required: { session: SqlSession; job: Out
 /** Enqueue may run in an existing domain transaction; uniqueness never overwrites the first intent.
  * @complexity Indexed lookup + bounded capacity count + insert + journal append, O(n) worst-case capacity check.
  */
-export async function enqueueSqlJob(required: { session: SqlSession; job: OutboxJob; maxJobs: number }): Promise<EnqueueResult> {
+export async function enqueueSqlJob(required: { session: SqlSession; job: OutboxJob; maxJobs: number; beforeInsert?: (input: { session: SqlSession }) => Promise<void> }): Promise<EnqueueResult> {
     const job = validateStoredJob({ job: required.job });
     if (job.state !== "pending" || job.attempts !== 0) throw new JobStoreError({ code: "invalid_input", message: "Enqueue requires a new pending job" });
     const prior = await required.session.query({ text: "SELECT * FROM job WHERE tenant_id = $1 AND idempotency_key = $2", values: [job.tenantId, job.idempotencyKey] });
@@ -38,6 +38,7 @@ export async function enqueueSqlJob(required: { session: SqlSession; job: Outbox
         const existing = sqlJob({ row: prior.rows[0] });
         return sameRequest({ first: existing, second: job }) ? { kind: "existing", job: existing } : { kind: "conflict" };
     }
+    await required.beforeInsert?.({ session: required.session });
     await checkCapacity({ session: required.session, maxJobs: required.maxJobs });
     const inserted = await required.session.query({
         text: "INSERT INTO job (id, tenant_id, idempotency_key, request_digest, operation, payload, context_json, state, attempts, available_at, created_at, lease_token, lease_expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',0,$8,$9,NULL,NULL) ON CONFLICT (id) DO NOTHING RETURNING *",

@@ -14,7 +14,7 @@ import type { CampaignConstituent, ConfirmationExchangePort, DispatchPermit, Eff
 import type { CampaignValidationEvidence, NeutralCampaignLaunch } from '@open-marketing/contracts';
 import type { AccountBinding, AccountBindingListPort, AccountBindingLookupPort } from '@open-marketing/workspaces';
 import { appendJobEvidence, enqueueInlineJob, createSqlJobRepo, createSqlOutboxStore, jobTenant } from '@open-marketing/jobs';
-import type { LeaseFence, ManagedOutboxStore } from '@open-marketing/jobs';
+import type { JobRequest, LeaseFence, ManagedOutboxStore } from '@open-marketing/jobs';
 import { conversionDiagnosticsSchema, createConversionDispatcher, createMeasurementShareabilityAdapter } from '@open-marketing/measure';
 import type { ConversionDeliveryOutcome, ConversionDeliveryPort } from '@open-marketing/measure';
 import { dispatchDecision } from '@open-marketing/policy';
@@ -33,6 +33,8 @@ import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
 import { processingAllowed } from './identity.js';
 import type { createSubjectLane } from './subject-lane.js';
+import { bindCatalogAudit } from './catalog.js';
+import { bindCampaignActivationJobs, pluginOperationKey, type ActivationIntent, type ActivationReadback } from './campaign-activation-jobs.js';
 
 export type { AgentPluginState } from '../addons.js';
 /** Native namespace import and fetch are injected by serve; fixtures replace both without networking. */
@@ -45,7 +47,7 @@ type Dependencies = AgentPluginEffects & { egressLane: ReturnType<typeof createE
     integrations: Pick<Integrations, 'access'> & {
         list?(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<{ connectionId: string; pluginId: string; status: string }>>> };
     accounts: AccountBindingLookupPort; accountList?: AccountBindingListPort; publicOrigin?: string; safetyRepo: Pick<SafetyRepoPort, 'snapshot'>;
-    jobs: ReturnType<typeof bindAgentPluginJobs>; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
+    jobs: ReturnType<typeof bindAgentPluginJobs>; activationReadback?: ActivationReadback; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
     & ({ mode: 'production' } & ConversionStorage | { mode: 'read_only' | 'sandbox' | 'paused_campaigns' } & Partial<ConversionStorage>);
 type Namespace = Record<string, unknown>;
 type Factory<T> = (required: Record<string, unknown>) => T;
@@ -914,12 +916,15 @@ function campaignExecutionAuthority(required: CampaignExecution & { dependencies
 /** Recovery loads only scoped immutable intent and saved IDs/markers. Never dispatches creation.
  * @complexity <=4 destinations, <=128 bounded journal records; vendor reads use plugin timeouts. */
 function campaignReconciliation(required: { dependencies: Dependencies }): OmToolDefinition {
-    const hint = 'pass the operationId returned by om_campaign_deploy_paused, not an entity or draft ID';
+    const hint = 'Pass the operation ID returned by paused deployment or activation.';
     const schema = z.strictObject({ operationId: idSchema });
-    return { name: 'om_campaign_reconcile_deployment', capability: 'Campaign deployment read-only reconciliation', description: 'Read saved deployment references/markers and append observations. Never creates, retries or resumes a campaign; ' + hint,
+    return { name: 'om_campaign_reconcile_deployment', capability: 'Campaign deployment read-only reconciliation', description: 'Read the saved campaign hierarchy and append observations. ' + hint,
         effects: ['read'], policy: 'read', revision: '1', inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(schema)), parse: input => parseBoundary({ schema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
             const key = schema.parse(input.input);
+            const read = required.dependencies.activationReadback;
+            const activation = await required.dependencies.jobs.activation.reconcile({ context: input.context, ...key, signal: input.signal }, read && { read });
+            if (activation) return activation;
             const saved = await required.dependencies.jobs.history({ context: input.context, ...key });
             if (!saved.ok) return saved.error.code === 'forbidden' ? { ok: false, error: { ...saved.error, message: hint } } : saved;
             const calls = campaignJobPayloadSchema.parse(saved.value.payload).payload.input.arguments.request.pausedCampaignCalls ?? [];
@@ -1531,7 +1536,7 @@ export function bindAgentPluginJobs(required: { unit: UnitOfWork; clock: ClockPo
         const digest = digestArguments({ arguments: { pluginId: input.pluginId, input: input.input } });
         if (!digest.ok) return digest;
         const claim = await enqueueInlineJob({ database, clock: required.clock, ids: required.ids, context: input.context, leaseMs: 300000,
-            job: { operationId: input.input.operationId, handler: 'agent-plugin.invoke', idempotencyKey: 'agent-plugin:' + hash({ value: input.input.operationId }),
+            job: { operationId: input.input.operationId, handler: 'agent-plugin.invoke', idempotencyKey: pluginOperationKey({ operationId: input.input.operationId }),
                 argumentsDigest: digest.value, payload: { pluginId: input.pluginId, input: input.input } } });
         if (!claim.ok) return claim;
         if (claim.value.kind !== 'inserted') return localFailure({ code: 'conflict', message: 'Plugin operation already claimed; reconcile before retrying' });
@@ -1549,7 +1554,7 @@ export function bindAgentPluginJobs(required: { unit: UnitOfWork; clock: ClockPo
     /** Scoped immutable intent plus bounded append history for read-only recovery. No claim/replay. */
     async function history(input: { context: CallContext; operationId: string }): Promise<Outcome<{ jobId: string; state: string; payload: unknown; evidence: Record<string, unknown>[] }>> {
         return database.transaction({ work: async ({ session }) => {
-            const found = await session.query({ text: 'SELECT id,payload,state FROM job WHERE tenant_id=$1 AND idempotency_key=$2', values: [jobTenant(input), 'agent-plugin:' + hash({ value: input.operationId })] });
+            const found = await session.query({ text: "SELECT id,payload,state FROM job WHERE tenant_id=$1 AND idempotency_key=$2 AND operation='agent-plugin.invoke'", values: [jobTenant(input), pluginOperationKey(input)] });
             if (!found.rows[0]) return localFailure({ code: 'forbidden', message: 'Campaign job unavailable in scope' });
             const row = found.rows[0], jobId = String(row.id);
             const journal = await jobEvidence({ session, jobId, tenantId: jobTenant(input) });
@@ -1583,7 +1588,7 @@ export function bindAgentPluginJobs(required: { unit: UnitOfWork; clock: ClockPo
                 const job = campaignJobPayloadSchema.parse(boundedJsonSchema.parse(JSON.parse(String(row.payload))));
                 const { request } = job.payload.input.arguments;
                 const operationId = request.envelope.operationId;
-                if (row.idempotency_key !== 'agent-plugin:' + hash({ value: operationId }))
+                if (row.idempotency_key !== pluginOperationKey({ operationId }))
                     return localFailure({ code: 'conflict', message: 'Saved deployment operation mismatch' });
                 const journal = await jobEvidence({ session, tenantId, jobId: String(row.id) });
                 if (!journal.ok) return journal;
@@ -1594,15 +1599,32 @@ export function bindAgentPluginJobs(required: { unit: UnitOfWork; clock: ClockPo
             return { ok: true, value: summaries };
         } });
     }
-    return { dispatch: (input: Parameters<typeof dispatch>[0]) => pluginJobBoundary({ ...required, context: input.context, execute: () => dispatch(input) }),
+    const activation = bindCampaignActivationJobs({ ...required, audit: bindCatalogAudit(required), parent: history, validateParent: activationParent });
+    return { activation, dispatch: (input: Parameters<typeof dispatch>[0]) => pluginJobBoundary({ ...required, context: input.context, execute: () => dispatch(input) }),
         checkpoint: (input: { context: CallContext; jobId: string; event: string; evidence: Record<string, unknown> }) => pluginJobBoundary({ ...required, context: input.context, execute: () => appendJobEvidence({ database, clock: required.clock, ...input }) }),
         history: (input: Parameters<typeof history>[0]) => pluginJobBoundary({ ...required, context: input.context, execute: () => history(input) }),
         campaignDeployments: (input: Parameters<typeof campaignDeployments>[0], optional?: CallOptions) =>
             pluginJobBoundary({ ...required, context: input.context, execute: () => campaignDeployments(input, optional) }) };
 }
+/** The child may claim only an acknowledged paused destination from its scoped parent. */
+async function activationParent(input: { session: SqlSession; context: CallContext; job: JobRequest; intent: ActivationIntent }): Promise<boolean> {
+    const parent = campaignJobPayloadSchema.safeParse(input.job);
+    const { selection, request, parentId } = input.intent;
+    if (!parent.success || input.job.handler !== 'agent-plugin.invoke' || parent.data.operationId !== selection.deploymentOperationId) return false;
+    const { accountId, connectionId } = request.envelope;
+    const calls = parent.data.payload.input.arguments.request.pausedCampaignCalls ?? [];
+    const call = calls.find(item => item.envelope.connectionId === connectionId && item.envelope.accountId === accountId
+        && item.arguments.tool === 'vendor_' + selection.pluginId.replaceAll('-', '_') + '_' + deploymentName);
+    if (!call || accountId === null) return false;
+    const journal = await jobEvidence({ ...input, jobId: parentId, tenantId: jobTenant(input) });
+    if (!journal.ok) return false;
+    const receipt = latestDeploymentReceipt({ evidence: journal.value.filter(item => item.operationId === call.envelope.operationId) });
+    return receipt?.status === 'acknowledged' && receipt.state === 'paused' && receipt.entityIds.length === selection.entityIds.length
+        && selection.entityIds.every(id => receipt.entityIds.includes(id));
+}
 /** Existing per-job attempt bound, shared by reconciliation and the list projection. */
 async function jobEvidence(required: { session: SqlSession; jobId: string; tenantId: string }): Promise<Outcome<Record<string, unknown>[]>> {
-    const rows = await required.session.query({ text: 'SELECT evidence_id FROM job_attempt WHERE job_id=$1 AND tenant_id=$2 AND evidence_id IS NOT NULL ORDER BY sequence LIMIT 129', values: [required.jobId, required.tenantId] });
+    const rows = await required.session.query({ text: "SELECT evidence_id FROM job_attempt WHERE job_id=$1 AND tenant_id=$2 AND event_type NOT IN ('inline_claim','inline_release') AND evidence_id IS NOT NULL ORDER BY sequence LIMIT 129", values: [required.jobId, required.tenantId] });
     if (rows.rows.length > 128) return localFailure({ code: 'limit_exceeded', message: 'Campaign history exceeds recovery bound' });
     return { ok: true, value: rows.rows.map(row => z.record(z.string(), boundedJsonSchema).parse(JSON.parse(String(row.evidence_id)))) };
 }

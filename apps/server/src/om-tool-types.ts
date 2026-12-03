@@ -49,6 +49,9 @@ export interface CreativeToolBinding {
     generate(required: { context: CallContext; input: CreativeToolInput; authorization: FrozenDispatchRequest; permit: DispatchPermit }): Promise<Outcome<unknown>>;
 }
 export type OmToolPolicy = 'read' | 'write' | 'destructive' | 'spend' | 'generation' | 'internal';
+export type ActivationTarget = { operationId: string; entityId: string; action: 'activate' };
+type ActivationMutation<T> = ActivationTarget & { send(): Promise<Outcome<T>> };
+export type ActivationGuard = <T>(input: ActivationMutation<T> & { permit: DispatchPermit }) => Promise<Outcome<T>>;
 
 /** Known irreversible effects win over unknown declarations, which always contribute write.
  * @complexity O(e) time/space, e <=10 after wire validation; no authority is inferred here.
@@ -72,6 +75,9 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly ownerRoute?: keyof typeof routes;
     /** Only server bindings provide verified financial requests; plugin metadata cannot do so. */
     readonly safety?: SafetyService;
+    /** Private activation binding starts its durable lease outside the shared Safety barrier. */
+    activationDispatch?(input: { context: CallContext; request: FrozenDispatchRequest; signal?: AbortSignal;
+        dispatch(input: { activationGuard?: ActivationGuard }): Promise<Outcome<unknown>> }): Promise<Outcome<unknown>>;
     prepareEffect?(required: { context: CallContext; call: ToolCall }, optional?: CallOptions): Promise<Outcome<EffectRequest>>;
     readonly unavailableReason?: string;
     readonly connectionOnly?: true;
@@ -82,7 +88,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     parse(required: { input: unknown }): Outcome<unknown>;
     /** Read current metadata without calling credentials, vendor endpoints or the outbox. */
     preflight?(required: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<void>>;
-    invoke(required: { context: CallContext; input: unknown; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit }): Promise<Outcome<unknown>>;
+    invoke(required: { context: CallContext; input: unknown; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit;
+        activationGuard?<T>(input: ActivationMutation<T>): Promise<Outcome<T>> }): Promise<Outcome<unknown>>;
 }
 
 export function toolSideEffects({ definition }: { definition: OmToolDefinition }): NonNullable<OmToolDefinition['sideEffects']> {

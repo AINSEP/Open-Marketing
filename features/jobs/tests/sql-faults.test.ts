@@ -2,11 +2,85 @@ import { describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendJobEvidence, enqueueInlineJob, createJobService, createSqlJobRepo, jobTenant } from "../index.js";
+import { appendJobEvidence, createSqlInlineClaims, enqueueInlineJob, createJobService, createSqlJobRepo, jobTenant } from "../index.js";
 import type { JobDispatchPort } from "../index.js";
 import { sqliteFixture } from "./sql-fixture.js";
 import { clockFixture, context, idsFixture, job, policy } from "./fixtures.js";
 import type { UnitOfWork } from "@open-marketing/contracts";
+function inserted(input: Awaited<ReturnType<typeof enqueueInlineJob>>) {
+    if (!input.ok || input.value.kind !== "inserted") throw new Error("Expected a new inline lease");
+    return input.value.job;
+}
+
+it("serializes two deployment claims across connections and keeps a marked deployment consumed after restart", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "om-inline-"));
+    const path = join(directory, "jobs.sqlite");
+    const first = sqliteFixture({ path }), second = sqliteFixture({ path });
+    try {
+        const settings = { clock: clockFixture({}), ids: idsFixture({}) };
+        const parent = inserted(await enqueueInlineJob({ ...settings, database: first.database, context, job, leaseMs: 100 }));
+        const stores = [first, second].map(({ database }) => createSqlInlineClaims({ ...settings, database }));
+        second.native.pragma("busy_timeout = 0");
+        const attempt = ({ index }: { index: number }) => ({ context, parentId: parent.id, leaseMs: 100, validateParent: async () => true,
+            job: { ...job, operationId: "activate-" + index, idempotencyKey: "activate-" + index } });
+        const results = await Promise.all(stores.map((store, index) => store.claim(attempt({ index }))));
+        const winner = results.findIndex(result => result.ok && result.value.kind === "inserted");
+        expect(results.filter(result => result.ok && result.value.kind === "inserted")).toHaveLength(1);
+        const child = inserted(results[winner]);
+        const fence = { id: child.id, tenantId: child.tenantId, token: child.leaseToken!, now: 0 };
+        const pair = { context, parentId: parent.id, childId: child.id };
+        const repo = createSqlJobRepo({ ...settings, database: first.database, retryPolicy: policy });
+        expect(await repo.outbox.beginDispatch(fence)).toBe(true);
+        const unacknowledged = createSqlInlineClaims({ ...settings, database: { async transaction(input) {
+            await first.database.transaction(input);
+            throw new Error("Lost marker commit acknowledgement");
+        } } });
+        expect(await unacknowledged.handoff({ ...pair, token: fence.token, first: true })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+        expect(await stores[winner].handoff({ ...pair, token: fence.token, first: true })).toMatchObject({ ok: false, error: { code: "conflict" } });
+        first.close(); second.close();
+        const reopened = sqliteFixture({ path });
+        try {
+            const restored = createSqlInlineClaims({ ...settings, database: reopened.database });
+            settings.clock.advance({ milliseconds: 100 });
+            expect(await restored.observe({ ...pair, observation: "unchanged" })).toEqual({ ok: true, value: "unknown" });
+            const prior = attempt({ index: winner });
+            expect(await restored.claim(attempt({ index: 1 - winner }))).toMatchObject({ ok: false, error: { code: "conflict" } });
+            expect(await restored.claim(prior)).toMatchObject({ ok: true, value: { kind: "existing", job: { attempts: 1 } } });
+            expect(await restored.claim({ ...prior, job: { ...prior.job, argumentsDigest: "b".repeat(64) } }))
+                .toEqual({ ok: true, value: { kind: "conflict" } });
+            expect(reopened.native.prepare("SELECT event_type FROM job_attempt WHERE event_type LIKE 'inline_%' ORDER BY rowid").all())
+                .toEqual([{ event_type: "inline_claim" }, { event_type: "inline_handoff" }, { event_type: "inline_observation" }]);
+        } finally { reopened.close(); }
+    } finally { first.close(); second.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+it("rolls back a failed parent journal and releases only a fenced child with unchanged readback", async () => {
+    const fixture = sqliteFixture({});
+    try {
+        const deps = { database: fixture.database, clock: clockFixture({}), ids: idsFixture({}) };
+        const parent = inserted(await enqueueInlineJob({ ...deps, context, job, leaseMs: 100 }));
+        const store = createSqlInlineClaims(deps);
+        const attempt = { context, parentId: parent.id, leaseMs: 100, validateParent: async () => true,
+            job: { ...job, operationId: "activate", idempotencyKey: "activate" } };
+        fixture.native.exec("CREATE TRIGGER fail_parent BEFORE INSERT ON job_attempt WHEN NEW.event_type='inline_claim' BEGIN SELECT RAISE(ABORT, 'injected'); END");
+        expect(await store.claim(attempt)).toMatchObject({ ok: false, error: { code: "unavailable" } });
+        expect(fixture.native.prepare("SELECT id FROM job").all()).toEqual([{ id: parent.id }]);
+        fixture.native.exec("DROP TRIGGER fail_parent");
+        const foreign = { ...context, scope: { ...context.scope, workspaceId: "another-workspace" } };
+        expect(await store.claim({ ...attempt, context: foreign })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+        const child = inserted(await store.claim(attempt));
+        const next = { ...attempt, job: { ...attempt.job, operationId: "next", idempotencyKey: "next" } };
+        const pair = { context, parentId: parent.id, childId: child.id };
+        await store.observe({ ...pair, observation: "unchanged" });
+        expect(await store.claim(next)).toMatchObject({ ok: false, error: { code: "conflict" } });
+        deps.clock.advance({ milliseconds: 100 });
+        expect(await store.observe({ ...pair, observation: "unchanged" })).toEqual({ ok: true, value: "unchanged" });
+        expect(await store.claim(next)).toMatchObject({ ok: true, value: { kind: "inserted" } });
+        expect(await store.handoff({ ...pair, token: child.leaseToken!, first: true })).toMatchObject({ ok: false, error: { code: "conflict" } });
+        expect(await store.claim(attempt)).toMatchObject({ ok: true, value: { kind: "existing", job: { state: "reconcile", attempts: 1 } } });
+    } finally { fixture.close(); }
+});
+
 describe("SQLite fault injection", () => {
     it("returns the committed dispatch checkpoint when the clock reaches expiry after the transaction", async () => {
         const fixture = sqliteFixture({});

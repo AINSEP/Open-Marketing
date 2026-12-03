@@ -1,7 +1,7 @@
 import { boundedJsonSchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
-import { toolPolicy, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
+import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
 
 // Reserve 1 KiB for ToolResult/Outcome fields and MCP's escaped text wrapper (128 KiB wire cap).
@@ -108,12 +108,15 @@ export function createToolInvocation(required: {
         const request = { ...operation.request, approvalId: operation.approvalId, policyRevision: 0 };
         if (request.pausedCampaignCalls && operation.call.name === 'om_campaign_deploy_paused')
             return definition.invoke({ context: input.context, input: structuredClone(operation.call.input), authorization: request, signal });
-        return definition.safety.withDispatch({ context: input.context, request,
+        const safety = definition.safety;
+        const dispatch = ({ activationGuard }: { activationGuard?: ActivationGuard }) => safety.withDispatch({ context: input.context, request,
             dispatch: async ({ permit }) => {
                 const current = admitted({ context: operation.context, signal });
                 if (!current.ok) return current;
-                return definition.invoke({ context: input.context, input: structuredClone(operation.call.input), authorization: request, permit, signal });
+                return definition.invoke({ context: input.context, input: structuredClone(operation.call.input), authorization: request, permit, signal,
+                    activationGuard: activationGuard && (mutation => activationGuard({ ...mutation, permit })) });
             } }, { signal });
+        return definition.activationDispatch?.({ context: input.context, request, signal, dispatch }) ?? dispatch({});
     }
     return { checkPreflight, invoke, prepareFinancial };
 }

@@ -10,10 +10,12 @@ import { validateStoredJob } from "./schema.js";
 
 /** Enqueue and reserve only a new inline intent in one transaction, joining a supplied session.
  * Existing/conflicting requests never receive another claim. Failures roll back both journal rows.
+ * The optional insert gate checks a related record in the same transaction before any new rows.
  * @example enqueueInlineJob({ database, clock, ids, context, job, leaseMs: 60000 })
  * @complexity Bounded payload validation and capacity count (<=10000 jobs), then indexed writes.
  */
-export async function enqueueInlineJob(required: { database: UnitOfWork; clock: ClockPort; ids: IdPort; context: CallContext; job: JobRequest; leaseMs: number }): Promise<Outcome<EnqueueResult>> {
+export async function enqueueInlineJob(required: { database: UnitOfWork; clock: ClockPort; ids: IdPort; context: CallContext; job: JobRequest; leaseMs: number },
+    optional?: { beforeInsert: (input: { session: SqlSession }) => Promise<void> }): Promise<Outcome<EnqueueResult>> {
     let job: OutboxJob;
     let token: string;
     try {
@@ -24,7 +26,7 @@ export async function enqueueInlineJob(required: { database: UnitOfWork; clock: 
     } catch { return jobFailure({ code: "invalid_input", message: "Invalid inline job request" }); }
     try {
         return await required.database.transaction({ work: async ({ session }): Promise<Outcome<EnqueueResult>> => {
-            const queued = await enqueueSqlJob({ session, job, maxJobs: 10000 });
+            const queued = await enqueueSqlJob({ session, job, maxJobs: 10000, beforeInsert: optional?.beforeInsert });
             if (queued.kind !== "inserted") return { ok: true, value: queued };
             const now = required.clock.now({});
             const leaseExpiresAt = now + required.leaseMs;
@@ -38,7 +40,7 @@ export async function enqueueInlineJob(required: { database: UnitOfWork; clock: 
             await appendTransition({ session, job: leased, event: "claim", now });
             return { ok: true, value: { kind: "inserted", job: leased } };
         } });
-    } catch (error) { return storeFailure({ error }); }
+    } catch (error) { return storeFailure({ error: storeError({ error }) ?? error }); }
 }
 
 /** Append bounded scoped evidence; duplicate dispatch steps and expired/ended claims fail closed.
