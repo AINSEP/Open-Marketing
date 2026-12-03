@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { capabilityCatalog, moneySchema } from "@open-marketing/contracts";
+import { capabilityCatalog } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, CapabilityInput, CapabilityOutput, ClockPort, EffectCategory, Outcome, PluginCapability, PluginConfiguration } from "@open-marketing/contracts";
 import { digest, failure, parse } from "./boundary.js";
 import { encodeCommand, vendorIdSchema } from "./commands.js";
@@ -8,34 +8,21 @@ import { boundContext } from "./evidence.js";
 import { adsGraphVersion } from "./instagram-fetch.js";
 import type { createConfiguredDispatch } from "./instagram-fetch.js";
 import type { MetaInstagramDispatch, MetaInstagramGraphRequest } from "./ports.js";
-import { decodeMetaHierarchy, readbackSchema } from "./readback.js";
-import { decimalToMinor } from "./reporting.js";
+import { decodeMetaHierarchy } from "./readback.js";
+import { activationEffectiveStatus, entitySchema, graphEntitySchema, readActivationEvidence, type Entity } from "./campaign-activation-evidence.js";
 
-type ControlId = "campaign.activate-exact.v1" | "campaign.cut.v1" | "campaign.halt-stop.v1" | "campaign.limit-readback.v1";
+type ControlId = "campaign.activate-exact.v1" | "campaign.cut.v1" | "campaign.halt-stop.v1" | "campaign.activation-evidence.v1";
 type Controls = { [K in ControlId]: PluginCapability<K> };
-type Setup = { configured: ReturnType<typeof createConfiguredDispatch>; clock: ClockPort };
-type Graph = { configuration: PluginConfiguration; dispatch: MetaInstagramDispatch; context: CallContext; operationId: string; argumentsDigest: string; clock: ClockPort };
+type Setup = { configured: ReturnType<typeof createConfiguredDispatch>; clock: ClockPort; billingProof?: string };
+type Graph = { configuration: PluginConfiguration; dispatch: MetaInstagramDispatch; context: CallContext; operationId: string; argumentsDigest: string; clock: ClockPort; billingProof?: string };
 type Control<K extends ControlId> = Graph & { input: CapabilityInput<K> };
 
-const entitySchema = readbackSchema.shape.entities.element.strip().omit({ spend_cap: true });
-const graphEntitySchema = entitySchema.extend({ campaign_id: vendorIdSchema.optional(), adset_id: vendorIdSchema.optional() });
 const edgeSchema = z.object({ data: z.array(graphEntitySchema).max(10), paging: z.object({ next: z.string().min(1).max(8192).optional() }).optional() });
-type Entity = z.infer<typeof graphEntitySchema>;
-type EntityType = "ad" | "adset" | "campaign";
-type ActivationTarget = { entityId: string; entityType: EntityType };
 const statusFields = "id,account_id,configured_status,effective_status";
 const budgetFields = statusFields + ",campaign_id,daily_budget";
-const activationFields = { campaigns: statusFields, adsets: budgetFields, ads: statusFields + ",campaign_id,adset_id" };
+const activationFields = { campaigns: statusFields + ",spend_cap,daily_budget,lifetime_budget,is_adset_budget_sharing_enabled,is_budget_schedule_enabled,can_use_spend_cap",
+  adsets: budgetFields + ",lifetime_budget,start_time,end_time,is_budget_schedule_enabled", ads: statusFields + ",campaign_id,adset_id" };
 const ackSchema = z.object({ success: z.literal(true), error: z.never().optional() });
-const limitSchema = z.object({ id: z.string().regex(/^act_[1-9][0-9]{0,31}$/), currency: moneySchema.shape.currency,
-  spend_cap: z.union([z.string().max(20), z.literal(0)]).nullish(), amount_spent: z.string().max(20).optional() });
-const offsetOneCurrencies = ["CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND"];
-
-/** Graph's currency offset can differ from the ISO exponent used by OM Money. */
-export function metaCurrencyExponent(required: { currency: string }): number {
-  return offsetOneCurrencies.includes(required.currency) ? 0 : 2;
-}
-
 /** Share the existing Graph campaign ID filter across bounded account edges. */
 export function campaignIdFilter(required: { ids: readonly string[] }): string {
   return JSON.stringify([{ field: "campaign.id", operator: "IN", value: required.ids }]);
@@ -50,13 +37,13 @@ export function createCampaignControlCapabilities(required: Setup): Controls {
     "campaign.activate-exact.v1": bindControl({ ...required, id: "campaign.activate-exact.v1", execute: activateExact }),
     "campaign.cut.v1": bindControl({ ...required, id: "campaign.cut.v1", execute: cut }),
     "campaign.halt-stop.v1": bindControl({ ...required, id: "campaign.halt-stop.v1", execute: haltStop }),
-    "campaign.limit-readback.v1": bindControl({ ...required, id: "campaign.limit-readback.v1", execute: limitReadback }),
+    "campaign.activation-evidence.v1": bindControl({ ...required, id: "campaign.activation-evidence.v1", execute: activationEvidence }),
   };
 }
 
 function bindControl<K extends ControlId>(required: Setup & { id: K; execute: (input: Control<K>, options?: CallOptions) => Promise<Outcome<CapabilityOutput<K>>> }): PluginCapability<K> {
   return async (call, options) => {
-    const { configured, id, execute, clock } = required;
+    const { configured, id, execute, clock, billingProof } = required;
     if (!configured.ok) return configured;
     try {
       const { scope, connectionId, accountId } = configured.value.configuration;
@@ -67,7 +54,7 @@ function bindControl<K extends ControlId>(required: Setup & { id: K; execute: (i
       const operationId = "operationId" in input.value ? input.value.operationId : context.value.correlationId;
       const argumentsDigest = "argumentsDigest" in input.value ? input.value.argumentsDigest : digest({ value: input.value });
       // The same catalog ID selects the parser and the typed handler.
-      return await execute({ ...configured.value, context: context.value, clock, input: input.value as CapabilityInput<K>, operationId, argumentsDigest }, options);
+      return await execute({ ...configured.value, context: context.value, clock, billingProof, input: input.value as CapabilityInput<K>, operationId, argumentsDigest }, options);
     } catch { return failure({ code: "unavailable", message: "Meta campaign control unavailable" }); }
   };
 }
@@ -114,42 +101,12 @@ async function activationEdge(required: { call: Graph; edge: keyof typeof activa
   return { ok: true, value: data };
 }
 
-/** Read bounded, typed account edges before the first write. A parent can only activate its reviewed hierarchy. */
-async function activationTargets(call: Control<"campaign.activate-exact.v1">, optional?: CallOptions): Promise<Outcome<ActivationTarget[]>> {
-  const { entityIds, maxDailyBudgetMinor } = call.input;
-  const ids = encodeCommand({ input: { kind: "read-entities", entityIds }, accountId: call.configuration.accountId });
-  if (!ids.ok) return ids;
-  const campaigns = await activationEdge({ call, edge: "campaigns", campaignIds: entityIds }, optional);
-  if (!campaigns.ok) return campaigns;
-  if (campaigns.value.length !== 1) return failure({ code: "conflict", message: "Review exactly one existing Meta campaign" });
-  const campaign = campaigns.value[0];
-  const campaignIds = [campaign.id];
-  const sets = await activationEdge({ call, edge: "adsets", campaignIds }, optional);
-  if (!sets.ok) return sets;
-  const ads = await activationEdge({ call, edge: "ads", campaignIds }, optional);
-  if (!ads.ok) return ads;
-  const valid = validateActivation({ campaign, sets: sets.value, ads: ads.value, entityIds, maxDailyBudgetMinor });
-  if (!valid.ok) return valid;
-  return { ok: true, value: [
-    ...ads.value.map(({ id }): ActivationTarget => ({ entityId: id, entityType: "ad" })),
-    ...sets.value.map(({ id }): ActivationTarget => ({ entityId: id, entityType: "adset" })),
-    { entityId: campaign.id, entityType: "campaign" },
-  ] };
-}
-
-function validateActivation(required: { campaign: Entity; sets: Entity[]; ads: Entity[]; entityIds: string[]; maxDailyBudgetMinor: number }): Outcome<void> {
-  const { campaign, sets, ads, entityIds, maxDailyBudgetMinor } = required;
-  const rows = [campaign, ...sets, ...ads];
-  const found = new Set(rows.map(row => row.id));
-  if (rows.length !== entityIds.length || entityIds.some(id => !found.has(id)) || rows.some(entity => inactiveEntity({ entity }))) {
-    return failure({ code: "conflict", message: "Meta activation hierarchy differs from the reviewed entities" });
-  }
-  const setIds = new Set(sets.map(row => row.id));
-  if (ads.some(row => !setIds.has(row.adset_id ?? ""))) return failure({ code: "conflict", message: "Meta ad outside the reviewed ad sets" });
-  if (sets.some(row => !(Number(row.daily_budget) > 0 && Number(row.daily_budget) <= maxDailyBudgetMinor))) {
-    return failure({ code: "conflict", message: "Meta ad set daily budget is missing or outside the reviewed limit" });
-  }
-  return { ok: true, value: undefined };
+/** Read the same guarded account edges for card preparation and the pre-mutation check. */
+async function activationEvidence(call: Control<"campaign.activation-evidence.v1">, optional?: CallOptions) {
+  return readActivationEvidence({ ...call, accountId: call.configuration.accountId,
+    account: () => graph({ call, path: "act_" + call.configuration.accountId, method: "GET", effect: "read",
+      parameters: { fields: "id,currency,timezone_name,spend_cap,amount_spent" } }, optional),
+    edge: ({ edge }) => activationEdge({ call, edge, campaignIds: [call.input.campaignId] }, optional) });
 }
 
 /** The Graph node supplies identity; send only the mutation field from the closed command payload. */
@@ -167,18 +124,26 @@ async function post(required: { call: Graph; entityId: string; effect: "ad_spend
   return response.ok && ackSchema.safeParse(response.value).success;
 }
 
-async function hierarchy(required: { call: Graph; entityIds: string[] }, optional?: CallOptions): Promise<{ complete: boolean; entities: CapabilityOutput<"campaign.activate-exact.v1">["entities"] }> {
+async function hierarchy(required: { call: Graph; entityIds: string[]; targets?: CapabilityOutput<"campaign.activation-evidence.v1">["entities"] }, optional?: CallOptions): Promise<{ complete: boolean; entities: CapabilityOutput<"campaign.activate-exact.v1">["entities"] }> {
   const { call, entityIds } = required;
   const rows: z.infer<typeof entitySchema>[] = [];
   for (const entityId of entityIds) {
-    const read = await readEntity({ call, entityId, fields: statusFields }, optional);
-    if (read.ok) rows.push(entitySchema.parse(read.value));
+    const target = required.targets?.find(entity => entity.entityId === entityId);
+    const parent = target && parentField({ kind: target.kind });
+    const fields = parent ? statusFields + "," + parent : statusFields;
+    const read = await readEntity({ call, entityId, fields }, optional);
+    if (read.ok && (!parent || read.value[parent] === target?.parentId)) rows.push(entitySchema.parse(read.value));
   }
   if (rows.length === 0) return { complete: false, entities: [] };
   const check = decodeMetaHierarchy({ input: { complete: true, entities: rows }, accountId: call.configuration.accountId,
     expectedEntityIds: entityIds, observedAt: call.clock.now({}) });
   if (!check.ok) return { complete: false, entities: [] };
-  return { complete: check.value.complete, entities: rows.map(row => ({ entityId: row.id, configured: configured({ status: row.configured_status }), effective: row.effective_status })) };
+  return { complete: check.value.complete, entities: rows.map(row => ({ entityId: row.id, configured: configured({ status: row.configured_status }), effective: activationEffectiveStatus({ status: row.effective_status }) })) };
+}
+
+function parentField({ kind }: { kind: CapabilityOutput<"campaign.activation-evidence.v1">["entities"][number]["kind"] }) {
+  if (kind === "adset") return "campaign_id";
+  if (kind === "ad") return "adset_id";
 }
 
 function configured(required: { status?: Entity["configured_status"] }): CapabilityOutput<"campaign.cut.v1">["configured"] {
@@ -189,13 +154,19 @@ function configured(required: { status?: Entity["configured_status"] }): Capabil
 
 async function activateExact(call: Control<"campaign.activate-exact.v1">, optional?: CallOptions): Promise<Outcome<CapabilityOutput<"campaign.activate-exact.v1">>> {
   const { entityIds } = call.input;
-  const targets = await activationTargets(call, optional);
-  if (!targets.ok) return targets;
-  for (const target of targets.value) {
-    const ack = await updateEntity({ call, command: { kind: "activate", ...target }, effect: "ad_spend" }, optional);
+  const evidence = await activationEvidence({ ...call, input: { campaignId: call.input.campaignId, entityIds } }, optional);
+  if (!evidence.ok) return evidence;
+  const { entities, materialDigest, configuredBudget, coverage, accountLimit, flightCeiling } = evidence.value;
+  if (materialDigest !== call.input.evidenceDigest || configuredBudget.minorUnits !== call.input.maxDailyBudgetMinor
+      || entities.some(entity => entity.configured !== "paused") || coverage.end <= call.clock.now({})
+      || accountLimit.room.minorUnits < Math.max(flightCeiling.minorUnits, call.input.minimumAccountRoomMinor)) {
+    return failure({ code: "conflict", message: "Meta activation evidence changed before mutation" });
+  }
+  for (const { entityId, kind: entityType } of entities) {
+    const ack = await updateEntity({ call, command: { kind: "activate", entityId, entityType }, effect: "ad_spend" }, optional);
     if (!ack) return { ok: true, value: { status: "unknown", entities: [] } };
   }
-  const observed = await hierarchy({ call, entityIds }, optional);
+  const observed = await hierarchy({ call, entityIds, targets: entities }, optional);
   const active = observed.complete && observed.entities.every(row => row.configured === "active");
   return { ok: true, value: { status: active ? "active" : "unknown", entities: observed.entities } };
 }
@@ -253,40 +224,4 @@ function haltBindingMatches(required: { input: CapabilityInput<"campaign.halt-st
   const { input, configuration } = required;
   return input.adAccountId === configuration.accountId && input.connectionId === configuration.connectionId && input.pluginDigest === configuration.pluginDigest
     && input.scope.ownerId === configuration.scope.ownerId && input.scope.workspaceId === configuration.scope.workspaceId;
-}
-
-async function limitReadback(call: Control<"campaign.limit-readback.v1">, optional?: CallOptions): Promise<Outcome<CapabilityOutput<"campaign.limit-readback.v1">>> {
-  const { accountId } = call.configuration;
-  const path = "act_" + accountId;
-  const response = await graph({ call, path, method: "GET", effect: "read", parameters: { fields: "id,spend_cap,amount_spent,currency" } }, optional);
-  if (!response.ok) return response;
-  const read = parse({ schema: limitSchema, input: response.value });
-  if (!read.ok) return read;
-  const { id, currency, spend_cap, amount_spent } = read.value;
-  if (id !== path) return failure({ code: "forbidden", message: "Meta spending limit outside the requested account" });
-  if (!spend_cap || spend_cap === "0") return failure({ code: "unavailable", message: "Set an account spending limit in Meta Ads Manager before activating" });
-  const remaining = remainingLimit({ cap: spend_cap, spent: amount_spent, currency });
-  if (!remaining.ok) return remaining;
-  const observedAt = call.clock.now({});
-  return parse({ schema: capabilityCatalog["campaign.limit-readback.v1"].output, input: {
-    evidenceId: digest({ value: [accountId, spend_cap, currency] }), amount: { minorUnits: remaining.value, currency },
-    semantics: "hard_limit", observedAt, window: { start: observedAt, end: observedAt + 400 * 86400000 },
-  } });
-}
-
-/** Graph returns account amounts in its basic unit. Convert the remaining amount into ISO minor units. */
-function remainingLimit(required: { cap: string; spent?: string; currency: string }): Outcome<number> {
-  const { cap, spent, currency } = required;
-  const limit = decimalToMinor({ amount: cap, exponent: 0 });
-  const used = decimalToMinor({ amount: spent ?? "", exponent: 0 });
-  if (!limit.ok) return limit;
-  if (!used.ok) return used;
-  if (used.value >= limit.value) return failure({ code: "unavailable", message: "No spending limit remains on this Meta account" });
-  const isoExponent = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  const exponent = isoExponent - metaCurrencyExponent({ currency });
-  const scaled = decimalToMinor({ amount: String(limit.value - used.value), exponent: Math.max(0, exponent) });
-  if (!scaled.ok) return scaled;
-  const amount = Math.floor(scaled.value / 10 ** Math.max(0, -exponent));
-  if (amount === 0) return failure({ code: "unavailable", message: "No spending limit remains on this Meta account" });
-  return { ok: true, value: amount };
 }

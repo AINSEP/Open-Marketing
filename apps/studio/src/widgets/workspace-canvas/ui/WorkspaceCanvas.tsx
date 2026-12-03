@@ -5,7 +5,7 @@ import type { StudioMetric, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
-import { CampaignSafetyCanvas, CampaignLaunchReview, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
+import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignLaunchAction, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { BrandProfile } from "./BrandProfile.js";
@@ -36,9 +36,12 @@ function CanvasContent({ props, canvas }: { readonly props: WorkspaceCanvasProps
   if (target === "measure" && props.snapshot.mode === "connected" && !canvas.operations) return null;
   if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} />;
   const recorded = recordedLabel({ target, mode: props.snapshot.mode, hasRows: canvas.rows.length > 0 });
-  if (recorded !== null) return <SnapshotRows rows={canvas.rows} label={t(recorded)} />;
+  if (recorded !== null) return <SnapshotRows rows={canvas.rows} label={t(recorded)} campaign={campaignActionProps(props)} />;
   if (target === "campaigns" && canvas.launches.length) return null;
   return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
+}
+function campaignActionProps(props: WorkspaceCanvasProps) {
+  return props.target === "campaigns" && props.snapshot.mode === "connected" ? props : undefined;
 }
 function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mode: WorkspaceCanvasProps['snapshot']['mode']; hasRows: boolean }) {
   if (!hasRows) return null;
@@ -51,9 +54,9 @@ function OverviewRows({ rows, sample }: { rows: readonly StudioRow[]; sample: bo
   return <SnapshotRows rows={rows} label={t("Workspace overview")} caption={sample ? t("SAMPLE CONTENT") : t("WORKSPACE CONTENT")} />;
 }
 
-function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly caption?: string }) {
+function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly caption?: string; readonly campaign?: Pick<WorkspaceCanvasProps, "api" | "runtime"> }) {
   return props.rows.length === 0 ? null : <>
-    {props.label && <div className="section-heading"><h2>{props.label}</h2>{props.caption && <span className="muted">{props.caption}</span>}</div>}<div className="canvas-grid">{props.rows.map(renderRow)}</div>
+    {props.label && <div className="section-heading"><h2>{props.label}</h2>{props.caption && <span className="muted">{props.caption}</span>}</div>}<div className="canvas-grid">{renderRows(props)}</div>
   </>;
 }
 function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
@@ -80,6 +83,15 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
   }
 }
 function renderMetric(metric: StudioMetric) { return <article key={metric.label} className="metric-card" {...agentHandle({ handle: 'overview-metric-' + agentHandleSegment({ value: metric.label }) }, { label: metric.label, role: 'region' })}><span>{metric.label}</span><strong>{metric.value}</strong><p>{metric.detail}</p></article>; }
-function renderRow(row: StudioRow) { return <article key={row.id} className="canvas-card"><div className="canvas-card-body"><span className="row-status">{row.status}</span><h3>{row.title}</h3><p>{row.detail}</p></div></article>; }
+function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?: Pick<WorkspaceCanvasProps, "api" | "runtime"> }) {
+  const cards: ReactElement[] = [];
+  for (const row of rows) {
+    cards.push(<article key={row.id} className="canvas-card"><div className="canvas-card-body"><span className="row-status">{row.status}</span>
+      <h3>{row.title}</h3><p>{row.detail}</p>
+      {campaign && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} {...campaign} campaignId={row.id} deploymentOperationId={row.deploymentOperationId} />}
+    </div></article>);
+  }
+  return cards;
+}
 
 function renderLaunch(props: CampaignLaunchReviewProps) { return <CampaignLaunchReview key={props.operationId} {...props} />; }

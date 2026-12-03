@@ -2,7 +2,7 @@ import { createSqliteFixture } from "@open-marketing/om-db/testing";
 import { readFileSync } from "node:fs";
 import type { Outcome, CallContext, ClockPort, IdPort, ConfirmationCard, GenerationCostQuote } from "@open-marketing/contracts";
 import { createMemorySafetyRepo, createSqlSafetyRepo, createMemoryConfirmationExchange, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from "../index.js";
-import type { AdSpendCapSettings, ApprovalAnswer, SafetyRepoPort, EffectRequest, FrozenDispatchRequest, FrozenGenerationRequest, VerifiedStopFixture, SafetyService, PlatformLimitEvidence } from "../index.js";
+import type { AdSpendCapSettings, ApprovalAnswer, SafetyRepoPort, EffectRequest, FrozenDispatchRequest, FrozenGenerationRequest, VerifiedStopFixture, SafetyService, PlatformLimitEvidence, PlatformLimitEvidencePort } from "../index.js";
 export const context: CallContext = { scope: { ownerId: "owner", workspaceId: "workspace" }, principal: { kind: "owner", ownerId: "owner" }, correlationId: "correlation", traceId: "trace", runId: "run" };
 export const approver = { kind: "local_token" as const, ownerId: context.scope.ownerId, deviceId: "fixture-device", tokenId: "fixture-token-reference" };
 export const otherContext: CallContext = { ...context, scope: { ownerId: "other", workspaceId: "workspace" }, principal: { kind: "owner", ownerId: "other" } };
@@ -71,10 +71,10 @@ export function createHarness(required: { backend: "memory" | "sql"; now?: numbe
  const confirmations = createMemoryConfirmationExchange(time);
  const locks = createMemoryAccountDispatchLock(time);
  const audit = createMemorySafetyAudit({});
- function service(input: { requests?: readonly EffectRequest[]; evidence?: PlatformLimitEvidence[]; stops?: VerifiedStopFixture[]; policyAllowed?: boolean; auditFail?: boolean } = {}): SafetyService {
+ function service(input: { requests?: readonly EffectRequest[]; evidence?: PlatformLimitEvidence[]; stops?: VerifiedStopFixture[]; policyAllowed?: boolean; auditFail?: boolean; activation?: PlatformLimitEvidencePort["activation"] } = {}): SafetyService {
   const requests = input.requests ?? [spendRequest({ now: time.clock.now({}) })];
   const quotes = requests.filter(request => request.generation).map(request => ({ scope: context.scope, ...request.generation!, pluginDigest: request.pluginDigest, schemaFingerprint: request.schemaFingerprint }));
-  return createSafetyService({ repo, confirmations, accountLocks: locks, audit: input.auditFail ? createMemorySafetyAudit({ fail: true }) : audit, clock: time.clock, ids: time.ids, policy: createMemorySpendPolicy({ allowed: input.policyAllowed }), effects: createMemoryVerifiedEffectResolver({ effects: requests.map(request => ({ scope: context.scope, request, envelope: request.envelope })), quotes, stops: input.stops }), platformLimits: createMemoryPlatformLimitEvidence({ evidence: (input.evidence ?? [capEvidence({ now: time.clock.now({}) })]).map(evidence => ({ scope: context.scope, evidence })) }) }, { haltServiceId: "halt-worker", costServiceId: "cost-observer" });
+  return createSafetyService({ repo, confirmations, accountLocks: locks, audit: input.auditFail ? createMemorySafetyAudit({ fail: true }) : audit, clock: time.clock, ids: time.ids, policy: createMemorySpendPolicy({ allowed: input.policyAllowed }), effects: createMemoryVerifiedEffectResolver({ effects: requests.map(request => ({ scope: context.scope, request, envelope: request.envelope })), quotes, stops: input.stops }), platformLimits: { ...createMemoryPlatformLimitEvidence({ evidence: (input.evidence ?? [capEvidence({ now: time.clock.now({}) })]).map(evidence => ({ scope: context.scope, evidence })) }), activation: input.activation } }, { haltServiceId: "halt-worker", costServiceId: "cost-observer" });
  }
  return { time, repo, confirmations, locks, audit, service, sqlite, close() { sqlite?.close(); } };
 }

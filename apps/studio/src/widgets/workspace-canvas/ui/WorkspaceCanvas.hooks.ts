@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { humanizeSkillCategory, useI18n, useT } from "@jini-ai/ui";
 import { z } from "zod";
+import { campaignActivationName } from "@open-marketing/contracts";
 import { isSafeUiValue } from "../../../shared/api/index.js";
 import type { ConfirmationCard, Money, NavigationTarget } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioSnapshot, StudioRuntime, StudioMetric, StudioRow } from "../../../shared/api/index.js";
@@ -99,7 +100,7 @@ function retainDeployments(required: { current: readonly ConfirmationCard[]; ret
   const known = new Map(required.retained.map(item => [item.operationId, item]));
   let changed = false;
   for (const card of required.current) {
-    if (card.arguments.tool !== 'om_campaign_deploy_paused') continue;
+    if (card.arguments.tool !== 'om_campaign_deploy_paused' && card.arguments.tool !== campaignActivationName) continue;
     if (known.get(card.operationId)?.cardId === card.cardId) continue;
     known.set(card.operationId, { cardId: card.cardId, operationId: card.operationId }); changed = true;
   }
@@ -162,6 +163,7 @@ function operationsView(required: Copy & { area: Pages["operations"] }): Operati
   const { locale, t } = required;
   return { ...required.area, reports: required.area.reports.map(item => ({ ...item, sourceText: t(sourceLabels[item.source]), cacText: item.cac === null ? t("Unavailable") : formatMoney({ locale, t, money: item.cac }), restatementText: item.restates ? t("Restates {id}", { id: item.restates }) : t("No restatement recorded") })) };
 }
+const activationStatus = { active: 'Configured active · delivery unconfirmed', unchanged: 'Confirmed unchanged', unknown: 'Unknown · reconciling' };
 const operationStatusText = { pending: 'Awaiting server outcome', cancelled: 'Cancelled', interrupted: 'Interrupted · request a fresh review',
   failed: 'Deployment failed · previous references retained', unknown: 'Unknown · reconciling' };
 const referenceSchema = z.union([z.array(z.string().min(1).max(256)).max(500), z.record(z.string().max(256), z.string().min(1).max(256)).refine(value => Object.keys(value).length <= 500)]);
@@ -217,6 +219,8 @@ export function useCampaignOutcome(required: { operationId: string | null; api: 
   const lock = useRef(false);
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; return () => active.abort(); }, [required.runtime]);
   const accept = (input: { output: unknown }): void => {
+    const activation = z.object({ status: z.enum(['active', 'unchanged', 'unknown']), operationId: z.string() }).safeParse(input.output);
+    if (activation.success && activation.data.operationId === required.operationId) { setStatus(activationStatus[activation.data.status]); return; }
     const result = parseLaunchOutcomes({ input: input.output });
     if (!result) { setStatus('Deployment evidence unavailable · reconcile before any further action'); return; }
     setRows(result.rows); setStatus(result.status);
@@ -232,7 +236,7 @@ export function useCampaignOutcome(required: { operationId: string | null; api: 
       if (signal?.aborted) return;
       if (!result?.ok) { setStatus('Outcome unavailable · previous references retained; reconcile before another launch'); return; }
       if (result.value.status === 'completed') { accept({ output: result.value.output }); return; }
-      setStatus(operationStatusText[result.value.status]);
+      setStatus(result.value.status === "failed" ? result.value.error.message : operationStatusText[result.value.status]);
     } catch { if (!signal?.aborted) setStatus('Outcome unavailable · previous references retained'); }
     finally { lock.current = false; if (!signal?.aborted) setBusy(false); }
   };

@@ -1,5 +1,6 @@
 import { boundedJsonSchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
+import { activationOutcomeUnknown } from '../composition/campaign-activation-jobs.js';
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
 import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
@@ -48,19 +49,19 @@ export function createToolInvocation(required: {
                 correlationId: operation.context.correlationId, traceId: operation.context.traceId };
             if (input.definition.preflight && !await checkPreflight({ ...input, context })) return;
             const result = await invokeDefinition({ ...input, context });
-            settleInvocation({ ...input, result });
+            settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
         } catch {
             settleInvocation({ ...input, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });
         } finally { await persist({ operation }); operation.executing = false; }
     }
-    function settleInvocation(input: { operation: Operation; definition: OmToolDefinition; result: Outcome<unknown> }): void {
+    function settleInvocation(input: { operation: Operation; definition: OmToolDefinition; result: Outcome<unknown>; activationRefusal?: boolean }): void {
         const { operation, result } = input;
         if (operation.state.status !== 'pending') return;
         const parsed = result.ok ? parseBoundary({ schema: toolOutputSchema, input: result.value }) : result;
         const operationId = operation.call.operationId;
         if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
         const mediaImport = operation.call.name === 'om_media_import' || operation.call.name === 'media_import_from_url';
-        const refused = parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
+        const refused = input.activationRefusal || parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
             || (mediaImport && mediaIngressRefusals.has(parsed.error.code + ':' + parsed.error.message));
         operation.state = refused || (operation.policy === 'read' && !result.ok)
             ? { status: 'failed', operationId, error: parsed.error } : unknownState({ operation, error: parsed.error });

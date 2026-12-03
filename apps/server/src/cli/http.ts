@@ -10,7 +10,7 @@ import type { AppError, Locale, Outcome } from "@open-marketing/contracts";
 import { leadSchema } from '../lead-route-schema.js';
 
 const campaign = z.strictObject({
-  id: idSchema, title: z.string().max(200), detail: z.string().max(1024), status: z.string().max(100),
+  id: idSchema, title: z.string().max(200), detail: z.string().max(1024), status: z.string().max(100), deploymentOperationId: idSchema.optional(),
 });
 const campaignsPage = z.strictObject({ items: z.array(campaign).max(100), cursor: idSchema.nullable() });
 const approvalsPage = z.strictObject({ items: z.array(confirmationCardSchema).max(100), cursor: idSchema.nullable() });

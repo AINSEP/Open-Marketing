@@ -9,7 +9,7 @@ export type BrowserCommand =
   | { kind: 'backend'; body: { backendPluginId: string | null; values?: Record<string, string> } }
   | { kind: 'handoff'; body: { tabId: string; op: 'take_over' } };
 
-export interface StudioRow { readonly id: string; readonly title: string; readonly detail: string; readonly status: string }
+export interface StudioRow { readonly id: string; readonly title: string; readonly detail: string; readonly status: string; readonly deploymentOperationId?: string }
 export interface StudioMetric { readonly label: string; readonly value: string; readonly detail: string }
 export interface StudioSnapshot {
   readonly workspace: string;

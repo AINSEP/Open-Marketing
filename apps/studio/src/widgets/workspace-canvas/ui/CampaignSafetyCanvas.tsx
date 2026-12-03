@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import { useCampaignActivation, type CampaignActivationProps } from "./CampaignActivation.hooks.js";
 import { useCampaignOutcome } from "./WorkspaceCanvas.hooks.js";
 import type { LaunchOutcomeRow } from "./WorkspaceCanvas.hooks.js";
 import type { ReactElement } from "react";
@@ -99,3 +100,18 @@ export function CampaignLaunchReview(props: CampaignLaunchReviewProps): ReactEle
   </section>;
 }
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
+
+/** The button requests server review. The shared card supplies the owner controls. */
+export function CampaignLaunchAction(props: CampaignActivationProps) {
+  const t = useT();
+  const launch = useCampaignActivation(props);
+  const outcome = useCampaignOutcome({ ...props, operationId: launch.operationId });
+  return <div className="integration-actions">
+    <button type="button" onClick={launch.review} disabled={launch.busy || !!launch.operationId}>{t("Review launch")}</button>
+    {launch.card && <ApprovalCard key={launch.card.cardId} card={launch.card} api={props.api} runtime={props.runtime} sample={false} onDecision={outcome.refresh} />}
+    {launch.error && <p role="status">{launch.error}</p>}
+    {outcome.available && <><p role="status">{outcome.status}</p>
+      <button type="button" onClick={outcome.refresh} disabled={outcome.busy}>{t("Refresh launch outcome")}</button>
+      <button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>{t("Reconcile deployment (read only)")}</button></>}
+  </div>;
+}

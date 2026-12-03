@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import type { ApprovalResponse, ConfirmationCard } from "@open-marketing/contracts";
+import { campaignActivationName, type ApprovalResponse, type ConfirmationCard } from "@open-marketing/contracts";
 import type { StudioApiPort } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { approvalTitle, useApprovalText } from '../model/approval-text.js';
@@ -10,7 +10,9 @@ export interface ApprovalButton { readonly choice: ApprovalResponse["choice"]; r
 /** Keep deadline/submission effects out of markup; a synchronous ref prevents double-click writes. */
 export function useApprovalCard(required: ApprovalCardProps) {
   const t = useApprovalText();
-  const labels = { allow: required.allowLabel ?? t("Allow"), allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
+  const activation = required.card.arguments.tool === campaignActivationName;
+  const humanOnly = required.humanOnly || activation;
+  const labels = { allow: required.allowLabel ?? (activation ? t("Approve and launch") : t("Allow")), allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
   const parsed = useMemo(() => readApprovalCard({ input: required.card }), [required.card]);
   const [status, setStatus] = useState("pending");
   const locked = useRef(false);
@@ -44,7 +46,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
     required.onDecision?.({ recorded: result.ok });
     // An unknown write outcome is reconciled through a fresh server card, never blindly retried.
   };
-  const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], onClick: async event => { if (!required.humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
+  const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
   const expired = parsed.ok && now >= parsed.value.expiresAt;
   return {
     valid: parsed.ok, buttons, title: parsed.ok ? approvalTitle({ classification: parsed.value.classification, t }) : t('Card cannot be displayed'),

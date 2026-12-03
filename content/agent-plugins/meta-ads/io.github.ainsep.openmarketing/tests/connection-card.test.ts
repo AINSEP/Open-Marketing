@@ -20,7 +20,7 @@ describe('Meta first-token connection card', () => {
     expect(declarations.admitted).toBe(true);
     expect(declarations.capabilities).toEqual(extension.capabilities);
     const expected = ['campaign.create-paused.v1', 'campaign.activate-exact.v1', 'campaign.cut.v1', 'campaign.stop-only.v1',
-      'campaign.limit-readback.v1', 'accounts.discover.v1', 'token.access.v1', 'instagram.accounts.v1',
+      'campaign.activation-evidence.v1', 'accounts.discover.v1', 'token.access.v1', 'instagram.accounts.v1',
       'report.metrics.v1', 'campaign.status.v1', 'setup.check.v1'];
     const envelopes: ReturnType<typeof capabilityEnvelopeSchema.parse>[] = extension.capabilities.map((row: Record<string, unknown>) => capabilityEnvelopeSchema.parse({ ...row, pluginDigest }));
     expect(envelopes.filter(row => row.admitted).map(row => row.capabilityId)).toEqual(expected);

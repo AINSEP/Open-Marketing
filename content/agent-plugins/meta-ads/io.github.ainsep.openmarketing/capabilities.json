@@ -16,7 +16,7 @@
       "capabilityId": "campaign.activate-exact.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "13a77f7068d61c623f7edf1b90d89f661f4c144b4a29c69619e64a9718a85119",
+      "schemaFingerprint": "ee5fc50d566cd3254d97bb39d84ee50c4ba94a090587a95ca1195f5d68d1231f",
       "admitted": true,
       "effects": [
         "ad_spend"
@@ -26,7 +26,7 @@
       "capabilityId": "campaign.cut.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "13a77f7068d61c623f7edf1b90d89f661f4c144b4a29c69619e64a9718a85119",
+      "schemaFingerprint": "ee5fc50d566cd3254d97bb39d84ee50c4ba94a090587a95ca1195f5d68d1231f",
       "admitted": true,
       "effects": [
         "write"
@@ -36,17 +36,17 @@
       "capabilityId": "campaign.stop-only.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "13a77f7068d61c623f7edf1b90d89f661f4c144b4a29c69619e64a9718a85119",
+      "schemaFingerprint": "ee5fc50d566cd3254d97bb39d84ee50c4ba94a090587a95ca1195f5d68d1231f",
       "admitted": true,
       "effects": [
         "halt_stop"
       ]
     },
     {
-      "capabilityId": "campaign.limit-readback.v1",
+      "capabilityId": "campaign.activation-evidence.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "13a77f7068d61c623f7edf1b90d89f661f4c144b4a29c69619e64a9718a85119",
+      "schemaFingerprint": "3d0d2ebfcc73db26cdcfce3ac36bb873521e9b5f6e5a6793277e767b4447ca97",
       "admitted": true,
       "effects": [
         "read"
@@ -136,7 +136,7 @@
       "capabilityId": "report.metrics.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "8efd08369be21286ea83383a518885b27b6ae535ffb1f82bcacc0af4d79939de",
+      "schemaFingerprint": "85dc01c08ec017255c42d5232cbfc53c87508571cab6bcf11297fbc401469197",
       "admitted": true,
       "effects": [
         "read"
@@ -146,7 +146,7 @@
       "capabilityId": "campaign.status.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "8efd08369be21286ea83383a518885b27b6ae535ffb1f82bcacc0af4d79939de",
+      "schemaFingerprint": "85dc01c08ec017255c42d5232cbfc53c87508571cab6bcf11297fbc401469197",
       "admitted": true,
       "effects": [
         "read"
@@ -156,7 +156,7 @@
       "capabilityId": "tracking.tag.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "8efd08369be21286ea83383a518885b27b6ae535ffb1f82bcacc0af4d79939de",
+      "schemaFingerprint": "85dc01c08ec017255c42d5232cbfc53c87508571cab6bcf11297fbc401469197",
       "admitted": false,
       "effects": [
         "read"

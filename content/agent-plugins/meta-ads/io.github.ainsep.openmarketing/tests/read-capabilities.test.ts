@@ -351,8 +351,8 @@ it("canonical factory is inert, exposes catalog keys and binds shared credential
   };
   const reads = factory(dependencies);
   expect(accesses).toBe(0); expect(fixture.urls).toEqual([]);
-  expect(Object.keys(reads).sort()).toEqual(["audience.member.add.v1", "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1",
-    "campaign.limit-readback.v1", "campaign.status.v1", "report.metrics.v1", "tracking.tag.v1"]);
+  expect(Object.keys(reads).sort()).toEqual(["audience.member.add.v1", "campaign.activate-exact.v1", "campaign.activation-evidence.v1", "campaign.cut.v1", "campaign.halt-stop.v1",
+    "campaign.status.v1", "report.metrics.v1", "tracking.tag.v1"]);
   const controller = new AbortController();
   const report = reads["report.metrics.v1"]!;
   const batch = value({ outcome: await report({ context, connection, input: { grain: "account", days } }, { signal: controller.signal }) });

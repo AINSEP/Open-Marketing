@@ -1,17 +1,23 @@
 import type { Outcome, CallContext, CallOptions, Scope, Money, ConfirmationCard, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, ServiceContext } from "@open-marketing/contracts";
 /** Frozen arguments and trusted implementation fingerprints for one operation. */
 export type CampaignConstituent = { readonly envelope: EffectEnvelope; readonly arguments: Readonly<Record<string, unknown>>; readonly pluginDigest: string; readonly schemaFingerprint: string };
-export type EffectRequest = CampaignConstituent & { readonly pausedCampaignCalls?: readonly CampaignConstituent[]; readonly operationScope?: string; readonly generation?: { readonly request: FrozenGenerationRequest; readonly quote: GenerationCostQuote } };
+export type EffectRequest = CampaignConstituent & { readonly activation?: { readonly pluginId: string; readonly reviewedRoom: Money }; readonly pausedCampaignCalls?: readonly CampaignConstituent[]; readonly operationScope?: string; readonly generation?: { readonly request: FrozenGenerationRequest; readonly quote: GenerationCostQuote } };
 /** A constituent references one position in one exact owning campaign card; never a grant. */
 export type FrozenDispatchRequest = EffectRequest & { readonly approvalId: string; readonly policyRevision: number; readonly campaignApproval?: { readonly operationId: string; readonly argumentsDigest: string; readonly index: number } };
 /** Evidence of admission, not an egress bypass: use withDispatch at the server boundary. */
-export type DispatchPermit = { readonly operationId: string; readonly argumentsDigest: string; readonly approvalId: string; readonly expiresAt: number; readonly reservationId: string };
+export type DispatchPermit = { readonly operationId: string; readonly argumentsDigest: string; readonly approvalId: string; readonly expiresAt: number; readonly reservationId: string; readonly accountCommitmentMinor?: number };
 export type HaltReceipt = { readonly haltId: string; readonly adAccountId: string; readonly epoch: number; readonly remoteStatus: "pending" | "stopped" | "partial" | "unknown" };
 export type FrozenGenerationRequest = { readonly operationId: string; readonly connectionId: string; readonly argumentsDigest: string; readonly configurationDigest: string };
 export type PlatformLimitEvidence = { readonly evidenceId: string; readonly accountId: string; readonly amount: Money; readonly window: { readonly start: number; readonly end: number }; readonly observedAt: number; readonly semantics: "hard_limit" | "average_budget" | "maximum_billed"; readonly pluginDigest: string };
+export type ActivationLimitEvidence = {
+ readonly evidenceId: string; readonly accountId: string; readonly connectionId: string; readonly pluginId: string;
+ readonly pluginDigest: string; readonly schemaFingerprint: string; readonly timezone: string;
+ readonly coverage: NonNullable<EffectEnvelope["moneyExposure"]>["window"]; readonly dailyCeiling: Money; readonly flightCeiling: Money;
+ readonly accountLimit: { readonly scope: "account"; readonly semantics: "resettable_cumulative"; readonly cap: Money; readonly room: Money; readonly observedAt: number };
+};
 export type SafetySnapshot = { readonly scope: Scope; readonly revision: number; readonly halted: boolean; readonly reserved: Money; readonly settled: Money };
 /** Repo receives verified admission separately from caller-controlled arguments. */
-export type DispatchAdmission = { readonly maximum: Money | null; readonly window: { readonly start: number; readonly end: number } | null; readonly expiresAt: number };
+export type DispatchAdmission = { readonly maximum: Money | null; readonly window: { readonly start: number; readonly end: number } | null; readonly expiresAt: number; readonly cumulativePluginId?: string };
 /** Active owner authorization for one connection and account. */
 export type CutMandate = { readonly connectionId: string; readonly accountId: string; readonly granted: boolean; readonly updatedAt: number };
 export type AdSpendCap = { readonly daily: Money; readonly monthly: Money; readonly revision: number };

@@ -1,4 +1,4 @@
-import { approvalResponseSchema, approverRefSchema, callContextSchema, parseBoundary, toolCallSchema,
+import { campaignActivationName, approvalResponseSchema, approverRefSchema, callContextSchema, parseBoundary, toolCallSchema,
     type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolResult, type ObserverPort, type WatchMessage } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { browserControlPolicy } from '../browser-tools.js';
@@ -71,6 +71,8 @@ export function createOmTools(required: Dependencies): OmTools {
         const authority = admitted(input);
         if (!authority.ok) return authority;
         const definition = found.value.find(tool => tool.name === parsed.value.name);
+        if (!definition && parsed.value.name === campaignActivationName)
+            return localFailure({ code: 'unavailable', message: 'Campaign activation is unavailable without an eligible host and verified provider spending cap' });
         if (!definition) return localFailure({ code: 'not_implemented', message: 'Tool is not connected. Search the catalog for available tools.' });
         await releaseRevokedRuns();
         const digest = digestArguments({ arguments: parsed.value });
@@ -94,14 +96,16 @@ export function createOmTools(required: Dependencies): OmTools {
         if (prior) return replay({ ...input, prior });
         if (!await persist({ operation })) return resultOf({ operation });
         const prepared = await prepareFinancial({ operation, definition, signal: input.signal });
-        if (!prepared.ok) {
-            if (operation.state.status === 'pending') operation.state = unknownState({ operation, error: prepared.error });
-            await persist({ operation });
-            return prepared;
-        }
+        if (!prepared.ok) return failPreparation({ operation, definition, prepared });
         if (!(await retain({ operation })).ok) { operation.state = unknownState({ operation,
             error: { code: 'limit_exceeded', message: 'Prepared financial request exceeds operation retention limit' } }); await persist({ operation }); return resultOf({ operation }); }
         return dispatchPrepared({ ...input, operation });
+    }
+    async function failPreparation({ operation, definition, prepared }: { operation: Operation; definition: OmToolDefinition; prepared: Extract<Outcome<void>, { ok: false }> }) {
+        if (operation.state.status === 'pending') operation.state = definition.activationDispatch
+            ? { status: 'failed', operationId: operation.call.operationId, error: prepared.error } : unknownState({ operation, error: prepared.error });
+        await persist({ operation });
+        return prepared;
     }
     async function dispatchPrepared(input: Prepared): Promise<Outcome<ToolResult>> {
         if (input.operation.state.status !== 'pending') return resultOf(input);

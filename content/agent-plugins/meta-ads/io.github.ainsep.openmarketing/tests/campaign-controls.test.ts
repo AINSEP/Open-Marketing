@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { CapabilityInput, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { createCapabilities } from "../src/index.js";
@@ -8,20 +7,29 @@ import { clock, context, now, observer, pluginDigest } from "./fixtures.js";
 const connection = { connectionId: "connection", accountId: "123" };
 const call = { context, connection };
 const configuration = { ...connection, scope: context.scope, pluginDigest, settings: {} };
-const activate = { operationId: "activate", entityIds: ["456", "458", "457"], maxDailyBudgetMinor: 1000 };
+const selection = { campaignId: "456", entityIds: ["456", "458", "457"] };
+const activate = { ...selection, operationId: "activate", maxDailyBudgetMinor: 1000, minimumAccountRoomMinor: 5000 };
 const ack = { success: true };
 
-const campaign = { id: "456", account_id: connection.accountId, configured_status: "PAUSED", effective_status: "PAUSED" };
-const adSet = { ...campaign, id: "457", campaign_id: campaign.id, daily_budget: "1000" };
+const campaign = { id: "456", account_id: connection.accountId, configured_status: "PAUSED", effective_status: "PAUSED", spend_cap: "5000", can_use_spend_cap: true, is_budget_schedule_enabled: false, is_adset_budget_sharing_enabled: false };
+const adSet = { ...campaign, id: "457", campaign_id: campaign.id, daily_budget: "1000", start_time: new Date(now).toISOString(), end_time: new Date(now + 86400000).toISOString() };
 const ad = { ...campaign, id: "458", campaign_id: campaign.id, adset_id: adSet.id, effective_status: "CAMPAIGN_PAUSED" };
-const activationReads = [{ data: [campaign] }, { data: [adSet] }, { data: [ad] }];
+// Synthetic pinned Graph responses — pending owner sandbox verification.
+const account = { id: "act_123", currency: "USD", timezone_name: "UTC", spend_cap: "12500", amount_spent: "2500" };
+const activationReads = [{ data: [campaign] }, { data: [adSet] }, { data: [ad] }, account];
+async function reviewedActivation() {
+  const golden = fixture({ responses: activationReads });
+  const result = await golden.capabilities["campaign.activation-evidence.v1"]({ ...call, input: selection });
+  if (!result.ok) throw new Error(result.error.message);
+  return { ...activate, evidenceDigest: result.value.materialDigest };
+}
 const activeCampaign = { ...campaign, configured_status: "ACTIVE", effective_status: "ACTIVE" };
 const activeAdSet = { ...adSet, configured_status: "ACTIVE", effective_status: "ACTIVE" };
 const activeAd = { ...ad, configured_status: "ACTIVE", effective_status: "PENDING_REVIEW" };
 const pause = { operationId: "cut", entityId: ad.id, action: "pause" } as const;
 const lower = { operationId: "cut", entityId: adSet.id, action: "lower_daily_budget", dailyBudgetMinor: 900 } as const;
 
-function fixture(required: { responses: unknown[]; configuration?: PluginCapabilityDependencies["configuration"]; observedAt?: number }) {
+function fixture(required: { responses: unknown[]; configuration?: PluginCapabilityDependencies["configuration"]; observedAt?: number; unverified?: boolean }) {
   const requests: { method: string; path: string; parameters: string; body?: string }[] = [];
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, options) => {
     const url = new URL(String(input));
@@ -33,7 +41,7 @@ function fixture(required: { responses: unknown[]; configuration?: PluginCapabil
   });
   const access = vi.fn<PluginCapabilityDependencies["credentials"]["access"]>(async () => ({ ok: true, value: { accessToken: "fixture-token" } }));
   const capabilities = createCapabilities({ fetch, credentials: { access }, clock: required.observedAt === undefined ? clock : { now: () => required.observedAt! },
-    observer, wait: async () => ({ ok: true, value: undefined }), configuration: required.configuration ?? configuration });
+    observer, activationBillingProof: required.unverified ? undefined : "d".repeat(64), wait: async () => ({ ok: true, value: undefined }), configuration: required.configuration ?? configuration });
   return { capabilities, fetch, access, requests, writes: () => requests.filter(request => request.method === "POST").map(({ path, body }) => [path, body]) };
 }
 
@@ -45,8 +53,8 @@ function stopInput(required: { argumentsDigest?: string } = {}): CapabilityInput
 
 it("reads all activation targets before writing ads, ad sets, then the campaign", async () => {
   const f = fixture({ responses: [...activationReads, ack, ack, ack, activeCampaign, activeAd, activeAdSet] });
-  const result = await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: activate });
-  expect(f.requests.map(({ method }) => method)).toEqual(["GET", "GET", "GET", "POST", "POST", "POST", "GET", "GET", "GET"]);
+  const result = await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: await reviewedActivation() });
+  expect(f.requests.map(({ method }) => method)).toEqual(["GET", "GET", "GET", "GET", "POST", "POST", "POST", "GET", "GET", "GET"]);
   expect(f.requests.slice(0, 3).map(({ path }) => path)).toEqual(["/v26.0/act_123/campaigns", "/v26.0/act_123/adsets", "/v26.0/act_123/ads"]);
   expect(f.writes()).toEqual([["/v26.0/458", "status=ACTIVE"], ["/v26.0/457", "status=ACTIVE"], ["/v26.0/456", "status=ACTIVE"]]);
   expect(new URLSearchParams(f.requests[1].parameters).get("fields")).toContain("daily_budget");
@@ -61,22 +69,21 @@ it("reads all activation targets before writing ads, ad sets, then the campaign"
 it.each([
   ["a foreign entity", { data: [{ ...ad, account_id: "999" }] }, "forbidden"],
   ["an ad from another campaign", { data: [{ ...ad, campaign_id: "999" }] }, "forbidden"],
-  ["an ad outside the reviewed ad sets", { data: [{ ...ad, adset_id: "999" }] }, "conflict"],
-  ["an archived entity", { data: [{ ...ad, configured_status: "ARCHIVED" }] }, "conflict"],
-  ["a deleted entity", { data: [{ ...ad, configured_status: "DELETED" }] }, "conflict"],
-  ["a missing entity", { data: [] }, "conflict"],
-  ["an extra configured-active ad", { data: [ad, { ...ad, id: "999", configured_status: "ACTIVE" }] }, "conflict"],
+  ["an ad outside the reviewed ad sets", { data: [{ ...ad, adset_id: "999" }] }, "unavailable"],
+  ["an archived entity", { data: [{ ...ad, configured_status: "ARCHIVED" }] }, "unavailable"],
+  ["a deleted entity", { data: [{ ...ad, configured_status: "DELETED" }] }, "unavailable"],
+  ["a missing entity", { data: [] }, "unavailable"],
+  ["an extra configured-active ad", { data: [ad, { ...ad, id: "999", configured_status: "ACTIVE" }] }, "unavailable"],
   ["an unreviewed second page of ads", { data: [ad], paging: { next: "https://example.test/next" } }, "conflict"],
 ])("refuses activation with %s before any POST", async (_label, response, code) => {
-  const f = fixture({ responses: [activationReads[0], activationReads[1], response] });
-  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: activate })).toMatchObject({ ok: false, error: { code } });
-  expect(f.requests).toHaveLength(3);
+  const f = fixture({ responses: [activationReads[0], activationReads[1], response, account] });
+  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: await reviewedActivation() })).toMatchObject({ ok: false, error: { code } });
   expect(f.writes()).toEqual([]);
 });
 
-it.each(["1001", undefined])("refuses activation with unapproved ad set budget %s", async daily_budget => {
-  const f = fixture({ responses: [activationReads[0], { data: [{ ...adSet, daily_budget }] }, activationReads[2]] });
-  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: activate })).toMatchObject({ ok: false, error: { code: "conflict" } });
+it.each([["1001", "conflict"], [undefined, "unavailable"]] as const)("refuses activation with unapproved ad set budget %s", async (daily_budget, code) => {
+  const f = fixture({ responses: [activationReads[0], { data: [{ ...adSet, daily_budget }] }, activationReads[2], account] });
+  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: await reviewedActivation() })).toMatchObject({ ok: false, error: { code } });
   expect(f.writes()).toEqual([]);
 });
 
@@ -85,7 +92,7 @@ it.each([
   ["still configured paused", { ...ad, effective_status: "ACTIVE" }],
 ])("reports unknown when an activation readback is %s", async (_label, readback) => {
   const f = fixture({ responses: [...activationReads, ack, ack, ack, activeCampaign, readback, activeAdSet] });
-  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: activate })).toMatchObject({ ok: true, value: { status: "unknown" } });
+  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: await reviewedActivation() })).toMatchObject({ ok: true, value: { status: "unknown" } });
   expect(f.writes()).toHaveLength(3);
 });
 
@@ -137,7 +144,7 @@ it.each([
   ["a bad ACK", () => ({ success: false })],
 ] as const)("stops dispatch after %s on the first activation POST", async (_label, badAck) => {
   const f = fixture({ responses: [...activationReads, badAck()] });
-  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: activate })).toEqual({ ok: true, value: { status: "unknown", entities: [] } });
+  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: await reviewedActivation() })).toEqual({ ok: true, value: { status: "unknown", entities: [] } });
   expect(f.writes()).toEqual([["/v26.0/458", "status=ACTIVE"]]);
 });
 
@@ -148,53 +155,44 @@ it("returns unknown after a lost halt ACK without another POST", async () => {
   expect(f.writes()).toEqual([["/v26.0/456", "status=PAUSED"]]);
 });
 
-const limitAccount = { id: "act_123", currency: "USD", spend_cap: "12500", amount_spent: "2500" };
-function limitEvidenceId(required: { spendCap: string; currency: string }): string {
-  return createHash("sha256").update(JSON.stringify([connection.accountId, required.spendCap, required.currency])).digest("hex");
-}
+it("separates configured budget, billing ceilings and cumulative room across multiple sets", async () => {
+  const sets = { data: [adSet, { ...adSet, id: "459", daily_budget: "2000" }] };
+  const input = { ...selection, entityIds: [...selection.entityIds, "459"] };
+  const first = fixture({ responses: [activationReads[0], sets, activationReads[2], account] });
+  const later = fixture({ observedAt: now + 2000, responses: [activationReads[0], sets, activationReads[2], { ...account, amount_spent: "3500" }] });
+  const evidence = await first.capabilities["campaign.activation-evidence.v1"]({ ...call, input });
+  expect(evidence).toMatchObject({ ok: true, value: { configuredBudget: { minorUnits: 3000 }, dailyCeiling: { minorUnits: 5000 },
+    flightCeiling: { minorUnits: 5000 }, coverage: { start: now, end: now + 86400000 }, accountLimit: { semantics: "resettable_cumulative",
+      cap: { minorUnits: 12500 }, room: { minorUnits: 10000 }, observedAt: now } } });
+  expect(await later.capabilities["campaign.activation-evidence.v1"]({ ...call, input })).toMatchObject({ ok: true, value: {
+    materialDigest: evidence.ok && evidence.value.materialDigest, coverage: { start: now, end: now + 86400000 },
+    accountLimit: { room: { minorUnits: 9000 }, observedAt: now + 2000 } } });
+});
 
-it.each([undefined, "0"])("explains how to configure a missing account limit (%s)", async spend_cap => {
-  const f = fixture({ responses: [{ ...limitAccount, spend_cap }] });
-  expect(await f.capabilities["campaign.limit-readback.v1"]({ ...call, input: {} })).toMatchObject({
-    ok: false, error: { code: "unavailable", message: "Set an account spending limit in Meta Ads Manager before activating" },
-  });
+it.each([undefined, "0", "999999999999999999"])("refuses an unprovable campaign cap (%s) before POST", async spend_cap => {
+  const f = fixture({ responses: [{ data: [{ ...campaign, spend_cap }] }, ...activationReads.slice(1)] });
+  expect((await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: await reviewedActivation() })).ok).toBe(false);
   expect(f.writes()).toEqual([]);
 });
 
-it.each([["USD", "12500", "2500", 10000], ["JPY", "125", "25", 100], ["HUF", "125", "25", 10000]] as const)(
-  "reads the remaining %s account limit in OM minor units", async (currency, spend_cap, amount_spent, minorUnits) => {
-    const f = fixture({ responses: [{ ...limitAccount, currency, spend_cap, amount_spent }] });
-    expect(await f.capabilities["campaign.limit-readback.v1"]({ ...call, input: {} })).toEqual({ ok: true, value: {
-      evidenceId: limitEvidenceId({ spendCap: spend_cap, currency }), amount: { currency, minorUnits },
-      semantics: "hard_limit", observedAt: now, window: { start: now, end: now + 400 * 86400000 },
-    } });
-    expect(f.requests).toMatchObject([{ method: "GET", path: "/v26.0/act_123" }]);
-  },
-);
-
-it("keeps limit evidence stable when spend and observation time change", async () => {
-  const first = fixture({ responses: [limitAccount] });
-  const next = fixture({ responses: [{ ...limitAccount, amount_spent: "3500" }], observedAt: now + 2000 });
-  const result = await first.capabilities["campaign.limit-readback.v1"]({ ...call, input: {} });
-  const evidenceId = limitEvidenceId({ spendCap: "12500", currency: "USD" });
-  expect(result).toMatchObject({ ok: true, value: { evidenceId, observedAt: now } });
-  expect(await next.capabilities["campaign.limit-readback.v1"]({ ...call, input: {} })).toMatchObject({
-    ok: true, value: { evidenceId, observedAt: now + 2000, amount: { minorUnits: 9000, currency: "USD" } },
-  });
-});
-
-it("refuses exhausted account limits", async () => {
-  const f = fixture({ responses: [{ ...limitAccount, amount_spent: "12500" }] });
-  expect(await f.capabilities["campaign.limit-readback.v1"]({ ...call, input: {} })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+it("denies the legacy activation shape, an unverified billing case and schedule drift before writes", async () => {
+  const unverified = fixture({ responses: [], unverified: true });
+  expect((await unverified.capabilities["campaign.activate-exact.v1"]({ ...call, input: await reviewedActivation() })).ok).toBe(false);
+  expect(unverified.fetch).not.toHaveBeenCalled();
+  const f = fixture({ responses: [activationReads[0], { data: [{ ...adSet, end_time: new Date(now + 3600000).toISOString() }] }, ...activationReads.slice(2)] });
+  expect((await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: { ...activate, evidenceDigest: "" } })).ok).toBe(false);
+  expect(f.fetch).not.toHaveBeenCalled();
+  expect((await f.capabilities["campaign.activate-exact.v1"]({ ...call, input: await reviewedActivation() })).ok).toBe(false);
+  expect(f.writes()).toEqual([]);
 });
 
 it("returns typed configuration failures from all four handlers before I/O", async () => {
   const f = fixture({ configuration: { ...configuration, pluginDigest: "invalid" }, responses: [] });
   const results = await Promise.all([
-    f.capabilities["campaign.activate-exact.v1"]({ ...call, input: activate }),
+    f.capabilities["campaign.activate-exact.v1"]({ ...call, input: await reviewedActivation() }),
     f.capabilities["campaign.cut.v1"]({ ...call, input: pause }),
     f.capabilities["campaign.halt-stop.v1"]({ ...call, input: stopInput() }),
-    f.capabilities["campaign.limit-readback.v1"]({ ...call, input: {} }),
+    f.capabilities["campaign.activation-evidence.v1"]({ ...call, input: selection }),
   ]);
   for (const result of results) expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
   expect(f.access).not.toHaveBeenCalled();

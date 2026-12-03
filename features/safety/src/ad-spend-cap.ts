@@ -7,10 +7,10 @@ import { failure, success } from "./rules.js";
 const DAY_MS = 86_400_000;
 const LAST_DATE_MS = 8_640_000_000_000_000;
 type Exposure = NonNullable<EffectEnvelope["moneyExposure"]>;
-type Reservations = readonly Pick<ReservationRecord, "amount" | "window">[];
+type Reservations = readonly (Pick<ReservationRecord, "amount" | "window"> & Partial<Pick<ReservationRecord, "request">>)[];
 type Accounting = { reservations: Reservations; timezone: string; now: number };
 type DayRange = { first: number; last: number };
-type Flight = DayRange & { share: bigint; currency: string };
+type Flight = DayRange & { share: bigint; ceiling?: bigint; currency: string };
 type Period = "daily" | "monthly";
 type Denial = { allowed: false; period: Period; remaining: number; needed: number; message: string };
 
@@ -26,7 +26,7 @@ function monthAt(required: { day: number }): DayRange {
  return { first: required.day - date.getUTCDate() + 1, last: Number.isFinite(next) ? next / DAY_MS - 1 : LAST_DATE_MS / DAY_MS };
 }
 
-/** Flights are half-open. Elapsed 24-hour units determine the share, and local days determine its allocation. */
+/** Flights are half-open. Use an evidenced daily ceiling when present, or the legacy elapsed-day share. */
 function flightFor(required: { exposure: Exposure; timezone: string }): Flight | null {
  const { start, end } = required.exposure.window;
  if (start < 0 || end <= start || end - 1 > LAST_DATE_MS) return null;
@@ -34,14 +34,15 @@ function flightFor(required: { exposure: Exposure; timezone: string }): Flight |
  const last = dayAt({ now: end - 1, timezone: required.timezone });
  if (!Number.isFinite(first) || !Number.isFinite(last)) return null;
  const days = Math.max(1, Math.ceil((end - start) / DAY_MS));
- return { first: Math.min(first, last), last: Math.max(first, last), share: BigInt(Math.ceil(required.exposure.amount.minorUnits / days)), currency: required.exposure.amount.currency };
+ return { first: Math.min(first, last), last: Math.max(first, last), share: BigInt(required.exposure.dailyCeiling?.minorUnits ?? Math.ceil(required.exposure.amount.minorUnits / days)),
+  ceiling: required.exposure.dailyCeiling && BigInt(required.exposure.amount.minorUnits), currency: required.exposure.amount.currency };
 }
 
 function reservedFlights(required: { reservations: Reservations; timezone: string }): Flight[] | null {
  const flights: Flight[] = [];
- for (const { amount, window } of required.reservations) {
+ for (const { amount, window, request } of required.reservations) {
   if (!amount || !window) continue;
-  const flight = flightFor({ exposure: { amount, window }, timezone: required.timezone });
+  const flight = flightFor({ exposure: { amount, window, dailyCeiling: request?.envelope.moneyExposure?.dailyCeiling }, timezone: required.timezone });
   if (!flight) return null;
   flights.push(flight);
  }
@@ -53,13 +54,18 @@ function overlapDays(required: { flight: DayRange; range: DayRange }): number {
  return Math.max(0, Math.min(flight.last, range.last) - Math.max(flight.first, range.first) + 1);
 }
 
+function periodExposure({ flight, days }: { flight: Flight; days: number }): bigint {
+ const amount = flight.share * BigInt(days);
+ return flight.ceiling !== undefined && amount > flight.ceiling ? flight.ceiling : amount;
+}
+
 function reservedUsage(required: { flights: readonly Flight[]; range: DayRange; currency: string }): bigint | null {
  let used = 0n;
  for (const flight of required.flights) {
   const days = overlapDays({ flight, range: required.range });
   if (days === 0) continue;
   if (flight.currency !== required.currency) return null;
-  used += flight.share * BigInt(days);
+  used += periodExposure({ flight, days });
  }
  return used;
 }
@@ -74,7 +80,7 @@ function formatAmount(required: { amount: bigint; currency: string }): string {
 function checkPeriod(required: { flights: readonly Flight[]; candidate: Flight; range: DayRange; limit: Money; period: Period }): Denial | null {
  const { flights, candidate, range, limit, period } = required;
  const currency = limit.currency;
- const needed = candidate.share * BigInt(overlapDays({ flight: candidate, range }));
+ const needed = periodExposure({ flight: candidate, days: overlapDays({ flight: candidate, range }) });
  const used = reservedUsage({ flights, range, currency });
  const room = BigInt(limit.minorUnits) - (used ?? 0n);
  if (used !== null && needed <= room) return null;
