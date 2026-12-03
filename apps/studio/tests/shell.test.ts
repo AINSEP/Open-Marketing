@@ -139,6 +139,7 @@ it("refreshes the open add-on view on reattachment and preserves the search and 
 });
 
 it("stacks the package inspector at narrow widths and keeps the code pane independently scrollable", () => {
+  mountShellStyles();
   const style = document.querySelector<HTMLStyleElement>("style[data-shell-fixture]")!;
   const rules = Array.from(style.sheet!.cssRules);
   const mobile = rules.filter(rule => rule instanceof CSSMediaRule)
