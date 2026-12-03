@@ -124,6 +124,8 @@ export function bindAgentPluginBackends(required: Dependencies) {
         /** Load one declared browser backend factory; the caller owns construction, caching and disposal.
          * @example backends.browserDriver({ context, pluginId: 'ainsep-browser' }); */
         browserDriver: (input: { context: CallContext; pluginId: string }) => browserDriverModule({ dependencies: required, ...input }),
+        /** Enabled, admitted plugins that declare a browser backend; reads manifests only, never loads a module. */
+        browserDrivers: (input: { context: CallContext }) => browserDriverList({ dependencies: required, ...input }),
         /** Signed public callbacks only increase suppression; they are accepted in every mode. */
         ingestWebhook: (input: WebhookInvocation, options?: CallOptions) => ingestWebhook({ dependencies: required, ...input }, options),
         async definitions({ context }: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> {
@@ -512,6 +514,20 @@ async function browserDriverModule(required: { dependencies: Dependencies; conte
     const create = module[descriptor.export];
     if (typeof create !== 'function') return localFailure({ code: 'not_implemented', message: 'Browser backend module unavailable' });
     return { ok: true, value: { revision, descriptor, create: create as BrowserDriverModule['create'] } };
+}
+
+/** Studio's backend picker: first declaration per installed plugin. @complexity O(n) state reads, n <= installed plugins. */
+async function browserDriverList(required: { dependencies: Dependencies; context: CallContext }): Promise<Outcome<{ items: { pluginId: string; label: string }[] }>> {
+    const installed = await installedPluginIds(required);
+    if (!installed.ok) return installed;
+    const items: { pluginId: string; label: string }[] = [];
+    for (const pluginId of installed.value) {
+        const state = await required.dependencies.state({ context: required.context, pluginId });
+        const metadata = state?.enabled && state.admitted ? browserManifestExtensionSchema.safeParse(state.metadata) : undefined;
+        const descriptor = metadata?.success ? metadata.data.browserDrivers?.[0] : undefined;
+        if (descriptor) items.push({ pluginId, label: descriptor.label });
+    }
+    return { ok: true, value: { items } };
 }
 
 /** One-shot foreign HTTP ABI: recheck lifecycle, caller consent/cap, then lifecycle again.

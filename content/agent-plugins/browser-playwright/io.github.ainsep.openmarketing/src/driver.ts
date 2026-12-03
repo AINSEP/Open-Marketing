@@ -1,0 +1,190 @@
+import { browserRefusal } from "@open-marketing/contracts";
+import type { BrowserActReceipt, BrowserCapabilities, BrowserDriver, BrowserHandoffRequest, BrowserHandoffState, BrowserLookRequest, BrowserLookResult,
+  BrowserTab, BrowserTabsRequest, BrowserTabsResult, CallOptions, Outcome } from "@open-marketing/contracts";
+import { perform, plan } from "./actions.js";
+import { createConnection } from "./connection.js";
+import type { Live, TabState } from "./connection.js";
+import type { OpenCdpRelay } from "./relay.js";
+import { describe, find, holds, locate, snapshot } from "./snapshot.js";
+
+const navigationTimeoutMs = 30_000;
+
+/** Every mandatory item works (S0 spike checks 1–8); no optional extras in v1. Uploads take OM media as local files;
+ * downloads land in OM's folder on this computer. */
+export const inappCapabilities: BrowserCapabilities = { contract: 1, label: "In-app browser", missing: [], upload: "host_files", download: "host_folder",
+  approvesActionsItself: false, optional: { coordinates: false, profiles: false, script: false, devtools: false, dragDrop: false, resize: false, recording: false, batch: false } };
+
+function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
+function failed<T>(required: { message: string }): Outcome<T> { return { ok: false, error: { code: "unavailable", message: required.message, retryable: true } }; }
+const stopResumeMs = 15_000; // upper bound: Playwright action and look timeouts are shorter
+const delay = (input: { ms: number }) => new Promise<void>(resolve => { setTimeout(resolve, input.ms); });
+const pageUrl = (required: { url: string }) => /^https?:/.test(required.url) ? required.url.slice(0, 2048) : "about:blank";
+
+/** BrowserDriver over a separate Open Marketing browser window, driven by playwright-core through the desktop's in-process
+ * debugger (no listening port). Construction is inert: nothing connects until the first call.
+ * @example createBrowserBackend({ openCdpRelay, settings: {} }) */
+export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; settings?: unknown }): BrowserDriver {
+  const connection = createConnection({ openCdpRelay: required.openCdpRelay });
+  let snapshots = 0;
+  let interrupt = Promise.withResolvers<void>();
+  const inFlight = new Set<Promise<unknown>>();
+
+  function track<T>(input: { running: Promise<T> }): Promise<T> {
+    inFlight.add(input.running);
+    const done = () => { inFlight.delete(input.running); };
+    input.running.then(done, done);
+    return input.running;
+  }
+
+  /** Runs one call against the live connection; Stop-all, an aborted signal or a closed page end it as a refusal. */
+  async function guarded<T>(input: { tabId?: string; run: (live: Live, tab?: TabState) => Promise<Outcome<T>> }, options?: CallOptions): Promise<Outcome<T>> {
+    if (options?.signal?.aborted) return browserRefusal({ reason: "stopped" });
+    const live = await connection.live();
+    if (!live.ok) return live;
+    const tab = input.tabId === undefined ? undefined : live.value.tabs.get(input.tabId);
+    if (input.tabId !== undefined && (!tab || tab.released || tab.page.isClosed())) return browserRefusal({ reason: "tab_gone" });
+    // Stop-all and an aborted signal answer at once; Stop-all also fails the page calls in flight (cdp-bridge cancel).
+    const cut = new Promise<Outcome<T>>(resolve => {
+      const stopped = () => resolve(browserRefusal({ reason: "stopped" }));
+      void interrupt.promise.then(stopped);
+      options?.signal?.addEventListener("abort", stopped, { once: true });
+    });
+    try {
+      return await Promise.race([track({ running: input.run(live.value, tab) }), cut]);
+    } catch (error) {
+      if (tab?.page.isClosed()) return browserRefusal({ reason: "tab_gone" });
+      return failed({ message: "In-app browser: " + (error instanceof Error ? error.message.split("\n")[0]!.slice(0, 300) : "call failed") });
+    }
+  }
+
+  function stale(input: { tab: TabState }): void { input.tab.generation += 1; input.tab.refs.clear(); }
+
+  async function listTabs(input: { live: Live }): Promise<Outcome<BrowserTabsResult>> {
+    const visible = [...input.live.tabs.values()].filter(tab => !tab.released && !tab.page.isClosed());
+    const idOf = new Map(visible.map(tab => [tab.page, tab.tabId]));
+    const tabs: BrowserTab[] = await Promise.all(visible.map(async tab => {
+      const opener = await tab.page.opener().catch(() => null);
+      const openerTabId = opener ? idOf.get(opener) : undefined;
+      return { tabId: tab.tabId, url: pageUrl({ url: tab.page.url() }), title: (await tab.page.title().catch(() => "")).slice(0, 512), active: input.live.active === tab.tabId,
+        ...(openerTabId ? { openerTabId } : {}), controller: tab.controller, dialogOpen: tab.dialog !== undefined };
+    }));
+    return ok({ value: { tabs } });
+  }
+
+  async function openTab(input: { live: Live; url?: string }): Promise<Outcome<BrowserTabsResult>> {
+    const page = await input.live.context.newPage();
+    const tab = connection.register({ live: input.live, page });
+    input.live.active = tab.tabId;
+    if (input.url) await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs }).catch(() => undefined);
+    return listTabs(input);
+  }
+
+  async function tabOp(input: { live: Live; tab: TabState; request: Exclude<BrowserTabsRequest, { op: "list" | "open" }> }): Promise<Outcome<BrowserTabsResult>> {
+    const { live, tab, request } = input;
+    const navigation = { waitUntil: "domcontentloaded" as const, timeout: navigationTimeoutMs };
+    stale({ tab });
+    switch (request.op) {
+      case "switch": live.active = tab.tabId; await tab.page.bringToFront(); break;
+      case "close": await tab.page.close({ runBeforeUnload: false }); break;
+      case "release": tab.released = true; break;
+      case "navigate": await tab.page.goto(request.url, navigation).catch(() => undefined); break;
+      case "history": {
+        const moves = { back: () => tab.page.goBack(navigation), forward: () => tab.page.goForward(navigation), reload: () => tab.page.reload(navigation) };
+        await moves[request.direction]().catch(() => undefined);
+        break;
+      }
+    }
+    return listTabs({ live });
+  }
+
+  async function screenshot(input: { tab: TabState; request: Extract<BrowserLookRequest, { op: "screenshot" }> }): Promise<Outcome<BrowserLookResult>> {
+    const masks = [];
+    for (const ref of input.request.mask) {
+      const found = await locate({ tab: input.tab, ref });
+      if (!found.ok) return found; // a mask that cannot be placed fails closed
+      masks.push(found.value.locator);
+    }
+    const options = { type: "png" as const, mask: masks, maskColor: "#000000", timeout: 15_000 };
+    let bytes: Buffer;
+    if (input.request.ref) {
+      const target = await locate({ tab: input.tab, ref: input.request.ref });
+      if (!target.ok) return target;
+      bytes = await target.value.locator.screenshot(options);
+    } else bytes = await input.tab.page.screenshot({ ...options, fullPage: input.request.fullPage });
+    return ok({ value: { op: "screenshot", image: { mime: "image/png", bytes: new Uint8Array(bytes) }, screenshotId: "shot-" + input.tab.tabId + "-" + input.tab.generation } });
+  }
+
+  async function wait(input: { tab: TabState; request: Extract<BrowserLookRequest, { op: "wait" }> }): Promise<Outcome<BrowserLookResult>> {
+    const deadline = Date.now() + input.request.timeoutMs;
+    for (;;) {
+      const result = await holds({ tab: input.tab, condition: input.request.until });
+      if (!result.ok) return result;
+      if (result.value || Date.now() >= deadline) return ok({ value: { op: "wait", passed: result.value } });
+      await delay({ ms: 100 });
+    }
+  }
+
+  async function scroll(input: { tab: TabState; request: Extract<BrowserLookRequest, { op: "scroll" }> }): Promise<Outcome<BrowserLookResult>> {
+    const { direction, pixels, ref } = input.request;
+    const dx = direction === "left" ? -pixels : direction === "right" ? pixels : 0;
+    const dy = direction === "up" ? -pixels : direction === "down" ? pixels : 0;
+    if (!ref) { await input.tab.page.mouse.wheel(dx, dy); return ok({ value: { op: "scroll" } }); }
+    const found = await locate({ tab: input.tab, ref });
+    if (!found.ok) return found;
+    await found.value.locator.evaluate((element, delta) => element.scrollBy(delta.dx, delta.dy), { dx, dy });
+    return ok({ value: { op: "scroll" } });
+  }
+
+  async function lookAt(input: { tab: TabState; request: BrowserLookRequest }): Promise<Outcome<BrowserLookResult>> {
+    const { tab, request } = input;
+    const snapshotId = "s" + ++snapshots;
+    switch (request.op) {
+      case "snapshot": { const taken = await snapshot({ tab, includeText: request.includeText, snapshotId }); return taken.ok ? ok({ value: { op: "snapshot", snapshot: taken.value } }) : taken; }
+      case "find": { const found = await find({ tab, query: request.query, role: request.role, snapshotId }); return found.ok ? ok({ value: { op: "find", matches: found.value } }) : found; }
+      case "element": { const element = await describe({ tab, ref: request.ref }); return element.ok ? ok({ value: { op: "element", element: element.value } }) : element; }
+      case "screenshot": return screenshot({ tab, request });
+      case "wait": return wait({ tab, request });
+      case "verify": { const result = await holds({ tab, condition: request.condition }); return result.ok ? ok({ value: { op: "verify", passed: result.value } }) : result; }
+      case "scroll": return scroll({ tab, request });
+    }
+  }
+
+  async function act(input: { live: Live; tab: TabState; action: Parameters<BrowserDriver["act"]>[0]["action"]; localFiles?: readonly string[] }): Promise<Outcome<BrowserActReceipt>> {
+    if (input.tab.controller === "user") return browserRefusal({ reason: "needs_user", detail: "the user has this tab; wait until they resume" });
+    const planned = await plan({ tab: input.tab, action: input.action, localFiles: input.localFiles });
+    if (!planned.ok) return planned;
+    stale({ tab: input.tab }); // refs are stale after any action, whatever its outcome
+    return perform({ live: input.live, tab: input.tab, dispatch: planned.value });
+  }
+
+  function handoff(input: { tab: TabState; request: BrowserHandoffRequest }): Promise<Outcome<BrowserHandoffState>> {
+    const { tab, request } = input;
+    if (request.op === "request") { tab.controller = "user"; stale({ tab }); void tab.page.bringToFront().catch(() => undefined); }
+    if (request.op === "resume") { tab.controller = "agent"; stale({ tab }); }
+    const state = tab.controller === "user" ? "waiting_for_user" : request.op === "resume" ? "resumed" : "agent";
+    return Promise.resolve(ok({ value: { tabId: tab.tabId, state } }));
+  }
+
+  return {
+    capabilities: () => inappCapabilities,
+    tabs: (request, options) => guarded({ tabId: request.op === "list" || request.op === "open" ? undefined : request.tabId, run: (live, tab) => {
+      if (request.op === "list") return listTabs({ live });
+      if (request.op === "open") return openTab({ live, url: request.url });
+      return tabOp({ live, tab: tab!, request });
+    } }, options),
+    look: (request, options) => guarded({ tabId: request.tabId, run: (_live, tab) => lookAt({ tab: tab!, request }) }, options),
+    act: (request, options) => guarded({ tabId: request.tabId, run: (live, tab) => act({ live, tab: tab!, action: request.action, localFiles: request.localFiles }) }, options),
+    handoff: (request, options) => guarded({ tabId: request.tabId, run: (_live, tab) => handoff({ tab: tab!, request }) }, options),
+    async stop() {
+      interrupt.resolve();
+      interrupt = Promise.withResolvers<void>();
+      const live = await connection.peek();
+      live?.cancel();
+      const settled = Promise.allSettled([...inFlight]);
+      void Promise.race([settled, delay({ ms: stopResumeMs })]).then(() => live?.resume());
+      for (const tab of live?.tabs.values() ?? []) stale({ tab });
+      return ok({ value: undefined });
+    },
+    dispose: () => connection.close(),
+  };
+}

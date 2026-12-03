@@ -22,6 +22,13 @@ it("preserves old navigation and adds explicit addon paths for Studio", () => {
  expect(studioNavigationTargetSchema.safeParse("https://example.test").success).toBe(false);
 });
 
+it("lets assistant navigation open every Studio page, including Browser and Marketplace", () => {
+ for (const target of ["browser", "appearance", "/marketplace/creators", "/marketplace/plugins", "/addons/skills"]) {
+  expect(navigationActionSchema.parse({ kind: "navigate", actionId: "nav", target }).target).toBe(target);
+ }
+ expect(navigationActionSchema.safeParse({ kind: "navigate", actionId: "nav", target: "/marketplace/unknown" }).success).toBe(false);
+});
+
 it("keeps legacy starts valid and confines the optional OM bearer to control input", () => {
  const scope = { ownerId: "owner", workspaceId: "workspace" };
  const request: StartRunRequest = {

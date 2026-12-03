@@ -1,6 +1,7 @@
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
 import { app, BrowserWindow, dialog, screen, session } from "electron";
 import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
 import type { Outcome } from "@open-marketing/contracts";
@@ -75,7 +76,7 @@ async function start(): Promise<void> {
   showError,
   server: {
    platform: process.platform,
-   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...pausedCampaignWrites(), ...studioDevServer() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] }),
+   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...pausedCampaignWrites(), ...studioDevServer() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
    signalGroup: required => { process.kill(-required.pid, required.signal); },
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
@@ -83,9 +84,19 @@ async function start(): Promise<void> {
   electron: {
    screen,
    createSession: required => session.fromPartition(required.partition, { cache: false }),
-   createWindow: required => new BrowserWindow({ ...required, ...initialWindowBounds({ workArea: screen.getPrimaryDisplay().workArea }) }),
+   createWindow: required => {
+    const window = new BrowserWindow({ ...required, ...initialWindowBounds({ workArea: screen.getPrimaryDisplay().workArea }) });
+    window.once("closed", requestQuit); // the Studio window owns the app: open browser windows never keep it alive
+    return window;
+   },
   },
- }, { studioDevUrl });
+ }, { studioDevUrl, browser: {
+  createSession: required => session.fromPartition(required.partition),
+  createWindow: required => new BrowserWindow(required),
+  fromWebContents: required => BrowserWindow.fromWebContents(required.contents),
+  makeDirectory: async required => { await mkdir(required.path, { recursive: true, mode: 0o700 }); },
+  chromeVersion: process.versions.chrome,
+ } });
  if (!composed.ok) { showError({ message: composed.error.message }); requestQuit(); return; }
  if (env.OM_MODE !== "remote") {
   const available = await checkLocalPort();

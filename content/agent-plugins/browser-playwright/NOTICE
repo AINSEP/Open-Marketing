@@ -1,0 +1,6 @@
+Open Marketing in-app browser plugin. Apache-2.0.
+io.github.ainsep.openmarketing/src/cdp-bridge.ts adapts session/target bookkeeping from Playwright's
+packages/playwright-core/src/server/chromium/crExtensionBrowserModel.ts,
+Copyright (c) Microsoft Corporation, licensed under the Apache License, Version 2.0.
+The built bundle (dist/index.mjs) includes playwright-core 1.61.1, Copyright (c) Microsoft Corporation, Apache License 2.0,
+and the third-party notices that playwright-core ships in its own ThirdPartyNotices.txt.

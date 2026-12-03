@@ -4,7 +4,7 @@ import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettings
 import { z } from 'zod';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
-import { chatUploadKind } from '@open-marketing/contracts';
+import { chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
@@ -171,6 +171,14 @@ async function request<T>(required: {
 export function createHttpStudioApi(required: Dependencies): StudioApiPort {
     const origin = baseOrigin(required);
     return {
+        browserState: input => request({ dependencies: required, origin, path: '/api/browser/state', method: 'GET', signal: input.signal,
+            parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
+        browserBackends: input => request({ dependencies: required, origin, path: '/api/browser/backends', method: 'GET', signal: input.signal,
+            parse: value => parseBoundary({ schema: browserBackendListSchema, input: value.input }) }),
+        browserBackend: input => request({ dependencies: required, origin, path: '/api/browser/backend?pluginId=' + encodeURIComponent(input.pluginId), method: 'GET', signal: input.signal,
+            parse: value => parseBoundary({ schema: browserBackendFormSchema, input: value.input }) }),
+        browserCommand: input => request({ dependencies: required, origin, path: '/api/browser/' + input.command.kind, method: 'POST',
+            body: 'body' in input.command ? input.command.body : {}, signal: input.signal, parse: () => ({ ok: true as const, value: null }) }),
         setLeadStage: input => addonWrite({ dependencies: required, origin, path: '/api/leads/stage', schema: leadDisplaySchema, inputSchema: leadStageRequestSchema, ...input }),
         tokenPaste: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/token-paste', schema: tokenPasteSchema.response, inputSchema: tokenPasteSchema.request, ...input }),
         async captureEvent(input) {

@@ -1,5 +1,5 @@
-import type { Outcome, NavigationTarget, ObserverPort } from "@open-marketing/contracts";
-import { navigationTargetSchema } from "@open-marketing/contracts";
+import type { Outcome, StudioNavigationTarget, ObserverPort } from "@open-marketing/contracts";
+import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
 
@@ -32,8 +32,8 @@ function browserTimers(required: { host: Window }): TimerPort {
 export function browserRoutes(required: { host: Window }): BrowserRoutePort {
   return {
     read() { return required.host.location.hash.slice(1); },
-    write(input): Outcome<NavigationTarget> {
-      const parsed = navigationTargetSchema.safeParse(input.target);
+    write(input): Outcome<StudioNavigationTarget> {
+      const parsed = studioNavigationTargetSchema.safeParse(input.target);
       if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Unsupported browser route", retryable: false } };
       try { required.host.location.hash = parsed.data; return { ok: true, value: parsed.data }; }
       catch { return { ok: false, error: { code: "unavailable", message: "Browser route update failed", retryable: false } }; }

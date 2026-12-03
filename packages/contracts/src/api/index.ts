@@ -3,10 +3,19 @@ import { appErrorSchema, digestSchema, epochSchema, idSchema, localeSchema } fro
 import { effectCategorySchema } from "../capabilities/index.js";
 import { metricValuesSchema } from "../metrics/index.js";
 export const navigationTargetSchema = z.enum(["workspaces", "creative", "media-library", "campaigns", "measure", "connections", "plugins", "activity", "settings"]);
-export const navigationActionSchema = z.strictObject({ kind: z.literal("navigate"), actionId: idSchema, target: navigationTargetSchema });
+/** Additive Studio routes; legacy navigation and exhaustive snapshot records stay unchanged. */
+export const addonNavigationTargetSchema = z.enum(["/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/addons/integrations"]);
+export type AddonNavigationTarget = z.infer<typeof addonNavigationTargetSchema>;
+/** Marketplace pages are placeholders until listings exist. */
+export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"]);
+export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
+/** Every page a user can open; assistant navigation accepts exactly this set (one schema, no second list). */
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, z.literal("appearance"), z.literal("browser")]);
+export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
+export const navigationActionSchema = z.strictObject({ kind: z.literal("navigate"), actionId: idSchema, target: studioNavigationTargetSchema });
 export const navigationResultSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("requested"), actionId: idSchema }), z.strictObject({ status: z.literal("pending"), actionId: idSchema }),
- z.strictObject({ status: z.literal("completed"), actionId: idSchema, target: navigationTargetSchema }), z.strictObject({ status: z.literal("failed"), actionId: idSchema, error: appErrorSchema }),
+ z.strictObject({ status: z.literal("completed"), actionId: idSchema, target: studioNavigationTargetSchema }), z.strictObject({ status: z.literal("failed"), actionId: idSchema, error: appErrorSchema }),
 ]);
 export type NavigationTarget = z.infer<typeof navigationTargetSchema>;
 export type NavigationAction = z.infer<typeof navigationActionSchema>;
@@ -60,14 +69,6 @@ export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
 export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: chatAttachmentsSchema.optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
-/** Additive Studio routes; legacy navigation and exhaustive snapshot records stay unchanged. */
-export const addonNavigationTargetSchema = z.enum(["/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/addons/integrations"]);
-export type AddonNavigationTarget = z.infer<typeof addonNavigationTargetSchema>;
-/** Marketplace pages are placeholders until listings exist. */
-export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"]);
-export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, z.literal("appearance")]);
-export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
 
 /** Reject excessive nesting before Zod's recursive JSON parser, including cyclic inputs.
  * Pure schema guard; returns false beyond depth 16, without mutating the input.

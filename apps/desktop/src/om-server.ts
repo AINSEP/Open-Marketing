@@ -6,9 +6,10 @@ import type { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { z } from "zod";
 import type { Outcome } from "@open-marketing/contracts";
-import type { ChildSupervisorPort, ServerReady } from "./ports.js";
+import type { ChildSupervisorPort, ServerChannel, ServerReady } from "./ports.js";
 
-type Child = Pick<ChildProcess, "pid" | "stdout" | "stderr" | "exitCode" | "signalCode"> & Pick<EventEmitter, "once">;
+type Child = Pick<ChildProcess, "pid" | "stdout" | "stderr" | "exitCode" | "signalCode"> & Pick<EventEmitter, "once"> &
+ Partial<Pick<ChildProcess, "send" | "connected"> & Pick<EventEmitter, "on" | "off">>;
 /** Narrow Node effects supplied at the executable composition boundary.
  * schedule returns cancellation; now is monotonic milliseconds.
  */
@@ -132,6 +133,20 @@ function watchChild(required: { child: Child; effects: ServerEffects; bootTimeou
 
 type Owned = { child: Child; watch: ReturnType<typeof watchChild> };
 
+/** The child's IPC channel when it was spawned with an "ipc" stdio slot. Sends after disconnect are dropped. */
+function childChannel(required: { child: Child }): ServerChannel | undefined {
+ const { child } = required;
+ if (!child.send || !child.on || !child.off) return undefined;
+ return {
+  send: input => { if (child.connected) child.send!(input.message, () => undefined); },
+  onMessage: input => {
+   const listener: NodeJS.MessageListener = message => input.listener({ message });
+   child.on!("message", listener);
+   return () => { child.off!("message", listener); };
+  },
+ };
+}
+
 /** Signal/query only the detached group we own. ESRCH alone proves absence. */
 function signalOwned(required: { effects: ServerEffects; pid: number; signal: NodeJS.Signals | 0 }): Outcome<boolean> {
  try {
@@ -199,7 +214,7 @@ export function createServerSupervisor(required: ServerEffects & { nodeExecutabl
    if (!cleaned.ok) return cleaned;
    return ready;
   }
-  return { ok: true, value: { studioUrl: ready.value, onExit: owned.watch.onExit } };
+  return { ok: true, value: { studioUrl: ready.value, onExit: owned.watch.onExit, channel: childChannel({ child: owned.child }) } };
  }
 
  function start(): Promise<Outcome<ServerReady>> {

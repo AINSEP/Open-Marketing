@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { defaultFederationMessages } from '@jini-ai/mcp/federation';
 import type { McpStdioChannel } from '@jini-ai/mcp/federation';
 import { spawnMcpStdioChannel, stdioLaunchResolverFromEnv } from '@jini-ai/mcp/federation/stdio';
-import { browserCapabilitiesSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { browserCapabilitiesSchema, browserTabIdSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { BrowserCapabilities, BrowserDriver, BrowserDriverDescriptor, CallContext, CallOptions, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
 import { browserSettingsSchema, createBrowserService, defaultBrowserSettings } from '@open-marketing/browser';
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings, BrowserSettingsPort } from '@open-marketing/browser';
@@ -17,12 +17,15 @@ import { digestArguments } from '@open-marketing/safety';
 import type { BrowserToolBinding } from '../browser-tools.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { BrowserDriverModule } from './agent-plugin-backends.js';
+import { createDesktopBridge } from './desktop-bridge.js';
+import type { CdpRelayOpener, DesktopChannel } from './desktop-bridge.js';
 import { localFailure } from './local-auth.js';
 
 type Db = Pick<SqlSession, 'query'>;
 type Loader = (required: { context: CallContext; pluginId: string }) => Promise<Outcome<BrowserDriverModule>>;
 type ChannelOpener = (required: { command: string; args: readonly string[] }) => Promise<McpStdioChannel>;
 type BackendValues = Record<string, string>;
+type Lister = (required: { context: CallContext }) => Promise<Outcome<{ items: { pluginId: string; label: string }[] }>>;
 const settingsKey = 'browser';
 const valuesKey = (required: { pluginId: string }) => 'browser.backend:' + required.pluginId;
 const pickBrowser = 'Pick a browser in Settings → Browser';
@@ -92,7 +95,7 @@ function isDriver(required: { value: unknown }): required is { value: BrowserDri
 }
 
 /** One driver per scope+backend, rebuilt when the plugin bytes or owner values change; the old driver is disposed. */
-function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOpener }) {
+function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOpener; openCdpRelay: CdpRelayOpener }) {
     const drivers = new Map<string, { key: string; driver: BrowserDriver }>();
     async function build(input: { context: CallContext; backendId: string }): Promise<Outcome<{ key: string; create: () => unknown }>> {
         const loaded = await required.load({ context: input.context, pluginId: input.backendId });
@@ -102,7 +105,7 @@ function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOp
         const values = backendValues({ descriptor: loaded.value.descriptor, input: stored.value });
         if (!values.ok) return localFailure({ code: 'unavailable', message: 'browser.no_backend: finish the browser settings in Settings → Browser' });
         const key = createHash('sha256').update(JSON.stringify([loaded.value.revision, values.value])).digest('hex');
-        return ok({ value: { key, create: () => loaded.value.create({ openChannel: required.openChannel, settings: values.value }, { clientInfo: { name: 'open-marketing', version: '1' } }) } });
+        return ok({ value: { key, create: () => loaded.value.create({ openChannel: required.openChannel, openCdpRelay: required.openCdpRelay, settings: values.value }, { clientInfo: { name: 'open-marketing', version: '1' } }) } });
     }
     async function resolve(input: { context: CallContext; backendId: string }): Promise<Outcome<BrowserDriver>> {
         const built = await build(input).catch(() => localFailure<never>({ code: 'unavailable', message: 'Browser backend unavailable' }));
@@ -162,6 +165,7 @@ function digest(required: { value: unknown }): string {
 
 const siteBodySchema = z.strictObject({ url: z.string().min(1).max(2048), mode: z.enum(['read', 'block', 'allow']) });
 const backendBodySchema = z.strictObject({ backendPluginId: idSchema.nullable(), values: z.record(z.string(), z.string().max(1024)).optional() });
+const handoffBodySchema = z.strictObject({ tabId: browserTabIdSchema, op: z.enum(['take_over', 'resume']) });
 const statusByCode: Record<string, number> = { invalid_input: 400, forbidden: 403, conflict: 409, limit_exceeded: 400, cancelled: 409 };
 function reply(required: { outcome: Outcome<unknown> }): HttpResponse {
     return { status: required.outcome.ok ? 200 : statusByCode[required.outcome.error.code] ?? 503, body: required.outcome };
@@ -174,11 +178,13 @@ async function body<T>(required: { request: HttpRequest; schema: z.ZodType<T> })
 /** Wire the browser service. `plugins` is the agent-plugin backend loader (absent when plugins are not bound: every call then asks to pick a browser).
  * @example const browser = bindBrowser({ db, audit, media, ids, stateRoot, env, plugins }); services.browser = browser.tools; */
 export function bindBrowser(required: { db: Db; audit: Pick<AuditService, 'record'>; media: Pick<MediaLibrary, 'uploadImage' | 'readImage'>; ids: IdPort;
-    stateRoot: string; env: Readonly<Record<string, string | undefined>>; plugins?: { browserDriver: Loader } }) {
+    stateRoot: string; env: Readonly<Record<string, string | undefined>>; plugins?: { browserDriver: Loader; browserDrivers?: Lister }; desktop?: DesktopChannel }) {
     const plugins = required.plugins;
     const load: Loader = plugins ? input => plugins.browserDriver(input) : async () => localFailure({ code: 'unavailable', message: 'browser.no_backend: ' + pickBrowser });
     const settings = createOwnerBrowserSettings({ db: required.db });
-    const backends = createBackends({ load, db: required.db, openChannel: createStdioChannelOpener({ env: required.env }) });
+    // The in-app browser relay exists only when the desktop app spawned this server with an IPC channel.
+    const desktop = createDesktopBridge({ channel: required.desktop, artifactsDir: join(required.stateRoot, 'browser-artifacts') });
+    const backends = createBackends({ load, db: required.db, openChannel: createStdioChannelOpener({ env: required.env }), openCdpRelay: desktop.open });
     const service = createBrowserService({ backends: backends.port, settings, audit: auditPort(required), digest,
         files: filesPort({ media: required.media, ids: required.ids, uploadRoot: join(required.stateRoot, 'browser-uploads') }) });
 
@@ -217,23 +223,32 @@ export function bindBrowser(required: { db: Db; audit: Pick<AuditService, 'recor
         const { id, label, settings: declared } = loaded.value.descriptor;
         return ok({ value: { pluginId: input.pluginId, id, label, fields: declared.fields, values: stored.value ?? {} } });
     }
-    async function route(input: { request: HttpRequest; context: CallContext }): Promise<Outcome<unknown>> {
-        const options: CallOptions = { signal: input.request.signal };
-        switch (input.request.method + ' ' + input.request.path) {
-            case 'GET /api/browser/state': return service.state({ context: input.context }, options);
-            case 'POST /api/browser/stop': return service.stopAll({ context: input.context }, options);
-            case 'POST /api/browser/resume': return service.resume({ context: input.context }, options);
-            case 'GET /api/browser/backend': return backend({ context: input.context, pluginId: input.request.query?.pluginId ?? '' });
-            case 'POST /api/browser/sites': {
-                const site = await body({ request: input.request, schema: siteBodySchema });
-                return site.ok ? service.setSite({ context: input.context, ...site.value }, options) : site;
-            }
-            case 'POST /api/browser/backend': {
-                const choice = await body({ request: input.request, schema: backendBodySchema });
-                return choice.ok ? chooseBackend({ context: input.context, request: choice.value }) : choice;
-            }
-            default: return localFailure({ code: 'invalid_input', message: 'Browser route not found' });
-        }
+    type Handler = (input: { request: HttpRequest; context: CallContext; options: CallOptions }) => Promise<Outcome<unknown>>;
+    const routes: Readonly<Record<string, Handler>> = {
+        'GET /api/browser/state': input => service.state(input, input.options),
+        'POST /api/browser/stop': input => service.stopAll(input, input.options),
+        'POST /api/browser/resume': input => service.resume(input, input.options),
+        'GET /api/browser/backends': input => plugins?.browserDrivers ? plugins.browserDrivers(input) : Promise.resolve(ok({ value: { items: [] } })),
+        'GET /api/browser/backend': input => backend({ context: input.context, pluginId: input.request.query?.pluginId ?? '' }),
+        'POST /api/browser/sites': async input => {
+            const site = await body({ request: input.request, schema: siteBodySchema });
+            return site.ok ? service.setSite({ context: input.context, ...site.value }, input.options) : site;
+        },
+        'POST /api/browser/backend': async input => {
+            const choice = await body({ request: input.request, schema: backendBodySchema });
+            return choice.ok ? chooseBackend({ context: input.context, request: choice.value }) : choice;
+        },
+        /** Owner take-over (manual handoff) and resume; the service records the tab's controller. */
+        'POST /api/browser/handoff': async input => {
+            const asked = await body({ request: input.request, schema: handoffBodySchema });
+            if (!asked.ok) return asked;
+            const request = asked.value.op === 'resume' ? { op: 'resume' as const, tabId: asked.value.tabId } : { op: 'request' as const, tabId: asked.value.tabId, reason: 'manual' as const };
+            return service.handoff({ context: input.context, request }, input.options);
+        },
+    };
+    function route(input: { request: HttpRequest; context: CallContext }): Promise<Outcome<unknown>> {
+        const handler = routes[input.request.method + ' ' + input.request.path];
+        return handler ? handler({ ...input, options: { signal: input.request.signal } }) : Promise.resolve(localFailure({ code: 'invalid_input', message: 'Browser route not found' }));
     }
     /** Owner-authenticated ingress only (the owner router calls this after cookie/origin checks). */
     async function handleRequest(input: { request: HttpRequest; context: CallContext }): Promise<HttpResponse> {
@@ -243,7 +258,9 @@ export function bindBrowser(required: { db: Db; audit: Pick<AuditService, 'recor
     async function dispose(): Promise<void> {
         service.dispose({});
         await backends.dispose();
+        desktop.dispose();
     }
-    const tools: BrowserToolBinding = { service, capabilities };
+    const tools: BrowserToolBinding = { service, capabilities, ...(plugins ? { chooseBackend: (input: { context: CallContext; backendPluginId: string | null; values?: Record<string, string> }) =>
+        chooseBackend({ context: input.context, request: { backendPluginId: input.backendPluginId, ...(input.values ? { values: input.values } : {}) } }) } : {}) };
     return { tools, handleRequest, dispose };
 }

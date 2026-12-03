@@ -14,6 +14,7 @@ import { Events } from "./Events.js";
 import { AppearancePicker } from "./AppearancePicker.js";
 import { TrackingPage } from "../../pages/tracking/index.js";
 import { LeadsPage } from "../../pages/leads/index.js";
+import { BrowserPage } from "../../pages/browser/index.js";
 import { MeasurePage } from "../../pages/measure/index.js";
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from "../../pages/sections/index.js";
 
@@ -43,11 +44,12 @@ export function Shell(props: ShellProps) {
       <div className="canvas-content"><header className="page-heading"><div><span className="eyebrow">{shell.sidebar.groupLabel}</span><h1 tabIndex={-1} ref={shell.headingRef}>{shell.page.label}</h1><p>{shell.page.description}</p></div><span className="mode-badge" role="status" data-state={shell.connection.state}>{shell.connection.badge}</span></header>
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
         {shell.target === "appearance" && <AppearancePicker appearance={shell.appearance} />}
+        {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} />}
         {shell.target === "settings" && <SettingsSections language={<WorkspaceLanguage {...props.language} />} allowance={shell.snapshot && <WorkspaceCanvas target="settings" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} developer={<Events api={props.api} runtime={props.runtime} />} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
         {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
-        {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} reconnectVersion={props.reconnectVersion} /> : shell.marketplaceTarget || ["measure", "settings", "activity", "appearance"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">{t('Opening your workspace…')}</p>}
+        {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} reconnectVersion={props.reconnectVersion} /> : shell.marketplaceTarget || ["measure", "settings", "activity", "appearance", "browser"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">{t('Opening your workspace…')}</p>}
       </div>
     </main>
     <OMChatPane doc={props.doc} storage={props.appearance?.storage} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />

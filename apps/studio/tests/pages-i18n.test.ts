@@ -10,6 +10,7 @@ import { supportedLocales } from '@open-marketing/contracts';
 import { afterEach, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { leadsI18n } from '../src/pages/leads/index.js';
+import { browserI18n } from '../src/pages/browser/index.js';
 import { measureI18n } from '../src/pages/measure/index.js';
 import { sectionsI18n } from '../src/pages/sections/index.js';
 import { TrackingPage, trackingI18n } from '../src/pages/tracking/index.js';
@@ -21,10 +22,11 @@ import { testRuntime } from './support/runtime.js';
 afterEach(cleanup);
 
 const dictionaries: Record<string, Record<string, Record<string, string>>> = {
-  leads: leadsI18n, measure: measureI18n, sections: sectionsI18n, tracking: trackingI18n, 'workspace-canvas': workspaceCanvasI18n,
+  browser: browserI18n, leads: leadsI18n, measure: measureI18n, sections: sectionsI18n, tracking: trackingI18n, 'workspace-canvas': workspaceCanvasI18n,
 };
 
 const sourceFolders = {
+  browser: 'pages/browser',
   leads: 'pages/leads',
   measure: 'pages/measure',
   sections: 'pages/sections',

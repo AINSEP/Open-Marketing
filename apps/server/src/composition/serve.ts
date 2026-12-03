@@ -19,6 +19,7 @@ import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
 import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
+import { processChannel } from './desktop-bridge.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** Load a verified snapshot URL's default export; import errors propagate and plugin cost is unbounded. */ export async function loadAddonModule(required: { moduleUrl: string }): Promise<unknown> { return (await import(required.moduleUrl)).default as unknown; }
@@ -158,7 +159,8 @@ async function main(): Promise<void> {
             process.stdout.write('OM_READY ' + JSON.stringify(value) + '\n');
         } }, { studioDevUrl: devUrl.value });
     const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
-        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io, clock, ids, observer });
+        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io, clock, ids, observer },
+        { desktop: processChannel({ process }) });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);
         process.off('SIGINT', onSignal);

@@ -1,7 +1,7 @@
 import { workspaceLanguageSchema, type Locale } from '@open-marketing/contracts';
 import { setConversionSettingsSchema, mailProviderSelectionSchema, pluginSecretQuerySchema, pluginSecretSetSchema, captureEventSchema, recentEventsSchema, addonListRequestSchema, addonSummarySchema, installAddonSchema, setAddonEnabledSchema, uninstallAddonSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, pageQuerySchema } from '@open-marketing/contracts';
 import type { AddonSummary, IntegrationSummary, CaptureEvent } from '@open-marketing/contracts';
-import { approvalResponseSchema, cancelRunSchema, chatMessageSchema, navigationResultSchema, navigationTargetSchema, parseBoundary } from "@open-marketing/contracts";
+import { approvalResponseSchema, cancelRunSchema, chatMessageSchema, navigationResultSchema, studioNavigationTargetSchema, parseBoundary } from "@open-marketing/contracts";
 import type { Outcome, RunEvent, NavigationResult, ConfirmationCard, ApprovalResponse } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioRun, StudioPayload } from "./types.js";
 import type { StudioRuntime } from "./types.js";
@@ -11,7 +11,7 @@ import { sampleSnapshot, sampleIntegrationPlugins, sampleCredentialCards, sample
 interface SampleRun { readonly receipt: StudioRun; readonly prompt: string; cancelled: boolean }
 function unavailable<T>(): Outcome<T> { return { ok: false, error: { code: "unavailable", message: "Sample run unavailable", retryable: false } }; }
 function fixturePayloads(required: { run: SampleRun }): readonly StudioPayload[] {
-  const target = navigationTargetSchema.safeParse(required.run.prompt.trim().replace(/^open\s+/i, ""));
+  const target = studioNavigationTargetSchema.safeParse(required.run.prompt.trim().replace(/^open\s+/i, ""));
   const payloads: StudioPayload[] = [{ type: "status", text: "Sample response · no external tools" }, { type: "message", message: { id: required.run.receipt.runId + "-reply", role: "assistant", text: "Let's start with the audience, the promise, and one clear next step. You can review the sample approvals below, or ask me to open campaigns. No vendor call will run in this preview." } }];
   if (target.success) payloads.push({ type: "navigation", action: { kind: "navigate", actionId: required.run.receipt.runId + "-nav", target: target.data } });
   payloads.push({ type: "status", text: "Sample reply complete" });

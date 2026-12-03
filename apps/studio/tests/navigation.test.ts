@@ -46,11 +46,11 @@ it("keeps literal grouped destinations and distinct icons", async () => {
   const { NAV_GROUPS, ROUTES, NAV_ICONS } = await import("../src/shared/navigation/index.js");
   expect(NAV_GROUPS.map(group => group.label)).toEqual(["WORKSPACE", "MARKETPLACE", "ADD-ONS", "SYSTEM"]);
   const targets = NAV_GROUPS.flatMap(group => group.targets);
-  expect(targets).toEqual(["workspaces", "creative", "media-library", "campaigns", "measure", "activity",
+  expect(targets).toEqual(["workspaces", "creative", "media-library", "campaigns", "measure", "activity", "browser",
     "/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins",
     "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "settings", "appearance"]);
-  expect(new Set(targets).size).toBe(15);
-  expect(new Set(targets.map(target => ROUTES[target].icon)).size).toBe(15);
+  expect(new Set(targets).size).toBe(16);
+  expect(new Set(targets.map(target => ROUTES[target].icon)).size).toBe(16);
   expect(NAV_ICONS.assistant).toContain('<path d="M12 8V4H8" />');
   expect(NAV_ICONS.assistant).toContain('<rect width="16" height="12" x="4" y="8" rx="2" />');
   expect(ROUTES['/addons/agent-plugins'].icon).toContain('<rect x="14" y="2" width="8" height="8" rx="1" />');

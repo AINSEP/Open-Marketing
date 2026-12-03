@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "browser-playwright", "version": "0.1.0", "license": "Apache-2.0",
+  "description": "Lets OM's browser tools work in a separate Open Marketing browser window inside the desktop app. Nothing listens on a network port; the window has its own sign-ins, separate from your everyday browser.",
+  "extensions": {
+    "io.github.ainsep.openmarketing": {
+      "version": 1, "enabled": true, "admitted": true,
+      "browserDrivers": [{
+        "id": "inapp_browser", "label": "In-app browser", "module": "io.github.ainsep.openmarketing/dist/index.mjs", "export": "createBrowserBackend",
+        "contract": 1, "hostPorts": ["openCdpRelay"],
+        "settings": { "fields": [] }
+      }]
+    }
+  }
+}

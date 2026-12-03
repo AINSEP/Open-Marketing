@@ -6,9 +6,9 @@ import type { CallContext, IdPort, Outcome } from '@open-marketing/contracts';
 import type { OmTools, OmToolDefinition } from './om-tools.js';
 import { localFailure } from './composition/local-auth.js';
 
-const topicId = z.enum(['workspaces', 'creative', 'media', 'campaigns', 'measurement', 'contacts', 'forms-events', 'integrations', 'addons', 'safety', 'settings', 'build-agent-plugin']);
+const topicId = z.enum(['workspaces', 'creative', 'media', 'campaigns', 'measurement', 'contacts', 'forms-events', 'integrations', 'addons', 'safety', 'settings', 'build-agent-plugin', 'browser', 'marketplace']);
 const topicSchema = z.strictObject({ id: topicId, title: z.string().min(1).max(120), summary: z.string().min(1).max(400), explanation: z.string().min(1).max(6000) });
-const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: topicSchema.array().min(1).max(12) })
+const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: topicSchema.array().min(1).max(16) })
     .refine(catalog => new Set(catalog.topics.map(topic => topic.id)).size === catalog.topics.length, 'Duplicate topic IDs'));
 /** Identity never comes from guide input. @example { operation: 'explain', topic: 'creative' } */
 export const siteGuideInputSchema = z.discriminatedUnion('operation', [
@@ -22,7 +22,7 @@ const factSchema = z.discriminatedUnion('status', [
 type Fact = z.infer<typeof factSchema>;
 const capabilitySchema = z.strictObject({ tool: idSchema, status: z.enum(['connected', 'unavailable']) });
 const resultSchema = boundedJsonSchema.pipe(z.discriminatedUnion('operation', [
-    z.strictObject({ version: idSchema, operation: z.literal('overview'), topics: topicSchema.omit({ explanation: true }).array().max(12) }),
+    z.strictObject({ version: idSchema, operation: z.literal('overview'), topics: topicSchema.omit({ explanation: true }).array().max(16) }),
     z.strictObject({ version: idSchema, operation: z.literal('explain'), topic: topicSchema,
         capabilities: capabilitySchema.array().max(20), facts: factSchema.array().max(3) }),
 ]));
@@ -41,6 +41,8 @@ const topicTools: Record<z.infer<typeof topicId>, readonly string[]> = {
     safety: ['om_safety_status', 'om_halt_account', 'om_allowance_get'],
     settings: ['om_assistant_settings_get', 'om_assistant_settings_set', 'om_allowance_get', 'om_allowance_set', 'page.navigate'],
     'build-agent-plugin': ['addons_install', 'addons_set_enabled'],
+    browser: ['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings'],
+    marketplace: ['addons_list', 'addons_install'],
 };
 const factReads: Partial<Record<z.infer<typeof topicId>, readonly string[]>> = {
     workspaces: ['om_workspace_current'], creative: ['om_allowance_get'], settings: ['om_allowance_get'],

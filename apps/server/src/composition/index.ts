@@ -31,6 +31,7 @@ import { createAssistantRuns, type AssistantDatabase, type AssistantRuns } from 
 import { createConversations } from '../conversations.js';
 import { bindOwnerLanguage } from '../owner-language.js';
 import { bindBrowser } from './browser.js';
+import type { DesktopChannel } from './desktop-bridge.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
 import { readModelProviders, selectedModel } from '../model-providers.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../inbound/model.js';
@@ -286,7 +287,7 @@ function scopedOwnerAuthority(required: { context: CallContext; expected: CallCo
  */
 export async function bootServer(required: {
     env: Readonly<Record<string, string | undefined>>; io: ServerBootIo; clock: ClockPort; ids: IdPort; observer: ObserverPort;
-}, optional: { tracker?: Tracker } = {}): Promise<Outcome<BootedServer>> {
+}, optional: { tracker?: Tracker; desktop?: DesktopChannel } = {}): Promise<Outcome<BootedServer>> {
     const config = parseBootEnvironment({ env: required.env });
     if (!config.ok) return config;
     const resources: BootResources = {};
@@ -400,7 +401,7 @@ export async function bootServer(required: {
             unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         publicServices.webhooks = (input, options) => pluginBackends?.ingestWebhook(input, options)
             ?? Promise.resolve(localFailure({ code: 'not_implemented', message: 'Webhook unavailable' }));
-        resources.browser = bindBrowser({ db: campaignDb, audit, media, ids: required.ids, stateRoot: config.value.stateRoot, env: required.env, plugins: pluginBackends });
+        resources.browser = bindBrowser({ db: campaignDb, audit, media, ids: required.ids, stateRoot: config.value.stateRoot, env: required.env, plugins: pluginBackends, desktop: optional.desktop });
         services.browser = resources.browser.tools;
         services.handleBrowserRequest = resources.browser.handleRequest;
         const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads });

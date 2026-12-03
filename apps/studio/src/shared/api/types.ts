@@ -2,6 +2,12 @@ import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStat
 import type { Locale, ConversionSettingsStatus, SetConversionSettings, A2uiSurfacePayload, SurfaceAcknowledgement, ToolCall, ToolResult, MailProviderSelection, MailProviderSettings } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
+import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState } from '@open-marketing/contracts';
+/** Owner browser commands; each maps to POST /api/browser/<kind>. */
+export type BrowserCommand = { kind: 'stop' } | { kind: 'resume' }
+  | { kind: 'sites'; body: { url: string; mode: 'read' | 'block' | 'allow' } }
+  | { kind: 'backend'; body: { backendPluginId: string | null; values?: Record<string, string> } }
+  | { kind: 'handoff'; body: { tabId: string; op: 'take_over' | 'resume' } };
 
 export interface StudioRow { readonly id: string; readonly title: string; readonly detail: string; readonly status: string }
 export interface StudioMetric { readonly label: string; readonly value: string; readonly detail: string }
@@ -40,6 +46,11 @@ export interface StudioApiPort {
   /** Direct authenticated owner change; conflicts require rereading the inbox. */
   setLeadStage?(required: { request: LeadStageRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<LeadDisplay>>;
   captureEvent?(required: { event: BrowserEvent; signal?: AbortSignal }): Promise<Outcome<{ status: 'recorded' }>>;
+  /** Browser page (owner routes). Commands reply loosely; the page re-reads state after each one. */
+  browserState?(required: { signal?: AbortSignal }): Promise<Outcome<BrowserOwnerState>>;
+  browserBackends?(required: { signal?: AbortSignal }): Promise<Outcome<BrowserBackendList>>;
+  browserBackend?(required: { pluginId: string; signal?: AbortSignal }): Promise<Outcome<BrowserBackendForm>>;
+  browserCommand?(required: { command: BrowserCommand; signal?: AbortSignal }): Promise<Outcome<null>>;
   recentEvents?(required: { signal?: AbortSignal }): Promise<Outcome<{ items: CaptureEvent[] }>>;
   tool?(required: { call: ToolCall; signal?: AbortSignal; trace?: StudioTrace; runId?: string; frontendSessionId?: string }): Promise<Outcome<ToolResult>>;
   operation?(required: { operationId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import("@open-marketing/contracts").ToolOperation>>;

@@ -1,0 +1,134 @@
+import type { Locator, Page } from "playwright-core";
+import { browserRefusal } from "@open-marketing/contracts";
+import type { BrowserCondition, BrowserElement, BrowserSnapshot, Outcome } from "@open-marketing/contracts";
+import type { TabState } from "./connection.js";
+
+const lookTimeoutMs = 2000;
+const outlineLimit = 40_960;
+/** Roles whose snapshot line can carry a value; each one is reported in `fields` with its DOM attributes. */
+const fieldRoles = new Set(["textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider", "checkbox", "radio", "switch", "option"]);
+const lineShape = /^\s*- ([a-z]+)(?: "((?:[^"\\]|\\.)*)")?[^[]*\[ref=([A-Za-z0-9]+)\]/;
+
+function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
+
+/** Runs inside the element's own frame (cross-site iframes included), so frameOrigin is that frame's origin. */
+function describeElement(element: Element) {
+  const el = element as HTMLInputElement;
+  const tag = el.tagName.toLowerCase();
+  const attribute = (input: { name: string }) => el.getAttribute(input.name) ?? undefined;
+  const type = tag === "input" ? (el.type || "text") : tag === "button" ? (attribute({ name: "type" }) ?? "submit") : undefined;
+  const submits = (tag === "button" && type === "submit") || (tag === "input" && (type === "submit" || type === "image"));
+  return { tag: tag.slice(0, 32), inputType: tag === "input" ? type : undefined, autocomplete: attribute({ name: "autocomplete" })?.slice(0, 64),
+    fieldName: attribute({ name: "name" })?.slice(0, 128), fieldId: el.id ? el.id.slice(0, 128) : undefined, submitsForm: submits && el.form !== null,
+    disabled: el.matches(":disabled") || attribute({ name: "aria-disabled" }) === "true", frameOrigin: location.origin.slice(0, 512) };
+}
+
+/** Our ref `<generation>.<playwright ref>` → a locator, or stale_ref when the generation moved on or the element left the page. */
+export async function locate(required: { tab: TabState; ref: string }): Promise<Outcome<{ locator: Locator; role: string; name: string }>> {
+  const [generation, native] = required.ref.split(".");
+  const known = native === undefined ? undefined : required.tab.refs.get(native);
+  if (Number(generation) !== required.tab.generation || !known) return browserRefusal({ reason: "stale_ref" });
+  const locator = required.tab.page.locator("aria-ref=" + native);
+  if (await locator.count().catch(() => 0) === 0) return browserRefusal({ reason: "stale_ref" });
+  return ok({ value: { locator, ...known } });
+}
+
+export async function describe(required: { tab: TabState; ref: string }): Promise<Outcome<BrowserElement>> {
+  const found = await locate(required);
+  if (!found.ok) return found;
+  try {
+    const facts = await found.value.locator.evaluate(describeElement, undefined, { timeout: lookTimeoutMs });
+    const element: BrowserElement = { ref: required.ref, role: found.value.role.slice(0, 40), name: found.value.name.slice(0, 512), ...facts };
+    for (const key of ["inputType", "autocomplete", "fieldName", "fieldId"] as const) if (element[key] === undefined) delete element[key];
+    return ok({ value: element });
+  } catch { return browserRefusal({ reason: "stale_ref" }); }
+}
+
+function unescape(required: { name: string }): string { return required.name.replace(/\\(.)/g, "$1"); }
+
+/** Rewrites Playwright refs to generation refs and records role/name per ref. */
+function readOutline(required: { tab: TabState; raw: string }): { outline: string; truncated: boolean; fieldRefs: string[] } {
+  const { tab } = required;
+  tab.refs.clear();
+  const fieldRefs: string[] = [];
+  const lines = required.raw.split("\n").map(line => {
+    const match = lineShape.exec(line);
+    if (!match) return line;
+    const [, role = "", name = "", native = ""] = match;
+    tab.refs.set(native, { role, name: unescape({ name }) });
+    if (fieldRoles.has(role)) fieldRefs.push(tab.generation + "." + native);
+    return line.replace("[ref=" + native + "]", "[ref=" + tab.generation + "." + native + "]");
+  });
+  let outline = lines.join("\n");
+  const truncated = outline.length > outlineLimit;
+  if (truncated) outline = outline.slice(0, outline.lastIndexOf("\n", outlineLimit));
+  return { outline, truncated, fieldRefs };
+}
+
+/** Password-looking fields first, so the 200-field cap never drops a secret field the outline still shows. */
+function capFields(required: { fields: BrowserElement[] }): BrowserElement[] {
+  const secret = (element: BrowserElement) => element.inputType === "password" || /cc-|one-time|password/.test(element.autocomplete ?? "") ? 0 : 1;
+  return required.fields.length <= 200 ? required.fields : [...required.fields].sort((a, b) => secret(a) - secret(b)).slice(0, 200);
+}
+
+/** aria snapshot (pierces open shadow roots and out-of-process iframes) plus DOM attributes for every field line. */
+export async function snapshot(required: { tab: TabState; includeText: boolean; snapshotId: string }): Promise<Outcome<BrowserSnapshot>> {
+  const { tab } = required;
+  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: 10_000 });
+  const read = readOutline({ tab, raw });
+  const described = await Promise.all(read.fieldRefs.map(ref => describe({ tab, ref })));
+  const fields = capFields({ fields: described.flatMap(item => item.ok ? [item.value] : []) });
+  const top = originOf({ url: tab.page.url() });
+  const frames = tab.page.frames().slice(1).map(frame => originOf({ url: frame.url() })).filter((origin): origin is string => !!origin && origin !== top)
+    .slice(0, 32).map(origin => ({ origin, shared: true }));
+  const text = required.includeText ? (await tab.page.locator("body").innerText({ timeout: lookTimeoutMs }).catch(() => "")).slice(0, 16_384) : undefined;
+  return ok({ value: { snapshotId: required.snapshotId, url: tab.page.url().slice(0, 2048), title: (await tab.page.title().catch(() => "")).slice(0, 512),
+    outline: read.outline, ...(text === undefined ? {} : { text }), fields, frames, truncated: read.truncated } });
+}
+
+export function originOf(required: { url: string }): string | undefined {
+  return URL.canParse(required.url) && /^https?:$/.test(new URL(required.url).protocol) ? new URL(required.url).origin : undefined;
+}
+
+/** Element matches by accessible name (case-insensitive), from a fresh snapshot. */
+export async function find(required: { tab: TabState; query: string; role?: string; snapshotId: string }): Promise<Outcome<BrowserElement[]>> {
+  const taken = await snapshot({ tab: required.tab, includeText: false, snapshotId: required.snapshotId });
+  if (!taken.ok) return taken;
+  const query = required.query.toLowerCase();
+  const refs = [...required.tab.refs.entries()].filter(([, entry]) => entry.name.toLowerCase().includes(query) && (!required.role || entry.role === required.role)).slice(0, 25);
+  const matches = await Promise.all(refs.map(([native]) => describe({ tab: required.tab, ref: required.tab.generation + "." + native })));
+  return ok({ value: matches.flatMap(item => item.ok ? [item.value] : []) });
+}
+
+async function elementState(required: { locator: Locator; state: Extract<BrowserCondition, { kind: "element" }>["state"] }): Promise<boolean> {
+  const { locator } = required;
+  switch (required.state) {
+    case "visible": return locator.isVisible();
+    case "hidden": return locator.isHidden();
+    case "enabled": return locator.isEnabled({ timeout: lookTimeoutMs });
+    case "disabled": return locator.isDisabled({ timeout: lookTimeoutMs });
+    case "checked": return locator.isChecked({ timeout: lookTimeoutMs });
+    case "unchecked": return !(await locator.isChecked({ timeout: lookTimeoutMs }));
+  }
+}
+
+async function pageText(required: { page: Page }): Promise<string> {
+  return required.page.locator("body").innerText({ timeout: lookTimeoutMs }).catch(() => "");
+}
+
+/** One evaluation of a condition. A stale ref is a refusal, not a false. */
+export async function holds(required: { tab: TabState; condition: BrowserCondition }): Promise<Outcome<boolean>> {
+  const { condition, tab } = required;
+  if (condition.kind === "url_contains") return ok({ value: tab.page.url().includes(condition.text) });
+  if (condition.kind !== "element" && condition.kind !== "value") {
+    const present = (await pageText({ page: tab.page })).includes(condition.text);
+    return ok({ value: condition.kind === "text_present" ? present : !present });
+  }
+  const found = await locate({ tab, ref: condition.ref });
+  if (!found.ok) return found;
+  const { locator } = found.value;
+  try {
+    if (condition.kind === "value") return ok({ value: await locator.inputValue({ timeout: lookTimeoutMs }) === condition.value });
+    return ok({ value: await elementState({ locator, state: condition.state }) });
+  } catch { return ok({ value: false }); }
+}

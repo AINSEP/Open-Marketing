@@ -12,6 +12,8 @@ export interface ElectronHostPort {
  */
 export interface ServerReady {
  studioUrl: string;
+ /** The child's Node IPC channel (an inherited socketpair; nothing listens). Absent when the child has none. */
+ channel?: ServerChannel;
  onExit(required: { listener: (outcome: Outcome<void>) => void }): () => void;
 }
 
@@ -19,4 +21,10 @@ export interface ServerReady {
 export interface ChildSupervisorPort {
  start(required: { child: "server" }): Promise<Outcome<ServerReady>>;
  stop(required: { child: "server" }): Promise<Outcome<void>>;
+}
+
+/** Messages to and from the owned server over its IPC channel. */
+export interface ServerChannel {
+ send(required: { message: object }): void;
+ onMessage(required: { listener: (input: { message: unknown }) => void }): () => void;
 }
