@@ -2,7 +2,8 @@
 /** Start OM in the desktop app (default) or the browser (--browser), rebuilding only when tracked or untracked source changed since the last build.
  * Paused campaign creation is on by default here; OM_CAMPAIGN_WRITES=off npm run desktop turns it off.
  * Downloads the cloud build of the current commit when it can.
- * Flags: --browser serves Studio in the default browser instead of Electron; --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports. */
+ * Flags: --browser serves Studio in the default browser instead of Electron; --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports.
+ * --dev (npm run desktop:dev): Studio comes from a Vite dev server, so UI edits show at once without a rebuild; the server and agent run their last build (add --build to rebuild them first). */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -42,7 +43,8 @@ function downloadCloudBuild() {
 const state = sourceState();
 const current = existsSync(stampFile) && readFileSync(stampFile, 'utf8') === state;
 const buildOnly = process.argv.includes('--build-only');
-const needsBuild = !process.argv.includes('--no-build') && (buildOnly || process.argv.includes('--build') || !current);
+const devMode = process.argv.includes('--dev');
+const needsBuild = !process.argv.includes('--no-build') && (buildOnly || process.argv.includes('--build') || (!current && !devMode));
 if (process.argv.includes('--dry-run')) {
     console.log(needsBuild ? 'Would rebuild, then start' : 'Up to date: would start without building');
     process.exit(0);
@@ -75,5 +77,24 @@ function serveInBrowser() {
     return new Promise(resolve => server.on('exit', code => resolve(code ?? 1)));
 }
 
-if (process.argv.includes('--browser')) process.exit(await serveInBrowser());
-process.exit(run({ command: 'pnpm', args: ['--filter', '@open-marketing/desktop', 'start'] }, { env }));
+const studioDevUrl = 'http://127.0.0.1:5173/';
+
+/** Start Vite on Studio's source and wait until it answers; the server proxies Studio to it. */
+async function startStudioDev() {
+    const vite = spawn(join(root, 'apps/studio/node_modules/.bin/vite'), ['--config', join(root, 'development/scripts/studio-dev.vite.config.mjs')],
+        { cwd: join(root, 'apps/studio'), stdio: 'inherit' });
+    for (let attempt = 0; attempt < 120; attempt++) {
+        if (vite.exitCode !== null) break;
+        if (await fetch(studioDevUrl).then(response => response.ok, () => false)) return vite;
+        await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    vite.kill();
+    console.error('Vite did not start on ' + studioDevUrl);
+    return process.exit(1);
+}
+
+const vite = devMode ? await startStudioDev() : undefined;
+if (vite) env.OM_STUDIO_DEV_URL = studioDevUrl;
+const code = process.argv.includes('--browser') ? await serveInBrowser() : run({ command: 'pnpm', args: ['--filter', '@open-marketing/desktop', 'start'] }, { env });
+vite?.kill();
+process.exit(code);

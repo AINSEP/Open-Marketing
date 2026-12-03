@@ -57,9 +57,16 @@ const hostLoginEnvironment = () => Object.fromEntries(hostLoginKeys.flatMap(key 
 /** Development builds may forward the one explicit paused-campaign flag; packaged apps never do. */
 const pausedCampaignWrites = () => !app.isPackaged && process.env.OM_CAMPAIGN_WRITES === "paused" ? { OM_CAMPAIGN_WRITES: "paused" } : {};
 
+/** Development only (npm run desktop:dev): Studio comes from Vite through the server; packaged apps never read it. */
+const studioDevUrl = !app.isPackaged && process.env.OM_STUDIO_DEV_URL ? process.env.OM_STUDIO_DEV_URL : undefined;
+const studioDevServer = () => studioDevUrl ? { OM_STUDIO_DEV_URL: studioDevUrl } : {};
+
 /** Resolve configured paths/environment after Electron readiness; no inherited server env. */
 async function start(): Promise<void> {
  await app.whenReady();
+ // Chromium installs its own SIGTERM/SIGINT/SIGHUP handlers during startup, replacing any set earlier; its
+ // quit path left the process alive 15-45s after cleanup finished. Registering after ready puts Node's in place.
+ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, requestQuit);
  if (quitting) return;
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }) } : process.env;
  const composed = composeDesktop({
@@ -68,7 +75,7 @@ async function start(): Promise<void> {
   showError,
   server: {
    platform: process.platform,
-   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...pausedCampaignWrites() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] }),
+   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...pausedCampaignWrites(), ...studioDevServer() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] }),
    signalGroup: required => { process.kill(-required.pid, required.signal); },
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
@@ -78,7 +85,7 @@ async function start(): Promise<void> {
    createSession: required => session.fromPartition(required.partition, { cache: false }),
    createWindow: required => new BrowserWindow({ ...required, ...initialWindowBounds({ workArea: screen.getPrimaryDisplay().workArea }) }),
   },
- });
+ }, { studioDevUrl });
  if (!composed.ok) { showError({ message: composed.error.message }); requestQuit(); return; }
  if (env.OM_MODE !== "remote") {
   const available = await checkLocalPort();
@@ -93,6 +100,4 @@ async function start(): Promise<void> {
 // Electron event wrappers retain the foreign event ABI; lifecycle logic stays above.
 app.on("before-quit", event => { if (!finished) { event.preventDefault(); requestQuit(); } });
 app.on("window-all-closed", requestQuit);
-process.on("SIGTERM", requestQuit);
-process.on("SIGINT", requestQuit);
 void start();

@@ -76,6 +76,7 @@ import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type Htt
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { loadMigrations } from './migrations.js';
 import { runMigrations } from '../platform/jini-compat/db/src/index.js';
+import type { StudioAssetSource } from './studio-dev.js';
 import { createLocalAuth, localApprover, localFailure, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
 
 /** Retain the inert grant-authenticated shell; boot supplies its concrete HTTP dispatcher.
@@ -107,6 +108,8 @@ export interface ServerBootIo extends HttpEffects {
     readonly modelUpstream?: ModelUpstream;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
+    /** Development only (desktop:dev): serve Studio from Vite instead of studioRoot, behind the same owner auth. */
+    readonly studioAsset?: StudioAssetSource;
 }
 /** Explicit owned lifecycle returned after successful boot. stop is idempotent and closes SQLite last. */
 export interface BootedServer { readonly studioUrl: string; stop(required: Record<string, never>): Promise<Outcome<void>> }
@@ -173,7 +176,7 @@ type BootRequestInput = {
     tracker: Tracker;
     providerSettings?: ProviderReaders;
     request: HttpRequest; auth: ReturnType<typeof createLocalAuth>; listener: NodeHttpListener;
-    fs: LocalFilesystem; studioRoot: string; context: CallContext; services: OwnerServices; integrations: Integrations; ids: IdPort; agent: ReturnType<typeof createLocalAgent>; clock: ClockPort; observer: ObserverPort; model: { credentials: ModelCredentials; upstream: ModelUpstream; usage?: Parameters<typeof handleModelRequest>[0]['usage'] }; publicServices: Omit<Parameters<typeof handlePublicRequest>[0], 'request' | 'context'>;
+    fs: LocalFilesystem; studioRoot: string; studioAsset?: StudioAssetSource; context: CallContext; services: OwnerServices; integrations: Integrations; ids: IdPort; agent: ReturnType<typeof createLocalAgent>; clock: ClockPort; observer: ObserverPort; model: { credentials: ModelCredentials; upstream: ModelUpstream; usage?: Parameters<typeof handleModelRequest>[0]['usage'] }; publicServices: Omit<Parameters<typeof handlePublicRequest>[0], 'request' | 'context'>;
 };
 
 /** Visitor consent receipts: Jini's immutable file records over the published platform atomic writer. Inert until first write. */
@@ -244,8 +247,8 @@ function handleOwnerApi(required: {
 }
 
 /** Same-origin API selection is presentation configuration; credentials stay in the HttpOnly cookie. */
-async function configuredStudioAsset(required: { request: HttpRequest; fs: LocalFilesystem; studioRoot: string }): Promise<HttpResponse> {
-    const asset = await serveStudioAsset(required);
+async function configuredStudioAsset(required: { request: HttpRequest; fs: LocalFilesystem; studioRoot: string; studioAsset?: StudioAssetSource }): Promise<HttpResponse> {
+    const asset = required.studioAsset ? await required.studioAsset({ request: required.request }) : await serveStudioAsset(required);
     if (asset.status === 200 && asset.contentType?.startsWith('text/html')) {
         const html = Buffer.isBuffer(asset.body) ? asset.body.toString('utf8') : String(asset.body);
         return { ...asset, body: html.replace(/(<head\b[^>]*>)/i, '$1<meta name="om-server-url" content="/">') };
@@ -448,7 +451,7 @@ export async function bootServer(required: {
         const agent = resources.agent;
         const bootContext = context;
         resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
-            studioRoot: assets.value, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) });
+            studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) });
         const started = await resources.app.start({});
         if (!started.ok) { await stopResources({ resources }); return started; }
         const runtime = await startBootRuntime({ listener, agent, resources, setPhase: input => { phase = input.phase; } });

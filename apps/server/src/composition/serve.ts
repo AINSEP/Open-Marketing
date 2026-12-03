@@ -20,14 +20,15 @@ import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jin
 import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
+import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** Load a verified snapshot URL's default export; import errors propagate and plugin cost is unbounded. */ export async function loadAddonModule(required: { moduleUrl: string }): Promise<unknown> { return (await import(required.moduleUrl)).default as unknown; }
 
 /** Bind standard Node effects for boot and its real temporary-file integration test.
  * Paths are supplied by composition, independent of cwd; no resource is opened by this factory.
  * @example const io = createNodeBootIo({ projectRoot, studioRoot, ready });
  */
-export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }): ServerBootIo {
-    return { ...required, fs, createServer, openSqlite: ({ path }) => new Database(path),
+export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string } = {}): ServerBootIo {
+    return { ...required, fs, ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createServer, openSqlite: ({ path }) => new Database(path),
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
@@ -149,11 +150,13 @@ async function main(): Promise<void> {
     function onSignal() { void stop(); }
     process.on('SIGTERM', onSignal);
     process.on('SIGINT', onSignal);
+    const devUrl = studioDevUrl({ env: process.env });
+    if (!devUrl.ok) { process.stderr.write(devUrl.error.message + '\n'); process.exitCode = 1; return; }
     const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../../', import.meta.url)),
         studioRoot: fileURLToPath(new URL('../../../studio/dist/', import.meta.url)), ready(value) {
             if (stopping) throw new Error('Startup cancelled');
             process.stdout.write('OM_READY ' + JSON.stringify(value) + '\n');
-        } });
+        } }, { studioDevUrl: devUrl.value });
     const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
         OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io, clock, ids, observer });
     if (!result.ok) {

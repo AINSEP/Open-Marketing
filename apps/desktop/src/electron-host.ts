@@ -26,9 +26,17 @@ function cardPage(required: { origin: string }): string | undefined {
  return url.protocol === "http:" && url.hostname === "127.0.0.1" ? "http://localhost:" + url.port + "/sandbox-proxy" : undefined;
 }
 
-function windowPolicy(required: { origin: string }): string {
+/** Development only (desktop:dev): Vite's HMR socket and reconnect ping, on its own loopback port. */
+function devOrigins(required: { devServer?: string }): string[] {
+ if (!required.devServer) return [];
+ const url = new URL(required.devServer);
+ return [url.origin, "ws://" + url.host];
+}
+
+function windowPolicy(required: { origin: string; devServer?: string }): string {
  const page = cardPage(required);
- return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-src " + (page ?? "'none'") + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+ const connect = ["'self'", ...devOrigins(required)].join(" ");
+ return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src " + connect + "; object-src 'none'; frame-src " + (page ?? "'none'") + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 }
 
 /** Center a 1360×900 default within the primary work area, including its origin.
@@ -86,15 +94,16 @@ function sameOrigin(required: { url: string; origin: string }): boolean {
  * Replaces every casing of CSP so the server cannot accidentally weaken the shell policy.
  * @complexity O(h) response header copying; bounded browser response metadata.
  */
-function allowedUrl(required: { url: string; origin: string }): boolean {
- return sameOrigin(required) || required.url === cardPage(required);
+function allowedUrl(required: { url: string; origin: string; devServer?: string }): boolean {
+ if (sameOrigin(required) || required.url === cardPage(required)) return true;
+ return URL.canParse(required.url) && devOrigins(required).includes(new URL(required.url).origin);
 }
 
-function secureSession(required: { session: Session; origin: string }): void {
+function secureSession(required: { session: Session; origin: string; devServer?: string }): void {
  required.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
  required.session.setPermissionCheckHandler(() => false);
  required.session.webRequest.onBeforeRequest((details, callback) => {
-  callback({ cancel: !allowedUrl({ url: details.url, origin: required.origin }) });
+  callback({ cancel: !allowedUrl({ url: details.url, origin: required.origin, devServer: required.devServer }) });
  });
  required.session.webRequest.onHeadersReceived((details, callback) => {
   const headers = Object.fromEntries(Object.entries(details.responseHeaders ?? {}).filter(([name]) => name.toLowerCase() !== "content-security-policy"));
@@ -121,7 +130,7 @@ function secureWindow(required: { window: BrowserWindow; origin: string }): void
  * Close destroys an in-flight load. Load failures destroy the window and return safe errors.
  * @complexity O(1) state, excluding Electron I/O and response header copying.
  */
-export function createElectronHost(required: ElectronEffects & { partition: string }): ElectronHostPort {
+export function createElectronHost(required: ElectronEffects & { partition: string }, optional: { devServer?: string } = {}): ElectronHostPort {
  let window: BrowserWindow | undefined;
  let opening: Promise<Outcome<void>> | undefined;
  let closed = false;
@@ -132,7 +141,7 @@ export function createElectronHost(required: ElectronEffects & { partition: stri
   try {
    const session = required.createSession({ partition: required.partition });
    const origin = new URL(parsed.data).origin;
-   secureSession({ session, origin });
+   secureSession({ session, origin, devServer: optional.devServer });
    window = required.createWindow({ show: false, webPreferences: {
     session, contextIsolation: true, sandbox: true, webSecurity: true,
     nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
