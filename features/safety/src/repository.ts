@@ -8,9 +8,10 @@ import { allowanceEditSchema, dispatchRequestSchema, failure, generationAssessme
 import { adSpendCapEditSchema, cutMandateKeySchema } from "./state-schema.js";
 import { adSpendCapView, capDecision } from "./ad-spend-cap.js";
 type RepoDependencies = RepositoryDependencies & { store: StateStore };
-/** Sum unresolved account exposure only across overlapping approved windows. @complexity O(r), O(r) scan, r <=10,000. */
-function accountReserved(required: { state: SafetyState; accountId: string; amount: Money; window: { start: number; end: number } }): number {
+/** Sum unresolved account exposure across overlapping approved windows, excluding the exact hold being retried. @complexity O(r), O(r) scan, r <=10,000. */
+function accountReserved(required: { state: SafetyState; accountId: string; amount: Money; window: { start: number; end: number }; existing?: ReservationRecord }): number {
  return Object.values(required.state.reservations).reduce((total, record) => {
+  if (record === required.existing) return total;
   if (record.request.envelope.accountId !== required.accountId || record.amount?.currency !== required.amount.currency || !record.window) return total;
   if (record.window.start >= required.window.end || record.window.end <= required.window.start) return total;
   const next = total + record.amount.minorUnits;
@@ -18,14 +19,14 @@ function accountReserved(required: { state: SafetyState; accountId: string; amou
  }, 0);
 }
 /** Validate independent cap and reservation evidence inside the atomic mutation. @complexity O(r), O(r) scan. */
-function fitsAdmission(required: { state: SafetyState; request: FrozenDispatchRequest; admission: DispatchAdmission }): boolean {
+function fitsAdmission(required: { state: SafetyState; request: FrozenDispatchRequest; admission: DispatchAdmission; existing?: ReservationRecord }): boolean {
  const exposure = required.request.envelope.moneyExposure;
  if (!exposure) return !required.request.envelope.effects.includes("ad_spend");
  const maximum = required.admission.maximum;
  const window = required.admission.window;
  if (!maximum || !window || !required.request.envelope.accountId) return false;
  if (exposure.amount.currency !== maximum.currency || exposure.window.start < window.start || exposure.window.end > window.end) return false;
- const used = accountReserved({ state: required.state, accountId: required.request.envelope.accountId, amount: exposure.amount, window });
+ const used = accountReserved({ state: required.state, accountId: required.request.envelope.accountId, amount: exposure.amount, window, existing: required.existing });
  return used + exposure.amount.minorUnits <= maximum.minorUnits;
 }
 /** Idempotent exact reservation. Halt and duplicate operations are checked before writing any state. @complexity O(r), O(r) scan. */
@@ -37,9 +38,9 @@ function reserveInState(required: { state: SafetyState; request: FrozenDispatchR
  if (required.admission.expiresAt <= now) return failure({ code: "expired", message: "Admission expired" });
  const key = recordKey({ id: request.envelope.operationId });
  const existing = required.state.reservations[key];
- const prior = existing ? existingPermit({ existing, request, now }) : undefined;
+ const prior = existing ? existingPermit({ existing, request, now, admissionExpiresAt: required.admission.expiresAt }) : undefined;
  if (prior && !prior.ok) return prior;
- if (!prior && !fitsAdmission(required)) return failure({ code: "limit_exceeded", message: "Reserved exposure exceeds verified authority" });
+ if (!fitsAdmission({ ...required, existing })) return failure({ code: "limit_exceeded", message: "Reserved exposure exceeds verified authority" });
  const cap = assessSpendInState({ state: required.state, exposure: request.envelope.moneyExposure, timezone: required.dependencies.ownerTimezone, now, existing });
  if (!cap.ok) return cap;
  if (prior) return prior;
@@ -54,11 +55,12 @@ function assessSpendInState(required: { state: SafetyState; exposure: FrozenDisp
   reservations: state.adSpendCap && exposure ? Object.values(state.reservations).filter(record => record !== existing) : [] });
  return decision.allowed ? success({ value: undefined }) : failure({ code: "limit_exceeded", message: decision.message });
 }
-/** An expired permit is not silently renewed; outcome must be reconciled. @complexity O(n log n), bounded DTO. */
-function existingPermit(required: { existing: SafetyState["reservations"][string]; request: FrozenDispatchRequest; now: number }): Outcome<DispatchPermit> {
+/** Replay preserves the reservation and caps handoff at the earlier deadline. @complexity O(n log n), bounded DTO. */
+function existingPermit(required: { existing: ReservationRecord; request: FrozenDispatchRequest; now: number; admissionExpiresAt: number }): Outcome<DispatchPermit> {
  if (!sameValue({ left: required.existing.request, right: required.request })) return failure({ code: "conflict", message: "Operation key has different frozen arguments" });
- if (required.existing.permit.expiresAt <= required.now) return failure({ code: "expired", message: "Reservation expired; reconcile outcome" });
- return success({ value: required.existing.permit });
+ const permit = required.existing.permit;
+ if (permit.expiresAt <= required.now) return failure({ code: "expired", message: "Reservation expired; reconcile outcome" });
+ return success({ value: { ...permit, expiresAt: Math.min(permit.expiresAt, required.admissionExpiresAt) } });
 }
 /** Recheck allowance atomically at reservation, including settings and quote changes. @complexity O(g), O(g) scan. */
 function reserveGenerationInState(required: { state: SafetyState; request: FrozenGenerationRequest; quote: Parameters<SafetyRepoPort["reserveGeneration"]>[0]["quote"]; expectedKind: "normal_write" | "exact_spend"; expectedRevision: number; dependencies: RepoDependencies }): Outcome<GenerationReservation> {
