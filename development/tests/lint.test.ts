@@ -97,6 +97,7 @@ it.each([
  'import type { SqliteClient } from "@jini-ai/core/contracts/storage"; function adapter(required: { native: SqliteClient }): SqliteClient { return { ...required.native, exec(source) { required.native.exec(source); } }; }',
  'import { useState } from "react"; function state() { const [value, setValue] = useState(0); setValue(current => current + 1); }',
  'const transport: typeof fetch = async (input, init) => fetch(input, init);',
+ 'import { z } from "zod"; export const names = z.array(z.string()).refine(value => new Set(value).size === value.length);',
  'import { vi } from "vitest"; import type { Database } from "better-sqlite3"; function adapter(required: { database: Database }) { vi.spyOn(required.database, "exec").mockImplementation(source => required.database); }',
 ])('recognizes a genuine upstream callback ABI: %s', async source => {
  const results = await eslint.lintText(source, { filePath: source.includes('electron') ? 'apps/desktop/virtual.ts' : source.includes('react') ? 'apps/studio/virtual.ts' : 'apps/server/virtual.ts' });
