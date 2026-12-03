@@ -15,7 +15,7 @@ import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addo
 import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
-import { buildOmToolDefinitions, createOmTools, savedResultsDefinition, savedResultsToolName, toolInputSchema } from '../om-tools.js';
+import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName, toolInputSchema } from '../om-tools.js';
 import { runOmSiteGuide, siteGuideInputSchema } from '../site-guide.js';
 import type { OmTools, OmToolDefinition } from '../om-tools.js';
 import type { YamlReaderPort } from '@jini-ai/agentic/skills/install';
@@ -435,6 +435,8 @@ export async function bootServer(required: {
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
                 // Saved results require only persisted reporting data, even while discovery is in flight.
                 if (input.name === savedResultsToolName) return { ok: true, value: [savedResultsDefinition({ reporting })] };
+                // Stop stays available while plugin and federation discovery are in flight.
+                if (input.name === runCancelToolName) return { ok: true, value: [runCancelDefinition({ ...input, services })] };
                 if (services.browser && isBrowserControl(input))
                     return { ok: true, value: await browserToolDefinitions({ ...input, browser: services.browser }) };
                 const base = await buildOmToolDefinitions({ ...input, services, siteGuide,

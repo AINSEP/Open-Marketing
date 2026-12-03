@@ -1,19 +1,18 @@
 import { canonicalizeArguments, confirmationCardSchema, parseBoundary, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
 import type { ConfirmationCard, Outcome, ToolCall, ToolOperation, ToolResult } from '@open-marketing/contracts';
 import type { z } from 'zod';
-import type { StudioApiPort, StudioRuntime, StudioTrace } from './types.js';
+import type { StudioToolOperationInput, StudioToolOperations, StudioTrace } from './types.js';
 
-type OperationInput = { name: string; input: unknown; target?: string; signal?: AbortSignal; trace?: StudioTrace };
-type Dependencies = { api: StudioApiPort; runtime: StudioRuntime };
+type Dependencies = Pick<StudioToolOperationInput<unknown>, 'api' | 'runtime'>;
 type Attempt = { call: ToolCall; controller: AbortController; trace: StudioTrace; expiresAt: number; busy: boolean; report?: boolean; cardId?: string };
 type Poll = Dependencies & { attempt: Attempt; trace: StudioTrace; show(card: { value: ConfirmationCard | null }): void };
 type Settlement = { settled: boolean; result: Outcome<unknown> };
-export const emptyOperationReview: { card: ConfirmationCard | null; unconfirmedId: string | null } = { card: null, unconfirmedId: null };
+export const emptyOperationReview: ReturnType<StudioToolOperations['getSnapshot']> = { card: null, unconfirmedId: null };
 const operationLifetimeMs = 3_600_000;
 const refusals = new Set(['invalid_input', 'unauthenticated', 'forbidden', 'cancelled', 'expired', 'conflict', 'not_implemented']);
 
 /** One review queue and bounded reconciliation state for this Studio instance. */
-export function createStudioToolOperations() {
+export function createStudioToolOperations(): StudioToolOperations {
   const attempts = new Map<string, Attempt>();
   const cards = new Map<Attempt, ConfirmationCard | null>();
   const listeners = new Set<() => void>();
@@ -26,7 +25,7 @@ export function createStudioToolOperations() {
     current = { card, unconfirmedId };
     for (const listener of listeners) listener();
   }
-  async function run<T>(input: Dependencies & OperationInput & { schema: z.ZodType<T> }): Promise<Outcome<T>> {
+  async function run<T>(input: StudioToolOperationInput<T>): Promise<Outcome<T>> {
     if (!input.api.tool) return failure({ code: 'unavailable', message: 'Operation unavailable.' });
     if (input.signal?.aborted) return failure({ code: 'cancelled', message: 'Operation cancelled.' });
     const key = JSON.stringify([input.name, input.target]);
@@ -118,7 +117,7 @@ async function poll(input: Poll): Promise<Settlement> {
   return unconfirmed({ operationId });
 }
 
-async function scopedReceipt({ api, operationId, signal, trace }: { api: StudioApiPort; operationId: string; signal: AbortSignal; trace: StudioTrace }): Promise<ToolOperation | undefined> {
+async function scopedReceipt({ api, operationId, signal, trace }: Pick<Dependencies, 'api'> & { operationId: string; signal: AbortSignal; trace: StudioTrace }): Promise<ToolOperation | undefined> {
   const read = await api.operation?.({ operationId, signal, trace }).catch(() => undefined);
   const receipt = toolOperationSchema.safeParse(read?.ok ? read.value : undefined);
   if (!signal.aborted && receipt.success && receipt.data.operationId === operationId) return receipt.data;

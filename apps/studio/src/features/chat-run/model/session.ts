@@ -790,7 +790,7 @@ function retainEvent(required: { event: import('@open-marketing/contracts').RunE
 }
 function finishEvent(required: { kind: string; payload: import('@open-marketing/contracts').RunEvent['payload']; update: (patch: Partial<ChatState>) => void }): boolean {
   if (required.kind === "ended") { required.update({ status: "complete", notice: "Response complete. No action result is implied by an approval." }); return false; }
-  if (required.kind === "cancelled") { required.update({ status: "cancelled", notice: "Server reported cancellation." }); return false; }
+  if (required.kind === "cancelled") { required.update({ status: "cancelled", notice: "Server reported cancellation.", mcpSurfaces: [] }); return false; }
   if (required.kind === "error") { required.update({ status: "unavailable", notice: failureNotice({ payload: required.payload }) }); return false; }
   return true;
 }

@@ -339,7 +339,14 @@ it('routes all ten AT1 capabilities through existing service results and one wri
         // The import already linked this operation to the asset, so recording the identical link is idempotent: one link, no duplicate root row.
         expect(value({ result: await f.repo.evidence({ context: owner, operationId: 'import' }) }).provenance).toHaveLength(1);
         expect(cancelRun).not.toHaveBeenCalled();
+        const ownerStop = await handleOwnerRequest({ context: owner, services: { ...f.services, tools: f.tools }, request: {
+            method: 'POST', path: '/api/tools/call', body: { name: 'om_runs_cancel', input: { runId: 'owned-run' }, operationId: 'owner-stop' },
+        } });
+        expect(ownerStop).toMatchObject({ status: 200, body: { ok: true, value: { status: 'completed', output: { runId: 'owned-run', status: 'cancelled' } } } });
+        expect(await f.tools.card({ context: owner, operationId: 'owner-stop' })).toEqual({ ok: true, value: null });
+        expect(cancelRun).toHaveBeenCalledExactlyOnceWith({ context: owner, runId: 'owned-run' });
         expect(await f.approve({ name: 'om_runs_cancel', input: { runId: 'other' } })).toMatchObject({ status: 'completed', output: { runId: 'other', status: 'cancelled' } });
+        expect(cancelRun).toHaveBeenCalledTimes(2);
         expect(cancelRun).toHaveBeenCalledWith({ context: { ...agent, principal: owner.principal }, runId: 'other' });
         expect(await f.call({ name: 'om_media_import', operationId: 'import-replay', input: { request: f.request } })).toMatchObject({ value: { status: 'pending' } });
     } finally { await f.close(); }

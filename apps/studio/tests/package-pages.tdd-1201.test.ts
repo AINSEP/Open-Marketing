@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { AddonSummary, ToolCall } from '@open-marketing/contracts';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { PluginsPage, SkillsPage } from '../src/pages/addons/index.js';
 import { PackagePage } from '../src/pages/addons/ui/PackagePages.js';
 import { createSampleStudioApi, createStudioToolOperations } from '../src/shared/api/index.js';
@@ -150,12 +150,13 @@ it('P6 explains truncation, associates the file with its displayed path and togg
 
 it('P7 stages the ZIP once per intent, preserves the selection on Cancel and installs on Allow', async () => {
   const sample = fixture();
-  const studio = testStudio();
+  const studio = testStudio({ hashRoutes: true });
   const toolOperations = createStudioToolOperations();
   const zip = new File([new Uint8Array(70000)], 'owner.zip', { type: 'application/zip' });
+  const upload = vi.fn(sample.api.attachments!.upload);
   const calls: ToolCall[] = [];
   let state: 'pending' | 'cancelled' | 'completed' = 'pending';
-  const api: StudioApiPort = { ...sample.api, toolOperations,
+  const api: StudioApiPort = { ...sample.api, toolOperations, attachments: { ...sample.api.attachments!, upload },
     async tool({ call }) {
       calls.push(call); state = 'pending';
       expect(call).toMatchObject({ name: 'addons_install', input: { kind: 'plugin', upload: { kind: 'attachmentRef', ref: { name: 'owner.zip' } } } });
@@ -178,10 +179,10 @@ it('P7 stages the ZIP once per intent, preserves the selection on Cancel and ins
     },
   };
   const user = userEvent.setup();
-  studio.props.navigation.select({ target: '/addons/plugins' });
   const restoreDialogs = stubStudioDialogs();
   const mounted = render(createElement(Shell, { ...studio.props, api, runtime: sample.runtime }));
   try {
+    await user.click(within(screen.getByRole('region', { name: 'ADD-ONS' })).getByRole('link', { name: 'Plugins' }));
     await user.click(await screen.findByRole('tab', { name: 'Add' }));
     const panel = within(screen.getByRole('tabpanel', { name: 'Add' }));
     await user.upload(panel.getByLabelText('Upload ZIP'), zip);
@@ -191,12 +192,14 @@ it('P7 stages the ZIP once per intent, preserves the selection on Cancel and ins
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await act(async () => sample.advance({ ms: 1000 }));
     expect(panel.getByText(/owner.zip · 1 file/)).toBeDefined();
+    expect(upload).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(1);
     await user.click(panel.getByRole('button', { name: 'Install' }));
     await user.click(await screen.findByRole('button', { name: 'Allow' }));
     await act(async () => sample.advance({ ms: 1000 }));
     expect(await screen.findByText('Installed disabled. Enable when you want to use it.')).toBeDefined();
     expect(panel.queryByText(/owner.zip · 1 file/)).toBeNull();
+    expect(upload).toHaveBeenCalledTimes(2);
     expect(calls).toHaveLength(2);
     expect(calls[1].operationId).not.toBe(calls[0].operationId);
   } finally { mounted.unmount(); toolOperations.dispose(); studio.dispose(); restoreDialogs(); }

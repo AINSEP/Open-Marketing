@@ -97,17 +97,20 @@ describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' 
     } finally { f.release(); f.session.dispose(); }
   });
   it('Stop requests cancellation and emits one canceled terminal callback', async () => {
-    const approval = Promise.withResolvers<void>();
-    const f = fixture({ kind, mode, heldCancellation: approval.promise }), r = recorder();
+    const receipt = Promise.withResolvers<void>();
+    const f = fixture({ kind, mode, heldCancellation: receipt.promise }), r = recorder();
     try {
       await f.session.transport.startRun(f.input, r.handlers); await f.entered;
       const stopped = f.session.transport.stopRun('run');
+      await f.session.transport.stopRun('run');
+      expect(f.cancellations()).toBe(1);
       expect(f.session.currentRun()?.runId).toBe('run');
       expect(r.completions()).toBe(0);
-      approval.resolve(); await stopped; await r.done; f.release();
+      receipt.resolve(); await stopped; await r.done;
+      await vi.waitFor(() => expect(f.host.pending()).toBe(0));
       expect(f.cancellations()).toBe(1); expect(r.completions()).toBe(1); expect(r.statuses.at(-1)).toBe('canceled');
-      expect(f.session.getSnapshot().status).toBe('cancelled'); expect(f.host.pending()).toBe(0);
-    } finally { approval.resolve(); f.release(); f.session.dispose(); }
+      expect(f.session.getSnapshot().status).toBe('cancelled');
+    } finally { receipt.resolve(); f.release(); f.session.dispose(); }
   });
   it.each([['cancelled', 'canceled'], ['error', 'failed']] as const)('maps %s without claiming success', async (terminal, expected) => {
     const f = fixture({ kind, mode, terminal }), r = recorder();
