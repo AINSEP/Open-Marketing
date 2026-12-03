@@ -49,7 +49,7 @@ const ownerRouteDisposition = {
     status: 'catalog', snapshot: 'catalog', campaigns: 'catalog', campaign: 'catalog', approvals: 'catalog', approval: 'catalog',
     answer: 'Authenticated owner approval continuation', halt: 'catalog', acknowledgeAlert: 'catalog', allowance: 'catalog',
     ask: 'Run transport; no recursive runs', conversations: 'catalog', conversation: 'catalog', createConversation: 'catalog', renameConversation: 'catalog',
-    deleteConversation: 'Human confirmed conversation deletion', uploadAttachment: 'Owner binary image ingress',
+    deleteConversation: 'catalog', uploadAttachment: 'Owner binary image ingress',
     cliLaunches: 'Owner-only sanitized native launch diagnostics',
     assistantSettings: 'catalog', setAssistantSettings: 'catalog', runEvents: 'catalog', cancelRun: 'catalog',
 } satisfies Record<keyof typeof routes, string>;

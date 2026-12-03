@@ -1921,7 +1921,7 @@ it('uses the standard approval and replay paths for media details, Trash, restor
             value: { output: { items: [{ record: { id: input.assetId }, blob: { sha256: asset.blob.sha256 } }], cursor: null } },
         });
         expect(await f.approve({ name: 'om_media_restore', input })).toMatchObject({ status: 'completed', output: { status: 'active' } });
-        expect(await f.call({ name: 'om_media_list', input: {} })).toMatchObject({ value: { output: { items: [{ record: { id: input.assetId } }] } } });
+        expect(await f.call({ name: 'om_media_list', operationId: 'media-list-after-restore', input: {} })).toMatchObject({ value: { output: { items: [{ record: { id: input.assetId } }] } } });
     } finally { await f.close(); }
 });
 

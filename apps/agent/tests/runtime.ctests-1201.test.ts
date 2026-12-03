@@ -81,11 +81,15 @@ describe('CLI run lifecycle', () => {
             await f.emitText({ text: 'Offline reply' });
             await f.finish();
             await f.ended;
+            expect(await f.runtime.events({ runId, after: 0, limit: 1 })).toMatchObject({ ok: true, value: [{ sequence: 1, kind: 'started' }] });
             expect(await f.runtime.events({ runId, after: 1, limit: 1 })).toMatchObject({ ok: true, value: [
-                { sequence: 2, kind: 'delta', payload: { text: 'Offline reply' } },
+                { sequence: 2, kind: 'agent_plugins', payload: { type: 'agent_plugins', conversationId: 'chat', state: { decision: null, excluded: [] }, plugins: [] } },
             ] });
-            expect(await f.runtime.events({ runId, after: 2, limit: 1 })).toMatchObject({ ok: true, value: [{ sequence: 3, kind: 'ended' }] });
-            expect(await f.runtime.events({ runId, after: 3, limit: 1 })).toEqual({ ok: true, value: [] });
+            expect(await f.runtime.events({ runId, after: 2, limit: 1 })).toMatchObject({ ok: true, value: [
+                { sequence: 3, kind: 'delta', payload: { text: 'Offline reply' } },
+            ] });
+            expect(await f.runtime.events({ runId, after: 3, limit: 1 })).toMatchObject({ ok: true, value: [{ sequence: 4, kind: 'ended' }] });
+            expect(await f.runtime.events({ runId, after: 4, limit: 1 })).toEqual({ ok: true, value: [] });
         } finally { await f.close(); }
     });
 
