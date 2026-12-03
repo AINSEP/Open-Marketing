@@ -11,7 +11,9 @@ import { createNodeBootIo } from '../src/composition/serve.js';
 import { handleIntegrationRequest, handleOAuthBrowserCallback } from '../src/inbound/integrations.js';
 import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
 import { oauthCallbackPath, oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
+import type { OmTools } from '../src/om-tool-types.js';
 import type { HttpRequest } from '../src/ports.js';
+import { credentialClearFixture } from './credential-clear-fixture.js';
 
 const pluginId = 'google-ads';
 const client = { clientId: 'fixture-client', clientSecret: 'fixture-client-secret' };
@@ -41,19 +43,23 @@ function fixture() {
         loadCredentialMaster: async () => ({ ok: true as const, value: new Uint8Array(32).fill(3) }),
         oauth: { guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }), fetchFn },
     };
-    const integrations = bindServerIntegrations({ db, observer, io, clock: { now: () => now }, ids: { next: () => 'oauth-' + ++sequence },
+    const clock = { now: () => now };
+    const ids = { next: () => 'oauth-' + ++sequence };
+    const integrations = bindServerIntegrations({ db, observer, io, clock, ids,
         stateRoot: '/fixture', redirectUri: () => redirectUri, providers: new Map([[pluginId, metadata]]),
         readCredentialCards: async input => parseCredentialCardManifest({ pluginId: input.pluginId, raw: manifest }) });
-    const http = (request: HttpRequest, context: CallContext = owner) => handleIntegrationRequest({ request, context, integrations });
+    const http = (request: HttpRequest, optional?: { context?: CallContext; tools?: Pick<OmTools, 'dispatch'> }) =>
+        handleIntegrationRequest({ request, context: optional?.context ?? owner, integrations, services: { tools: optional?.tools } });
     const start = () => integrations.startOAuth({ context: owner, request: { pluginId } });
     return {
-        integrations, http, start, fetchFn,
+        integrations, http, start, fetchFn, clock, ids, observer,
         setTime(input: { now: number }) { now = input.now; },
-        setClient(input: { client: unknown }) {
-            return http({ method: 'POST', path: basePath + '/oauth/client', body: { pluginId, client: input.client } });
+        setClient(input: { client: unknown }, optional?: { tools: Pick<OmTools, 'dispatch'>; operationId: string }) {
+            return http({ method: 'POST', path: basePath + '/oauth/client', body: { pluginId, client: input.client },
+                headers: optional && { 'idempotency-key': optional.operationId } }, optional);
         },
         status(query: NonNullable<HttpRequest['query']>, context: CallContext = owner) {
-            return http({ method: 'GET', path: basePath + '/oauth/status', query }, context);
+            return http({ method: 'GET', path: basePath + '/oauth/status', query }, { context });
         },
         callback(query: NonNullable<HttpRequest['query']>) {
             return handleOAuthBrowserCallback({ context: owner, integrations, request: { method: 'GET', path: oauthCallbackPath, query } });
@@ -167,7 +173,11 @@ it('replaces and clears client settings without exposing either secret', async (
     expect(JSON.stringify([update.body, status.body])).not.toMatch(/fixture-client-secret|replacement-secret/);
     expect(new URL((await f.begin()).authorizationUrl).searchParams.get('client_id')).toBe(replacement.clientId);
 
-    expect(await f.setClient({ client: null })).toMatchObject({ status: 200, body: { value: { configured: false } } });
+    const { tools, approveClear } = credentialClearFixture({ ...f, context: owner });
+    const operationId = 'clear-oauth-client';
+    expect(await f.setClient({ client: null }, { tools, operationId })).toMatchObject({ status: 200, body: { value: { status: 'pending', operationId } } });
+    expect(await f.status({ pluginId })).toMatchObject({ body: { value: { configured: true, clientId: replacement.clientId } } });
+    await approveClear({ name: 'integrations_oauth_client_clear', input: { pluginId }, operationId });
     expect(await f.status({ pluginId })).toMatchObject({ body: { value: { configured: false } } });
     expect(await f.start()).toMatchObject({ ok: false });
 });

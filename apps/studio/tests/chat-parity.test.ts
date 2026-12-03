@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
-import { chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
+import { addonZipExtension, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef, RunEvent } from '@open-marketing/contracts';
 import { useOMChatPane, savedMessages } from '../src/widgets/om-chat/OMChatPane.hooks.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
@@ -656,7 +656,8 @@ function fileTransfer(required: { files: File[] }) {
  return { files: required.files, types: ['Files'], items: required.files.map(file => ({ kind: 'file', type: file.type, getAsFile: () => file })) };
 }
 function attachmentReference(required: { file: File }): ChatAttachmentRef {
- return { path: required.file.name, name: required.file.name, kind: chatDocumentExtension.test(required.file.name) ? 'file' : 'image', size: required.file.size };
+ const { name, size } = required.file;
+ return { path: name, name, kind: chatDocumentExtension.test(name) || addonZipExtension.test(name) ? 'file' : 'image', size };
 }
 for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages four images and refuses the fifth before upload until a chip is removed', async () => {
  const host = testStudio(); const user = userEvent.setup();
@@ -688,7 +689,7 @@ for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages four imag
  } finally { host.dispose(); }
 });
 
-it('rejects a ZIP as unsupported with four images staged', async () => {
+it('stages a ZIP as a file alongside four images and still rejects a fifth image', async () => {
   const host = testStudio();
   const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
   host.props.api.settings = async () => ({ ok: true, value: status() });
@@ -699,13 +700,16 @@ it('rejects a ZIP as unsupported with four images staged', async () => {
     const target = screen.getByTestId('chat-pane-file-drop-target');
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 4, prefix: 'shot' }) }) });
     expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(4);
-    fireEvent.drop(target, { dataTransfer: fileTransfer({ files: [new File(['zip'], 'assets.zip', { type: 'application/zip' })] }) });
-    expect(await screen.findByText(/Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file\./)).toBeDefined();
-    expect(upload).toHaveBeenCalledTimes(4);
-    expect(screen.getAllByTestId('attachment-chip')).toHaveLength(4);
+    const archive = new File(['zip'], 'assets.zip', { type: 'application/zip' });
+    fireEvent.drop(target, { dataTransfer: fileTransfer({ files: [archive] }) });
+    const removeArchive = await screen.findByRole('button', { name: 'Remove assets.zip' });
+    expect(removeArchive.closest('[data-testid="attachment-chip"]')?.getAttribute('data-attachment-kind')).toBe('file');
+    expect(upload).toHaveBeenLastCalledWith(expect.objectContaining({ file: archive }));
+    expect(upload).toHaveBeenCalledTimes(5);
+    expect(screen.getAllByTestId('attachment-chip')).toHaveLength(5);
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 1, prefix: 'extra' }) }) });
     expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
-    expect(upload).toHaveBeenCalledTimes(4);
+    expect(upload).toHaveBeenCalledTimes(5);
   } finally { host.dispose(); }
 });
 

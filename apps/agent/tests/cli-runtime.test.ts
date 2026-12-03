@@ -308,8 +308,13 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a relativ
   const path = join(f.root, directory, relative);
   expect(await attachmentFiles.readFile(path, 'utf8')).toBe(marker);
   expect((await attachmentFiles.stat(path)).mode & 0o777).toBe(0o400);
-  await vi.waitFor(() => expect(stdin.join('') + f.launches[0].argv.join(' ')).toContain('1. ' + relative));
-  expect(stdin.join('') + f.launches[0].argv.join(' ')).toContain('{"id":"archive-ref","name":"package.zip"}');
+  await vi.waitFor(() => {
+   const prompt = runtimeId === 'claude'
+    ? (JSON.parse(stdin.join('').split('\n', 1)[0]) as { message: { content: { text: string }[] } }).message.content[0].text
+    : f.launches[0].argv.join(' ');
+   expect(prompt).toContain('1. ' + relative);
+   expect(prompt).toContain('{"id":"archive-ref","name":"package.zip"}');
+  });
   expect(entries.join(' ')).not.toContain('package.zip');
   expect(JSON.stringify(f.publications)).not.toContain(marker);
   expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: f.request.runId, reason: 'owner' })).toMatchObject({ ok: true });

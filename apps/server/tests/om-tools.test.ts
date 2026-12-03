@@ -1056,7 +1056,12 @@ it('consumes D2 management/source schemas and redacts structured third-party fai
     try {
         const addons = addonFixture();
         const definitions = value({ result: await buildOmToolDefinitions({ context: owner, services: f.services, addons }) });
-        expect(definitions.filter(tool => tool.name.startsWith('addons_') || tool.name.startsWith('integrations_'))).toHaveLength(9);
+        const managementNames = definitions.map(tool => tool.name).filter(name => name.startsWith('addons_') || name.startsWith('integrations_'));
+        expect(managementNames.sort()).toEqual([
+            'addons_install', 'addons_list', 'addons_package_files', 'addons_set_enabled', 'addons_uninstall',
+            'integrations_disconnect', 'integrations_list', 'integrations_oauth_client_clear', 'integrations_oauth_start',
+            'integrations_oauth_status', 'integrations_plugin_secret_clear', 'integrations_plugin_secret_status',
+        ]);
         expect(definitions.some(tool => tool.name === 'integrations_developer_token_status')).toBe(false);
         const statusContexts: CallContext[] = [];
         addons.integrations.pluginSecretStatus = async input => { statusContexts.push(input.context); return { ok: true, value: { configured: true } }; };
@@ -1719,7 +1724,10 @@ it('routes OAuth HTTP and assistant starts through one write card and keeps call
         expect(start).toMatchObject({ policy: 'write', ownerRoute: 'integrationOAuthStart' });
         expect(start.parse({ input: { pluginId: 'google-ads', code: 'never-chat' } })).toMatchObject({ ok: false });
         expect(definitions.some(tool => tool.name === 'integrations_oauth_callback')).toBe(false);
-        expect(definitions.some(tool => tool.name === 'integrations_oauth_client_set' || tool.name === 'integrations_oauth_client_clear')).toBe(false);
+        expect(definitions.some(tool => tool.name === 'integrations_oauth_client_set')).toBe(false);
+        const clear = definitions.find(tool => tool.name === 'integrations_oauth_client_clear')!;
+        expect(clear).toMatchObject({ policy: 'destructive', ownerOnly: true });
+        expect(clear.parse({ input: { pluginId: 'google-ads', clientSecret: 'never-chat' } })).toMatchObject({ ok: false });
         expect(definitions.find(tool => tool.name === 'integrations_oauth_status')!.parse({ input: { pluginId: 'google-ads', clientSecret: 'never-chat' } })).toMatchObject({ ok: false });
         expect(await tools.dispatch({ context: agent, call: { name: 'integrations_oauth_status', input: { pluginId: 'google-ads' }, operationId: 'client-status' } })).toMatchObject({ value: { status: 'completed', output: { configured: true, clientId: 'fixture-client' } } });
         const integrations = addons.integrations as Integrations;

@@ -43,9 +43,9 @@ describe('lead and OAuth boundaries', () => {
     expect(result.error?.issues.map(({ code, path }) => ({ code, path }))).toEqual([{ code: 'unrecognized_keys', path: [] }]);
   });
 
-  it('L06 accepts clearing a client and preserves provider parameters when reconfigured', () => {
+  it('L06 rejects null clients at the save boundary and preserves provider parameters', () => {
     const clear = { pluginId: 'sample-oauth-service', client: null };
-    expect(oauthClientSetSchema.parse(clear)).toEqual(clear);
+    expect(oauthClientSetSchema.safeParse(clear).error?.issues[0].path).toEqual(['client']);
     const set = { ...clear, client: { clientId: 'studio', tenant: 'second-account', clientSecret: 'fixture' } };
     expect(oauthClientSetSchema.parse(set)).toEqual(set);
   });
