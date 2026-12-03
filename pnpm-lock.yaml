@@ -386,6 +386,25 @@ importers:
         specifier: 3.2.4
         version: 3.2.4(@types/debug@4.1.13)(@types/node@24.10.1)(jiti@2.7.0)(jsdom@27.2.0)(tsx@4.20.6)(yaml@2.8.1)
 
+  features/browser:
+    dependencies:
+      '@jini-ai/agentic':
+        specifier: 0.7.4
+        version: 0.7.4(@jini-ai/core@0.7.4)(@jini-ai/protocol@0.7.4)(react@19.2.0)
+      '@jini-ai/core':
+        specifier: 0.7.4
+        version: 0.7.4
+      '@open-marketing/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      zod:
+        specifier: 4.1.13
+        version: 4.1.13
+    devDependencies:
+      vitest:
+        specifier: 3.2.4
+        version: 3.2.4(@types/debug@4.1.13)(@types/node@24.10.1)(jiti@2.7.0)(jsdom@27.2.0)(tsx@4.20.6)(yaml@2.8.1)
+
   features/campaigns:
     dependencies:
       '@open-marketing/contracts':

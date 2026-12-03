@@ -80,3 +80,6 @@ export type { TokenPasteRequest, TokenPasteResult } from "./addons/index.js";
 
 export { addonPackageFilesSchema, addonPackageFilesQuerySchema } from "./addons/index.js";
 export type { AddonPackageFiles } from "./addons/index.js";
+
+export { browserRefSchema, browserTabIdSchema, browserMandatorySchema, browserCapabilitiesSchema, browserTabSchema, browserTabsRequestSchema, browserConditionSchema, browserLookRequestSchema, browserElementSchema, browserSnapshotSchema, browserActionSchema, browserCommitSchema, browserActReceiptSchema, browserHandoffRequestSchema, browserRefusalSchema, browserRefusal } from "./browser/index.js";
+export type { BrowserCapabilities, BrowserTab, BrowserTabsRequest, BrowserTabsResult, BrowserCondition, BrowserLookRequest, BrowserElement, BrowserSnapshot, BrowserLookResult, BrowserAction, BrowserCommit, BrowserActReceipt, BrowserHandoffRequest, BrowserHandoffState, BrowserDriver, BrowserRefusal } from "./browser/index.js";
