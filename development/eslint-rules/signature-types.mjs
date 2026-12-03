@@ -44,7 +44,20 @@ function upstreamImplementation({ analysis, implementation }) {
   const property = owner && checker.getPropertyOfType(owner, implementation.name.text);
   contextual = property && checker.getTypeOfSymbolAtLocation(property, implementation);
  }
- return Boolean(contextual && upstreamCallable({ type: contextual }));
+ return Boolean(contextual && upstreamCallable({ type: contextual })) || upstreamCallArgument({ checker, implementation });
+}
+/** zod 4.6's refine<Ch extends (arg) => unknown>(check: Ch) types the callback as itself. When the
+ * upstream method's own type parameter types the argument, judge it by that parameter's constraint.
+ * Class-level generics (e.g. a spy's T) stay with the alias rule above. */
+function upstreamCallArgument({ checker, implementation }) {
+ const call = implementation.parent;
+ if (!call || !ts.isCallExpression(call)) return false;
+ const declaration = checker.getResolvedSignature(call)?.declaration;
+ if (!declaration || !foreignDeclaration({ declaration }) || !declaration.typeParameters) return false;
+ const typeNode = declaration.parameters?.[call.arguments.indexOf(implementation)]?.type;
+ const owned = typeNode && ts.isTypeReferenceNode(typeNode) && declaration.typeParameters.find(({ name }) => name.text === typeNode.typeName.getText());
+ const constraint = owned?.constraint && checker.getTypeFromTypeNode(owned.constraint);
+ return Boolean(constraint && upstreamCallable({ type: constraint }));
 }
 /** @param {{ type: import('typescript').Type }} required */
 function upstreamCallable({ type }) {
