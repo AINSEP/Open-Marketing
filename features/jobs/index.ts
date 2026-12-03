@@ -10,6 +10,7 @@ export type { MemoryOutboxStore } from "./src/adapters/memory-store.js";
 export { createMemoryOutboxStore, createMemoryJobRepo } from "./src/adapters/memory-store.js";
 export { createJobRepository, jobTenant } from "./src/repository.js";
 export { createSqlOutboxStore, enqueueInlineJob, appendJobEvidence } from "./src/sql.js";
+export { createSqlInlineClaims } from "./src/sql-inline-claim.js";
 export { createSqlJobRepo } from "./src/sql-repository.js";
 export { createDomainIntentTransaction } from "./src/transactions.js";
 export type { DomainIntentSqlWriter } from "./src/transactions.js";

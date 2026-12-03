@@ -725,6 +725,85 @@ async function deploymentFixture(required: Parameters<typeof socialVendor>[0] = 
     }
     return { ...f, binding, tools, safety, confirmations, approve, vendor, draftId: draft.campaignId, async closeAll() { await tools.dispose({}); f.close(); } };
 }
+it('allows one approved handoff per deployment and reconciles a marked timeout using reads only', async () => {
+    const f = await deploymentFixture();
+    try {
+        await f.approve();
+        const entityIds = [...f.vendor.rows.entries()].filter(([, row]) => row.configured_status === 'PAUSED').map(([id]) => id);
+        const selection = { deploymentOperationId: 'social-launch', pluginId: 'meta-ads', entityIds };
+        const requests: EffectRequest[] = [];
+        const binding = bindAgentPluginBackends({ ...f.ports, activationReadback: async ({ intent }) => {
+            expect(intent.selection).toEqual(selection);
+            return { ok: true, value: entityIds.map(entityId => ({ entityId, configured: 'paused', effective: 'PAUSED' })) };
+        } });
+        const money = { currency: 'USD', minorUnits: 100 };
+        const window = { start: 0, end: 100000 };
+        const safety = createSafetyService({ repo: f.safetyRepo, confirmations: f.confirmations, clock, ids: f.ids, accountLocks: f.ports.accountLocks,
+            policy: createMemorySpendPolicy({}), audit: createMemorySafetyAudit({}), platformLimits: createMemoryPlatformLimitEvidence({ evidence: [
+                { scope: context.scope, evidence: { evidenceId: 'cap', accountId: '123', amount: money, window, observedAt: 1000, semantics: 'hard_limit', pluginDigest: 'a'.repeat(64) } },
+            ] }),
+            effects: { async resolve({ request }) {
+                const known = requests.find(item => item.envelope.operationId === request.envelope.operationId);
+                expect(known).toBeDefined();
+                return { ok: true, value: known!.envelope };
+            }, async verifyGenerationQuote() { throw new Error('Not generation'); }, async verifyHaltStop() { throw new Error('Not stop'); } } });
+        const tools = createOmTools({ clock, observer, confirmations: f.confirmations, definitions: async () => ({ ok: true, value: [definition, ...value({ result: await binding.definitions({ context }) })] }),
+            authorize: () => ({ ok: true, value: undefined }) });
+        const evidence = f.native.prepare("SELECT event_type FROM job_attempt WHERE event_type='inline_handoff'");
+        let writes = 0;
+        const definition: OmToolDefinition = { name: 'fixture_activation', description: 'Activate the fixture campaign', capability: 'Fixture activation',
+            effects: ['ad_spend'], policy: 'spend', revision: '1', inputSchema: { type: 'object' }, parse: ({ input }) => ({ ok: true, value: input }), safety,
+            activationDispatch: f.jobs.activation.dispatch({ mode: 'desktop', locks: f.ports.accountLocks, async verifyEgress() { return { ok: true, value: undefined }; } }),
+            async prepareEffect({ call }) {
+                const args = { tool: call.name, input: call.input };
+                const argumentsDigest = value({ result: digestArguments({ arguments: args }) });
+                const request: EffectRequest = { arguments: args, pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64), envelope: {
+                    operationId: call.operationId, accountId: '123', connectionId: 'connection', effects: ['ad_spend'], argumentsDigest,
+                    moneyExposure: { amount: money, window }, requiredLimit: { amount: money, timezone: 'UTC', evidenceId: 'cap', semantics: 'hard_limit' },
+                } };
+                requests.push(request);
+                return { ok: true, value: request };
+            },
+            async invoke({ authorization, activationGuard }) {
+                expect(f.native.prepare("SELECT state FROM job WHERE operation='campaign.activate.inline'").get()).toEqual({ state: 'dispatching' });
+                expect(evidence.all()).toEqual([]);
+                return activationGuard!({ operationId: authorization!.envelope.operationId, entityId: entityIds[0], action: 'activate', async send() {
+                    expect(f.native.inTransaction).toBe(false);
+                    expect(evidence.all()).toEqual([{ event_type: 'inline_handoff' }]);
+                    writes++;
+                    return { ok: false, error: { code: 'unavailable', message: 'Fixture timeout', retryable: false } };
+                } });
+            },
+        };
+        try {
+            const ids = ['first-activation', 'second-activation'];
+            const cards = [];
+            for (const operationId of ids) {
+                expect(await tools.dispatch({ context, call: { name: definition.name, operationId, input: selection } })).toMatchObject({ ok: true, value: { status: 'pending' } });
+                cards.push(value({ result: await tools.card({ context, operationId }) })!);
+            }
+            for (const mode of ['read_only', 'sandbox', 'paused_campaigns'] as const) {
+                expect(await f.jobs.activation.dispatch({ mode })({ context, request: { ...requests[0], approvalId: cards[0].cardId, policyRevision: 0 },
+                    async dispatch() { throw new Error('Ineligible host reached Safety'); } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+            }
+            for (const card of cards) {
+                expect(card).toMatchObject({ classification: 'spend', allowedChoices: ['allow', 'cancel'] });
+                value({ result: await tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+                    response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+            }
+            expect(writes).toBe(1);
+            expect(await tools.operation({ context, operationId: ids[0] })).toMatchObject({ ok: true, value: { status: 'unknown', operationId: ids[0], error: { retryable: false } } });
+            const read = value({ result: await binding.definitions({ context }) }).find(tool => tool.name === 'om_campaign_reconcile_deployment')!;
+            expect(read.policy).toBe('read');
+            const calls = f.calls.length;
+            expect(await read.invoke({ context, input: { operationId: ids[0] } })).toEqual({ ok: true, value: { operationId: ids[0], status: 'unknown', retryable: false } });
+            expect(f.calls).toHaveLength(calls);
+            expect(writes).toBe(1);
+            expect(f.native.prepare("SELECT event_type FROM job_attempt WHERE event_type='inline_release'").all()).toEqual([]);
+        } finally { await tools.dispose({}); }
+    } finally { await f.closeAll(); }
+});
+
 it('executes both social hierarchies under one card/job and reconciles through the read-only catalog', async () => {
     const f = await deploymentFixture();
     try {
@@ -815,7 +894,7 @@ it('gives the deployment-ID hint for visible child/draft IDs and refuses foreign
         if (deployed.status !== 'completed') throw new Error('Expected deployment output');
         const output = deployed.output as { operationId: string; hierarchy: { entities: { operationId: string; entityId: string }[] } };
         const read = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'om_campaign_reconcile_deployment')!;
-        const hint = 'pass the operationId returned by om_campaign_deploy_paused, not an entity or draft ID';
+        const hint = 'Pass the operation ID returned by paused deployment or activation.';
         expect(read.description).toContain(hint);
         const before = f.calls.length;
         for (const operationId of [output.hierarchy.entities[0].operationId, output.hierarchy.entities[0].entityId, f.draftId]) {
