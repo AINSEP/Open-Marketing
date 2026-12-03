@@ -22,10 +22,10 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    await f.emitNative({ event: 'stderr', data: { chunk: 'Private native diagnostic, never an OM failure by itself.' } });
    await f.emitNative({ event: 'stdout', data: { chunk: 'Native protocol bytes' } });
    expect(f.stopped).toEqual([]);
-   expect(f.publications.map(event => event.kind)).toEqual(['started']);
+   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins']);
    await f.emitText({ text: 'Canonical reply' }); await f.finish();
    await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
-   expect(f.publications.map(event => event.kind)).toEqual(['started', 'delta', 'ended']);
+   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
    expect(JSON.stringify(f.publications)).not.toContain('Private native diagnostic');
   } finally { await f.close(); }
  });
@@ -47,8 +47,8 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    await f.emitText({ text: 'Offline first ' }); await f.nativeReceipt(); await f.emitText({ text: 'offline second' }); await f.finish();
    await vi.waitFor(async () => expect((await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).ok).toBe(true));
    await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
-   expect(f.publications.map(event => event.kind)).toEqual(['started', 'delta', 'delta', 'ended']);
-   expect(f.publications.map(event => event.sequence)).toEqual([1, 2, 3, 4]);
+   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'delta', 'ended']);
+   expect(f.publications.map(event => event.sequence)).toEqual([1, 2, 3, 4, 5]);
    expect(JSON.stringify(f.publications)).not.toContain('approved and spent');
    expect(JSON.stringify(f.publications)).not.toContain('must-not-inherit');
    expect(f.prepared()).toBe(1);
@@ -58,7 +58,7 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
   const f = await cliFixture({ adapter, bridgeFails: true });
   try {
    await f.runtime.startRun(f.request);
-   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { code: 'unavailable', category: 'bridge_failed' } }] }));
+   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { code: 'unavailable', category: 'bridge_failed' } }] }));
    expect(f.factories()).toBe(0); expect(f.launches).toEqual([]);
   } finally { await f.close(); }
  });
@@ -68,7 +68,7 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    await f.runtime.startRun(f.request); await f.entered;
    expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: 'run', reason: 'owner' })).toMatchObject({ ok: true, value: { status: 'cancelled' } });
    await vi.waitFor(() => expectStoppedProcessTree({ stopped: f.stopped }));
-   expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'cancelled' }] });
+   expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'cancelled' }] });
   } finally { await f.close(); }
  });
  it('unsupported effort rejects before bridge preparation or inference', async () => {
@@ -76,7 +76,7 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
   try {
    Object.assign(f.context.settings, { effort: 'invented-effort' });
    await f.runtime.startRun(f.request);
-   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'unsupported_model' } }] }));
+   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'unsupported_model' } }] }));
    expect(f.prepared()).toBe(0); expect(f.factories()).toBe(0); expect(f.launches).toEqual([]);
   } finally { await f.close(); }
  });
@@ -87,7 +87,7 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    await f.runtime.startRun(f.request);
    expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: 'run', reason: 'owner' })).toMatchObject({ ok: true });
    discovery.resolve([f.detection]);
-   expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'cancelled' }] });
+   expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'cancelled' }] });
   } finally { discovery.resolve([f.detection]); await f.close(); }
   expect(f.prepared()).toBe(0); expect(f.launches).toEqual([]);
  });
@@ -96,7 +96,7 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
   f.native.detectAgents = () => discovery.promise;
   try {
    await f.runtime.startRun(f.request); f.deadlineController.abort(); discovery.resolve([f.detection]);
-   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'timeout' } }] }));
+   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'timeout' } }] }));
    expect(f.prepared()).toBe(0); expect(f.launches).toEqual([]);
   } finally { discovery.resolve([f.detection]); await f.close(); }
  });
@@ -183,7 +183,7 @@ it.each(['missing', 'not-installed', 'full-access', 'no-bridge'] as const)('reje
   if (reason === 'full-access') f.detection.fullCliAccessOnly = true;
   if (reason === 'no-bridge') f.detection.mcpHttp = false;
   await f.runtime.startRun(f.request);
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error' }] }));
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error' }] }));
   expect(f.launches).toEqual([]); expect(f.prepared()).toBe(0);
  } finally { await f.close(); }
 });
@@ -191,7 +191,7 @@ it('a run deadline cancels the actual Jini process adapter and reports timeout w
  const f = await cliFixture({ adapter: 'jini' });
  try {
   await f.runtime.startRun(f.request); await f.entered; f.deadlineController.abort();
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'timeout' } }] }));
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'timeout' } }] }));
   expectStoppedProcessTree({ stopped: f.stopped });
  } finally { await f.close(); }
 });
@@ -200,7 +200,7 @@ it('oversized unterminated native output is bounded and cannot produce a success
  try {
   await f.runtime.startRun(f.request); await f.entered;
   f.child.stdout.write('x'.repeat(2097153));
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
   expect(f.child.stdout.destroyed).toBe(true); expectStoppedProcessTree({ stopped: f.stopped });
  } finally { await f.close(); }
 });
@@ -215,7 +215,7 @@ it('cold discovery returns pending facts immediately and a failed rescan cannot 
   await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [expect.objectContaining({ runtimeId: 'codex', discoveryPending: false })] } }));
   f.native.detectAgents = async () => { throw new Error('private discovery failure'); };
   await f.runtime.startRun(f.request);
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error' }] }));
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error' }] }));
   expect(f.factories()).toBe(0);
  } finally { detection.resolve([f.detection]); await f.close(); }
 });
@@ -252,7 +252,7 @@ it('a native success receipt without OM results or assistant text cannot establi
  const f = await cliFixture({ adapter: 'jini' });
  try {
   await f.runtime.startRun(f.request); await f.entered; await f.nativeReceipt(); await f.finish();
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
  } finally { await f.close(); }
 });
 
@@ -262,7 +262,7 @@ it('the actual Jini adapter rejects mismatched effort at the spawn boundary with
   Object.assign(f.context.settings, { effort: 'high' });
   Object.assign(f.context.cliLaunch, { effortArgv: ['-c', 'model_reasoning_effort="low"'] });
   await f.runtime.startRun(f.request);
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'unsupported_model' } }] }));
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'unsupported_model' } }] }));
   expect(f.launches).toEqual([]);
  } finally { await f.close(); }
 });
@@ -270,7 +270,7 @@ it('malformed native output alone cannot create a completed response or an OM re
  const f = await cliFixture({ adapter: 'jini' });
  try {
   await f.runtime.startRun(f.request); await f.entered; f.child.stdout.write('not-json\n'); await f.finish();
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
  } finally { await f.close(); }
 });
 

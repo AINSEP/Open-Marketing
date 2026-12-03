@@ -6,8 +6,8 @@ import { buildUiToolDefinitions } from './ui-tools.js';
 import { browserToolDefinitions } from './browser-tools.js';
 import type { BrowserToolBinding } from './browser-tools.js';
 import { conversionSettingsStatusSchema, setConversionSettingsSchema, approvalResponseSchema, approverRefSchema, assistantSettingsSchema, boundedJsonSchema, callContextSchema, generationAllowanceSettingsSchema, idSchema, pageQuerySchema, timeWindowSchema, digestSchema, moneySchema,
-    parseBoundary, toolCallSchema, toolDescriptorSchema, toolSearchSchema, addonToolEffectsSchema, neutralCampaignLaunchSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from '@open-marketing/contracts';
-import type { AppError, ApproverRef, ApprovalResponse, CallContext, ClockPort, ConfirmationCard, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
+    parseBoundary, toolCallSchema, toolDescriptorSchema, toolSearchSchema, addonToolEffectsSchema, neutralCampaignLaunchSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, recentEventsSchema, workspaceLanguageSchema } from '@open-marketing/contracts';
+import type { AppError, ApproverRef, ApprovalResponse, CallContext, ClockPort, ConfirmationCard, Locale, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
 import { digestArguments, mayAnswer } from '@open-marketing/safety';
 import type { DispatchPermit, EffectRequest, FrozenDispatchRequest, ConfirmationExchangePort, SafetyService } from '@open-marketing/safety';
 import { addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool, readAddonCatalog } from './addon-tools.js';
@@ -21,6 +21,7 @@ import type { ObserverPort } from '@open-marketing/contracts';
 import { readCard } from './cli/approval.js';
 import type { OwnerServices } from './inbound/owner.js';
 import { readStudioSnapshot, readCampaign, readCampaigns, readApprovals } from './inbound/owner.js';
+import { mediaItem } from './inbound/media.js';
 import { routes } from './cli/http.js';
 import { localFailure } from './composition/local-auth.js';
 import { zeroHandoffCampaignHalt } from './composition/agent-plugin-backends.js';
@@ -44,7 +45,7 @@ import type { PaidSendingAllowances } from '@open-marketing/safety';
 import type { AuditService } from '@open-marketing/audit';
 import { brandKitSchema, brandRevisionSchema, revisionNumberSchema, expectedRevisionSchema, getBrandRevision, getConfirmedBrand, saveBrandDraft, confirmBrandRevision } from '@open-marketing/brand';
 import type { BrandRepoPort } from '@open-marketing/brand';
-import { assetImportRequestSchema, placementCropRequestSchema, provenanceLinkSchema, type MediaLibrary } from '@open-marketing/media-library';
+import { assetImportRequestSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
 import { creativeToolInputSchema, toolPolicy } from './om-tool-types.js';
 import type { GenerationStatus } from '@open-marketing/creative';
 import { runDeadlineMs } from './run-limits.js';
@@ -55,6 +56,8 @@ import type { OmTools, CreativeToolBinding } from './om-tool-types.js';
 export type { OmTools } from './om-tool-types.js';
 import type { OmToolDefinition, OmToolPolicy } from './om-tool-types.js';
 export type { OmToolDefinition, OmToolPolicy } from './om-tool-types.js';
+
+const resourceId = idSchema.refine(value => value !== '.' && value !== '..' && !/[\x00-\x1f/\\]/.test(value));
 
 type Dependencies = { definitions(required: { context: CallContext; name?: string }): Promise<Outcome<readonly OmToolDefinition[]>>;
     confirmations: ConfirmationExchangePort; clock: ClockPort; observer: ObserverPort;
@@ -716,7 +719,6 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
  */
 function ownerReadDefinitions(required: { services: OwnerServices; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): OmToolDefinition[] {
     const { services } = required;
-    const resourceId = idSchema.refine(value => value !== '.' && value !== '..' && !/[\x00-\x1f/\\]/.test(value));
     const empty = z.strictObject({}); const id = z.strictObject({ id: resourceId });
     return [
         serviceDefinition({ name: 'om_status', capability: 'Server status', schema: empty, policy: 'read', ownerRoute: 'status', outputSchema: routes.status.schema,
@@ -890,11 +892,40 @@ function assistantDefinitions(required: { services: OwnerServices }): OmToolDefi
             invoke: async ({ context, value }) => services.conversations?.rename({ context, ...value }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
         serviceDefinition({ name: 'om_conversations_create', capability: 'Create conversation', policy: 'write', schema: z.strictObject({}), ownerRoute: 'createConversation',
             invoke: async ({ context }) => services.conversations?.create({ context }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
+        serviceDefinition({ name: 'om_conversations_delete', capability: 'Permanently delete a scoped conversation after its active run stops', policy: 'destructive',
+            schema: z.strictObject({ conversationId: resourceId }), ownerRoute: 'deleteConversation', outputSchema: routes.deleteConversation.schema,
+            invoke: async ({ context, value }) => services.conversations?.delete({ context, ...value }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
+        ...workspaceSettingsDefinitions(required),
         serviceDefinition({ name: 'om_runs_events', capability: 'Run events; continue after the last returned sequence', policy: 'read', schema: run.extend({ after: z.number().int().nonnegative().safe() }), ownerRoute: 'runEvents',
             invoke: async ({ context, value }) => runEventsOutput({ outcome: await (services.runs?.events({ context, ...value }) ?? localFailure({ message: 'Run storage unavailable' })) }) }),
         serviceDefinition({ name: 'om_runs_cancel', capability: 'Cancel run; self-cancellation can end this turn before a result returns', policy: 'write', schema: run, ownerRoute: 'cancelRun',
             invoke: async ({ context, value }) => services.runs?.cancel({ context, ...value }) ?? localFailure({ message: 'Run control unavailable' }) }),
     ];
+}
+
+/** The owner routes and tools share the same scoped language binding and boot-local buffer. */
+function workspaceSettingsDefinitions({ services }: { services: OwnerServices }): OmToolDefinition[] {
+    return [
+        serviceDefinition({ name: 'om_workspace_language_get', capability: 'Workspace language', policy: 'read', schema: z.strictObject({}),
+            outputSchema: workspaceLanguageSchema, invoke: async ({ context }) => languageReceipt({
+                result: await services.ownerLanguage?.read({ scope: context.scope }),
+            }) }),
+        serviceDefinition({ name: 'om_workspace_language_set', capability: 'Set workspace language', policy: 'write', ownerOnly: true,
+            schema: workspaceLanguageSchema, outputSchema: workspaceLanguageSchema, invoke: async ({ context, value }) => languageReceipt({
+                result: await services.ownerLanguage?.write({ scope: context.scope, locale: value.locale }),
+            }) }),
+        serviceDefinition({ name: 'om_dev_events_list', capability: 'Recent local Developer events (newest 25, oldest first)', policy: 'read', schema: z.strictObject({}),
+            outputSchema: recentEventsSchema, invoke: async () => {
+                if (!services.recentEvents) return localFailure({ message: 'Local events unavailable' });
+                const parsed = parseBoundary({ schema: recentEventsSchema, input: services.recentEvents.recent({}) });
+                return parsed.ok ? { ok: true, value: { items: parsed.value.items.slice(-25) } } : parsed;
+            } }),
+    ];
+}
+
+function languageReceipt({ result }: { result?: Outcome<Locale> }): Outcome<{ locale: Locale }> {
+    if (!result) return localFailure({ message: 'Workspace language unavailable' });
+    return result.ok ? { ok: true, value: { locale: result.value } } : result;
 }
 
 /** Keep a contiguous event prefix within the tool envelope, preserving sequence cursors.
@@ -915,7 +946,7 @@ function runEventsOutput(required: { outcome: Outcome<z.infer<typeof routes.runE
     return { ok: true, value: { ...page, events, status: events.length < page.events.length ? 'running' : page.status } };
 }
 
-/** Four thin wrappers over the injected public MediaLibrary; absent composition advertises no
+/** Thin wrappers over the injected public MediaLibrary; absent composition advertises no
  * callable media stubs. Provenance success is a JSON receipt instead of Outcome<void>.
  * @complexity O(1) calls; inputs and dispatcher outputs are bounded to 64 KiB.
  */
@@ -923,8 +954,7 @@ function mediaDefinitions(required: { media?: MediaLibrary }): OmToolDefinition[
     const media = required.media;
     if (!media) return [];
     return [
-        serviceDefinition({ name: 'om_media_list', capability: 'Media list', policy: 'read', schema: pageQuerySchema.extend({ limit: z.number().int().min(1).max(5) }),
-            invoke: ({ context, value: query, signal }) => media.list({ context, query }, { signal }) }),
+        ...mediaCatalogDefinitions({ media }),
         serviceDefinition({ name: 'media_import_from_url', capability: 'Import image CDN URL with operationId and rights provenance; never invent rights; returns media.id after guarded import', policy: 'write',
             schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, operationId: idSchema, provenance: assetImportRequestSchema.shape.provenance,
                 filename: z.string().max(256).optional(), alt: z.string().max(2000).optional(), caption: z.string().max(2000).optional(), credit: z.string().max(2000).optional() }),
@@ -946,6 +976,57 @@ function mediaDefinitions(required: { media?: MediaLibrary }): OmToolDefinition[
                 return result.ok ? { ok: true, value: { recorded: true, operationId: value.link.provenance.operationId } } : result;
             } }),
     ];
+}
+
+const mediaPreview = z.string().max(64);
+const mediaCatalogItemSchema = z.strictObject({
+    record: z.strictObject({ id: idSchema, workspaceId: idSchema, status: mediaStatusSchema, title: mediaPreview,
+        originalFilename: mediaPreview.nullable(), alt: mediaPreview, caption: mediaPreview }),
+    blob: z.strictObject({ sha256: digestSchema }),
+});
+const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(25), cursor: idSchema.nullable() });
+
+function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefinition[] {
+    const assetId = z.strictObject({ assetId: idSchema });
+    const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional(),
+        status: z.enum(['active', 'trash']).optional(), query: z.string().trim().max(200).optional() });
+    return [
+        serviceDefinition({ name: 'om_media_list', capability: 'Search Library or Trash; continue with the same filters and cursor', policy: 'read',
+            schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 25, status, ...query }, signal }) =>
+                compactMediaPage({ result: await media.list({ context, query: { ...query, limit, status: status === 'trash' ? 'trashed' : 'active' } }, { signal }) }) }),
+        serviceDefinition({ name: 'om_media_update_details', capability: 'Save the title, alt text, caption and credit', policy: 'write',
+            schema: assetId.extend({ details: mediaDetailsSchema }), outputSchema: mediaItemSchema,
+            invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.updateDetails({ context, ...value }, { signal }) }) }),
+        serviceDefinition({ name: 'om_media_trash', capability: 'Move a media asset to Trash', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
+            invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) }),
+        serviceDefinition({ name: 'om_media_restore', capability: 'Restore a media asset to Library', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
+            invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.restore({ context, ...value }, { signal }) }) }),
+        serviceDefinition({ name: 'om_media_purge', capability: 'Delete a trashed media asset forever', policy: 'destructive', schema: assetId,
+            outputSchema: z.strictObject({ purged: z.literal(true) }), invoke: async ({ context, value, signal }) => {
+                const result = await media.purge({ context, ...value }, { signal });
+                return result.ok ? { ok: true, value: { purged: true } } : result;
+            } }),
+    ];
+}
+
+function mediaReceipt({ result }: { result: Outcome<Asset> }): Outcome<unknown> {
+    return result.ok ? { ok: true, value: mediaItem({ asset: result.value }) } : result;
+}
+
+/** Keep IDs and digests exact. A short page still continues after the last emitted ID. */
+function compactMediaPage({ result }: { result: Outcome<AssetPage> }): Outcome<unknown> {
+    if (!result.ok) return result;
+    const items: z.infer<typeof mediaCatalogItemSchema>[] = [];
+    let bytes = 0;
+    for (const { record, blob } of result.value.items) {
+        const item = { record: { id: record.id, workspaceId: record.workspaceId, status: record.status, title: record.title.slice(0, 64),
+            originalFilename: record.originalFilename?.slice(0, 64) ?? null, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64) },
+            blob: { sha256: blob.sha256 } };
+        bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (bytes > 60000) return { ok: true, value: { items, cursor: items.at(-1)!.record.id } };
+        items.push(item);
+    }
+    return { ok: true, value: { items, cursor: result.value.cursor } };
 }
 
 /** Repository-owned safety operations are available in the existing boot. Halt records local

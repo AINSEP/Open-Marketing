@@ -1,9 +1,9 @@
-import type { CallContext, Outcome } from "@open-marketing/contracts";
+import type { AssistantRunRequest, CallContext, Outcome } from "@open-marketing/contracts";
 import type { z } from "zod";
 import type { routes } from "./cli/http.js";
 /** Owner operations derive all scope/grants on the server; no prompt or credential is returned. */
 export interface OwnerRunPort {
-    start(required: { context: CallContext; prompt: string }, optional?: { conversationId?: string; frontendSessionId?: string }): Promise<Outcome<z.infer<typeof routes.ask.schema>>>;
+    start(required: { context: CallContext; prompt: string }, optional?: Omit<AssistantRunRequest, 'prompt'>): Promise<Outcome<z.infer<typeof routes.ask.schema>>>;
     events(required: { context: CallContext; runId: string; after: number }): Promise<Outcome<z.infer<typeof routes.runEvents.schema>>>;
     cancel(required: { context: CallContext; runId: string }): Promise<Outcome<z.infer<typeof routes.cancelRun.schema>>>;
 }

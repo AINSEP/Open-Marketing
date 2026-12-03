@@ -1,6 +1,6 @@
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
 import type { Locale, ConversionSettingsStatus, SetConversionSettings, A2uiSurfacePayload, SurfaceAcknowledgement, ToolCall, ToolResult, MailProviderSelection, MailProviderSettings } from '@open-marketing/contracts';
-import type { ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
+import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
 import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState } from '@open-marketing/contracts';
 /** Owner browser commands; each maps to POST /api/browser/<kind>. */
@@ -32,7 +32,7 @@ export type StudioPayload = A2uiSurfacePayload
   | { readonly type: "navigation"; readonly action: NavigationAction }
   | { readonly type: "status"; readonly text: string }
   | { readonly type: "text_delta"; readonly text: string }
-  | ToolRequestedPayload | ToolResultPayload | ApprovalPayload;
+  | AgentPluginsPayload | ToolRequestedPayload | ToolResultPayload | ApprovalPayload;
 /** Diagnostic context is supplied by the composition decorator, never used as authority. */
 export interface StudioTrace { readonly correlationId: string; readonly traceId: string }
 type BrowserEvent = Exclude<CaptureEvent, { kind: 'trace' }>;
@@ -100,7 +100,7 @@ export interface StudioApiPort {
     restore(required: { id: string }): Promise<Outcome<MediaItem>>;
     purge(required: { id: string }): Promise<Outcome<{ purged: true }>>;
   };
-  start(required: { message: ChatMessage; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string }): Promise<StudioStartResult>;
+  start(required: { message: ChatMessage; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[] }): Promise<StudioStartResult>;
   /** Validated cursor scan of the existing endpoint; no run is started. */
   runStatus?(required: { runId: string; after?: number; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ runId: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; usage?: import('@open-marketing/contracts').AssistantUsage }>>;
   events(required: { runId: string; after: number; signal: AbortSignal; trace?: StudioTrace }): AsyncIterable<RunEventDelivery>;

@@ -120,10 +120,13 @@ export type AssistantSettingsStatus = z.infer<typeof assistantSettingsStatusSche
 export type ChatAttachmentRef = z.infer<typeof chatAttachmentSchema>;
 const promptError = 'Prompt must contain text and be at most 65,536 UTF-8 bytes.';
 const maxPromptBytes = 65536;
+/** Per-chat guidance preferences carried only with a new run. */
+export const excludedAgentPluginLimit = 100;
+export const excludedAgentPluginIdsSchema = idSchema.array().max(excludedAgentPluginLimit);
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
 export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ error: promptError }).max(maxPromptBytes, promptError)
  .pipe(z.string().refine(value => value.trim().length > 0 && new TextEncoder().encode(value).length <= maxPromptBytes, promptError)),
- attachments: chatAttachmentsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional() });
+ attachments: chatAttachmentsSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional() });
 export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */

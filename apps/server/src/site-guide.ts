@@ -6,7 +6,7 @@ import type { CallContext, IdPort, Outcome } from '@open-marketing/contracts';
 import type { OmTools, OmToolDefinition } from './om-tools.js';
 import { localFailure } from './composition/local-auth.js';
 
-const topicId = z.enum(['workspaces', 'creative', 'media', 'campaigns', 'measurement', 'contacts', 'forms-events', 'integrations', 'addons', 'safety', 'settings', 'build-agent-plugin', 'browser', 'marketplace']);
+const topicId = z.enum(['workspaces', 'creative', 'media', 'campaigns', 'measurement', 'contacts', 'forms-events', 'integrations', 'addons', 'safety', 'settings', 'build-agent-plugin', 'browser', 'marketplace', 'activity', 'conversations']);
 const topicSchema = z.strictObject({ id: topicId, title: z.string().min(1).max(120), summary: z.string().min(1).max(400), explanation: z.string().min(1).max(6000) });
 const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: topicSchema.array().min(1).max(16) })
     .refine(catalog => new Set(catalog.topics.map(topic => topic.id)).size === catalog.topics.length, 'Duplicate topic IDs'));
@@ -30,19 +30,21 @@ const resultSchema = boundedJsonSchema.pipe(z.discriminatedUnion('operation', [
 // Fixed help pointers, never plugin contributions or a permission registry.
 const topicTools: Record<z.infer<typeof topicId>, readonly string[]> = {
     workspaces: ['om_workspace_current', 'om_workspaces_list', 'om_account_binding_get'],
-    creative: ['om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_allowance_get'],
-    media: ['om_media_list', 'om_media_import', 'om_media_crop', 'om_media_record_provenance'],
+    creative: ['om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_allowance_get', 'om_brand_get', 'om_brand_confirmed', 'om_brand_save_draft', 'om_brand_confirm'],
+    media: ['om_media_list', 'om_media_import', 'om_media_crop', 'om_media_record_provenance', 'om_media_update_details', 'om_media_trash', 'om_media_restore', 'om_media_purge'],
     campaigns: ['om_campaign_save_local', 'om_campaign_get_local', 'om_campaign_propose_launch', 'om_campaign_deploy_paused', 'om_campaign_reconcile_deployment'],
-    measurement: ['om_measure_create_link', 'om_measure_report_cac', 'om_measure_experiment_sample_size', 'om_measure_experiment_readout', 'om_measure_creative_fatigue'],
+    measurement: ['om_measure_create_link', 'om_measure_report_cac', 'om_measure_experiment_sample_size', 'om_measure_experiment_readout', 'om_measure_creative_fatigue', 'om_measure_grants_list', 'om_measure_grant', 'om_measure_revoke_grant'],
     contacts: ['om_contacts_resolve', 'om_contacts_upsert', 'om_contacts_merge', 'om_privacy_request_erasure', 'om_privacy_status'],
     'forms-events': ['om_forms_publish', 'om_forms_preview', 'om_forms_submissions', 'om_web_events_snippet', 'om_web_events_touches', 'om_web_events_bind_visitor', 'om_tracking_readiness'],
-    integrations: ['integrations_list', 'integrations_oauth_start', 'integrations_oauth_status', 'integrations_disconnect', 'om_mail_provider_get', 'om_mail_provider_set'],
+    integrations: ['integrations_list', 'integrations_oauth_start', 'integrations_oauth_status', 'integrations_disconnect', 'om_mail_provider_get', 'om_mail_provider_set', 'om_message_connections', 'om_message_preview', 'om_message_send'],
     addons: ['addons_list', 'addons_install', 'addons_set_enabled', 'addons_uninstall', 'om_chart_providers_list'],
-    safety: ['om_safety_status', 'om_halt_account', 'om_allowance_get'],
-    settings: ['om_assistant_settings_get', 'om_assistant_settings_set', 'om_allowance_get', 'om_allowance_set', 'page.navigate'],
+    safety: ['om_safety_status', 'om_halt_account', 'om_allowance_get', 'om_approvals_list', 'om_approvals_get'],
+    settings: ['om_assistant_settings_get', 'om_assistant_settings_set', 'om_allowance_get', 'om_allowance_set', 'om_workspace_language_get', 'om_workspace_language_set', 'om_dev_events_list', 'page.navigate', 'page.find_elements', 'page.select_option', 'page.click'],
     'build-agent-plugin': ['addons_install', 'addons_set_enabled'],
     browser: ['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings'],
     marketplace: ['addons_list', 'addons_install'],
+    activity: ['om_leads_list', 'om_leads_get', 'om_leads_history', 'om_leads_set_stage', 'om_alerts_list', 'om_alerts_acknowledge'],
+    conversations: ['om_conversations_list', 'om_conversations_get', 'om_conversations_create', 'om_conversation_rename', 'om_conversations_delete'],
 };
 const factReads: Partial<Record<z.infer<typeof topicId>, readonly string[]>> = {
     workspaces: ['om_workspace_current'], creative: ['om_allowance_get'], settings: ['om_allowance_get'],

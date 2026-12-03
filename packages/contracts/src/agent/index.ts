@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { appErrorSchema, callContextSchema, digestSchema, epochSchema, idSchema, scopeSchema } from "../values/index.js";
-import { boundedJsonSchema, confirmationCardSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
+import { boundedJsonSchema, confirmationCardSchema, excludedAgentPluginIdsSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
 export const runGrantMetadataSchema = z.strictObject({ grantId: idSchema, agentInstanceId: idSchema, scope: scopeSchema, conversationId: idSchema, runId: idSchema, capabilities: z.array(idSchema).max(100), expiresAt: epochSchema, revoked: z.boolean(), protocolVersion: z.literal(1), authenticationEpoch: epochSchema });
 export type RunGrantMetadata = z.infer<typeof runGrantMetadataSchema>;
 /** Service-control credential is never a scoped OM run grant. No token appears in event DTOs. */
@@ -8,12 +8,12 @@ export interface ServiceControlCredential { readonly kind: "service-control"; re
 /** Sent only over authenticated service control. Model runtimes require runBearer; sandbox callers may omit it.
  * The run-scoped bearer authenticates OM requests, never the vendor; it must not enter events/history.
  */
-export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional() });
+export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional() });
 export type StartRunRequest = z.infer<typeof startRunSchema>;
 export const cancelRunSchema = z.strictObject({ protocolVersion: z.literal(1), runId: idSchema, reason: z.enum(["owner", "expired", "revoked", "shutdown"]) });
 export type CancelRunRequest = z.infer<typeof cancelRunSchema>;
 export const eventCursorSchema = epochSchema;
-export const runEventSchema = z.strictObject({ protocolVersion: z.literal(1), eventId: idSchema, runId: idSchema, sequence: eventCursorSchema, correlationId: idSchema, traceId: idSchema, kind: z.enum(["started", "delta", "tool_requested", "tool_result", "cancelled", "ended", "error"]), operationId: idSchema.optional(), argumentsDigest: digestSchema.optional(), payload: z.json() });
+export const runEventSchema = z.strictObject({ protocolVersion: z.literal(1), eventId: idSchema, runId: idSchema, sequence: eventCursorSchema, correlationId: idSchema, traceId: idSchema, kind: z.enum(["started", "delta", "tool_requested", "tool_result", "agent_plugins", "cancelled", "ended", "error"]), operationId: idSchema.optional(), argumentsDigest: digestSchema.optional(), payload: z.json() });
 export type RunEvent = z.infer<typeof runEventSchema>;
 export const eventSubscriptionSchema = z.strictObject({ runId: idSchema, after: eventCursorSchema, limit: z.number().int().min(1).max(1000) });
 export type EventSubscription = z.infer<typeof eventSubscriptionSchema>;
@@ -41,6 +41,20 @@ export const approvalPayloadSchema = z.discriminatedUnion("type", [
  z.strictObject({ type: z.literal("confirmation_resolved"), cardId: idSchema, operationId: idSchema, status: z.enum(["completed", "cancelled", "interrupted", "unknown"]) }),
 ]);
 export type ApprovalPayload = z.infer<typeof approvalPayloadSchema>;
+/** The live strip receives cumulative snapshots of delivered instruction sources only. */
+export const agentPluginUsageLimit = 24;
+export const agentPluginUsageItemSchema = z.strictObject({
+ id: idSchema, name: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+});
+export type AgentPluginUsageItem = z.infer<typeof agentPluginUsageItemSchema>;
+export const agentPluginsPayloadSchema = z.strictObject({
+ type: z.literal('agent_plugins'), conversationId: idSchema,
+ state: z.strictObject({ decision: z.null(), excluded: z.tuple([]) }),
+ plugins: agentPluginUsageItemSchema.array().max(agentPluginUsageLimit)
+  .refine(plugins => new Set(plugins.map(plugin => plugin.id)).size === plugins.length),
+});
+export type AgentPluginsPayload = z.infer<typeof agentPluginsPayloadSchema>;
+
 /** Polling is cancellable via the caller's signal. deadlineAt MUST equal the run's deadline. */
 export const operationPollSchema = z.strictObject({ operationId: idSchema, intervalMs: z.number().int().min(1000).max(60000), deadlineAt: epochSchema });
 export type OperationPoll = z.infer<typeof operationPollSchema>;

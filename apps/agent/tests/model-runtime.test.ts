@@ -30,7 +30,7 @@ function frame(required: { data: Record<string, unknown> }): string {
 }
 
 /** Real Anthropic wire frames parsed by the published Jini adapter, never a mocked model loop. */
-function responseText(required: { tool: boolean }): string {
+function responseText(required: { tool: boolean; call?: { name: string; input: Record<string, unknown> } }): string {
     const frames: Record<string, unknown>[] = [
         { type: 'message_start', message: { id: 'message', role: 'assistant', content: [], usage: { input_tokens: 1 } } },
         { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
@@ -38,8 +38,8 @@ function responseText(required: { tool: boolean }): string {
         { type: 'content_block_stop', index: 0 },
     ];
     if (required.tool) frames.push(
-        { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'provider-call', name: 'om_campaigns_get', input: {} } },
-        { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"campaignId":"campaign"}' } },
+        { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'provider-call', name: required.call?.name ?? 'om_campaigns_get', input: {} } },
+        { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify(required.call?.input ?? { campaignId: 'campaign' }) } },
         { type: 'content_block_stop', index: 1 },
     );
     frames.push({ type: 'message_delta', delta: { stop_reason: required.tool ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 1 } }, { type: 'message_stop' });
@@ -76,7 +76,7 @@ async function gatewayRequest(required: { incoming: IncomingMessage; outgoing: S
 }
 
 /** Jini -> OM-shaped gateway fixture, with actual tool-result feedback and abort propagation. */
-async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale }) {
+async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale; calls?: { name: string; input: Record<string, unknown> }[] }) {
     const controller = new AbortController();
     const upstreamRequests: { url: string; headers: Readonly<Record<string, string>>; body: string; signal: AbortSignal }[] = [];
     const agentRequests: { url: string; apiKey: string; body: string }[] = [];
@@ -90,7 +90,8 @@ async function fixture(required: { transport: 'memory' | 'http'; blocked?: boole
         const input = { url: 'https://api.anthropic.com/v1/messages', headers: { 'x-api-key': providerKey }, body: request.body, signal: request.signal };
         upstreamRequests.push(input);
         if (required.blocked) return new Promise<Response>((_resolve, reject) => input.signal.addEventListener('abort', () => reject(new Error('fixture interrupted')), { once: true }));
-        return new Response(responseText({ tool: upstreamRequests.length === 1 }), { headers: { 'content-type': 'text/event-stream' } });
+        const call = required.calls?.[upstreamRequests.length - 1];
+        return new Response(responseText({ tool: required.calls ? Boolean(call) : upstreamRequests.length === 1, call }), { headers: { 'content-type': 'text/event-stream' } });
     }
     const server = createServer((incoming, outgoing) => { void gatewayRequest({ incoming, outgoing, respond }); });
     if (required.transport === 'http') await new Promise<void>(resolveListening => server.listen(0, '127.0.0.1', resolveListening));
@@ -135,8 +136,8 @@ for (const transport of ['memory', 'http'] as const) describe('model runtime / '
             expect(second.messages.at(-1)).toEqual({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'provider-call', content: '{"campaignId":"campaign","state":"paused"}' }] });
             expect(second.model).toBe('claude-sonnet-5-5'); expect(second.max_tokens).toBe(4096);
             expect(f.executions).toHaveLength(1);
-            expect(f.published.map(event => event.kind)).toEqual(['started', 'delta', 'tool_requested', 'tool_result', 'delta', 'ended']);
-            expect(f.published.map(event => event.sequence)).toEqual([1, 2, 3, 4, 5, 6]);
+            expect(f.published.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'tool_requested', 'tool_result', 'delta', 'ended']);
+            expect(f.published.map(event => event.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7]);
             expect(JSON.stringify(await f.events())).toContain('Campaign is paused.');
             expect(JSON.stringify(f.published)).not.toContain(providerKey); expect(JSON.stringify(f.published)).not.toContain(bearer);
         } finally { await f.dispose(); }
@@ -149,7 +150,7 @@ for (const transport of ['memory', 'http'] as const) describe('model runtime / '
             await vi.waitFor(() => expect(f.upstreamRequests).toHaveLength(1));
             expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: 'run', reason: 'owner' })).toMatchObject({ ok: true, value: { status: 'cancelled' } });
             await vi.waitFor(() => expect(f.upstreamRequests[0].signal.aborted).toBe(true));
-            expect((await f.events()).map(event => event.kind)).toEqual(['started', 'cancelled']);
+            expect((await f.events()).map(event => event.kind)).toEqual(['started', 'agent_plugins', 'cancelled']);
         } finally { await f.dispose(); }
     });
 });
@@ -247,7 +248,7 @@ it('does not invent a tool result or follow-up request for pending approval', as
         value({ result: await f.runtime.startRun(run({})) });
         await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('error'));
         expect(f.upstreamRequests).toHaveLength(1);
-        expect((await f.events()).map(event => event.kind)).toEqual(['started', 'delta', 'tool_requested', 'error']);
+        expect((await f.events()).map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'tool_requested', 'error']);
     } finally { await f.dispose(); }
 });
 
@@ -415,7 +416,7 @@ it('admits more than 32 completed turns, evicting oldest settled runs while reta
             value({ result: await f.runtime.startRun(run({ id: 'retained-' + index })) });
             await vi.waitFor(() => expect(released).toHaveBeenCalledTimes(index + 1));
         }
-        expect(value({ result: await f.runtime.events({ runId: 'active', after: 0, limit: 100 }) }).map(event => event.kind)).toEqual(['started']);
+        expect(value({ result: await f.runtime.events({ runId: 'active', after: 0, limit: 100 }) }).map(event => event.kind)).toEqual(['started', 'agent_plugins']);
         expect(await f.runtime.events({ runId: 'retained-2', after: 0, limit: 100 })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         const expired = { ...run({ id: 'expired' }), deadlineAt: 1000 };
         expect(await f.runtime.startRun(expired)).toMatchObject({ ok: false, error: { code: 'expired' } });
@@ -503,7 +504,7 @@ it.each(['openai', 'google'] as const)('runs the real Jini %s adapter with inlin
             expect(second.contents.at(-1)).toEqual({ role: 'user', parts: [{ functionResponse: { id: 'provider-call', name: 'om_campaigns_get', response: { content: '{"campaignId":"campaign","state":"paused"}', isError: false } } }] });
         }
         expect(f.executions).toHaveLength(1);
-        expect(f.published.map(event => event.kind)).toEqual(['started', 'delta', 'tool_requested', 'tool_result', 'delta', 'ended']);
+        expect(f.published.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'tool_requested', 'tool_result', 'delta', 'ended']);
         expect(JSON.stringify(f.published)).toContain('Campaign is paused.');
         expect(JSON.stringify(f.published)).not.toContain(bearer);
         expect(JSON.stringify(f.published)).not.toContain(marker);
@@ -530,4 +531,58 @@ it('passes current images through the real Jini adapter only on the final user m
         ] });
         expect(JSON.stringify(f.published)).not.toContain(image.data);
     } finally { await f.dispose(); }
+});
+
+it('reports an empty snapshot and deduplicates only guidance delivered to the real model callback', async () => {
+    const names = ['plugin-a', 'plugin-b', 'plugin-a', 'blank', 'excluded', 'failed', 'vendor', 'metadata'];
+    const calls = names.map((plugin, index) => ({
+        name: 'execute_tool', input: { name: plugin === 'vendor' ? 'om_other_tool' : 'addon_agent_plugin_' + index.toString(16).repeat(32),
+            operationId: 'model-label', input: { skill: plugin } },
+    }));
+    const f = await fixture({ transport: 'memory', calls });
+    f.client.loadTools = async () => ({ ok: true, value: [...f.client.tools,
+        { name: 'execute_tool', description: 'Execute OM tool', effects: ['read'], inputSchema: { type: 'object' } }] });
+    let index = 0;
+    f.client.executeTool = async () => {
+        const id = names[index++];
+        if (id === 'failed') return { ok: false, error: { code: 'unavailable', message: 'No instructions', retryable: false } };
+        return { ok: true, value: { status: 'completed', output: { source: { id, name: 'Guide ' + id, kind: 'agent-plugin' },
+            ...(id === 'metadata' ? {} : { instructions: id === 'blank' ? '   ' : 'PRIVATE ' + id }) } } };
+    };
+    try {
+        value({ result: await f.runtime.startRun({ ...run({}), excludedAgentPluginIds: ['excluded'] }) });
+        await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'));
+        const events = (await f.events()).filter(event => event.kind === 'agent_plugins');
+        const snapshot = ({ ids }: { ids: string[] }) => ({ type: 'agent_plugins', conversationId: 'conversation', state: { decision: null, excluded: [] },
+            plugins: ids.map(id => ({ id, name: 'Guide ' + id })) });
+        expect(events.map(event => event.payload)).toEqual([snapshot({ ids: [] }), snapshot({ ids: ['plugin-a'] }), snapshot({ ids: ['plugin-a', 'plugin-b'] })]);
+        expect(f.upstreamRequests[1].body).toContain('PRIVATE plugin-a');
+        expect(JSON.stringify(events)).not.toContain('PRIVATE');
+        expect(f.upstreamRequests.at(-1)?.body).not.toContain('PRIVATE excluded');
+        expect(f.upstreamRequests.at(-1)?.body).toContain('Plugin guidance is excluded');
+    } finally { await f.dispose(); }
+});
+
+it('does not attribute an instruction result that arrives after cancellation', async () => {
+    const f = await fixture({ transport: 'memory', calls: [{ name: 'execute_tool', input: {
+        name: 'addon_agent_plugin_' + 'a'.repeat(32), operationId: 'model-label', input: {},
+    } }] });
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    f.client.loadTools = async () => ({ ok: true, value: [{ name: 'execute_tool', description: 'Execute OM tool', effects: ['read'], inputSchema: { type: 'object' } }] });
+    f.client.executeTool = async () => {
+        entered.resolve();
+        await release.promise;
+        return { ok: true, value: { status: 'completed', output: { source: { id: 'late', name: 'Late guide', kind: 'agent-plugin' }, instructions: 'Do not deliver' } } };
+    };
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await entered.promise;
+        value({ result: await f.runtime.cancelRun({ protocolVersion: 1, runId: 'run', reason: 'owner' }) });
+        release.resolve();
+        await f.runtime.dispose({});
+        expect(f.published.filter(event => event.kind === 'agent_plugins').map(event => event.payload)).toEqual([
+            { type: 'agent_plugins', conversationId: 'conversation', state: { decision: null, excluded: [] }, plugins: [] },
+        ]);
+        expect(f.upstreamRequests).toHaveLength(1);
+    } finally { release.resolve(); await f.dispose(); }
 });

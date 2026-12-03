@@ -12,7 +12,7 @@ import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns } from '../runs.js';
 import type { OwnerRunPort } from '../ports.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
@@ -159,16 +159,17 @@ function validEvent(required: { run: LocalRun; event: RunEvent }): boolean {
     const { run, event } = required;
     return event.runId === run.grant.runId && event.correlationId === run.context.correlationId && event.traceId === run.context.traceId
         && event.operationId === undefined && event.argumentsDigest === undefined
-        && (run.mode === 'sandbox' ? sandboxEvent.safeParse({ kind: event.kind, payload: event.payload }).success : validModelPayload({ event }));
+        && (run.mode === 'sandbox' ? sandboxEvent.safeParse({ kind: event.kind, payload: event.payload }).success : validModelPayload({ event, conversationId: run.grant.conversationId }));
 }
 
 const modelEndedPayloadSchema = z.strictObject({ usage: reportedUsageSchema.optional() });
 const modelErrorPayloadSchema = modelEndedPayloadSchema.extend({ code: z.literal('unavailable') });
 
 /** Model display events use the shared payload contracts; tool execution stays in R3. */
-function validModelPayload(required: { event: RunEvent }): boolean {
+function validModelPayload(required: { event: RunEvent; conversationId: string }): boolean {
     const { kind, payload } = required.event;
     switch (kind) {
+        case 'agent_plugins': return agentPluginsPayloadSchema.safeParse(payload).data?.conversationId === required.conversationId;
         case 'delta': return z.strictObject({ text: z.string().max(65536) }).safeParse(payload).success;
         case 'ended': return modelEndedPayloadSchema.safeParse(payload).success;
         case 'error': return cliFailureSchema.safeParse(payload).success || modelErrorPayloadSchema.safeParse(payload).success;
@@ -338,7 +339,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
     }
 
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
-    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string }): ReturnType<OwnerRunPort['start']> {
+    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[] }): ReturnType<OwnerRunPort['start']> {
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: required.ids.next({}), agentInstanceId: instanceId,
             scope: structuredClone(input.context.scope), conversationId: input.conversationId, runId: input.runId,
             capabilities: input.mode === 'sandbox' ? ['context', 'events'] : ['context', 'events', input.mode, 'tools'],
@@ -351,7 +352,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const started = await client!.start({ protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
-            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken });
+            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds });
         if (!started.ok || started.value.runId !== input.runId) {
             await terminate({ run, status: 'interrupted' });
             return failure({ code: 'unavailable', message: 'Agent start failed; no automatic retry' });
@@ -366,8 +367,12 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             if (!available || !client) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
             const capacity = releaseFinishedRun({ runs, tokens });
             if (!capacity.ok) return capacity;
-            if (required.persistence) return required.persistence.start({ context, prompt, conversationId: options.conversationId, attachments: options.attachments,
-                launch: input => begin({ ...input, context, prompt, frontendSessionId: options.frontendSessionId, frontendBindToken: options.frontendBindToken }) });
+            if (required.persistence) {
+                const { frontendSessionId, frontendBindToken } = options;
+                const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
+                return required.persistence.start({ context, prompt, conversationId: options.conversationId, attachments: options.attachments,
+                    launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds }) });
+            }
             if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
             return begin({ context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + runDeadlineMs });
         },

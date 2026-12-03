@@ -102,3 +102,20 @@ it('uploadImage delegates admitted bytes to the canonical importer and observes 
   expect(ports.importer.upload).toHaveBeenCalledWith(input, undefined);
   expect(JSON.stringify(observer.events({}))).not.toContain('private-name');
 });
+
+it('filters the scoped inventory before cursor validation and paging', async () => {
+  const { service, deps } = serviceFixture();
+  const first = await seedAsset({ deps });
+  const match = await seedAsset({ deps, filename: 'needle.png' });
+  const next = await seedAsset({ deps, filename: 'another.png' });
+  await service.updateDetails({ context, assetId: next.record.id, details: { caption: 'A NeEdLe here' } });
+  const query = { limit: 1, query: '  NEEDLE ' };
+  const page = value({ outcome: await service.list({ context, query }) });
+  expect(page.items.map(asset => asset.record.id)).toEqual([match.record.id]);
+  expect(page.cursor).toBe(match.record.id);
+  expect(value({ outcome: await service.list({ context, query: { ...query, cursor: page.cursor! } }) }).items.map(asset => asset.record.id)).toEqual([next.record.id]);
+  expect(await service.list({ context, query: { ...query, cursor: first.record.id } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(await service.list({ context, query: { ...query, cursor: match.record.id, status: 'trashed' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(value({ outcome: await service.list({ context, query: { limit: 1, query: '  ' } }) }).items[0].record.id).toBe(first.record.id);
+  expect(await service.list({ context: foreignContext, query })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+});
