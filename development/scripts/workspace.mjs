@@ -13,7 +13,7 @@ export function workspacePackages({ root = process.cwd() } = {}) {
 }
 /** All first-party executable source, including parked work and tests. */
 export function sourceFiles({ root = process.cwd(), includeOutput = false } = {}) {
-  const ignore = ['**/node_modules/**', 'AI-Dev-Shop/**', '.git/**', '.tmp/pnpm-store/**'];
+  const ignore = ['**/node_modules/**', 'AI-Dev-Shop/**', '.git/**', '.tmp/pnpm-store/**', 'ADS-memory/.local-artifacts/**'];
   if (!includeOutput) ignore.push('**/dist/**', '**/coverage/**');
   return fg.sync('**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', { cwd: root, ignore, dot: true, onlyFiles: true }).map(file => relative(root, resolve(root, file)).replaceAll('\\', '/'));
 }
