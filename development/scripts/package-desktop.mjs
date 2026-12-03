@@ -1,11 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants, cpSync, existsSync, globSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, cpSync, existsSync, globSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 const manifest = ({ directory }) => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+const electronDistPath = 'node_modules/electron/dist';
+const electronLicenses = [
+ { from: 'LICENSE', to: 'licenses/LICENSE.electron.txt' },
+ { from: 'LICENSES.chromium.html', to: 'licenses/LICENSES.chromium.html' },
+];
 
 /** Assert build inputs before deleting staging; filesystem errors abort packaging. */
 function requirePath({ path }) {
@@ -159,7 +164,7 @@ export function desktopBuildOptions({ desktop }) {
   config: {
    appId: 'io.github.ainsep.openmarketing.desktop', productName: 'Open Marketing',
    directories: { app: 'staging/app', output: 'release' },
-   electronVersion: '39.2.3', electronDist: join(desktop, 'node_modules/electron/dist'),
+   electronVersion: '43.8.13', electronDist: join(desktop, electronDistPath),
    npmRebuild: true,
    // Builder's context callback is intentionally ignored: staging owns every dependency.
    beforeBuild: () => false,
@@ -176,11 +181,22 @@ export function desktopBuildOptions({ desktop }) {
     { from: 'staging/om/apps/server/node_modules', to: 'om/apps/server/node_modules', filter: ['**/*'] },
     { from: 'staging/om/apps/agent/node_modules', to: 'om/apps/agent/node_modules', filter: ['**/*'] },
     { from: 'staging/node', to: 'node' },
-    { from: 'node_modules/electron/dist/LICENSE', to: 'licenses/LICENSE.electron.txt' },
-    { from: 'node_modules/electron/dist/LICENSES.chromium.html', to: 'licenses/LICENSES.chromium.html' },
+    ...electronLicenses.map(({ from, to }) => ({ from: `${electronDistPath}/${from}`, to })),
    ],
   },
  };
+}
+
+/** Fail before staging if the local Electron runtime or its license files need provisioning. */
+function validateElectronDist({ electronDist, electronVersion }) {
+ const provision = `Provision Electron ${electronVersion} with corepack pnpm --filter @open-marketing/desktop exec install-electron. See apps/desktop/README.md.`;
+ const requiredFiles = ['version', 'Electron.app/Contents/MacOS/Electron', ...electronLicenses.map(({ from }) => from)];
+ for (const file of requiredFiles) {
+  const path = join(electronDist, file);
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing Electron file: ${path}. ${provision}`);
+ }
+ const installedVersion = readFileSync(join(electronDist, 'version'), 'utf8').trim().replace(/^v/, '');
+ if (installedVersion !== electronVersion) throw new Error(`Electron dist at ${electronDist} reports "${installedVersion}". ${provision}`);
 }
 
 /** CLI boundary: validate and stage before awaiting builder; failures reject to the CLI.
@@ -194,11 +210,13 @@ async function main({ args }) {
  validateNode({ nodeDirectory });
  const repoRoot = resolve(import.meta.dirname, '../..');
  const desktop = join(repoRoot, 'apps/desktop');
+ const options = desktopBuildOptions({ desktop });
+ validateElectronDist(options.config);
  const inputs = runtimeInputs({ repoRoot });
  const staging = join(desktop, 'staging');
  stageRuntime({ repoRoot, staging, nodeDirectory, inputs });
  const { build } = createRequire(join(desktop, 'package.json'))('electron-builder');
- await build(desktopBuildOptions({ desktop }));
+ await build(options);
  console.log(join(desktop, 'release/mac/Open Marketing.app'));
  console.log(join(desktop, 'release/Open-Marketing-x64.dmg'));
 }

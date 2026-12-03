@@ -1,7 +1,7 @@
 # Local unsigned Mac package
 
 Build on an Intel Mac (x64), using Node 24.2.0/pnpm 10.24.0 and the installed
-electron-builder 26.15.3 + Electron 39.2.3. Supply Node explicitly; Electron is read locally.
+electron-builder 26.15.3 and Electron 43.8.13. Supply Node explicitly.
 Builder configuration lives in `development/scripts/package-desktop.mjs`: `npmRebuild: true`
 allows `beforeBuild: () => false` to disable installs and automatic dependency collection.
 Staged Zod is explicitly mapped into the app; server/agent dependencies stay outside ASAR.
@@ -16,7 +16,25 @@ Download `node-v24.2.0-darwin-x64.tar.gz` and `SHASUMS256.txt` from
 `shasum -a 256 -c <(grep ' node-v24.2.0-darwin-x64.tar.gz$' SHASUMS256.txt)`
 then `tar -xzf node-v24.2.0-darwin-x64.tar.gz`. Never supply Homebrew/system Node.
 
-From the OM repository root:
+Electron provisions its native binary separately from the npm package. Verify
+`electron-v43.8.13-darwin-x64.zip` against the release's `SHASUMS256.txt` and the
+installed Electron wrapper's `checksums.json`. Run the installer on a network-enabled
+host or preseed its Electron download cache with the verified ZIP for offline use.
+[Electron 43.8.13 release assets](https://github.com/electron/electron/releases/tag/v43.8.13)
+
+From the OM repository root after the frozen install, provision and verify the binary
+before packaging or launching Desktop offline.
+
+```sh
+corepack pnpm --filter @open-marketing/desktop exec install-electron
+corepack pnpm --filter @open-marketing/desktop exec electron --version
+file apps/desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron
+```
+
+Expect `v43.8.13` and `x86_64`. Packaging uses this local Electron distribution.
+If either license file is missing from an otherwise installed `dist`, restore it
+from the verified ZIP.
+
 `corepack pnpm om:package -- --node-dir /absolute/path/node-v24.2.0-darwin-x64`
 Outputs: `apps/desktop/release/mac/Open Marketing.app` and
 `apps/desktop/release/Open-Marketing-x64.dmg`. Staging/release are disposable and ignored.

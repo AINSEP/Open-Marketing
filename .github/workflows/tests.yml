@@ -12,8 +12,6 @@ permissions:
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
-env:
-  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 # Explicit bash runs with -eo pipefail, so `cmd | tee log` fails when cmd fails.
 # The default shell (bash -e) silently passed failing lint/boundaries/typecheck/gate-test steps.
 defaults:
