@@ -24,7 +24,7 @@ export { tools, parseTool, createTools, invokeMetaInstagram, metaInstagramComman
 export type { MetaInstagramRequest, MetaInstagramPost, MetaInstagramConfiguration, MetaInstagramGraphRequest, MetaInstagramDispatch, MetaInstagramWait, MetaInstagramResult, MetaInstagramPublishResult } from "./instagram.js";
 export { createMetaInstagramFetchDispatch } from "./instagram-fetch.js";
 export type { MetaInstagramFetchCredentials } from "./instagram-fetch.js";
-export { createCapabilities, createReadCapabilities } from "./read-capabilities.js";
+export { createCampaignActivationCapabilities, createCapabilities, createReadCapabilities } from "./read-capabilities.js";
 export { metricMapping } from "./metrics.js";
 export { createOAuthExchange } from "./oauth-exchange.js";
 export { decodeActivationMutation } from "./campaign-activation-evidence.js";

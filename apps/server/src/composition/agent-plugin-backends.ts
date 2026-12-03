@@ -59,7 +59,7 @@ const selectionSchema = z.strictObject({ operationId: idSchema, connectionId: id
 type Selection = z.infer<typeof selectionSchema>;
 type Invocation = Parameters<OmToolDefinition['invoke']>[0];
 type ExecutableState = AgentPluginState & { packageRevision?: string };
-type Execution = { activation?: { billingProof: string; guard?: Invocation['activationGuard'] }; egress?: EgressAttempt; egressFailure?: Extract<Outcome<never>, { ok: false }>; campaignHandoff?: { writeStarted: boolean }; dependencies: Dependencies; context: CallContext; pluginId: string; state: ExecutableState; module: Namespace; contribution: Contribution; input: Selection; signal?: AbortSignal; stopPermit?: HaltStopPermit; authorization?: FrozenDispatchRequest; dispatchPermit?: DispatchPermit; checkpoint?: DeploymentCheckpoint; evidence?: Record<string, unknown>[] };
+type Execution = { activation?: { createCapabilities: PluginCapabilitiesFactory; guard?: Invocation['activationGuard'] }; egress?: EgressAttempt; egressFailure?: Extract<Outcome<never>, { ok: false }>; campaignHandoff?: { writeStarted: boolean }; dependencies: Dependencies; context: CallContext; pluginId: string; state: ExecutableState; module: Namespace; contribution: Contribution; input: Selection; signal?: AbortSignal; stopPermit?: HaltStopPermit; authorization?: FrozenDispatchRequest; dispatchPermit?: DispatchPermit; checkpoint?: DeploymentCheckpoint; evidence?: Record<string, unknown>[] };
 type MailInvocation = { context: CallContext; pluginId: string; request: Omit<Parameters<AlertMailPort['send']>[0], 'context' | 'pluginId'> };
 type MailAttempt = { egressed: boolean; refused: boolean };
 type WebhookInvocation = { context: CallContext; pluginId: string; connection: { connectionId: string; accountId: string };
@@ -657,7 +657,7 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
         required.egressFailure = result;
         return requireEgress({ allowed: false, message: result.error.message });
     }
-    return { ok: true, value: { configuration: configuration.value, activationBillingProof: required.activation?.billingProof, fetch: (url, init) => pacedRequest({ url, init }), credentials: credentials(required),
+    return { ok: true, value: { configuration: configuration.value, fetch: (url, init) => pacedRequest({ url, init }), credentials: credentials(required),
         pace: { fetch: pacedRequest, defer: ({ untilMs }) => lane.defer({ key, untilMs, attempt: required.egress }) },
         clock: required.dependencies.clock, observer: required.dependencies.observer, wait: required.dependencies.wait } };
 }
@@ -698,13 +698,16 @@ async function openActivation(required: { dependencies: Dependencies; context: C
     const { state, pluginId } = execution;
     const module: Namespace = { ...await required.dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + state.revision }) };
     const declarations = activationDeclarations(execution);
-    if (!declarations || typeof module.createCapabilities !== 'function' || typeof module.decodeActivationMutation !== 'function')
+    if (!declarations || typeof module.createCampaignActivationCapabilities !== 'function' || typeof module.decodeActivationMutation !== 'function')
         return localFailure({ message: 'Guarded campaign activation capabilities unavailable' });
+    const createActivation = module.createCampaignActivationCapabilities as
+        (input: { dependencies: PluginCapabilityDependencies; billingProof: string }) => ReturnType<PluginCapabilitiesFactory>;
+    const createCapabilities: PluginCapabilitiesFactory = dependencies => createActivation({ dependencies, billingProof: required.billingProof });
     return { ok: true, value: { pluginDigest: state.revision, schemaFingerprint: canonicalDigest({ value: declarations }),
         async invoke(input) {
             const effects = capabilityCatalog[input.capabilityId].requiredEffects;
             return executeCapability({ ...execution, module, signal: input.signal, authorization: input.authorization, dispatchPermit: input.permit,
-                activation: { billingProof: required.billingProof, guard: input.guard },
+                activation: { createCapabilities, guard: input.guard },
                 contribution: { ...execution.contribution, name: input.capabilityId, effects, capability: declarations[input.capabilityId] },
                 input: { ...execution.input, operationId: input.authorization?.envelope.operationId ?? 'activation-evidence', arguments: z.record(z.string(), boundedJsonSchema).parse(input.arguments) } });
         } } };
@@ -764,8 +767,9 @@ async function capabilityCall(required: Execution & { capabilityId: CallableCapa
     }
     const dependencies = pluginDependencies(required);
     if (!dependencies.ok) return dependencies;
-    if (typeof required.module.createCapabilities !== 'function') return localFailure({ code: 'not_implemented', message: 'Plugin has no ' + capabilityId + ' capability' });
-    const handlers = z.record(z.string(), z.unknown()).parse((required.module.createCapabilities as PluginCapabilitiesFactory)(dependencies.value));
+    const factory = required.activation?.createCapabilities ?? required.module.createCapabilities;
+    if (typeof factory !== 'function') return localFailure({ code: 'not_implemented', message: 'Plugin has no ' + capabilityId + ' capability' });
+    const handlers = z.record(z.string(), z.unknown()).parse((factory as PluginCapabilitiesFactory)(dependencies.value));
     if (typeof handlers[capabilityId] !== 'function') return localFailure({ code: 'not_implemented', message: 'Plugin has no ' + capabilityId + ' capability' });
     const handler = handlers[capabilityId] as PluginCapability<typeof capabilityId>;
     const result = await pluginEgressOutcome({ execution: required, work: () => handler({ context: required.context, connection: { connectionId: required.input.connectionId, accountId: required.input.accountId! }, input: parsed.value }, { signal: required.signal }) });

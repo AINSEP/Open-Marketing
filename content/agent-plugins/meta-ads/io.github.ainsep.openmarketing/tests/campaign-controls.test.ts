@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { CapabilityInput, PluginCapabilityDependencies } from "@open-marketing/contracts";
-import { createCapabilities } from "../src/index.js";
+import { createCampaignActivationCapabilities, createCapabilities } from "../src/index.js";
 import { digest } from "../src/boundary.js";
 import { clock, context, now, observer, pluginDigest } from "./fixtures.js";
 
@@ -40,8 +40,10 @@ function fixture(required: { responses: unknown[]; configuration?: PluginCapabil
     return Response.json(response ?? {});
   });
   const access = vi.fn<PluginCapabilityDependencies["credentials"]["access"]>(async () => ({ ok: true, value: { accessToken: "fixture-token" } }));
-  const capabilities = createCapabilities({ fetch, credentials: { access }, clock: required.observedAt === undefined ? clock : { now: () => required.observedAt! },
-    observer, activationBillingProof: required.unverified ? undefined : "d".repeat(64), wait: async () => ({ ok: true, value: undefined }), configuration: required.configuration ?? configuration });
+  const dependencies: PluginCapabilityDependencies = { fetch, credentials: { access }, clock: required.observedAt === undefined ? clock : { now: () => required.observedAt! },
+    observer, wait: async () => ({ ok: true, value: undefined }), configuration: required.configuration ?? configuration };
+  const capabilities = { ...createCapabilities(dependencies),
+    ...(required.unverified ? {} : createCampaignActivationCapabilities({ dependencies, billingProof: "d".repeat(64) })) };
   return { capabilities, fetch, access, requests, writes: () => requests.filter(request => request.method === "POST").map(({ path, body }) => [path, body]) };
 }
 

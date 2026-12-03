@@ -645,6 +645,7 @@ function metaFixtureCreate({ body, rows, id }: { body: string; rows: Map<string,
         if (typeof fields[key] === 'string') fields[key] = JSON.parse(fields[key]);
     }
     if (fields.creative) fields.creative = { id: (fields.creative as { creative_id: string }).creative_id };
+    if (typeof fields.adset_id === 'string') fields.campaign_id = rows.get(fields.adset_id)?.campaign_id;
     rows.set(id, { ...fields, id, account_id: '123', configured_status: 'PAUSED' });
     return Response.json({ id });
 }
@@ -873,7 +874,7 @@ async function expectActivationCards({ tools, invoke, before, calls, native }: {
 }) {
     const cards = [];
     for (const operationId of ['cancelled-launch', 'approved-launch', 'competing-launch']) {
-        expect(await invoke({ operationId })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(value({ result: await invoke({ operationId }) })).toMatchObject({ status: 'pending' });
         const card = value({ result: await tools.card({ context, operationId }) })!;
         expect(card).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { activation: {
             configuredBudget: { minorUnits: 4321 }, dailyCeiling: { minorUnits: 7500 }, flightCeiling: { minorUnits: 7500 } } } });

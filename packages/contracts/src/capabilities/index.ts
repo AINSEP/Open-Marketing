@@ -164,8 +164,6 @@ export interface PluginCapabilityDependencies<C extends PluginConfiguration | Pl
     fetch?<T>(required: { url: Parameters<typeof fetch>[0]; init: RequestInit & { signal: AbortSignal };
       classify(required: { response: Response }): Promise<T> }): Promise<T>;
   };
-  /** Proof is supplied only by the private host after checking the admitted billing configuration. */
-  readonly activationBillingProof?: string;
   readonly configuration: C;
 }
 /** Only callable catalog IDs may name handlers; reserved IDs have no executable ABI. */
