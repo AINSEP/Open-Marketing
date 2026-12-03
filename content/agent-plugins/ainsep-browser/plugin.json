@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ainsep-browser", "version": "0.1.0", "license": "Apache-2.0",
+  "description": "Lets OM's browser tools work in your own signed-in Chrome or Firefox through the AINSEP extension and its local companion. You share each tab and approve each page action in the AINSEP sidebar.",
+  "extensions": {
+    "io.github.ainsep.openmarketing": {
+      "version": 1, "enabled": true, "admitted": true,
+      "browserDrivers": [{
+        "id": "ainsep_browser", "label": "Your browser (AINSEP)", "module": "io.github.ainsep.openmarketing/dist/index.mjs", "export": "createBrowserBackend",
+        "contract": 1, "hostPorts": ["openChannel"],
+        "settings": { "fields": [
+          { "name": "companionPath", "label": "AINSEP companion", "kind": "string", "required": true, "hint": "Absolute path to apps/chrome-native-host/ainsep.mjs" },
+          { "name": "browser", "label": "Browser", "kind": "enum", "values": ["chrome", "firefox"], "default": "chrome" },
+          { "name": "profile", "label": "Companion profile", "kind": "string", "required": false, "hint": "Only if you registered the companion with --profile" },
+          { "name": "nodePath", "label": "Node.js", "kind": "string", "required": false, "hint": "Node 22 or later; leave empty to use the default" }
+        ] }
+      }]
+    }
+  }
+}
