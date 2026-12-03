@@ -91,11 +91,11 @@ it('resolves uploaded capability declarations and entry from the current install
     } finally { await f.dispose(); }
 });
 
-it('seeds the existing runtime entry with bundled metadata without copying other build artifacts', async () => {
+it('seeds the runtime entry with its bundled dist files but skips hidden ones', async () => {
     const f = await fixture({});
     try {
         const source = join(f.root, 'content/agent-plugins/fixture-agent');
-        const files = { ...capabilityFiles(), 'io.github.ainsep.openmarketing/dist/cache.txt': 'do not copy' };
+        const files = { ...capabilityFiles(), 'io.github.ainsep.openmarketing/dist/vendor.txt': 'runtime asset', 'io.github.ainsep.openmarketing/dist/.gitkeep': '' };
         for (const [path, content] of Object.entries(files)) {
             await fs.mkdir(join(source, path, '..'), { recursive: true });
             await fs.writeFile(join(source, path), content);
@@ -105,7 +105,8 @@ it('seeds the existing runtime entry with bundled metadata without copying other
         const state = await f.binding.agentPluginState({ context, pluginId: 'fixture-agent' });
         expect(state).toMatchObject({ bundled: true, admitted: true });
         expect(await fs.readFile(fileURLToPath(state!.entryUrl!), 'utf8')).toContain('createCapabilities');
-        await expect(fs.access(join(fileURLToPath(state!.entryUrl!), '..', 'cache.txt'))).rejects.toThrow();
+        expect(await fs.readFile(join(fileURLToPath(state!.entryUrl!), '..', 'vendor.txt'), 'utf8')).toBe('runtime asset');
+        await expect(fs.access(join(fileURLToPath(state!.entryUrl!), '..', '.gitkeep'))).rejects.toThrow();
     } finally { await f.dispose(); }
 });
 
