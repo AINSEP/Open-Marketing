@@ -491,3 +491,6 @@ Check each `codex-runs/2026-10-24-plugin-<p>/` folder's R1/R2 status, review and
 ## Vendor app registration follow-ups (2026-11-05)
 - TikTok app "Open Marketing" was registered with the temporary redirect `https://tovu.dev/oauth/callback`. Owner wants this changed to `ainsep.com` once that site is up.
 - TikTok rejects localhost and 127.0.0.1 redirect addresses, so user sign-in needs a small public page that hands the result back to the desktop app. Check whether Meta has the same limit.
+
+- [ ] **Flaky test watch (2026-12-03):** apps/server/tests/om-tools.test.ts "saved results Load completes while external discovery is stalled" timed out at 15s once in CI run 47202963986 and passed on rerun. If it repeats, check whether the activation gating touches discovery on the om_measure_results fast path.
+- [ ] **Lint memory:** om:lint now needs --max-old-space-size=8192. Root cause candidate: development/eslint-rules/signature-types.mjs builds a TS program per file. Share one program.
