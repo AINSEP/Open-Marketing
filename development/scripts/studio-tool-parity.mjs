@@ -47,7 +47,7 @@ function routeKeys({ node, constants }) {
   if (!arg || !ts.isObjectLiteralExpression(arg)) return ['unresolved Studio request'];
   const props = new Map(arg.properties.filter(prop => ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop))
     .map(prop => [prop.name.getText(), prop.initializer ?? prop.name]));
-  if (call === 'request' && node.parent.parent.parent.name?.text === 'addonWrite'
+  if (call === 'request' && node.parent?.parent?.parent?.name?.text === 'addonWrite'
     && !props.has('path') && arg.properties.some(prop => ts.isSpreadAssignment(prop) && prop.expression.getText() === 'required')) return [];
   const methods = call === 'addonWrite' ? ['POST'] : values({ node: props.get('method'), constants });
   if (!methods.length || methods.some(method => !writes.has(method) && method !== 'GET' && method !== 'READ_POST'))
