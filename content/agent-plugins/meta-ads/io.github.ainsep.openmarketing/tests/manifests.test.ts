@@ -43,7 +43,7 @@ describe("actual packaged Meta manifests and evidence", () => {
     const envelopes = extension.capabilities.map(value => capabilityEnvelopeSchema.parse({ ...(value as object), pluginDigest }));
     expect(envelopes).toHaveLength(18);
     const admitted = ["campaign.create-paused.v1", "campaign.status.v1", "accounts.discover.v1", "token.access.v1", "instagram.accounts.v1",
-      "setup.check.v1", "report.metrics.v1", ...Object.keys(liveControls)];
+      "setup.check.v1", "report.metrics.v1", "campaign.activation-evidence.v1", ...Object.keys(liveControls)];
     expect(envelopes.every(value => value.admitted === admitted.includes(value.capabilityId) && value.pluginId === "meta-ads")).toBe(true);
     expect(new Set(envelopes.map(value => value.capabilityId)).size).toBe(envelopes.length);
   });

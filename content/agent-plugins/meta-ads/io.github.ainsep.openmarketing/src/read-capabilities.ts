@@ -37,7 +37,7 @@ type ReadCall = (required: { edge: string; parameters: Record<string, string> })
 export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & PluginCapabilities & ReturnType<typeof createCampaignControlCapabilities> => {
   const configured = createConfiguredDispatch(required);
   const audiences = createAudienceCapabilities({ configured });
-  const controls = createCampaignControlCapabilities({ configured, clock: required.clock, billingProof: required.activationBillingProof });
+  const controls = createCampaignControlCapabilities({ configured, clock: required.clock });
   if (!configured.ok) return {
     "report.metrics.v1": async () => configured,
     "campaign.status.v1": async () => configured,
@@ -49,6 +49,14 @@ export const createCapabilities = ((required: PluginCapabilityDependencies): Rea
   const { scope, connectionId, accountId } = configuration;
   return { ...createReadCapabilities({ binding: { scope, connectionId, accountId }, dispatch, clock: required.clock }), ...audiences, ...controls };
 }) satisfies PluginCapabilitiesFactory;
+
+/** Bind only the activation handlers with the billing proof supplied by the eligible host. */
+export function createCampaignActivationCapabilities({ dependencies, billingProof }: { dependencies: PluginCapabilityDependencies; billingProof: string }) {
+  const configured = createConfiguredDispatch(dependencies);
+  const controls = createCampaignControlCapabilities({ configured, clock: dependencies.clock, billingProof });
+  return { "campaign.activation-evidence.v1": controls["campaign.activation-evidence.v1"],
+    "campaign.activate-exact.v1": controls["campaign.activate-exact.v1"] };
+}
 
 /** Bind the three inert read capabilities to server-owned dependencies; discovery grants no authority.
  * @param required - Trusted account binding, guarded dispatch and injected clock.
