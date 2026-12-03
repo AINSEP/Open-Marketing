@@ -1,12 +1,14 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { executePageCapability } from '@jini-ai/agentic';
 import type { MediaItem } from '@open-marketing/contracts';
 import { MediaLibrary } from '../src/widgets/workspace-canvas/ui/MediaLibrary.js';
 import { matchingMedia, mediaFacts } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
 import type { MediaLibraryProps } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
 import { createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
+import { createChatSession, createStudioPageDriver, createWatchMode } from '../src/features/chat-run/index.js';
 import { testRuntime } from './support/runtime.js';
 
 beforeEach(() => { window.history.replaceState(null, '', '#media-library?tab=library'); });
@@ -59,6 +61,42 @@ it('shows pictures from the server and tells the owner when there are none', asy
   const filled = host({ items: [item({ id: 'a', alt: 'A poster' })] });
   render(createElement(MediaLibrary, filled.props));
   expect((await screen.findByRole('img', { name: 'A poster' })).getAttribute('src')).toBe('/api/media/a/content');
+});
+
+it('discovers and clicks only the published preview controls and captures the displayed asset at send', async () => {
+  const { props } = host({ items: [item({ id: 'a', alt: 'First picture' }), item({ id: 'b', alt: 'Second picture' })] });
+  const { runtime, api } = props;
+  const mounted = render(createElement('main', { 'data-agent-page': 'media-library' }, createElement(MediaLibrary, props)));
+  const currentRun = () => ({ runId: 'run', expiresAt: 2000 });
+  const page = createStudioPageDriver({ dom: { root: mounted.container, pages: {} }, currentRun, runtime, localWriteHandles: new Set(),
+    browser: { timers: runtime.timers, reducedMotion: () => true, scroll() {}, highlightClass: 'fixture', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 50 } });
+  const watch = createWatchMode({ root: mounted.container, currentRun, runtime, page, bindToken: () => undefined });
+  const start = vi.fn<StudioApiPort['start']>(async () => ({ ok: true, value: { ...currentRun(), status: 'pending' } }));
+  api.start = start;
+  api.events = async function* () { yield { ok: true, value: { runId: 'run', protocolVersion: 1, eventId: 'end', sequence: 1, correlationId: 'correlation', traceId: 'trace', kind: 'ended', payload: {} } }; };
+  const session = createChatSession({ api, runtime, watchTurn: input => watch.turn({ ...input, attached: false }),
+    async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
+  const click = ({ handle }: { handle: string }) => executePageCapability({ driver: page.driver, capabilityId: 'page.click', input: { handle } });
+  try {
+    const preview = await screen.findByRole('button', { name: 'View a' });
+    const found = await executePageCapability({ driver: page.driver, capabilityId: 'page.find_elements', input: { query: 'media-open-a' } });
+    expect(found).toMatchObject({ elements: [expect.objectContaining({ handle: 'media-open-a' })] });
+    await expect(click({ handle: 'media-edit-a' })).rejects.toThrow('Use the OM catalog');
+    const duplicate = preview.cloneNode(true); preview.after(duplicate);
+    await expect(click({ handle: 'media-open-a' })).rejects.toThrow(); duplicate.remove();
+    preview.hidden = true; await expect(click({ handle: 'media-open-a' })).rejects.toThrow(); preview.hidden = false;
+    await act(async () => { await click({ handle: 'media-open-a' }); });
+    await expect(click({ handle: 'media-preview-previous' })).rejects.toThrow('disabled');
+    await act(async () => { await click({ handle: 'media-preview-next' }); });
+    expect(within(screen.getByRole('dialog')).getByRole('img', { name: 'Second picture' })).toBeTruthy();
+    await session.send({ text: 'Describe this one.' });
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ watch: false, screen: { page: 'media-library', tab: 'library', activeTab: 'library', selection: { kind: 'lightbox', id: 'b' } } }));
+    await act(async () => { await click({ handle: 'media-preview-previous' }); });
+    expect(within(screen.getByRole('dialog')).getByRole('img', { name: 'First picture' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close preview' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Trash' }));
+    await expect(click({ handle: 'media-open-a' })).rejects.toThrow();
+  } finally { session.dispose(); watch.dispose(); page.dispose(); }
 });
 it('moves a picture to trash and back, and deletes only after asking', async () => {
   const fixture = host({ items: [item({ id: 'a' })] });

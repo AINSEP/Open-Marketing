@@ -4,7 +4,7 @@ import {
  assistantSettingsSchema, assistantSettingsStatusSchema, boundedJsonSchema, conversationListSchema,
  conversationReadSchema, conversationSchema, frontendInvocationSchema, frontendResultSchema,
  modelProviderSchema, navigationActionSchema, navigationTargetSchema, operationPollSchema, runEventSchema, startRunSchema,
- studioNavigationTargetSchema, surfaceAcknowledgementSchema, toolCallSchema, toolDescriptorSchema,
+ studioNavigationTargetSchema, studioScreenSchema, conversationNavigationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolDescriptorSchema,
  toolOperationSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, toolResultSchema, toolSearchSchema,
 } from "../src/index.js";
 import type { StartRunRequest } from "../src/index.js";
@@ -132,6 +132,9 @@ it("carries the current frontend bind token additively without putting it in eve
  };
  expect(assistantRunRequestSchema.parse({ prompt: "Hello" })).toEqual({ prompt: "Hello" });
  expect(startRunSchema.parse(request)).toEqual(request);
+ const screen = { page: 'media-library', tab: 'library', activeTab: 'library', selection: { kind: 'lightbox', id: 'asset-1' } };
+ expect(assistantRunRequestSchema.parse({ prompt: 'Hello', screen }).screen).toEqual(screen);
+ expect(startRunSchema.parse({ ...request, screen }).screen).toEqual(screen);
  const binding = { frontendSessionId: "studio", frontendBindToken: "fixture-current-attachment" };
  expect(assistantRunRequestSchema.parse({ prompt: "Hello", ...binding }).frontendBindToken).toBe(binding.frontendBindToken);
  expect(startRunSchema.parse({ ...request, ...binding }).frontendBindToken).toBe(binding.frontendBindToken);
@@ -141,6 +144,15 @@ it("carries the current frontend bind token additively without putting it in eve
  }
  expect(runEventSchema.safeParse({ protocolVersion: 1, eventId: "e", runId: "run", sequence: 1, kind: "started", payload: {},
   correlationId: "c", traceId: "t", frontendBindToken: binding.frontendBindToken }).success).toBe(false);
+});
+
+it('accepts legacy screen identifiers and bounds each typed selection', () => {
+ const legacy = { page: 'creative', tab: 'brand-profile', assetId: 'asset', brandRevision: 2 };
+ expect(studioScreenSchema.parse(legacy)).toEqual(legacy);
+ for (const selection of [{ kind: 'file', id: 'a' }, { kind: 'dialog', id: 'secret/file.txt' }, { kind: 'row', id: 'a'.repeat(257) }, { kind: 'row', id: '' }, { kind: 'addon', id: 'a', text: 'private' }]) {
+  expect(studioScreenSchema.safeParse({ ...legacy, selection }).success).toBe(false);
+ }
+ expect(conversationNavigationSchema.safeParse({ kind: 'open-conversation', conversationId: 'chat', messages: [] }).success).toBe(false);
 });
 
 it('accepts additive provider/effort and flat usage while preserving unknown cost', () => {

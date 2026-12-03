@@ -17,6 +17,7 @@ import type { Locale, ObserverPort, StudioNavigationTarget } from '@open-marketi
 import { applyAppearance, pageTabWriteHandles } from "../shared/ui/index.js";
 import type { AppearanceHost } from "../shared/ui/index.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
+import { createChatDisplay, type ChatDisplay } from '../shared/ui/chat-display.js';
 
 export interface StudioAppDependencies { readonly root: Root; readonly runtime: StudioRuntime; readonly browser: BrowserRoutePort | null; readonly api?: StudioApiPort; readonly appearance?: AppearanceHost;
   readonly doc?: Document;
@@ -51,9 +52,10 @@ export function createStudioApp(required: StudioAppDependencies) {
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
       let watch: ReturnType<typeof createWatchMode> | undefined;
+      const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
       const session = createChatSession({ api, runtime, observer: required.observer, navigate: input => navigation.apply({ input: input.action }),
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
-      const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun }) : undefined;
+      const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay }) : undefined;
       if (page && required.frontend) watch = createWatchMode({ root: required.frontend.root, runtime, page,
         currentRun: session.currentRun, bindToken: () => bridge?.bindToken(), storage: required.appearance?.storage ?? undefined });
       const unsubscribeWatch = session.subscribe({ listener: () => {
@@ -67,7 +69,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc, watch, ...language, online, reconnectVersion,
+        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc, watch, chatDisplay, ...language, online, reconnectVersion,
           charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined });
         const content = createElement(UiKitProvider, { kit: uiKit, children: shell });
         required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, content));
@@ -86,17 +88,17 @@ export function createStudioApp(required: StudioAppDependencies) {
   };
 }
 
-/** Browser effects stay in composition. Only appearance choices are local writable DOM controls;
+/** Browser effects stay in composition. The host publishes only scoped local controls;
  * routes are published explicitly and every business mutation uses the catalog.
  */
-function studioPageBinding(required: { frontend: NonNullable<StudioAppDependencies['frontend']>; runtime: StudioRuntime;
+function studioPageBinding(required: { frontend: NonNullable<StudioAppDependencies['frontend']>; runtime: StudioRuntime; chatDisplay: ChatDisplay;
   currentRun: Parameters<typeof createStudioPageDriver>[0]['currentRun'] }): ReturnType<typeof createStudioPageDriver> {
   const frontend = required.frontend;
   return createStudioPageDriver({ dom: { root: frontend.root, pages: Object.fromEntries(Object.entries(ROUTES).map(([page, route]) =>
     [page, { label: route.label, navigate: () => frontend.navigate({ page: page as StudioNavigationTarget }) }])) },
     browser: { reducedMotion: frontend.reducedMotion, scroll: frontend.scroll, timers: required.runtime.timers,
       highlightClass: 'agent-highlight', fadeAnimationName: 'agent-highlight-fade', cleanupFallbackMs: 3000 },
-    runtime: required.runtime, currentRun: required.currentRun, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE,
+    runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE,
       ...navGroupToggleHandles, ...pageTabWriteHandles,
       ...THEMES.map(theme => 'appearance-theme-' + theme.id), ...Object.keys(ACCENTS).map(accent => 'appearance-accent-' + accent)]) });
 }

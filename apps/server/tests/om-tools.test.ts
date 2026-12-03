@@ -240,7 +240,7 @@ it('tool continuation uses the same response and identity snapshot as the pendin
 });
 
 /** Existing SQLite history and public media doubles behind the production catalog/dispatcher. */
-function at1Fixture() {
+function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').CliInventoryReader } = {}) {
     const f = fixture({});
     const native = new Database(':memory:');
     native.exec(readFileSync(new URL('../migrations/0001_assistant.sql', import.meta.url), 'utf8'));
@@ -248,7 +248,7 @@ function at1Fixture() {
     native.exec(readFileSync(new URL('../migrations/0008_chat_store_compatibility.sql', import.meta.url), 'utf8'));
     const database = bindServerDatabase({ native, context: owner, observer: f.observer });
     const kernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
-    const conversations = createConversations({ ...f, kernel: database.kernel, db: { query: input => database.unit.transaction({ work: ({ session }) => session.query(input) }) },
+    const conversations = createConversations({ ...f, ...required, kernel: database.kernel, db: { query: input => database.unit.transaction({ work: ({ session }) => session.query(input) }) },
         stores: ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }), integrations: addonFixture().integrations });
     const persistence = createAssistantRuns({ ...f, kernel, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
@@ -272,15 +272,49 @@ function at1Fixture() {
     const call = (input: { name: string; input: ToolCall['input']; operationId?: string; context?: CallContext }) => tools.dispatch({ context: input.context ?? agent,
         call: { name: input.name, input: input.input, operationId: input.operationId ?? input.name } });
     /** Reuse the existing exact-card continuation; assert the service result after owner approval. */
-    async function approve(input: { name: string; input: ToolCall['input']; context?: CallContext }) {
+    async function approve(input: { name: string; input: ToolCall['input']; context?: CallContext; operationId?: string; choice?: 'allow' | 'cancel' }) {
         expect(await call(input)).toMatchObject({ value: { status: 'pending' } });
-        const card = value({ result: await tools.card({ context: owner, operationId: input.name }) })!;
+        const operationId = input.operationId ?? input.name;
+        const card = value({ result: await tools.card({ context: owner, operationId }) })!;
         expect(card.arguments).toEqual({ tool: input.name, input: input.input });
-        await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
-        return value({ result: await tools.operation({ context: owner, operationId: input.name }) });
+        await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: input.choice ?? 'allow' } });
+        return value({ result: await tools.operation({ context: owner, operationId }) });
     }
     return { ...f, services, tools, conversations, persistence, native, repo, request, call, approve, database, dependencies, async close() { await tools.dispose({}); await f.tools.dispose({}); native.close(); } };
 }
+
+it('refreshes detected runtimes only for the exact boolean request through catalog dispatch', async () => {
+    const cliInventory = vi.fn(async (_input: { refresh?: boolean }) => ({ ok: true as const, value: { runtimes: [], launches: [] } }));
+    const f = at1Fixture({ cliInventory });
+    try {
+        const name = 'om_assistant_settings_get';
+        expect(value({ result: await f.tools.describe({ context: agent, name }) }).description).toContain('refresh: true');
+        for (const refresh of [undefined, false, true])
+            expect(await f.call({ name, input: refresh === undefined ? {} : { refresh }, operationId: `settings-${refresh}` })).toMatchObject({ ok: true, value: { status: 'completed', output: { ready: true } } });
+        for (const refresh of [null, 'true', 1])
+            expect(await f.call({ name, input: { refresh }, operationId: 'invalid-' + String(refresh) })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(cliInventory.mock.calls).toEqual([[{ refresh: undefined }], [{ refresh: false }], [{ refresh: true }]]);
+    } finally { await f.close(); }
+});
+
+it('returns scoped conversation navigation after approval and preserves the standalone create receipt', async () => {
+    const f = at1Fixture();
+    try {
+        const name = 'om_conversations_open';
+        const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services }) });
+        expect(definitions.find(tool => tool.name === name)).toMatchObject({ policy: 'write', sideEffects: 'local', description: expect.stringContaining('turn end') });
+        const created = await f.approve({ name: 'om_conversations_create', input: {} });
+        const { conversationId } = value({ result: await f.conversations.list({ context: owner, query: { limit: 10 } }) }).items[0];
+        const output = { navigation: { kind: 'open-conversation', conversationId } };
+        expect(created).toMatchObject({ status: 'completed', output: { conversationId, title: 'New chat', ...output } });
+        expect(await f.approve({ name, input: { conversationId } })).toMatchObject({ status: 'completed', output });
+        expect(await f.approve({ name, input: { conversationId }, operationId: 'cancel-open', choice: 'cancel' })).toMatchObject({ status: 'cancelled' });
+        expect(await f.approve({ name, input: { conversationId: 'missing' }, operationId: 'missing-open' })).toMatchObject({ error: { code: 'forbidden' } });
+        const standalone = await f.approve({ name: 'om_conversations_create', input: {}, operationId: 'standalone-create', context: owner });
+        expect(standalone).toMatchObject({ status: 'completed', output: { title: 'New chat' } });
+        expect(standalone).not.toHaveProperty('output.navigation');
+    } finally { await f.close(); }
+});
 
 it('routes all ten AT1 capabilities through existing service results and one write card', async () => {
     const f = at1Fixture(); const cancelRun = vi.fn(async ({ runId }: { runId: string }) => ({ ok: true as const, value: { runId, status: 'cancelled' as const } }));
@@ -361,7 +395,11 @@ it('self-cancellation persists the controller event even when its tool cannot co
     f.services.runs = local.owner;
     try {
         value({ result: await local.start({ serverUrl: 'http://127.0.0.1:32000' }) });
-        const { runId } = value({ result: await local.owner.start({ context: owner, prompt: 'Cancellation fixture' }) });
+        const screen = { page: 'media-library', activeTab: 'library', selection: { kind: 'lightbox', id: 'asset-1' } } as const;
+        const { runId, conversationId } = value({ result: await local.owner.start({ context: owner, prompt: 'Cancellation fixture' }, { frontendSessionId: 'studio', screen }) });
+        expect(accepted).toMatchObject({ screen, prompt: 'Cancellation fixture' });
+        const conversation = value({ result: await f.conversations.read({ context: owner, conversationId: conversationId!, query: { limit: 10 } }) });
+        expect(conversation.messages.filter(message => message.role === 'user').map(message => message.text)).toEqual(['Cancellation fixture']);
         const started = { protocolVersion: 1 as const, eventId: 'started', runId, sequence: 1, kind: 'started' as const,
             correlationId: owner.correlationId, traceId: owner.traceId, payload: {} };
         value({ result: await local.callbacks.record({ grant: accepted!.grant, event: started }) });

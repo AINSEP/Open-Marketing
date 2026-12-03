@@ -13,6 +13,7 @@ import type { StudioScreen } from "@open-marketing/contracts";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
 import { runtimeSettings } from './runtime-selection.js';
+import { navigationTarget } from './conversation-navigation.js';
 import type { AssistantProvider } from '@open-marketing/contracts';
 
 export interface ChatState {
@@ -53,6 +54,8 @@ export interface ChatSession {
   hydrate(required: { input: unknown }): void;
   refresh(required?: { rescan?: boolean }): Promise<void>;
   selectConversation(required: { conversationId: string }): Promise<void>;
+  bindConversationPane(required: { canSwitch(): boolean }): () => void;
+  noteQueuedInput(): void;
   newConversation(): Promise<void>;
   searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
   renameConversation(required: { conversationId: string; title: string }): Promise<void>;
@@ -66,7 +69,7 @@ export interface ChatSession {
   dispose(): void;
 }
 type RuntimeSelection = { provider: AssistantProvider; model: string; effort?: string } | { provider?: never; model?: never; effort: string };
-interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string> }
+interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: { handled: Set<string>; target?: string } }
 interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
 const reattachObservationMs = 3600000;
@@ -148,6 +151,8 @@ export function createChatSession(required: Dependencies): ChatSession {
   let disposed = false;
   let sample = false;
   let historyController: AbortController | null = null;
+  let paneCanSwitch: (() => boolean) | undefined;
+  let ownerQueued = false;
   let historyListController: AbortController | null = null;
   let settingsController: AbortController | null = null;
   const listeners = new Set<() => void>();
@@ -169,6 +174,11 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (pendingTimer !== null) required.runtime.timers.cancel({ handle: pendingTimer });
     pendingTimer = null;
   };
+  function supersedeNavigation(): void {
+    if (!lastRun?.navigation) return;
+    lastRun.navigation = undefined;
+    historyController?.abort();
+  }
   /** Remove owned cards before clearing their tracking; cancel local observation without a server call.
    * @complexity O(cards + tools) time/output space, bounded to 50 cards and 100 tools.
    */
@@ -209,7 +219,11 @@ export function createChatSession(required: Dependencies): ChatSession {
         return;
       }
       case "tool_requested": update({ tools: [...state.tools.filter(tool => tool.operationId !== payload.call.operationId), { operationId: payload.call.operationId, name: payload.call.name, status: 'running' as const }].slice(-100) }); return;
-      case "tool_result": update({ tools: state.tools.map(tool => tool.operationId === payload.operationId ? { ...tool, status: payload.result.status } : tool) }); return;
+      case "tool_result": {
+        const navigation = input.run.navigation;
+        if (navigation) navigation.target = navigationTarget({ payload, tools: state.tools, handled: navigation.handled }) ?? navigation.target;
+        update({ tools: state.tools.map(tool => tool.operationId === payload.operationId ? { ...tool, status: payload.result.status } : tool) }); return;
+      }
       case "confirmation_resolved": update({ cards: state.cards.filter(card => card.cardId !== payload.cardId),
         tools: state.tools.map(tool => tool.operationId === payload.operationId
           ? { ...tool, status: payload.status === 'interrupted' ? 'cancelled' : payload.status } : tool) }); return;
@@ -274,7 +288,14 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!state.secureRefused) update({ secureNotice: undefined });
     await readUsage({ run });
     if (active !== run) return;
-    finishDisplay(); clearRun(); await refresh();
+    finishDisplay(); clearRun(); await switchAfterRun({ run }); await refresh();
+  }
+  async function switchAfterRun({ run }: { run: ActiveRun }): Promise<void> {
+    const conversationId = run.navigation?.target;
+    if (state.status !== 'complete' || !conversationId || conversationId === state.conversationId) return;
+    await selectConversation({ conversationId }, { canCommit: () => lastRun === run && state.status === 'complete'
+      && run.frontendSessionId === required.frontendSessionId?.() && run.receipt.expiresAt > required.runtime.clock.now({})
+      && !ownerQueued && paneCanSwitch?.() === true });
   }
   /** History and inventory settle independently. Each refresh supersedes its own earlier read. */
   async function refresh(input: { rescan?: boolean } = {}): Promise<void> {
@@ -396,6 +417,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   /** Acceptance ends at the receipt or the saved turn; the existing consumer owns the subscription. */
   async function start(input: { text: string; watchText?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> {
     if (disposed) return null;
+    if (!isActive({ status: state.status })) supersedeNavigation();
     clearRefusal();
     if (mayHoldToken({ text: input.text })) {
       const secured = await secureMessage({ text: input.text });
@@ -415,6 +437,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!message.ok) { secureFailure({ message: message.error.message }); return null; }
     display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
     historyController?.abort(); frontendRun = null;
+    ownerQueued = false;
     frontendCardIds.clear();
     update({ messages: mergeMessage({ messages: state.messages, message: { ...message.value, attachments: input.attachments } }), mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…" });
     return requestStart({ message: message.value, attachments: input.attachments }, { watchText: input.watchText ?? text });
@@ -483,6 +506,19 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!parsed || !parsed.success || parsed.data.conversation.conversationId !== input.conversationId) return;
     if (isSafeUiValue({ value: parsed.data, maxCharacters: 262144 })) return parsed.data;
   }
+  async function selectConversation(input: { conversationId: string }, options?: { canCommit(): boolean }): Promise<void> {
+    if (disposed || isActive({ status: state.status })) return;
+    const blocked = 'The assistant could not switch chats. Your current chat is still open.';
+    if (options?.canCommit() === false) { update({ notice: blocked }); return; }
+    historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
+    const saved = await readConversation({ ...input, signal: controller.signal }).catch(() => undefined);
+    if (controller.signal.aborted || disposed) return;
+    if (options?.canCommit() === false) { update({ notice: blocked }); return; }
+    if (!saved) { update({ notice: 'Conversation could not be safely loaded.' }); return; }
+    const cached = state.activeConversation?.conversationId === input.conversationId ? state.activeConversation : state.conversations.find(row => row.conversationId === input.conversationId);
+    update({ transcriptVersion: state.transcriptVersion + 1, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null,
+      notice: saved.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
+  }
   /** Validate the acknowledged receipt before admitting observation or scheduling expiry. */
   function acceptStartReceipt(input: { result: Outcome<StudioRun>; controller: AbortController; frontendSessionId?: string }): ActiveRun | null {
       const { result, controller, frontendSessionId } = input;
@@ -492,7 +528,8 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!matchingFrontendReceipt({ binding: frontendRun, receipt: result.value })) { update({ status: 'unavailable', notice: 'Frontend run binding disagrees with the server receipt.' }); return null; }
       if (result.value.expiresAt <= required.runtime.clock.now({})) { update({ status: "expired", notice: "Server run receipt already expired." }); return null; }
       const timer = required.runtime.timers.schedule({ delayMs: result.value.expiresAt - required.runtime.clock.now({}), callback: () => { void stop({ reason: "expired" }).then(finishDisplay); } });
-      active = { frontendSessionId, receipt: result.value, controller, timer, sequence: 0, count: 0, bytes: 0, cardIds: new Set(frontendCardIds), seen: new Map() };
+      active = { frontendSessionId, receipt: result.value, controller, timer, sequence: 0, count: 0, bytes: 0, cardIds: new Set(frontendCardIds), seen: new Map(),
+        navigation: frontendSessionId ? { handled: new Set() } : undefined };
       lastRun = active;
       const conversationId = result.value.conversationId ?? state.conversationId;
       update({ status: "running", conversationId, activeConversation: conversationId === state.conversationId ? state.activeConversation : null,
@@ -557,7 +594,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (lastRun.receipt.expiresAt <= required.runtime.clock.now({})) throw new Error('Run observation expired.');
       const alreadyObserving = active?.receipt.runId === runId;
       if (!alreadyObserving) {
-        active = { ...lastRun, controller: required.runtime.abort(), timer: required.runtime.timers.schedule({ delayMs: lastRun.receipt.expiresAt - required.runtime.clock.now({}), callback: () => { void stop({ reason: 'expired' }).then(finishDisplay); } }) };
+        active = { ...lastRun, navigation: undefined, controller: required.runtime.abort(), timer: required.runtime.timers.schedule({ delayMs: lastRun.receipt.expiresAt - required.runtime.clock.now({}), callback: () => { void stop({ reason: 'expired' }).then(finishDisplay); } }) };
         lastRun = active; update({ status: 'running' });
       }
       observe({ handlers, signal: options?.signal });
@@ -612,15 +649,14 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     getSnapshot() { return state; },
     refresh,
+    bindConversationPane({ canSwitch }) {
+      paneCanSwitch = canSwitch;
+      return () => { if (paneCanSwitch === canSwitch) paneCanSwitch = undefined; };
+    },
+    noteQueuedInput() { ownerQueued = true; },
     async selectConversation(input) {
-      if (disposed || isActive({ status: state.status }) || !required.api.conversation) return;
-      historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
-      const saved = await readConversation({ conversationId: input.conversationId, signal: controller.signal });
-      if (controller.signal.aborted || disposed) return;
-      if (!saved) { update({ notice: 'Conversation could not be safely loaded.' }); return; }
-      const cached = state.activeConversation?.conversationId === input.conversationId ? state.activeConversation : state.conversations.find(row => row.conversationId === input.conversationId);
-      update({ transcriptVersion: state.transcriptVersion + 1, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null,
-        notice: saved.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
+      if (!isActive({ status: state.status })) supersedeNavigation();
+      await selectConversation(input);
     },
     async searchConversations(input) {
       const result = await required.api.conversations?.(input);
@@ -650,6 +686,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     async newConversation() {
       if (disposed || isActive({ status: state.status })) return;
+      supersedeNavigation();
       historyController?.abort();
       update({ transcriptVersion: state.transcriptVersion + 1, conversationId: null, activeConversation: null, mcpSurfaces: [], surfaces: [], messages: [], cards: [], tools: [], status: 'idle', mode: null, notice: 'New conversation.' });
     },

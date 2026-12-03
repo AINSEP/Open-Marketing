@@ -1,10 +1,10 @@
 /** Browser binding only: Jini owns execution, frontend attachment and invocation deduplication. */
 import { z } from 'zod';
-import { mcpUiSurfaceFrameSchema, watchCapability, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
+import { mcpUiSurfaceFrameSchema, watchCapability, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, chatDisplayActionHandle, chatDisplaySchema } from '@open-marketing/contracts';
 import { createDomPageDriver } from '@jini-ai/agentic/dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
 import { executePageCapability, PAGE_CAPABILITIES } from '@jini-ai/agentic';
-import { isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent-handles';
+import { agentHandleSegment, isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent-handles';
 import type { PageDriver } from '@jini-ai/agentic';
 import { createPageEffects } from './page-effects.js';
 import type { PageEffectsRequired } from './page-effects.js';
@@ -12,6 +12,18 @@ import { createFrontendSessionBridge } from '@jini-ai/chat/react';
 import type { FrontendSessionBridge, FrontendSessionBridgeArgs } from '@jini-ai/chat/react';
 import type { StudioRuntime } from '../../../shared/api/index.js';
 import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
+import type { ChatDisplay } from '../../../shared/ui/chat-display.js';
+import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
+
+function mediaClick({ element, handle }: { element: Element; handle: string }): boolean {
+    if (!element.matches('button[type="button"]') || !element.closest('[data-agent-page="media-library"]')) return false;
+    const modal = frontmostModal({ doc: element.ownerDocument });
+    if (modal && !modal.contains(element)) return false;
+    const asset = element.getAttribute('data-agent-media-preview');
+    if (asset) return handle === 'media-open-' + agentHandleSegment({ value: asset });
+    const step = element.getAttribute('data-agent-lightbox-step');
+    return (step === 'previous' || step === 'next') && handle === 'media-preview-' + step && !!element.closest('[data-agent-selection="lightbox"]');
+}
 
 /** Only host-declared local controls may write through DOM. Business operations use the OM
  * catalog. Canvas approval articles are readable, and their controls remain human-only.
@@ -22,6 +34,7 @@ export function createStudioPageDriver(required: {
     dom: DomPageDriverRequired; browser: PageEffectsRequired; runtime: StudioRuntime;
     currentRun(): { runId: string; expiresAt: number } | null;
     localWriteHandles: ReadonlySet<string>;
+    chatDisplay?: ChatDisplay;
 }): { driver: PageDriver; fill: PageDriver['fill']; clearHighlight(): void; dispose(): void } {
     const driver = createDomPageDriver(required.dom);
     const actions = createPageEffects(required.browser);
@@ -33,14 +46,29 @@ export function createStudioPageDriver(required: {
         if (element.parentElement?.closest('.approval-card')) return;
         if (!element.matches('.approval-card') || (!options?.write && element.matches('article'))) return element;
     }
-    function admitted(input: { handle?: string; write?: true }): { runId: string } {
+    function admitted(input: { handle?: string }): { runId: string } {
         const run = required.currentRun();
         if (disposed || !run || run.expiresAt <= required.runtime.clock.now({})) throw new Error('No live run is bound to this page');
-        if (input.write && (!input.handle || !required.localWriteHandles.has(input.handle)))
-            throw new Error('Use the OM catalog for this business action');
-        if (input.handle && !visible({ handle: input.handle }, input))
+        if (input.handle && !visible({ handle: input.handle }))
             throw new Error('Control is unavailable to the page driver');
         return run;
+    }
+    function write(input: { handle: string; click?: true }): void {
+        admitted({});
+        const element = visible(input, { write: true });
+        if (!element) throw new Error('Control is unavailable to the page driver');
+        if (!required.localWriteHandles.has(input.handle) && !(input.click && mediaClick({ ...input, element })))
+            throw new Error('Use the OM catalog for this business action');
+    }
+    // The existing page.fill wire shape carries this single local action until Jini publishes display control attributes.
+    const displayField = { type: 'text', id: chatDisplayActionHandle };
+    function displayStore(): ChatDisplay {
+        admitted({});
+        const { root } = required.dom;
+        const dock = root.querySelector('#om-chat');
+        if (!required.chatDisplay || !dock || !renderedOnPage({ element: dock }) || frontmostModal({ doc: dock.ownerDocument })
+            || root.querySelector(resolveHandleSelector({ handle: chatDisplayActionHandle }))) throw new Error('Chat display is unavailable');
+        return required.chatDisplay;
     }
     /** Confirm live visibility, then recheck the run and target identity before applying a DOM effect. */
     async function point(input: { handle: string; effect: (target: { element: Element }) => void }): Promise<void> {
@@ -62,14 +90,25 @@ export function createStudioPageDriver(required: {
             return elements.filter(element => isValidElementHandle(element) && visible(element));
         },
         async listPages(input, options) { admitted({}); return driver.listPages(input, options); },
-        async describeField(input) { admitted(input); return driver.describeField(input); },
-        async describeState(input) { admitted(input); return driver.describeState?.(input) ?? null; },
+        async describeField(input) {
+            if (input.handle === chatDisplayActionHandle) { displayStore(); return displayField; }
+            admitted(input); return driver.describeField(input);
+        },
+        async describeState(input) {
+            if (input.handle === chatDisplayActionHandle) return { text: '', field: displayField, value: JSON.stringify(displayStore().getSnapshot()) };
+            admitted(input); return driver.describeState?.(input) ?? null;
+        },
         highlight(input) { return point({ handle: input.handle, effect: actions.applyHighlight }); },
         scrollTo(input) { return point({ handle: input.handle, effect: actions.scrollToElement }); },
         async navigate(input) { admitted({}); await driver.navigate(input); },
-        async click(input) { admitted({ ...input, write: true }); await driver.click(input); },
-        async fill(input) { admitted({ ...input, write: true }); await driver.fill(input); },
-        async selectOption(input, options) { admitted({ ...input, write: true }); await driver.selectOption(input, options); },
+        async click(input) { write({ ...input, click: true }); await driver.click(input); },
+        async fill(input) {
+            if (input.handle !== chatDisplayActionHandle) { write(input); await driver.fill(input); return; }
+            const store = displayStore();
+            if (input.text.length > 256) throw new Error('Invalid chat display settings');
+            store.set(chatDisplaySchema.parse(JSON.parse(input.text)));
+        },
+        async selectOption(input, options) { write(input); await driver.selectOption(input, options); },
     }, async fill(input) { admitted(input); await driver.fill(input); },
     clearHighlight() { actions.clearHighlight({}); },
     dispose() { disposed = true; actions.clearHighlight({}); } };

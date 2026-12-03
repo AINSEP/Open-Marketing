@@ -1,0 +1,46 @@
+import { studioScreenSchema, type StudioScreen } from '@open-marketing/contracts';
+import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
+
+const marker = '[data-agent-selection]';
+const privateArea = '[data-agent-private], [data-agent-personalized], #om-chat, [data-a2ui-surface-id]';
+
+/** Keep one canvas focus reference across a send, and resolve its publication again at capture. */
+export function createScreenContext({ root }: { root: HTMLElement }) {
+  const doc = root.ownerDocument;
+  let focused: { element: Element; control: Element; page: string | null } | undefined;
+  function publicOnCanvas({ element, canvas }: { element: Element; canvas: Element }): boolean {
+    return element.closest('[data-agent-page]') === canvas && !element.closest(privateArea) && renderedOnPage({ element });
+  }
+  function onFocus(event: FocusEvent): void {
+    const control = event.target as Element;
+    const canvas = control.closest?.('[data-agent-page]');
+    if (!canvas || !root.contains(canvas)) return;
+    const element = control.closest(marker);
+    focused = element && publicOnCanvas({ element: control, canvas }) ? { element, control, page: canvas.getAttribute('data-agent-page') } : undefined;
+  }
+  doc.addEventListener('focusin', onFocus);
+  function selection({ canvas, page }: { canvas: Element; page: string | null }): Element | undefined {
+    const modal = frontmostModal({ doc });
+    if (modal) return modal.closest(privateArea) ? undefined : modal.closest('[data-agent-selection="dialog"], [data-agent-selection="lightbox"]') ?? undefined;
+    const retained = focused && focused.page === page && focused.element.contains(focused.control) && publicOnCanvas({ element: focused.control, canvas }) ? focused.element : undefined;
+    const addons = Array.from(canvas.querySelectorAll('[data-agent-selection="addon"]')).filter(element => publicOnCanvas({ element, canvas }));
+    if (addons.length === 1) return addons[0];
+    if (addons.length > 1) return addons.find(addon => addon === retained);
+    if (retained?.getAttribute('data-agent-selection') === 'row') return retained;
+  }
+  return {
+    read(): StudioScreen | undefined {
+      const canvas = root.querySelector('[data-agent-page]');
+      if (!canvas) return;
+      const page = canvas.getAttribute('data-agent-page');
+      const tab = Array.from(canvas.querySelectorAll('[role="tab"][aria-selected="true"][data-tab-id]')).find(element => publicOnCanvas({ element, canvas }));
+      const activeTab = studioScreenSchema.shape.activeTab.safeParse(tab?.getAttribute('data-tab-id')).data;
+      const element = selection({ canvas, page });
+      const selected = element && publicOnCanvas({ element, canvas }) ? studioScreenSchema.shape.selection.safeParse({
+        kind: element.getAttribute('data-agent-selection'), id: element.getAttribute('data-agent-selection-id'),
+      }).data : undefined;
+      return studioScreenSchema.safeParse({ page, activeTab, tab: activeTab, selection: selected }).data;
+    },
+    dispose() { doc.removeEventListener('focusin', onFocus); focused = undefined; },
+  };
+}

@@ -26,9 +26,10 @@ import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
+import type { ChatDisplay } from '../../shared/ui/chat-display.js';
 
 import { useWatchState, watchPreferences, type WatchMode } from '../../features/chat-run/index.js';
-export interface OMChatPaneProps { readonly watch?: WatchMode; readonly doc?: Document; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
+export interface OMChatPaneProps { readonly watch?: WatchMode; readonly doc?: Document; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 export interface OMChatPaneModel {
   readonly toggle: () => void;
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
@@ -121,6 +122,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   // Jini passes the same upload refs to startRun. A queue move retains those refs until acceptance.
   const quota = useMemo(() => ({ count: 0, images: 0, refs: new WeakSet<object>() }),
     [required.session, state.transcriptVersion]);
+  useLayoutEffect(() => required.session.bindConversationPane({ canSwitch: () => required.open && quota.count === 0 && !draft.hasInput() }),
+    [required.session, required.open, quota, draft.hasInput]);
   const [overLimit, setOverLimit] = useState<{ quota: typeof quota; message: string } | null>(null);
   const attachmentApi = required.api.attachments;
   const uploader = useMemo(() => {
@@ -231,15 +234,12 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   };
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
-  const display = useChatDisplay({ storage: required.storage });
+  const display = useChatDisplay({ storage: required.storage, store: required.display });
   const [keysOpen, setKeysOpen] = useState(false);
   const keys = { open: keysOpen, show: () => setKeysOpen(true), close: () => setKeysOpen(false) };
   useEffect(() => { if (!required.open) setKeysOpen(false); }, [required.open]);
   const dialog = useChatSettingsDialog({});
   const settings = { ...dialog, show: () => dialog.show({}) };
-  useEffect(() => {
-    panelRef.current?.querySelectorAll<HTMLElement>('dialog button, dialog input').forEach((control, index) => { control.dataset.agentElement ??= 'chat-settings-control-' + index; });
-  }, [dialog.open]);
   const registry = useMemo(() => {
     const owned = createExtEventRendererRegistry({});
     registerRenderers({ registry: owned, host: required, providers: required.providers });
@@ -290,6 +290,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     transport, initialMessages: savedMessages({ state, sample: required.sample }),
     // Jini caches drafts verbatim when given an id; OM owns conversation identity and hydration.
     conversationId: null, initialDraft: draft.text, composerHandle: draft.handle,
+    onActivityChange: activity => { if (activity === 'queued') required.session.noteQueuedInput(); },
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
@@ -392,6 +393,8 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: OMChatPanePr
 /** A run failure already sits on its reply in the transcript; the footer only carries the rest. */
 function statusNotice(required: { state: ChatState }): string {
   const { status, notice, transcriptNotice } = required.state;
+  if (notice === 'The assistant could not switch chats. Your current chat is still open.') return notice;
+  if (notice === 'Conversation could not be safely loaded.') return 'Chat history could not be loaded.';
   return status === 'unavailable' && notice !== transcriptNotice ? notice : '';
 }
 function navigationText(required: { state: ChatState; t: I18nContextValue['t'] }): string {

@@ -494,3 +494,9 @@ Check each `codex-runs/2026-10-24-plugin-<p>/` folder's R1/R2 status, review and
 
 - [ ] **Flaky test watch (2026-12-03):** apps/server/tests/om-tools.test.ts "saved results Load completes while external discovery is stalled" timed out at 15s once in CI run 47202963986 and passed on rerun. If it repeats, check whether the activation gating touches discovery on the om_measure_results fast path.
 - [ ] **Lint memory:** om:lint now needs --max-old-space-size=8192. Root cause candidate: development/eslint-rules/signature-types.mjs builds a TS program per file. Share one program.
+
+## Jini asks (from Job 4, 2026-12-03)
+
+> Please expose a small browser page-context reader from `@jini-ai/agentic/dom` for hosts using published agent handles. Accept an injected root and host-declared tab/selection markers or resolvers. Return a bounded snapshot with page ID, optional active tab ID and one optional host-typed selection reference. Reuse page-driver publication and visibility rules, including hidden panels, private descendants, modal precedence and live validation of a row when focus moves to the chat composer. Return identifiers only. Keep app-specific selection kinds, route IDs and run transport in the host. Please cover browser tests for a modal, hidden tab, focused row handed off to chat, and cleanup.
+
+> Please let `@jini-ai/chat/react` `ChatSettingsDialog` display items and its Display tab accept optional per-part agent attributes, analogous to the published Jini `Lightbox.partAttrs`. Forward the display-item attributes to the actual input in the segmented and switch views, and the tab attributes to the actual tab button. Keep permission controls outside this opt-in. Please test checked/disabled state, keyboard behavior and DOM handle placement. OM can then remove its `displayExtra` controls and retain only the exact host allowlist and storage callbacks.

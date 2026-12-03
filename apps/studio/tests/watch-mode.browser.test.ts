@@ -102,6 +102,37 @@ it.skipIf(!existsSync(binary))('falls back before navigating when the attached S
       return window.watchFixture.relay({ message: { phase: 'stage', runId: 'watch-run',
         call: { name: 'om_brand_save_draft', operationId: 'background-op', input: window.watchFixture.intended } } });
     });
+
+it.skipIf(!existsSync(binary))('captures visible canvas context at send even when watching is off', async () => {
+  const row = '<button id="fixture-focus" data-agent-selection="row" data-agent-selection-id="row-1">Private row contents</button>';
+  const addons = '<button id="fixture-focus" data-agent-selection="addon" data-agent-selection-id="addon-1">First</button><div data-agent-selection="addon" data-agent-selection-id="addon-2">Second</div>';
+  const dialog = '<div role="dialog" aria-modal="true" data-agent-selection="dialog" data-agent-selection-id="inspector">Private dialog contents</div>';
+  const cases = [
+    { markup: row, focus: true, selection: { kind: 'row', id: 'row-1' } },
+    { markup: '<section role="tabpanel">' + row + '</section>', focus: true, hide: true },
+    { markup: addons, focus: true, selection: { kind: 'addon', id: 'addon-1' } },
+    { markup: addons },
+    { markup: addons + dialog, focus: true, selection: { kind: 'dialog', id: 'inspector' } },
+    { markup: addons + dialog.replace('aria-modal', 'hidden aria-modal'), focus: true, selection: { kind: 'addon', id: 'addon-1' } },
+    { markup: addons + dialog.replace('aria-modal', 'data-agent-private aria-modal'), focus: true },
+  ];
+  await browserJourney({ run: async page => {
+    await page.evaluate(() => { location.hash = '#media-library?tab=library'; });
+    for (const fixture of cases) {
+      const canvas = page.locator('[data-agent-page="media-library"]');
+      await canvas.getByRole('tab', { name: 'Library', selected: true }).waitFor();
+      await canvas.evaluate((element, markup) => element.insertAdjacentHTML('beforeend', markup), fixture.markup);
+      const focused = canvas.locator('#fixture-focus');
+      if (fixture.focus) await focused.focus();
+      if (fixture.hide) await focused.evaluate(element => { element.closest('section')!.hidden = true; });
+      await send({ page, text: 'What is this? Do this in the background.' });
+      expect(await page.evaluate(() => window.watchFixture.requestedWatch())).toBe(false);
+      expect(await page.evaluate(() => window.watchFixture.requestedScreen())).toMatchObject({ page: 'media-library', tab: 'library', activeTab: 'library' });
+      expect((await page.evaluate(() => window.watchFixture.requestedScreen()))?.selection).toEqual(fixture.selection);
+      await page.reload();
+    }
+  } });
+}, 45000);
     expect(result).toBe('background');
     expect(await page.locator('[data-agent-page]').getAttribute('data-agent-page')).toBe(route);
   } });

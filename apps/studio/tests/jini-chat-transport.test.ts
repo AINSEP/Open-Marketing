@@ -232,7 +232,7 @@ it.each([false, true])('validates live plugin snapshots and checkpoints for a fo
   } finally { f.session.dispose(); }
 });
 
-it('serializes the bounded exclusions in the ordinary HTTP run request', async () => {
+it('serializes the bounded exclusions and background screen context in the ordinary HTTP run request', async () => {
   const host = testRuntime(), bodies: unknown[] = [];
   const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:31000', observer: { observe() {} }, runtime: host.runtime,
     async fetch(_url, options) {
@@ -241,8 +241,9 @@ it('serializes the bounded exclusions in the ordinary HTTP run request', async (
     },
   });
   const start = { message: { id: 'user', role: 'user' as const, text: 'Hello' }, signal: new AbortController().signal, conversationId: 'chat' };
-  expect(await api.start({ ...start, excludedAgentPluginIds: ['guide'] })).toMatchObject({ ok: true });
-  expect(bodies).toEqual([{ prompt: 'Hello', conversationId: 'chat', excludedAgentPluginIds: ['guide'] }]);
+  const screen = { page: 'media-library', activeTab: 'library', tab: 'library', selection: { kind: 'lightbox', id: 'asset-1' } } as const;
+  expect(await api.start({ ...start, excludedAgentPluginIds: ['guide'], watch: false, screen })).toMatchObject({ ok: true });
+  expect(bodies).toEqual([{ prompt: 'Hello', conversationId: 'chat', excludedAgentPluginIds: ['guide'], watch: false, screen }]);
   expect(await api.start({ ...start, excludedAgentPluginIds: Array(101).fill('guide') })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
   expect(bodies).toHaveLength(1);
 });

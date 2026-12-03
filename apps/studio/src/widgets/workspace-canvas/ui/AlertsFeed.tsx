@@ -1,4 +1,5 @@
 import { useI18n, useT } from '@jini-ai/ui';
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import type { ReactElement } from 'react';
 import { useAlertsFeed } from './AlertsFeed.hooks.js';
 import type { AlertRowProps, AlertsFeedProps } from './AlertsFeed.hooks.js';
@@ -28,7 +29,7 @@ function renderAlert(row: AlertRowProps): ReactElement {
 function AlertCard({ row }: { row: AlertRowProps }): ReactElement {
   const t = useT();
   const id = agentHandleSegment({ value: row.noticeId });
-  return <article aria-label={row.title} {...agentHandle({ handle: 'alert-row-' + id }, { label: row.title, role: 'region' })}>
+  return <article aria-label={row.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={row.noticeId} {...agentHandle({ handle: 'alert-row-' + id }, { label: row.title, role: 'region' })}>
     <h3>{row.title}</h3><p>{row.createdAt}</p>
     {row.weekly && <WeeklyReport report={row.weekly} />}
     <p>{row.onAcknowledge ? <button type="button" data-agent-element={'alert-acknowledge-' + id} data-agent-role="button" onClick={row.onAcknowledge} disabled={row.busy}>{t("Acknowledge")}</button>

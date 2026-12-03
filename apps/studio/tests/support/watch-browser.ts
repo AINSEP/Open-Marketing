@@ -79,6 +79,7 @@ createStudioApp({ root: createRoot(node), runtime, api, doc: document, browser: 
 export const watchFixture = {
   started: () => !!starts,
   requestedWatch: () => starts?.watch,
+  requestedScreen: () => starts?.screen,
   effects: () => ({ approvals, writes }),
   intended,
   review() {

@@ -287,6 +287,93 @@ it('removes a cancelled queued draft and sends the replacement once after comple
   } finally { first.resolve(); cleanup(); host.dispose(); }
 });
 
+function switchFixture({ outcome }: { outcome: 'switch' | 'failed' | 'draft' | 'queued' | 'cancelled' | 'foreign' | 'stale' | 'unrelated' }) {
+  const host = testStudio({ frontendSessionId: () => 'studio' });
+  const { api } = host.props;
+  const end = Promise.withResolvers<void>(), load = Promise.withResolvers<void>();
+  const starts: (string | undefined)[] = [];
+  api.start = async ({ conversationId }) => {
+    starts.push(conversationId);
+    return { ok: true, value: { ...receipt({ runId: 'run-' + starts.length }), conversationId: conversationId ?? 'original' } };
+  };
+  const target = { kind: 'open-conversation', conversationId: 'target' };
+  const result: RunEvent = { ...runEvent({ sequence: 3, runId: 'run-1' }), kind: 'tool_result',
+    payload: { type: 'tool_result', operationId: 'open', result: { status: 'completed', output: { navigation: target } } } };
+  api.events = async function* (input) {
+    if (input.runId !== 'run-1') { yield { ok: true, value: runEvent({ ...input, sequence: 1 }) }; return; }
+    yield { ok: true, value: { ...runEvent({ ...input, sequence: 1 }), kind: 'tool_requested',
+      payload: { type: 'tool_requested', call: { name: outcome === 'unrelated' ? 'om_conversations_get' : 'om_conversations_open', operationId: 'open', input: { conversationId: 'target' } } } } };
+    yield { ok: true, value: { ...runEvent({ ...input, sequence: 2 }), kind: 'tool_result',
+      payload: { type: 'confirmation_resolved', cardId: 'open-card', operationId: 'open', status: 'completed' } } };
+    yield { ok: true, value: outcome === 'foreign' ? { ...result, runId: 'foreign' } : result };
+    yield { ok: true, value: outcome === 'stale' ? { ...result, eventId: 'stale-completion' } : result };
+    yield { ok: true, value: runEvent({ ...input, sequence: 4, text: 'Final reply in the original chat' }) };
+    await end.promise;
+    const terminal = runEvent({ ...input, sequence: 5 });
+    yield { ok: true, value: outcome === 'cancelled' ? { ...terminal, kind: 'cancelled' } : terminal };
+  };
+  api.conversation = vi.fn<NonNullable<typeof api.conversation>>(async ({ conversationId }) => {
+    await load.promise;
+    return { ok: true, value: { conversation: { ...conversation, conversationId: outcome === 'failed' ? 'foreign' : conversationId },
+      messages: [{ id: 'saved-target', role: 'assistant', text: 'Saved target transcript' }], cursor: null } };
+  });
+  return { host, starts, end, load, read: api.conversation };
+}
+
+it('shows the final reply before switching to the saved transcript and sends the next turn there', async () => {
+  const f = switchFixture({ outcome: 'switch' });
+  const user = userEvent.setup();
+  try {
+    render(createElement(OMChatPane, { ...f.host.props, sample: true, available: true, open: true, toggle() {} }));
+    await submitDraft({ text: 'Open the target chat', user });
+    await screen.findByText('Final reply in the original chat');
+    await act(async () => { f.end.resolve(); });
+    expect(f.read).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Final reply in the original chat')).toBeTruthy();
+    await act(async () => { f.load.resolve(); });
+    await screen.findByText('Saved target transcript');
+    await submitDraft({ text: 'This is for the target chat', user });
+    expect(f.starts).toEqual([undefined, 'target']);
+  } finally { f.end.resolve(); f.load.resolve(); f.host.dispose(); }
+});
+
+it('keeps an owner send on the original chat while the automatic history read is pending', async () => {
+  const f = switchFixture({ outcome: 'switch' });
+  const user = userEvent.setup();
+  try {
+    render(createElement(OMChatPane, { ...f.host.props, sample: true, available: true, open: true, toggle() {} }));
+    await submitDraft({ text: 'Open the target chat', user });
+    await screen.findByText('Final reply in the original chat');
+    await act(async () => { f.end.resolve(); });
+    expect(f.read).toHaveBeenCalledTimes(1);
+    await submitDraft({ text: 'Stay here for this turn', user });
+    await act(async () => { f.load.resolve(); });
+    expect(f.starts).toEqual([undefined, 'original']);
+    expect(screen.queryByText('Saved target transcript')).toBeNull();
+  } finally { f.end.resolve(); f.load.resolve(); f.host.dispose(); }
+});
+
+it.each(['failed', 'draft', 'queued', 'cancelled', 'foreign', 'stale', 'unrelated'] as const)('keeps chat identity when navigation is %s', async outcome => {
+  const f = switchFixture({ outcome });
+  const user = userEvent.setup();
+  try {
+    render(createElement(OMChatPane, { ...f.host.props, sample: true, available: true, open: true, toggle() {} }));
+    await submitDraft({ text: 'Open the target chat', user });
+    if (outcome === 'foreign' || outcome === 'stale') {
+      await vi.waitFor(() => expect(f.host.props.session.getSnapshot().status).toBe('unavailable'));
+    } else {
+      await screen.findByText('Final reply in the original chat');
+      if (outcome === 'draft') fireEvent.change(screen.getByPlaceholderText('Ask the assistant to do something…'), { target: { value: 'Keep drafting here' } });
+      if (outcome === 'queued') await submitDraft({ text: 'Keep this follow-up here', user });
+      await act(async () => { f.end.resolve(); f.load.resolve(); });
+      expect(f.host.props.session.getSnapshot().messages).toContainEqual(expect.objectContaining({ text: 'Final reply in the original chat' }));
+    }
+    if (outcome === 'queued') await vi.waitFor(() => expect(f.starts).toEqual([undefined, 'original']));
+    expect(f.host.props.session.getSnapshot().conversationId).toBe('original');
+    expect(f.read).toHaveBeenCalledTimes(outcome === 'failed' ? 1 : 0);
+  } finally { f.end.resolve(); f.load.resolve(); f.host.dispose(); }
+});
+
 function fiveImages(): ChatAttachmentRef[] {
   return Array.from({ length: 5 }, (_, index) => ({
     path: 'image-' + index, name: 'shot-' + index + '.png', kind: 'image', size: 10,
