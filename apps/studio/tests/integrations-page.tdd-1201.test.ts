@@ -9,6 +9,7 @@ import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { sampleCredentialCards } from '../src/shared/api/sample-data.js';
 import { testRuntime } from './support/runtime.js';
+import { screenDriver } from './support/page-driver.js';
 
 type Addons = NonNullable<StudioApiPort['addons']>;
 const pluginId = 'sample-key-service';
@@ -59,9 +60,12 @@ it('I2 preserves the saved connection on refusal and disables disconnect after t
     return accept ? api.tool!(input) : { ok: false, error: { ...oauthPortError, code: 'conflict' } };
   };
   const user = userEvent.setup();
-  render(createElement(AgentPluginsPage, { api: { ...api, tool }, runtime: host.runtime }));
+  const { container } = render(createElement(AgentPluginsPage, { api: { ...api, tool }, runtime: host.runtime }));
   const row = await openConnection(user);
   const action = row.getByRole('button', { name: 'Disconnect' });
+  const page = screenDriver({ root: container, runtime: host.runtime });
+  await page.driver.scrollTo({ handle: 'connection-row-' + connectionId }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: action.closest('li') }));
+  await expect(page.driver.click({ handle: 'connection-row-' + connectionId })).rejects.toThrow('OM catalog'); expect(row.getByText('Saved')).toBeDefined();
   await user.click(action);
   expect((await screen.findByRole('alert')).textContent).toBe('Disconnect response unavailable. Refresh before another submission.');
   expect(row.getByText('Saved').textContent).toBe('Saved');
@@ -76,10 +80,12 @@ it('I3 keeps unconnected mail providers unavailable and saves the plugin default
   const { api, addons, host } = await fixture();
   await addonCall({ api, name: 'om_mail_provider_set', input: { selected: 'sample-mail-service', alertFrom: 'overridden@example.test' } });
   const user = userEvent.setup();
-  render(createElement(AgentPluginsPage, { api: api, runtime: host.runtime }));
+  const { container } = render(createElement(AgentPluginsPage, { api: api, runtime: host.runtime }));
   const panel = await openAdvanced(user);
   const mail = within(panel.getByRole('region', { name: 'Mail provider' }));
   const picker = mail.getByRole<HTMLSelectElement>('combobox', { name: 'Mail provider' });
+  const page = screenDriver({ root: container, runtime: host.runtime });
+  await page.driver.scrollTo({ handle: 'mail-provider' }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: picker.closest('section') }));
   const disconnected = mail.getByRole<HTMLOptionElement>('option', { name: 'Sample mail relay (Unavailable)' });
   expect(disconnected.disabled).toBe(true);
   await user.selectOptions(picker, disconnected);
@@ -97,9 +103,13 @@ it('I3 keeps unconnected mail providers unavailable and saves the plugin default
 
 it('keeps the token form private without advertising a stale catalog action', async () => {
   const { api, host } = await fixture();
-  render(createElement(AgentPluginsPage, { api, runtime: host.runtime }));
+  const { container } = render(createElement(AgentPluginsPage, { api, runtime: host.runtime }));
   const row = await openConnection(userEvent.setup());
   const save = await row.findByRole('button', { name: 'Save token' });
+  save.setAttribute('data-agent-element', 'fixture-save');
+  const { driver } = screenDriver({ root: container, runtime: host.runtime });
+  expect(await driver.findElements({}, { query: 'fixture-save' })).toEqual([]);
+  await expect(driver.click({ handle: 'fixture-save' })).rejects.toThrow('OM catalog');
   expect(save.hasAttribute('data-action')).toBe(false);
   expect(save.closest('form')?.getAttribute('data-agent-private')).toBe('true');
   expect(save.closest('form')?.hasAttribute('data-action')).toBe(false);

@@ -13,6 +13,7 @@ import { testRuntime } from "./support/runtime.js";
 import { testStudio } from "./support/studio.js";
 import { Shell } from "../src/app/shell/Shell.js";
 import { createChatSession } from "../src/features/chat-run/index.js";
+import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
 /** Start from the real port boundary, not fixtures imported by a component. */
@@ -100,7 +101,12 @@ it("suppresses launch approval on blocked and unavailable reviews even when they
   expect(within(screen.getByRole("article", { name: "The ritual starts here" })).getByRole("button", { name: /^Allow$/ })).toBeDefined();
 });
 it("records a campaign choice as acknowledgement and keeps the draft paused", async () => {
-  const host = await domainHost(); const user = userEvent.setup(); show({ host, target: "campaigns" });
+  const host = await domainHost(); const approve = vi.spyOn(host.api, 'approve'); const tool = vi.spyOn(host.api, 'tool');
+  const user = userEvent.setup(); const { container } = show({ host, target: "campaigns" });
+  const page = screenDriver({ root: container, runtime: host.runtime });
+  await page.driver.scrollTo({ handle: 'campaign-draft-spring-ritual' });
+  expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getByRole('article', { name: 'The ritual starts here' }) }));
+  expect(approve).not.toHaveBeenCalled(); expect(tool).not.toHaveBeenCalled();
   const draft = within(screen.getByRole("article", { name: "The ritual starts here" }));
   await user.click(draft.getByRole("button", { name: /^Allow$/ }));
   expect(draft.getByText("Choice recorded in preview · no external call ran")).toBeDefined();
@@ -121,7 +127,9 @@ it("keeps local barriers distinct from pending, partial and unknown remote stops
   expect(within(screen.getByRole("article", { name: "Launch account" })).getByText("Local dispatch is blocked. Remote pause requested; ads may still be serving.")).toBeDefined();
 });
 it("shows both daily defaults, server usage, timezone, reset and revision outcomes", async () => {
-  const host = await domainHost(); show({ host, target: "settings" });
+  const host = await domainHost(); const view = show({ host, target: "settings" });
+  const { driver, scroll } = screenDriver({ root: view.container, runtime: host.runtime });
+  expect((await driver.findElements({}, { query: 'allowance-' })).map(item => item.handle)).toEqual(['allowance-image-generation', 'allowance-paid-sending']);
   const image = within(screen.getByRole("region", { name: "Image generation allowance" }));
   expect(image.getByText("$10.00/day")).toBeDefined(); expect(image.getByText("$0.80")).toBeDefined();
   expect(image.getByText("Reservations")).toBeDefined(); expect(image.getByText("$1.60")).toBeDefined();
@@ -130,6 +138,9 @@ it("shows both daily defaults, server usage, timezone, reset and revision outcom
   expect(image.getByText("Revision outcome: Revision 3 recorded · daily amount unchanged · timezone change deferred until rollover.")).toBeDefined();
   expect(within(screen.getByRole("region", { name: "Paid-sending allowance" })).getByText("$5.00/day")).toBeDefined();
   expect(screen.getByText("Neither allowance grants ad-spend authority. Every ad-spend call requires its own exact approval.")).toBeDefined();
+  view.rerender(createElement(WorkspaceCanvas, { ...host, target: 'settings', snapshot: { ...host.snapshot, mode: 'connected', pages: undefined } }));
+  await driver.scrollTo({ handle: 'allowance-image-generation' });
+  expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getByRole('region', { name: 'Generation allowance' }) }));
 });
 it("labels each truth model and displays gaps, restatement and unavailable CAC reasons", async () => {
   const host = await domainHost(); show({ host, target: "measure" });
@@ -314,6 +325,14 @@ it('shows supplied overview metrics without zero-padding and removes decorative 
   expect(view.container.querySelectorAll('.metric-card')).toHaveLength(host.snapshot.metrics.length);
   expect(view.container.querySelector('.metric-card strong')?.textContent).toBe('3');
   expect(view.container.querySelector('.brief-banner,.canvas-card-art,.canvas-footer')).toBeNull();
+  const page = screenDriver({ root: view.container, runtime: host.runtime });
+  const before = await page.driver.findElements({}, { query: 'overview-metric-' });
+  const metrics = [...host.snapshot.metrics].reverse().map(metric => ({ ...metric, value: '12345' }));
+  view.rerender(createElement(WorkspaceCanvas, { ...host, target: 'workspaces', snapshot: { ...host.snapshot, metrics } }));
+  expect(await page.driver.findElements({}, { query: 'overview-metric-' })).toEqual([...before].reverse());
+  await page.driver.scrollTo({ handle: before[0].handle });
+  expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: view.container.querySelector('.metric-card:last-child') }));
+  expect(view.container.querySelector('.metric-card:last-child strong')?.textContent).toBe('12,345');
 });
 it('shows the grouped launch review from a live shell-only snapshot without hiding account halt evidence', async () => {
   const host = await domainHost(); const { pages: data, ...shellSnapshot } = host.snapshot;

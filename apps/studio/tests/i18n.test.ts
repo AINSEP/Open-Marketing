@@ -12,6 +12,8 @@ import { createStudioApp } from '../src/composition/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { testRuntime } from './support/runtime.js';
+import { isValidElementHandle } from '@jini-ai/core/agent-handles';
+import { screenDriver } from './support/page-driver.js';
 
 afterEach(() => {
   cleanup();
@@ -35,7 +37,7 @@ function mountWorkspace({ locale }: { locale: Locale }) {
   window.location.hash = '#settings?tab=language';
   const app = createStudioApp({ root: createRoot(root), api: { ...api, setWorkspaceLanguage: write }, runtime, browser: browserRoutes({ host: window }), doc: document });
   return {
-    api, write,
+    api, write, root, runtime,
     async start() {
       await api.setWorkspaceLanguage!({ locale });
       await act(async () => app.start());
@@ -58,6 +60,11 @@ it.each([
     expect(group.getAllByRole('radio')).toHaveLength(22);
     expect(group.getAllByRole('radio').map(radio => radio.querySelector('.jini-settings-language-tile-code')?.textContent))
       .toEqual(OM_LOCALES.map(option => option.code));
+    const handles = group.getAllByRole('radio').map(radio => radio.getAttribute('data-agent-element') ?? '');
+    expect(handles).toEqual(OM_LOCALES.map(option => 'settings-language-option-' + option.code.toLowerCase()));
+    expect(new Set(handles).size).toBe(handles.length); expect(handles.every(handle => isValidElementHandle({ handle }))).toBe(true);
+    const { driver } = screenDriver(studio);
+    await expect(driver.click({ handle: 'settings-language-option-zh-cn' })).rejects.toThrow('OM catalog');
     expect(group.getByRole('radio', { name: new RegExp(locale + '$') }).getAttribute('aria-checked')).toBe('true');
     expect(document.documentElement.lang).toBe(locale);
     expect(document.documentElement.dir).toBe('ltr');
@@ -118,6 +125,7 @@ it.each([
   const card = { ...snapshot.value.cards[0]!, classification: 'write' as const, arguments: { count: 2 } };
   render(createElement(I18nProvider, { initialLocale: locale, syncDocumentAttributes: false, children:
     createElement(ChatApproval, { card, api, runtime, sample: true }) }));
+  expect(document.querySelector('.approval-card[data-agent-element]')).toBeNull();
   expect(screen.getByRole('heading', { name: title })).toBeDefined();
   expect(screen.getByRole('button', { name: allow })).toBeDefined();
   expect(screen.getByText(count)).toBeDefined();

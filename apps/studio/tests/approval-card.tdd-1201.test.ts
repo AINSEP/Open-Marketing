@@ -10,6 +10,8 @@ import type { StudioApiPort } from '../src/shared/api/index.js';
 import { sampleCards, sampleSnapshot } from '../src/shared/api/sample-data.js';
 import { CampaignSafetyCanvas } from '../src/widgets/workspace-canvas/ui/CampaignSafetyCanvas.js';
 import { testRuntime } from './support/runtime.js';
+import { screenDriver } from './support/page-driver.js';
+import { executePageCapability } from '@jini-ai/agentic';
 
 afterEach(cleanup);
 
@@ -116,9 +118,9 @@ it('shows grouped schedule, expiry, creatives and the separate activation review
   expect(summary.getByText(/Activation requires/).textContent).toBe('The nominal flight estimate multiplies the daily budget by elapsed days rounded up. Activation requires another exact review.');
 });
 
-it('identifies ordinary spend by its frozen operation and digest in the accessible disclosure', async () => {
-  const { card, props } = spendCard();
-  render(createElement(ApprovalCard, props));
+it('shows the exact review to the owner and publishes only public state to page tools', async () => {
+  const f = controlledApproval(); const card = { ...f.card, arguments: { target: 'private-review-fixture' } };
+  const { container } = render(createElement('section', { 'data-agent-element': 'review-panel' }, createElement(ApprovalCard, { ...f.props, card })));
   const article = within(screen.getByRole('article', { name: 'Exact spend approval' }));
   expect(article.queryByRole('region', { name: 'Grouped campaign launch' })).toBeNull();
   expect(within(choices()).getAllByRole('button').map(button => button.textContent)).toEqual(['Allow', 'Cancel']);
@@ -126,6 +128,11 @@ it('identifies ordinary spend by its frozen operation and digest in the accessib
   await userEvent.setup().click(disclosure);
   expect((disclosure.parentElement as HTMLDetailsElement).open).toBe(true);
   expect(Array.from(disclosure.parentElement!.querySelectorAll('code'), code => code.textContent)).toEqual([card.operationId, card.argumentsDigest]);
+  const page = screenDriver({ root: container, runtime: f.host.runtime });
+  const result = await executePageCapability({ driver: page.driver, capabilityId: 'page.find_elements', input: { withState: true } });
+  expect(result).toMatchObject({ elements: [{ handle: 'review-panel', state: expect.any(Object) }, { handle: 'approval-card-' + card.cardId, label: 'Exact spend approval', state: expect.any(Object) }] });
+  for (const value of ['private-review-fixture', card.operationId, card.argumentsDigest]) expect(JSON.stringify(result)).not.toContain(value);
+  expect(f.receipts).toEqual([]);
 });
 
 it('refuses unsafe broad spend authority without exposing the operation digest', () => {

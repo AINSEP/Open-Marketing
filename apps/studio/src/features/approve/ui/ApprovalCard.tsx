@@ -1,15 +1,17 @@
 import { useApprovalText } from '../model/approval-text.js';
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { useLaunchSummary } from "../model/rules.js";
 import type { LaunchDestinationSummary } from "../model/rules.js";
 import { useApprovalCard } from "./ApprovalCard.hooks.js";
 import type { ApprovalCardProps, ApprovalButton } from "./ApprovalCard.hooks.js";
 
 /** Server-owned exact review card, rendered with native accessible controls. */
-export function ApprovalCard(props: ApprovalCardProps) {
+export function ApprovalCard(props: ApprovalCardProps & { inChat?: boolean }) {
   const t = useApprovalText();
   const card = useApprovalCard(props);
   const launch = useLaunchSummary({ card: props.card });
-  return <article className="approval-card" aria-label={card.title}>
+  const handle = 'approval-card-' + agentHandleSegment({ value: props.card.cardId });
+  return <article className="approval-card" aria-label={card.title} {...(!props.inChat && agentHandle({ handle }, { label: card.title, role: 'region' }))}>
     <header><span className="eyebrow">{card.classification}</span><h3>{card.title}</h3></header>
     {launch && <section aria-label={t('Grouped campaign launch')}>
       <div className="approval-summary"><div><h3>{launch.name}</h3><p>{t('{objective} · {count} destination sequences', { objective: launch.objective, count: launch.callCount })}</p></div><span className="integration-status">{t('Exact launch review')}</span></div>
@@ -18,9 +20,9 @@ export function ApprovalCard(props: ApprovalCardProps) {
       <p className="muted">{t('The nominal flight estimate multiplies the daily budget by elapsed days rounded up. Activation requires another exact review.')}</p>
     </section>}
     <p className="muted">{t('Review the exact arguments before deciding.')}</p>
-    <pre aria-label={t('Exact arguments')}>{card.argumentsText}</pre>
-    {card.valid && <details><summary>{t('Operation and argument digest')}</summary><code>{card.operationId}</code><code>{card.digest}</code></details>}
-    <fieldset disabled={card.disabled}><legend className="sr-only">{t('Approval choices')}</legend>{card.buttons.map(renderApprovalButton)}</fieldset>
+    <pre data-agent-private aria-label={t('Exact arguments')}>{card.argumentsText}</pre>
+    {card.valid && <details data-agent-private><summary>{t('Operation and argument digest')}</summary><code>{card.operationId}</code><code>{card.digest}</code></details>}
+    <fieldset data-agent-private disabled={card.disabled}><legend className="sr-only">{t('Approval choices')}</legend>{card.buttons.map(renderApprovalButton)}</fieldset>
     <p role="status" className="card-status">{card.statusText}</p>
   </article>;
 }

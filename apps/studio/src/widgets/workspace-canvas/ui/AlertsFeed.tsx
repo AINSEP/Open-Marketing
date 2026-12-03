@@ -27,10 +27,11 @@ function renderAlert(row: AlertRowProps): ReactElement {
 
 function AlertCard({ row }: { row: AlertRowProps }): ReactElement {
   const t = useT();
-  return <article aria-label={row.title}>
+  const id = agentHandleSegment({ value: row.noticeId });
+  return <article aria-label={row.title} {...agentHandle({ handle: 'alert-row-' + id }, { label: row.title, role: 'region' })}>
     <h3>{row.title}</h3><p>{row.createdAt}</p>
     {row.weekly && <WeeklyReport report={row.weekly} />}
-    <p>{row.onAcknowledge ? <button type="button" onClick={row.onAcknowledge} disabled={row.busy}>{t("Acknowledge")}</button>
+    <p>{row.onAcknowledge ? <button type="button" data-agent-element={'alert-acknowledge-' + id} data-agent-role="button" onClick={row.onAcknowledge} disabled={row.busy}>{t("Acknowledge")}</button>
       : row.acknowledged ? t("Acknowledged") : t("Awaiting acknowledgement")}</p>
   </article>;
 }
@@ -55,3 +56,4 @@ function renderCampaign(row: NonNullable<AlertRowProps['weekly']>['campaigns'][n
   return <tr key={row.id}><th scope="row">{row.id}</th><td>{row.spend}</td><td>{row.clicks}</td><td>{row.impressions}</td>
     <td>{row.conversions}</td><td>{row.leads}</td></tr>;
 }
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';

@@ -14,7 +14,7 @@ import type { StudioRuntime } from '../../../shared/api/index.js';
 import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 
 /** Only host-declared local controls may write through DOM. Business operations use the OM
- * catalog; approval cards, credentials and generated/user content are outside this root.
+ * catalog. Canvas approval articles are readable, and their controls remain human-only.
  * @example createStudioPageDriver({ dom, browser, runtime, currentRun, localWriteHandles });
  * @complexity One live DOM lookup per returned control; handles are resolved, never caller selectors.
  */
@@ -26,19 +26,31 @@ export function createStudioPageDriver(required: {
     const driver = createDomPageDriver(required.dom);
     const actions = createPageEffects(required.browser);
     let disposed = false;
-    function visible(input: { handle: string }): boolean {
+    function visible(input: { handle: string }, options?: { write?: true }): Element | undefined {
         const elements = required.dom.root.querySelectorAll(resolveHandleSelector(input));
-        return elements.length > 0 && Array.from(elements).every(element =>
-            !element.closest('[data-agent-private], #om-chat, .approval-card, [data-a2ui-surface-id]'));
+        const element = elements[0];
+        if (elements.length !== 1 || !element.isConnected || element.closest('[data-agent-private], #om-chat, [data-a2ui-surface-id]')) return;
+        if (element.parentElement?.closest('.approval-card')) return;
+        if (!element.matches('.approval-card') || (!options?.write && element.matches('article'))) return element;
     }
     function admitted(input: { handle?: string; write?: true }): { runId: string } {
         const run = required.currentRun();
         if (disposed || !run || run.expiresAt <= required.runtime.clock.now({})) throw new Error('No live run is bound to this page');
         if (input.write && (!input.handle || !required.localWriteHandles.has(input.handle)))
             throw new Error('Use the OM catalog for this business action');
-        if (input.handle && !visible({ handle: input.handle }))
+        if (input.handle && !visible({ handle: input.handle }, input))
             throw new Error('Control is unavailable to the page driver');
         return run;
+    }
+    /** Confirm live visibility, then recheck the run and target identity before applying a DOM effect. */
+    async function point(input: { handle: string; effect: (target: { element: Element }) => void }): Promise<void> {
+        const { runId } = admitted({});
+        const element = visible(input);
+        const state = element && await driver.describeState?.({ handle: input.handle });
+        if (admitted({}).runId !== runId) throw new Error('No live run is bound to this page');
+        if (!state || state.visible === false || !element || visible(input) !== element || element.closest('[hidden]'))
+            throw new Error('Control is unavailable to the page driver');
+        input.effect({ element });
     }
     return { driver: {
         ...driver,
@@ -52,19 +64,13 @@ export function createStudioPageDriver(required: {
         async listPages(input, options) { admitted({}); return driver.listPages(input, options); },
         async describeField(input) { admitted(input); return driver.describeField(input); },
         async describeState(input) { admitted(input); return driver.describeState?.(input) ?? null; },
-        async highlight(input) { admitted(input); actions.applyHighlight({ element: elementFor({ root: required.dom.root, handle: input.handle }) }); },
-        async scrollTo(input) { admitted(input); actions.scrollToElement({ element: elementFor({ root: required.dom.root, handle: input.handle }) }); },
+        highlight(input) { return point({ handle: input.handle, effect: actions.applyHighlight }); },
+        scrollTo(input) { return point({ handle: input.handle, effect: actions.scrollToElement }); },
         async navigate(input) { admitted({}); await driver.navigate(input); },
         async click(input) { admitted({ ...input, write: true }); await driver.click(input); },
         async fill(input) { admitted({ ...input, write: true }); await driver.fill(input); },
         async selectOption(input, options) { admitted({ ...input, write: true }); await driver.selectOption(input, options); },
     }, dispose() { disposed = true; actions.clearHighlight({}); } };
-}
-function elementFor(required: { root: DomPageDriverRequired['root']; handle: string }): Element {
-    const selector = resolveHandleSelector({ handle: required.handle });
-    const element = required.root.querySelector(selector);
-    if (!element) throw new Error('Page control disappeared');
-    return element;
 }
 
 /** Jini retains executed invocation IDs and closes the frontend attachment on disposal.

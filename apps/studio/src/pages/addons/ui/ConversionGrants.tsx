@@ -28,9 +28,10 @@ function renderGrant(row: ConversionGrantRow) {
 }
 function Grant({ row }: { row: ConversionGrantRow }) {
   const t = useT();
-  return <li><h3>{row.grant.grantId} · {row.status}</h3>
+  return <li {...agentHandle({ handle: 'conversion-grant-row-' + agentHandleSegment({ value: row.grant.grantId }) }, { label: row.grant.grantId, role: 'region' })}><h3>{row.grant.grantId} · {row.status}</h3>
     <p>{row.grant.destination} · {row.grant.connectionId} · {row.grant.accountId}</p>
     <p>{t('Definitions: {definitions} · Purpose: {purpose} · Expires: {date}', { definitions: row.grant.definitionIds.join(', '), purpose: row.grant.purpose, date: row.expires })}</p>
     <button type="button" onClick={row.revoke} disabled={row.disabled} aria-label={t('Revoke {id}', { id: row.grant.grantId })}>{t('Revoke')}</button>
   </li>;
 }
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';

@@ -11,6 +11,6 @@ export function ChatApproval(props: ApprovalCardProps) {
   return <section className="om-chat-approval" aria-label={summary.title}>
     <header><strong>{summary.title}</strong><p>{summary.description}</p></header>
     <details><summary>{t('Exact arguments')}</summary><pre>{summary.argumentsText}</pre></details>
-    <ApprovalCard {...props} />
+    <ApprovalCard {...props} inChat />
   </section>;
 }

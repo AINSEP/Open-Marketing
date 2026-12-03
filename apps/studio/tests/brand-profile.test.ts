@@ -11,6 +11,7 @@ import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { sampleCards } from '../src/shared/api/sample-data.js';
 import { testRuntime } from './support/runtime.js';
+import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
 const kit = { business: { name: 'Fixture studio', facts: ['Owner-operated'] }, offers: [{ name: 'Consultation', facts: ['Thirty minutes'] }],
@@ -48,13 +49,25 @@ function fixture() {
 }
 
 it('saves the loaded expectedRevision and preserves colours, fonts and asset references', async () => {
-  const f = fixture(); const user = userEvent.setup(); render(createElement(BrandProfile, f.props));
+  const f = fixture(); const user = userEvent.setup(); const { container } = render(createElement(BrandProfile, f.props));
   await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Business name' }).value).toBe('Fixture studio'));
+  const page = screenDriver({ root: container, runtime: f.props.runtime });
+  expect(await page.driver.findElements({})).toEqual(expect.arrayContaining([expect.objectContaining({ handle: 'brand-business-name', label: 'Business name' }), expect.objectContaining({ handle: 'brand-offers' })]));
+  await page.driver.highlight({ handle: 'brand-business-name', durationMs: 50 }); await page.driver.scrollTo({ handle: 'brand-offers' });
+  expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getByRole('group', { name: 'Offers / products and services' }) }));
+  await expect(page.driver.fill({ handle: 'brand-business-name', text: 'Denied' })).rejects.toThrow('OM catalog');
+  for (const handle of ['brand-add-offer', 'brand-offer-0-remove']) await expect(page.driver.click({ handle })).rejects.toThrow('OM catalog');
+  await user.click(screen.getByRole('button', { name: 'Add offer' }));
+  const second = screen.getAllByRole('textbox', { name: 'Offer name' })[1]; const handle = second.getAttribute('data-agent-element');
+  fireEvent.change(second, { target: { value: 'Workshop' } });
+  await user.click(screen.getByRole('button', { name: 'Remove offer 1' }));
+  expect(handle).toMatch(/^brand-offer-/); expect(screen.getByRole('textbox', { name: 'Offer name' }).getAttribute('data-agent-element')).toBe(handle);
+  page.dispose();
   fireEvent.change(screen.getByRole('textbox', { name: 'Business name' }), { target: { value: 'Edited studio' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Business facts' }), { target: { value: 'Owner-operated\nBy appointment' } });
   await user.click(screen.getByRole('button', { name: 'Save draft' }));
   await screen.findByRole('article', { name: 'Review tool call' });
-  expect(f.lastWrite()).toMatchObject({ name: 'om_brand_save_draft', input: { expectedRevision: 7, kit: { ...kit, business: { name: 'Edited studio', facts: ['Owner-operated', 'By appointment'] } } } });
+  expect(f.lastWrite()?.input).toEqual({ expectedRevision: 7, kit: { ...kit, offers: [{ name: 'Workshop', facts: [] }], business: { name: 'Edited studio', facts: ['Owner-operated', 'By appointment'] } } });
   expect(f.tool.mock.calls.filter(([input]) => input.call.name === 'om_brand_save_draft')).toHaveLength(1);
 });
 

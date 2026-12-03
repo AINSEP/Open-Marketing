@@ -10,7 +10,7 @@ export function Events(props: { api: StudioApiPort; runtime: StudioRuntime }) {
   return <details className="settings-card" aria-label={t('Developer')}>
     <summary data-agent-element="settings-developer">{t('Developer')}</summary>
     <h2>{t('Local events')}</h2><p>{t('Local only · latest 100 events · cleared when this demo restarts.')}</p>
-    <button type="button" onClick={events.refresh}>{t('Refresh')}</button><p role="status">{events.status}</p>
+    <button type="button" onClick={events.refresh} data-agent-element="events-refresh" data-agent-role="button">{t('Refresh')}</button><p role="status">{events.status}</p>
     <ol aria-label={t('Recent events')}>{events.items.map(renderEvent)}</ol>
   </details>;
 }

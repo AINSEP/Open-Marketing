@@ -26,18 +26,20 @@ const operationStatuses = { cancelled: 'cancelled', interrupted: 'interrupted', 
 const conflictNotice = 'Brand changed elsewhere. Copy your edits, then Refresh';
 
 /** Preserve list edits as text until Save; O(b) time/space for the bounded kit. */
-function editForm(required: { kit: DisplayKit }) {
+function editForm(required: { kit: DisplayKit; firstOfferKey: number }) {
   const kit = required.kit;
   return { businessName: kit.business.name, businessFacts: kit.business.facts.join('\n'),
-    offers: kit.offers.map(offer => ({ name: offer.name, facts: offer.facts.join('\n') })),
+    offers: kit.offers.map((offer, index) => ({ key: required.firstOfferKey + index, name: offer.name, facts: offer.facts.join('\n') })),
     audiencePains: kit.audience.pains.join('\n'), audienceGoals: kit.audience.goals.join('\n'),
     voiceUse: kit.voice.use.join('\n'), voiceAvoid: kit.voice.avoid.join('\n'), prohibitedClaims: kit.prohibitedClaims.join('\n') };
 }
 type BrandForm = ReturnType<typeof editForm>;
 type TextField = Exclude<keyof BrandForm, 'offers'>;
-const textFields: { field: TextField; label: string }[] = [
-  { field: 'businessFacts', label: 'Business facts' }, { field: 'audiencePains', label: 'Audience pains' }, { field: 'audienceGoals', label: 'Audience goals' },
-  { field: 'voiceUse', label: 'Voice: use' }, { field: 'voiceAvoid', label: 'Voice: avoid' }, { field: 'prohibitedClaims', label: 'Prohibited claims' },
+const textFields: { field: TextField; label: string; handle: string }[] = [
+  { field: 'businessFacts', label: 'Business facts', handle: 'brand-business-facts' },
+  { field: 'audiencePains', label: 'Audience pains', handle: 'brand-audience-pains' }, { field: 'audienceGoals', label: 'Audience goals', handle: 'brand-audience-goals' },
+  { field: 'voiceUse', label: 'Voice: use', handle: 'brand-voice-use' }, { field: 'voiceAvoid', label: 'Voice: avoid', handle: 'brand-voice-avoid' },
+  { field: 'prohibitedClaims', label: 'Prohibited claims', handle: 'brand-prohibited-claims' },
 ];
 /** Newlines separate facts; blank lines carry no fact. Server schemas enforce all domain bounds. */
 function lines(required: { text: string }): string[] { return required.text.split('\n').map(line => line.trim()).filter(Boolean); }
@@ -59,7 +61,8 @@ export function useBrandProfile(required: BrandProfileProps) {
   const t = useT();
   const [latest, setLatest] = useState<DisplayRevision | null>(null);
   const [confirmed, setConfirmed] = useState<DisplayRevision | null>(null);
-  const [form, setForm] = useState(() => editForm({ kit: emptyKit }));
+  const [form, setForm] = useState(() => editForm({ kit: emptyKit, firstOfferKey: 0 }));
+  const nextOfferKey = useRef(0);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(false);
@@ -82,7 +85,11 @@ export function useBrandProfile(required: BrandProfileProps) {
     const [next, approved] = await Promise.all([read({ name: 'om_brand_get' }), read({ name: 'om_brand_confirmed' })]);
     if (controller.current?.signal.aborted) return false;
     setLatest(next); setConfirmed(approved); setLoaded(true);
-    if (input.replaceForm) { setForm(editForm({ kit: next?.kit ?? emptyKit })); setConflict(false); }
+    if (input.replaceForm) {
+      const replacement = editForm({ kit: next?.kit ?? emptyKit, firstOfferKey: nextOfferKey.current });
+      nextOfferKey.current += replacement.offers.length;
+      setForm(replacement); setConflict(false);
+    }
     return true;
   };
   const markConflict = (): void => { operation.current = null; setPending(false); setCard(null); setConflict(true); setNotice(conflictNotice); };
@@ -161,11 +168,14 @@ export function useBrandProfile(required: BrandProfileProps) {
   const changeText = (input: { field: TextField }) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
     const text = event.currentTarget.value; setForm(current => ({ ...current, [input.field]: text }));
   };
-  const changeOffer = (input: { index: number; field: 'name' | 'facts' }) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-    const text = event.currentTarget.value; setForm(current => ({ ...current, offers: current.offers.map((offer, index) => index === input.index ? { ...offer, [input.field]: text } : offer) }));
+  const changeOffer = (input: { key: number; field: 'name' | 'facts' }) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
+    const text = event.currentTarget.value; setForm(current => ({ ...current, offers: current.offers.map(offer => offer.key === input.key ? { ...offer, [input.field]: text } : offer) }));
   };
-  const removeOffer = (input: { index: number }) => (): void => { setForm(current => ({ ...current, offers: current.offers.filter((_, index) => index !== input.index) })); };
-  const addOffer = (): void => { setForm(current => current.offers.length >= 20 ? current : { ...current, offers: [...current.offers, { name: '', facts: '' }] }); };
+  const removeOffer = (input: { key: number }) => (): void => { setForm(current => ({ ...current, offers: current.offers.filter(offer => offer.key !== input.key) })); };
+  const addOffer = (): void => {
+    const key = nextOfferKey.current++;
+    setForm(current => current.offers.length >= 20 ? current : { ...current, offers: [...current.offers, { key, name: '', facts: '' }] });
+  };
   const save = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     void perform({ work: () => write({ kind: 'save', name: 'om_brand_save_draft', input: { kit: editedKit({ form, original: latest?.kit ?? emptyKit }), expectedRevision: latest?.revision ?? 0 } }) });
@@ -181,7 +191,7 @@ export function useBrandProfile(required: BrandProfileProps) {
     disabled: busy || pending || conflict || !loaded || !required.api.operation,
     businessName: { value: form.businessName, onChange: changeText({ field: 'businessName' }) },
     fields: textFields.map(item => ({ ...item, label: t(item.label), value: form[item.field], onChange: changeText(item) })),
-    offers: form.offers.map((offer, index) => ({ ...offer, index, onNameChange: changeOffer({ index, field: 'name' }), onFactsChange: changeOffer({ index, field: 'facts' }), remove: removeOffer({ index }) })),
+    offers: form.offers.map((offer, index) => ({ ...offer, index, onNameChange: changeOffer({ key: offer.key, field: 'name' }), onFactsChange: changeOffer({ key: offer.key, field: 'facts' }), remove: removeOffer(offer) })),
     visualDetails: JSON.stringify({ colours: latest?.kit.colours ?? [], fonts: latest?.kit.fonts ?? [], logoAssetIds: latest?.kit.logoAssetIds ?? [], assetIds: latest?.kit.assetIds ?? [] }, null, 2) };
 }
 
