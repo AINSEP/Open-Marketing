@@ -1,5 +1,16 @@
 # Open Marketing — todos
 
+## 🆕 SAVED, NOT NOW — owner ideas 2026-12-02 (Marketplace, search, geo, logo)
+- **Marketplace** (sidebar section added 12-02 as "Soon" placeholders): Creators (UGC, influencers, affiliates/ambassadors, on-camera talent, local/event help), Sponsorships (newsletters, podcasts, streams), Freelancers (editors, designers, copywriters, voice-over, translators, social media managers, media buyers), Plugins (tabs: plugins / agent plugins; free downloads, keep a price field for later). Add-ons pages link to the marketplace too.
+- **Creator data:** no bundled directory. Find creators by AI-assisted web search, plus a sign-up form where creators save their own profile. Profiles need a location, and searches need distance ("within 50 km") for creators who must be local.
+- **Geo search:** store lat/lng; search with a bounding-box prefilter + haversine distance behind a db port, so the SQL stays portable for SQLite and Postgres. PostGIS is an optional Postgres adapter for the hosted edition; SpatiaLite is not needed.
+- **Clippers:** build as an OM tool (long video → shorts), not a marketplace listing.
+- **General search:** one search box; AI rewrites the query, then searches across all OM data (campaigns, media, contacts, plugins, creators...).
+- **Browser stress test (after the browser driver is built; owner 2026-12-02):** ask the OM chat agent to drive a browser end to end: open the owner's YouTube, pull analytics, click around, and set up new accounts. Run on both backends (playwright-core in-app tab, AINSEP real Chrome). Expect sign-in, codes and CAPTCHAs to hand control to the owner; commits still go through approval cards.
+- **Website + hosted app (owner 2026-12-02; built in a SEPARATE project, not this repo):** openmarketing.app = public site (landing pages, creator search, pricing, desktop download) + a logged-in web app showing the user's own stuff (the hosted edition). Desktop app stays the place for heavier local work (browser driving, account setup). Data idea under discussion: one SQLite file per customer (same code as desktop) instead of one big Supabase/Postgres; a small central DB holds logins, billing/credits ledger, tenant routing and shared public data (creator profiles, marketplace). See architecture §13 (gateway, one instance per customer).
+- **Name / brand (owner 2026-12-02):** owner bought **openmarketing.app**. Shortlisted Swahili brand names the owner likes: **Kelele** ("noise, buzz"; kelele.ai was unregistered 12-02), **Vutia** ("to attract"; vutia.ai unregistered), **Tangazo** ("an advertisement"; tangazo.ai unregistered). All their .com domains are taken. Undecided; check trademarks and social handles before buying.
+- **Logo:** pick from candidates in `ADS-memory/.local-artifacts/logo-candidates-2026-12-02/` (owner likes the rising-arrow chart marks; green/white/black and purple/white sets). Undecided.
+
 ## 🆕 SAVED, NOT NOW — OM redesign from competitive recon + debate (owner, 2026-11-16)
 Owner: "I don't want to do any of this stuff now, but I do want to save it." Don't start any of this without the owner's go. **Owner said go on 2026-11-30** ("proceed"). Codex jobs are in `ADS-memory/.local-artifacts/codex-runs/2026-11-30-*`.
 
