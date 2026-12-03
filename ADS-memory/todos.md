@@ -2,6 +2,7 @@
 
 
 ## Iron-rule follow-ups from Tovu's structure debate (2026-12-03)
+- [ ] **Dispatcher bug (found during O6, 2026-12-03):** a failed save of the dispatching marker leaves the in-memory operation `unknown` with `executing` still set. `beginDispatch` returns before invocation cleanup, and retention skips executing records, so it is never freed. The fix is in apps/server/src/om-tools/{dispatch-operation,operation-lifecycle}.ts.
 Source: /Users/la/Programming/Tovu/ADS-memory/reports/swarm-consensus/runs/2026-12-02-app-structure-debate/SYNTHESIS.md (read only).
 - NEXT, before the remaining iron-rule jobs:
   - O1: fix the parity test's blind spots (owner.ts switch, composition route maps, blanket add-on exemptions).
