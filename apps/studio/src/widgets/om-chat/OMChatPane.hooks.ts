@@ -34,7 +34,7 @@ export interface OMChatPaneProps { readonly watch?: WatchMode; readonly doc?: Do
 export const StudioChatSession = createContext<ChatSession | null>(null);
 
 /** Keep Jini's observer attached until the server settles the selected run. */
-export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]) {
+export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): ReturnType<typeof useChatPane> {
   const pane = useChatPane(input);
   const session = useContext(StudioChatSession);
   function cancel(): void {
