@@ -14,7 +14,7 @@ import { conditionResultSchema, dialogStatusSchema, downloadResultSchema, elemen
 /** Owner-entered plugin settings, parsed at the boundary. */
 export const ainsepSettingsSchema = z.strictObject({
   companionPath: z.string().min(2).max(1024).regex(/^\/.*ainsep\.mjs$/),       // absolute path to apps/chrome-native-host/ainsep.mjs
-  browser: z.enum(["chrome", "firefox"]).default("chrome"),
+  browser: z.enum(["chrome", "chromium", "chrome-for-testing", "firefox"]).default("chrome"),  // AINSEP --browser target
   profile: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(),            // AINSEP companion alias (`--profile`)
   nodePath: z.string().min(1).max(1024).optional(),                         // Node 22+; the host resolves "node" when omitted
 });
@@ -25,8 +25,8 @@ const optionalNone = { coordinates: false, profiles: false, script: false, devto
 
 /** Clicked popups are never shared with the session, so `popups` is missing everywhere; Firefox 0.6.0 also lacks screenshot,
  * dialog and hover. Uploads take only files the user staged; downloads land in the browser's Downloads folder. */
-export function ainsepCapabilities(required: { browser: "chrome" | "firefox" }): BrowserCapabilities {
-  const chrome = required.browser === "chrome";
+export function ainsepCapabilities(required: { browser: AinsepSettings["browser"] }): BrowserCapabilities {
+  const chrome = required.browser !== "firefox";
   return { contract: 1, label: chrome ? "Your Chrome (AINSEP)" : "Your Firefox (AINSEP)",
     missing: chrome ? ["popups"] : ["popups", "screenshot", "dialogs", "hover"], upload: "user_staged", download: "browser_downloads",
     approvesActionsItself: true, optional: { ...optionalNone, coordinates: chrome, dragDrop: chrome } };
