@@ -113,8 +113,8 @@ function runtimeInputs({ repoRoot }) {
 function stageShell({ desktop, staging }) {
  const target = join(staging, 'app');
  mkdirSync(target, { recursive: true });
- const { version } = manifest({ directory: desktop });
- writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'open-marketing-desktop', productName: 'Open Marketing', version, main: 'dist/main.js', type: 'module', dependencies: { zod: '4.1.13' } }, null, 2));
+ const { version, dependencies: { zod } } = manifest({ directory: desktop });
+ writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'open-marketing-desktop', productName: 'Open Marketing', version, main: 'dist/main.js', type: 'module', dependencies: { zod } }, null, 2));
  for (const path of globSync('dist/**/*.js', { cwd: desktop })) {
   mkdirSync(dirname(join(target, path)), { recursive: true });
   cpSync(join(desktop, path), join(target, path));

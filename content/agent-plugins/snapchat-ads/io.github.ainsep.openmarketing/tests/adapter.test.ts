@@ -171,6 +171,6 @@ describe("Snapchat portable metadata", () => {
       if (["report.metrics.v1", "campaign.status.v1"].includes(cap.capabilityId)) hash.update(readFileSync(new URL("io.github.ainsep.openmarketing/src/transport.ts", root)));
       expect(cap.schemaFingerprint).toBe(hash.digest("hex"));
     }
-    const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8")); expect(Object.keys(pkg.exports)).toEqual(["."]); expect(pkg.sideEffects).toBe(false); expect(pkg.dependencies).toEqual({ "@open-marketing/contracts": "workspace:*", zod: "4.1.13" });
+    const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8")); expect(Object.keys(pkg.exports)).toEqual(["."]); expect(pkg.sideEffects).toBe(false); expect(pkg.dependencies).toEqual({ "@open-marketing/contracts": "workspace:*", zod: "4.6.7" });
   });
 });
