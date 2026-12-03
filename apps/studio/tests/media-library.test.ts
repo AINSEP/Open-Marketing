@@ -83,7 +83,7 @@ it('discovers and clicks only the published preview controls and captures the di
     expect(found).toMatchObject({ elements: [expect.objectContaining({ handle: 'media-open-a' })] });
     await expect(click({ handle: 'media-edit-a' })).rejects.toThrow('Use the OM catalog');
     const duplicate = preview.cloneNode(true); preview.after(duplicate);
-    await expect(click({ handle: 'media-open-a' })).rejects.toThrow(); duplicate.remove();
+    await expect(click({ handle: 'media-open-a' })).rejects.toThrow(); duplicate.parentNode?.removeChild(duplicate);
     preview.hidden = true; await expect(click({ handle: 'media-open-a' })).rejects.toThrow(); preview.hidden = false;
     await act(async () => { await click({ handle: 'media-open-a' }); });
     await expect(click({ handle: 'media-preview-previous' })).rejects.toThrow('disabled');

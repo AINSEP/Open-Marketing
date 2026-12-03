@@ -15,6 +15,10 @@ import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 import type { ChatDisplay } from '../../../shared/ui/chat-display.js';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
 
+type StudioPageDriver = PageDriver & {
+    findExactElement(input: { handle: string }): ReturnType<PageDriver['findElements']>;
+};
+
 function mediaClick({ element, handle }: { element: Element; handle: string }): boolean {
     if (!element.matches('button[type="button"]') || !element.closest('[data-agent-page="media-library"]')) return false;
     const modal = frontmostModal({ doc: element.ownerDocument });
@@ -35,7 +39,7 @@ export function createStudioPageDriver(required: {
     currentRun(): { runId: string; expiresAt: number } | null;
     localWriteHandles: ReadonlySet<string>;
     chatDisplay?: ChatDisplay;
-}): { driver: PageDriver; fill: PageDriver['fill']; clearHighlight(): void; dispose(): void } {
+}): { driver: StudioPageDriver; fill: PageDriver['fill']; clearHighlight(): void; dispose(): void } {
     const driver = createDomPageDriver(required.dom);
     const actions = createPageEffects(required.browser);
     let disposed = false;
@@ -82,6 +86,15 @@ export function createStudioPageDriver(required: {
     }
     return { driver: {
         ...driver,
+        /** Resolve only the clicked control for Jini's post-click scroll, using its live visibility checks. */
+        async findExactElement(input) {
+            const run = admitted({});
+            const element = visible(input);
+            const state = element && await driver.describeState?.(input);
+            if (admitted({}).runId !== run.runId) throw new Error('No live run is bound to this page');
+            return state && state.visible !== false && visible(input) === element
+                ? [{ handle: input.handle, label: input.handle, labelTruncated: false, role: undefined, page: undefined }] : [];
+        },
         async findElements(input, options) {
             const run = admitted({});
             const elements = await driver.findElements(input, options);
@@ -120,7 +133,7 @@ export function createStudioPageDriver(required: {
  */
 export function bindPageActions(required: {
     runtime: Pick<StudioRuntime, 'abort' | 'timers'>;
-    driver: PageDriver; transport: FrontendSessionBridgeArgs;
+    driver: StudioPageDriver; transport: FrontendSessionBridgeArgs;
     currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
     onBound(required: { runId: string; expiresAt: number; frontendSessionId: string }): void;
     onVoided(required: { runId: string; status: 'cancelled' | 'interrupted' }): void;
@@ -133,6 +146,11 @@ export function bindPageActions(required: {
     let currentSource: ReturnType<FrontendSessionBridgeArgs['openStream']> | undefined;
     const recovery = required.runtime.abort();
     let reconnecting: Promise<unknown> | undefined;
+    // Jini 0.7.4 uses discovery in page.click solely to reveal the exact clicked handle.
+    // Retire this adapter when Jini can reveal a clicked handle without discovery.
+    const clickDriver: PageDriver = { ...required.driver, findElements(_input, filter) {
+        return filter?.query ? required.driver.findExactElement({ handle: filter.query }) : Promise.resolve([]);
+    } };
     const transport = { ...required.transport, openStream: (input: { url: string }) => {
         // Jini uses repeated capability fields; OM's HTTP boundary accepts unique fields only.
         const url = new URL(input.url, 'http://om.invalid');
@@ -167,7 +185,7 @@ export function bindPageActions(required: {
         executors: required.watch ? { [watchCapability]: (_id, input) => required.watch!({ input }) } : undefined,
         page: {
             capabilityIds: PAGE_CAPABILITIES.map(capability => capability.id),
-            execute: (input, options) => executePageCapability({ ...input, driver: required.driver }, options),
+            execute: (input, options) => executePageCapability({ ...input, driver: input.capabilityId === 'page.click' ? clickDriver : required.driver }, options),
         },
         onError: error => {
             required.onError({ error });

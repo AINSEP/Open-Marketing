@@ -123,7 +123,7 @@ it('applies the local action to the mounted dock and restores those choices in t
     expect(screen.getByRole('switch', { name: 'Done line' })).toHaveProperty('checked', false);
     expect(screen.getByRole('switch', { name: 'Thinking' })).toHaveProperty('checked', true);
     fireEvent.click(screen.getByRole('tab', { name: 'Agent permissions' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(open);
     expect(screen.getByRole('tab', { name: 'Display' }).getAttribute('aria-selected')).toBe('true');
   } finally { page.dispose(); host.dispose(); }

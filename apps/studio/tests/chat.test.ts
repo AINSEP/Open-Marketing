@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
-import { renderHook, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
+import { renderHook, screen, cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
@@ -24,6 +24,7 @@ it('mounts the connected Studio shell with the assistant closed', async () => {
     expect(await screen.findByText('Server connected')).toBeDefined();
     expect(screen.getByRole('navigation', { name: 'Features' })).toBeDefined();
     expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
+    expect(screen.queryByPlaceholderText('Ask the assistant to do something…')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
     expect(screen.getByRole('complementary', { name: 'Assistant' })).toBeDefined();
   } finally { host.dispose(); }
@@ -47,25 +48,26 @@ it("a sample chat requests native navigation and acknowledges only the rendered 
 it('closing the dock preserves the Jini draft; New chat resets it', async () => {
   const host = testStudio();
   try {
-    const user = userEvent.setup(); render(createElement(Shell, host.props));
+    render(createElement(Shell, host.props));
     await screen.findByRole('heading', { name: 'Workspace overview', level: 2 });
-    await user.click(screen.getByRole('button', { name: 'Assistant' }));
-    await user.click(screen.getByRole('button', { name: 'Choose AI runtime' }));
-    await user.click(screen.getByRole('radio', { name: /Sample provider A/ }));
-    await screen.findByRole('button', { name: 'Model: Sample Large' });
-    const composer = screen.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…');
+    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    const dock = within(screen.getByRole('complementary', { name: 'Assistant' }));
+    fireEvent.click(dock.getByRole('button', { name: 'Choose AI runtime' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Sample provider A/ }));
+    await dock.findByRole('button', { name: 'Model: Sample Large' });
+    const composer = dock.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…');
     expect(composer.disabled).toBe(false);
     fireEvent.change(composer, { target: { value: 'Keep this draft' } });
-    expect(screen.getByDisplayValue('Keep this draft')).toBeDefined();
-    await user.click(screen.getByRole('button', { name: 'Close assistant' }));
-    await user.click(screen.getByRole('button', { name: 'Assistant' }));
-    expect(await screen.findByDisplayValue('Keep this draft')).toBeDefined();
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByRole('button', { name: 'New' }));
-    expect(screen.queryByDisplayValue('Keep this draft')).toBeNull();
+    expect(composer.value).toBe('Keep this draft');
+    fireEvent.click(dock.getByRole('button', { name: 'Close assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    expect(dock.getByDisplayValue('Keep this draft')).toBe(composer);
+    fireEvent.click(dock.getByRole('button', { name: 'Chat history' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New' })); });
+    expect(dock.queryByDisplayValue('Keep this draft')).toBeNull();
     expect(host.props.session.getSnapshot().conversationId).toBeNull();
-    expect(await screen.findByRole('button', { name: 'Reasoning: Default' })).toBeDefined();
-    expect(await screen.findByRole('button', { name: 'Model: Sample Large' })).toBeDefined();
+    expect(await dock.findByRole('button', { name: 'Reasoning: Default' })).toBeDefined();
+    expect(await dock.findByRole('button', { name: 'Model: Sample Large' })).toBeDefined();
     expect(screen.queryByText(/coming soon/i)).toBeNull();
   } finally { host.dispose(); }
 });
@@ -180,21 +182,21 @@ it('loads the chosen server conversation into Jini and uses server model choices
   host.props.api.conversations = async () => ({ ok: true, value: { items: [{ conversationId: 'saved', title: 'Saved chat', createdAt: 1000, updatedAt: 1000 }, { conversationId: 'second', title: 'Second chat', createdAt: 1000, updatedAt: 1000 }], cursor: null } });
   host.props.api.conversation = async input => ({ ok: true, value: { conversation: { conversationId: input.conversationId, title: input.conversationId === 'saved' ? 'Saved chat' : 'Second chat', createdAt: 1000, updatedAt: 1000 }, messages: [{ id: input.conversationId + '-reply', role: 'assistant', text: input.conversationId === 'saved' ? 'Saved answer from the server' : 'Second answer from the server' }], cursor: null } });
   try {
-    const user = userEvent.setup(); render(createElement(Shell, host.props));
+    render(createElement(Shell, host.props));
     await screen.findByRole('heading', { name: 'Workspace overview', level: 2 });
     await act(() => host.props.session.refresh());
-    await user.click(screen.getByRole('button', { name: 'Assistant' }));
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByTestId('conversation-select-saved'));
-    expect(await screen.findByText('Saved answer from the server')).toBeDefined();
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByTestId('conversation-select-second'));
-    expect(await screen.findByText('Second answer from the server')).toBeDefined();
-    expect(screen.queryByText('Saved answer from the server')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Chat history' }));
-    await user.click(screen.getByTestId('conversation-select-saved'));
-    expect(await screen.findByText('Saved answer from the server')).toBeDefined();
-    expect(screen.queryByText('Second answer from the server')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    const dock = within(screen.getByRole('complementary', { name: 'Assistant' }));
+    for (const [id, answer, previous] of [
+      ['saved', 'Saved answer from the server', 'Second answer from the server'],
+      ['second', 'Second answer from the server', 'Saved answer from the server'],
+      ['saved', 'Saved answer from the server', 'Second answer from the server'],
+    ]) {
+      fireEvent.click(dock.getByRole('button', { name: 'Chat history' }));
+      fireEvent.click(screen.getByTestId('conversation-select-' + id));
+      expect(await dock.findByText(answer)).toBeDefined();
+      expect(dock.queryByText(previous)).toBeNull();
+    }
     const hook = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(hook.result.current.pane.byokRuntime?.models).toContainEqual({ id: 'acme-models / fixture-model', label: 'Acme models · Fixture model from server', provider: 'acme-models', model: 'fixture-model' });
     await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-runtime:acme-models', model: 'fixture-model' }); });

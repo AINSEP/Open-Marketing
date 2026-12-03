@@ -299,7 +299,7 @@ function switchFixture({ outcome }: { outcome: 'switch' | 'failed' | 'draft' | '
   const target = { kind: 'open-conversation', conversationId: 'target' };
   const result: RunEvent = { ...runEvent({ sequence: 3, runId: 'run-1' }), kind: 'tool_result',
     payload: { type: 'tool_result', operationId: 'open', result: { status: 'completed', output: { navigation: target } } } };
-  api.events = async function* (input) {
+  api.events = async function* (input): ReturnType<typeof api.events> {
     if (input.runId !== 'run-1') { yield { ok: true, value: runEvent({ ...input, sequence: 1 }) }; return; }
     yield { ok: true, value: { ...runEvent({ ...input, sequence: 1 }), kind: 'tool_requested',
       payload: { type: 'tool_requested', call: { name: outcome === 'unrelated' ? 'om_conversations_get' : 'om_conversations_open', operationId: 'open', input: { conversationId: 'target' } } } } };
