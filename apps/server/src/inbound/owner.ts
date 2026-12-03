@@ -56,6 +56,8 @@ export interface OwnerServices {
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
+    /** Browser driver owner routes (state, Stop-all, resume, site rules, backend choice); composition/browser.ts. */
+    handleBrowserRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     integrations?: Integrations;
     tokenPaste?: ReturnType<typeof import('../integration-connection-card.js').createTokenPaste>;
     tools?: OmTools;
@@ -257,6 +259,11 @@ function requestBody(required: { request: HttpRequest }): Promise<Outcome<unknow
     return required.request.readBody ? required.request.readBody({}) : Promise.resolve({ ok: true, value: required.request.body });
 }
 
+/** Browser driver owner routes live in composition/browser.ts; absent wiring answers 503. */
+function browserOwnerRequest(required: OwnerInput): Promise<HttpResponse> | HttpResponse {
+    return required.services.handleBrowserRequest?.(required) ?? { status: 503, body: localFailure({ message: 'Browser unavailable' }) };
+}
+
 /** Record the durable local halt. Remote stop remains pending because no provider is wired. */
 async function halt(required: OwnerInput): Promise<HttpResponse> {
     const body = await requestBody(required);
@@ -377,6 +384,7 @@ async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
     if (required.request.path.startsWith('/api/runs/')) return runRequest(required);
     if (required.request.path.startsWith('/api/media/')) return required.services.mediaLibrary ? ownerMediaResource({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
     if (required.request.path.startsWith('/api/conversations/')) return conversationRead(required);
+    if (required.request.path.startsWith('/api/browser/')) return browserOwnerRequest(required);
     const match = /^\/api\/(campaigns|safety\/approvals)\/([^/]+)(\/answer)?$/.exec(required.request.path);
     if (!match) return { status: 503, body: localFailure({ message: 'Owner operation unavailable in local sandbox' }) };
     const id = resourceId({ segment: match[2] });

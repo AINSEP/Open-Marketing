@@ -77,8 +77,11 @@ export function browserDriverSuite(required: { name: string; create: () => Promi
       const look = value(await driver.look({ op: "snapshot", tabId, includeText: false }));
       if (look.op !== "snapshot") throw new Error("expected snapshot");
       const password = look.snapshot.fields.find(e => e.inputType === "password");
-      expect(password?.fieldName).toBe("pw");
-      expect(look.snapshot.outline.split("\n").filter(line => line.includes("[ref=" + password?.ref + "]"))).toHaveLength(1);
+      expect(password?.inputType).toBe("password");
+      // Backends may hide a sensitive field's identity; only non-sensitive fields must keep their raw name.
+      const message = look.snapshot.fields.find(e => e.fieldName === "message");
+      expect(message?.inputType).not.toBe("password");
+      for (const field of [password, message]) expect(look.snapshot.outline.split("\n").filter(line => line.includes("[ref=" + field?.ref + "]"))).toHaveLength(1);
     });
     it("reaches into a cross-site iframe", async () => {
       if (!has({ item: "frames" })) return;

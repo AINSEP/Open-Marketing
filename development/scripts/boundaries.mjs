@@ -55,9 +55,11 @@ function fsdViolation({ from, to }) {
   if (layers.indexOf(right[0]) >= layers.indexOf(left[0])) return true;
   return !['app', 'shared'].includes(right[0]) && !/\/index\.[cm]?[tj]s$/.test(to);
 }
+function testingEntry({ target, specifier, from }) { return specifier === target.name + '/testing' && /(\/tests\/|\.test\.ts$)/.test(from); }
 /** Typed and runtime import edges have identical rules. @complexity Constant work per edge. */
 const edgeRules = [
- ['feature-public-name', ({ source, target, specifier, kind }) => target?.om?.kind === 'feature' && source?.name !== target.name && (specifier !== target.name || kind === 'dynamic')],
+ // Shared backend contract suites: test files (tests/ or *.test.ts) may also import a feature's `<name>/testing` entry.
+ ['feature-public-name', ({ source, target, specifier, kind, from }) => target?.om?.kind === 'feature' && source?.name !== target.name && (kind === 'dynamic' || (specifier !== target.name && !testingEntry({ target, specifier, from })))],
  ['feature-to-feature', ({ source, target }) => source?.om?.kind === 'feature' && target?.om?.kind === 'feature' && source.name !== target.name && !(source.name.match(/\/(safety|measure)$/) && target.name === '@open-marketing/policy')],
  ['policy-pure-gates-only', ({ source, target, names }) => /\/(safety|measure)$/.test(source?.name ?? '') && target?.name === '@open-marketing/policy' && Array.from(names).some(name => !purePolicyExports.has(name))],
  ['core-to-adapter', ({ source, from, to }) => source?.om?.kind === 'feature' && /\/src\//.test(from) && !/\/adapters\//.test(from) && /\/adapters\//.test(to)],
@@ -128,7 +130,9 @@ function manifestViolations({ packages, root }) {
 /** Manifest identity, exports, declarations, and explicit composition ownership. */
 function packageManifestViolations({ pkg, packages, root }) {
  const failures = [];
- if (pkg.om?.kind === 'feature' && (Object.keys(pkg.exports ?? {}).join() !== '.' || pkg.exports['.'].types !== './index.ts')) failures.push(`${pkg.name}: public-entry`);
+ // A feature may add exactly one test-only entry, "./testing" under tests/, for shared backend contract suites.
+ if (pkg.om?.kind === 'feature' && (!['.', '.,./testing'].includes(Object.keys(pkg.exports ?? {}).join()) || pkg.exports['.'].types !== './index.ts'
+  || (pkg.exports['./testing'] && pkg.exports['./testing'].types !== './tests/testing.ts'))) failures.push(`${pkg.name}: public-entry`);
  if (pkg.absolute !== root && !pkg.absolute.startsWith(root + '/')) failures.push(`${pkg.name}: outside-root-symlink`);
  for (const [name, version] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies })) failures.push(...dependencyDeclarationViolations({ pkg, name, version, packages }));
  if (pkg.om?.kind === 'app') {

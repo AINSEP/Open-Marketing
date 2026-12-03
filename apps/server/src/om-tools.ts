@@ -3,6 +3,8 @@ export { toolInputSchema } from './om-tool-schema.js';
 /** One OM catalog and dispatcher. SDK/HTTP adapters share these exact operations. */
 import { z } from 'zod';
 import { buildUiToolDefinitions } from './ui-tools.js';
+import { browserToolDefinitions } from './browser-tools.js';
+import type { BrowserToolBinding } from './browser-tools.js';
 import { conversionSettingsStatusSchema, setConversionSettingsSchema, approvalResponseSchema, approverRefSchema, assistantSettingsSchema, boundedJsonSchema, callContextSchema, generationAllowanceSettingsSchema, idSchema, pageQuerySchema, timeWindowSchema, digestSchema, moneySchema,
     parseBoundary, toolCallSchema, toolDescriptorSchema, toolSearchSchema, addonToolEffectsSchema, neutralCampaignLaunchSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from '@open-marketing/contracts';
 import type { AppError, ApproverRef, ApprovalResponse, CallContext, ClockPort, ConfirmationCard, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
@@ -690,6 +692,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
     if (required.siteGuide) definitions.push(required.siteGuide);
     definitions.push(ownerSettingsDefinition(required), ...mailProviderDefinitions({ readers: required.providerSettings }), ...conversionSettingsDefinitions({ integrations: required.addons?.integrations }), ...assistantDefinitions(required), ...mediaDefinitions({ media: required.services.media }), ...coreDefinitions(required), ...featureDefinitions(required),
         ...buildUiToolDefinitions({ runtime: required.services.ui?.runtime ?? null, frontend: required.services.ui?.frontend }));
+    if (required.services.browser) definitions.push(...await browserToolDefinitions({ context: required.context, browser: required.services.browser }));
     if (!required.addons) return { ok: true, value: definitions };
     const unavailableSources = new Set<string>();
     const dependencies = { ...required.addons, addons: { ...required.addons.addons, async describe(input: Parameters<AddonToolDependencies['addons']['describe']>[0]) {
@@ -809,6 +812,7 @@ export interface OmFeatureServices {
     jobs?: ScopedJobs;
     paidSending?: PaidSendingAllowances;
     measurementGrants?: ReturnType<typeof bindMeasurementGrants>;
+    browser?: BrowserToolBinding;
 }
 
 /** A small schema-bound call to an existing service. The owner identity is projected for named

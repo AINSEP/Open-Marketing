@@ -150,3 +150,24 @@ export function browserRefusal<T>(required: { reason: BrowserRefusal; detail?: s
   const message = ("browser." + required.reason + (required.detail ? ": " + required.detail : "")).slice(0, 1024);
   return { ok: false, error: { code: refusalCode[required.reason], message, retryable: required.reason === "stale_ref" } };
 }
+
+const settingName = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
+const settingText = z.string().min(1).max(256);
+/** One owner-entered backend option, rendered in Settings → Browser. Values are plain strings. */
+export const browserDriverSettingFieldSchema = z.strictObject({ name: settingName, label: settingText, kind: z.enum(["string", "enum"]),
+  values: z.array(z.string().min(1).max(64)).min(1).max(16).optional(), default: z.string().max(1024).optional(),
+  required: z.boolean().optional(), hint: z.string().max(512).optional() })
+  .refine(field => (field.kind === "enum") === (field.values !== undefined), "enum fields need values")
+  .refine(field => field.default === undefined || !field.values || field.values.includes(field.default), "default must be one of values");
+export type BrowserDriverSettingField = z.infer<typeof browserDriverSettingFieldSchema>;
+/** A plugin's browser backend declaration. The module is contained in the package; declaration grants no execution authority.
+ * @example browserDriverDescriptorSchema.safeParse({ id: "example_browser", label: "Example", module: "x/dist/index.mjs", export: "createBrowserBackend", contract: 1, hostPorts: ["openChannel"], settings: { fields: [] } }) */
+export const browserDriverDescriptorSchema = z.strictObject({ id: idSchema, label: settingText,
+  module: z.string().min(1).max(1024).regex(/^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\\:\x00-\x1f]+\.mjs$/), export: z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/),
+  contract: z.literal(1), hostPorts: z.array(z.enum(["openChannel"])).max(4),
+  settings: z.strictObject({ fields: z.array(browserDriverSettingFieldSchema).max(8)
+    .refine(fields => new Set(fields.map(field => field.name)).size === fields.length, "field names must be unique") }) });
+export type BrowserDriverDescriptor = z.infer<typeof browserDriverDescriptorSchema>;
+/** Parse browser declarations alongside other extension fields; sibling keys are accepted and stripped. */
+export const browserManifestExtensionSchema = z.object({ browserDrivers: z.array(browserDriverDescriptorSchema).max(4).optional() });
+export type BrowserManifestExtension = z.infer<typeof browserManifestExtensionSchema>;
