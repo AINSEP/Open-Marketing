@@ -14,8 +14,8 @@ import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
 import { bindAgentPluginJobs, checkDestinationReview, zeroHandoffCampaignHalt } from './agent-plugin-backends.js';
 import type { DestinationReview } from './agent-plugin-backends.js';
-import { toolInputSchema } from '../om-tools.js';
-import type { OmToolDefinition } from '../om-tools.js';
+import { toolInputSchema } from '../om-tool-schema.js';
+import type { OmToolDefinition } from '../om-tool-types.js';
 
 const payloadSchema = z.object({ intent: z.object({ kind: z.literal('create'), campaignId: idSchema }) });
 // Match CampaignJobPort and its memory double: get/claim take a key, finish adds only status.

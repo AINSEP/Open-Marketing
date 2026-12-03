@@ -1,0 +1,55 @@
+import { generationAllowanceSettingsSchema, idSchema, pageQuerySchema } from '@open-marketing/contracts';
+import { resourceId } from '../om-tool-schema.js';
+import { z } from 'zod';
+import { paidSendingAllowanceSchema } from '@open-marketing/safety';
+import { readCard } from '../cli/approval.js';
+import { readApprovals, type OwnerServices } from '../inbound/owner.js';
+import { routes } from '../cli/http.js';
+import { localFailure } from '../composition/local-auth.js';
+import type { OmFeatureServices } from './feature-services.js';
+import { serviceDefinition } from './service-definition.js';
+
+export function safetyReadDefinitions({ services }: { services: OwnerServices }) {
+    const empty = z.strictObject({});
+    const id = z.strictObject({ id: resourceId });
+    return [
+        serviceDefinition({ name: 'om_approvals_list', capability: 'Scoped pending approvals', schema: pageQuerySchema, policy: 'read', ownerRoute: 'approvals', outputSchema: routes.approvals.schema,
+            invoke: ({ context, value: query, signal }) => readApprovals({ context, services, query }, { signal }) }),
+        serviceDefinition({ name: 'om_approvals_get', capability: 'Scoped exact approval', schema: id, policy: 'read', ownerRoute: 'approval', outputSchema: routes.approval.schema,
+            invoke: async ({ context, value, signal }) => {
+                const found = await services.confirmations.get({ context, cardId: value.id }, { signal });
+                if (!found.ok) return found;
+                return found.value ? readCard({ input: found.value }) : localFailure({ code: 'forbidden', message: 'Card unavailable in scope' });
+            } }),
+        serviceDefinition({ name: 'om_allowance_view', capability: 'Generation allowance view', schema: empty, policy: 'read', ownerRoute: 'allowance', outputSchema: routes.allowance.schema,
+            invoke: ({ context, signal }) => services.safety.getGenerationAllowanceView({ context }, { signal }) }),
+    ];
+}
+
+/** Repository-owned safety operations are available in the existing boot. Halt records local
+ * authority first and reports remote pending; it never fabricates an unbound backend stop.
+ */
+export function safetyDefinitions({ services }: { services: OwnerServices }) {
+    const empty = z.strictObject({});
+    const account = z.strictObject({ accountId: idSchema });
+    return [
+        serviceDefinition({ name: 'om_safety_status', capability: 'Safety status', schema: account, policy: 'read',
+            invoke: ({ context, value, signal }) => services.safety.snapshot({ context, ...value }, { signal }) }),
+        serviceDefinition({ name: 'om_allowance_get', capability: 'Generation allowance settings', schema: empty, policy: 'read',
+            invoke: ({ context, signal }) => services.safety.getGenerationAllowance({ context }, { signal }) }),
+        serviceDefinition({ name: 'om_allowance_set', capability: 'Generation allowance setting', schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
+            invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }),
+        serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Local account halt', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
+            invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }),
+    ];
+}
+
+export function paidSendingDefinitions({ services }: { services: Pick<OmFeatureServices, 'paidSending'> }) {
+    if (!services.paidSending) return [];
+    return [
+        serviceDefinition({ name: "om_paid_sending_allowance_get", capability: "Paid-sending allowance get", policy: "read", schema: z.strictObject({}),
+            invoke: ({ context, signal }) => services.paidSending!.get({ context }, { signal }) }),
+        serviceDefinition({ name: "om_paid_sending_allowance_set", capability: "Paid-sending allowance set", policy: "write", ownerOnly: true, schema: paidSendingAllowanceSchema,
+            invoke: ({ context, value: settings, signal }) => services.paidSending!.set({ context, settings }, { signal }) }),
+    ];
+}

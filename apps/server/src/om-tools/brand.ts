@@ -1,0 +1,26 @@
+import { z } from 'zod';
+import { brandKitSchema, brandRevisionSchema, revisionNumberSchema, expectedRevisionSchema, getBrandRevision, getConfirmedBrand, saveBrandDraft, confirmBrandRevision } from '@open-marketing/brand';
+import type { OmFeatureServices } from './feature-services.js';
+import { serviceDefinition } from './service-definition.js';
+
+/** Expose the existing revision service through the shared HTTP/MCP/CLI dispatcher.
+ * Confirmation always needs a fresh owner card; the continuation supplies its real actor.
+ * @complexity O(1) declarations; validation is O(b) for kits capped at 60 KiB, one service call.
+ */
+export function brandDefinitions(required: { brand?: OmFeatureServices['brand'] }) {
+    const brand = required.brand;
+    if (!brand) return [];
+    const revision = revisionNumberSchema;
+    const draft = z.strictObject({ kit: brandKitSchema.refine(kit => Buffer.byteLength(JSON.stringify(kit), 'utf8') <= 60 * 1024, 'Kit exceeds 60 KiB'),
+        expectedRevision: expectedRevisionSchema });
+    return [
+        serviceDefinition({ name: 'om_brand_get', capability: 'Latest or exact brand revision', policy: 'read', schema: z.strictObject({ revision: revision.optional() }), outputSchema: brandRevisionSchema.nullable(),
+            invoke: ({ context, value, signal }) => getBrandRevision({ context, repo: brand.repo, ...value }, { signal }) }),
+        serviceDefinition({ name: 'om_brand_confirmed', capability: 'Last confirmed brand facts and offers', policy: 'read', schema: z.strictObject({}), outputSchema: brandRevisionSchema.nullable(),
+            invoke: ({ context, signal }) => getConfirmedBrand({ context, repo: brand.repo }, { signal }) }),
+        serviceDefinition({ name: 'om_brand_save_draft', capability: 'Save a complete brand draft with the loaded expectedRevision', policy: 'write', schema: draft, outputSchema: brandRevisionSchema,
+            invoke: ({ context, value, signal }) => saveBrandDraft({ ...brand, context, ...value }, { signal }) }),
+        serviceDefinition({ name: 'om_brand_confirm', capability: 'Owner confirmation of the exact current brand draft', policy: 'write', ownerOnly: true, schema: z.strictObject({ revision }), outputSchema: brandRevisionSchema,
+            invoke: ({ context, value, signal }) => confirmBrandRevision({ ...brand, context, ...value }, { signal }) }),
+    ];
+}
