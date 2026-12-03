@@ -15,6 +15,22 @@ export function browserSettingsSuite(required: { name: string; create: () => Pro
       value(await port.set({ context, value: next }));
       expect(value(await port.get({ context }))).toEqual(next);
     });
+    it("stores settings independently for each owner and workspace", async () => {
+      const port = await required.create();
+      const otherOwner = { ...context, scope: { ...context.scope, ownerId: "other-owner" }, principal: { kind: "owner" as const, ownerId: "other-owner" } };
+      const otherWorkspace = { ...context, scope: { ...context.scope, workspaceId: "other-workspace" } };
+      const defaults = { backendPluginId: null, sites: {}, stopped: false };
+      const next = { backendPluginId: "browser-playwright", sites: { "https://a.example": "read" as const }, stopped: true };
+      value(await port.set({ context, value: next }));
+      expect(value(await port.get({ context: otherOwner }))).toEqual(defaults);
+      expect(value(await port.get({ context: otherWorkspace }))).toEqual(defaults);
+
+      const workspaceSettings = { ...defaults, sites: { "https://b.example": "block" as const } };
+      value(await port.set({ context: otherWorkspace, value: workspaceSettings }));
+      expect(value(await port.get({ context: otherWorkspace }))).toEqual(workspaceSettings);
+      expect(value(await port.get({ context }))).toEqual(next);
+      expect(value(await port.get({ context: otherOwner }))).toEqual(defaults);
+    });
     it("rejects more than 500 site rules and keeps the old value", async () => {
       const port = await required.create();
       const sites = Object.fromEntries(Array.from({ length: 501 }, (_, i) => ["https://s" + i + ".example", "block" as const]));

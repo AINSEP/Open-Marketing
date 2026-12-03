@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { canonicalJson } from "@jini-ai/core/records";
 import type { BrowserCapabilities, BrowserElement, CallContext, Outcome } from "@open-marketing/contracts";
 import { createBrowserService, createMemoryBrowserDriver, createMemoryBrowserSettings } from "../index.js";
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings, FakePage } from "../index.js";
@@ -50,7 +52,7 @@ export function setup(optional: { settings?: Partial<BrowserSettings>; capabilit
   const backends: BrowserBackendsPort = { async resolve(input) {
     return input.backendId === "memory" ? { ok: true, value: driver } : { ok: false, error: { code: "unavailable", message: "no such backend", retryable: false } };
   } };
-  const service = createBrowserService({ backends, settings, audit, files, digest: ({ value: v }) => "d" + JSON.stringify(v).length });
+  const service = createBrowserService({ backends, settings, audit, files, digest: input => createHash("sha256").update(canonicalJson(input)).digest("hex") });
   async function openTab(input: { url?: string; ctx?: CallContext } = {}): Promise<string> {
     const listed = value(await service.tabs({ context: input.ctx ?? agentContext, request: { op: "open", url: input.url ?? composeUrl } }));
     return listed.tabs[listed.tabs.length - 1]!.tabId;

@@ -1,4 +1,4 @@
-/** One OM storage contract suite; Jini's own repositories are not retested here. */
+/** Shared storage contract for the OM ports and the Jini repository behavior OM relies on. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SqlSession } from "@open-marketing/contracts";
 import type { Fixture } from "./fixtures.js";
@@ -7,7 +7,7 @@ import { context, otherContext, publication, receipt } from "./fixtures.js";
 /** Assert immutable snapshots, replay identities, rollback and isolation against both adapters.
  * @example formsStorageSuite({ name: "SQLite", create: () => createFixture({ kind: "sql" }) }); */
 export function formsStorageSuite(required: { name: string; create: () => Fixture }): void {
-  describe(`${required.name} OM publication/receipt ports`, () => {
+  describe(`${required.name} forms storage ports`, () => {
     let fixture: Fixture;
     beforeEach(async () => { fixture = required.create(); await fixture.prepare({ publication: publication(), receipt }); });
     afterEach(() => fixture.close());
@@ -15,6 +15,31 @@ export function formsStorageSuite(required: { name: string; create: () => Fixtur
     const appendReceipt = (input: { receipt?: typeof receipt } = {}) => fixture.unitOfWork.transaction({ work: ({ session }) => fixture.receipts.append({ context, receipt: input.receipt ?? receipt, session }) });
     const readReceipt = () => fixture.unitOfWork.transaction({ work: ({ session }) => fixture.receipts.find({ context, ...receipt, session }) });
 
+    it("finds a published definition by ID and slug only in its workspace", async () => {
+      const published = publication();
+      expect(await append({ publication: published })).toMatchObject({ ok: true });
+      const { workspaceId } = context.scope;
+      const { formDefinitionId: id, slug } = published;
+      expect(await fixture.definitions.findById({ workspaceId, id })).toMatchObject({ workspaceId, id, slug, status: "active" });
+      expect(await fixture.definitions.findBySlug({ workspaceId, slug })).toMatchObject({ workspaceId, id, slug, status: "active" });
+      expect(await fixture.definitions.findById({ workspaceId: otherContext.scope.workspaceId, id })).toBeNull();
+      expect(await fixture.definitions.findBySlug({ workspaceId: otherContext.scope.workspaceId, slug })).toBeNull();
+    });
+    it("hides erased and foreign submissions from point reads and pages", async () => {
+      const published = publication();
+      const live = { ...receipt, submissionId: "submission-two", jobId: "job-two" };
+      await fixture.prepare({ publication: published, receipt: live });
+      const { workspaceId } = context.scope;
+      const page = { workspaceId, formDefinitionId: published.formDefinitionId, limit: 10 };
+      expect(await fixture.submissions.findById({ workspaceId, id: receipt.submissionId })).toMatchObject({ id: receipt.submissionId });
+
+      await fixture.erase({ submissionId: receipt.submissionId });
+
+      expect(await fixture.submissions.findById({ workspaceId, id: receipt.submissionId })).toBeNull();
+      expect((await fixture.submissions.listByDefinition(page)).items.map(item => item.id)).toEqual([live.submissionId]);
+      expect(await fixture.submissions.findById({ workspaceId: otherContext.scope.workspaceId, id: live.submissionId })).toBeNull();
+      expect((await fixture.submissions.listByDefinition({ ...page, workspaceId: otherContext.scope.workspaceId })).items).toEqual([]);
+    });
     it("acceptance receipt is scoped, immutable, rollback-safe and retained after idempotent purge", async () => {
       await append(); await appendReceipt();
       const accepted = { submissionId: receipt.submissionId, publicationId: receipt.publicationId, subjectId: "subject-one", acceptedAt: 123 };
