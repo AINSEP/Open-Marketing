@@ -364,7 +364,10 @@ it.each(['failed', 'draft', 'queued', 'cancelled', 'foreign', 'stale', 'unrelate
     } else {
       await screen.findByText('Final reply in the original chat');
       if (outcome === 'draft') fireEvent.change(screen.getByPlaceholderText('Ask the assistant to do something…'), { target: { value: 'Keep drafting here' } });
-      if (outcome === 'queued') await submitDraft({ text: 'Keep this follow-up here', user });
+      if (outcome === 'queued') {
+        await submitDraft({ text: 'Keep this follow-up here', user });
+        expect((await screen.findByTestId('chat-pane-queued')).textContent).toContain('Keep this follow-up here');
+      }
       await act(async () => { f.end.resolve(); f.load.resolve(); });
       expect(f.host.props.session.getSnapshot().messages).toContainEqual(expect.objectContaining({ text: 'Final reply in the original chat' }));
     }

@@ -13,7 +13,7 @@ import type { StudioScreen } from "@open-marketing/contracts";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
 import { runtimeSettings } from './runtime-selection.js';
-import { navigationTarget } from './conversation-navigation.js';
+import { retainConversationNavigation, type ConversationNavigation } from './conversation-navigation.js';
 import type { AssistantProvider } from '@open-marketing/contracts';
 
 export interface ChatState {
@@ -55,7 +55,6 @@ export interface ChatSession {
   refresh(required?: { rescan?: boolean }): Promise<void>;
   selectConversation(required: { conversationId: string }): Promise<void>;
   bindConversationPane(required: { canSwitch(): boolean }): () => void;
-  noteQueuedInput(): void;
   newConversation(): Promise<void>;
   searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
   renameConversation(required: { conversationId: string; title: string }): Promise<void>;
@@ -69,7 +68,7 @@ export interface ChatSession {
   dispose(): void;
 }
 type RuntimeSelection = { provider: AssistantProvider; model: string; effort?: string } | { provider?: never; model?: never; effort: string };
-interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: { handled: Set<string>; target?: string } }
+interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation }
 interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
 const reattachObservationMs = 3600000;
@@ -152,7 +151,6 @@ export function createChatSession(required: Dependencies): ChatSession {
   let sample = false;
   let historyController: AbortController | null = null;
   let paneCanSwitch: (() => boolean) | undefined;
-  let ownerQueued = false;
   let historyListController: AbortController | null = null;
   let settingsController: AbortController | null = null;
   const listeners = new Set<() => void>();
@@ -220,8 +218,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       }
       case "tool_requested": update({ tools: [...state.tools.filter(tool => tool.operationId !== payload.call.operationId), { operationId: payload.call.operationId, name: payload.call.name, status: 'running' as const }].slice(-100) }); return;
       case "tool_result": {
-        const navigation = input.run.navigation;
-        if (navigation) navigation.target = navigationTarget({ payload, tools: state.tools, handled: navigation.handled }) ?? navigation.target;
+        retainConversationNavigation({ payload, tools: state.tools, navigation: input.run.navigation });
         update({ tools: state.tools.map(tool => tool.operationId === payload.operationId ? { ...tool, status: payload.result.status } : tool) }); return;
       }
       case "confirmation_resolved": update({ cards: state.cards.filter(card => card.cardId !== payload.cardId),
@@ -295,7 +292,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (state.status !== 'complete' || !conversationId || conversationId === state.conversationId) return;
     await selectConversation({ conversationId }, { canCommit: () => lastRun === run && state.status === 'complete'
       && run.frontendSessionId === required.frontendSessionId?.() && run.receipt.expiresAt > required.runtime.clock.now({})
-      && !ownerQueued && paneCanSwitch?.() === true });
+      && paneCanSwitch?.() === true });
   }
   /** History and inventory settle independently. Each refresh supersedes its own earlier read. */
   async function refresh(input: { rescan?: boolean } = {}): Promise<void> {
@@ -437,7 +434,6 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!message.ok) { secureFailure({ message: message.error.message }); return null; }
     display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
     historyController?.abort(); frontendRun = null;
-    ownerQueued = false;
     frontendCardIds.clear();
     update({ messages: mergeMessage({ messages: state.messages, message: { ...message.value, attachments: input.attachments } }), mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…" });
     return requestStart({ message: message.value, attachments: input.attachments }, { watchText: input.watchText ?? text });
@@ -653,7 +649,6 @@ export function createChatSession(required: Dependencies): ChatSession {
       paneCanSwitch = canSwitch;
       return () => { if (paneCanSwitch === canSwitch) paneCanSwitch = undefined; };
     },
-    noteQueuedInput() { ownerQueued = true; },
     async selectConversation(input) {
       if (!isActive({ status: state.status })) supersedeNavigation();
       await selectConversation(input);

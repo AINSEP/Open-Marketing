@@ -15,7 +15,7 @@ import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addo
 import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
-import { buildOmToolDefinitions, createOmTools, savedResultsToolName, toolInputSchema } from '../om-tools.js';
+import { buildOmToolDefinitions, createOmTools, savedResultsDefinition, savedResultsToolName, toolInputSchema } from '../om-tools.js';
 import { runOmSiteGuide, siteGuideInputSchema } from '../site-guide.js';
 import type { OmTools, OmToolDefinition } from '../om-tools.js';
 import type { YamlReaderPort } from '@jini-ai/agentic/skills/install';
@@ -433,6 +433,8 @@ export async function bootServer(required: {
             invoke: input => runOmSiteGuide({ ...input, catalog: siteGuideCatalog, tools: resources.tools!, ids: required.ids, definitions, authorize }, { signal: input.signal }),
         };
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
+                // Saved results require only persisted reporting data, even while discovery is in flight.
+                if (input.name === savedResultsToolName) return { ok: true, value: [savedResultsDefinition({ reporting })] };
                 if (services.browser && isBrowserControl(input))
                     return { ok: true, value: await browserToolDefinitions({ ...input, browser: services.browser }) };
                 const base = await buildOmToolDefinitions({ ...input, services, siteGuide,
@@ -440,7 +442,7 @@ export async function bootServer(required: {
                     chartProviders: resources.addons?.listChartProviders,
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer,
                         packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunZip: persistence.hasRunZip } : undefined });
-                if (!base.ok || input.name === savedResultsToolName) return base;
+                if (!base.ok) return base;
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
