@@ -537,9 +537,32 @@ it('deletes a completed chat after upgrading while retaining its scoped run even
         expect(f.native.pragma('foreign_key_check')).toEqual([]);
     } finally { await f.close(); }
 });
+/** The retained route must return the same exact review as the generic catalog. */
+function attachMediaCatalog(f: Awaited<ReturnType<typeof attachmentRunFixture>>) {
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media } }) });
+    f.services.tools = tools;
+    f.services.ui = { runtime: { clock: f.clock, ids: f.ids } };
+    return tools;
+}
+async function approveTrash({ f, id }: { f: Awaited<ReturnType<typeof attachmentRunFixture>>; id: string }) {
+    const path = '/api/media/' + id + '/trash';
+    const response = await f.post({ path, body: {} });
+    expect(response.status).toBe(200);
+    const pending = (await response.json()).value;
+    expect(pending).toMatchObject({ status: 'pending', cardId: expect.any(String) });
+    const trashed = await f.get({ path: '/api/media?status=trashed' });
+    expect((await trashed.json()).value.items).not.toContainEqual(expect.objectContaining({ id }));
+    const card = value({ result: await f.services.tools!.card({ context: f.context, operationId: pending.operationId }) })!;
+    expect(card.arguments).toMatchObject({ tool: 'om_media_trash', input: { assetId: id } });
+    expect((await f.post({ path: '/api/safety/approvals/' + card.cardId + '/answer',
+        body: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).status).toBe(200);
+}
+
 it('lets the owner browse, edit, trash, restore and delete media over HTTP', async () => {
     const f = await attachmentRunFixture();
     f.services.mediaLibrary = f.media;
+    const tools = attachMediaCatalog(f);
     const headers = { authorization: 'Bearer ' + f.token };
     const get = ({ path }: { path: string }) => fetch(f.origin + path, { headers });
     const id = f.asset.id;
@@ -558,16 +581,16 @@ it('lets the owner browse, edit, trash, restore and delete media over HTTP', asy
         const details = { title: 'Renamed', alt: 'Alt', caption: '', credit: '' };
         expect(await (await f.post({ path: '/api/media/' + id + '/details', body: details })).json()).toMatchObject({ ok: true, value: { title: 'Renamed', alt: 'Alt' } });
         expect((await f.post({ path: '/api/media/' + id + '/details', body: { ...details, title: ' ' } })).status).toBe(400);
-        expect(await (await f.post({ path: '/api/media/' + id + '/trash', body: {} })).json()).toMatchObject({ ok: true, value: { status: 'trashed' } });
+        await approveTrash({ f, id });
         expect((await get({ path: '/api/media/' + id + '/content' })).status).toBe(200);
         expect((await (await get({ path: '/api/media?status=trashed' })).json() as { value: { items: { id: string }[] } }).value.items.map(item => item.id)).toEqual([id]);
         expect(await (await f.post({ path: '/api/media/' + id + '/restore', body: {} })).json()).toMatchObject({ ok: true, value: { status: 'active' } });
         expect((await f.post({ path: '/api/media/' + id + '/purge', body: {} })).status).not.toBe(200);
-        await f.post({ path: '/api/media/' + id + '/trash', body: {} });
+        await approveTrash({ f, id });
         expect(await (await f.post({ path: '/api/media/' + id + '/purge', body: {} })).json()).toEqual({ ok: true, value: { purged: true } });
         expect((await get({ path: '/api/media/' + id + '/content' })).status).toBe(404);
         expect((await f.post({ path: '/api/media/' + id + '/unknown', body: {} })).status).toBe(400);
-    } finally { await f.close(); }
+    } finally { await tools.dispose({}); await f.close(); }
 });
 
 it('rejects missing/foreign attachments and partial-invalid batches before acceptance or launch', async () => {
@@ -779,7 +802,8 @@ it('reopens original PDF bytes from persisted media and confines extracted text 
             expect(new Uint8Array(await saved.arrayBuffer())).toEqual(bytes);
         } finally { reopened.close(); }
         f.services.mediaLibrary = f.media;
-        await f.post({ path: '/api/media/' + ref.path + '/trash', body: {} });
+        const mediaTools = attachMediaCatalog(f);
+        try { await approveTrash({ f, id: ref.path }); } finally { await mediaTools.dispose({}); }
         await f.post({ path: '/api/media/' + ref.path + '/purge', body: {} });
         expect((await f.get({ path: '/api/media/' + ref.path + '/content' })).status).toBe(404);
         expect(JSON.stringify(f.events)).not.toContain(marker);

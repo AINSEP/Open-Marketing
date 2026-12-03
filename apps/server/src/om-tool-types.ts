@@ -15,6 +15,7 @@ export interface OmTools {
     list(required: { context: CallContext; query?: string; limit: number }): Promise<Outcome<readonly ToolDescriptor[]>>;
     describe(required: { context: CallContext; name: string }): Promise<Outcome<ToolDescriptor>>;
     dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;
+    resumeWatch?(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;
     operation(required: { context: CallContext; operationId: string }): Promise<Outcome<ToolOperation>>;
     card(required: { context: CallContext; operationId: string }): Promise<Outcome<ConfirmationCard | null>>;
     answer(required: { context: CallContext; response: ApprovalResponse; approver: ApproverRef }): Promise<Outcome<void>>;

@@ -1,8 +1,10 @@
 import { useT } from '@jini-ai/ui';
+import { agentHandleSegment } from '@jini-ai/core/agent-handles';
 import type { ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { Lightbox } from '@jini-ai/ui/admin-widgets';
 import '@jini-ai/ui/styles/lightbox.css';
+import { ApprovalCard } from '../../../features/approve/index.js';
 import { PageTabs } from '../../../shared/ui/index.js';
 import { useMediaLibrary, useLocalizedMediaLightbox } from './MediaLibrary.hooks.js';
 import type { MediaLibraryModel, MediaLibraryProps, MediaRow, useModalDialog } from './MediaLibrary.hooks.js';
@@ -25,6 +27,12 @@ export function MediaLibrary(props: MediaLibraryProps) {
       { id: 'library', label: t("Library"), icon: <RemixIcon name="image-line" />, content: <MediaGrid page={page} rows={page.rows.active} total={page.totals.active} more={page.more.active} scope="library" /> },
       { id: 'trash', label: t("Trash"), icon: <RemixIcon name="delete-bin-line" />, content: <MediaGrid page={page} rows={page.rows.trashed} total={page.totals.trashed} more={page.more.trashed} scope="trash" /> },
     ]} />
+    {page.review.card && <section className="canvas-card">
+      {page.review.item && <><img width={96} src={props.api.media.contentUrl({ id: page.review.item.id })} alt={page.review.item.alt} /><p>{page.review.item.title}</p></>}
+      <p>{t('You can restore this item from Trash.')}</p>
+      <ApprovalCard key={page.review.card.cardId} card={page.review.card} api={props.api} runtime={props.runtime} sample={false}
+        humanOnly allowLabel={t('Move to trash')} onDecision={page.review.decided} />
+    </section>}
     <MediaViewer page={page} />
     <MediaEditor page={page} />
     <MediaPurge page={page} />
@@ -43,21 +51,21 @@ function renderCard(row: MediaRow) { return <MediaCard key={row.item.id} row={ro
 function MediaCard({ row }: { row: MediaRow }) {
   const t = useT();
   return <li className="media-card">
-    <button type="button" className="media-thumb" onClick={row.open} aria-label={t('View {title}', { title: row.item.title })} data-agent-element={'media-open-' + row.item.id}><img src={row.url} alt={row.item.alt} loading="lazy" /></button>
+    <button type="button" className="media-thumb" onClick={row.open} aria-label={t('View {title}', { title: row.item.title })} data-agent-element={'media-open-' + agentHandleSegment({ value: row.item.id })}><img src={row.url} alt={row.item.alt} loading="lazy" /></button>
     <div className="media-card-body">
       <span className="media-title">{row.item.title}</span>
       <small className="muted">{row.facts}</small>
     </div>
-    <div className="media-card-actions"><MediaActions row={row} /></div>
+    <div className="media-card-actions"><MediaActions row={row} primary /></div>
   </li>;
 }
 /** Icon-only controls, so each has a tooltip. Trashed images offer restore and delete. */
-function MediaActions({ row }: { row: MediaRow }) {
+function MediaActions({ row, primary }: { row: MediaRow; primary?: boolean }) {
   const t = useT();
   const id = row.item.id;
   return row.item.status === 'active' ? <>
     <button type="button" className="media-icon" onClick={row.edit} disabled={row.busy} aria-label={t('Edit details of {title}', { title: row.item.title })} title={t("Edit details")} data-agent-element={'media-edit-' + id}><RemixIcon name="edit-line" size={16} /></button>
-    <button type="button" className="media-icon" onClick={row.trash} disabled={row.busy} aria-label={t('Move {title} to trash', { title: row.item.title })} title={t("Move to trash")} data-agent-element={'media-trash-' + id}><RemixIcon name="delete-bin-line" size={16} /></button>
+    <button type="button" className="media-icon" onClick={row.trash} disabled={row.trashDisabled} data-watch-submit={primary ? id : undefined} aria-label={t('Move {title} to trash', { title: row.item.title })} title={t("Move to trash")} data-agent-element={'media-trash-' + id}><RemixIcon name="delete-bin-line" size={16} /></button>
   </> : <>
     <button type="button" className="media-icon" onClick={row.restore} disabled={row.busy} aria-label={t('Restore {title}', { title: row.item.title })} title={t("Restore")} data-agent-element={'media-restore-' + id}><RemixIcon name="arrow-go-back-line" size={16} /></button>
     <button type="button" className="media-icon" onClick={row.purge} disabled={row.busy} aria-label={t('Delete {title} forever', { title: row.item.title })} title={t("Delete forever")} data-agent-element={'media-purge-' + id}><RemixIcon name="delete-bin-2-line" size={16} /></button>

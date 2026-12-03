@@ -6,7 +6,7 @@ import type { MediaItem } from '@open-marketing/contracts';
 import { MediaLibrary } from '../src/widgets/workspace-canvas/ui/MediaLibrary.js';
 import { matchingMedia, mediaFacts } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
 import type { MediaLibraryProps } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
-import { createSampleStudioApi } from '../src/shared/api/index.js';
+import { createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
 beforeEach(() => { window.history.replaceState(null, '', '#media-library?tab=library'); });
@@ -24,13 +24,20 @@ function host(required: { items: MediaItem[] }) {
     list: vi.fn(async (input: { status: MediaItem['status'] }) => ({ ok: true as const, value: { items: store.items.filter(entry => entry.status === input.status), cursor: null } })),
     contentUrl: (input: { id: string }) => '/api/media/' + input.id + '/content',
     saveDetails: vi.fn(async (input: { id: string; details: Partial<MediaItem> }) => change({ id: input.id, patch: input.details })),
-    trash: vi.fn(async (input: { id: string }) => change({ id: input.id, patch: { status: 'trashed' } })),
     restore: vi.fn(async (input: { id: string }) => change({ id: input.id, patch: { status: 'active' } })),
     purge: vi.fn(async (input: { id: string }) => { store.items = store.items.filter(entry => entry.id !== input.id); return { ok: true as const, value: { purged: true as const } }; }),
   };
   const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: { path: 'new', name: input.file.name, kind: 'image' as const, size: input.file.size } }));
-  const props: MediaLibraryProps = { api: { ...createSampleStudioApi({ runtime }), media, attachments: { upload } }, runtime };
-  return { props, media, upload };
+  const completed = new Map<string, MediaItem>();
+  const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async ({ call }) => {
+    const { assetId } = call.input as { assetId: string };
+    const { value } = change({ id: assetId, patch: { status: 'trashed' } });
+    completed.set(call.operationId, value);
+    return { ok: true, value: { status: 'completed', output: value } };
+  });
+  const props: MediaLibraryProps = { api: { ...createSampleStudioApi({ runtime }), media, attachments: { upload }, tool,
+    async operation({ operationId }) { return { ok: true, value: { status: 'completed', operationId, output: completed.get(operationId)! } }; } }, runtime };
+  return { props, media, tool, upload };
 }
 const control = ({ name }: { name: string }) => document.querySelector<HTMLElement>('[data-agent-element="' + name + '"]')!;
 
@@ -59,7 +66,7 @@ it('moves a picture to trash and back, and deletes only after asking', async () 
   await waitFor(() => expect(control({ name: 'media-trash-a' })).toBeTruthy());
   fireEvent.click(control({ name: 'media-trash-a' }));
   await waitFor(() => expect(control({ name: 'media-restore-a' })).toBeTruthy());
-  expect(fixture.media.trash).toHaveBeenCalledWith({ id: 'a' });
+  expect(fixture.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_media_trash', input: { assetId: 'a' } }) }));
   fireEvent.click(control({ name: 'media-restore-a' }));
   await waitFor(() => expect(control({ name: 'media-trash-a' })).toBeTruthy());
   fireEvent.click(control({ name: 'media-trash-a' }));

@@ -454,7 +454,7 @@ export async function bootServer(required: {
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         resources.tools = createOmTools({ store: createSqlToolOperationStore({ unit: database.unit }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, authorize, definitions });
+            confirmations: resources.confirmations, authorize, definitions, watch: resources.frontend.watch });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });

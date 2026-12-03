@@ -15,7 +15,7 @@ import { runDeadlineMs } from '../run-limits.js';
 import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
-import type { AssistantRunRequest } from '@open-marketing/contracts';
+import type { AssistantRunRequest, StudioScreen } from '@open-marketing/contracts';
 
 type RunPage = z.infer<typeof routes.runEvents.schema>;
 type RunStatus = RunPage['status'];
@@ -339,7 +339,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
     }
 
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
-    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[] }): ReturnType<OwnerRunPort['start']> {
+    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen }): ReturnType<OwnerRunPort['start']> {
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: required.ids.next({}), agentInstanceId: instanceId,
             scope: structuredClone(input.context.scope), conversationId: input.conversationId, runId: input.runId,
             capabilities: input.mode === 'sandbox' ? ['context', 'events'] : ['context', 'events', input.mode, 'tools'],
@@ -352,7 +352,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const started = await client!.start({ protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
-            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds });
+            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined });
         if (!started.ok || started.value.runId !== input.runId) {
             await terminate({ run, status: 'interrupted' });
             return failure({ code: 'unavailable', message: 'Agent start failed; no automatic retry' });
@@ -368,10 +368,10 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             const capacity = releaseFinishedRun({ runs, tokens });
             if (!capacity.ok) return capacity;
             if (required.persistence) {
-                const { frontendSessionId, frontendBindToken } = options;
+                const { frontendSessionId, frontendBindToken, watch, screen } = options;
                 const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
                 return required.persistence.start({ context, prompt, conversationId: options.conversationId, attachments: options.attachments,
-                    launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds }) });
+                    launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen }) });
             }
             if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
             return begin({ context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + runDeadlineMs });

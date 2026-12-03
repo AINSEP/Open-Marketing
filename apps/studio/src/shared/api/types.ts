@@ -1,5 +1,5 @@
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
-import type { Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAcknowledgement, ToolCall, ToolResult, MailProviderSettings } from '@open-marketing/contracts';
+import type { Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAcknowledgement, StudioScreen, ToolCall, ToolResult, MailProviderSettings } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
 import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState } from '@open-marketing/contracts';
@@ -52,7 +52,7 @@ export interface StudioApiPort {
   browserBackend?(required: { pluginId: string; signal?: AbortSignal }): Promise<Outcome<BrowserBackendForm>>;
   browserCommand?(required: { command: BrowserCommand; signal?: AbortSignal }): Promise<Outcome<null>>;
   recentEvents?(required: { signal?: AbortSignal }): Promise<Outcome<{ items: CaptureEvent[] }>>;
-  tool?(required: { call: ToolCall; signal?: AbortSignal; trace?: StudioTrace; runId?: string; frontendSessionId?: string }): Promise<Outcome<ToolResult>>;
+  tool?(required: { call: ToolCall; signal?: AbortSignal; trace?: StudioTrace; runId?: string; frontendSessionId?: string; watchToken?: string }): Promise<Outcome<ToolResult>>;
   operation?(required: { operationId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import("@open-marketing/contracts").ToolOperation>>;
   approvalCard?(required: { cardId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConfirmationCard>>;
   /** Direct owner acknowledgement; the server supplies approver identity. */
@@ -91,11 +91,10 @@ export interface StudioApiPort {
     list(required: { status: MediaItem['status']; cursor?: string; signal?: AbortSignal }): Promise<Outcome<MediaPage>>;
     contentUrl(required: { id: string }): string;
     saveDetails(required: { id: string; details: MediaDetails }): Promise<Outcome<MediaItem>>;
-    trash(required: { id: string }): Promise<Outcome<MediaItem>>;
     restore(required: { id: string }): Promise<Outcome<MediaItem>>;
     purge(required: { id: string }): Promise<Outcome<{ purged: true }>>;
   };
-  start(required: { message: ChatMessage; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[] }): Promise<StudioStartResult>;
+  start(required: { message: ChatMessage; attachments?: ChatAttachmentRef[]; signal: AbortSignal; trace?: StudioTrace; conversationId?: string; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen }): Promise<StudioStartResult>;
   /** Validated cursor scan of the existing endpoint; no run is started. */
   runStatus?(required: { runId: string; after?: number; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ runId: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; usage?: import('@open-marketing/contracts').AssistantUsage }>>;
   events(required: { runId: string; after: number; signal: AbortSignal; trace?: StudioTrace }): AsyncIterable<RunEventDelivery>;

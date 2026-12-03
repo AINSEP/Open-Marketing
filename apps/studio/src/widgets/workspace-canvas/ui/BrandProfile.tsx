@@ -20,7 +20,7 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
   const brand = useBrandProfile(props);
   return <section className="canvas-card brand-profile" aria-label={t("Brand profile")}>
     <div className="canvas-card-body">
-      <div className="section-heading"><button type="button" onClick={brand.refresh} disabled={brand.busy}>{t("Refresh")}</button></div>
+      <div className="section-heading"><button type="button" onClick={brand.refresh} disabled={brand.busy || !!brand.watchedCard}>{t("Refresh")}</button></div>
       <section aria-label={t("Latest brand revision")}><h3>{t("Latest revision")}</h3><p>{brand.latest ? t('Revision {revision} · {status} · {date}', { revision: numbers.format(brand.latest.revision), status: t(brand.latest.status === 'draft' ? 'draft' : 'confirmed'), date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(brand.latest.at) }) : t('No revision loaded')}</p></section>
       <section aria-label={t("Confirmed brand revision")}><h3>{t("Confirmed revision")}</h3><p>{brand.confirmed ? t('Revision {revision} · {name}', { revision: numbers.format(brand.confirmed.revision), name: brand.confirmed.kit.business.name }) : t('No confirmed profile')}</p>
         {brand.confirmed && <details><summary>{t("Confirmed facts and guidance")}</summary><pre>{JSON.stringify(brand.confirmed.kit, null, 2)}</pre></details>}
@@ -35,12 +35,14 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
             {brand.offers.map(renderOffer)}
             <button type="button" data-agent-element="brand-add-offer" data-agent-role="button" onClick={brand.addOffer} disabled={brand.offers.length >= 20}>{t("Add offer")}</button>
           </fieldset>
-          <button type="submit">{t("Save draft")}</button>
+          {!brand.watchedCard && <button type="submit" data-watch-submit="brand">{t("Save draft")}</button>}
           {brand.latest?.status === 'draft' && <button type="button" onClick={brand.confirm}>{t('Confirm revision {revision}', { revision: numbers.format(brand.latest.revision) })}</button>}
         </fieldset>
+        {brand.watchedCard && <ApprovalCard key={brand.watchedCard.cardId} card={brand.watchedCard} api={props.api} runtime={props.runtime}
+        sample={false} humanOnly allowLabel={t('Save draft')} onDecision={brand.onWatchDecision} />}
       </form>
       <details><summary>{t("Colours, fonts and asset references (read-only)")}</summary><pre>{brand.visualDetails}</pre></details>
-      {brand.card && <ApprovalCard key={brand.card.cardId} card={brand.card} api={props.api} runtime={props.runtime} sample={false} />}
+      {brand.card && <ApprovalCard key={brand.card.cardId} card={brand.card} api={props.api} runtime={props.runtime} sample={false} humanOnly={brand.card.arguments.tool === 'om_brand_save_draft'} />}
       {brand.error && <p role="alert">{brand.error}</p>}
       <p role="status">{brand.notice}</p>
       <p>{t("Ask the assistant to draft copy variants from the confirmed profile.")}</p>

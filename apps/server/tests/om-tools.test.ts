@@ -14,14 +14,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import { parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema, watchCapability } from '@open-marketing/contracts';
 import type { ApprovalResponse, CallContext, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange, createMemorySafetyRepo, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
 import { createLeadsService, createMemoryLeadsRepo } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import { buildOmToolDefinitions, createOmTools, discoveryTools, toolInputSchema, toolPolicy } from '../src/om-tools.js';
 import type { EffectRequest, PlatformLimitEvidence } from '@open-marketing/safety';
-import type { OmFeatureServices, OmToolDefinition } from '../src/om-tools.js';
+import type { OmFeatureServices, OmToolDefinition, OmTools } from '../src/om-tools.js';
 import { handleIntegrationRequest } from '../src/inbound/integrations.js';
 import type { Integrations } from '../src/integrations.js';
 import { routes } from '../src/cli/http.js';
@@ -57,7 +57,7 @@ function value<T>(required: { result: Outcome<T> }): T {
     if (!required.result.ok) throw new Error(required.result.error.message);
     return required.result.value;
 }
-function fixture(_required: Record<string, never>) {
+function fixture(required: { watch?: Parameters<typeof createOmTools>[0]['watch'] }) {
     let now = 1000; let sequence = 0; let active = true; let revision = '1'; let enabled = true;
     const clock = { now: () => now }; const ids = { next: () => 'id-' + ++sequence }; const observer = { observe() {} };
     const audit = answerAudit();
@@ -73,7 +73,7 @@ function fixture(_required: Record<string, never>) {
         parse: input => parseBoundary({ schema, input: input.input }),
         async invoke(input) { effects.push(input.input); contexts.push(input.context); return { ok: true, value: { saved: (input.input as { value: number }).value } }; } };
     const services: OwnerServices & OmFeatureServices = { approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, confirmations, safety: createMemorySafetyRepo({ clock, ids, ownerTimezone: 'UTC' }), campaigns: createMemoryCampaignRepo({}) };
-    const tools = createOmTools({ clock, observer, confirmations,
+    const tools = createOmTools({ clock, observer, confirmations, watch: required.watch,
         authorize: input => (active || input.context.principal.kind === 'owner') && input.context.scope.workspaceId === owner.scope.workspaceId && input.context.scope.ownerId === owner.scope.ownerId
             ? { ok: true, value: undefined } : { ok: false, error: { code: 'expired', message: 'Fixture revoked', retryable: false } },
         async definitions() { return { ok: true, value: enabled ? [{ ...definition, revision }] : [] }; } });
@@ -1314,7 +1314,7 @@ it('authenticates acknowledgement identity before passing it to the frontend hos
 });
 
 /** Shared relay cases exercise its direct port and the actual owner HTTP translation. */
-async function frontendFixture(required: { throughHttp: boolean; disconnected?(input: { context: CallContext; runId: string }): Promise<void> }) {
+async function frontendFixture(required: { throughHttp: boolean; watch?: boolean; disconnected?(input: { context: CallContext; runId: string }): Promise<void> }) {
     const f = fixture({}); let live = true; let timerId = 0;
     const timers = new Map<number, { delayMs: number; callback(): void }>();
     const relay = createFrontendSessions({ clock: f.clock, ids: f.ids, randomToken: () => 'fixture-bind-' + f.ids.next(),
@@ -1328,7 +1328,7 @@ async function frontendFixture(required: { throughHttp: boolean; disconnected?(i
         return required.throughHttp ? handleOwnerRequest(args) : relay.handle(args);
     };
     const disconnect = new AbortController();
-    const attached = await request({ method: 'GET', path: '/api/frontend-sessions/stream', query: { capabilities: 'page.find_elements,page.navigate,page.click' }, signal: disconnect.signal });
+    const attached = await request({ method: 'GET', path: '/api/frontend-sessions/stream', query: { capabilities: 'page.find_elements,page.navigate,page.click' + (required.watch ? ',' + watchCapability : '') }, signal: disconnect.signal });
     const stream = attached.stream!.chunks[Symbol.asyncIterator]();
     const next = async () => {
         const chunk = await stream.next();
@@ -1337,7 +1337,7 @@ async function frontendFixture(required: { throughHttp: boolean; disconnected?(i
     };
     const attachment = await next();
     const bind = (input: { token?: string; context?: CallContext; runId?: string } = {}) => relay.bindRun({ context: input.context ?? agent,
-        runId: input.runId ?? 'run', expiresAt: 301000, frontendSessionId: attachment.sessionId, frontendBindToken: input.token ?? attachment.bindToken });
+        runId: input.runId ?? 'run', expiresAt: 301000, frontendSessionId: attachment.sessionId, frontendBindToken: input.token ?? attachment.bindToken, watch: required.watch });
     const bound = bind(); if (!bound.ok) throw new Error(bound.error.message); await next();
     return { ...f, relay, request, next, attachment, bind, timers, disconnect, stream: attached.stream!,
         async revoke() { live = false; await f.revoke(); await relay.endRun({ context: owner, runId: 'run', status: 'cancelled' }); },
@@ -2145,4 +2145,87 @@ it('lets an admitted agent read the scoped mail provider summary without a card'
         const result = await tools.dispatch({ context: agent, call: { name: 'om_mail_provider_get', operationId: 'mail-read', input: {} } });
         expect(result).toEqual({ ok: true, value: { status: 'completed', output: { selected: null, alertFrom: null, candidates: [] } } });
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('stages a protected Trash operation before one exact owner approval and never auto-submits it', async () => {
+    const order: string[] = [];
+    const f = fixture({ watch: async ({ message }) => {
+        order.push(message.phase);
+        return { ok: true, value: 'ready' };
+    } });
+    f.definition.name = 'om_media_trash';
+    const call = { ...f.call, name: f.definition.name };
+    try {
+        const pending = value({ result: await f.tools.dispatch({ context: agent, call }) });
+        expect(pending).toMatchObject({ status: 'pending', cardId: expect.any(String) });
+        expect(order).toEqual(['stage', 'review']);
+        expect(f.effects).toEqual([]);
+        await expect(f.tools.resumeWatch!({ context: { ...owner, runId: agent.runId }, call })).resolves.toMatchObject({ ok: false });
+        const card = value({ result: await f.tools.card({ context: owner, operationId: call.operationId }) })!;
+        const request = { method: 'POST' as const, path: '/api/safety/approvals/' + card.cardId + '/answer',
+            body: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } };
+        expect((await handleOwnerRequest({ services: f.services, context: owner, request })).status).toBe(200);
+        expect(f.effects).toEqual([call.input]);
+        expect((await handleOwnerRequest({ services: f.services, context: owner, request })).status).not.toBe(200);
+        expect(f.effects).toHaveLength(1);
+    } finally { await f.tools.dispose({}); }
+});
+
+it('continues a granted watched write under the original run only once and rejects changed input', async () => {
+    const context = { ...owner, runId: agent.runId };
+    const f = fixture({ watch: async ({ message }) => {
+        if (message.phase !== 'submit') return { ok: true, value: 'ready' };
+        const call = { ...f.call, name: f.definition.name, operationId: message.operationId };
+        expect(await f.tools.resumeWatch!({ context: { ...context, runId: 'other-run' }, call })).toMatchObject({ ok: false });
+        expect(await f.tools.resumeWatch!({ context, call: { ...call, input: { value: 8 } } })).toMatchObject({ ok: false });
+        const results = await Promise.all([f.tools.resumeWatch!({ context, call }), f.tools.resumeWatch!({ context, call })]);
+        expect(results).toEqual(Array.from({ length: 2 }, () => ({ ok: true, value: { status: 'completed', output: { saved: 7 } } })));
+        // The continuation preserves the evidence even if the frontend acknowledgement is lost.
+        return { ok: false, error: { code: 'unavailable', message: 'Dropped acknowledgement', retryable: false } };
+    } });
+    f.definition.name = 'om_brand_save_draft';
+    const call = { ...f.call, name: f.definition.name };
+    try {
+        value({ result: await f.tools.dispatch({ context: owner, call }) });
+        expect((await f.answer({ choice: 'always_allow' })).status).toBe(200);
+        const next = { ...call, operationId: 'watched-operation' };
+        expect(await f.tools.dispatch({ context: agent, call: next })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(f.contexts.map(input => input.principal)).toEqual([owner.principal, agent.principal]);
+        expect(await f.tools.resumeWatch!({ context, call: next })).toMatchObject({ ok: false });
+        expect(f.effects).toHaveLength(2);
+    } finally { await f.tools.dispose({}); }
+});
+
+it('returns an unsent watched change without a card or effect if Studio cannot stage it', async () => {
+    const f = fixture({ watch: async () => ({ ok: true, value: 'unsent' }) });
+    f.definition.name = 'om_brand_save_draft';
+    const call = { ...f.call, name: f.definition.name };
+    try {
+        expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: false, error: { message: expect.stringContaining('Unsent') } });
+        expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        expect(f.effects).toEqual([]);
+    } finally { await f.tools.dispose({}); }
+});
+
+it('admits watch frames only through the bound Studio and verifies the attachment token at continuation ingress', async () => {
+    const f = await frontendFixture({ throughHttp: true, watch: true });
+    const resumeWatch = vi.fn<NonNullable<OmTools['resumeWatch']>>(async ({ call }) => ({ ok: true, value: { status: 'completed', output: call.input } }));
+    f.services.tools = { ...f.tools, resumeWatch };
+    try {
+        const call = { ...f.call, name: 'om_media_trash', input: { assetId: 'photo' } };
+        const delivered = f.relay.watch({ context: agent, message: { phase: 'stage', runId: 'run', call } });
+        const invocation = await f.next();
+        expect(invocation).toMatchObject({ capabilityId: watchCapability, runId: 'run', frontendSessionId: f.attachment.sessionId });
+        const response = { method: 'POST' as const, path: '/api/frontend-sessions/' + f.attachment.sessionId + '/responses',
+            body: { invocationId: invocation.invocationId, ok: true, output: 'ready' } };
+        expect((await f.request({ ...response, path: '/api/frontend-sessions/other-tab/responses' })).status).toBe(403);
+        expect((await f.request(response)).status).toBe(200);
+        expect(await delivered).toEqual({ ok: true, value: 'ready' });
+        const continuation = { method: 'POST' as const, path: '/api/tools/call',
+            body: { call, runId: 'run', frontendSessionId: f.attachment.sessionId, watchToken: f.attachment.bindToken } };
+        expect((await f.request({ ...continuation, body: { ...continuation.body, watchToken: 'stale' } })).status).toBe(403);
+        expect(resumeWatch).not.toHaveBeenCalled();
+        expect((await f.request(continuation)).status).toBe(200);
+        expect(resumeWatch).toHaveBeenCalledOnce();
+    } finally { await f.dispose(); }
 });

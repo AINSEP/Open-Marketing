@@ -1,7 +1,7 @@
 /** Owner-authenticated browser relay. It executes no DOM or business operation itself. */
 import { z } from 'zod';
 import type { SurfaceEmission, SurfaceExchangeStore } from '@jini-ai/core';
-import { mcpUiSurfaceFrameSchema } from '@open-marketing/contracts';
+import { mcpUiSurfaceFrameSchema, watchCapability, watchMessageSchema, type WatchMessage } from '@open-marketing/contracts';
 import { PAGE_CAPABILITIES } from '@jini-ai/agentic';
 import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { AssistantRunRequest, CallContext, ClockPort, IdPort, Outcome } from '@open-marketing/contracts';
@@ -11,7 +11,7 @@ import { localFailure } from '../composition/local-auth.js';
 
 type Schedule = (required: { delayMs: number; callback(): void }) => () => void;
 type Session = { id: string; token: string; context: CallContext; capabilities: ReadonlySet<string>; frames: { bytes: Uint8Array; runId?: string }[]; wake?: () => void; closed: boolean; close(): void };
-type Binding = { session: Session; context: CallContext; expiresAt: number; completed: boolean };
+type Binding = { session: Session; context: CallContext; expiresAt: number; completed: boolean; watch: boolean };
 type Pending = { binding: Binding; surfaceId?: string; finish(result: Outcome<unknown>): void };
 const responseSchema = z.discriminatedUnion('ok', [
     z.strictObject({ invocationId: idSchema, ok: z.literal(true), output: boundedJsonSchema }),
@@ -22,8 +22,9 @@ export interface FrontendSessions {
     readonly frontend: UiFrontendPort;
     surface(required: { context: CallContext; emission: SurfaceEmission }): Promise<void>;
     handle(required: { request: HttpRequest; context: CallContext }): Promise<HttpResponse>;
-    bindRun(required: { context: CallContext; runId: string; expiresAt: number } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken'>): Outcome<void>;
-    actionContext(required: { context: CallContext; runId: string; frontendSessionId: string }): Outcome<CallContext>;
+    bindRun(required: { context: CallContext; runId: string; expiresAt: number } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken' | 'watch'>): Outcome<void>;
+    watch(required: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
+    actionContext(required: { context: CallContext; runId: string; frontendSessionId: string; watchToken?: string }): Outcome<CallContext>;
     endRun(required: { context: CallContext; runId: string; status: 'completed' | 'cancelled' | 'interrupted' }): Promise<void>;
     dispose(required: Record<string, never>): Promise<void>;
 }
@@ -147,7 +148,7 @@ export function createFrontendSessions(required: {
         const query = z.strictObject({ capabilities: z.string().max(2048) }).safeParse(input.request.query);
         if (!query.success) return response({ result: localFailure({ code: 'invalid_input', message: 'Invalid frontend capabilities' }) });
         const capabilities = query.data.capabilities.split(',');
-        if (capabilities.some(id => !PAGE_CAPABILITIES.some(capability => capability.id === id)))
+        if (capabilities.some(id => id !== watchCapability && !PAGE_CAPABILITIES.some(capability => capability.id === id)))
             return response({ result: localFailure({ code: 'invalid_input', message: 'Unknown page capability' }) });
         if (disposed || sessions.size >= 32) return response({ result: localFailure({ code: 'limit_exceeded', message: 'Frontend session limit reached' }) });
         const session: Session = { id: required.ids.next({}), token: required.randomToken({}), context: input.context,
@@ -191,6 +192,16 @@ export function createFrontendSessions(required: {
         },
     };
     return { frontend,
+        async watch(input) {
+            const binding = bindings.get(input.message.runId);
+            if (!binding?.watch || !binding.session.capabilities.has(watchCapability)) return { ok: true, value: 'background' };
+            return invocation({ ...input, value: ({ invocationId, binding }) => {
+                const parsed = watchMessageSchema.safeParse(input.message);
+                return parsed.success ? { ok: true, value: { type: 'invocation', invocationId, capabilityId: watchCapability,
+                    input: parsed.data, runId: binding.context.runId, frontendSessionId: binding.session.id } }
+                    : localFailure({ code: 'invalid_input', message: 'Invalid watch message' });
+            } });
+        },
         async surface(input) {
             const authorized = required.authorize(input);
             const binding = liveBinding(input);
@@ -216,7 +227,7 @@ export function createFrontendSessions(required: {
                 return localFailure({ code: 'forbidden', message: 'Frontend attachment is stale or belongs to another owner/session' });
             for (const [runId, binding] of bindings) if (binding.completed || binding.expiresAt <= required.clock.now({})) removeBinding({ runId, binding });
             if (bindings.size >= 32) return localFailure({ code: 'limit_exceeded', message: 'Frontend run binding limit reached' });
-            bindings.set(input.runId, { session, context: { ...input.context, runId: input.runId }, expiresAt: input.expiresAt, completed: false });
+            bindings.set(input.runId, { session, context: { ...input.context, runId: input.runId }, expiresAt: input.expiresAt, completed: false, watch: input.watch === true });
             const sent = enqueue({ session, runId: input.runId, value: { type: 'bound', runId: input.runId, frontendSessionId: session.id, expiresAt: input.expiresAt } });
             if (!sent.ok) return sent;
             return { ok: true, value: undefined };
@@ -226,6 +237,8 @@ export function createFrontendSessions(required: {
             if (!binding.ok) return binding;
             if (input.context.principal.kind !== 'owner' || binding.value.session.id !== input.frontendSessionId)
                 return localFailure({ code: 'forbidden', message: 'Surface action belongs to another frontend' });
+            if (input.watchToken !== undefined && (!binding.value.watch || binding.value.completed || binding.value.session.token !== input.watchToken))
+                return localFailure({ code: 'forbidden', message: 'Watch continuation belongs to another attachment' });
             return { ok: true, value: { ...input.context, runId: input.runId } };
         },
         async endRun(input) {

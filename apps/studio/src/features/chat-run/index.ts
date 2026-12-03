@@ -5,3 +5,6 @@ export { usageEvents, sampleReplyUsage } from './model/usage.js';
 
 export { localizedChatTransport } from './model/localized-transport.js';
 export { chatRunDictionaries } from './chat-run-i18n.js';
+export { createWatchMode, sameWatchInput, useWatchState, useWatchSurface, watchPreferences } from './model/watch.js';
+export type { WatchMode } from './model/watch.js';
+export { watchDictionaries } from './watch-i18n.js';

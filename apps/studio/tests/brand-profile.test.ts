@@ -123,3 +123,14 @@ it('adds and removes translated offers without changing the editor hook order', 
     errors.mockRestore();
   }
 });
+
+it('keeps the exact draft approval human-only in the regular Brand profile', async () => {
+  const f = fixture();
+  render(createElement(BrandProfile, f.props));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save draft' }).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  const allow = await screen.findByRole('button', { name: 'Allow' });
+  fireEvent.click(allow);
+  expect(f.approve).not.toHaveBeenCalled();
+  expect(f.lastWrite()).toMatchObject({ name: 'om_brand_save_draft', input: { expectedRevision: 7 } });
+});

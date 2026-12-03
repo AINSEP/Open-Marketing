@@ -23,7 +23,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
     {props.target === "media-library" && props.api.media
-      ? <MediaLibrary api={{ ...props.api, media: props.api.media }} runtime={props.runtime} />
+      ? <MediaLibrary watch={props.watch} api={props.api as Parameters<typeof MediaLibrary>[0]['api']} runtime={props.runtime} />
       : props.target !== "creative" && <CanvasContent props={props} canvas={canvas} />}
   </section>;
 }
@@ -60,7 +60,7 @@ function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasPr
   const t = useT();
   return <PageTabs page="creative" tabs={[
     { id: 'brand-profile', label: t("Brand profile"), icon: <PageTabIcon path="M4 21V3h16v18 M8 7h8 M8 11h8 M8 15h4" />,
-      content: <BrandProfile api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} onOpenChat={props.onOpenChat} /> },
+      content: <BrandProfile watch={props.watch} api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} onOpenChat={props.onOpenChat} /> },
     { id: 'generations', label: t("Generations"), icon: <PageTabIcon path="m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />,
       content: canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" /> },
   ]} />;
