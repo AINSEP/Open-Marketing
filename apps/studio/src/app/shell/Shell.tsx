@@ -5,6 +5,7 @@ import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import { WorkspaceCanvas, AlertsFeed } from "../../widgets/workspace-canvas/index.js";
 import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/index.js";
+import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS } from "../../shared/navigation/index.js";
 import { useShell, useStudioSecretInput, useStudioSecretReveal } from "./Shell.hooks.js";
@@ -45,7 +46,8 @@ export function Shell(props: ShellProps) {
         {shell.target === "settings" && <SettingsSections language={<WorkspaceLanguage {...props.language} />} allowance={shell.snapshot && <WorkspaceCanvas target="settings" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} developer={<Events api={props.api} runtime={props.runtime} />} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
-        {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} reconnectVersion={props.reconnectVersion} /> : ["measure", "settings", "activity", "appearance"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">{t('Opening your workspace…')}</p>}
+        {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
+        {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} reconnectVersion={props.reconnectVersion} /> : shell.marketplaceTarget || ["measure", "settings", "activity", "appearance"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">{t('Opening your workspace…')}</p>}
       </div>
     </main>
     <OMChatPane doc={props.doc} storage={props.appearance?.storage} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
@@ -71,8 +73,8 @@ function renderNavGroup(group: NavGroup) {
 }
 /** The title labels collapsed sidebar icons. */
 function renderNavLink(link: NavLink) {
-  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={link.title} aria-current={link.active ? "page" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
-    <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>
+  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.soon ? link.label + " (" + link.soon + ")" : link.label} title={link.title} aria-current={link.active ? "page" : undefined} data-soon={link.soon ? "true" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
+    <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>{link.soon && <span className="nav-soon">{link.soon}</span>}
   </a>;
 }
 /** Markup comes exclusively from the checked-in Lucide constants, never external input. */
@@ -82,9 +84,9 @@ function NavIcon(props: { markup: string }) {
 /** App composition mounts pages through their public entry; widgets never import upward. */
 function AddonPage({ target, ...props }: Pick<ShellProps, 'api' | 'runtime' | 'reconnectVersion'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
   switch (target) {
-    case '/addons/plugins': return <PluginsPage {...props} />;
+    case '/addons/plugins': return <><MarketplaceLink tab="plugins" /><PluginsPage {...props} /></>;
     case '/addons/agent-plugins':
-    case '/addons/integrations': return <AgentPluginsPage {...props} />;
+    case '/addons/integrations': return <><MarketplaceLink tab="agent-plugins" /><AgentPluginsPage {...props} /></>;
     case '/addons/skills': return <SkillsPage {...props} />;
     default: { const exhaustive: never = target; throw new Error('Unsupported add-ons page: ' + exhaustive); }
   }

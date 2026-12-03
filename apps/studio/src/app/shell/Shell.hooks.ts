@@ -5,14 +5,14 @@ import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
-import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget } from "@open-marketing/contracts";
+import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget, MarketplaceNavigationTarget } from "@open-marketing/contracts";
 import type { ChatSession, ChatState } from "../../features/chat-run/index.js";
 import type { NavigationController } from "../../features/navigate/index.js";
 import { parseStudioSnapshot } from "../../shared/api/index.js";
 import type { StudioApiPort, StudioSnapshot } from "../../shared/api/index.js";
 import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
-import { NAV_GROUPS, ROUTES, isAddonTarget, isCanvasTarget } from "../../shared/navigation/index.js";
+import { NAV_GROUPS, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget } from "../../shared/navigation/index.js";
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 
 /** Local input state for Jini's host-supplied UI kit. */
@@ -35,7 +35,7 @@ export function useStudioSecretInput({ label, toggleLabels, toggleAttrs, reveale
 }
 
 export interface ShellProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly online?: boolean; readonly reconnectVersion?: number }
-export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
+export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly soon?: string; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {
@@ -62,10 +62,11 @@ export function useShell(required: ShellProps) {
   const openChat = (): void => setChatOpen(true);
   const route = { target };
   const addonTarget: AddonNavigationTarget | null = isAddonTarget(route) ? route.target : null;
+  const marketplaceTarget: MarketplaceNavigationTarget | null = isMarketplaceTarget(route) ? route.target : null;
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { target, addonTarget, canvasTarget, snapshot, session, error: t(error), chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
+  return { target, addonTarget, marketplaceTarget, canvasTarget, snapshot, session, error: t(error), chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
 
 }
 
@@ -126,6 +127,7 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
     links: group.targets.map(route => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target,
+      soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
       title: effectiveRail ? t(ROUTES[route].label) : undefined,
       onClick: navigationClick({ target: route, navigation: required.navigation }),
     })),

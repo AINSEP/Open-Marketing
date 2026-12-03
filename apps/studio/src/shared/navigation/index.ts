@@ -1,5 +1,5 @@
-import { addonNavigationTargetSchema, navigationTargetSchema } from "@open-marketing/contracts";
-import type { AddonNavigationTarget, NavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
+import { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, navigationTargetSchema } from "@open-marketing/contracts";
+import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
 /**
  * Icons: Lucide Static 1.61.0, ISC (Feather-derived icons retain MIT; notices below).
  * Sources relative to ADS-memory/.local-artifacts/codex-runs/2026-10-24-icons/sets/
@@ -15,6 +15,7 @@ import type { AddonNavigationTarget, NavigationTarget, StudioNavigationTarget } 
  * Integrations: lucide-static-1.61.0/package/icons/plug.svg
  * Connections: lucide-static-1.61.0/package/icons/cable.svg
  * Settings: lucide-static-1.61.0/package/icons/settings-2.svg
+ * Marketplace creators, sponsorships, freelancers, plugins: lucide 0.525.0 (ISC) users, radio, briefcase, store
  * Rail toggle: lucide-static-1.61.0/package/icons/panel-left-close.svg
  * Assistant FAB: lucide-static-1.61.0/package/icons/bot.svg
  * Group chevron: lucide-static-1.61.0/package/icons/chevron-down.svg
@@ -79,6 +80,10 @@ export const NAV_ICONS = {
   "connections": "<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\" />\n  <path d=\"M17 21v-2\" />\n  <path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\" />\n  <path d=\"M21 21v-2\" />\n  <path d=\"M3 5V3\" />\n  <path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\" />\n  <path d=\"M7 5V3\" />",
   "settings": "<path d=\"M14 17H5\" />\n  <path d=\"M19 7h-9\" />\n  <circle cx=\"17\" cy=\"17\" r=\"3\" />\n  <circle cx=\"7\" cy=\"7\" r=\"3\" />",
   "appearance": "<path d=\"M12 2v2\" />\n  <path d=\"M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715\" />\n  <path d=\"M16 12a4 4 0 0 0-4-4\" />\n  <path d=\"m19 5-1.256 1.256\" />\n  <path d=\"M20 12h2\" />",
+  "creators": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\" />\n  <path d=\"M16 3.128a4 4 0 0 1 0 7.744\" />\n  <path d=\"M22 21v-2a4 4 0 0 0-3-3.87\" />\n  <circle cx=\"9\" cy=\"7\" r=\"4\" />",
+  "sponsorships": "<path d=\"M16.247 7.761a6 6 0 0 1 0 8.478\" />\n  <path d=\"M19.075 4.933a10 10 0 0 1 0 14.134\" />\n  <path d=\"M4.925 19.067a10 10 0 0 1 0-14.134\" />\n  <path d=\"M7.753 16.239a6 6 0 0 1 0-8.478\" />\n  <circle cx=\"12\" cy=\"12\" r=\"2\" />",
+  "freelancers": "<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\" />\n  <rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\" />",
+  "store": "<path d=\"m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7\" />\n  <path d=\"M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8\" />\n  <path d=\"M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4\" />\n  <path d=\"M2 7h20\" />\n  <path d=\"M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7\" />",
   "rail": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"m16 15-3-3 3-3\" />",
   "assistant": "<path d=\"M12 8V4H8\" />\n  <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" />\n  <path d=\"M2 14h2\" />\n  <path d=\"M20 14h2\" />\n  <path d=\"M15 13v2\" />\n  <path d=\"M9 13v2\" />",
   "chevron": "<path d=\"m6 9 6 6 6-6\" />"
@@ -100,10 +105,18 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/addons/agent-plugins": { label: "Agent Plugins", description: "Manage assistant capabilities and their skills.", icon: NAV_ICONS.agentPlugins },
   "/addons/skills": { label: "Skills", description: "Upload and manage instructions for the assistant.", icon: NAV_ICONS.skills },
   "/addons/integrations": { label: "Integrations", description: "Save access tokens and manage connected accounts.", icon: NAV_ICONS.integrations },
+  "/marketplace/creators": { label: "Creators", description: "UGC creators, influencers, affiliates and on-camera talent.", icon: NAV_ICONS.creators },
+  "/marketplace/sponsorships": { label: "Sponsorships", description: "Newsletter, podcast and stream sponsorships.", icon: NAV_ICONS.sponsorships },
+  "/marketplace/freelancers": { label: "Freelancers", description: "Editors, designers, writers and voice-over artists.", icon: NAV_ICONS.freelancers },
+  "/marketplace/plugins": { label: "Plugins", description: "Plugins and agent plugins, free to download.", icon: NAV_ICONS.store },
 };
 /** Narrow shared route names without admitting arbitrary paths. */
 export function isAddonTarget(required: { target: StudioNavigationTarget }): required is { target: AddonNavigationTarget } {
   return addonNavigationTargetSchema.safeParse(required.target).success;
+}
+
+export function isMarketplaceTarget(required: { target: StudioNavigationTarget }): required is { target: MarketplaceNavigationTarget } {
+  return marketplaceNavigationTargetSchema.safeParse(required.target).success;
 }
 
 /** Pages the snapshot canvas draws; add-on and appearance pages draw themselves. */
@@ -114,6 +127,11 @@ export function isCanvasTarget(required: { target: StudioNavigationTarget }): re
 /** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
   { label: "WORKSPACE", targets: ["workspaces", "creative", "media-library", "campaigns", "measure", "activity"] },
+  { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
   { label: "ADD-ONS", targets: ["/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },
   { label: "SYSTEM", targets: ["settings", "appearance"] },
 ];
+
+/** Pages that are not open yet: grayed in the sidebar with a Soon tag, still clickable. */
+export const SOON_TARGETS: ReadonlySet<StudioNavigationTarget> = new Set(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"]);
+

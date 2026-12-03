@@ -14,7 +14,7 @@ export function PageTabs(props: PageTabsProps) {
   const tabs = usePageTabs(props);
   const id = useId();
   const views = sectionViews({ props, state: tabs, id });
-  return <div className="om-tabs">
+  return <div className={props.soon ? 'om-tabs om-tabs--soon' : 'om-tabs'}>
     <div className="om-tabs-strip" role="tablist" aria-label={t('Page sections')} onKeyDown={tabs.onKeyDown}>{views.buttons}</div>
     {views.panels}
   </div>;
@@ -31,7 +31,8 @@ function sectionViews(required: { props: PageTabsProps; state: ReturnType<typeof
       aria-selected={active} aria-controls={panelId} data-tab-id={tab.id}
       data-agent-element={required.props.page + '-tab-' + tab.id}
       tabIndex={resolveTabBarTabIndex({ tabs: required.props.tabs, activeId: required.state.activeId, tab })} onClick={required.state.onClick}>
-      <span className="om-tab-icon" aria-hidden="true">{tab.icon}</span><span className="om-tab-label">{tab.label}</span>
+      {tab.icon && <span className="om-tab-icon" aria-hidden="true">{tab.icon}</span>}<span className="om-tab-label">{tab.label}</span>
+      {required.props.soon && <span className="om-tab-soon">{required.props.soon}</span>}
     </button>);
     panels.push(<section key={tab.id} id={panelId} className="om-tabpanel" role="tabpanel" aria-labelledby={tabId}
       hidden={!active} tabIndex={0} data-agent-element={required.props.page + '-panel-' + tab.id}>{tab.content}</section>);

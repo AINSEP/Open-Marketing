@@ -63,7 +63,10 @@ export type ChatMessage = z.infer<typeof chatMessageSchema>;
 /** Additive Studio routes; legacy navigation and exhaustive snapshot records stay unchanged. */
 export const addonNavigationTargetSchema = z.enum(["/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/addons/integrations"]);
 export type AddonNavigationTarget = z.infer<typeof addonNavigationTargetSchema>;
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, z.literal("appearance")]);
+/** Marketplace pages are placeholders until listings exist. */
+export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"]);
+export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, z.literal("appearance")]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
 
 /** Reject excessive nesting before Zod's recursive JSON parser, including cyclic inputs.

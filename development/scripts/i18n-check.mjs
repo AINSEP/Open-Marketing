@@ -45,6 +45,7 @@ const commonSpellings = {
   "Original": ["de", "es", "fr", "pt-BR"],
   "Original: {reference}": ["de", "es", "pt-BR"],
   "Plugins": ["es", "pt-BR"],
+  "Podcasts": ["de", "fr", "pt-BR"],
   "Revision": ["de"],
   "Revision {revision} · {name}": ["de"],
   "Revision {revision} · {status} · {date}": ["de"],
