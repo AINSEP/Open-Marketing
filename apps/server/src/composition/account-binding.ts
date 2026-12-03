@@ -4,8 +4,8 @@ import { idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, ObserverPort } from '@open-marketing/contracts';
 import { createWorkspaceService } from '@open-marketing/workspaces';
 import type { AccountBindingLookupPort, WorkspaceRepoPort } from '@open-marketing/workspaces';
-import { toolInputSchema } from '../om-tools.js';
-import type { OmToolDefinition } from '../om-tools.js';
+import { toolInputSchema } from '../om-tool-schema.js';
+import type { OmToolDefinition } from '../om-tool-types.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { localFailure } from './local-auth.js';
 

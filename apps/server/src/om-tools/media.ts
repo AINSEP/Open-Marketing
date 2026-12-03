@@ -1,0 +1,89 @@
+import { idSchema, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type Outcome } from '@open-marketing/contracts';
+import { z } from 'zod';
+import { mediaItem } from '../inbound/media.js';
+import { assetImportRequestSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
+import type { OmToolDefinition } from '../om-tool-types.js';
+import { serviceDefinition } from './service-definition.js';
+
+/** Thin wrappers over the injected public MediaLibrary; absent composition advertises no
+ * callable media stubs. Provenance success is a JSON receipt instead of Outcome<void>.
+ * @complexity O(1) calls; inputs and dispatcher outputs are bounded to 64 KiB.
+ */
+export function mediaDefinitions(required: { media?: MediaLibrary }) {
+    const media = required.media;
+    if (!media) return [];
+    return [
+        ...mediaCatalogDefinitions({ media }),
+        serviceDefinition({ name: 'media_import_from_url', capability: 'Import image CDN URL with operationId and rights provenance; never invent rights; returns media.id after guarded import', policy: 'write',
+            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, operationId: idSchema, provenance: assetImportRequestSchema.shape.provenance,
+                filename: z.string().max(256).optional(), alt: z.string().max(2000).optional(), caption: z.string().max(2000).optional(), credit: z.string().max(2000).optional() }),
+            invoke: async ({ context, value, signal }) => {
+                const imported = await media.importAsset({ context, request: { sourceUrl: value.url, operationId: value.operationId, provenance: value.provenance } }, { signal });
+                if (!imported.ok) return imported;
+                const details = { ...(value.filename ? { title: value.filename } : {}), ...(value.alt ? { alt: value.alt } : {}),
+                    ...(value.caption ? { caption: value.caption } : {}), ...(value.credit ? { credit: value.credit } : {}) };
+                const updated = await media.updateDetails({ context, assetId: imported.value.record.id, details }, { signal });
+                return updated.ok ? { ok: true, value: { media: { ...updated.value.record, sha256: updated.value.blob.sha256 }, asset: updated.value } } : updated;
+            } }),
+        serviceDefinition({ name: 'om_media_import', capability: 'Import media with rights and expected digest', policy: 'write', schema: z.strictObject({ request: assetImportRequestSchema }),
+            invoke: ({ context, value, signal }) => media.importAsset({ context, ...value }, { signal }) }),
+        serviceDefinition({ name: 'om_media_crop', capability: 'Non-destructive media placement crop', policy: 'write', schema: z.strictObject({ request: placementCropRequestSchema }),
+            invoke: ({ context, value, signal }) => media.createCrop({ context, ...value }, { signal }) }),
+        serviceDefinition({ name: 'om_media_record_provenance', capability: 'Append media provenance', policy: 'write', schema: z.strictObject({ link: provenanceLinkSchema }),
+            invoke: async ({ context, value, signal }) => {
+                const result = await media.recordProvenance({ context, ...value }, { signal });
+                return result.ok ? { ok: true, value: { recorded: true, operationId: value.link.provenance.operationId } } : result;
+            } }),
+    ];
+}
+
+const mediaPreview = z.string().max(64);
+const mediaCatalogItemSchema = z.strictObject({
+    record: z.strictObject({ id: idSchema, workspaceId: idSchema, status: mediaStatusSchema, title: mediaPreview,
+        originalFilename: mediaPreview.nullable(), alt: mediaPreview, caption: mediaPreview }),
+    blob: z.strictObject({ sha256: digestSchema }),
+});
+const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(25), cursor: idSchema.nullable() });
+
+function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefinition[] {
+    const assetId = z.strictObject({ assetId: idSchema });
+    const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional(),
+        status: z.enum(['active', 'trash']).optional(), query: z.string().trim().max(200).optional() });
+    return [
+        serviceDefinition({ name: 'om_media_list', capability: 'Search Library or Trash; continue with the same filters and cursor', policy: 'read',
+            schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 25, status, ...query }, signal }) =>
+                compactMediaPage({ result: await media.list({ context, query: { ...query, limit, status: status === 'trash' ? 'trashed' : 'active' } }, { signal }) }) }),
+        serviceDefinition({ name: 'om_media_update_details', capability: 'Save the title, alt text, caption and credit', policy: 'write',
+            schema: assetId.extend({ details: mediaDetailsSchema }), outputSchema: mediaItemSchema,
+            invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.updateDetails({ context, ...value }, { signal }) }) }),
+        serviceDefinition({ name: 'om_media_trash', capability: 'Move a media asset to Trash', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
+            invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) }),
+        serviceDefinition({ name: 'om_media_restore', capability: 'Restore a media asset to Library', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
+            invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.restore({ context, ...value }, { signal }) }) }),
+        serviceDefinition({ name: 'om_media_purge', capability: 'Delete a trashed media asset forever', policy: 'destructive', schema: assetId,
+            outputSchema: z.strictObject({ purged: z.literal(true) }), invoke: async ({ context, value, signal }) => {
+                const result = await media.purge({ context, ...value }, { signal });
+                return result.ok ? { ok: true, value: { purged: true } } : result;
+            } }),
+    ];
+}
+
+function mediaReceipt({ result }: { result: Outcome<Asset> }): Outcome<unknown> {
+    return result.ok ? { ok: true, value: mediaItem({ asset: result.value }) } : result;
+}
+
+/** Keep IDs and digests exact. A short page still continues after the last emitted ID. */
+function compactMediaPage({ result }: { result: Outcome<AssetPage> }): Outcome<unknown> {
+    if (!result.ok) return result;
+    const items: z.infer<typeof mediaCatalogItemSchema>[] = [];
+    let bytes = 0;
+    for (const { record, blob } of result.value.items) {
+        const item = { record: { id: record.id, workspaceId: record.workspaceId, status: record.status, title: record.title.slice(0, 64),
+            originalFilename: record.originalFilename?.slice(0, 64) ?? null, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64) },
+            blob: { sha256: blob.sha256 } };
+        bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (bytes > 60000) return { ok: true, value: { items, cursor: items.at(-1)!.record.id } };
+        items.push(item);
+    }
+    return { ok: true, value: { items, cursor: result.value.cursor } };
+}

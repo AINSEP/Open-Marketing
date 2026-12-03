@@ -1,0 +1,77 @@
+import type { CallContext, Outcome } from '@open-marketing/contracts';
+import type { z } from 'zod';
+import { buildUiToolDefinitions } from '../ui-tools.js';
+import { browserToolDefinitions } from '../browser-tools.js';
+import type { AddonToolDependencies } from '../addon-tools.js';
+import type { ProviderReaders } from '../alerts/provider-settings.js';
+import type { OwnerServices } from '../inbound/owner.js';
+import type { routes } from '../cli/http.js';
+import type { OmToolDefinition } from '../om-tool-types.js';
+import type { OmFeatureServices } from './feature-services.js';
+import { ownerReadDefinitions, chartProviderDefinitions, currentWorkspaceDefinitions, workspaceSettingsDefinitions, accountBindingDefinitions, workspaceListDefinitions } from './workspace.js';
+import { campaignReadDefinitions, campaignDefinitions } from './campaigns.js';
+import { safetyReadDefinitions, safetyDefinitions, paidSendingDefinitions } from './safety.js';
+import { assistantReadDefinitions, ownerSettingsDefinition, assistantDefinitions, runDefinitions } from './assistant.js';
+import { mailProviderDefinitions, conversionSettingsDefinitions, appendAddonDefinitions } from './addons.js';
+import { mediaDefinitions } from './media.js';
+import { experimentDefinitions, measureDefinitions, measurementGrantDefinitions, webEventDefinitions, trackingDefinitions } from './measure.js';
+import { brandDefinitions } from './brand.js';
+import { leadDefinitions, contactDefinitions, formDefinitions, privacyDefinitions } from './contacts.js';
+import { creativeDefinitions } from './creative.js';
+import { auditDefinitions, alertDefinitions, jobDefinitions } from './activity.js';
+import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } from './reporting.js';
+
+/** Current enabled instruction sources are reloaded on discovery and again at dispatch.
+ * Source callbacks only disclose instructions; executable tools keep their verified effects.
+ * A failed package description marks only that source unavailable; catalog-list failures propagate.
+ * @complexity Fixed read bindings plus D2's bounded source loading; no second plugin registry.
+ */
+export async function buildOmToolDefinitions(required: { context: CallContext; name?: string; services: OwnerServices & OmFeatureServices; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
+    if (required.name === savedResultsToolName) {
+        const reporting = required.services.reporting;
+        return { ok: true, value: reporting ? [savedResultsDefinition({ reporting })] : [] };
+    }
+
+    const { services } = required;
+    const definitions: OmToolDefinition[] = [
+        ...ownerReadDefinitions(required),
+        ...campaignReadDefinitions(required),
+        ...safetyReadDefinitions(required),
+        ...assistantReadDefinitions(required),
+        ...chartProviderDefinitions(required),
+        ...(required.siteGuide ? [required.siteGuide] : []),
+        ownerSettingsDefinition(required),
+        ...mailProviderDefinitions({ readers: required.providerSettings }),
+        ...conversionSettingsDefinitions({ integrations: required.addons?.integrations }),
+        ...assistantDefinitions(required),
+        ...workspaceSettingsDefinitions(required),
+        ...runDefinitions(required),
+        ...mediaDefinitions({ media: services.media }),
+        ...currentWorkspaceDefinitions(),
+        ...experimentDefinitions(),
+        ...safetyDefinitions(required),
+        ...brandDefinitions({ brand: services.brand }),
+        ...leadDefinitions({ leads: services.leads }),
+        ...creativeDefinitions({ creative: services.creative }),
+        ...contactDefinitions({ contacts: services.contacts }),
+        ...formDefinitions({ forms: services.forms }),
+        ...webEventDefinitions({ webEvents: services.webEvents }),
+        ...trackingDefinitions({ tracking: services.tracking }),
+        ...reportingDefinitions({ reporting: services.reporting }),
+        ...privacyDefinitions({ privacy: services.privacy }),
+        ...measureDefinitions({ measure: services.measure }),
+        ...campaignDefinitions({ campaignWorkflow: services.campaignWorkflow, addons: required.addons }),
+        ...(services.campaignDeployment ? [services.campaignDeployment] : []),
+        ...accountBindingDefinitions({ services }),
+        ...auditDefinitions({ services }),
+        ...alertDefinitions({ services }),
+        ...workspaceListDefinitions({ services }),
+        ...jobDefinitions({ services }),
+        ...paidSendingDefinitions({ services }),
+        ...measurementGrantDefinitions({ grants: services.measurementGrants }),
+        ...buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }),
+    ];
+    if (required.services.browser) definitions.push(...await browserToolDefinitions({ context: required.context, browser: required.services.browser }));
+    if (!required.addons) return { ok: true, value: definitions };
+    return appendAddonDefinitions({ context: required.context, addons: required.addons, definitions });
+}

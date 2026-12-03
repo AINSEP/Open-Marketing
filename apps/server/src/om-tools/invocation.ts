@@ -1,0 +1,119 @@
+import { boundedJsonSchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { localFailure } from '../composition/local-auth.js';
+import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
+import { toolPolicy, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
+import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
+
+// Reserve 1 KiB for ToolResult/Outcome fields and MCP's escaped text wrapper (128 KiB wire cap).
+const toolOutputSchema = boundedJsonSchema.refine(value => Buffer.byteLength(JSON.stringify(value)) <= 64512,
+    'Tool output exceeds the envelope allowance');
+
+// Only these fixed ingress refusals establish that the import reached no asset publication.
+const mediaIngressRefusals = new Set([
+    'forbidden:Image source blocked by outbound policy',
+    'invalid_input:Image source returned HTTP 404. Request a fresh URL.',
+    'invalid_input:Image source did not return a supported image',
+    'limit_exceeded:Image exceeds the import size limit',
+]);
+
+export function createToolInvocation(required: {
+    admitted(input: { context: CallContext; signal?: AbortSignal }): Outcome<void>;
+    beginDispatch(input: { operation: Operation; signal?: AbortSignal }): Promise<boolean>;
+    interrupt(input: { operation: Operation; status: 'interrupted' | 'cancelled' }): Promise<Outcome<void>>;
+    operationSignal(input: { operation: Operation; signal?: AbortSignal }): AbortSignal;
+    persist(input: { operation: Operation }): Promise<boolean>;
+}) {
+    const { admitted, beginDispatch, interrupt, operationSignal, persist } = required;
+    /** Check metadata during initial dispatch and again immediately before invocation. */
+    async function checkPreflight(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<boolean> {
+        const { operation, definition } = input;
+        if (!definition.preflight) return true;
+        const args = { context: input.context, input: structuredClone(operation.call.input), signal: operationSignal(input) };
+        const checked = await definition.preflight(args).catch(() => localFailure<void>({ message: 'Tool preflight unavailable' }));
+        if (operation.state.status !== 'pending') return false;
+        if (!admitted({ context: operation.context, signal: args.signal }).ok) {
+            await interrupt({ operation, status: 'interrupted' });
+            return false;
+        }
+        if (checked.ok) return true;
+        operation.state = { status: 'failed', operationId: operation.call.operationId, error: checked.error };
+        return false;
+    }
+    /** Uncertain dispatch results cannot advertise automatic retry. */
+    async function invoke(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<void> {
+        const { operation } = input;
+        if (!await beginDispatch(input)) return;
+        try {
+            const context = { ...input.context, runId: operation.context.runId,
+                correlationId: operation.context.correlationId, traceId: operation.context.traceId };
+            if (input.definition.preflight && !await checkPreflight({ ...input, context })) return;
+            const result = await invokeDefinition({ ...input, context });
+            settleInvocation({ ...input, result });
+        } catch {
+            settleInvocation({ ...input, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });
+        } finally { await persist({ operation }); operation.executing = false; }
+    }
+    function settleInvocation(input: { operation: Operation; definition: OmToolDefinition; result: Outcome<unknown> }): void {
+        const { operation, result } = input;
+        if (operation.state.status !== 'pending') return;
+        const parsed = result.ok ? parseBoundary({ schema: toolOutputSchema, input: result.value }) : result;
+        const operationId = operation.call.operationId;
+        if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
+        const mediaImport = operation.call.name === 'om_media_import' || operation.call.name === 'media_import_from_url';
+        const refused = parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
+            || (mediaImport && mediaIngressRefusals.has(parsed.error.code + ':' + parsed.error.message));
+        operation.state = refused || (operation.policy === 'read' && !result.ok)
+            ? { status: 'failed', operationId, error: parsed.error } : unknownState({ operation, error: parsed.error });
+    }
+    /** Financial classification uses the owning service's verified quote and current allowance.
+     * The binding must review the same tool/input/operation; no model-supplied cost is trusted.
+     * @complexity O(payload) time/space, bounded to the existing 64 KiB operation contract.
+     */
+    async function prepareFinancial(input: { operation: Operation; definition: OmToolDefinition; signal?: AbortSignal }): Promise<Outcome<void>> {
+        const { operation } = input;
+        if (operation.policy !== 'spend' && operation.policy !== 'generation') return { ok: true, value: undefined };
+        try { return await verifiedFinancialRequest(input); }
+        catch { return localFailure({ code: 'protocol_mismatch', message: 'Financial binding failed before dispatch; request fresh verified authority' }); }
+    }
+    /** Validate the binding against frozen tool arguments, then ask the owning quote verifier. */
+    async function verifiedFinancialRequest(input: { operation: Operation; definition: OmToolDefinition; signal?: AbortSignal }): Promise<Outcome<void>> {
+        const { operation, definition } = input;
+        if (!definition.safety || !definition.prepareEffect) return localFailure({ code: 'not_implemented', message: 'NEEDS I-2: verified safety/backend binding is not connected' });
+        const prepared = await definition.prepareEffect({ context: operation.context, call: structuredClone(operation.call) }, { signal: input.signal });
+        if (!prepared.ok) return prepared;
+        const request = prepared.value;
+        const reviewed = financialToolInput({ request, operation });
+        if (request.envelope.operationId !== operation.call.operationId || checkedDigest({ value: reviewed }) !== operation.request.envelope.argumentsDigest
+            || checkedDigest({ value: request.arguments }) !== request.envelope.argumentsDigest
+            || toolPolicy({ effects: request.envelope.effects }) !== operation.policy)
+            return localFailure({ code: 'conflict', message: 'Financial binding differs from the frozen tool call' });
+        operation.request = structuredClone(request);
+        operation.classification = 'spend';
+        if (operation.policy === 'spend') return { ok: true, value: undefined };
+        if (!request.generation) return localFailure({ code: 'forbidden', message: 'Generation requires a verified quote' });
+        const assessment = await definition.safety.assessGeneration({ context: operation.context, ...request.generation });
+        if (!assessment.ok) return assessment;
+        if (assessment.value.kind === 'denied') return localFailure({ code: 'forbidden', message: 'Generation allowance denied this request' });
+        operation.classification = assessment.value.kind === 'normal_write' ? 'generation' : 'spend';
+        return { ok: true, value: undefined };
+    }
+    /** All financial egress uses the owning safety barrier, including its fresh authority recheck.
+     * Generic reads/writes invoke the existing service after the dispatcher grants authority.
+     */
+    async function invokeDefinition(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+        const { operation, definition } = input;
+        const signal = operationSignal({ operation, signal: input.signal });
+        if (operation.policy !== 'spend' && operation.policy !== 'generation') return definition.invoke({ context: input.context, input: structuredClone(operation.call.input), signal });
+        if (!definition.safety || !operation.approvalId) return localFailure({ code: 'forbidden', message: 'Financial authority is unavailable' });
+        const request = { ...operation.request, approvalId: operation.approvalId, policyRevision: 0 };
+        if (request.pausedCampaignCalls && operation.call.name === 'om_campaign_deploy_paused')
+            return definition.invoke({ context: input.context, input: structuredClone(operation.call.input), authorization: request, signal });
+        return definition.safety.withDispatch({ context: input.context, request,
+            dispatch: async ({ permit }) => {
+                const current = admitted({ context: operation.context, signal });
+                if (!current.ok) return current;
+                return definition.invoke({ context: input.context, input: structuredClone(operation.call.input), authorization: request, permit, signal });
+            } }, { signal });
+    }
+    return { checkPreflight, invoke, prepareFinancial };
+}

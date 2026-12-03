@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { toolDescriptorSchema } from '@open-marketing/contracts';
+import { idSchema, toolDescriptorSchema } from '@open-marketing/contracts';
 import type { ToolDescriptor } from '@open-marketing/contracts';
 
 /** Validate Zod's generated schema with the bounded JSON object contract before exposing it.
@@ -10,3 +10,5 @@ import type { ToolDescriptor } from '@open-marketing/contracts';
 export function toolInputSchema(required: { schema: z.ZodType }): ToolDescriptor['inputSchema'] {
     return toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(required.schema, { io: 'input' }));
 }
+
+export const resourceId = idSchema.refine(value => value !== '.' && value !== '..' && !/[\x00-\x1f/\\]/.test(value));
