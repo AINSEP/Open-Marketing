@@ -1,0 +1,29 @@
+{
+  "name": "@open-marketing/browser",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "om": {
+    "kind": "feature"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
+    "build": "node ../../development/scripts/build.mjs",
+    "test": "vitest run tests"
+  },
+  "dependencies": {
+    "@jini-ai/agentic": "0.7.4",
+    "@jini-ai/core": "0.7.4",
+    "@open-marketing/contracts": "workspace:*",
+    "zod": "4.1.13"
+  },
+  "devDependencies": {
+    "vitest": "3.2.4"
+  }
+}
