@@ -9,7 +9,7 @@
     "pnpm": "10.24.0"
   },
   "scripts": {
-    "om:lint": "node development/scripts/lint.mjs",
+    "om:lint": "node --max-old-space-size=8192 development/scripts/lint.mjs",
     "om:boundaries": "node development/scripts/boundaries.mjs",
     "om:typecheck": "pnpm -r typecheck",
     "om:gate-tests": "vitest run development/tests",
