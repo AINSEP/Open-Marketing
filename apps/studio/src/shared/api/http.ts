@@ -193,7 +193,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         async tool(input) {
             const call = parseBoundary({ schema: toolCallSchema, input: input.call });
             if (!call.ok) return call;
-            const body = input.runId || input.frontendSessionId ? { call: call.value, runId: input.runId, frontendSessionId: input.frontendSessionId } : call.value;
+            const body = input.runId || input.frontendSessionId ? { call: call.value, runId: input.runId, frontendSessionId: input.frontendSessionId, watchToken: input.watchToken } : call.value;
             const method = call.value.name === 'om_measure_results' ? 'READ_POST' : 'POST';
             return request({ dependencies: required, origin, path: '/api/tools/call', method, body, signal: input.signal, trace: input.trace,
                 parse: value => parseBoundary({ schema: toolResultSchema, input: value.input }) });
@@ -238,7 +238,6 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 path: '/api/media?limit=100&status=' + input.status + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') }),
             contentUrl: input => '/api/media/' + encodeURIComponent(input.id) + '/content',
             saveDetails: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/details', body: input.details, parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
-            trash: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/trash', body: {}, parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
             restore: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/restore', body: {}, parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
             purge: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/purge', body: {}, parse: value => parseBoundary({ schema: mediaPurgedSchema, input: value.input }) }),
         },
@@ -271,7 +270,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: z.strictObject({ rolledBack: z.literal(true) }), input: value.input }) }),
         },
         async start(input) {
-            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds });
+            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, watch: input.watch, screen: input.screen });
             if (!parsed.success) return failure({ code: 'invalid_input', message: parsed.error.issues.find(issue => issue.path[0] === 'prompt')?.message ?? 'Boundary validation failed' });
             const trace = { correlationId: 'om-chat-send-' + input.message.id, traceId: input.trace?.traceId ?? required.runtime.ids.next({}) };
             return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.data, signal: input.signal, trace,

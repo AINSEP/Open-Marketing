@@ -1,7 +1,7 @@
 import { SETTINGS_DIALOG_DICTIONARIES } from '@jini-ai/ui';
 import { OM_LOCALES, type Locale } from '@open-marketing/contracts';
 import { approvalDictionaries } from '../../../features/approve/index.js';
-import { chatRunDictionaries } from '../../../features/chat-run/index.js';
+import { chatRunDictionaries, watchDictionaries } from '../../../features/chat-run/index.js';
 import { omChatDictionaries } from '../../../widgets/om-chat/index.js';
 import { integrationDictionaries, packageDictionaries, messagingDictionaries, conversionGrantDictionaries } from '../../../pages/addons/index.js';
 import { leadsI18n } from '../../../pages/leads/index.js';
@@ -21,7 +21,7 @@ type LocaleDictionary = Partial<Record<Locale, Record<string, string>>>;
 const sources: readonly LocaleDictionary[] = [
   SETTINGS_DIALOG_DICTIONARIES, sharedUiDictionaries, packageDictionaries, integrationDictionaries, messagingDictionaries,
   conversionGrantDictionaries, browserI18n, leadsI18n, marketplaceI18n, measureI18n, sectionsI18n, trackingI18n, workspaceCanvasI18n,
-  shellDictionaries, settingsDictionaries, chatSettingsDictionaries, approvalDictionaries, chatRunDictionaries, omChatDictionaries,
+  shellDictionaries, settingsDictionaries, chatSettingsDictionaries, approvalDictionaries, chatRunDictionaries, omChatDictionaries, watchDictionaries,
 ];
 
 export const studioDictionaries: LocaleDictionary = Object.fromEntries(OM_LOCALES.map(({ code }) =>

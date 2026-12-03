@@ -10,7 +10,7 @@ import type { StudioApiPort } from "../shared/api/index.js";
 import type { StudioRuntime } from "../shared/api/index.js";
 import { createNavigationController } from "../features/navigate/index.js";
 import type { BrowserRoutePort } from "../features/navigate/index.js";
-import { bindPageActions, createStudioPageDriver, createChatSession } from "../features/chat-run/index.js";
+import { bindPageActions, createStudioPageDriver, createChatSession, createWatchMode } from "../features/chat-run/index.js";
 import type { StudioChartHost } from '../features/chart-providers/index.js';
 import { ROUTES, SIDEBAR_RAIL_HANDLE, navGroupToggleHandles } from '../shared/navigation/index.js';
 import type { Locale, ObserverPort, StudioNavigationTarget } from '@open-marketing/contracts';
@@ -50,17 +50,24 @@ export function createStudioApp(required: StudioAppDependencies) {
       const { api, runtime } = instrumentStudioApi({ api: chartAwareApi({ api: required.api ?? createSampleStudioApi({ runtime: required.runtime }), changed: refreshCharts }), runtime: required.runtime, observability: createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
+      let watch: ReturnType<typeof createWatchMode> | undefined;
       const session = createChatSession({ api, runtime, observer: required.observer, navigate: input => navigation.apply({ input: input.action }),
-        frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken() });
+        frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
       const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun }) : undefined;
+      if (page && required.frontend) watch = createWatchMode({ root: required.frontend.root, runtime, page,
+        currentRun: session.currentRun, bindToken: () => bridge?.bindToken(), storage: required.appearance?.storage ?? undefined });
+      const unsubscribeWatch = session.subscribe({ listener: () => {
+        const { status } = session.getSnapshot();
+        if (['cancelling', 'cancelled', 'expired', 'unavailable', 'complete'].includes(status)) watch?.end();
+      } });
       if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
-        currentRun: session.currentRun, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onConnection: frontendConnection,
+        currentRun: session.currentRun, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
         onError: () => { /* Individual requests report typed failures via the server relay. */ } });
       const controller = runtime.abort();
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc, ...language, online, reconnectVersion,
+        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc, watch, ...language, online, reconnectVersion,
           charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined });
         const content = createElement(UiKitProvider, { kit: uiKit, children: shell });
         required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, content));
@@ -72,7 +79,7 @@ export function createStudioApp(required: StudioAppDependencies) {
         } catch { language = { initialLocale: 'en', languageUnavailable: true }; }
         paint();
       }
-      stopCurrent = () => { mounted = false; controller.abort(); bridge?.close(); page?.dispose(); required.root.unmount(); session.dispose(); navigation.dispose(); };
+      stopCurrent = () => { mounted = false; controller.abort(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); session.dispose(); navigation.dispose(); };
       void loadLanguage();
     },
     stop() { stopCurrent?.(); stopCurrent = null; },

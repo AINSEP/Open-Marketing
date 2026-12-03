@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { appErrorSchema, callContextSchema, digestSchema, epochSchema, idSchema, scopeSchema } from "../values/index.js";
-import { boundedJsonSchema, confirmationCardSchema, excludedAgentPluginIdsSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
+import { boundedJsonSchema, confirmationCardSchema, excludedAgentPluginIdsSchema, studioScreenSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
 export const runGrantMetadataSchema = z.strictObject({ grantId: idSchema, agentInstanceId: idSchema, scope: scopeSchema, conversationId: idSchema, runId: idSchema, capabilities: z.array(idSchema).max(100), expiresAt: epochSchema, revoked: z.boolean(), protocolVersion: z.literal(1), authenticationEpoch: epochSchema });
 export type RunGrantMetadata = z.infer<typeof runGrantMetadataSchema>;
 /** Service-control credential is never a scoped OM run grant. No token appears in event DTOs. */
@@ -8,7 +8,15 @@ export interface ServiceControlCredential { readonly kind: "service-control"; re
 /** Sent only over authenticated service control. Model runtimes require runBearer; sandbox callers may omit it.
  * The run-scoped bearer authenticates OM requests, never the vendor; it must not enter events/history.
  */
-export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional() });
+export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), screen: studioScreenSchema.optional() });
+export const watchCapability = 'om.watch.run';
+export const watchMessageSchema = z.discriminatedUnion('phase', [
+ z.strictObject({ phase: z.literal('offer'), runId: idSchema }),
+ z.strictObject({ phase: z.literal('stage'), runId: idSchema, call: toolCallSchema }),
+ z.strictObject({ phase: z.literal('submit'), runId: idSchema, operationId: idSchema }),
+ z.strictObject({ phase: z.literal('review'), runId: idSchema, card: confirmationCardSchema }),
+]);
+export type WatchMessage = z.infer<typeof watchMessageSchema>;
 export type StartRunRequest = z.infer<typeof startRunSchema>;
 export const cancelRunSchema = z.strictObject({ protocolVersion: z.literal(1), runId: idSchema, reason: z.enum(["owner", "expired", "revoked", "shutdown"]) });
 export type CancelRunRequest = z.infer<typeof cancelRunSchema>;

@@ -153,7 +153,7 @@ async function performCliTurn(required: Turn): Promise<void> {
 async function performModelTurn(required: Turn): Promise<void> {
  const { state, deps } = required;
  if (!deps.adapters || !required.context.protocol || !required.context.settings.provider) throw new Error('Model adapters unavailable');
-    const current = { role: 'user' as const, content: state.request.prompt + packageAttachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
+    const current = { role: 'user' as const, content: state.request.prompt + studioScreenPrompt({ run: state.request }) + packageAttachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
     const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
     const language = replyLanguage(required.context);
@@ -168,6 +168,11 @@ async function performModelTurn(required: Turn): Promise<void> {
     }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal });
     if (!active(required)) throw new Error('Model run interrupted');
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
+}
+
+/** Studio identifiers are hints for finding a target through the catalog. */
+export function studioScreenPrompt({ run }: { run: StartRunRequest }): string {
+    return run.screen ? '\n\nStudio screen context (identifiers only, verify targets with catalog reads): ' + JSON.stringify(run.screen) : '';
 }
 
 /** Only current-turn server-issued metadata reaches either runtime. */

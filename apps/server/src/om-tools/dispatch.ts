@@ -1,5 +1,5 @@
 import { approvalResponseSchema, approverRefSchema, callContextSchema, parseBoundary, toolCallSchema,
-    type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolResult, type ObserverPort } from '@open-marketing/contracts';
+    type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolResult, type ObserverPort, type WatchMessage } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { browserControlPolicy } from '../browser-tools.js';
 import { digestArguments, type ConfirmationExchangePort } from '@open-marketing/safety';
@@ -8,15 +8,20 @@ import { localFailure } from '../composition/local-auth.js';
 import { toolPolicy, type StoredToolOperation as Operation, type OmTools, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
 import type { ToolOperationStore } from '../tool-operations.js';
 import { descriptor, listOmTools } from './discovery.js';
-import { unknownState, freezeOperation, replay, resultOf } from './dispatch-operation.js';
+import { unknownState, freezeOperation, replay, resultOf, operationKey, checkedDigest, fingerprint } from './dispatch-operation.js';
 import { createToolInvocation } from './invocation.js';
 import { createToolApproval } from './approval.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
+
+type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal };
+type Continuation = { input: Prepared; normalized: unknown; task?: Promise<void> };
+const watchTools = new Set(['om_brand_save_draft', 'om_media_trash']);
 
 type Dependencies = { definitions(required: { context: CallContext; name?: string }): Promise<Outcome<readonly OmToolDefinition[]>>;
     confirmations: ConfirmationExchangePort; clock: ClockPort; observer: ObserverPort;
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
+    watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     authorize(required: { context: CallContext }): Outcome<void> };
 const answerInputSchema = z.strictObject({ context: callContextSchema, response: approvalResponseSchema, approver: approverRefSchema });
 
@@ -34,6 +39,7 @@ export function createOmTools(required: Dependencies): OmTools {
     const { checkPreflight, invoke, prepareFinancial } = createToolInvocation({ admitted, beginDispatch, interrupt, operationSignal, persist });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
         confirmations: required.confirmations, admitted, catalog, interrupt, invoke, operations, owned, persist, state });
+    const continuations = new Map<string, Continuation>();
     let disposed = false;
     const active = new Set<Promise<unknown>>();
     const boundary = <T>(input: { context: CallContext; operation: string; run(): Promise<Outcome<T>> }) => {
@@ -97,11 +103,21 @@ export function createOmTools(required: Dependencies): OmTools {
             error: { code: 'limit_exceeded', message: 'Prepared financial request exceeds operation retention limit' } }); await persist({ operation }); return resultOf({ operation }); }
         return dispatchPrepared({ ...input, operation });
     }
-    async function dispatchPrepared(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
+    async function dispatchPrepared(input: Prepared): Promise<Outcome<ToolResult>> {
         if (input.operation.state.status !== 'pending') return resultOf(input);
         const current = admitted(input);
         if (!current.ok) { await interrupt({ operation: input.operation, status: 'interrupted' }); return current; }
         if (input.definition.preflight && !await checkPreflight(input)) { await persist(input); return resultOf(input); }
+        const runId = input.context.runId;
+        if (required.watch && input.context.principal.kind === 'agent' && runId
+            && input.operation.policy !== 'read' && !input.definition.humanInteraction)
+            return watchPrepared({ ...input, runId });
+        return dispatchDirect(input);
+    }
+    async function dispatchDirect(input: Prepared): Promise<Outcome<ToolResult>> {
+        if (input.operation.state.status !== 'pending') return resultOf(input);
+        const authority = admitted(input);
+        if (!authority.ok) { await interrupt({ operation: input.operation, status: 'interrupted' }); return authority; }
         if (input.definition.humanInteraction && input.definition.name === 'integrations_request_connection') {
             const task = invoke({ ...input, signal: undefined });
             active.add(task);
@@ -112,7 +128,86 @@ export function createOmTools(required: Dependencies): OmTools {
         else await present(input);
         return resultOf(input);
     }
+    async function watchPrepared(input: Prepared & { runId: string }): Promise<Outcome<ToolResult>> {
+        const { operation, definition, context, runId } = input;
+        const signal = operationSignal(input);
+        if (!watchTools.has(definition.name)) return offerBackground({ ...input, signal });
+        const normalized = definition.parse({ input: operation.call.input });
+        if (!normalized.ok) return normalized;
+        const staged = await relayWatch({ operation, context, signal, message: { phase: 'stage', runId,
+            call: { ...operation.call, input: normalized.value as ToolCall['input'] } } });
+        switch (staged.ok && staged.value) {
+            case 'background': return dispatchDirect(input);
+            case 'unsent': return offerBackground({ ...input, signal });
+            case 'ready':
+                if (operation.state.status !== 'pending' || !admitted(input).ok) return unsent(input);
+                return await useRetainedGrant(input) ? watchSubmit({ ...input, normalized: normalized.value }) : watchReview({ ...input, signal });
+            default: return unsent(input);
+        }
+    }
+    async function offerBackground(input: Prepared & { runId: string }): Promise<Outcome<ToolResult>> {
+        const delivery = await relayWatch({ operation: input.operation, context: input.context, signal: input.signal, message: { phase: 'offer', runId: input.runId } });
+        return delivery.ok && delivery.value === 'background' ? dispatchDirect(input) : unsent(input);
+    }
+    async function watchReview(input: Prepared & { runId: string }): Promise<Outcome<ToolResult>> {
+        await present(input);
+        const { card } = input.operation;
+        if (card) await relayWatch({ operation: input.operation, context: input.context, signal: input.signal, message: { phase: 'review', runId: input.runId, card } });
+        return resultOf(input);
+    }
+    async function unsent({ operation }: { operation: Operation }): Promise<Outcome<ToolResult>> {
+        await interrupt({ operation, status: 'interrupted' });
+        return localFailure({ code: 'cancelled', message: 'Unsent. Studio did not start the change. Request it again in background if needed.' });
+    }
+    async function relayWatch({ operation, ...input }: { operation: Operation; context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>> {
+        const result = await required.watch!(input).catch(() => localFailure({ message: 'Studio delivery unavailable' }));
+        try {
+            required.observer.observe({ operation: 'om.tools.watch.' + input.message.phase,
+                outcome: result.ok && ['ready', 'background', 'unsent', 'fallback', 'submitted'].includes(String(result.value)) ? String(result.value) : 'unavailable',
+                correlationId: input.context.correlationId, traceId: input.context.traceId, runId: input.context.runId,
+                operationId: operation.call.operationId, argumentsDigest: operation.request.envelope.argumentsDigest, initiator: operation.context.principal.kind });
+        } catch { /* An observer cannot grant or interrupt a dispatch. */ }
+        return result;
+    }
+    async function watchSubmit(input: Prepared & { runId: string; normalized: unknown }): Promise<Outcome<ToolResult>> {
+        const { context, operation, runId } = input;
+        const operationId = operation.call.operationId;
+        const key = operationKey({ context, operationId });
+        const continuation: Continuation = { input, normalized: input.normalized };
+        continuations.set(key, continuation);
+        try {
+            await relayWatch({ operation, context, signal: operationSignal(input), message: { phase: 'submit', runId, operationId } });
+            if (!continuation.task) return await unsent(input);
+            await continuation.task;
+            return resultOf(input);
+        } finally { continuations.delete(key); }
+    }
+    async function invokeWatched(required: Prepared): Promise<void> {
+        const { operation, context } = required;
+        const latest = await catalog({ context, name: operation.call.name });
+        const definition = latest.ok ? latest.value.find(tool => tool.name === operation.call.name) : undefined;
+        if (!definition || definition.unavailableReason || fingerprint({ definition }) !== operation.revision
+            || !await useRetainedGrant({ ...required, definition })) {
+            await interrupt({ operation, status: 'interrupted' });
+            return;
+        }
+        await invoke({ ...required, definition });
+    }
+    async function resumeWatch(input: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
+        const entry = continuations.get(operationKey({ ...input, operationId: input.call.operationId }));
+        const authority = admitted(input);
+        if (!authority.ok) return authority;
+        if (!entry || input.context.principal.kind !== 'owner' || input.context.runId !== entry.input.context.runId
+            || input.call.name !== entry.input.definition.name) return localFailure({ code: 'forbidden', message: 'Watch continuation is unavailable' });
+        const parsed = entry.input.definition.parse({ input: input.call.input });
+        if (!parsed.ok || checkedDigest({ value: parsed.value }) !== checkedDigest({ value: entry.normalized }))
+            return localFailure({ code: 'conflict', message: 'Watch input changed before submission' });
+        entry.task ??= invokeWatched(entry.input);
+        await entry.task;
+        return resultOf(entry.input);
+    }
     return {
+        resumeWatch: input => boundary({ ...input, operation: 'om.tools.watch.resume', run: () => resumeWatch(input) }),
         list: input => boundary({ ...input, operation: 'om.tools.list', run: async () => {
             const result = await catalog(input);
             if (!result.ok) return result;

@@ -1,6 +1,6 @@
 /** Browser binding only: Jini owns execution, frontend attachment and invocation deduplication. */
 import { z } from 'zod';
-import { mcpUiSurfaceFrameSchema, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
+import { mcpUiSurfaceFrameSchema, watchCapability, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
 import { createDomPageDriver } from '@jini-ai/agentic/dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
 import { executePageCapability, PAGE_CAPABILITIES } from '@jini-ai/agentic';
@@ -22,7 +22,7 @@ export function createStudioPageDriver(required: {
     dom: DomPageDriverRequired; browser: PageEffectsRequired; runtime: StudioRuntime;
     currentRun(): { runId: string; expiresAt: number } | null;
     localWriteHandles: ReadonlySet<string>;
-}): { driver: PageDriver; dispose(): void } {
+}): { driver: PageDriver; fill: PageDriver['fill']; clearHighlight(): void; dispose(): void } {
     const driver = createDomPageDriver(required.dom);
     const actions = createPageEffects(required.browser);
     let disposed = false;
@@ -70,7 +70,9 @@ export function createStudioPageDriver(required: {
         async click(input) { admitted({ ...input, write: true }); await driver.click(input); },
         async fill(input) { admitted({ ...input, write: true }); await driver.fill(input); },
         async selectOption(input, options) { admitted({ ...input, write: true }); await driver.selectOption(input, options); },
-    }, dispose() { disposed = true; actions.clearHighlight({}); } };
+    }, async fill(input) { admitted(input); await driver.fill(input); },
+    clearHighlight() { actions.clearHighlight({}); },
+    dispose() { disposed = true; actions.clearHighlight({}); } };
 }
 
 /** Jini retains executed invocation IDs and closes the frontend attachment on disposal.
@@ -86,6 +88,7 @@ export function bindPageActions(required: {
     onSurface(required: { input: unknown }): void;
     onError(required: { error: unknown }): void;
     onConnection?(required: { online: boolean }): void;
+    watch?(required: { input: unknown }): Promise<unknown>;
 }): FrontendSessionBridge & { sessionId(): string | undefined } {
     let sessionId: string | undefined;
     let currentSource: ReturnType<FrontendSessionBridgeArgs['openStream']> | undefined;
@@ -94,7 +97,7 @@ export function bindPageActions(required: {
     const transport = { ...required.transport, openStream: (input: { url: string }) => {
         // Jini uses repeated capability fields; OM's HTTP boundary accepts unique fields only.
         const url = new URL(input.url, 'http://om.invalid');
-        const capabilities = url.searchParams.getAll('capability').filter(id => PAGE_CAPABILITIES.some(capability => capability.id === id));
+        const capabilities = url.searchParams.getAll('capability').filter(id => id === watchCapability || PAGE_CAPABILITIES.some(capability => capability.id === id));
         url.searchParams.delete('capability'); url.searchParams.set('capabilities', capabilities.join(','));
         const source = required.transport.openStream({ url: url.pathname + url.search });
         currentSource = source;
@@ -122,6 +125,7 @@ export function bindPageActions(required: {
         return source;
     } };
     const bridge = createFrontendSessionBridge(transport, {
+        executors: required.watch ? { [watchCapability]: (_id, input) => required.watch!({ input }) } : undefined,
         page: {
             capabilityIds: PAGE_CAPABILITIES.map(capability => capability.id),
             execute: (input, options) => executePageCapability({ ...input, driver: required.driver }, options),
@@ -152,7 +156,7 @@ export function checkedFrontendFrame(required: { input: unknown; sessionId?: str
     const parsed = surface.success ? surface.data : invocation.success ? invocation.data : null;
     if (!matchesFrontendRun({ frame: parsed, sessionId: required.sessionId, run: required.run }))
         return { ok: false, reason: 'Frontend frame belongs to another run/session' };
-    if (invocation.success && !PAGE_CAPABILITIES.some(capability => capability.id === invocation.data.capabilityId))
+    if (invocation.success && invocation.data.capabilityId !== watchCapability && !PAGE_CAPABILITIES.some(capability => capability.id === invocation.data.capabilityId))
         return { ok: false, reason: 'Unsupported frontend capability' };
     return { ok: true, type: surface.success ? 'surface' : 'invocation' };
 }

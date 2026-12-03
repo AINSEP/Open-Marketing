@@ -11,7 +11,7 @@ import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
 import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
-import { chatPermissions, useOMChatPane, usePluginOMChatPane, useStudioSecretReveal } from './OMChatPane.hooks.js';
+import { chatPermissions, useWatchControls, useOMChatPane, usePluginOMChatPane, useStudioSecretReveal } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { ChatFab } from './ChatFab.js';
 
@@ -38,6 +38,7 @@ function FallbackChatPane(props: OMChatPaneProps) {
 }
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
   const { t, locale } = useI18n();
+  const watch = useWatchControls(props);
   return <UiKitProvider kit={{ components: { SecretInput: StudioSecretInput }, hooks: { useOverlayContainer: chat.overlayContainer, useSecretReveal: useStudioSecretReveal } }}>
     <ChatFab {...chat.fab} open={props.open} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label={t('Assistant')} tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
@@ -45,8 +46,14 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
           <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
             emptyState={<div className="om-chat-empty-state" role="status"><p>{t('Hello! Ask me to help with your marketing.')}</p></div>}
             header={<ChatHeader chat={chat} />}
-            leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} /></>}
+            leadingAccessory={<><ServerEffort chat={chat} /><SelectedPlugins chat={chat} />
+              {props.watch && <select aria-label={t('Assistant work mode')} value={watch.preference} onChange={watch.change}>
+                <option value="auto">{t('Auto')}</option><option value="watch">{t('Prefer watch')}</option><option value="background">{t('Prefer background')}</option>
+              </select>}</>}
             footer={<div className="om-chat-status" role="status">
+              {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
+              {watch.status === 'This action is available in background.' && <button type="button" onClick={watch.background}>{t('Run in background')}</button>}
+              {watch.status === 'Watch paused' && <button type="button" data-watch-resume onClick={watch.resume}>{t('Resume watch')}</button>}
               {chat.attachmentNotice && <div className="jini-chat-pane__error" role="alert">{chat.attachmentNotice}</div>}
               {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.secureText}</p> : <p>{chat.secureText}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
             </div>} />

@@ -57,7 +57,8 @@ export type ServiceContext = z.infer<typeof serviceContextSchema>;
 export interface CallOptions { readonly signal?: AbortSignal }
 export interface ClockPort { now(required: Record<string, never>): number }
 export interface IdPort { next(required: Record<string, never>): string }
-export interface ObserverEvent { readonly operation: string; readonly outcome: string; readonly correlationId: string; readonly traceId: string; readonly runId?: string }
+export interface ObserverEvent { readonly operation: string; readonly outcome: string; readonly correlationId: string; readonly traceId: string; readonly runId?: string;
+ readonly operationId?: OperationId; readonly argumentsDigest?: string; readonly initiator?: Principal['kind'] }
 export interface ObserverPort { observe(required: ObserverEvent): void }
 export const pageQuerySchema = z.strictObject({ limit: z.number().int().min(1).max(100), cursor: idSchema.optional() });
 export type PageQuery = z.infer<typeof pageQuerySchema>;

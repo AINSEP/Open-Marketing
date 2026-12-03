@@ -1,14 +1,15 @@
 /** Owner media browser routes. Authentication and origin checks run before this module. */
 import { z } from 'zod';
-import { chatImageMaxBytes, mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary } from '@open-marketing/contracts';
-import type { CallContext, MediaItem, Outcome } from '@open-marketing/contracts';
+import { chatImageMaxBytes, mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary, toolResultSchema } from '@open-marketing/contracts';
+import type { CallContext, IdPort, MediaItem, Outcome } from '@open-marketing/contracts';
 import type { Asset, MediaLibrary } from '@open-marketing/media-library';
 import { localFailure } from '../composition/local-auth.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
+import type { OmTools } from '../om-tool-types.js';
 import type { ChatMedia } from '../composition/catalog.js';
 
-export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'trash' | 'restore' | 'purge'> & Partial<Pick<ChatMedia, 'readPublishedAttachment'>>;
-type MediaInput = { request: HttpRequest; context: CallContext; media: OwnerMedia };
+export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'restore' | 'purge'> & Partial<Pick<ChatMedia, 'readPublishedAttachment'>>;
+type MediaInput = { request: HttpRequest; context: CallContext; media: OwnerMedia; tools?: OmTools; ids?: IdPort };
 
 const listQuerySchema = z.strictObject({ limit: z.coerce.number().pipe(pageQuerySchema.shape.limit).optional(), cursor: idSchema.optional(), status: mediaStatusSchema.optional() });
 const resourcePath = /^\/api\/media\/([^/]+)\/(content|details|trash|restore|purge)$/;
@@ -59,6 +60,18 @@ async function purge(required: MediaInput & { assetId: string }): Promise<HttpRe
     const result = await required.media.purge({ context: required.context, assetId: required.assetId }, { signal: required.request.signal });
     return reply({ outcome: result.ok ? { ok: true, value: { purged: true } } : result });
 }
+/** The retained Trash route is an alias for the same catalog request and approval card. */
+async function trash(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
+    if (!required.tools || !required.ids) return reply({ outcome: localFailure({ message: 'Media catalog unavailable' }) });
+    const body = await required.request.readBody?.({});
+    if (body && !body.ok) return reply({ outcome: body });
+    const parsed = parseBoundary({ schema: z.strictObject({ operationId: idSchema.optional() }), input: (body ? body.value : required.request.body) ?? {} });
+    if (!parsed.ok) return reply({ outcome: parsed });
+    const outcome = await required.tools.dispatch({ context: required.context, signal: required.request.signal,
+        call: { name: 'om_media_trash', input: { assetId: required.assetId }, operationId: parsed.value.operationId ?? required.ids.next({}) } });
+    return reply({ outcome: outcome.ok ? parseBoundary({ schema: toolResultSchema, input: outcome.value }) : outcome });
+}
+
 /** Route one asset action. Unknown shapes get a plain refusal, never a partial effect. */
 export async function ownerMediaResource(required: MediaInput): Promise<HttpResponse> {
     const match = resourcePath.exec(required.request.path);
@@ -69,7 +82,7 @@ export async function ownerMediaResource(required: MediaInput): Promise<HttpResp
     switch (required.request.method + ' ' + match[2]) {
         case mediaActions.content: return content({ ...required, assetId: id.value });
         case mediaActions.details: return saveDetails({ ...required, assetId: id.value });
-        case mediaActions.trash: return replyItem({ outcome: await required.media.trash(input, options) });
+        case mediaActions.trash: return trash({ ...required, assetId: id.value });
         case mediaActions.restore: return replyItem({ outcome: await required.media.restore(input, options) });
         case mediaActions.purge: return purge({ ...required, assetId: id.value });
         default: return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable for media' }) };

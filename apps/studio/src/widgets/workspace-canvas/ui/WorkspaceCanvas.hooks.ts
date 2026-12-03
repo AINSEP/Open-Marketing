@@ -7,7 +7,9 @@ import type { StudioApiPort, StudioSnapshot, StudioRuntime, StudioMetric, Studio
 import type { ApprovalCardProps } from "../../../features/approve/index.js";
 
 /** The shell supplies the same API/runtime used by chat; pages never construct adapters. */
+import type { WatchMode } from "../../../features/chat-run/index.js";
 export interface WorkspaceCanvasProps {
+  readonly watch?: WatchMode;
   readonly target: NavigationTarget; readonly snapshot: StudioSnapshot;
   readonly cards?: readonly ConfirmationCard[];
   readonly onOpenChat: () => void; readonly api: StudioApiPort; readonly runtime: StudioRuntime;

@@ -292,7 +292,7 @@ async function composedAppearanceFixture() {
   let sending: Promise<void> | undefined; let invocation = 0;
   const sample = createSampleStudioApi({ runtime }); const tool = vi.fn(sample.tool!); const mediaWrite = vi.fn(async () => { throw new Error('Unexpected media write'); });
   const api: StudioApiPort = { ...sample, tool, media: { list: async () => ({ ok: true, value: { items: [], cursor: null } }), contentUrl: () => '',
-    trash: mediaWrite, restore: mediaWrite, purge: mediaWrite, saveDetails: mediaWrite },
+    restore: mediaWrite, purge: mediaWrite, saveDetails: mediaWrite },
     async start() { return { ok: true, value: { runId: "appearance-run", status: "pending", expiresAt: 301000 } }; },
     async *events({ signal }) { await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true })); },
   };

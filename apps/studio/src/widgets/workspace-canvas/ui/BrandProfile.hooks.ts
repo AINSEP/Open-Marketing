@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { z } from 'zod';
 import type { ConfirmationCard, ToolCall } from '@open-marketing/contracts';
+import { sameWatchInput, useWatchSurface, type WatchMode } from '../../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
 /** Widget-local display shape. Opaque visual/asset values must survive text edits unchanged. */
@@ -19,10 +20,12 @@ const revisionDisplaySchema = z.object({ revision: z.number(), status: z.enum(['
 type DisplayKit = z.infer<typeof kitDisplaySchema>;
 type DisplayRevision = z.infer<typeof revisionDisplaySchema>;
 /** Dependencies come from WorkspaceCanvas; sample mode performs no requests. */
-export interface BrandProfileProps { api: StudioApiPort; runtime: StudioRuntime; sample: boolean; onOpenChat: () => void }
+export interface BrandProfileProps { watch?: WatchMode; api: StudioApiPort; runtime: StudioRuntime; sample: boolean; onOpenChat: () => void }
 const emptyKit: DisplayKit = { business: { name: '', facts: [] }, offers: [], audience: { pains: [], goals: [] }, voice: { use: [], avoid: [] },
   prohibitedClaims: [], colours: [], fonts: [], logoAssetIds: [], assetIds: [] };
 const operationStatuses = { cancelled: 'cancelled', interrupted: 'interrupted', failed: 'failed' };
+const saveName = 'om_brand_save_draft';
+const stagedVoice = z.object({ kit: z.object({ voice: kitDisplaySchema.shape.voice }) });
 const conflictNotice = 'Brand changed elsewhere. Copy your edits, then Refresh';
 
 /** Preserve list edits as text until Save; O(b) time/space for the bounded kit. */
@@ -42,6 +45,9 @@ const textFields: { field: TextField; label: string; handle: string }[] = [
   { field: 'prohibitedClaims', label: 'Prohibited claims', handle: 'brand-prohibited-claims' },
 ];
 /** Newlines separate facts; blank lines carry no fact. Server schemas enforce all domain bounds. */
+function formValues({ form }: { form: BrandForm }) {
+  return { ...form, offers: form.offers.map(({ name, facts }) => ({ name, facts })) };
+}
 function lines(required: { text: string }): string[] { return required.text.split('\n').map(line => line.trim()).filter(Boolean); }
 /** Text edits replace only editable fields, retaining opaque server data. O(b) time/space. */
 function editedKit(required: { form: BrandForm; original: DisplayKit }): DisplayKit {
@@ -73,6 +79,20 @@ export function useBrandProfile(required: BrandProfileProps) {
   const [card, setCard] = useState<ConfirmationCard | null>(null);
   const operation = useRef<{ id: string; kind: 'save' | 'confirm'; cardId?: string } | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const original = latest?.kit ?? emptyKit;
+  const saveInput = { kit: editedKit({ form, original }), expectedRevision: latest?.revision ?? 0 };
+  const dirty = !sameWatchInput({ left: formValues({ form }), right: formValues({ form: editForm({ kit: original, firstOfferKey: 0 }) }) });
+  const disabled = busy || pending || conflict || !loaded || !required.api.operation;
+  const watchedCard = useWatchSurface({ watch: required.watch, name: saveName,
+    dirty: () => dirty,
+    screen: () => ({ brandRevision: loaded ? saveInput.expectedRevision : undefined }),
+    inspect({ call, projected }) {
+      if (disabled) return;
+      if (!projected) return saveInput;
+      const requested = stagedVoice.safeParse(call.input);
+      return !dirty && requested.success ? { ...saveInput, kit: { ...saveInput.kit, voice: requested.data.kit.voice } } : null;
+    },
+  });
   const lock = useRef(false);
   /** Read through the shared tool API; a non-completed or malformed read never becomes an empty kit. */
   const read = async (input: { name: string }): Promise<DisplayRevision | null> => {
@@ -126,12 +146,13 @@ export function useBrandProfile(required: BrandProfileProps) {
     }
   };
   /** Refresh always reloads both reads; unresolved or conflicting operations keep the typed form. */
-  const refreshData = async (): Promise<void> => {
+  const refreshData = async (): Promise<boolean> => {
     const active = operation.current;
     const completed = await reconcile();
     const refreshed = await load({ replaceForm: completed !== null || active === null });
-    if (!completed || !refreshed) return;
+    if (!completed || !refreshed) return false;
     operation.current = null; setPending(false); setCard(null); setNotice(completed === 'save' ? 'Saved' : 'Confirmed');
+    return true;
   };
   /** Serialize actions and suppress replies after teardown using the injected abort seam. */
   const perform = async (input: { work: () => Promise<unknown> }): Promise<void> => {
@@ -142,22 +163,24 @@ export function useBrandProfile(required: BrandProfileProps) {
     catch { if (!signal?.aborted) setError('Brand response unavailable. Refresh before another submission.'); }
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
   };
-  /** Dispatch once with a new identity, then read that operation even if dispatch returned completed. */
-  const write = async (input: { kind: 'save' | 'confirm'; name: string; input: ToolCall['input'] }): Promise<void> => {
-    if (!loaded || operation.current || conflict) return;
-    const id = required.runtime.ids.next({}); operation.current = { id, kind: input.kind }; setPending(true); setCard(null);
-    const result = await required.api.tool?.({ call: { name: input.name, input: input.input, operationId: id }, signal: controller.current?.signal });
-    if (controller.current?.signal.aborted) return;
-    if (!result?.ok) {
-      switch (result?.error.code) {
-        case 'conflict': markConflict(); break;
-        case 'invalid_input': operation.current = null; setPending(false); setError('Brand request rejected. Check the fields, then Refresh.'); break;
-        default: setError('Brand outcome unavailable. Refresh before another submission.');
-      }
-      return;
+  const rejected = ({ code }: { code?: string }): void => {
+    switch (code) {
+      case 'conflict': markConflict(); break;
+      case 'invalid_input': operation.current = null; setPending(false); setError('Brand request rejected. Check the fields, then Refresh.'); break;
+      default: setError('Brand outcome unavailable. Refresh before another submission.');
     }
-    if (result.value.status === 'pending') operation.current = { id, kind: input.kind, cardId: result.value.cardId };
-    await refreshData();
+  };
+  /** Dispatch once with a new identity, then read that operation even if dispatch returned completed. */
+  const write = async (input: { kind: 'save' | 'confirm'; name: string; input: ToolCall['input'] },
+    watched?: { operationId: string; continuation: Pick<Parameters<NonNullable<StudioApiPort['tool']>>[0], 'runId' | 'frontendSessionId' | 'watchToken'> }): Promise<void> => {
+    if (!loaded || operation.current || conflict) return;
+    const id = watched?.operationId ?? required.runtime.ids.next({}); operation.current = { id, kind: input.kind }; setPending(true); setCard(null);
+    const result = await required.api.tool?.({ ...watched?.continuation, call: { name: input.name, input: input.input, operationId: id }, signal: controller.current?.signal });
+    if (controller.current?.signal.aborted) return;
+    if (result?.ok && result.value.status === 'pending') operation.current = { id, kind: input.kind, cardId: result.value.cardId };
+    if (!watched && !result?.ok) { rejected({ code: result?.error.code }); return; }
+    const applied = await refreshData();
+    if (watched) required.watch?.decided({ operationId: id, status: applied ? 'Applied' : 'Outcome unknown' });
   };
   useEffect(() => {
     const active = required.runtime.abort(); controller.current = active; lock.current = false;
@@ -178,17 +201,30 @@ export function useBrandProfile(required: BrandProfileProps) {
   };
   const save = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    void perform({ work: () => write({ kind: 'save', name: 'om_brand_save_draft', input: { kit: editedKit({ form, original: latest?.kit ?? emptyKit }), expectedRevision: latest?.revision ?? 0 } }) });
+    const request = { kind: 'save' as const, name: saveName, input: saveInput };
+    if (required.watch?.watched({ name: saveName })) {
+      required.watch.submit({ name: saveName, value: saveInput, work: watched => perform({ work: () => write(request, watched) }) });
+      return;
+    }
+    void perform({ work: () => write(request) });
   };
   const confirm = (): void => {
-    if (latest?.status !== 'draft') return;
+    if (latest?.status !== 'draft' || required.watch?.watched({ name: saveName })) return;
     void perform({ work: () => write({ kind: 'confirm', name: 'om_brand_confirm', input: { revision: latest.revision } }) });
   };
   const refresh = (): void => { void perform({ work: refreshData }); };
-  return { latest, confirmed, busy, pending,
+  const onWatchDecision = ({ recorded }: { recorded: boolean }): void => {
+    if (!recorded || !watchedCard) return;
+    operation.current = { id: watchedCard.operationId, kind: 'save' };
+    void perform({ work: async () => {
+      const applied = await refreshData();
+      required.watch?.decided({ operationId: watchedCard.operationId, status: applied ? 'Applied' : operation.current ? 'Outcome unknown' : '' });
+    } });
+  };
+  return { latest, confirmed, busy, pending, watchedCard, onWatchDecision,
     notice: operationStatus ? t('Operation {status}. Review before submitting again.', { status: t(operationStatuses[operationStatus]) }) : notice && t(notice),
     error: error && t(error), card, save, confirm, refresh, addOffer,
-    disabled: busy || pending || conflict || !loaded || !required.api.operation,
+    disabled: disabled || !!watchedCard,
     businessName: { value: form.businessName, onChange: changeText({ field: 'businessName' }) },
     fields: textFields.map(item => ({ ...item, label: t(item.label), value: form[item.field], onChange: changeText(item) })),
     offers: form.offers.map((offer, index) => ({ ...offer, index, onNameChange: changeOffer({ key: offer.key, field: 'name' }), onFactsChange: changeOffer({ key: offer.key, field: 'facts' }), remove: removeOffer(offer) })),

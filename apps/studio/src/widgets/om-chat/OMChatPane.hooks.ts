@@ -27,7 +27,8 @@ import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
 
-export interface OMChatPaneProps { readonly doc?: Document; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
+import { useWatchState, watchPreferences, type WatchMode } from '../../features/chat-run/index.js';
+export interface OMChatPaneProps { readonly watch?: WatchMode; readonly doc?: Document; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 export interface OMChatPaneModel {
   readonly toggle: () => void;
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
@@ -379,7 +380,8 @@ export function slotIdentity(required: { data: unknown }): string | undefined {
 function ApprovalSlot(required: { render: ExtEventRenderProps; host: OMChatPaneProps }) {
   const state = usePortSnapshot(required.host.session);
   const card = state.cards.find(item => item.cardId === slotIdentity({ data: required.render.events.at(-1) }));
-  return card ? createElement(ChatApproval, { card, api: required.host.api, runtime: required.host.runtime, sample: required.host.sample }) : null;
+  const watched = useWatchState({ watch: required.host.watch });
+  return card && watched.card?.cardId !== card.cardId ? createElement(ChatApproval, { card, api: required.host.api, runtime: required.host.runtime, sample: required.host.sample, humanOnly: ['om_brand_save_draft', 'om_media_trash'].includes(String(card.arguments.tool)) }) : null;
 }
 function SurfaceSlot(required: { render: ExtEventRenderProps; host: OMChatPaneProps; providers?: ChartProviderRegistry }) {
   const state = usePortSnapshot(required.host.session);
@@ -434,4 +436,12 @@ function usageCost(required: { locale: string; micros: string }): string {
  const amount = Number(required.micros) / 1e6;
  if (required.locale === 'en') return formatUsageCost({ costUsd: amount });
  return new Intl.NumberFormat(required.locale, { style: 'currency', currency: 'USD', roundingMode: 'ceil' }).format(amount);
+}
+
+export function useWatchControls({ watch }: { watch?: WatchMode }) {
+  const snapshot = useWatchState({ watch });
+  return { ...snapshot, change(event: React.ChangeEvent<HTMLSelectElement>) {
+    const value = watchPreferences.find(preference => preference === event.currentTarget.value);
+    if (value) watch?.preference({ value });
+  }, resume: watch?.resume, background: watch?.background };
 }

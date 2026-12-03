@@ -357,12 +357,14 @@ async function ownerToolCall(required: OwnerInput & { tools: OmTools }): Promise
 }
 /** Surface buttons reuse the catalog and its one policy, with server-derived run ownership. */
 async function surfaceToolCall(required: OwnerInput & { tools: OmTools; body: unknown }): Promise<HttpResponse> {
-    const parsed = parseBoundary({ schema: z.strictObject({ call: toolCallSchema, runId: idSchema, frontendSessionId: idSchema }), input: required.body });
+    const parsed = parseBoundary({ schema: z.strictObject({ call: toolCallSchema, runId: idSchema, frontendSessionId: idSchema, watchToken: z.string().min(1).max(8192).optional() }), input: required.body });
     if (!parsed.ok) return { status: 400, body: parsed };
     const context = required.services.ui?.sessions?.actionContext({ context: required.context, ...parsed.value });
     if (!context) return { status: 503, body: localFailure({ message: 'Frontend action transport unavailable' }) };
     if (!context.ok) return respond({ outcome: context, schema: toolResultSchema });
-    return respond({ outcome: await required.tools.dispatch({ context: context.value, call: parsed.value.call, signal: required.request.signal }), schema: toolResultSchema });
+    const input = { context: context.value, call: parsed.value.call, signal: required.request.signal };
+    const result = parsed.value.watchToken === undefined ? await required.tools.dispatch(input) : await required.tools.resumeWatch?.(input);
+    return respond({ outcome: result ?? localFailure({ message: 'Watch continuation unavailable' }), schema: toolResultSchema });
 }
 async function ownerToolList(required: OwnerInput & { tools: OmTools }): Promise<HttpResponse> {
     const parsed = parseBoundary({ schema: z.strictObject({ query: z.string().max(1024).optional(), limit: z.string().regex(/^\d{1,3}$/).default('25').transform(Number) }).pipe(toolSearchSchema), input: required.request.query ?? {} });
@@ -382,7 +384,7 @@ async function ownerToolResource(required: OwnerInput & { tools: OmTools }): Pro
 async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
     if (/^\/api\/runs\/[^/]+\/surfaces$/.test(required.request.path)) return surfaceAcknowledgement(required);
     if (required.request.path.startsWith('/api/runs/')) return runRequest(required);
-    if (required.request.path.startsWith('/api/media/')) return required.services.mediaLibrary ? ownerMediaResource({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
+    if (required.request.path.startsWith('/api/media/')) return required.services.mediaLibrary ? ownerMediaResource({ ...required, media: required.services.mediaLibrary, tools: required.services.tools, ids: required.services.ui?.runtime.ids }) : mediaUnavailable();
     if (required.request.path.startsWith('/api/conversations/')) return conversationRead(required);
     if (required.request.path.startsWith('/api/browser/')) return browserOwnerRequest(required);
     const match = /^\/api\/(campaigns|safety\/approvals)\/([^/]+)(\/answer)?$/.exec(required.request.path);
