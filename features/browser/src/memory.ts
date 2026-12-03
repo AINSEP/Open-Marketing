@@ -191,16 +191,25 @@ export function createMemoryBrowserDriver(required: { pages: Record<string, Fake
 }
 export type MemoryBrowserDriver = ReturnType<typeof createMemoryBrowserDriver>;
 
-/** In-memory `browser` owner setting; validates like the server adapter. */
+function settingsScopeKey(input: { context: CallContext }): string {
+  const { ownerId, workspaceId } = input.context.scope;
+  return JSON.stringify([ownerId, workspaceId]);
+}
+
+/** In-memory `browser` settings keyed by owner and workspace, with optional fixture defaults.
+ * The `current` fixture accessor returns the last successful write or the initial defaults. */
 export function createMemoryBrowserSettings(optional: { value?: BrowserSettings } = {}): BrowserSettingsPort & { readonly current: () => BrowserSettings } {
-  let value = structuredClone(optional.value ?? defaultBrowserSettings);
+  const defaults = structuredClone(optional.value ?? defaultBrowserSettings);
+  const values = new Map<string, BrowserSettings>();
+  let lastWritten = defaults;
   return {
-    current: () => value,
-    async get(_input: { context: CallContext }) { return ok({ value: structuredClone(value) }); },
+    current: () => structuredClone(lastWritten),
+    async get(input) { return ok({ value: structuredClone(values.get(settingsScopeKey(input)) ?? defaults) }); },
     async set(input) {
       const parsed = browserSettingsSchema.safeParse(input.value);
       if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "browser settings are invalid", retryable: false } };
-      value = structuredClone(parsed.data);
+      lastWritten = structuredClone(parsed.data);
+      values.set(settingsScopeKey(input), lastWritten);
       return ok({ value: undefined });
     },
   };
