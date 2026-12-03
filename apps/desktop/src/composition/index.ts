@@ -12,6 +12,11 @@ const remoteUrl = z.url().max(2048).refine(value => {
  const url = new URL(value);
  return url.protocol === "https:" && !url.username && !url.password;
 });
+/** Development only: the Vite dev server that npm run desktop:dev starts on loopback. */
+const devServerUrl = z.url().max(2048).refine(value => {
+ const url = new URL(value);
+ return url.protocol === "http:" && url.hostname === "127.0.0.1" && url.port !== "" && !url.username && !url.password;
+});
 const absolutePath = z.string().min(1).max(4096).refine(value => isAbsolute(value) && !value.includes("\0"));
 const configuration = z.discriminatedUnion("mode", [
  z.strictObject({ mode: z.literal("remote"), studioUrl: remoteUrl }),
@@ -124,14 +129,16 @@ function resolveRemote(required: { studioUrl?: string }): Outcome<string> {
  * @returns An inert desktop lifecycle, or a safe configuration failure.
  * @complexity O(1) bounded configuration and adapter construction.
  */
-export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; showError: (required: { message: string }) => void }): Outcome<ReturnType<typeof createDesktopApp>> {
+export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: ServerEffects; electron: ElectronEffects; partition: string; showError: (required: { message: string }) => void }, optional: { studioDevUrl?: string } = {}): Outcome<ReturnType<typeof createDesktopApp>> {
  const mode = required.env.OM_MODE ?? "local-sandbox";
  let input: unknown;
  if (mode === "remote") input = { mode, studioUrl: required.env.OM_STUDIO_URL };
  else input = { mode, nodeExecutable: required.env.OM_NODE_EXECUTABLE, serverEntry: required.env.OM_SERVER_ENTRY, stateRoot: required.env.OM_STATE_ROOT };
  const parsed = configuration.safeParse(input);
  if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Set OM_MODE=remote and OM_STUDIO_URL (HTTPS), or absolute OM_NODE_EXECUTABLE, OM_SERVER_ENTRY, OM_STATE_ROOT for local-sandbox", retryable: false } };
- const host = createElectronHost({ ...required.electron, partition: required.partition });
+ const devServer = devServerUrl.safeParse(optional.studioDevUrl);
+ if (optional.studioDevUrl !== undefined && !devServer.success) return { ok: false, error: { code: "invalid_input", message: "OM_STUDIO_DEV_URL must be http://127.0.0.1:<port>/", retryable: false } };
+ const host = createElectronHost({ ...required.electron, partition: required.partition }, { devServer: devServer.data });
  if (parsed.data.mode === "remote") return { ok: true, value: createDesktopApp({ host, ...parsed.data }) };
  const supervisor = createServerSupervisor({ ...required.server, ...parsed.data });
  let closing = false;

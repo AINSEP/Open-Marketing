@@ -20,6 +20,7 @@
     "om:build-plugins": "node development/scripts/build-agent-plugins.mjs",
     "dev": "node development/scripts/desktop.mjs --browser",
     "desktop": "node development/scripts/desktop.mjs",
+    "desktop:dev": "node development/scripts/desktop.mjs --dev",
     "om:serve": "pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... build && pnpm om:build-plugins && node apps/server/dist/composition/serve.js"
   },
   "devDependencies": {
