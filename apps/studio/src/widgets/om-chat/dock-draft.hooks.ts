@@ -5,6 +5,9 @@ import type { ChatState } from '../../features/chat-run/index.js';
 import { mayHoldToken } from '@open-marketing/contracts';
 import { isSafeUiValue } from '../../shared/api/index.js';
 
+// Jini's activity callback reports run startup. The rendered queue identifies pending follow-ups.
+export const queuedMessageSelector = '[data-testid="chat-pane-queued"]';
+
 /** Retain safe unsent text only while the dock is closed. No browser or Jini draft storage.
  * History resets get a separate slot; token-shaped text is discarded before retention.
  */
@@ -17,7 +20,7 @@ export function useDockDraft(required: { state: ChatState; open: boolean; toggle
     const panel = required.panelRef.current;
     const draft = saved.current?.key === key ? saved.current.text : '';
     return Boolean(draft || panel?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input')?.value
-      || panel?.querySelector('[data-testid="composer-attachment-tray"] [data-attachment-kind]'));
+      || panel?.querySelector('[data-testid="composer-attachment-tray"] [data-attachment-kind], ' + queuedMessageSelector));
   }, [key, required.panelRef]);
   useLayoutEffect(() => {
     if (!required.open || !text) return;

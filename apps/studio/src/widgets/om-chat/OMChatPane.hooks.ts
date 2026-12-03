@@ -25,7 +25,7 @@ import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/ch
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
-import { useDockDraft } from './dock-draft.hooks.js';
+import { queuedMessageSelector, useDockDraft } from './dock-draft.hooks.js';
 import type { ChatDisplay } from '../../shared/ui/chat-display.js';
 
 import { useWatchState, watchPreferences, type WatchMode } from '../../features/chat-run/index.js';
@@ -207,7 +207,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const click = (event: MouseEvent<HTMLElement>): void => {
     const target = event.target as Element;
     const chip = target.closest('[data-testid="composer-attachment-tray"] .jini-attachment-remove')?.closest<HTMLElement>('[data-attachment-kind]');
-    const queued = target.closest('.jini-chat-pane__queued-cancel')?.closest('[data-testid="chat-pane-queued"]');
+    const queued = target.closest('.jini-chat-pane__queued-cancel')?.closest(queuedMessageSelector);
     if (chip) {
       quota.count--;
       quota.images -= Number(chip.dataset.attachmentKind === 'image');
@@ -290,7 +290,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     transport, initialMessages: savedMessages({ state, sample: required.sample }),
     // Jini caches drafts verbatim when given an id; OM owns conversation identity and hydration.
     conversationId: null, initialDraft: draft.text, composerHandle: draft.handle,
-    onActivityChange: activity => { if (activity === 'queued') required.session.noteQueuedInput(); },
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,

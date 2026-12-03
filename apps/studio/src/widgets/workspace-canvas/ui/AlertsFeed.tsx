@@ -57,4 +57,3 @@ function renderCampaign(row: NonNullable<AlertRowProps['weekly']>['campaigns'][n
   return <tr key={row.id}><th scope="row">{row.id}</th><td>{row.spend}</td><td>{row.clicks}</td><td>{row.impressions}</td>
     <td>{row.conversions}</td><td>{row.leads}</td></tr>;
 }
-import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';

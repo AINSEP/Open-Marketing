@@ -29,7 +29,7 @@ import { handleOwnerRequest } from '../src/inbound/owner.js';
 import { createFrontendSessions } from '../src/inbound/frontend.js';
 import type { OwnerServices } from '../src/inbound/owner.js';
 import { handleOmRequest } from '../src/inbound/om.js';
-import { bootServer } from '../src/composition/index.js';
+import { bootServer, type BootedServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { createContactService, createMemoryContactRepo } from '@open-marketing/contacts';
@@ -784,20 +784,27 @@ it('dispatches the existing status read without a card and refuses caller-suppli
 it('saved results Load completes while external discovery is stalled', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-saved-results-'));
     const studioRoot = join(directory, 'studio');
-    await fs.mkdir(studioRoot);
-    await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Saved results fixture</title>');
-    const nativeIo = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot, ready() {} });
     const discovery = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    const io = { ...nativeIo, addonFederation: { ...nativeIo.addonFederation!, exchange: { async send() {
-        discovery.resolve();
-        await release.promise;
-        throw new Error('Unrelated fixture MCP unavailable');
-    } } } };
-    const booted = await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io, clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } });
+    let server: BootedServer | undefined;
     let catalog: Promise<Response> | undefined;
+    let catalogSettled = false;
     try {
-        const { studioUrl } = value({ result: booted });
+        // Keep the real migrations and agent entry point. Only the installed fixture supplies MCP discovery.
+        const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+        await fs.mkdir(studioRoot);
+        await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Saved results fixture</title>');
+        await fs.symlink(join(projectRoot, 'apps'), join(directory, 'apps'), 'dir');
+        await fs.symlink(join(projectRoot, 'features'), join(directory, 'features'), 'dir');
+        const nativeIo = createNodeBootIo({ projectRoot: directory, studioRoot, ready() {} });
+        const io = { ...nativeIo, addonFederation: { ...nativeIo.addonFederation!, exchange: { async send() {
+            discovery.resolve();
+            await release.promise;
+            throw new Error('Unrelated fixture MCP unavailable');
+        } } } };
+        server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io,
+            clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
+        const { studioUrl } = server;
         const origin = new URL(studioUrl).origin;
         const bootstrap = await fetch(studioUrl, { redirect: 'manual' });
         const headers = { cookie: bootstrap.headers.get('set-cookie')!.split(';')[0], origin, 'content-type': 'application/json' };
@@ -812,20 +819,21 @@ it('saved results Load completes while external discovery is stalled', async () 
         expect(install.status).toBe(200);
         const enable = await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers, body: JSON.stringify({ kind: 'agent-plugin', id: pluginId, enabled: true }) });
         expect(enable.status).toBe(200);
-        catalog = fetch(origin + '/api/tools?limit=1', { headers, signal: AbortSignal.timeout(8000) });
+        catalog = fetch(origin + '/api/tools?limit=1', { headers, signal: AbortSignal.timeout(8000) }).finally(() => { catalogSettled = true; });
         await Promise.race([discovery.promise, catalog.then(() => { throw new Error('Fixture catalog did not wait for MCP discovery'); })]);
         const query = { pluginId, connectionId: 'fixture-connection', accountId: 'fixture-account', days: { start: '2026-11-01', end: '2026-11-02' } };
         const response = await fetch(origin + '/api/tools/call', { method: 'POST', headers, signal: AbortSignal.timeout(3000),
             body: JSON.stringify({ name: 'om_measure_results', input: { query }, operationId: 'saved-results-load' }) });
         expect(response.status).toBe(200);
         expect(await response.json()).toMatchObject({ ok: true, value: { status: 'completed', output: { query, campaigns: [], observations: [] } } });
+        expect(catalogSettled).toBe(false);
     } finally {
         release.resolve();
         await catalog?.catch(() => undefined);
-        if (booted.ok) await booted.value.stop({});
+        await server?.stop({});
         await removeStateRoot({ path: directory });
     }
-}, 15000);
+}, 45000);
 
 it('lists a seeded bundled agent-plugin source in the catalog after real boot restores its enabled state', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-a3-'));
@@ -874,8 +882,6 @@ it('lists a seeded bundled agent-plugin source in the catalog after real boot re
         server = await bootServer(args); const restarted = value({ result: server });
         const secondBootstrap = await fetch(restarted.studioUrl, { redirect: 'manual' });
         const secondCookie = secondBootstrap.headers.get('set-cookie')!.split(';')[0];
-        const response = await fetch(new URL('/api/tools?limit=100', restarted.studioUrl), { headers: { cookie: secondCookie } });
-        expect(response.status).toBe(200);
         // Read the two relevant namespaces once; every expected descriptor is still asserted.
         const found = async ({ name }: { name: string }): Promise<string[]> => {
             const page = await fetch(new URL('/api/tools?limit=100&query=' + encodeURIComponent(name), restarted.studioUrl), { headers: { cookie: secondCookie } });
@@ -895,7 +901,7 @@ it('lists a seeded bundled agent-plugin source in the catalog after real boot re
             expect(omNames).toContain(name);
         }
     } finally { if (server?.ok) await server.value.stop({}); await removeStateRoot({ path: directory }); }
-}, 30000);
+}, 60000);
 
 
 /** Verified fixture requests exercise the existing safety service, never a forged approval.

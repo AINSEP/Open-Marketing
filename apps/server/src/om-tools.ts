@@ -5,5 +5,5 @@ export type { OmTools, OmToolDefinition, OmToolPolicy } from './om-tool-types.js
 export type { OmFeatureServices } from './om-tools/feature-services.js';
 export { discoveryTools, listOmTools } from './om-tools/discovery.js';
 export { buildOmToolDefinitions } from './om-tools/index.js';
-export { savedResultsToolName } from './om-tools/reporting.js';
+export { savedResultsDefinition, savedResultsToolName } from './om-tools/reporting.js';
 export { createOmTools } from './om-tools/dispatch.js';

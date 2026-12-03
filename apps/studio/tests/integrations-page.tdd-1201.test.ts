@@ -109,7 +109,7 @@ it('keeps the token form private without advertising a stale catalog action', as
   save.setAttribute('data-agent-element', 'fixture-save');
   const { driver } = screenDriver({ root: container, runtime: host.runtime });
   expect(await driver.findElements({}, { query: 'fixture-save' })).toEqual([]);
-  await expect(driver.click({ handle: 'fixture-save' })).rejects.toThrow('OM catalog');
+  await expect(driver.click({ handle: 'fixture-save' })).rejects.toThrow('Control is unavailable to the page driver');
   expect(save.hasAttribute('data-action')).toBe(false);
   expect(save.closest('form')?.getAttribute('data-agent-private')).toBe('true');
   expect(save.closest('form')?.hasAttribute('data-action')).toBe(false);

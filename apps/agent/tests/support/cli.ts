@@ -52,6 +52,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const stopped: number[][] = []; let bridgeClosed = 0; let factories = 0; let prepared = 0;
  const child = Object.assign(new EventEmitter(), { pid: 123456, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
   exitCode: null as number | null, signalCode: null as NodeJS.Signals | null, killed: false });
+ child.stdin.setEncoding('utf8').on('data', (chunk: string) => prompts.push(chunk));
  const finishProcess = ({ code }: { code: number }): void => { child.exitCode = code; child.stdout.end(); child.stderr.end(); child.emit('exit', code, null); child.emit('close', code, null); };
  const ports = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
  const executorRuntime: AgentExecutorRuntimePorts = { ...ports,
