@@ -533,7 +533,8 @@ it('seals purpose-bound clients, isolates access, and supports clear then set wi
         for (const invalid of [{ clientId: '' }, { clientId: 'x', clientSecret: 'x'.repeat(8193) }]) {
             expect(await f.http({ method: 'POST', path, body: { pluginId, client: invalid } })).toMatchObject({ status: 400 });
         }
-        expect(await f.http({ method: 'POST', path, body: { pluginId, client: null } })).toMatchObject({ body: { value: { configured: false } } });
+        expect(await f.http({ method: 'POST', path, body: { pluginId, client: null } })).toMatchObject({ status: 503 });
+        expect(await f.integrations.oauthStatus({ context: owner, pluginId })).toMatchObject({ value: { configured: true } });
         expect(await f.http({ method: 'POST', path, body: { pluginId, client: { clientId: 'public-client' } } })).toMatchObject({ body: { value: { configured: true, clientId: 'public-client' } } });
         expect(JSON.stringify([saved, f.events, f.dependencies.audit.entries({}), f.native.prepare('SELECT * FROM om_credential_connection').all()])).not.toContain(client.clientSecret);
     } finally { f.dispose(); }
@@ -798,8 +799,14 @@ it('serves owner plugin-secret HTTP set/status/clear and refuses non-owners befo
         const replaced = await handleIntegrationRequest({ context: owner, integrations, request: { method: 'POST', path, body: { pluginId, values: { firstSecret: replacement, secondSecret: replacement } } } });
         expect(replaced).toMatchObject({ status: 200, body: { value: { configured: true } } });
         expect(await handleIntegrationRequest({ context: owner, integrations, request: { method: 'GET', path, query: { pluginId } } })).toMatchObject({ status: 200, body: { value: { configured: true } } });
-        const cleared = await handleIntegrationRequest({ context: owner, integrations, request: { method: 'POST', path, body: { pluginId, values: null } } });
-        expect(cleared).toMatchObject({ status: 200, body: { value: { configured: false } } });
+        const dispatch = vi.fn<NonNullable<NonNullable<Parameters<typeof handleIntegrationRequest>[0]['services']>['tools']>['dispatch']>();
+        dispatch.mockResolvedValue({ ok: true, value: { status: 'pending', operationId: 'clear-secret', cardId: 'owner-card' } });
+        const cleared = await handleIntegrationRequest({ context: owner, integrations, services: { tools: { dispatch } },
+            request: { method: 'POST', path, headers: { 'idempotency-key': 'clear-secret' }, body: { pluginId, values: null } } });
+        expect(cleared).toMatchObject({ status: 200, body: { value: { status: 'pending' } } });
+        expect(dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ context: owner,
+            call: { name: 'integrations_plugin_secret_clear', input: { pluginId }, operationId: 'clear-secret' } }));
+        expect(await integrations.pluginSecretStatus({ context: owner, pluginId })).toMatchObject({ value: { configured: true } });
         expect(await handleIntegrationRequest({ context: owner, integrations, request: { method: 'GET', path, query: { pluginId, token: 'forbidden' } } })).toMatchObject({ status: 400 });
         const publicMetadata = JSON.stringify([saved, replaced, cleared, f.events, f.dependencies.audit.entries({}), f.native.prepare('SELECT * FROM om_credential_connection').all()]);
         expect(publicMetadata).not.toContain(sentinel); expect(publicMetadata).not.toContain(replacement);

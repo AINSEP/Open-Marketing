@@ -14,11 +14,11 @@ export { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, chatAtt
 export type { AddonNavigationTarget, MarketplaceNavigationTarget, ChatAttachmentRef, StudioNavigationTarget, AssistantSettings, AssistantSettingsStatus, AssistantRunRequest, ConversationSummary, ConversationList, Conversation, ConversationRead, AssistantContext, ToolDescriptor, ToolSearch, ToolCall, ToolResult, ToolOperation } from "./api/index.js";
 export { agentPluginsPayloadSchema, agentPluginUsageItemSchema, agentPluginUsageLimit, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, operationPollSchema, frontendInvocationSchema, frontendResultSchema, a2uiSurfacePayloadSchema, surfaceAcknowledgementSchema } from "./agent/index.js";
 export type { AgentPluginsPayload, AgentPluginUsageItem, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, OperationPoll, FrontendInvocation, FrontendResult, A2uiSurfacePayload, SurfaceAcknowledgement } from "./agent/index.js";
-export { addonKindSchema, addonSummarySchema, addonListRequestSchema, addonListSchema, setAddonEnabledSchema, uninstallAddonSchema, addonUninstallReceiptSchema, addonUploadSchema, installAddonSchema, addonToolEffectsSchema, addonToolSourceSchema, integrationSummarySchema, integrationListSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, chartProviderDescriptorSchema, chartProviderListSchema } from "./addons/index.js";
+export { addonKindSchema, addonSummarySchema, addonListRequestSchema, addonListSchema, setAddonEnabledSchema, uninstallAddonSchema, addonUninstallReceiptSchema, addonUploadSchema, installAddonSchema, installAddonToolSchema, addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonToolEffectsSchema, addonToolSourceSchema, integrationSummarySchema, integrationListSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, chartProviderDescriptorSchema, chartProviderListSchema } from "./addons/index.js";
 export type { AddonKind, AddonSummary, AddonListRequest, AddonList, SetAddonEnabled, UninstallAddon, AddonUninstallReceipt, AddonUpload, InstallAddon, AddonToolSource, IntegrationSummary, IntegrationList, ConnectIntegrationToken, DisconnectIntegration, ChartProviderDescriptor, ChartProviderList } from "./addons/index.js";
 export { oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema } from "./addons/index.js";
-export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema } from "./addons/index.js";
-export type { PluginSecretQuery, PluginSecretSet, PluginSecretStatus, CredentialCard } from "./addons/index.js";
+export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema } from "./addons/index.js";
+export type { PluginSecretQuery, PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard } from "./addons/index.js";
 export { pluginToolSchema, definePluginTools } from "./addons/index.js";
 export type { PluginTool, PluginToolInvocation, PluginToolsFactory } from "./addons/index.js";
 export { mailAdapterDescriptorSchema, mailManifestExtensionSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from "./addons/index.js";
@@ -43,7 +43,7 @@ export interface SqlSession extends UnitOfWork {
 }
 
 export { mediaStatusSchema, mediaItemSchema, mediaPageSchema, mediaDetailsSchema } from './api/index.js';
-export { chatAttachmentsSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages, chatUploadKind, modelBrokerMaxBytes } from './api/index.js';
+export { addonPackageMaxBytes, addonZipExtension, chatAttachmentsSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages, chatUploadKind, modelBrokerMaxBytes } from './api/index.js';
 export type { MediaItem, MediaPage, MediaDetails } from './api/index.js';
 export { assistantUsageSchema, assistantProviderSchema, modelProtocolSchema } from './api/index.js';
 export type { AssistantProvider, AssistantUsage, ModelProtocol } from './api/index.js';

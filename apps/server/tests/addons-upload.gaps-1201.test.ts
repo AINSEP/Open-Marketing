@@ -9,6 +9,7 @@ import { addonSummarySchema, type AddonSummary, type AddonUpload, type CallConte
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { loadAddonModule, readAddonYaml } from '../src/composition/serve.js';
+import { invokeAddonManagementTool } from '../src/addon-tools.js';
 import { handleAddonRequest } from '../src/inbound/addons.js';
 import { removeStateRoot } from './state-root.js';
 
@@ -119,7 +120,7 @@ it('keeps disabled version bytes immutable and accepts the changed bytes under a
     const first = await installPlugin({ upload: zipUpload({ files: original }) });
     const changed = zipUpload({ files: pluginFiles({ result: false }) });
     expect(await install({ upload: changed })).toMatchObject({ status: 409, body: { ok: false, error: { code: 'conflict' } } });
-    const directory = await fixture.binding.addons.packageDirectory!({ context, query: { kind: first.kind, id: first.id } });
+    const directory = await fixture.binding.packageDirectory({ context, query: { kind: first.kind, id: first.id } });
     expect(await fs.readFile(join(directory.rootDir, entryPath))).toEqual(original[entryPath]);
     expect(await catalog(fixture)).toMatchObject({ ok: true, value: { items: [first] } });
 
@@ -164,7 +165,7 @@ it('isolates a broken executable plugin on boot and restores the healthy plugin'
     const healthy = await installPlugin({ upload: zipUpload({ files: pluginFiles({ id: 'z-healthy', tool: 'healthy_report' }) }) });
     await enable({ addon: broken });
     await enable({ addon: healthy });
-    const directory = await fixture.binding.addons.packageDirectory!({ context, query: { kind: broken.kind, id: broken.id } });
+    const directory = await fixture.binding.packageDirectory({ context, query: { kind: broken.kind, id: broken.id } });
     expect(await fixture.binding.dispose()).toMatchObject({ ok: true });
     const entry = join(directory.rootDir, entryPath);
     await fs.chmod(entry, 0o600);
@@ -178,4 +179,19 @@ it('isolates a broken executable plugin on boot and restores the healthy plugin'
         ]) } });
         expect(restarted.registry.list({})).toMatchObject([{ pluginId: healthy.id, tools: [{ name: 'healthy_report' }] }]);
     } finally { await restarted.dispose(); }
+});
+
+it.each([true, false])('uses the real archive reader for a scoped attachment reference (valid: %s)', async valid => {
+    const files: Zippable = { ...pluginFiles({}), 'padding.txt': new Uint8Array(70000) };
+    if (!valid) files['package/../blocked.txt'] = Buffer.from('fixture only');
+    const bytes = zipSync(files, { level: 0 });
+    const ref = { id: 'opaque-ref', name: 'fixture.zip' };
+    const result = await invokeAddonManagementTool({ context, name: 'addons_install', input: { upload: { kind: 'attachmentRef', ref } },
+        dependencies: { addons: fixture.binding.addons, observer: fixture.dependencies.observer, hasRunZip: async () => true,
+            async packages() { return { workspaceId: context.scope.workspaceId, name: ref.name, size: bytes.length,
+                packageKind: 'zip', storageKey: 'fixture', bytes: async () => bytes }; },
+            integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; }, async disconnect() { throw new Error('Unexpected credential effect'); } } } });
+    expect(bytes.length).toBeGreaterThan(65536);
+    if (valid) expect(result).toMatchObject({ ok: true, value: { kind: 'plugin', enabled: false } });
+    else expect(result).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
 });

@@ -1,13 +1,5 @@
 {
   "DELETE /api/conversations/:id": 1,
-  "POST /api/addons/v1/install": 1,
-  "POST /api/addons/v1/integrations/conversion-settings": 1,
-  "POST /api/addons/v1/integrations/disconnect": 1,
-  "POST /api/addons/v1/integrations/oauth/client [client=null]": 1,
-  "POST /api/addons/v1/integrations/plugin-secret [values=null]": 1,
-  "POST /api/addons/v1/provider-settings/mail": 1,
-  "POST /api/addons/v1/set-enabled": 1,
-  "POST /api/addons/v1/uninstall": 1,
   "POST /api/alerts/acknowledge": 1,
   "POST /api/assistant/settings": 1,
   "POST /api/browser/backend": 1,

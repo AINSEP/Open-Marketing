@@ -1,3 +1,4 @@
+import { installFixture } from './support/addon-calls.js';
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createElement } from 'react';
@@ -222,7 +223,7 @@ describe('Plugins', () => {
 
   it('keeps Agent Plugin credential setup out of the general Plugins list', async () => {
     const { api, addons, runtime } = pageHost();
-    const installed = await addons.install({ request: { kind: 'plugin', upload: { kind: 'zip', base64: 'AQ==' } } });
+    const installed = await installFixture({ api: api, input: { kind: 'plugin', upload: { kind: 'zip', base64: 'AQ==' } } });
     if (!installed.ok) throw new Error(installed.error.message);
     render(createElement(PluginsPage, { api, runtime }));
 

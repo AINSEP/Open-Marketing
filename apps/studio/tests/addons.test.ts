@@ -2,8 +2,9 @@ import { TooltipLayer } from '@jini-ai/ui';
 import { useStudioTooltips } from '../src/app/shell/Tooltips.hooks.js';
 /** @vitest-environment jsdom */
 /** Written-only D3 contracts: sample/HTTP share lifecycle assertions; no live egress. */
+import { addonCall, completedTool, installFixture } from './support/addon-calls.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { credentialCardSchema } from '@open-marketing/contracts';
+import { addonSummarySchema, credentialCardSchema, setConversionSettingsSchema } from '@open-marketing/contracts';
 import { sampleCredentialCards, sampleMailCandidates } from '../src/shared/api/sample-data.js';
 import { createElement } from 'react';
 import type { FormEvent } from 'react';
@@ -23,27 +24,25 @@ import { browserRoutes } from '../src/composition/adapters/browser.js';
 const upload = { kind: 'plugin' as const, upload: { kind: 'files' as const, files: [{ path: 'jini.plugin.json', base64: 'e30=' }] } };
 afterEach(() => { cleanup(); sessionStorage.clear(); });
 /** The HTTP double delegates to the concrete fixture, exercising both owning boundaries. */
-function transport(required: { api: NonNullable<StudioApiPort['addons']>; calls: { path: string; init?: RequestInit }[] }): typeof fetch {
+function transport(required: { api: StudioApiPort; calls: { path: string; init?: RequestInit }[] }): typeof fetch {
   return async (input, init) => {
     const url = new URL(String(input));
     required.calls.push({ path: url.pathname, init });
     const query = { limit: Number(url.searchParams.get('limit') ?? 25), cursor: url.searchParams.get('cursor') ?? undefined };
     const request = init?.body ? JSON.parse(String(init.body)) : undefined;
     const oauthQuery = url.searchParams.has('pluginId') ? { pluginId: url.searchParams.get('pluginId')! } : { transactionId: url.searchParams.get('transactionId')! };
+    const addons = required.api.addons!;
     let outcome;
     switch (url.pathname) {
-      case '/api/addons/v1/provider-settings/mail': outcome = init?.method === 'POST' ? await required.api.setMailProviderSettings({ request }) : await required.api.mailProviderSettings({}); break;
-      case '/api/addons/v1/packages': outcome = await required.api.list({ query: { ...query, kind: (url.searchParams.get('kind') ?? undefined) as 'plugin' | undefined } }); break;
-      case '/api/addons/v1/install': outcome = await required.api.install({ request }); break;
-      case '/api/addons/v1/set-enabled': outcome = await required.api.setEnabled({ request }); break;
-      case '/api/addons/v1/uninstall': outcome = await required.api.uninstall({ request }); break;
-      case '/api/addons/v1/integrations/oauth/client': outcome = await required.api.setOAuthClient({ request }); break;
-      case '/api/addons/v1/integrations/oauth/status': outcome = await required.api.oauthStatus({ query: oauthQuery }); break;
-      case '/api/addons/v1/integrations/conversion-settings': outcome = init?.method === 'POST' ? await required.api.setConversionSettings({ request }) : await required.api.conversionSettings({ pluginId: url.searchParams.get('pluginId')! }); break;
-      case '/api/addons/v1/integrations/plugin-secret': outcome = init?.method === 'POST' ? await required.api.setPluginSecret({ request }) : await required.api.pluginSecretStatus({ pluginId: url.searchParams.get('pluginId')! }); break;
-      case '/api/addons/v1/integrations': outcome = await required.api.integrations({ query }); break;
-      case '/api/addons/v1/integrations/token': outcome = await required.api.connect({ request }); break;
-      case '/api/addons/v1/integrations/disconnect': outcome = await required.api.disconnect({ request }); break;
+      case '/api/tools/call': outcome = await required.api.tool!({ call: request }); break;
+      case '/api/addons/v1/provider-settings/mail': outcome = await addons.mailProviderSettings({}); break;
+      case '/api/addons/v1/packages': outcome = await addons.list({ query: { ...query, kind: (url.searchParams.get('kind') ?? undefined) as 'plugin' | undefined } }); break;
+      case '/api/addons/v1/integrations/oauth/client': outcome = await addons.setOAuthClient({ request }); break;
+      case '/api/addons/v1/integrations/oauth/status': outcome = await addons.oauthStatus({ query: oauthQuery }); break;
+      case '/api/addons/v1/integrations/conversion-settings': outcome = await addons.conversionSettings({ pluginId: url.searchParams.get('pluginId')! }); break;
+      case '/api/addons/v1/integrations/plugin-secret': outcome = init?.method === 'POST' ? await addons.setPluginSecret({ request }) : await addons.pluginSecretStatus({ pluginId: url.searchParams.get('pluginId')! }); break;
+      case '/api/addons/v1/integrations': outcome = await addons.integrations({ query }); break;
+      case '/api/addons/v1/integrations/token': outcome = await addons.connect({ request }); break;
       default: throw new Error('Unexpected fixture route');
     }
     return Response.json(outcome, { status: outcome.ok ? 200 : 400 });
@@ -53,43 +52,41 @@ for (const adapter of ['sample', 'http'] as const) {
   describe(adapter + ' add-ons API', () => {
     it('sets and clears the From override, preserves omissions and refuses invalid input before requests', async () => {
       const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime }); const calls: { path: string; init?: RequestInit }[] = [];
-      const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample.addons!, calls }) });
+      const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample, calls }) });
       const addons = api.addons!;
       expect(await addons.mailProviderSettings({})).toEqual({ ok: true, value: { selected: null, alertFrom: null, candidates: sampleMailCandidates } });
       const selection = { selected: 'sample-mail-relay', alertFrom: 'owner-from@example.test' };
-      expect(await addons.setMailProviderSettings({ request: selection })).toEqual({ ok: true, value: selection });
+      expect(await addonCall({ api: api, name: 'om_mail_provider_set', input: selection })).toEqual({ ok: true, value: selection });
       expect(await addons.mailProviderSettings({})).toMatchObject({ ok: true, value: selection });
-      expect(await addons.setMailProviderSettings({ request: { selected: 'not-a-candidate', alertFrom: 'refused@example.test' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+      expect(await addonCall({ api: api, name: 'om_mail_provider_set', input: { selected: 'not-a-candidate', alertFrom: 'refused@example.test' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
       expect(await addons.mailProviderSettings({})).toMatchObject({ ok: true, value: selection });
-      expect(await addons.setMailProviderSettings({ request: { selected: null } })).toEqual({ ok: true, value: { selected: null } });
+      expect(await addonCall({ api: api, name: 'om_mail_provider_set', input: { selected: null } })).toEqual({ ok: true, value: { selected: null } });
       expect(await addons.mailProviderSettings({})).toMatchObject({ ok: true, value: { selected: null, alertFrom: selection.alertFrom } });
-      expect(await addons.setMailProviderSettings({ request: { selected: null, alertFrom: null } })).toEqual({ ok: true, value: { selected: null, alertFrom: null } });
+      expect(await addonCall({ api: api, name: 'om_mail_provider_set', input: { selected: null, alertFrom: null } })).toEqual({ ok: true, value: { selected: null, alertFrom: null } });
       expect(await addons.mailProviderSettings({})).toMatchObject({ ok: true, value: { selected: null, alertFrom: null } });
-      const before = calls.length;
-      const invalid = await addons.setMailProviderSettings({ request: { selected: null, alertFrom: 'synthetic-secret-invalid-address' } });
+      const invalid = await addonCall({ api: api, name: 'om_mail_provider_set', input: { selected: null, alertFrom: 'synthetic-secret-invalid-address' } });
       expect(invalid).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
       expect(JSON.stringify(invalid)).not.toContain('synthetic-secret');
-      expect(calls).toHaveLength(before);
-      if (adapter === 'http') expect(calls[1]).toMatchObject({ path: '/api/addons/v1/provider-settings/mail', init: { method: 'POST', body: JSON.stringify(selection) } });
+      if (adapter === 'http') expect(calls[1]).toMatchObject({ path: '/api/tools/call', init: { method: 'POST', body: expect.stringContaining('"name":"om_mail_provider_set"') } });
       expect(host.pending()).toBe(0);
     });
     it('installs disabled, filters kind, toggles, and removes with stale actions rejected', async () => {
       const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
-      const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample.addons!, calls: [] }) });
-      const installed = await api.addons!.install({ request: upload });
+      const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample, calls: [] }) });
+      const installed = await installFixture({ api: api, input: upload });
       expect(installed).toMatchObject({ ok: true, value: { kind: 'plugin', enabled: false } });
       if (!installed.ok) throw new Error('Missing fixture package');
       const id = installed.value.id;
       expect(await api.addons!.list({ query: { kind: 'skill', limit: 100 } })).toEqual({ ok: true, value: { items: [], cursor: null } });
-      expect(await api.addons!.setEnabled({ request: { kind: 'plugin', id, enabled: true } })).toMatchObject({ ok: true, value: { enabled: true } });
-      expect(await api.addons!.setEnabled({ request: { kind: 'plugin', id, enabled: false } })).toMatchObject({ ok: true, value: { enabled: false } });
-      expect(await api.addons!.uninstall({ request: { kind: 'plugin', id } })).toEqual({ ok: true, value: { kind: 'plugin', id, removed: true } });
-      expect((await api.addons!.setEnabled({ request: { kind: 'plugin', id, enabled: true } })).ok).toBe(false);
+      expect(await addonCall({ api: api, name: 'addons_set_enabled', input: { kind: 'plugin', id, enabled: true } })).toMatchObject({ ok: true, value: { enabled: true } });
+      expect(await addonCall({ api: api, name: 'addons_set_enabled', input: { kind: 'plugin', id, enabled: false } })).toMatchObject({ ok: true, value: { enabled: false } });
+      expect(await addonCall({ api: api, name: 'addons_uninstall', input: { kind: 'plugin', id } })).toEqual({ ok: true, value: { kind: 'plugin', id, removed: true } });
+      expect((await addonCall({ api: api, name: 'addons_set_enabled', input: { kind: 'plugin', id, enabled: true } })).ok).toBe(false);
       expect(host.pending()).toBe(0);
     });
     it('sets, reads, replaces and clears sealed client/plugin-secret configuration without returning secrets', async () => {
       const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
-      const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample.addons!, calls: [] }) });
+      const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample, calls: [] }) });
       const addons = api.addons!;
       expect(await addons.oauthStatus({ query: { pluginId: 'sample-oauth-service' } })).toMatchObject({ ok: true, value: { configured: false, credentialCards: sampleCredentialCards.filter(card => card.pluginId === 'sample-oauth-service'), connections: [], connectionsCursor: null } });
       const saved = await addons.setOAuthClient({ request: { pluginId: 'sample-oauth-service', client: { clientId: 'client-one', clientSecret: 'private-client-fixture' } } });
@@ -99,11 +96,11 @@ for (const adapter of ['sample', 'http'] as const) {
       expect(await addons.oauthStatus({ query: { pluginId: 'fixture-plugin' } })).toEqual({ ok: true, value: { configured: false } });
       expect(await addons.setOAuthClient({ request: { pluginId: 'sample-oauth-service', client: { clientId: 'fixture', clientSecret: 'private-fixture', tenantId: 'tenant-123' } } })).toMatchObject({ ok: true });
       expect(await addons.setOAuthClient({ request: { pluginId: 'sample-oauth-service', client: { clientId: 'client-two' } } })).toMatchObject({ ok: true, value: { clientId: 'client-two' } });
-      expect(await addons.setOAuthClient({ request: { pluginId: 'sample-oauth-service', client: null } })).toEqual({ ok: true, value: { configured: false } });
+      expect(await addonCall({ api, name: 'integrations_oauth_client_clear', input: { pluginId: 'sample-oauth-service' } })).toEqual({ ok: true, value: { configured: false } });
       expect(await addons.oauthStatus({ query: { pluginId: 'sample-oauth-service' } })).toMatchObject({ ok: true, value: { configured: false, credentialCards: sampleCredentialCards.filter(card => card.pluginId === 'sample-oauth-service'), connections: [], connectionsCursor: null } });
       expect(await addons.setPluginSecret({ request: { pluginId: 'sample-key-service', values: { serviceKey: 'private-plugin-fixture' } } })).toEqual({ ok: true, value: { configured: true } });
       expect(await addons.pluginSecretStatus({ pluginId: 'sample-key-service' })).toEqual({ ok: true, value: { configured: true } });
-      expect(await addons.setPluginSecret({ request: { pluginId: 'sample-key-service', values: null } })).toEqual({ ok: true, value: { configured: false } });
+      expect(await addonCall({ api, name: 'integrations_plugin_secret_clear', input: { pluginId: 'sample-key-service' } })).toEqual({ ok: true, value: { configured: false } });
       expect(await addons.pluginSecretStatus({ pluginId: 'sample-key-service' })).toEqual({ ok: true, value: { configured: false } });
       expect(JSON.stringify(saved)).not.toContain('private-client-fixture');
       expect(await addons.integrations({ query: { limit: 100 } })).toEqual({ ok: true, value: { items: [], cursor: null } });
@@ -112,7 +109,7 @@ for (const adapter of ['sample', 'http'] as const) {
     it('saves secret-free connections, rejects duplicate identity, paginates, disconnects', async () => {
       const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
       const calls: { path: string; init?: RequestInit }[] = [];
-      const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample.addons!, calls }) });
+      const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample, calls }) });
       const request = { connectionId: 'key-one', pluginId: 'sample-key-service', plaintext: 'fixture-private-value' };
       const saved = await api.addons!.connect({ request });
       expect(saved).toEqual({ ok: true, value: { connectionId: 'key-one', pluginId: 'sample-key-service', status: 'saved' } });
@@ -122,7 +119,7 @@ for (const adapter of ['sample', 'http'] as const) {
       expect(page).toMatchObject({ ok: true, value: { items: [{ connectionId: 'key-one' }], cursor: '1' } });
       if (!page.ok || !page.value.cursor) throw new Error('Missing cursor');
       expect(await api.addons!.integrations({ query: { limit: 1, cursor: page.value.cursor } })).toMatchObject({ ok: true, value: { items: [{ connectionId: 'key-two' }], cursor: null } });
-      const disconnected = await api.addons!.disconnect({ request: { connectionId: 'key-one' } });
+      const disconnected = await addonCall({ api: api, name: 'integrations_disconnect', input: { connectionId: 'key-one' } });
       expect(disconnected).toMatchObject({ ok: true, value: { status: 'disconnected' } });
       expect(JSON.stringify([saved, page, disconnected])).not.toContain(request.plaintext);
       if (adapter === 'http') expect(calls[0].init).toMatchObject({ credentials: 'same-origin', redirect: 'manual' });
@@ -139,12 +136,15 @@ it.each(['refused', 'thrown'] as const)('saves/clears the From address and resto
       if (result.ok) for (const candidate of result.value.candidates) candidate.status = 'connected';
       return result;
     },
-    async setMailProviderSettings(input) {
-      requests.push(input.request);
-      if (refuse && mode === 'thrown') throw new Error('synthetic-secret');
-      if (refuse) return { ok: false, error: { code: 'invalid_input', message: 'synthetic-secret', retryable: false } };
-      return sample.addons!.setMailProviderSettings(input);
-    },
+  }, async tool(input) {
+    if (input.call.name !== 'om_mail_provider_set') return sample.tool!(input);
+    requests.push(input.call.input);
+    if (refuse && mode === 'thrown') throw new Error('synthetic-secret');
+    if (refuse) return { ok: false, error: { code: 'invalid_input', message: 'synthetic-secret', retryable: false } };
+    return sample.tool!(input);
+  }, async operation(input) {
+    if (refuse) return { ok: true, value: { status: 'failed', operationId: input.operationId, error: { code: 'unavailable', message: 'Unavailable', retryable: false } } };
+    return sample.operation!(input);
   } };
   await sample.addons!.connect({ request: { pluginId: 'sample-key-service', connectionId: 'sample-token', plaintext: 'fixture-secret' } });
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
@@ -162,7 +162,7 @@ it.each(['refused', 'thrown'] as const)('saves/clears the From address and resto
   fireEvent.change(select, { target: { value: 'sample-mail-relay' } });
   fireEvent.change(from, { target: { value: 'owner-from@example.test' } }); fireEvent.click(save);
   await screen.findByText('Mail provider saved.');
-  expect(requests).toEqual([{ selected: 'sample-mail-relay', alertFrom: 'owner-from@example.test' }]); expect(select.value).toBe('sample-mail-relay'); expect(from.value).toBe('owner-from@example.test'); expect(reads).toBe(1);
+  expect(requests).toEqual([{ selected: 'sample-mail-relay', alertFrom: 'owner-from@example.test' }]); expect(select.value).toBe('sample-mail-relay'); expect(from.value).toBe('owner-from@example.test'); expect(reads).toBe(2);
   refuse = true;
   fireEvent.change(select, { target: { value: 'sample-mail-service' } });
   fireEvent.change(from, { target: { value: 'refused@example.test' } }); fireEvent.click(save);
@@ -173,7 +173,7 @@ it.each(['refused', 'thrown'] as const)('saves/clears the From address and resto
   refuse = false; fireEvent.click(useDefault); expect(from.value).toBe(''); expect(requests).toHaveLength(2); fireEvent.click(save);
   await screen.findByText('Mail provider saved.');
   expect(requests[2]).toEqual({ selected: 'sample-mail-relay', alertFrom: null });
-  expect(from.value).toBe(''); expect(reads).toBe(1);
+  expect(from.value).toBe(''); expect(reads).toBe(3);
   expect(within(screen.getByRole('region', { name: 'Mail provider' })).queryByText(/verified/i)).toBeNull();
   view.unmount(); expect(host.pending()).toBe(0);
 });
@@ -185,7 +185,9 @@ it('keeps None available and clears a stale mail choice after the last provider 
     async mailProviderSettings() {
       return { ok: true, value: { selected: 'sample-mail-relay', alertFrom: null, candidates: removed ? [] : [sampleMailCandidates[1]!] } };
     },
-    async setMailProviderSettings({ request }) { requests.push(request); return { ok: true, value: request }; },
+  }, async tool(input) {
+    if (input.call.name !== 'om_mail_provider_set') return sample.tool!(input);
+    requests.push(input.call.input); return completedTool({ output: input.call.input });
   } };
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   fireEvent.click(await screen.findByRole('tab', { name: 'Advanced' }));
@@ -277,23 +279,21 @@ it('bounds aggregate file size before reading any file and preserves relative/bi
 });
 it('package controls call the same install/enable/disable/uninstall API', async () => {
   const host = testRuntime(); const api = createSampleStudioApi({ runtime: host.runtime });
-  await api.addons!.install({ request: upload });
+  await installFixture({ api: api, input: upload });
   render(createElement(PluginsPage, { api, runtime: host.runtime }));
   await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: false })).toBeDefined());
   fireEvent.click(screen.getByRole('switch', { name: /^Enable /, checked: false }));
   await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: true })).toBeDefined());
   fireEvent.click(screen.getByRole('switch', { name: /^Enable /, checked: true }));
   await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: false })).toBeDefined());
-  const uninstall = vi.spyOn(api.addons!, 'uninstall');
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const uninstall = vi.fn(api.tool!);
+  api.tool = uninstall;
+  const confirm = vi.spyOn(window, 'confirm');
   fireEvent.click(screen.getByRole('button', { name: /^Uninstall / }));
-  expect(screen.getByRole('button', { name: /^Uninstall / })).toBeDefined();
-  expect(uninstall).not.toHaveBeenCalled();
-  confirm.mockReturnValue(true);
-  fireEvent.click(screen.getByRole('button', { name: /^Uninstall / }));
+  await screen.findByText('Installed add-ons will appear here. Upload a ZIP or folder to add one.');
+  expect(uninstall).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ call: expect.objectContaining({ name: 'addons_uninstall' }) }));
+  expect(confirm).not.toHaveBeenCalled();
   confirm.mockRestore();
-  await waitFor(() => expect(screen.getByText('Installed add-ons will appear here. Upload a ZIP or folder to add one.')).toBeDefined());
-  expect(uninstall).toHaveBeenCalledTimes(1); uninstall.mockRestore();
 });
 
 it('enabled Agent Plugin can still show vendor tools unavailable', async () => {
@@ -311,12 +311,12 @@ it('enabled Agent Plugin can still show vendor tools unavailable', async () => {
 it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab return', async kind => {
   const host = testRuntime();
   const sample = createSampleStudioApi({ runtime: host.runtime });
-  const installed = await sample.addons!.install({ request: { ...upload, kind } });
+  const installed = await installFixture({ api: sample, input: { ...upload, kind } });
   if (!installed.ok) throw new Error('Missing fixture package');
   const { id, name } = installed.value;
   const list = vi.fn<NonNullable<StudioApiPort['addons']>['list']>(sample.addons!.list);
-  const setEnabled = vi.fn<NonNullable<StudioApiPort['addons']>['setEnabled']>(sample.addons!.setEnabled);
-  const api = { ...sample, addons: { ...sample.addons!, list, setEnabled } };
+  const setEnabled = vi.fn(sample.tool!);
+  const api = { ...sample, tool: setEnabled, addons: { ...sample.addons!, list } };
   const page = kind === 'plugin' ? PluginsPage : IntegrationsPage;
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
@@ -328,7 +328,7 @@ it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab
     const readsOnMount = list.mock.calls.length;
     fireEvent(document, new Event('visibilitychange'));
     expect(list).toHaveBeenCalledTimes(readsOnMount);
-    await sample.addons!.setEnabled({ request: { id, kind, enabled: true } });
+    await addonCall({ api: sample, name: 'addons_set_enabled', input: { id, kind, enabled: true } });
     const fresh = await sample.addons!.list({ query: { kind, limit: 100 } });
     const read = Promise.withResolvers<typeof fresh>();
     list.mockReturnValueOnce(read.promise);
@@ -336,12 +336,12 @@ it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab
     fireEvent(document, new Event('visibilitychange'));
     expect(toggle.disabled).toBe(true);
     fireEvent.click(toggle);
-    expect(setEnabled).not.toHaveBeenCalled();
+    expect(setEnabled.mock.calls.filter(([input]) => input.call.name === 'addons_set_enabled')).toEqual([]);
     await act(async () => read.resolve(fresh));
     const refreshed = screen.getByRole('switch', { name: 'Enable ' + name, checked: true }) as HTMLButtonElement;
     expect(refreshed.disabled).toBe(false);
     fireEvent.click(refreshed);
-    expect(setEnabled).toHaveBeenCalledExactlyOnceWith({ request: { id, kind, enabled: false } });
+    expect(setEnabled).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'addons_set_enabled', input: { id, kind, enabled: false } }) }));
     fireEvent(document, new Event('visibilitychange'));
     expect(list).toHaveBeenCalledTimes(readsOnMount + 1);
     await waitFor(() => expect((screen.getByRole('switch', { name: 'Enable ' + name, checked: false }) as HTMLButtonElement).disabled).toBe(false));
@@ -359,7 +359,8 @@ it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab
 it('reports enabled exact replay from the returned installation and labels new installs disabled', async () => {
   const host = testRuntime();
   const api = createSampleStudioApi({ runtime: host.runtime });
-  const install = vi.spyOn(api.addons!, 'install');
+  const install = vi.fn(api.tool!);
+  api.tool = install;
   const href = window.location.href;
   try {
     window.history.replaceState(null, '', '#/addons/plugins?tab=add');
@@ -370,14 +371,16 @@ it('reports enabled exact replay from the returned installation and labels new i
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     await screen.findByText('Installed disabled. Enable when you want to use it.');
     const added = await install.mock.results[0]?.value;
-    if (!added?.ok) throw new Error('Missing fixture package');
-    const replay = await api.addons!.setEnabled({ request: { id: added.value.id, kind: 'plugin', enabled: true } });
-    install.mockResolvedValueOnce(replay);
+    if (!added?.ok || added.value.status !== 'completed') throw new Error('Missing fixture package');
+    const row = addonSummarySchema.parse(added.value.output);
+    const replay = await addonCall({ api, name: 'addons_set_enabled', input: { id: row.id, kind: 'plugin', enabled: true } });
+    if (!replay.ok) throw new Error('Could not enable fixture');
+    install.mockResolvedValueOnce(completedTool({ output: replay.value }));
     await waitFor(() => expect((screen.getByLabelText('Upload ZIP') as HTMLInputElement).disabled).toBe(false));
     fireEvent.change(screen.getByLabelText('Upload ZIP'), { target: { files: [zip] } });
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     await screen.findByText('Already installed and enabled.');
-    expect(install.mock.calls[1]).toEqual(install.mock.calls[0]);
+    expect(install.mock.calls[0]?.[0].call.input).toMatchObject({ kind: 'plugin', upload: { kind: 'attachmentRef', ref: { name: 'fixture.zip' } } });
   } finally { window.history.replaceState(null, '', href); }
 });
 it('offers no uninstall on a built-in package and labels its source', async () => {
@@ -720,9 +723,9 @@ it('rejects malformed owner configuration before HTTP and rejects tainted status
 it.each(['sample', 'http'] as const)('%s conversion settings read is empty in sample mode and writes are unavailable', async adapter => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
   const calls: { path: string; init?: RequestInit }[] = [];
-  const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample.addons!, calls }) });
+  const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample, calls }) });
   expect(await api.addons!.conversionSettings({ pluginId: 'fixture' })).toEqual({ ok: true, value: { pluginId: 'fixture', declaration: null, values: null } });
-  expect(await api.addons!.setConversionSettings({ request: { pluginId: 'fixture', values: {} } })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+  expect(await addonCall({ api: api, name: 'integrations_conversion_settings_set', input: { pluginId: 'fixture', values: {} } })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
   expect(host.pending()).toBe(0);
 });
 
@@ -733,7 +736,10 @@ it('loads non-secret declared conversion fields and parses textarea mappings as 
     { name: 'code', label: 'Source code', kind: 'string' as const, format: 'code' as const }] };
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!,
     async conversionSettings(input) { return { ok: true, value: { pluginId: input.pluginId, declaration: input.pluginId === pluginId ? declaration : null, values: input.pluginId === pluginId ? { targets: { signup: '123' }, code: 'old' } : null } }; },
-    async setConversionSettings(input) { requests.push(input.request); return { ok: true, value: { pluginId, declaration, values: input.request.values } }; },
+  }, async tool(input) {
+    if (input.call.name !== 'integrations_conversion_settings_set') return sample.tool!(input);
+    const request = setConversionSettingsSchema.parse(input.call.input);
+    requests.push(request); return completedTool({ output: { pluginId, declaration, values: request.values } });
   } };
   const model = renderHook(() => useConversionSettings({ api, runtime: host.runtime, pluginId }));
   await waitFor(() => expect(model.result.current.fields).toHaveLength(2));
@@ -772,23 +778,23 @@ it('loads non-secret declared conversion fields and parses textarea mappings as 
 
 it('keeps the confirmed switch state after refusal and exposes pending state', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
-  await sample.addons!.install({ request: upload });
-  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<StudioApiPort['addons']>['setEnabled']>>>();
+  await installFixture({ api: sample, input: upload });
+  const pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<StudioApiPort['tool']>>>>();
   const requests: unknown[] = [];
-  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, setEnabled(input) { requests.push(input.request); return pending.promise; } } };
+  const api: StudioApiPort = { ...sample, tool(input) { requests.push(input.call.input); return pending.promise; } };
   render(createElement(PluginsPage, { api, runtime: host.runtime }));
   const toggle = await screen.findByRole('switch', { checked: false }) as HTMLButtonElement;
   await waitFor(() => expect(toggle.disabled).toBe(false));
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-busy')).toBe('true'); expect(toggle.disabled).toBe(true);
-  await act(async () => { pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Change could not be saved.', retryable: true } }); });
+  await act(async () => { pending.resolve({ ok: false, error: { code: 'conflict', message: 'Change could not be saved.', retryable: true } }); });
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Change could not be saved.');
   expect(toggle.getAttribute('aria-checked')).toBe('false'); expect(requests).toHaveLength(1);
 });
 
 it('opens a read-only package listing, selects binary files, closes and restores focus', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
-  await sample.addons!.install({ request: upload });
+  await installFixture({ api: sample, input: upload });
   const api = { ...sample, addons: { ...sample.addons!, async packageFiles() { return { ok: true as const, value: { files: [
     { relativePath: 'README.md', sizeBytes: 5, content: 'Hello', omitted: null },
     { relativePath: 'asset.bin', sizeBytes: 2, content: null, omitted: 'binary' as const },

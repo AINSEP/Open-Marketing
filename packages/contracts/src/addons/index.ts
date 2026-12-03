@@ -1,6 +1,6 @@
 /** Pure add-on wire contracts. Hosts, credential resolution and dispatch live on the server. */
 import { z } from "zod";
-import { boundedJsonSchema, modelProtocolSchema, toolDescriptorSchema } from "../api/index.js";
+import { addonAttachmentNameSchema, addonPackageMaxBytes, boundedJsonSchema, modelProtocolSchema, toolDescriptorSchema } from "../api/index.js";
 import { decimalToMicros } from "../metrics/index.js";
 import { effectCategorySchema } from "../capabilities/index.js";
 import type { DailyLimitRequirement, MoneyExposure, PluginCapabilityDependencies } from "../capabilities/index.js";
@@ -23,6 +23,8 @@ export type UninstallAddon = z.infer<typeof uninstallAddonSchema>;
 export const addonUninstallReceiptSchema = z.strictObject({ kind: addonKindSchema, id: idSchema, removed: z.literal(true) });
 export type AddonUninstallReceipt = z.infer<typeof addonUninstallReceiptSchema>;
 
+export const addonFolderJsonMaxBytes = 48 * 1024 * 1024;
+
 const relativePathSchema = z.string().min(1).max(1024).regex(/^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\\:\x00-\x1f]+$/)
  .refine(path => !path.startsWith("/") && !path.endsWith("/") && !path.includes("//"));
 const uploadBytes = z.string().max(44739244).regex(/^[A-Za-z0-9+/]*={0,2}$/)
@@ -44,12 +46,16 @@ export const addonUploadSchema = z.discriminatedUnion("kind", [
  z.strictObject({ kind: z.literal("zip"), base64: uploadBytes.min(1) }),
  z.strictObject({ kind: z.literal("files"), files: z.array(z.strictObject({ path: relativePathSchema, base64: uploadBytes })).min(1).max(4096) }),
 ]).refine(upload => {
- if (upload.kind === "zip") return decodedBytes({ base64: upload.base64 }) <= 33554432;
- return upload.files.reduce((total, file) => total + decodedBytes({ base64: file.base64 }), 0) <= 33554432;
+ if (upload.kind === "zip") return decodedBytes({ base64: upload.base64 }) <= addonPackageMaxBytes;
+ return upload.files.reduce((total, file) => total + decodedBytes({ base64: file.base64 }), 0) <= addonPackageMaxBytes;
 }, "Upload exceeds 32 MiB decoded");
 export type AddonUpload = z.infer<typeof addonUploadSchema>;
 export const installAddonSchema = z.strictObject({ kind: addonKindSchema.optional(), upload: addonUploadSchema });
 export type InstallAddon = z.infer<typeof installAddonSchema>;
+export const addonAttachmentRefSchema = z.strictObject({ id: idSchema, name: addonAttachmentNameSchema });
+export const installAddonToolSchema = installAddonSchema.extend({ upload: z.union([
+ addonUploadSchema, z.strictObject({ kind: z.literal('attachmentRef'), ref: addonAttachmentRefSchema }),
+]) });
 
 /** Preserve known effects, including ad_spend, and map unknown/missing/empty effects to write.
  * Zod union order matters: a mixed [ad_spend, future_effect] must retain financial authority.
@@ -204,6 +210,8 @@ export const pluginSecretQuerySchema = z.strictObject({ pluginId: idSchema });
 export type PluginSecretQuery = z.infer<typeof pluginSecretQuerySchema>;
 /** Named declared fields; null removes the plugin's sealed record. */
 export const pluginSecretSetSchema = pluginSecretQuerySchema.extend({ values: z.record(name, z.string().min(1).max(8192)).nullable() });
+export const pluginSecretSaveSchema = pluginSecretSetSchema.extend({ values: pluginSecretSetSchema.shape.values.unwrap() });
+export type PluginSecretSave = z.infer<typeof pluginSecretSaveSchema>;
 export type PluginSecretSet = z.infer<typeof pluginSecretSetSchema>;
 /** Status never includes secret values. */
 export const pluginSecretStatusSchema = z.strictObject({ configured: z.boolean() });

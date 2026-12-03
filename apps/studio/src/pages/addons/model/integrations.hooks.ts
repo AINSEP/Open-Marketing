@@ -1,7 +1,9 @@
 /** Secure owner form state. Tokens never enter snapshots, messages, or local storage. */
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
-import { setConversionSettingsSchema, connectIntegrationTokenSchema, pluginSecretSetSchema } from '@open-marketing/contracts';
+import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
+import { setConversionSettingsSchema, conversionSettingsStatusSchema, connectIntegrationTokenSchema, pluginSecretSaveSchema, pluginSecretStatusSchema,
+  mailProviderSelectionSchema, integrationSummarySchema } from '@open-marketing/contracts';
 import { usePluginOAuth } from '../../../shared/api/plugin-oauth.hooks.js';
 import { cardFields, connectionPlaintext, readCardForm } from '../../../shared/integrations/credential-form.js';
 import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, IntegrationSummary, MailProviderSettings, Outcome } from '@open-marketing/contracts';
@@ -17,6 +19,7 @@ export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRunt
  * @complexity O(c) render time/space for c <=1000 candidates; one bounded request per action.
  */
 export function useMailProvider(required: IntegrationsPageProps) {
+  const operation = useAddonOperation(required);
   const t = useT();
   const [settings, setSettings] = useState<MailProviderSettings | null>(null);
   const [selected, setSelected] = useState('');
@@ -28,25 +31,25 @@ export function useMailProvider(required: IntegrationsPageProps) {
   const failure = 'Mail provider could not be confirmed. Refresh before resubmitting.';
   const canSave = !!settings && (!selected || settings.candidates.some(row => row.pluginId === selected && row.status === 'connected'));
   /** A failed refresh invalidates settings so saving requires a successful read. */
-  const load = async (): Promise<void> => {
+  const load = async (): Promise<boolean> => {
     const signal = controller.current?.signal;
     const result = await required.api.addons?.mailProviderSettings({ signal }).catch(() => undefined);
-    if (signal?.aborted) return;
-    if (!result?.ok) { setSettings(null); setStatus(failure); return; }
+    if (signal?.aborted) return false;
+    if (!result?.ok) { setSettings(null); setStatus(failure); return false; }
     setSettings(result.value); setSelected(result.value.selected ?? ''); setAlertFrom(result.value.alertFrom ?? '');
+    return true;
   };
   /** POST both settings once, then apply the ack or restore the last confirmed values. */
   const saveSelection = async (): Promise<void> => {
     if (!settings || !canSave) return;
     const signal = controller.current?.signal;
-    const result = await required.api.addons?.setMailProviderSettings({ request: { selected: selected || null, alertFrom: alertFrom.trim() || null }, signal });
+    const result = await operation.run({ name: 'om_mail_provider_set', input: { selected: selected || null, alertFrom: alertFrom.trim() || null }, schema: mailProviderSelectionSchema });
     if (signal?.aborted) return;
     if (!result?.ok) { setSelected(settings.selected ?? ''); setAlertFrom(settings.alertFrom ?? ''); setStatus(failure); return; }
-    const saved = { ...settings, ...result.value };
-    setSettings(saved); setSelected(saved.selected ?? ''); setAlertFrom(saved.alertFrom ?? ''); setStatus('Mail provider saved.');
+    if (await load()) setStatus('Mail provider saved.');
   };
   /** Serialize actions and suppress late replies after teardown using the existing runtime abort seam. */
-  const perform = async (input: { work: () => Promise<void> }): Promise<void> => {
+  const perform = async (input: { work: () => Promise<unknown> }): Promise<void> => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setStatus('');
     const signal = controller.current?.signal;
@@ -63,7 +66,7 @@ export function useMailProvider(required: IntegrationsPageProps) {
   const resetFrom = (): void => { setAlertFrom(''); };
   const save = (): void => { void perform({ work: saveSelection }); };
   const refresh = (): void => { void perform({ work: load }); };
-  return { settings, selected, alertFrom, status: t(status), busy, canSave, change, changeFrom, resetFrom, save, refresh,
+  return { operation, settings, selected, alertFrom, status: t(status), busy, canSave, change, changeFrom, resetFrom, save, refresh,
     hasSavedSettings: !!(settings?.selected || settings?.alertFrom),
     stale: settings?.selected && !settings.candidates.some(row => row.pluginId === settings.selected) };
 }
@@ -76,6 +79,7 @@ export interface ConnectionRowProps { connection: IntegrationSummary; label: str
 /** Private forms and connection management. Read one installed-plugin page (<=100), including disabled rows.
  * Each plugin reads its own cards; HTTP deadlines bound this accepted N+1 discovery. @example useIntegrations({ api, runtime }); */
 export function useIntegrations(required: IntegrationsPageProps) {
+  const operation = useAddonOperation(required);
   const [items, setItems] = useState<IntegrationSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const t = useT();
@@ -148,7 +152,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
     if (lock.current || !required.api.addons) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');
     try {
-      const result = await required.api.addons.disconnect({ request: input });
+      const result = await operation.run({ name: 'integrations_disconnect', input, schema: integrationSummarySchema });
       if (!mounted.current) return;
       if (!result.ok) { setError('Disconnect response unavailable. Refresh before another submission.'); return; }
       setNotice('Disconnected.'); await load();
@@ -158,7 +162,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const refresh = (): void => { setError(''); void load(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   const pluginRows = plugins.map(plugin => ({ ...required, pluginId: plugin.id, label: plugin.name, connections: items, submitFor, busy: busy || loading }));
-  return { conversionPlugins, conversionRows: pluginRows.filter(row => conversionPlugins.includes(row.pluginId)), pluginRows, items, busy: busy || loading, updating: busy, loading, error: t(error), notice: t(notice), refresh, next, cursor, messaging,
+  return { operation, conversionPlugins, conversionRows: pluginRows.filter(row => conversionPlugins.includes(row.pluginId)), pluginRows, items, busy: busy || loading, updating: busy, loading, error: t(error), notice: t(notice), refresh, next, cursor, messaging,
     messagingError: messagingError === null ? '' : t('Messaging connections could not be loaded: {reason}', { reason: t(messagingError) }),
     rows: items.map(connection => ({ connection, label: plugins.find(plugin => plugin.id === connection.pluginId)?.name ?? connection.pluginId, busy: busy || loading, disconnect,
       webhooks: messaging.filter(row => row.connectionId === connection.connectionId) })) };
@@ -187,7 +191,7 @@ export function useOAuthVendor(required: OAuthVendorProps) {
   const t = useT();
   const flow = usePluginOAuth({ ...required, deferStatus: required.hasCredentialCards !== undefined });
   const saveClientFor = (input: { card: CredentialCard }) => (event: FormEvent<HTMLFormElement>): void => { flow.saveClient({ client: readCardForm({ event, card: input.card }).values }); };
-  const clearClient = (event: MouseEvent<HTMLButtonElement>): void => { event.currentTarget.form?.reset(); flow.saveClient({ client: null }); };
+  const clearClient = (event: MouseEvent<HTMLButtonElement>): void => { event.currentTarget.form?.reset(); flow.clearClient(); };
   const [expanded, setExpanded] = useState(false);
   const connect = (): void => {
     if (!expanded && required.hasCredentialCards !== undefined) flow.refresh();
@@ -210,13 +214,14 @@ function vendorStatus(required: { connections: readonly IntegrationSummary[]; pl
 
 /** Plugin-scoped secret form; only boolean status survives a call. O(f), <=16 declared fields, no retries. */
 export function usePluginSecret(required: IntegrationsPageProps & { pluginId: string; card: CredentialCard }) {
+  const operation = useAddonOperation(required);
   const t = useT();
   const [status, setStatus] = useState('Status unavailable');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const controller = useRef<AbortController | null>(null);
   /** Both operations use the same lock, cancellation and fixed-error boundary; never retain field values. */
-  const perform = async (input: { request?: import('@open-marketing/contracts').PluginSecretSet }): Promise<void> => {
+  const perform = async (input: { request?: import('@open-marketing/contracts').PluginSecretSave }): Promise<void> => {
     if (lock.current) return;
     lock.current = true; setBusy(true);
     const signal = controller.current?.signal;
@@ -231,13 +236,17 @@ export function usePluginSecret(required: IntegrationsPageProps & { pluginId: st
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({}); return () => active.abort(); }, [required.api, required.runtime, required.pluginId]);
   const submit = (event: FormEvent<HTMLFormElement>): void => {
-    const request = pluginSecretSetSchema.safeParse({ pluginId: required.pluginId, values: readCardForm({ event, card: required.card }).values });
-    if (!request.success || !Object.keys(request.data.values ?? {}).length) { setStatus('Enter valid secret fields.'); return; }
+    const request = pluginSecretSaveSchema.safeParse({ pluginId: required.pluginId, values: readCardForm({ event, card: required.card }).values });
+    if (!request.success || !Object.keys(request.data.values).length) { setStatus('Enter valid secret fields.'); return; }
     void perform({ request: request.data });
   };
-  const clear = (event: MouseEvent<HTMLButtonElement>): void => { event.currentTarget.form?.reset(); void perform({ request: { pluginId: required.pluginId, values: null } }); };
+  const clear = async (): Promise<void> => {
+    const result = await operation.run({ name: 'integrations_plugin_secret_clear', input: { pluginId: required.pluginId }, schema: pluginSecretStatusSchema });
+    if (result.ok) await perform({});
+    else if (!controller.current?.signal.aborted) setStatus('Save unconfirmed. Refresh before resubmitting.');
+  };
   const refresh = (): void => { void perform({}); };
-  return { status: t(status), busy, submit, clear, refresh, fields: cardFields({ card: required.card, busy }) };
+  return { operation, status: t(status), busy: busy || operation.waiting, submit, clear, refresh, fields: cardFields({ card: required.card, busy: busy || operation.waiting }) };
 }
 /** Textarea uses one key=value pair per line; identifiers remain strings and duplicate keys fail.
  * Native String operations only; split at the first '=' so values are never silently truncated.
@@ -274,6 +283,7 @@ function conversionFormValues(required: { declaration: ConversionSettingsDeclara
  * @complexity <=8 declared fields and <=4096 stored bytes; one bounded HTTP request per action.
  */
 export function useConversionSettings(required: IntegrationsPageProps & { pluginId: string }) {
+  const operation = useAddonOperation(required);
   const t = useT();
   const [settings, setSettings] = useState<ConversionSettingsStatus | null>(null);
   const [status, setStatus] = useState('');
@@ -286,7 +296,7 @@ export function useConversionSettings(required: IntegrationsPageProps & { plugin
     const signal = controller.current?.signal;
     lock.current = true; setBusy(true); setStatus('');
     try {
-      const result = input.request ? await required.api.addons?.setConversionSettings({ request: input.request, signal })
+      const result = input.request ? await operation.run({ name: 'integrations_conversion_settings_set', input: input.request, schema: conversionSettingsStatusSchema })
         : await required.api.addons?.conversionSettings({ pluginId: required.pluginId, signal });
       if (signal?.aborted) return;
       if (!result?.ok) { setStatus(failure); return; }
@@ -314,7 +324,7 @@ export function useConversionSettings(required: IntegrationsPageProps & { plugin
     return { ...field, id: required.pluginId + '-conversion-' + field.name, defaultValue, busy,
       inputType: 'text', maxLength: field.kind === 'string' ? 128 : 4096, required: false, nonSecret: true };
   });
-  return { declaration: settings?.declaration ?? null, fields, status: t(status), busy, submit, refresh };
+  return { operation, declaration: settings?.declaration ?? null, fields, status: t(status), busy, submit, refresh };
 }
 
 /** An unavailable settings read cannot remove the installed service list. */

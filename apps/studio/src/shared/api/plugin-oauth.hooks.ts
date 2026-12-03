@@ -1,3 +1,5 @@
+import { oauthClientStatusSchema } from '@open-marketing/contracts';
+import { useAddonOperation } from './addon-operation.hooks.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { ConfirmationCard, CredentialCard, credentialPluginStatusSchema, ToolOperation, ToolResult } from '@open-marketing/contracts';
@@ -9,11 +11,13 @@ type OAuthFlow = {
   cards: CredentialCard[]; configured: boolean | null; guidance: string; notice: string; error: string; busy: boolean;
   card: ConfirmationCard | null; challenge: { transactionId: string; authorizationUrl: string; expiresAt: number } | null;
   requiresClient: boolean; canSignIn: boolean; awaitingOperation: boolean; connected: boolean;
+  clear: ReturnType<typeof useAddonOperation>; clearClient(): void;
   saveClient(input: { client: unknown }): void; signIn(): void; refresh(): void;
 };
 
 /** Owners share the same policy approval, browser challenge and cancellable status reads. */
 export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRuntime; pluginId: string; deferStatus?: boolean; initial?: z.infer<typeof credentialPluginStatusSchema> }): OAuthFlow {
+  const clear = useAddonOperation(required);
   const [cards, setCards] = useState<CredentialCard[]>(required.initial?.credentialCards ?? []);
   const [configured, setConfigured] = useState<boolean | null>(required.initial?.configured ?? null);
   const [guidance, setGuidance] = useState(required.initial?.guidance ?? '');
@@ -43,10 +47,10 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
       setChallenge(null); operationId.current = null; setNotice('Sign-in expired. Start again.');
     } });
   };
-  const readStatus = async (): Promise<void> => {
+  const readStatus = async (input?: { configuration?: true }): Promise<void> => {
     const signal = controller.current?.signal;
     if (!required.api.addons) { setError('Sign-in status unavailable.'); return; }
-    const query = challenge ? { transactionId: challenge.transactionId } : { pluginId: required.pluginId };
+    const query = challenge && !input?.configuration ? { transactionId: challenge.transactionId } : { pluginId: required.pluginId };
     const result = await required.api.addons.oauthStatus({ query, signal });
     if (signal?.aborted) return;
     if (!result.ok) { setError('Sign-in status unavailable. Refresh before another submission.'); return; }
@@ -110,7 +114,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     if (!required.initial && !required.deferStatus) void perform({ work: readStatus });
     return () => { active.abort(); required.runtime.timers.cancel({ handle: expiry.current }); };
   }, [required.api, required.runtime, required.pluginId, required.deferStatus]);
-  /** Save and clear share one private ingress; fixed notices never reflect supplied fields. */
+  /** The private save ingress keeps supplied fields out of operation records. */
   const setClient = (input: { client: unknown }): void => { void perform({ work: async () => {
     const signal = controller.current?.signal;
     const request = oauthClientSetSchema.safeParse({ pluginId: required.pluginId, client: input.client });
@@ -119,6 +123,13 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     if (signal?.aborted) return;
     if (!result?.ok) { setError('Client configuration could not be confirmed. Refresh before resubmitting.'); return; }
     setConfigured(result.value.configured); setNotice(result.value.configured ? 'Client configured on the server. Sign-in is a separate step.' : 'Client configuration cleared.');
+  } }); };
+  const clearClient = (): void => { void perform({ work: async () => {
+    const result = await clear.run({ name: 'integrations_oauth_client_clear', input: { pluginId: required.pluginId }, schema: oauthClientStatusSchema });
+    if (!result.ok) { setError('Client configuration could not be confirmed. Refresh before resubmitting.'); return; }
+    setConfigured(result.value.configured);
+    await readStatus({ configuration: true });
+    setNotice('Client configuration cleared.');
   } }); };
   const signIn = (): void => {
     if (!canSignIn || operationId.current) return;
@@ -132,7 +143,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     await applyOperation({ id, value: result.value });
   } }); };
   return { cards, configured, guidance, notice, error, busy, card, challenge, requiresClient, canSignIn,
-    awaitingOperation: operationId.current !== null, saveClient: setClient, signIn, refresh, connected };
+    awaitingOperation: operationId.current !== null, clear, clearClient, saveClient: setClient, signIn, refresh, connected };
 }
 /** Configuration and saved account status remain separate; neither claims a working vendor connection. */
 function applyOAuthStatus(required: { status: OAuthStatus; setConfigured: Dispatch<SetStateAction<boolean | null>>; setGuidance: Dispatch<SetStateAction<string>>; setNotice: Dispatch<SetStateAction<string>>; setCards: Dispatch<SetStateAction<CredentialCard[]>> }): void {

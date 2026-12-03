@@ -1,3 +1,4 @@
+import type { UnitOfWork } from '@open-marketing/contracts';
 /** Written-only A3 contract/security/boot regressions. No vendor requests or credentials. */
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
@@ -2089,4 +2090,51 @@ it('rechecks whether a chat became active after its deletion card was issued', a
         expect(await f.approve(action)).toMatchObject({ status: 'unknown', error: { code: 'conflict' } });
         expect(await f.conversations.read({ context: owner, conversationId, query: { limit: 1 } })).toMatchObject({ ok: true });
     } finally { await f.close(); }
+});
+
+it.each([
+    ['integrations_plugin_secret_clear', 'setPluginSecret', 'values'],
+    ['integrations_oauth_client_clear', 'setOAuthClient', 'client'],
+] as const)('requires scoped exact owner approval for %s', async (name, method, field) => {
+    const f = fixture({}), addons = addonFixture(), pluginId = 'fixture-plugin';
+    const mutation = vi.fn(async () => ({ ok: true as const, value: { configured: false as const } }));
+    addons.integrations[method] = mutation;
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions: input => buildOmToolDefinitions({ ...input, services: f.services, addons }) });
+    try {
+        const call = { name, operationId: 'clear', input: { pluginId } };
+        expect(await tools.dispatch({ context: agent, call: { ...call, input: { pluginId, [field]: null } } })).toMatchObject({ ok: false });
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
+        expect(mutation).not.toHaveBeenCalled();
+        const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) })!;
+        expect(card).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { tool: name, input: { pluginId } }, classification: 'destructive' });
+        const response = { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' as const };
+        const input = { approver: f.services.approver!, response };
+        expect(await tools.answer({ ...input, context: agent })).toMatchObject({ ok: false });
+        expect(await tools.answer({ ...input, context: { ...owner, scope: { ...owner.scope, workspaceId: 'different' } } })).toMatchObject({ ok: false });
+        expect(await tools.answer({ ...input, context: owner })).toMatchObject({ ok: true });
+        expect(await tools.dispatch({ context: agent, call })).toEqual({ ok: true, value: { status: 'completed', output: { configured: false } } });
+        expect(mutation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ context: { ...agent, principal: owner.principal },
+            request: { pluginId, [field]: null } }), expect.anything());
+
+        const cancelled = { ...call, operationId: 'cancelled-clear' };
+        await tools.dispatch({ context: agent, call: cancelled });
+        const cancelCard = value({ result: await tools.card({ context: owner, operationId: cancelled.operationId }) })!;
+        await tools.answer({ context: owner, approver: f.services.approver!, response: { cardId: cancelCard.cardId, operationId: cancelCard.operationId,
+            argumentsDigest: cancelCard.argumentsDigest, choice: 'cancel' } });
+        expect(mutation).toHaveBeenCalledTimes(1);
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('lets an admitted agent read the scoped mail provider summary without a card', async () => {
+    const f = fixture({}), addons = addonFixture();
+    const unit: UnitOfWork = { transaction: async ({ work }) => work({ session: { transaction: vi.fn(),
+        async query() { return { rows: [], rowCount: 0 }; } } }) };
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions: input => buildOmToolDefinitions({ ...input, services: f.services,
+            providerSettings: { unit, addons: addons.addons, agentPluginState: async () => null } }) });
+    try {
+        const result = await tools.dispatch({ context: agent, call: { name: 'om_mail_provider_get', operationId: 'mail-read', input: {} } });
+        expect(result).toEqual({ ok: true, value: { status: 'completed', output: { selected: null, alertFrom: null, candidates: [] } } });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });

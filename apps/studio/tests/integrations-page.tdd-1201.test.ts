@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { addonCall } from './support/addon-calls.js';
 import { createElement } from 'react';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -52,12 +53,13 @@ it('I1 announces loading credential choices then explains that the saved service
 it('I2 preserves the saved connection on refusal and disables disconnect after the explicit retry', async () => {
   const { api, addons, host } = await fixture();
   let accept = false;
-  const disconnect: Addons['disconnect'] = async input => {
-    expect(input.request).toEqual({ connectionId });
-    return accept ? addons.disconnect(input) : { ok: false, error: oauthPortError };
+  const tool: StudioApiPort['tool'] = async input => {
+    if (input.call.name !== 'integrations_disconnect') return api.tool!(input);
+    expect(input.call.input).toEqual({ connectionId });
+    return accept ? api.tool!(input) : { ok: false, error: { ...oauthPortError, code: 'conflict' } };
   };
   const user = userEvent.setup();
-  render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, disconnect } }, runtime: host.runtime }));
+  render(createElement(AgentPluginsPage, { api: { ...api, tool }, runtime: host.runtime }));
   const row = await openConnection(user);
   const action = row.getByRole('button', { name: 'Disconnect' });
   await user.click(action);
@@ -72,7 +74,7 @@ it('I2 preserves the saved connection on refusal and disables disconnect after t
 
 it('I3 keeps unconnected mail providers unavailable and saves the plugin default From address', async () => {
   const { api, addons, host } = await fixture();
-  await addons.setMailProviderSettings({ request: { selected: 'sample-mail-service', alertFrom: 'overridden@example.test' } });
+  await addonCall({ api, name: 'om_mail_provider_set', input: { selected: 'sample-mail-service', alertFrom: 'overridden@example.test' } });
   const user = userEvent.setup();
   render(createElement(AgentPluginsPage, { api: api, runtime: host.runtime }));
   const panel = await openAdvanced(user);
@@ -91,6 +93,16 @@ it('I3 keeps unconnected mail providers unavailable and saves the plugin default
   const saved = await addons.mailProviderSettings({});
   if (!saved.ok) throw new Error(saved.error.message);
   expect([saved.value.selected, saved.value.alertFrom]).toEqual(['sample-mail-service', null]);
+});
+
+it('keeps the token form private without advertising a stale catalog action', async () => {
+  const { api, host } = await fixture();
+  render(createElement(AgentPluginsPage, { api, runtime: host.runtime }));
+  const row = await openConnection(userEvent.setup());
+  const save = await row.findByRole('button', { name: 'Save token' });
+  expect(save.hasAttribute('data-action')).toBe(false);
+  expect(save.closest('form')?.getAttribute('data-agent-private')).toBe('true');
+  expect(save.closest('form')?.hasAttribute('data-action')).toBe(false);
 });
 
 it('I4 makes the conversion assistant action available only when the owner can open chat', async () => {

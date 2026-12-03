@@ -2,19 +2,32 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { pluginSecretQuerySchema, addonListRequestSchema, addonToolSourceSchema, boundedJsonSchema,
-    disconnectIntegrationSchema, idSchema, installAddonSchema, pageQuerySchema, parseBoundary,
+    addonUploadSchema, disconnectIntegrationSchema, idSchema, installAddonToolSchema, pageQuerySchema, parseBoundary,
     setAddonEnabledSchema, uninstallAddonSchema } from '@open-marketing/contracts';
 import type { AddonKind, AddonSummary, AddonToolSource, CallContext, CallOptions, ObserverPort, Outcome, Page, PageQuery } from '@open-marketing/contracts';
 import type { Addons } from './addons.js';
 import { addonBoundary, addonFailure } from './addons.js';
 import type { Integrations } from './integrations.js';
+import { packageFilesInput, pagePackageFiles } from './addon-package-files.js';
+import type { createPackageInspection } from './addon-package-files.js';
+import { localFailure } from './composition/local-auth.js';
 import { oauthStartSchema, oauthStatusQuerySchema } from './integration-oauth-contracts.js';
 
-export type AddonToolDependencies = { addons: Addons; integrations: Pick<Integrations, 'list' | 'disconnect'> & Partial<Pick<Integrations, 'startOAuth' | 'oauthStatus' | 'pluginSecretStatus' | 'conversionSettings' | 'setConversionSettings'>>; observer: ObserverPort };
+export type AddonToolDependencies = { addons: Addons; integrations: Pick<Integrations, 'list' | 'disconnect'> & Partial<Pick<Integrations, 'startOAuth' | 'oauthStatus' | 'pluginSecretStatus' | 'conversionSettings' | 'setConversionSettings' | 'setPluginSecret' | 'setOAuthClient'>>;
+    packageFiles?: ReturnType<typeof createPackageInspection>;
+    packages?(input: { context: CallContext; id: string }): Promise<{
+        name: string; size: number; packageKind: 'zip' | 'files'; bytes(): Promise<Uint8Array | null | undefined>;
+    } | undefined>;
+    hasRunZip?(input: { context: CallContext; id: string; name: string }): Promise<boolean>;
+    observer: ObserverPort };
+const clearInput = z.strictObject({ pluginId: idSchema });
 /** Shared input schemas for management descriptors and the server catalog parser. */
 export const addonToolSchemas = {
     addons_list: addonListRequestSchema,
-    addons_install: installAddonSchema,
+    addons_install: installAddonToolSchema,
+    addons_package_files: packageFilesInput,
+    integrations_plugin_secret_clear: clearInput,
+    integrations_oauth_client_clear: clearInput,
     addons_set_enabled: setAddonEnabledSchema,
     addons_uninstall: uninstallAddonSchema,
     integrations_list: pageQuerySchema,
@@ -26,13 +39,13 @@ export const addonToolSchemas = {
 } as const;
 export type AddonManagementToolName = keyof typeof addonToolSchemas;
 
-/** Six ordinary tools; assistant applies its existing read/write/destructive policy before invoke.
- * Installation accepts only uploaded bytes; no URL/file-system path or credentials enter chat.
- * These schemas use the I-0 public contracts, exactly as the owner HTTP boundary does.
- */
+/** The dispatcher authorizes these reads and mutations. Install accepts inline data or a scoped upload reference. */
 export const addonManagementTools = [
     { name: 'addons_list', description: 'List uploaded and bundled add-ons and their activation state.', effects: ['read'] },
-    { name: 'addons_install', description: 'Install an uploaded folder or ZIP. The add-on stays disabled.', effects: ['write'] },
+    { name: 'addons_install', description: 'Install an uploaded folder or ZIP. For an attached ZIP use upload.kind attachmentRef with ref.id and ref.name. The add-on stays disabled.', effects: ['write'] },
+    { name: 'addons_package_files', description: 'List visible package file metadata, or read one exact relative path. Continue with nextOffset as offset; truncated means the package scan reached its limits.', effects: ['read'] },
+    { name: 'integrations_plugin_secret_clear', description: 'Clear the installed plugin’s saved secret configuration with exact owner approval.', effects: ['destructive'] },
+    { name: 'integrations_oauth_client_clear', description: 'Clear the installed plugin’s saved OAuth client configuration with exact owner approval.', effects: ['destructive'] },
     { name: 'addons_set_enabled', description: 'Enable or disable an installed add-on.', effects: ['write'] },
     { name: 'addons_uninstall', description: 'Disable an add-on, close its sessions and remove its installed bytes.', effects: ['destructive'] },
     { name: 'integrations_list', description: 'List saved integrations without tokens or server configuration.', effects: ['read'] },
@@ -47,7 +60,7 @@ export const integrationOAuthTools = [
     { name: 'integrations_oauth_status', description: 'Check sign-in progress by transactionId, or installed plugin connection cards, usedFor guidance and secret-free saved/disconnected/reconnect_required summaries by pluginId. Saved pasted credentials are unverified. usedFor and permissions grant no authority. Paste secrets only in owner forms or CLI stdin, never chat.', effects: ['read'] },
 ].map(definition => ({ ...definition, inputSchema: z.toJSONSchema(addonToolSchemas[definition.name as AddonManagementToolName], { io: 'input' }) }));
 
-/** Connection help is a pointer, deliberately excluded from the six callable management tools. */
+/** Connection help is a pointer, deliberately excluded from the callable management tools. */
 export const integrationConnectHelp = { page: '/addons/integrations', cli: 'om integrations connect --token-stdin' } as const;
 
 const addonSkillMetadata = z.object({ name: idSchema, description: z.string().max(4096) });
@@ -62,8 +75,16 @@ export async function invokeAddonManagementTool(required: { context: CallContext
         switch (required.name) {
             case 'addons_list': return parseAndInvoke({ schema: addonListRequestSchema, input: required.input,
                 invoke: ({ value: query }) => required.dependencies.addons.list({ context: required.context, query }, optional) });
-            case 'addons_install': return parseAndInvoke({ schema: installAddonSchema, input: required.input,
-                invoke: ({ value: request }) => required.dependencies.addons.install({ context: required.context, request }, optional) });
+            case 'addons_install': return parseAndInvoke({ schema: installAddonToolSchema, input: required.input,
+                invoke: ({ value: request }) => installPackage({ ...required, request }, optional) });
+            case 'addons_package_files': return parseAndInvoke({ schema: packageFilesInput, input: required.input, invoke: async ({ value: query }) => {
+                const listing = await required.dependencies.packageFiles?.({ context: required.context, query: { kind: query.kind, id: query.id } });
+                return listing?.ok ? pagePackageFiles({ listing: listing.value, query }) : listing ?? addonFailure({ code: 'unavailable' });
+            } });
+            case 'integrations_plugin_secret_clear': return parseAndInvoke({ schema: clearInput, input: required.input,
+                invoke: async ({ value }) => required.dependencies.integrations.setPluginSecret?.({ context: required.context, request: { ...value, values: null } }, optional) ?? addonFailure({ code: 'unavailable' }) });
+            case 'integrations_oauth_client_clear': return parseAndInvoke({ schema: clearInput, input: required.input,
+                invoke: async ({ value }) => required.dependencies.integrations.setOAuthClient?.({ context: required.context, request: { ...value, client: null } }, optional) ?? addonFailure({ code: 'unavailable' }) });
             case 'addons_set_enabled': return parseAndInvoke({ schema: setAddonEnabledSchema, input: required.input,
                 invoke: ({ value: request }) => required.dependencies.addons.setEnabled({ context: required.context, request }, optional) });
             case 'addons_uninstall': return parseAndInvoke({ schema: uninstallAddonSchema, input: required.input,
@@ -87,6 +108,38 @@ export async function invokeAddonManagementTool(required: { context: CallContext
     } }, optional);
 }
 
+type InstallToolInput = z.infer<typeof installAddonToolSchema>;
+type PackageCall = { context: CallContext; dependencies: AddonToolDependencies };
+
+async function attachedPackage(required: PackageCall & { ref: { id: string; name: string } }) {
+    const { context, ref, dependencies } = required;
+    if (!await dependencies.hasRunZip?.({ context, ...ref })) return;
+    const row = await dependencies.packages?.({ context, id: ref.id });
+    if (row?.name === ref.name && (row.packageKind === 'zip' || !context.runId && context.principal.kind === 'owner')) return row;
+}
+function missingPackage(): Outcome<never> {
+    return localFailure({ code: 'expired', message: 'Package attachment unavailable. Attach the package again.' });
+}
+export async function preflightPackage(required: PackageCall & { input: unknown }): Promise<Outcome<void>> {
+    const parsed = parseBoundary({ schema: installAddonToolSchema, input: required.input });
+    if (!parsed.ok) return parsed;
+    const upload = parsed.value.upload;
+    if (upload.kind === 'attachmentRef' && !await attachedPackage({ ...required, ref: upload.ref })) return missingPackage();
+    return { ok: true, value: undefined };
+}
+
+async function installPackage(required: PackageCall & { request: InstallToolInput }, options?: CallOptions): Promise<Outcome<AddonSummary>> {
+    const { context, dependencies, request } = required;
+    if (request.upload.kind !== 'attachmentRef') return dependencies.addons.install({ context, request: { ...request, upload: request.upload } }, options);
+    const row = await attachedPackage({ ...required, ref: request.upload.ref });
+    if (!row) return missingPackage();
+    const bytes = await row.bytes();
+    if (!bytes || bytes.length !== row.size) return missingPackage();
+    const upload = row.packageKind === 'zip' ? { kind: 'zip', base64: Buffer.from(bytes).toString('base64') }
+        : JSON.parse(new TextDecoder().decode(bytes));
+    const parsed = parseBoundary({ schema: addonUploadSchema, input: upload });
+    return parsed.ok ? dependencies.addons.install({ context, request: { kind: request.kind, upload: parsed.value } }, options) : parsed;
+}
 async function parseAndInvoke<T>(required: { schema: z.ZodType<T>; input: unknown; invoke(input: { value: T }): Promise<Outcome<unknown>> }): Promise<Outcome<unknown>> {
     const parsed = parseBoundary({ schema: required.schema, input: required.input });
     return parsed.ok ? required.invoke({ value: parsed.value }) : parsed;

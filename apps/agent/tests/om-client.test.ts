@@ -88,7 +88,7 @@ it.each([
             const path = new URL(String(url)).pathname;
             if (path.endsWith('/context')) return Response.json({ ok: true, value: {
                 settings: { mode: 'cli', provider: 'fixture-models', runtimeId: 'fixture-cli', model: 'fixture', connectionId: null }, messages: [],
-                attachments: [{ path: 'current-doc', name: 'current.pdf', kind: 'file', size: 3 }],
+                attachments: [{ path: 'current-doc', name: 'current.pdf', kind: 'file', size: 3 }, { path: 'archive-ref', name: 'package.ZIP', kind: 'file', size: 70000 }],
             } });
             expect(path).toBe('/api/agent/v1/runs/run/context/documents/current-doc');
             return new Response(bytes, { status: scenario.status, headers: { 'content-type': 'application/octet-stream', 'content-length': String(scenario.length) } });

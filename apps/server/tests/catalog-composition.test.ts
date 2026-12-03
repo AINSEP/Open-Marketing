@@ -297,6 +297,11 @@ describe('shared generation completion', () => {
 function assertCatalogParity({ definitions }: { definitions: readonly OmToolDefinition[] }): void {
     const mounted = mountedRouteVariants();
     expect(parityFailures({ mounted, definitions })).toEqual([]);
+    for (const name of ['integrations_plugin_secret_clear', 'integrations_oauth_client_clear']) {
+        expect(parityFailures({ mounted, definitions: definitions.filter(tool => tool.name !== name) })).toEqual([expect.stringContaining(name)]);
+        expect(parityFailures({ mounted, definitions: definitions.map(tool => tool.name === name ? { ...tool, policy: 'write', effects: ['write'] } : tool) }))
+            .toEqual([expect.stringContaining('Sensitive operation lacks an effect binding')]);
+    }
     const omitted = definitions.filter(tool => tool.name !== 'addons_uninstall' && tool.name !== 'om_media_purge');
     expect(parityFailures({ mounted, definitions: omitted }).sort()).toEqual([
         expect.stringContaining('addons_uninstall'), expect.stringContaining('om_media_purge'),
@@ -306,10 +311,7 @@ function assertCatalogParity({ definitions }: { definitions: readonly OmToolDefi
         .toEqual(['om_browser_stop: expected local, actual none']);
     const references = studioToolReferences();
     const unknown = references.filter(ref => !definitions.some(tool => tool.name === ref.name));
-    expect(unknown).toEqual([
-        { name: 'integrations_connect', location: expect.stringMatching(/^apps\/studio\/src\/pages\/addons\/ui\/IntegrationsPage\.tsx:/) },
-        { name: 'integrations_connect', location: expect.stringMatching(/^apps\/studio\/src\/pages\/addons\/ui\/IntegrationsPage\.tsx:/) },
-    ]);
+    expect(unknown).toEqual([]);
 }
 
 it('reports new and stale mounted routes, and refuses typed exemptions for sensitive operations', () => {

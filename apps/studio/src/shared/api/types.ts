@@ -1,5 +1,5 @@
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
-import type { Locale, ConversionSettingsStatus, SetConversionSettings, A2uiSurfacePayload, SurfaceAcknowledgement, ToolCall, ToolResult, MailProviderSelection, MailProviderSettings } from '@open-marketing/contracts';
+import type { Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAcknowledgement, ToolCall, ToolResult, MailProviderSettings } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
 import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState } from '@open-marketing/contracts';
@@ -62,21 +62,15 @@ export interface StudioApiPort {
   /** Owner upload/connection forms use this surface; plaintext never enters chat. */
   readonly addons?: {
     conversionSettings(required: { pluginId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConversionSettingsStatus>>;
-    setConversionSettings(required: { request: SetConversionSettings; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConversionSettingsStatus>>;
     mailProviderSettings(required: { signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<MailProviderSettings>>;
-    setMailProviderSettings(required: { request: MailProviderSelection; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<MailProviderSelection>>;
     setOAuthClient(required: { request: OAuthClientRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<OAuthClientStatus>>;
     oauthStatus(required: { query: { pluginId: string } | { transactionId: string }; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<OAuthStatus>>;
-    setPluginSecret(required: { request: import('@open-marketing/contracts').PluginSecretSet; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').PluginSecretStatus>>;
+    setPluginSecret(required: { request: import('@open-marketing/contracts').PluginSecretSave; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').PluginSecretStatus>>;
     pluginSecretStatus(required: { pluginId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').PluginSecretStatus>>;
     packageFiles?(required: { query: { kind: import('@open-marketing/contracts').AddonKind; id: string }; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').AddonPackageFiles>>;
     list(required: { query: import('@open-marketing/contracts').AddonListRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').AddonList>>;
-    install(required: { request: import('@open-marketing/contracts').InstallAddon; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').AddonSummary>>;
-    setEnabled(required: { request: import('@open-marketing/contracts').SetAddonEnabled; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').AddonSummary>>;
-    uninstall(required: { request: import('@open-marketing/contracts').UninstallAddon; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').AddonUninstallReceipt>>;
     integrations(required: { query: { limit: number; cursor?: string }; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').IntegrationList>>;
     connect(required: { request: import('@open-marketing/contracts').ConnectIntegrationToken; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').IntegrationSummary>>;
-    disconnect(required: { request: import('@open-marketing/contracts').DisconnectIntegration; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').IntegrationSummary>>;
   };
   renameConversation?(required: { conversationId: string; title: string }): Promise<Outcome<Conversation['conversation']>>;
   deleteConversation?(required: { conversationId: string }): Promise<Outcome<{ deleted: true }>>;
@@ -89,6 +83,7 @@ export interface StudioApiPort {
   snapshot(required: { signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<StudioSnapshot>>;
   attachments?: {
     upload(required: { file: File; signal: AbortSignal; trace?: StudioTrace; batchId?: string }): Promise<Outcome<ChatAttachmentRef>>;
+    uploadFolder?(required: { name: string; upload: Extract<import('@open-marketing/contracts').AddonUpload, { kind: 'files' }>; signal?: AbortSignal }): Promise<Outcome<{ id: string; name: string }>>;
     rollback?(required: { batchId: string; signal?: AbortSignal }): Promise<Outcome<{ rolledBack: true }>>;
   };
   /** Owner media browser. Sample mode has no pictures to show, so it omits this. */

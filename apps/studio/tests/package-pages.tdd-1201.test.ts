@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import type { AddonSummary } from '@open-marketing/contracts';
+import type { AddonSummary, ToolCall } from '@open-marketing/contracts';
 import { afterEach, expect, it } from 'vitest';
 import { PluginsPage, SkillsPage } from '../src/pages/addons/index.js';
 import { PackagePage } from '../src/pages/addons/ui/PackagePages.js';
@@ -20,7 +20,7 @@ afterEach(() => { cleanup(); sessionStorage.clear(); window.history.replaceState
 function fixture(overrides: Partial<Addons> = {}) {
   const host = testRuntime();
   const sample = createSampleStudioApi({ runtime: host.runtime });
-  return { api: { ...sample, addons: { ...sample.addons!, ...overrides } }, runtime: host.runtime };
+  return { api: { ...sample, addons: { ...sample.addons!, ...overrides } }, runtime: host.runtime, advance: host.advance };
 }
 function pluginList({ items, cursor = null }: { items: AddonSummary[]; cursor?: string | null }): List {
   return async ({ query }) => {
@@ -146,27 +146,52 @@ it('P6 explains truncation, associates the file with its displayed path and togg
   expect(text.getAttribute('data-wrap')).toBe('false');
 });
 
-it('P7 installs the reviewed ZIP bytes through the package port and clears the confirmed draft', async () => {
+it('P7 stages the ZIP once per intent, preserves the selection on Cancel and installs on Allow', async () => {
   const sample = fixture();
-  const source = new Uint8Array([0, 127, 255]);
-  const zip = new File([source], 'owner.zip', { type: 'application/zip' });
-  Object.defineProperty(zip, 'arrayBuffer', { value: async () => source.buffer });
-  const install: Addons['install'] = async input => {
-    expect(input.request).toEqual({ kind: 'plugin', upload: { kind: 'zip', base64: 'AH//' } });
-    return sample.api.addons.install(input);
+  const zip = new File([new Uint8Array(70000)], 'owner.zip', { type: 'application/zip' });
+  const calls: ToolCall[] = [];
+  let state: 'pending' | 'cancelled' | 'completed' = 'pending';
+  const api: StudioApiPort = { ...sample.api,
+    async tool({ call }) {
+      calls.push(call); state = 'pending';
+      expect(call).toMatchObject({ name: 'addons_install', input: { kind: 'plugin', upload: { kind: 'attachmentRef', ref: { name: 'owner.zip' } } } });
+      return { ok: true, value: { status: 'pending', operationId: call.operationId, cardId: 'owner-card' } };
+    },
+    async approvalCard({ cardId }) {
+      return { ok: true, value: { cardId, operationId: calls.at(-1)!.operationId, classification: 'write',
+        argumentsDigest: 'a'.repeat(64), arguments: { tool: 'addons_install' }, allowedChoices: ['allow', 'cancel'], expiresAt: 10000 } };
+    },
+    async approve({ response }) {
+      const call = calls.at(-1)!;
+      expect(response.operationId).toBe(call.operationId);
+      if (response.choice === 'allow') await sample.api.tool!({ call });
+      state = response.choice === 'allow' ? 'completed' : 'cancelled';
+      return { ok: true, value: { status: 'recorded' } };
+    },
+    async operation({ operationId }) {
+      if (state === 'completed') return sample.api.operation!({ operationId });
+      return { ok: true, value: state === 'cancelled' ? { status: 'cancelled', operationId } : { status: 'pending', operationId, cardId: 'owner-card' } };
+    },
   };
   const user = userEvent.setup();
-  render(createElement(PluginsPage, { ...sample, api: { ...sample.api, addons: { ...sample.api.addons, install } } }));
+  render(createElement(PluginsPage, { api, runtime: sample.runtime }));
   await user.click(screen.getByRole('tab', { name: 'Add' }));
   const panel = within(screen.getByRole('tabpanel', { name: 'Add' }));
   await user.upload(panel.getByLabelText('Upload ZIP'), zip);
   await user.click(panel.getByRole('button', { name: 'Install' }));
-  const notice = 'Installed disabled. Enable when you want to use it.';
-  expect((await screen.findByText(notice)).textContent).toBe(notice);
-  expect(panel.queryByText('owner.zip · 1 file(s) · 3 bytes')).toBeNull();
-  const saved = await sample.api.addons.list({ query: { kind: 'plugin', limit: 100 } });
-  if (!saved.ok) throw new Error(saved.error.message);
-  expect(saved.value.items.map(row => [row.name, row.enabled])).toEqual([['Uploaded sample plugin', false]]);
+  expect(await screen.findByRole('button', { name: 'Allow' })).toBeDefined();
+  expect(panel.getByRole('button', { name: 'Install' }).matches(':disabled')).toBe(true);
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await act(async () => sample.advance({ ms: 1000 }));
+  expect(panel.getByText(/owner.zip · 1 file/)).toBeDefined();
+  expect(calls).toHaveLength(1);
+  await user.click(panel.getByRole('button', { name: 'Install' }));
+  await user.click(await screen.findByRole('button', { name: 'Allow' }));
+  await act(async () => sample.advance({ ms: 1000 }));
+  expect(await screen.findByText('Installed disabled. Enable when you want to use it.')).toBeDefined();
+  expect(panel.queryByText(/owner.zip · 1 file/)).toBeNull();
+  expect(calls).toHaveLength(2);
+  expect(calls[1].operationId).not.toBe(calls[0].operationId);
 });
 
 it('P8 announces an empty file listing and offers no phantom file to select', async () => {

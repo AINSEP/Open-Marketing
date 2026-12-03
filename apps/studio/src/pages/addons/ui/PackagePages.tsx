@@ -1,5 +1,5 @@
 import { useIntegrations, useMailProvider, useOAuthVendor } from '../model/integrations.hooks.js';
-import { AdvancedIntegrations, PluginConnectionDetails } from './IntegrationsPage.js';
+import { AddonApproval, AdvancedIntegrations, PluginConnectionDetails } from './IntegrationsPage.js';
 import type { PackageFileNode } from '../model/package-tree.rules.js';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
@@ -21,6 +21,8 @@ export function PackagePage(props: PackagePageProps) {
       ...(props.integrations && props.mail && (props.integrations.messaging.length > 0 || props.integrations.conversionPlugins.length > 0 || props.mail.hasSavedSettings || props.mail.settings?.candidates.some(isConnectedMail)) ? [{ id: 'advanced', label: t('Advanced'), icon: <RemixIcon name="settings-3-line" />, content: <AdvancedIntegrations {...props} page={props.integrations} mail={props.mail} /> }] : []),
       { id: 'add', label: t('Add'), icon: <PageTabIcon path="M12 3v12 M7 8l5-5 5 5 M4 15v6h16v-6" />, content: <AddPackage page={page} kind={props.kind} /> },
     ]} />
+    <AddonApproval operation={page.operation} />
+    {props.integrations && <AddonApproval operation={props.integrations.operation} />}
     {page.inspection.addon && <PackageFiles inspection={page.inspection} />}
   </section>;
 }

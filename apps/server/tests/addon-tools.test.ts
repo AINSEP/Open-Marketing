@@ -147,8 +147,8 @@ async function unfreeze(required: { path: string }): Promise<void> {
 }
 
 
-it('exports exactly six management tools and supplies a secret-free connect pointer', () => {
-    expect(addonManagementTools.map(tool => tool.name)).toEqual(['addons_list', 'addons_install', 'addons_set_enabled', 'addons_uninstall', 'integrations_list', 'integrations_disconnect']);
+it('exports the add-on management tools and supplies a secret-free connect pointer', () => {
+    expect(addonManagementTools.map(tool => tool.name)).toEqual(['addons_list', 'addons_install', 'addons_package_files', 'integrations_plugin_secret_clear', 'integrations_oauth_client_clear', 'addons_set_enabled', 'addons_uninstall', 'integrations_list', 'integrations_disconnect']);
     expect(addonManagementTools.find(tool => tool.name === 'addons_uninstall')?.effects).toEqual(['destructive']);
     expect(integrationConnectHelp).toEqual({ page: '/addons/integrations', cli: 'om integrations connect --token-stdin' });
     expect(JSON.stringify(addonManagementTools)).not.toContain('plaintext');
@@ -406,4 +406,23 @@ it('forwards the kind/options and preserves the catalog receiver across pages', 
     expect(addons.list).toHaveBeenNthCalledWith(2, { context, query: { kind: 'agent-plugin', limit: 100, cursor: 'next' } }, options);
     const failure = { ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture failure', retryable: true } };
     expect(await readAddonCatalog({ context, addons: { list: async () => failure } })).toEqual(failure);
+});
+
+it('lists a disabled package and pages escaped multibyte text without exposing private paths', async () => {
+    const f = await fixture({});
+    try {
+        const content = ('"\\🙂').repeat(15000);
+        const addon = value({ result: await f.binding.addons.install({ context, request: { kind: 'skill',
+            upload: filesUpload({ files: { 'SKILL.md': markdown, 'large.txt': content, 'credentials.txt': 'private-sentinel' } }) } }) });
+        const deps = { ...tools({ addons: f.binding.addons }), packageFiles: f.binding.addons.packageFiles };
+        const identity = { kind: addon.kind, id: addon.id };
+        const read = (input: { path?: string; offset?: number }) => invokeAddonManagementTool({ context, dependencies: deps, name: 'addons_package_files', input: { ...identity, ...input } });
+        expect(addon.enabled).toBe(false);
+        expect(await read({})).toMatchObject({ ok: true, value: { files: expect.arrayContaining([{ relativePath: 'large.txt', sizeBytes: Buffer.byteLength(content), content: null, omitted: null }]) } });
+        expect(await read({ path: 'credentials.txt' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        const first = value({ result: await read({ path: 'large.txt' }) }) as { files: { content: string }[]; nextOffset: number };
+        expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(65536);
+        const next = value({ result: await read({ path: 'large.txt', offset: first.nextOffset }) }) as typeof first;
+        expect(first.files[0].content + next.files[0].content).toBe(content.slice(0, next.nextOffset));
+    } finally { await f.dispose(); }
 });

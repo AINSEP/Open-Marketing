@@ -70,6 +70,11 @@ async function singleConnection(required: { context: CallContext; unit: UnitOfWo
  */
 export async function getMailProviderSettings(required: ProviderReaders & { context: CallContext }): Promise<Outcome<MailProviderSettings>> {
     if (!isScopedOwner(required)) return alertFailure({ code: 'forbidden', message: 'Mail provider settings require the scoped owner' });
+    return readMailProviderSummary(required);
+}
+
+/** Scoped and secret-free read for the already-admitted catalog caller. */
+export async function readMailProviderSummary(required: ProviderReaders & { context: CallContext }): Promise<Outcome<MailProviderSettings>> {
     try {
         const catalog = await readAddonCatalog({ ...required, kind: 'agent-plugin' });
         if (!catalog.ok) return catalog;

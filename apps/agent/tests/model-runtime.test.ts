@@ -177,7 +177,7 @@ it('includes clearly fenced document text in the current API turn within the bro
     f.client.load = async input => {
         const context = await load(input);
         if (!context.ok || input.run.runId !== 'run') return context;
-        return { ok: true, value: { ...context.value, documents } };
+        return { ok: true, value: { ...context.value, documents, attachments: [{ path: 'archive-ref', name: 'current.zip', kind: 'file', size: 70000 }] } };
     };
     try {
         value({ result: await f.runtime.startRun(run({})) });
@@ -189,10 +189,11 @@ it('includes clearly fenced document text in the current API turn within the bro
         for (const marker of ['text-marker', 'csv-marker', 'markdown-marker', 'json-marker', 'embedded-pdf-marker', 'large-start:', '[escaped document delimiter]', 'truncated']) {
             expect(message.content).toContain(marker);
         }
+        expect(message.content).toContain('{"id":"archive-ref","name":"current.zip"}');
         expect(JSON.stringify(f.published)).not.toContain('embedded-pdf-marker');
         value({ result: await f.runtime.startRun(run({ id: 'next' })) });
         await vi.waitFor(() => expect(f.upstreamRequests).toHaveLength(3));
-        expect(f.upstreamRequests[2].body).not.toContain('embedded-pdf-marker');
+        expect(f.upstreamRequests[2].body).not.toMatch(/embedded-pdf-marker|archive-ref/);
     } finally { await f.dispose(); }
 });
 

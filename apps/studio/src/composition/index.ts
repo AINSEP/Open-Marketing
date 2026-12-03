@@ -94,11 +94,25 @@ function studioPageBinding(required: { frontend: NonNullable<StudioAppDependenci
 }
 /** Plugin mutations refresh one chat-owned inventory; other API effects remain with their owner. */
 function chartAwareApi(required: { api: StudioApiPort; changed(): void }): StudioApiPort {
-  const addons = required.api.addons;
-  if (!addons) return required.api;
-  return { ...required.api, addons: { ...addons,
-    async install(input) { const result = await addons.install(input); if (result.ok) required.changed(); return result; },
-    async setEnabled(input) { const result = await addons.setEnabled(input); if (result.ok) required.changed(); return result; },
-    async uninstall(input) { const result = await addons.uninstall(input); if (result.ok) required.changed(); return result; },
-  } };
+  const { api } = required;
+  if (!api.tool || !api.operation) return api;
+  const pending = new Set<string>();
+  return { ...api,
+    async tool(input) {
+      const { name, operationId } = input.call;
+      if (['addons_install', 'addons_set_enabled', 'addons_uninstall'].includes(name)) {
+        if (pending.size >= 100) pending.delete(pending.values().next().value!);
+        pending.add(operationId);
+      }
+      const result = await api.tool!(input);
+      if (result.ok && result.value.status === 'completed' && pending.delete(operationId)) required.changed();
+      return result;
+    },
+    async operation(input) {
+      const result = await api.operation!(input);
+      if (result.ok && result.value.operationId === input.operationId && result.value.status !== 'pending' && pending.delete(input.operationId)
+        && result.value.status === 'completed') required.changed();
+      return result;
+    },
+  };
 }

@@ -45,6 +45,7 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
     const observer = { observe(event: ObserverEvent) { events.push(event); } };
     const service = createCredentialService({ repo, sealer, keyring, locks, audit, clock, oauth: createMemoryOAuthClient({}) });
     const declared = required.saveKind === 'oauth-client' ? { ...card, saveKind: required.saveKind, fields: [{ name: 'clientId', label: 'Client ID', type: 'string' as const, required: true }], secretFields: [{ name: 'clientSecret', label: 'Client secret', required: true }] } : { ...card, saveKind: required.saveKind ?? card.saveKind };
+    if (required.saveKind === 'plugin-secret') declared.secretFields = [{ name: 'token', label: 'Token', required: true }, { name: 'extra', label: 'Extra secret', required: true }];
     const readCredentialCards = async () => ({ ok: true as const, value: { pluginId: card.pluginId, credentialCards: [declared], credentialAssets: {} } });
     const integrations = createIntegrations({ repo, sealer, locks, audit, service, db, observer, readCredentialCards, oauthProviders: new Map(), broker: createCredentialBroker({ repo, sealer, locks, audit }) });
     const enabled: unknown[] = [];
@@ -350,4 +351,23 @@ it('refuses a foreign plugin at the same card target', async () => {
   expect(await pasteFixture({ fixture: f })({ context: owner, request: { text: 'fixture' + 'A'.repeat(60) } })).toMatchObject({ ok: false });
   expect(f.native.prepare('SELECT plugin_id, status FROM om_credential_connection').all()).toEqual([{ plugin_id: 'foreign-plugin', status: 'connected' }]);
  } finally { await f.dispose(); }
+});
+
+it.each([true, false])('saves only a complete declared plugin secret map (%s)', async complete => {
+    const f = await fixture({ saveKind: 'plugin-secret' });
+    try {
+        const frame = await f.start();
+        expect(JSON.stringify(frame)).toContain('Save secret');
+        expect(JSON.stringify(frame)).not.toContain('Save and enable plugin');
+        expect(JSON.stringify(frame)).toContain('password');
+        const extra = 'fixture-extra-secret';
+        await f.answer({ __exchangeId: exchangeId({ frame }), token: fakeToken, ...(complete ? { extra } : {}) });
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({
+            value: { status: 'completed', output: { status: complete ? 'saved' : 'blank' } },
+        }));
+        const operation = await f.tools.operation({ context: owner, operationId: 'operation' });
+        expect(await f.integrations.pluginSecretStatus({ context: owner, pluginId: card.pluginId })).toMatchObject({ value: { configured: complete } });
+        expect(f.enabled).toEqual([]);
+        expect(JSON.stringify([operation, f.events, await f.next()])).not.toMatch(/fixture-only-token|fixture-extra-secret|connectionId/);
+    } finally { await f.dispose(); }
 });

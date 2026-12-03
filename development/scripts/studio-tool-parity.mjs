@@ -11,6 +11,10 @@ const ingress = new Set([
   'POST /api/runs/:id/surfaces', 'POST /api/safety/approvals/:id/answer',
   'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
 ]);
+const credentialSaves = new Map([
+  ['POST /api/addons/v1/integrations/plugin-secret', { schema: 'pluginSecretSaveSchema', source: '@open-marketing/contracts' }],
+  ['POST /api/addons/v1/integrations/oauth/client', { schema: 'oauthClientSetSchema', source: './validation.js' }],
+]);
 const credentialClears = new Map([
   ['POST /api/addons/v1/integrations/plugin-secret', 'values=null'],
   ['POST /api/addons/v1/integrations/oauth/client', 'client=null'],
@@ -55,7 +59,39 @@ function routeKeys({ node, constants }) {
   if (!methods.some(method => writes.has(method))) return [];
   const paths = values({ node: props.get('path'), constants });
   if (!paths.length || paths.some(path => !path.startsWith('/'))) return ['unresolved Studio request path'];
-  return methods.filter(method => writes.has(method)).flatMap(method => paths.map(path => method + ' ' + path.split('?')[0]));
+  const keys = methods.filter(method => writes.has(method)).flatMap(method => paths.map(path => method + ' ' + path.split('?')[0]));
+  return keys.filter(key => !verifiedSecretSave({ key, node, arg, call }));
+}
+
+/** The write wrapper validates the final schema against the final path before sending any bytes. */
+function verifiedSecretSave({ key, node, arg, call }) {
+  const binding = credentialSaves.get(key);
+  if (!binding || call !== 'addonWrite') return false;
+  const properties = [...arg.properties].reverse();
+  const path = properties.findIndex(prop => ts.isPropertyAssignment(prop) && prop.name?.getText() === 'path');
+  const schema = properties.findIndex(prop => ts.isPropertyAssignment(prop) && prop.name?.getText() === 'inputSchema');
+  if (schema < 0 || properties[schema].initializer.getText() !== binding.schema) return false;
+  if (properties.slice(0, Math.max(path, schema)).some(prop => unprovenProperty({ prop }))) return false;
+  for (const statement of node.getSourceFile().statements) {
+    if (hasSaveImport({ statement, binding })) return true;
+  }
+  return false;
+}
+
+function hasSaveImport({ statement, binding }) {
+  if (!ts.isImportDeclaration(statement) || statement.moduleSpecifier.text !== binding.source) return false;
+  for (const element of statement.importClause?.namedBindings?.elements ?? []) {
+    if (validSaveImport({ element, binding })) return true;
+  }
+  return false;
+}
+
+function unprovenProperty({ prop }) {
+  return ts.isSpreadAssignment(prop) || Boolean(prop.name && ts.isComputedPropertyName(prop.name));
+}
+
+function validSaveImport({ element, binding }) {
+  return element.name.text === binding.schema && !element.propertyName;
 }
 
 export function studioWriteOccurrences({ file, source }) {

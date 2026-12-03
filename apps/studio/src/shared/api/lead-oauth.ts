@@ -14,7 +14,7 @@ export type LeadDisplay = z.infer<typeof leadDisplaySchema>;
 export type LeadStageRequest = z.infer<typeof leadStageRequestSchema>;
 export const oauthClientSetSchema = z.strictObject({ pluginId: idSchema, client: z.object({
   clientId: z.string().min(1).max(2048), clientSecret: z.string().min(1).max(8192).optional(),
-}).catchall(z.string().min(1).max(2048)).nullable() });
+}).catchall(z.string().min(1).max(2048)) });
 export const pluginOAuthStatusSchema = z.union([oauthStatusSchema, credentialPluginStatusSchema]);
 export type OAuthClientRequest = z.infer<typeof oauthClientSetSchema>;
 export type OAuthClientStatus = z.infer<typeof oauthClientStatusSchema>;

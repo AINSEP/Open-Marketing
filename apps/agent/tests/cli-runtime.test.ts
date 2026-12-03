@@ -295,7 +295,7 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a relativ
  const f = await cliFixture({ adapter: 'jini', runtimeId });
  const marker = 'private document body';
  const documents = [{ name: 'Résumé.csv', bytes: new TextEncoder().encode(marker) }];
- Object.assign(f.context, { documents });
+ Object.assign(f.context, { documents, attachments: [{ path: 'archive-ref', name: 'package.zip', kind: 'file', size: 70000 }] });
  const stdin: string[] = [];
  f.child.stdin.on('data', (chunk: Buffer) => { stdin.push(chunk.toString()); });
  try {
@@ -309,6 +309,8 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a relativ
   expect(await attachmentFiles.readFile(path, 'utf8')).toBe(marker);
   expect((await attachmentFiles.stat(path)).mode & 0o777).toBe(0o400);
   await vi.waitFor(() => expect(stdin.join('') + f.launches[0].argv.join(' ')).toContain('1. ' + relative));
+  expect(stdin.join('') + f.launches[0].argv.join(' ')).toContain('{"id":"archive-ref","name":"package.zip"}');
+  expect(entries.join(' ')).not.toContain('package.zip');
   expect(JSON.stringify(f.publications)).not.toContain(marker);
   expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: f.request.runId, reason: 'owner' })).toMatchObject({ ok: true });
   await vi.waitFor(async () => expect(await attachmentFiles.readdir(f.root)).toEqual([]));

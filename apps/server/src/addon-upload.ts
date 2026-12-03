@@ -1,6 +1,6 @@
 /** One bounded binary ingress for executable plugins, agent plugins and standalone skills. */
 import { createHash } from 'node:crypto';
-import { addonUploadSchema, parseBoundary } from '@open-marketing/contracts';
+import { addonPackageMaxBytes, addonUploadSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AddonKind, AddonUpload, CallOptions, Outcome } from '@open-marketing/contracts';
 import { validateSkillPath } from '@jini-ai/agentic/skills/install';
 import type { ArchiveReaderPort } from '@jini-ai/agentic/skills/install';
@@ -8,7 +8,6 @@ import type { AgentPluginArchiveReaderPort } from '@jini-ai/agent-plugins/lifecy
 
 export type AddonFiles = ReadonlyMap<string, Uint8Array>;
 export type DecodedAddon = { kind: AddonKind; files: AddonFiles; revision: string };
-const MAX_BYTES = 33554432;
 
 /** Decode once, detect exactly one package root, and retain binary bytes unchanged.
  * The injected Jini reader owns ZIP parsing; this pass rejects duplicates, links and expansion bombs.
@@ -52,7 +51,7 @@ async function decodeArchive(required: { bytes: Uint8Array; archiveReader: Archi
             if (seen.has(path) || entry.kind === 'other') throw new RangeError('Archive refused');
             seen.add(path);
             if (entry.kind === 'directory') continue;
-            const bytes = await readEntry({ entry, remaining: MAX_BYTES - total }, optional);
+            const bytes = await readEntry({ entry, remaining: addonPackageMaxBytes - total }, optional);
             total += bytes.byteLength;
             appendFile({ files, path, bytes });
         }
