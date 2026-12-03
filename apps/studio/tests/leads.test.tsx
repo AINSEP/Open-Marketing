@@ -4,6 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { LeadsPage } from '../src/pages/leads/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { fixture, unattributed } from './support/leads.js';
+import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
 
@@ -15,12 +16,15 @@ const malformedTool: NonNullable<StudioApiPort['tool']> = async () => ({ ok: tru
 
 it('renders scoped source references, attribution and all five stages', async () => {
   const f = fixture();
-  render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
+  const { container } = render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
   expect(await screen.findByText('form: submission-1')).toBeTruthy();
   expect(screen.getByText('Unattributed')).toBeTruthy();
   expect(screen.getByText('fixture-ads / fixture-account / paid-campaign')).toBeTruthy();
   expect(screen.getAllByRole('combobox')).toHaveLength(2);
   expect(screen.getAllByRole('option')).toHaveLength(10);
+  const page = screenDriver({ root: container, runtime: f.host.runtime });
+  await page.driver.scrollTo({ handle: 'lead-row-lead-2' }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getAllByRole('listitem')[1] }));
+  await expect(page.driver.selectOption({ handle: 'lead-stage-lead-2', option: 'Won' })).rejects.toThrow('OM catalog'); expect(f.setLeadStage).not.toHaveBeenCalled();
   expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } }) }));
 });
 

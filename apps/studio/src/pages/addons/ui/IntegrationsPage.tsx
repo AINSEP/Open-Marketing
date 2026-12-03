@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** Owner-only manifest forms; private credentials go directly to the authenticated server API. */
 import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, useMailProvider } from '../model/integrations.hooks.js';
 import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, PluginCardRow } from '../model/integrations.hooks.js';
@@ -29,7 +30,7 @@ function ConversionTools(props: OAuthVendorProps) {
 function MailProviderCard({ mail }: { mail: ReturnType<typeof useMailProvider> }) {
   const t = useT();
   if (!mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
-  return <section className="settings-card" aria-label={t('Mail provider')}><h2>{t('Mail provider')}</h2>
+  return <section className="settings-card" aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}><h2>{t('Mail provider')}</h2>
     <label>{t('Mail provider')}<select value={mail.selected} onChange={mail.change} disabled={mail.busy || !mail.settings}>
       <option value="">{t('None')}</option>
       {mail.stale && <option value={mail.settings?.selected ?? ''} disabled>{t('{name} ({status})', { name: mail.settings?.selected ?? '', status: t('Unavailable') })}</option>}
@@ -56,7 +57,7 @@ function renderConnection(row: ConnectionRowProps) { return <ConnectionRow key={
 function ConnectionRow(props: ConnectionRowProps) {
   const t = useT();
   const row = useConnectionRow(props);
-  return <li><h2>{row.label}</h2><p>{row.status}</p>{row.webhooks.map(renderWebhook)}{row.copied && <p role="status">{row.copied}</p>}<button type="button" onClick={row.disconnect} disabled={props.busy || props.connection.status === 'disconnected'} data-action="integrations_disconnect" data-connection-id={props.connection.connectionId}>{t('Disconnect')}</button></li>;
+  return <li {...agentHandle({ handle: 'connection-row-' + agentHandleSegment({ value: props.connection.connectionId }) }, { label: row.label, role: 'region' })}><h2>{row.label}</h2><p>{row.status}</p>{row.webhooks.map(renderWebhook)}{row.copied && <p role="status">{row.copied}</p>}<button type="button" onClick={row.disconnect} disabled={props.busy || props.connection.status === 'disconnected'} data-action="integrations_disconnect" data-connection-id={props.connection.connectionId}>{t('Disconnect')}</button></li>;
 }
 /** Inbound callback URL for the vendor console, or setup guidance when the server cannot compute one. */
 function renderWebhook(webhook: ReturnType<typeof useConnectionRow>['webhooks'][number]) {

@@ -12,6 +12,7 @@ import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { sampleCards } from '../src/shared/api/sample-data.js';
 import { testRuntime } from './support/runtime.js';
+import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
 const grant: MeasurementGrant = { kind: 'measurement', grantId: 'existing', scope: { ownerId: 'owner', workspaceId: 'workspace' },
@@ -76,8 +77,11 @@ it('opens the assistant for conversion setup without submitting a grant or expos
 });
 
 it('lists active, revoked and expired conversion-sharing grants beside bounded inputs', async () => {
-  const f = fixture(); render(createElement(ConversionGrants, f.props));
+  const f = fixture(); const { container } = render(createElement(ConversionGrants, f.props));
   await screen.findByText('existing · Active');
+  const { driver } = screenDriver({ root: container, runtime: f.props.runtime });
+  expect((await driver.findElements({})).filter(item => item.handle.startsWith('conversion-grant-row-')).map(item => item.handle)).toEqual(['conversion-grant-row-existing', 'conversion-grant-row-revoked', 'conversion-grant-row-expired']);
+  await expect(driver.click({ handle: 'conversion-grant-row-existing' })).rejects.toThrow('OM catalog'); expect(f.lastWrite()).toBeNull();
   expect(screen.getByText('revoked · Revoked')).toBeTruthy();
   expect(screen.getByText('expired · Expired')).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Revoke revoked' }).disabled).toBe(true);

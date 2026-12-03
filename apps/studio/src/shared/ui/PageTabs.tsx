@@ -3,6 +3,7 @@ import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { resolveTabBarTabIndex } from '@jini-ai/ui/tab-strip';
 import { usePageTabs } from './PageTabs.hooks.js';
+import { pageTabHandle } from './page-tab-handles.js';
 import './page-tabs.css';
 
 import type { PageTabsProps } from './page-tabs.types.js';
@@ -29,13 +30,13 @@ function sectionViews(required: { props: PageTabsProps; state: ReturnType<typeof
     const panelId = required.id + '-panel-' + tab.id;
     buttons.push(<button key={tab.id} id={tabId} type="button" role="tab" className={active ? 'om-tab om-tab--active' : 'om-tab'}
       aria-selected={active} aria-controls={panelId} data-tab-id={tab.id}
-      data-agent-element={required.props.page + '-tab-' + tab.id}
+      data-agent-element={pageTabHandle({ page: required.props.page, kind: 'tab', id: tab.id })} data-agent-label={tab.label} data-agent-role="button"
       tabIndex={resolveTabBarTabIndex({ tabs: required.props.tabs, activeId: required.state.activeId, tab })} onClick={required.state.onClick}>
       {tab.icon && <span className="om-tab-icon" aria-hidden="true">{tab.icon}</span>}<span className="om-tab-label">{tab.label}</span>
       {required.props.soon && <span className="om-tab-soon">{required.props.soon}</span>}
     </button>);
     panels.push(<section key={tab.id} id={panelId} className="om-tabpanel" role="tabpanel" aria-labelledby={tabId}
-      hidden={!active} tabIndex={0} data-agent-element={required.props.page + '-panel-' + tab.id}>{tab.content}</section>);
+      hidden={!active} tabIndex={0} data-agent-element={pageTabHandle({ page: required.props.page, kind: 'panel', id: tab.id })} data-agent-label={tab.label} data-agent-role="region">{tab.content}</section>);
   }
   return { buttons, panels };
 }

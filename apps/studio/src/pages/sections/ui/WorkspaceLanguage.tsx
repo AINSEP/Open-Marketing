@@ -14,7 +14,7 @@ export function WorkspaceLanguage(props: WorkspaceLanguageProps) {
   const { locale, t } = useI18n();
   return <>
     <fieldset className="om-workspace-language" disabled={!props.writable || props.saving}>
-      <LanguageTab locales={OM_LOCALES} selectedLocale={locale} ariaLabel={t('Language')}
+      <LanguageTab locales={OM_LOCALES} selectedLocale={locale} ariaLabel={t('Language')} agentHandle="settings-language-option"
         onSelectLocale={props.select ?? ignoreSelection} />
     </fieldset>
     {props.saving && <p role="status">{t('Saving…')}</p>}

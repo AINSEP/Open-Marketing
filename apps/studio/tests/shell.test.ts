@@ -4,11 +4,11 @@ import { URL as FileURL } from "node:url";
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { act, render as renderRoot, renderHook, screen, cleanup, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as renderRoot, renderHook, screen, cleanup, waitFor } from "@testing-library/react";
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
-import { usePortSnapshot } from "../src/shared/ui/index.js";
+import { pageTabWriteHandles, usePortSnapshot } from "../src/shared/ui/index.js";
 import { testStudio } from "./support/studio.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
 import { bindSidebarEmptyClickToggle, isEmptySidebarClick } from "../src/app/shell/sidebar-blank-click.hooks.js";
@@ -286,11 +286,13 @@ async function composedAppearanceFixture() {
   const container = document.createElement("div"); document.body.append(container);
   const appearanceRoot = document.createElement("div"); const values = new Map<string, string>();
   const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: vi.fn<Storage['setItem']>((key: string, value: string) => { values.set(key, value); }) } satisfies Pick<Storage, 'getItem' | 'setItem'>;
-  const source = Object.assign(new EventTarget(), { close: vi.fn() });
-  const responses: { invocationId: string; ok: boolean; message?: string }[] = [];
+  const source = Object.assign(new EventTarget(), { close: vi.fn() }); const scroll = vi.fn();
+  const responses: { invocationId: string; ok: boolean; message?: string; output?: unknown }[] = [];
   let session!: ComponentProps<typeof Shell>["session"]; let view: { unmount(): void } | undefined;
   let sending: Promise<void> | undefined; let invocation = 0;
-  const api: StudioApiPort = { ...createSampleStudioApi({ runtime }),
+  const sample = createSampleStudioApi({ runtime }); const tool = vi.fn(sample.tool!); const mediaWrite = vi.fn(async () => { throw new Error('Unexpected media write'); });
+  const api: StudioApiPort = { ...sample, tool, media: { list: async () => ({ ok: true, value: { items: [], cursor: null } }), contentUrl: () => '',
+    trash: mediaWrite, restore: mediaWrite, purge: mediaWrite, saveDetails: mediaWrite },
     async start() { return { ok: true, value: { runId: "appearance-run", status: "pending", expiresAt: 301000 } }; },
     async *events({ signal }) { await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true })); },
   };
@@ -300,28 +302,80 @@ async function composedAppearanceFixture() {
       session = boundary.props.children.props.children.props.session;
       view = renderRoot(children, { container });
     }, unmount() { view?.unmount(); } },
-    browser: { read: () => "appearance", write: input => ({ ok: true, value: input.target }), listen: () => () => {} },
-    frontend: { root: container, navigate: vi.fn(), reducedMotion: () => true, scroll: vi.fn(),
+    browser: browserRoutes({ host: window }),
+    frontend: { root: container, navigate: vi.fn(), reducedMotion: () => true, scroll,
       transport: { baseUrl: "", openStream: () => source as unknown as EventSource,
         request: async input => { responses.push(JSON.parse(String(input.init.body))); return new Response("{}", { status: 200 }); } } },
   });
   function frame(required: { input: unknown }) { source.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(required.input) })); }
+  window.history.replaceState(null, '', '#appearance');
   await act(async () => { app.start(); frame({ input: { type: "attached", sessionId: "appearance-frontend", bindToken: "fixture-token" } }); });
-  return { container, root: appearanceRoot, values, storage, now, responses,
+  return { container, root: appearanceRoot, values, storage, now, responses, tool, mediaWrite, scroll,
     async startRun() { await act(async () => { sending = session.send({ text: "Fixture appearance request" }); }); },
-    async invoke(required: { handle: string; option?: string }) {
+    async invoke(required: { handle: string; option?: string; capabilityId?: string; input?: object }) {
       const invocationId = "appearance-" + ++invocation;
       await act(async () => { frame({ input: { type: "invocation", invocationId, runId: "appearance-run", frontendSessionId: "appearance-frontend",
-        capabilityId: required.option ? "page.select_option" : "page.click", input: required.option ? { handle: required.handle, option: required.option } : { handle: required.handle } } }); });
+        capabilityId: required.capabilityId ?? (required.option ? "page.select_option" : "page.click"), input: required.input ?? (required.option ? { handle: required.handle, option: required.option } : { handle: required.handle }) } }); });
       return invocationId;
     },
     async response(required: { invocationId: string }) {
       await waitFor(() => expect(responses.find(response => response.invocationId === required.invocationId)).toBeDefined());
       return responses.find(response => response.invocationId === required.invocationId)!;
     },
-    async dispose() { await act(async () => { app.stop(); await sending; }); container.remove(); expect(source.close).toHaveBeenCalledOnce(); },
+    async dispose() { await act(async () => { app.stop(); await sending; }); container.remove(); window.history.replaceState(null, '', '/'); expect(source.close).toHaveBeenCalledOnce(); },
   };
 }
+
+it('uses frontend page calls to switch mounted tabs and operate the sidebar', async () => {
+  const f = await composedAppearanceFixture();
+  const call = async ({ handle = '', capabilityId, input }: { handle?: string; capabilityId?: string; input?: object }) => f.response({ invocationId: await f.invoke({ handle, capabilityId, input }) });
+  const go = async ({ route }: { route: string }) => { window.location.hash = route; await waitFor(() => expect(f.container.querySelector('main')?.dataset.agentPage).toBe(route.split('?')[0])); };
+  const el = ({ handle }: { handle: string }) => f.container.querySelector<HTMLElement>(`[data-agent-element="${handle}"]`)!;
+  // jsdom ignores media queries. Apply the production desktop rail rule in this fixture.
+  const css = document.createElement('style'); css.textContent = '[data-rail=true] .group-toggle { display:none }'; document.head.append(css);
+  try {
+    await f.startRun();
+    expect(await call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true });
+    expect(f.container.querySelector('.shell')?.getAttribute('data-rail')).toBe('true'); expect(f.values.get('om.sidebar-rail.v1')).toBe('true');
+    expect(await call({ handle: 'nav-system-toggle' })).toMatchObject({ ok: false });
+    expect(await call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true }); expect(f.values.get('om.sidebar-rail.v1')).toBe('false');
+    for (const group of ['workspace', 'marketplace', 'add-ons', 'system']) {
+      const toggle = `nav-${group}-toggle`; const links = f.container.querySelector<HTMLElement>(`#nav-${group}`)!;
+      expect(await call({ handle: toggle })).toMatchObject({ ok: true }); expect(el({ handle: toggle }).getAttribute('aria-expanded')).toBe('false'); expect(links.hidden).toBe(true);
+      expect(await call({ handle: toggle })).toMatchObject({ ok: true }); expect(links.hidden).toBe(false);
+    }
+    await go({ route: 'media-library?tab=library' });
+    for (const tab of ['trash', 'library']) {
+      const handle = `media-library-tab-${tab}`;
+      expect(await call({ handle })).toMatchObject({ ok: true });
+      expect(el({ handle }).getAttribute('aria-selected')).toBe('true'); expect(window.location.hash).toBe(`#media-library?tab=${tab}`);
+    }
+    await go({ route: 'settings?tab=allowance' });
+    f.scroll.mockClear();
+    expect(await call({ capabilityId: 'page.find_elements', input: { query: 'settings-developer' } })).toMatchObject({ ok: true, output: { elements: [] } });
+    for (const capabilityId of ['page.highlight', 'page.scroll_to']) expect(await call({ handle: 'events-refresh', capabilityId })).toMatchObject({ ok: false });
+    expect(f.scroll).not.toHaveBeenCalled(); expect(el({ handle: 'events-refresh' }).classList.contains('agent-highlight')).toBe(false);
+    expect(await call({ handle: 'settings-tab-developer' })).toMatchObject({ ok: true });
+    expect(await call({ handle: 'events-refresh', capabilityId: 'page.highlight' })).toMatchObject({ ok: false });
+    fireEvent.click(el({ handle: 'settings-developer' }));
+    expect(await call({ capabilityId: 'page.find_elements', input: { query: 'events-refresh' } })).toMatchObject({ ok: true, output: { elements: [expect.objectContaining({ handle: 'events-refresh' })] } });
+    expect(await call({ handle: 'events-refresh', capabilityId: 'page.highlight' })).toMatchObject({ ok: true });
+    expect(await call({ handle: 'settings-tab-allowance' })).toMatchObject({ ok: true }); expect(el({ handle: 'settings-developer' }).parentElement?.hasAttribute('open')).toBe(true);
+    for (const handle of ['settings-panel-allowance', 'unknown-tab', 'addons-agent-plugins-tab-advanced']) expect(await call({ handle })).toMatchObject({ ok: false });
+    expect(f.tool).not.toHaveBeenCalled(); expect(f.mediaWrite).not.toHaveBeenCalled();
+    for (const route of ['creative', 'media-library', 'measure', 'settings', 'activity', '/addons/plugins', '/addons/skills', '/addons/agent-plugins', '/marketplace/plugins', '/marketplace/creators', '/marketplace/sponsorships', '/marketplace/freelancers']) {
+      await go({ route });
+      const prefix = route.replace(/^\//, '').replaceAll('/', '-') + '-tab-';
+      await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(pageTabWriteHandles.filter(handle => handle.startsWith(prefix)).sort()));
+    }
+    await go({ route: '/addons/agent-plugins?tab=installed' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search add-ons' }), { target: { value: 'preserved' } });
+    await screen.findByRole('tab', { name: 'Advanced' });
+    expect(await call({ handle: 'addons-agent-plugins-tab-advanced' })).toMatchObject({ ok: true }); expect(window.location.hash).toBe('#/addons/agent-plugins?tab=advanced');
+    expect(await call({ handle: 'addons-agent-plugins-tab-installed' })).toMatchObject({ ok: true });
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search add-ons' }).value).toBe('preserved');
+  } finally { css.remove(); sessionStorage.clear(); await f.dispose(); }
+}, 20000);
 
 /** Assert rendered backdrop, panel, text and swatch values, normalizing colours via CSSOM.
  * Registry-to-stylesheet consistency is covered in appearance.test.ts.

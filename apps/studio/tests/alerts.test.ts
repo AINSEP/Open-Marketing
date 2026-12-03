@@ -9,6 +9,7 @@ import { WorkspaceCanvas } from '../src/widgets/workspace-canvas/ui/WorkspaceCan
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
 
@@ -36,11 +37,15 @@ it('renders and loads more in Activity even when the legacy activity snapshot is
   if (!snapshot.ok) throw new Error('Fixture snapshot failed');
   render(createElement(WorkspaceCanvas, { target: 'activity', snapshot: { ...snapshot.value,
     rows: { ...snapshot.value.rows, activity: [] }, pages: undefined }, api: f.api, runtime: f.runtime, onOpenChat: vi.fn() }));
-  render(createElement(AlertsFeed, { api: f.api, runtime: f.runtime }));
+  const { container } = render(createElement(AlertsFeed, { api: f.api, runtime: f.runtime }));
   await screen.findByRole('article', { name: 'Approval waiting' });
   expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeDefined();
   await user.click(screen.getByRole('button', { name: 'Load more alerts' }));
   await screen.findByRole('article', { name: 'Ad disapproved' });
+  const page = screenDriver({ root: container, runtime: f.runtime });
+  const rows = (await page.driver.findElements({})).filter(item => item.handle.startsWith('alert-row-'));
+  expect(rows.map(item => item.handle)).toEqual(['alert-row-notice-1', 'alert-row-notice-2']);
+  await page.driver.scrollTo({ handle: rows[1].handle }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getByRole('article', { name: 'Ad disapproved' }) }));
   expect(screen.getByRole('article', { name: 'Approval waiting' })).toBeDefined();
   expect(screen.getByText('Acknowledged', { exact: true })).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Load more alerts' })).toBeNull();
@@ -50,9 +55,15 @@ it('renders and loads more in Activity even when the legacy activity snapshot is
 it('acknowledges with one owner click and reloads the first page without an assistant card', async () => {
   const f = fixture();
   const user = userEvent.setup();
-  render(createElement(AlertsFeed, { api: f.api, runtime: f.runtime }));
-  await user.click(await screen.findByRole('button', { name: 'Acknowledge' }));
+  const { container } = render(createElement(AlertsFeed, { api: f.api, runtime: f.runtime }));
+  const button = await screen.findByRole('button', { name: 'Acknowledge' }); const row = button.closest('article');
+  const { driver } = screenDriver({ root: container, runtime: f.runtime });
+  expect(button.getAttribute('data-agent-element')).toBe('alert-acknowledge-notice-1');
+  await expect(driver.click({ handle: 'alert-acknowledge-notice-1' })).rejects.toThrow('OM catalog'); expect(f.acknowledgeAlert).not.toHaveBeenCalled();
+  await user.click(button);
   await screen.findByText('Acknowledged', { exact: true });
+  expect(container.querySelector('[data-agent-element="alert-row-notice-1"]')).toBe(row);
+  expect(container.querySelector('[data-agent-element="alert-acknowledge-notice-1"]')).toBeNull();
   expect(f.acknowledgeAlert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ noticeId: 'notice-1' }));
   expect(f.tool.mock.calls.some(([input]) => input.call.name === 'om_alerts_acknowledge')).toBe(false);
   expect(f.tool).toHaveBeenCalledTimes(2);

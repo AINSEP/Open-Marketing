@@ -32,7 +32,7 @@ function page() {
     dom: { root, pages: { preferences: { label: 'Preferences', navigate: () => { moved.push('preferences'); } } } },
     browser: { reducedMotion: () => true, scroll: ({ element, options }) => { scrolled.push({ id: element.id, options }); },
       timers: host.runtime.timers, highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 120 },
-    runtime: host.runtime, currentRun: () => run, localWriteHandles: new Set(['draft', 'filter', 'counter', 'secret', 'shared', 'approve', 'chat', 'surface']),
+    runtime: host.runtime, currentRun: () => run, localWriteHandles: new Set(['draft', 'filter', 'counter', 'secret', 'shared', 'approval-card-one', 'approve', 'chat', 'surface']),
   });
   return { ...binding, host, root, output, moved, scrolled, current: () => run,
     bind({ next }: { next: typeof run }) { run = next; }, draft: screen.getByRole<HTMLInputElement>('textbox', { name: 'Local draft' }) };
@@ -84,17 +84,28 @@ it('filters private, chat, approval and generated controls, including a duplicat
   try {
     f.root.insertAdjacentHTML('beforeend', '<button data-agent-element="shared">Public twin</button>'
       + '<div data-agent-private><button data-agent-element="shared">Private twin</button><input data-agent-element="secret" value="fixture only"></div>'
-      + '<article class="approval-card"><button data-agent-element="approve">Allow</button></article>'
+      + '<article class="approval-card" id="card" data-agent-element="approval-card-one" data-agent-label="Exact review"><button data-agent-element="approve">Allow</button></article>'
       + '<aside id="om-chat"><textarea data-agent-element="chat">Private draft</textarea></aside>'
       + '<section data-a2ui-surface-id="generated"><button data-agent-element="surface">Generated action</button></section>');
     const visible = await f.driver.findElements({});
     expect(visible.map(({ handle, label }) => [handle, label])).toEqual([
-      ['draft', 'Local draft'], ['filter', 'OnceAll campaigns'], ['business', ''], ['counter', 'Preview'],
+      ['draft', 'Local draft'], ['filter', 'OnceAll campaigns'], ['business', ''], ['counter', 'Preview'], ['approval-card-one', 'Exact review'],
     ]);
     for (const handle of ['secret', 'shared', 'approve', 'chat', 'surface']) {
       await expect(f.driver.describeState!({ handle })).rejects.toThrow(unavailable);
+      await expect(f.driver.highlight({ handle, durationMs: 50 })).rejects.toThrow(unavailable);
+      await expect(f.driver.scrollTo({ handle })).rejects.toThrow(unavailable);
     }
-    await expect(f.driver.click({ handle: 'approve' })).rejects.toThrow(unavailable);
+    expect(f.scrolled).toEqual([]);
+    for (const handle of ['approval-card-one', 'approve']) {
+      await expect(f.driver.click({ handle })).rejects.toThrow(unavailable);
+      await expect(f.driver.fill({ handle, text: 'Allow' })).rejects.toThrow(unavailable);
+      await expect(f.driver.selectOption({ handle, option: 'Allow' })).rejects.toThrow(unavailable);
+    }
+    await f.driver.highlight({ handle: 'approval-card-one', durationMs: 50 }); await f.driver.scrollTo({ handle: 'approval-card-one' });
+    expect(f.root.querySelector('#card')?.classList.contains('fixture-highlight')).toBe(true); expect(f.scrolled[0]?.id).toBe('card');
+    const scroll = f.driver.scrollTo({ handle: 'draft' }); f.draft.replaceWith(f.draft.cloneNode(true));
+    await expect(scroll).rejects.toThrow(unavailable); expect(f.scrolled).toHaveLength(1);
   } finally { f.dispose(); }
 });
 
@@ -138,8 +149,12 @@ it('rejects inventory when the live run is revoked before discovery resolves', a
   const f = page();
   try {
     const inventory = f.driver.findElements({});
+    const highlight = f.driver.highlight({ handle: 'draft', durationMs: 50 });
+    const scroll = f.driver.scrollTo({ handle: 'draft' });
     f.bind({ next: null });
     await expect(inventory).rejects.toThrow(noRun);
+    await expect(highlight).rejects.toThrow(noRun); await expect(scroll).rejects.toThrow(noRun);
+    expect(f.draft.className).toBe(''); expect(f.scrolled).toEqual([]);
   } finally { f.dispose(); }
 });
 

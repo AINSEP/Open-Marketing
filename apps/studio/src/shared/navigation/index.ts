@@ -135,6 +135,10 @@ export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavig
   { label: "SYSTEM", targets: ["settings", "appearance"] },
 ];
 
+export const SIDEBAR_RAIL_HANDLE = 'sidebar-rail-toggle';
+export function navGroupToggleHandle({ id }: { id: string }): string { return id + '-toggle'; }
+export const navGroupToggleHandles = NAV_GROUPS.map(({ label }) => navGroupToggleHandle({ id: 'nav-' + label.toLowerCase() }));
+
 /** Pages that are not open yet: grayed in the sidebar with a Soon tag, still clickable. */
 export const SOON_TARGETS: ReadonlySet<StudioNavigationTarget> = new Set(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"]);
 

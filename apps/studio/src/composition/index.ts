@@ -12,9 +12,9 @@ import { createNavigationController } from "../features/navigate/index.js";
 import type { BrowserRoutePort } from "../features/navigate/index.js";
 import { bindPageActions, createStudioPageDriver, createChatSession } from "../features/chat-run/index.js";
 import type { StudioChartHost } from '../features/chart-providers/index.js';
-import { ROUTES } from '../shared/navigation/index.js';
+import { ROUTES, SIDEBAR_RAIL_HANDLE, navGroupToggleHandles } from '../shared/navigation/index.js';
 import type { Locale, ObserverPort, StudioNavigationTarget } from '@open-marketing/contracts';
-import { applyAppearance } from "../shared/ui/index.js";
+import { applyAppearance, pageTabWriteHandles } from "../shared/ui/index.js";
 import type { AppearanceHost } from "../shared/ui/index.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
 
@@ -89,7 +89,8 @@ function studioPageBinding(required: { frontend: NonNullable<StudioAppDependenci
     [page, { label: route.label, navigate: () => frontend.navigate({ page: page as StudioNavigationTarget }) }])) },
     browser: { reducedMotion: frontend.reducedMotion, scroll: frontend.scroll, timers: required.runtime.timers,
       highlightClass: 'agent-highlight', fadeAnimationName: 'agent-highlight-fade', cleanupFallbackMs: 3000 },
-    runtime: required.runtime, currentRun: required.currentRun, localWriteHandles: new Set(['appearance-mode',
+    runtime: required.runtime, currentRun: required.currentRun, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE,
+      ...navGroupToggleHandles, ...pageTabWriteHandles,
       ...THEMES.map(theme => 'appearance-theme-' + theme.id), ...Object.keys(ACCENTS).map(accent => 'appearance-accent-' + accent)]) });
 }
 /** Plugin mutations refresh one chat-owned inventory; other API effects remain with their owner. */

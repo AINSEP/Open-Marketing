@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { useLeads } from '../model/leads.hooks.js';
 import type { LeadRowProps, LeadsProps } from '../model/leads.hooks.js';
 
@@ -25,8 +26,9 @@ const renderLead = ((row: LeadRowProps) => <LeadRow key={row.lead.leadId} {...ro
 function LeadRow(props: LeadRowProps) {
   const t = useT();
   const campaign = props.lead.attribution.campaign;
-  return <li>
-    <p><strong>{t("{source}: {reference}", { source: t(sourceKinds[props.lead.source.kind]), reference: props.lead.source.ref })}</strong></p>
+  const label = t("{source}: {reference}", { source: t(sourceKinds[props.lead.source.kind]), reference: props.lead.source.ref });
+  return <li {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: props.lead.leadId }) }, { label, role: 'region' })}>
+    <p><strong>{label}</strong></p>
     <p>{campaign ? <>{campaign.pluginId} / {campaign.accountId} / {campaign.vendorCampaignId}</> : t('Unattributed')}</p>
     <label>{t('Stage for {reference}', { reference: props.lead.source.ref })}
       <select data-agent-element={"lead-stage-" + props.lead.leadId} value={props.lead.stage} onChange={props.onChange} disabled={props.disabled}>

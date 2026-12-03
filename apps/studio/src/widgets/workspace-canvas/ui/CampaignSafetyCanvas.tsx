@@ -38,7 +38,7 @@ function AllowanceSettings(props: { readonly model: CampaignSafetyModel }) {
 function DraftCard(props: { readonly item: DraftView }): ReactElement {
   const t = useT();
   const outcome = useCampaignOutcome({ operationId: props.item.operationId, api: props.item.api, runtime: props.item.runtime });
-  return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body">
+  return <article className="canvas-card" aria-label={props.item.title} {...agentHandle({ handle: 'campaign-draft-' + agentHandleSegment({ value: props.item.id }) }, { label: props.item.title, role: 'region' })}><div className="canvas-card-body">
     <span className="row-status" data-review={props.item.review}>{t('{status} · Review: {review}', { status: t(draftStatuses[props.item.status]), review: t(reviewStatuses[props.item.review]) })}</span><h3>{props.item.title}</h3>
     <ul className="domain-evidence">{renderReasons({ reasons: props.item.reasons })}</ul>
     {props.item.approval ? <ApprovalCard key={props.item.approval.card.cardId} {...props.item.approval} /> : <p className="campaign-refusal">{t("Launch approval unavailable · request a ready review and fresh exact card from the server.")}</p>}
@@ -56,7 +56,7 @@ function HaltCard(props: { readonly item: CampaignSafetyModel["halts"][number] }
 }
 function AllowanceCard(props: { readonly item: AllowanceView }): ReactElement {
   const t = useT();
-  return <section className="settings-card" aria-label={t(props.item.title)}><h2>{t(props.item.title)}</h2>
+  return <section className="settings-card" aria-label={t(props.item.title)} {...agentHandle({ handle: 'allowance-' + agentHandleSegment({ value: props.item.id }) }, { label: t(props.item.title), role: 'region' })}><h2>{t(props.item.title)}</h2>
     <dl><div><dt>{t('Daily allowance')}</dt><dd>{t('{amount}/day', { amount: props.item.dailyText })}</dd></div><div><dt>{t('Used')}</dt><dd>{props.item.usedText}</dd></div><div><dt>{t('Reservations')}</dt><dd>{props.item.reservedText}</dd></div><div><dt>{t('Remaining')}</dt><dd>{props.item.remainingText}</dd></div><div><dt>{t('Owner timezone')}</dt><dd>{props.item.timezone}</dd></div></dl>
     <p>{t(props.item.reset)}</p><p>{t('Revision outcome: {outcome}', { outcome: t(props.item.revision) })}</p>
   </section>;
@@ -64,7 +64,7 @@ function AllowanceCard(props: { readonly item: AllowanceView }): ReactElement {
 /** The connected snapshot supplies these three values even without the optional allowance ledger. */
 export function GenerationAllowanceCard(props: { readonly allowance: GenerationAllowanceView }): ReactElement {
   const t = useT();
-  return <section className="settings-card" aria-label={t("Generation allowance")}>
+  return <section className="settings-card" aria-label={t("Generation allowance")} {...agentHandle({ handle: 'allowance-image-generation' }, { label: t('Generation allowance'), role: 'region' })}>
     <h2>{t("Generation allowance")}</h2>
     <dl><div><dt>{t("Daily allowance")}</dt><dd>{t("{amount}/day", { amount: props.allowance.dailyText })}</dd></div>
       <div><dt>{t("Remaining")}</dt><dd>{props.allowance.remainingText}</dd></div>
@@ -98,3 +98,4 @@ export function CampaignLaunchReview(props: CampaignLaunchReviewProps): ReactEle
     </section>
   </section>;
 }
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';

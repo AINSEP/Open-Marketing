@@ -7,7 +7,7 @@ import { WorkspaceCanvas, AlertsFeed } from "../../widgets/workspace-canvas/inde
 import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/index.js";
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
-import { NAV_ICONS } from "../../shared/navigation/index.js";
+import { NAV_ICONS, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { useShell, useStudioSecretInput, useStudioSecretReveal } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { Events } from "./Events.js";
@@ -63,13 +63,13 @@ function Sidebar(props: { shell: ReturnType<typeof useShell> }) {
     <div className="workspace-label"><strong>{props.shell.workspace}</strong><span>{t('Marketing workspace')}</span></div>
     <div className="nav-groups">{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
-      <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel}><NavIcon markup={NAV_ICONS.rail} /></button>
+      <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} data-agent-element={SIDEBAR_RAIL_HANDLE} data-agent-label={props.shell.sidebar.toggleLabel} data-agent-role="button"><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;
 }
 function renderNavGroup(group: NavGroup) {
   return <section className="nav-group" key={group.id} aria-label={group.label}>
-    <button className="group-toggle" type="button" onClick={group.toggle} aria-expanded={group.open} aria-controls={group.id}><span>{group.label}</span><NavIcon markup={NAV_ICONS.chevron} /></button>
+    <button className="group-toggle" type="button" onClick={group.toggle} aria-expanded={group.open} aria-controls={group.id} data-agent-element={navGroupToggleHandle({ id: group.id })} data-agent-role="button"><span>{group.label}</span><NavIcon markup={NAV_ICONS.chevron} /></button>
     <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(renderNavLink)}</div>
   </section>;
 }

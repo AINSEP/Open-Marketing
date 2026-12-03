@@ -1,4 +1,5 @@
 import { useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
 import type { StudioMetric, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
@@ -78,7 +79,7 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
     default: { const exhaustive: never = props.target; throw new Error("Unsupported domain canvas: " + exhaustive); }
   }
 }
-function renderMetric(metric: StudioMetric) { return <article key={metric.label} className="metric-card"><span>{metric.label}</span><strong>{metric.value}</strong><p>{metric.detail}</p></article>; }
+function renderMetric(metric: StudioMetric) { return <article key={metric.label} className="metric-card" {...agentHandle({ handle: 'overview-metric-' + agentHandleSegment({ value: metric.label }) }, { label: metric.label, role: 'region' })}><span>{metric.label}</span><strong>{metric.value}</strong><p>{metric.detail}</p></article>; }
 function renderRow(row: StudioRow) { return <article key={row.id} className="canvas-card"><div className="canvas-card-body"><span className="row-status">{row.status}</span><h3>{row.title}</h3><p>{row.detail}</p></div></article>; }
 
 function renderLaunch(props: CampaignLaunchReviewProps) { return <CampaignLaunchReview key={props.operationId} {...props} />; }

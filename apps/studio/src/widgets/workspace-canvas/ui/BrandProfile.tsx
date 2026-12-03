@@ -1,4 +1,5 @@
 import { useI18n, useT } from '@jini-ai/ui';
+import { agentHandle } from '@jini-ai/core/agent-handles';
 import type { ReactElement } from 'react';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { useBrandProfile } from './BrandProfile.hooks.js';
@@ -28,11 +29,11 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
         <fieldset disabled={brand.disabled}>
           <legend>{t("Business facts and copy guidance")}</legend>
           <p className="muted">{t("Enter one fact or rule per line. The assistant uses the confirmed revision.")}</p>
-          <label>{t("Business name")}<input required {...brand.businessName} /></label>
+          <label>{t("Business name")}<input required {...brand.businessName} {...agentHandle({ handle: 'brand-business-name' }, { role: 'field', label: t('Business name') })} /></label>
           {brand.fields.map(renderField)}
-          <fieldset><legend>{t("Offers / products and services")}</legend>
+          <fieldset {...agentHandle({ handle: 'brand-offers' }, { role: 'region', label: t('Offers / products and services') })}><legend>{t("Offers / products and services")}</legend>
             {brand.offers.map(renderOffer)}
-            <button type="button" onClick={brand.addOffer} disabled={brand.offers.length >= 20}>{t("Add offer")}</button>
+            <button type="button" data-agent-element="brand-add-offer" data-agent-role="button" onClick={brand.addOffer} disabled={brand.offers.length >= 20}>{t("Add offer")}</button>
           </fieldset>
           <button type="submit">{t("Save draft")}</button>
           {brand.latest?.status === 'draft' && <button type="button" onClick={brand.confirm}>{t('Confirm revision {revision}', { revision: numbers.format(brand.latest.revision) })}</button>}
@@ -50,19 +51,20 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
 
 /** Native textarea callback renders hook-bound values without introducing component closures. */
 function renderField(field: BrandFieldProps): ReactElement {
-  return <label key={field.field}>{field.label}<textarea rows={3} value={field.value} onChange={field.onChange} /></label>;
+  return <label key={field.field}>{field.label}<textarea rows={3} value={field.value} onChange={field.onChange} {...agentHandle({ handle: field.handle }, { role: 'field', label: field.label })} /></label>;
 }
 /** Controlled offer rows keep names and newline-separated facts together. */
 function renderOffer(offer: BrandOfferProps): ReactElement {
-  return <BrandOffer key={offer.index} offer={offer} />;
+  return <BrandOffer key={offer.key} offer={offer} />;
 }
 
 function BrandOffer({ offer }: { offer: BrandOfferProps }): ReactElement {
   const { t, locale } = useI18n();
   const number = new Intl.NumberFormat(locale).format(offer.index + 1);
-  return <fieldset><legend>{t('Offer {number}', { number })}</legend>
-    <label>{t("Offer name")}<input required value={offer.name} onChange={offer.onNameChange} /></label>
-    <label>{t("Offer facts")}<textarea rows={3} value={offer.facts} onChange={offer.onFactsChange} /></label>
-    <button type="button" onClick={offer.remove}>{t('Remove offer {number}', { number })}</button>
+  const handle = 'brand-offer-' + offer.key;
+  return <fieldset {...agentHandle({ handle }, { role: 'region', label: offer.name || t('Offer {number}', { number }) })}><legend>{t('Offer {number}', { number })}</legend>
+    <label>{t("Offer name")}<input required value={offer.name} onChange={offer.onNameChange} {...agentHandle({ handle: handle + '-name' }, { role: 'field', label: t('Offer name') })} /></label>
+    <label>{t("Offer facts")}<textarea rows={3} value={offer.facts} onChange={offer.onFactsChange} {...agentHandle({ handle: handle + '-facts' }, { role: 'field', label: t('Offer facts') })} /></label>
+    <button type="button" onClick={offer.remove} data-agent-element={handle + '-remove'} data-agent-role="button">{t('Remove offer {number}', { number })}</button>
   </fieldset>;
 }
