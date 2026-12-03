@@ -13,6 +13,7 @@ const tools = {
     'GET /api/conversations/:id': 'om_conversations_get', 'DELETE /api/conversations/:id': 'om_conversations_delete',
     'POST /api/conversations/:id/rename': 'om_conversation_rename', 'GET /api/runs/:id/events': 'om_runs_events', 'POST /api/runs/:id/cancel': 'om_runs_cancel',
     'GET /api/assistant/settings [saved]': 'om_assistant_settings_get', 'GET /api/assistant/settings [refresh=true]': 'om_assistant_settings_get', 'POST /api/assistant/settings': 'om_assistant_settings_set',
+    'GET /api/assistant/cli-launches': 'om_assistant_cli_launches',
     'GET /api/workspace/language': 'om_workspace_language_get', 'POST /api/workspace/language': 'om_workspace_language_set',
     'GET /api/dev/events': 'om_dev_events_list', 'GET /api/media': 'om_media_list',
     'POST /api/media/:id/details': 'om_media_update_details', 'POST /api/media/:id/trash': 'om_media_trash',
@@ -31,6 +32,7 @@ const tools = {
     'POST /api/addons/v1/integrations/oauth/start': 'integrations_oauth_start',
     'GET /api/addons/v1/integrations/oauth/status': 'integrations_oauth_status',
     'POST /api/browser/stop': 'om_browser_stop', 'POST /api/browser/resume': 'om_browser_settings',
+    'GET /api/browser/state': 'om_browser_state', 'GET /api/browser/backends': 'om_browser_backends_list', 'GET /api/browser/backend': 'om_browser_backend_get',
     'POST /api/browser/sites': 'om_browser_settings', 'POST /api/browser/backend': 'om_browser_settings',
     'POST /api/browser/handoff [take_over]': 'om_browser_handoff', 'POST /api/browser/handoff [resume]': 'om_browser_handoff',
 };
@@ -52,6 +54,7 @@ const exempt = [
         'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]']],
     ['human-act', 'Authenticated owner answers an exact approval card', ['POST /api/safety/approvals/:id/answer']],
     ['inbound-callback', 'Plugin verifies the signed messaging callback', ['POST /hooks/agent-plugins/:pluginId/:connectionId/:accountId']],
+    ['inbound-callback', 'Authenticated Studio diagnostics enter the bounded boot-local Developer buffer', ['POST /api/dev/events']],
     ['public-page', 'Public form, cookie/consent collection, or sandbox frame asset', ['GET /f/:slug', 'POST /f/:slug', 'GET /web-events.js',
         'POST /c', 'DELETE /c', 'POST /consent', 'GET /consent/client.min.js', 'GET /sandbox-proxy']],
     ['health', 'Loopback readiness probe', ['GET /health']],

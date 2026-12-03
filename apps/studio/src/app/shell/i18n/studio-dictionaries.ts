@@ -15,6 +15,7 @@ import { sharedUiDictionaries } from '../../../shared/ui/index.js';
 import { shellDictionaries } from '../shell-i18n.js';
 import { settingsDictionaries } from '../settings-i18n.js';
 import { chatSettingsDictionaries } from './chat-settings-i18n.js';
+import { operationReviewDictionaries } from './operation-review-i18n.js';
 
 type LocaleDictionary = Partial<Record<Locale, Record<string, string>>>;
 
@@ -22,6 +23,7 @@ const sources: readonly LocaleDictionary[] = [
   SETTINGS_DIALOG_DICTIONARIES, sharedUiDictionaries, packageDictionaries, integrationDictionaries, messagingDictionaries,
   conversionGrantDictionaries, browserI18n, leadsI18n, marketplaceI18n, measureI18n, sectionsI18n, trackingI18n, workspaceCanvasI18n,
   shellDictionaries, settingsDictionaries, chatSettingsDictionaries, approvalDictionaries, chatRunDictionaries, omChatDictionaries, watchDictionaries,
+  operationReviewDictionaries,
 ];
 
 export const studioDictionaries: LocaleDictionary = Object.fromEntries(OM_LOCALES.map(({ code }) =>

@@ -1,9 +1,9 @@
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import type { KitSecretInputProps, UiKit } from "@jini-ai/ui/react-kit";
-import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
+import { useAppearance, useModalDialog, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget, MarketplaceNavigationTarget } from "@open-marketing/contracts";
 import type { ChatSession, ChatState } from "../../features/chat-run/index.js";
@@ -14,6 +14,8 @@ import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
 import { NAV_GROUPS, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget } from "../../shared/navigation/index.js";
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
+import { stopBrowser } from '../../pages/browser/index.js';
+import { emptyOperationReview } from '../../shared/api/tool-operation.js';
 
 /** Local input state for Jini's host-supplied UI kit. */
 export const useStudioSecretReveal: UiKit["hooks"]["useSecretReveal"] = (required, optional) => {
@@ -38,6 +40,26 @@ import type { WatchMode } from "../../features/chat-run/index.js";
 export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly online?: boolean; readonly reconnectVersion?: number }
 export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly soon?: string; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
+const emptyReview = { getSnapshot: () => emptyOperationReview, subscribe: () => () => undefined };
+
+/** The shared review stays above open editors and keeps emergency Stop available. */
+export function useOperationReview(required: Pick<ShellProps, 'api' | 'runtime'>) {
+  const { card, unconfirmedId } = usePortSnapshot(required.api.toolOperations ?? emptyReview);
+  const dialog = useModalDialog({ open: card !== null });
+  const titleId = useId();
+  const [stopping, setStopping] = useState(false);
+  async function stop() {
+    setStopping(true);
+    try { if (await stopBrowser(required)) return; }
+    catch { /* Stop can be tried again. */ }
+    setStopping(false);
+  }
+  useEffect(() => setStopping(false), [card?.cardId]);
+  useLayoutEffect(() => {
+    if (card?.cardId) dialog.ref.current?.querySelector<HTMLButtonElement>('button[data-choice="cancel"]')?.focus();
+  }, [card?.cardId, dialog.ref]);
+  return { card, dialog, titleId, unconfirmedId, browser: card?.arguments.tool === 'om_browser_settings', stopping, stop };
+}
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {
   const t = useT();

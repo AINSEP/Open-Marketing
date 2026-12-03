@@ -1,8 +1,7 @@
 /** Browser effects for the chart hook; composition injects DOM, transport and runtime. */
-import { z } from 'zod';
-import { appErrorSchema, chartProviderListSchema } from '@open-marketing/contracts';
-import type { ChartProviderList, ObserverPort, Outcome } from '@open-marketing/contracts';
-import type { StudioRuntime } from '../../shared/api/index.js';
+import { chartProviderPageSchema, parseBoundary } from '@open-marketing/contracts';
+import type { ChartProviderList, Outcome } from '@open-marketing/contracts';
+import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { StudioChartDependencies } from './charts.js';
 
 export interface StudioChartHost {
@@ -11,18 +10,11 @@ export interface StudioChartHost {
     readonly loadStylesheet: StudioChartDependencies['loadStylesheet'];
     importModule(required: { url: string }): Promise<unknown>;
 }
-const inventoryEnvelope = z.discriminatedUnion('ok', [
-    z.strictObject({ ok: z.literal(true), value: chartProviderListSchema }),
-    z.strictObject({ ok: z.literal(false), error: appErrorSchema }),
-]);
-
-/** Same-origin inventory/CSS effects, no dependency construction or global browser reads.
- * Inventory is capped at 256 KiB/15s; CSS gets a 15s deadline and is removed on abort/error.
- * @example createBrowserChartHost({ document, fetch, runtime, observer, importModule });
- * @complexity O(response bytes), <=256 KiB; one inventory read and lazy CSS/import per provider.
+/** Catalog inventory and digest-addressed assets, using injected browser effects.
+ * @example createBrowserChartHost({ document, api, runtime, importModule });
  */
 export function createBrowserChartHost(required: {
-    document: Document; fetch: typeof fetch; runtime: StudioRuntime; observer: ObserverPort;
+    document: Document; api: Pick<StudioApiPort, 'tool'>; runtime: StudioRuntime;
     importModule: StudioChartHost['importModule'];
 }): StudioChartHost {
     return { runtime: required.runtime, importModule: required.importModule,
@@ -31,63 +23,53 @@ export function createBrowserChartHost(required: {
     };
 }
 type BrowserInput = Parameters<typeof createBrowserChartHost>[0];
+type InventoryPage = ReturnType<typeof chartProviderPageSchema.parse>;
 
-/** Validate the entire envelope before exposing any rows. Aborts never acknowledge success. */
-async function readInventory(required: BrowserInput & { signal: AbortSignal }): Promise<Outcome<ChartProviderList>> {
-    const controller = required.runtime.abort();
-    const abort = () => controller.abort();
-    required.signal.addEventListener('abort', abort, { once: true });
-    if (required.signal.aborted) abort();
-    const timer = required.runtime.timers.schedule({ delayMs: 15000, callback: abort });
-    const correlationId = required.runtime.ids.next({});
-    const traceId = required.runtime.ids.next({});
-    let outcome = 'unavailable';
-    try {
-        const response = await required.fetch('/api/addons/v1/chart-providers', { credentials: 'same-origin', redirect: 'manual',
-            signal: controller.signal, headers: { accept: 'application/json', 'x-correlation-id': correlationId, 'x-trace-id': traceId } });
-        const body = await inventoryBody({ response });
-        const parsed = inventoryEnvelope.safeParse(body);
-        if (!parsed.success || (parsed.data.ok && !response.ok)) throw new Error('Invalid chart inventory');
-        if (controller.signal.aborted) throw new Error('Chart inventory interrupted');
-        outcome = parsed.data.ok ? 'succeeded' : parsed.data.error.code;
-        return parsed.data;
-    } catch {
-        const code = required.signal.aborted ? 'cancelled' : 'unavailable';
-        outcome = code;
-        return { ok: false, error: { code, message: 'Chart providers unavailable', retryable: false } };
-    } finally {
-        controller.abort();
-        required.signal.removeEventListener('abort', abort);
-        required.runtime.timers.cancel({ handle: timer });
-        try { required.observer.observe({ operation: 'studio.charts.inventory', outcome, correlationId, traceId }); }
-        catch { /* Diagnostics cannot replace the inventory result. */ }
+/** Publish only a complete revision, bounded to 100 rows and 256 KiB across all pages. */
+async function readInventory({ api, runtime, signal }: BrowserInput & { signal: AbortSignal }): Promise<Outcome<ChartProviderList>> {
+    const providers: ChartProviderList['providers'] = [];
+    const trace = { correlationId: runtime.ids.next({}), traceId: runtime.ids.next({}) };
+    const encoder = new TextEncoder();
+    let cursor: NonNullable<InventoryPage['nextCursor']> | undefined;
+    let bytes = 15;
+    while (!signal.aborted) {
+        const parsed = await readPage({ api, runtime, signal, cursor, trace });
+        if (!parsed.ok) return parsed;
+        const page = parsed.value;
+        if (!validPage({ page, offset: providers.length, revision: cursor?.revision })) return inventoryFailure({ code: 'protocol_mismatch' });
+        bytes += page.providers.reduce((total, row) => total + encoder.encode(JSON.stringify(row)).length + 1, 0);
+        if (bytes > 262144 || providers.length + page.providers.length > 100) return inventoryFailure({ code: 'limit_exceeded' });
+        providers.push(...page.providers);
+        if (!page.nextCursor) return { ok: true, value: { providers } };
+        cursor = page.nextCursor;
     }
+    return inventoryFailure({ code: 'cancelled' });
 }
 
-/** Stream with a byte cap rather than trusting Content-Length; always release the reader. */
-async function inventoryBody(required: { response: Response }): Promise<unknown> {
-    const reader = required.response.body?.getReader();
-    if (!reader) throw new Error('Missing chart inventory');
-    const decoder = new TextDecoder('utf-8', { fatal: true });
-    let size = 0;
-    let text = '';
-    try {
-        while (true) {
-            const chunk = await reader.read();
-            if (chunk.done) break;
-            size += chunk.value.byteLength;
-            if (size > 262144) throw new Error('Chart inventory cap');
-            text += decoder.decode(chunk.value, { stream: true });
-        }
-        return JSON.parse(text + decoder.decode()) as unknown;
-    } finally {
-        try { await reader.cancel(); }
-        finally { reader.releaseLock(); }
-    }
+async function readPage({ api, runtime, signal, cursor, trace }: Pick<BrowserInput, 'api' | 'runtime'> & {
+    signal: AbortSignal; cursor?: NonNullable<InventoryPage['nextCursor']>; trace: { correlationId: string; traceId: string };
+}): Promise<Outcome<InventoryPage>> {
+    const input = { page: cursor ? { cursor } : {} };
+    const result = await api.tool?.({ call: { name: 'om_chart_providers_list', input, operationId: runtime.ids.next({}) }, trace, signal }).catch(() => undefined);
+    if (signal.aborted) return inventoryFailure({ code: 'cancelled' });
+    if (!result) return inventoryFailure({ code: 'unavailable' });
+    if (!result.ok) return result.error.code === 'expired' ? inventoryFailure({ code: 'unavailable' }) : result;
+    if (result.value.status !== 'completed') return inventoryFailure({ code: 'unavailable' });
+    return parseBoundary({ schema: chartProviderPageSchema, input: result.value.output });
+}
+
+function validPage({ page, revision, offset }: { page: InventoryPage; revision?: string; offset: number }): boolean {
+    if (revision !== undefined && page.revision !== revision) return false;
+    const next = page.nextCursor;
+    return next === null || (page.providers.length > 0 && next.revision === page.revision && next.offset === offset + page.providers.length);
+}
+
+function inventoryFailure({ code }: { code: 'unavailable' | 'protocol_mismatch' | 'limit_exceeded' | 'cancelled' }): Outcome<never> {
+    return { ok: false, error: { code, message: 'Chart providers unavailable', retryable: false } };
 }
 
 /** DOM event ABI is confined here; the link and all listeners/timers share one cleanup. */
-function stylesheet(required: BrowserInput & { url: string; signal: AbortSignal }): Promise<() => void> {
+function stylesheet(required: Pick<BrowserInput, 'document' | 'runtime'> & { url: string; signal: AbortSignal }): Promise<() => void> {
     if (required.signal.aborted) return Promise.reject(new Error('Chart snapshot disabled'));
     const link = required.document.createElement('link');
     link.rel = 'stylesheet';

@@ -69,7 +69,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Límite diario",
     "Daily allowances": "Límites diarios",
     "Delete forever": "Eliminar definitivamente",
-    "Delete forever?": "¿Eliminar definitivamente?",
     "Delete {title} forever": "Eliminar {title} definitivamente",
     "Deleted forever.": "Se eliminó definitivamente.",
     "Deployment evidence received": "Se recibieron los datos de la implementación",
@@ -287,7 +286,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; rectificado",
     "{start} to {end} (end exclusive)": "Del {start} al {end} (fin no incluido)",
     "{status} · Review: {review}": "{status} · Revisión: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "Se eliminará {title} definitivamente. Los chats que la usaron dejarán de mostrar la imagen."
   },
   "id": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Pemblokiran pengiriman lokal tidak memastikan iklan berhenti di platform. Pengajuan penghentian menunggu integrasi server.",
@@ -359,7 +357,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Batas harian",
     "Daily allowances": "Batas harian",
     "Delete forever": "Hapus permanen",
-    "Delete forever?": "Hapus permanen?",
     "Delete {title} forever": "Hapus {title} permanen",
     "Deleted forever.": "Dihapus permanen.",
     "Deployment evidence received": "Bukti penerapan diterima",
@@ -577,7 +574,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; dikoreksi",
     "{start} to {end} (end exclusive)": "{start} hingga {end} (tanggal akhir tidak termasuk)",
     "{status} · Review: {review}": "{status} · Tinjauan: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} akan dihapus permanen. Gambar akan hilang dari obrolan yang memakainya."
   },
   "de": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Die lokale Versandsperre bestätigt keinen Anzeigenstopp auf der Plattform. Das Anfordern eines Stopps wartet auf die Serverintegration.",
@@ -649,7 +645,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Tageslimit",
     "Daily allowances": "Tageslimits",
     "Delete forever": "Endgültig löschen",
-    "Delete forever?": "Endgültig löschen?",
     "Delete {title} forever": "{title} endgültig löschen",
     "Deleted forever.": "Endgültig gelöscht.",
     "Deployment evidence received": "Bereitstellungsnachweise erhalten",
@@ -867,7 +862,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; korrigiert",
     "{start} to {end} (end exclusive)": "{start} bis {end} (Enddatum nicht enthalten)",
     "{status} · Review: {review}": "{status} · Prüfung: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} wird endgültig gelöscht. Chats, die das Bild verwenden, zeigen es nicht mehr an."
   },
   "zh-CN": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "本地发送拦截无法确认平台上的广告已停止投放。提交停止请求需等待服务器集成。",
@@ -939,7 +933,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "每日额度",
     "Daily allowances": "每日额度",
     "Delete forever": "永久删除",
-    "Delete forever?": "永久删除？",
     "Delete {title} forever": "永久删除 {title}",
     "Deleted forever.": "已永久删除。",
     "Deployment evidence received": "已收到部署凭证",
@@ -1157,7 +1150,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}；已更正",
     "{start} to {end} (end exclusive)": "{start} 至 {end}（不含结束日）",
     "{status} · Review: {review}": "{status} · 审核：{review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} 将永久删除。使用过它的聊天将不再显示这张图片。"
   },
   "zh-TW": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "本機送出封鎖無法確認平台已停止放送廣告。提交停止要求需等待伺服器整合。",
@@ -1229,7 +1221,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "每日額度",
     "Daily allowances": "每日額度",
     "Delete forever": "永久刪除",
-    "Delete forever?": "永久刪除？",
     "Delete {title} forever": "永久刪除 {title}",
     "Deleted forever.": "已永久刪除。",
     "Deployment evidence received": "已收到部署證據",
@@ -1447,7 +1438,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}；已更正",
     "{start} to {end} (end exclusive)": "{start} 至 {end}（不含結束日）",
     "{status} · Review: {review}": "{status} · 審查：{review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} 將永久刪除。使用過它的對話將不再顯示這張圖片。"
   },
   "pt-BR": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "O bloqueio local de envio não confirma a interrupção dos anúncios na plataforma. O envio do pedido depende da integração com o servidor.",
@@ -1519,7 +1509,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Limite diário",
     "Daily allowances": "Limites diários",
     "Delete forever": "Excluir permanentemente",
-    "Delete forever?": "Excluir permanentemente?",
     "Delete {title} forever": "Excluir {title} permanentemente",
     "Deleted forever.": "Excluído permanentemente.",
     "Deployment evidence received": "Evidências da implantação recebidas",
@@ -1737,7 +1726,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; retificado",
     "{start} to {end} (end exclusive)": "De {start} até {end} (data final não incluída)",
     "{status} · Review: {review}": "{status} · Revisão: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} será excluída para sempre. As conversas que a usaram perderão a imagem."
   },
   "ru": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Блокировка отправки не подтверждает остановку объявлений на платформе. Отправка команды остановки ожидает интеграции с сервером.",
@@ -1809,7 +1797,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Дневной лимит",
     "Daily allowances": "Дневные лимиты",
     "Delete forever": "Удалить навсегда",
-    "Delete forever?": "Удалить навсегда?",
     "Delete {title} forever": "Удалить {title} навсегда",
     "Deleted forever.": "Удалено навсегда.",
     "Deployment evidence received": "Получены подтверждения развёртывания",
@@ -2027,7 +2014,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; пересчитано",
     "{start} to {end} (end exclusive)": "С {start} по {end} (не включая последний день)",
     "{status} · Review: {review}": "{status} · Проверка: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "Файл {title} будет удалён навсегда. В чатах, где он использовался, изображение пропадёт."
   },
   "fa": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "مسدود کردن ارسال محلی، توقف تبلیغات در پلتفرم را تأیید نمی‌کند. ارسال درخواست توقف به یکپارچه‌سازی سرور نیاز دارد.",
@@ -2099,7 +2085,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "سقف روزانه",
     "Daily allowances": "سقف‌های روزانه",
     "Delete forever": "حذف همیشگی",
-    "Delete forever?": "برای همیشه حذف شود؟",
     "Delete {title} forever": "حذف همیشگی {title}",
     "Deleted forever.": "برای همیشه حذف شد.",
     "Deployment evidence received": "شواهد استقرار دریافت شد",
@@ -2317,7 +2302,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}؛ اصلاح شد",
     "{start} to {end} (end exclusive)": "از {start} تا {end} (بدون احتساب روز پایان)",
     "{status} · Review: {review}": "{status} · بازبینی: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} برای همیشه حذف می‌شود. تصویر از گفت‌وگوهایی که از آن استفاده کرده‌اند ناپدید می‌شود."
   },
   "ar": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "لا يؤكّد حظر الإرسال محليًا توقف الإعلانات على المنصة. إرسال طلب الإيقاف بانتظار التكامل مع الخادم.",
@@ -2389,7 +2373,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "الحد اليومي",
     "Daily allowances": "الحدود اليومية",
     "Delete forever": "حذف نهائي",
-    "Delete forever?": "هل تريد الحذف نهائيًا؟",
     "Delete {title} forever": "حذف {title} نهائيًا",
     "Deleted forever.": "حُذف نهائيًا.",
     "Deployment evidence received": "تم استلام أدلة النشر",
@@ -2607,7 +2590,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}؛ تمت المراجعة",
     "{start} to {end} (end exclusive)": "من {start} إلى {end} (دون يوم الانتهاء)",
     "{status} · Review: {review}": "{status} · المراجعة: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "سيُحذف {title} نهائيًا. لن تظهر الصورة بعد ذلك في المحادثات التي استخدمتها."
   },
   "ja": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "ローカル送信を止めても、プラットフォーム側で広告が停止したかは確認できません。停止リクエストの送信はサーバー連携後に利用できます。",
@@ -2679,7 +2661,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "1日の上限",
     "Daily allowances": "1日の上限",
     "Delete forever": "完全に削除",
-    "Delete forever?": "完全に削除しますか？",
     "Delete {title} forever": "{title} を完全に削除",
     "Deleted forever.": "完全に削除しました。",
     "Deployment evidence received": "デプロイ記録を受信しました",
@@ -2897,7 +2878,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}、訂正済み",
     "{start} to {end} (end exclusive)": "{start} から {end} まで（終了日を除く）",
     "{status} · Review: {review}": "{status} · レビュー：{review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} は完全に削除されます。使用したチャットにも画像は表示されなくなります。"
   },
   "ko": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "로컬 전송을 차단해도 플랫폼에서 광고가 중지되었는지는 확인할 수 없습니다. 중지 요청을 보내려면 서버 연동이 필요합니다.",
@@ -2969,7 +2949,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "일일 한도",
     "Daily allowances": "일일 한도",
     "Delete forever": "영구 삭제",
-    "Delete forever?": "영구 삭제할까요?",
     "Delete {title} forever": "{title} 영구 삭제",
     "Deleted forever.": "영구 삭제했습니다.",
     "Deployment evidence received": "배포 증빙을 받았습니다",
@@ -3187,7 +3166,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}, 정정됨",
     "{start} to {end} (end exclusive)": "{start}~{end}(종료일 제외)",
     "{status} · Review: {review}": "{status} · 검토: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} 항목을 영구 삭제합니다. 이 이미지를 사용한 채팅에서도 이미지가 사라집니다."
   },
   "pl": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Blokada wysyłania lokalnego nie potwierdza zatrzymania reklam na platformie. Wysłanie polecenia zatrzymania wymaga integracji z serwerem.",
@@ -3259,7 +3237,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Limit dzienny",
     "Daily allowances": "Limity dzienne",
     "Delete forever": "Usuń na zawsze",
-    "Delete forever?": "Usunąć na zawsze?",
     "Delete {title} forever": "Usuń {title} na zawsze",
     "Deleted forever.": "Usunięto na zawsze.",
     "Deployment evidence received": "Otrzymano dowody wdrożenia",
@@ -3477,7 +3454,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; skorygowano",
     "{start} to {end} (end exclusive)": "Od {start} do {end} (bez dnia końcowego)",
     "{status} · Review: {review}": "{status} · Weryfikacja: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "Plik {title} zostanie usunięty na zawsze. Obraz zniknie z rozmów, w których go użyto."
   },
   "hu": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "A helyi küldési zárolás nem igazolja, hogy a platformon leálltak a hirdetések. A leállítási kérelem a kiszolgáló integrálására vár.",
@@ -3549,7 +3525,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Napi keret",
     "Daily allowances": "Napi keretek",
     "Delete forever": "Végleges törlés",
-    "Delete forever?": "Végleg törlöd?",
     "Delete {title} forever": "{title} végleges törlése",
     "Deleted forever.": "Végleg törölve.",
     "Deployment evidence received": "A telepítési bizonyíték megérkezett",
@@ -3767,7 +3742,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; helyesbítve",
     "{start} to {end} (end exclusive)": "{start} – {end} (a zárónap nélkül)",
     "{status} · Review: {review}": "{status} · Ellenőrzés: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "A(z) {title} végleg törlődik. A kép a korábbi beszélgetésekből is eltűnik."
   },
   "fr": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Le blocage des envois locaux ne confirme pas l’arrêt des annonces sur la plateforme. L’envoi de la demande d’arrêt attend l’intégration au serveur.",
@@ -3839,7 +3813,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Plafond quotidien",
     "Daily allowances": "Plafonds quotidiens",
     "Delete forever": "Supprimer définitivement",
-    "Delete forever?": "Supprimer définitivement ?",
     "Delete {title} forever": "Supprimer définitivement {title}",
     "Deleted forever.": "Supprimé définitivement.",
     "Deployment evidence received": "Preuves de déploiement reçues",
@@ -4057,7 +4030,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation} ; rectifié",
     "{start} to {end} (end exclusive)": "Du {start} au {end} (date de fin exclue)",
     "{status} · Review: {review}": "{status} · Vérification : {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} sera supprimé définitivement. L’image disparaîtra des conversations qui l’utilisent."
   },
   "uk": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Блокування локального надсилання не підтверджує зупинки оголошень на платформі. Надсилання команди зупинки очікує інтеграції із сервером.",
@@ -4129,7 +4101,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Денний ліміт",
     "Daily allowances": "Денні ліміти",
     "Delete forever": "Видалити назавжди",
-    "Delete forever?": "Видалити назавжди?",
     "Delete {title} forever": "Видалити {title} назавжди",
     "Deleted forever.": "Видалено назавжди.",
     "Deployment evidence received": "Отримано підтвердження розгортання",
@@ -4347,7 +4318,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; перераховано",
     "{start} to {end} (end exclusive)": "З {start} до {end} (без останнього дня)",
     "{status} · Review: {review}": "{status} · Перевірка: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "Файл {title} буде видалено назавжди. Зображення зникне з чатів, де його використали."
   },
   "tr": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Yerel gönderim engeli, reklamların platformda durduğunu doğrulamaz. Durdurma isteğinin gönderilmesi sunucu entegrasyonunu bekliyor.",
@@ -4419,7 +4389,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Günlük sınır",
     "Daily allowances": "Günlük sınırlar",
     "Delete forever": "Kalıcı olarak sil",
-    "Delete forever?": "Kalıcı olarak silinsin mi?",
     "Delete {title} forever": "{title} kalıcı olarak sil",
     "Deleted forever.": "Kalıcı olarak silindi.",
     "Deployment evidence received": "Dağıtım kanıtı alındı",
@@ -4637,7 +4606,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; düzeltildi",
     "{start} to {end} (end exclusive)": "{start} – {end} (bitiş günü hariç)",
     "{status} · Review: {review}": "{status} · İnceleme: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} kalıcı olarak silinecek. Görsel, kullanıldığı sohbetlerde de kaybolacak."
   },
   "th": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "การบล็อกการส่งภายในไม่ได้ยืนยันว่าโฆษณาบนแพลตฟอร์มหยุดแล้ว การส่งคำขอหยุดรอการผสานรวมกับเซิร์ฟเวอร์",
@@ -4709,7 +4677,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "วงเงินรายวัน",
     "Daily allowances": "วงเงินรายวัน",
     "Delete forever": "ลบถาวร",
-    "Delete forever?": "ลบถาวรหรือไม่",
     "Delete {title} forever": "ลบ {title} ถาวร",
     "Deleted forever.": "ลบถาวรแล้ว",
     "Deployment evidence received": "ได้รับหลักฐานการนำขึ้นระบบแล้ว",
@@ -4927,7 +4894,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation} · ปรับแก้แล้ว",
     "{start} to {end} (end exclusive)": "{start} ถึง {end} (ไม่รวมวันสิ้นสุด)",
     "{status} · Review: {review}": "{status} · การตรวจสอบ: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "ระบบจะลบ {title} ถาวร รูปจะหายไปจากแชตที่ใช้รูปนี้"
   },
   "it": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "Il blocco dell’invio locale non conferma l’arresto degli annunci sulla piattaforma. L’invio della richiesta di arresto attende l’integrazione con il server.",
@@ -4999,7 +4965,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "Limite giornaliero",
     "Daily allowances": "Limiti giornalieri",
     "Delete forever": "Elimina definitivamente",
-    "Delete forever?": "Eliminare definitivamente?",
     "Delete {title} forever": "Elimina {title} definitivamente",
     "Deleted forever.": "Eliminato definitivamente.",
     "Deployment evidence received": "Prove di distribuzione ricevute",
@@ -5217,7 +5182,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; rettificato",
     "{start} to {end} (end exclusive)": "Da {start} a {end} (data finale esclusa)",
     "{status} · Review: {review}": "{status} · Revisione: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} verrà eliminata definitivamente. L’immagine sparirà anche dalle chat che la usano."
   },
   "hi": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "लोकल डिस्पैच रोकने से यह पक्का नहीं होता कि प्लैटफ़ॉर्म पर विज्ञापन रुक गए हैं। रोक का अनुरोध भेजने के लिए सर्वर इंटीग्रेशन बाकी है।",
@@ -5289,7 +5253,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "दैनिक सीमा",
     "Daily allowances": "दैनिक सीमाएँ",
     "Delete forever": "हमेशा के लिए मिटाएँ",
-    "Delete forever?": "हमेशा के लिए मिटाएँ?",
     "Delete {title} forever": "{title} हमेशा के लिए मिटाएँ",
     "Deleted forever.": "हमेशा के लिए मिटा दिया गया।",
     "Deployment evidence received": "डिप्लॉयमेंट के सबूत मिले",
@@ -5507,7 +5470,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; संशोधित",
     "{start} to {end} (end exclusive)": "{start} से {end} तक (अंतिम दिन शामिल नहीं)",
     "{status} · Review: {review}": "{status} · समीक्षा: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} हमेशा के लिए मिट जाएगी। जिन चैट में यह इमेज इस्तेमाल हुई थी, वहाँ से भी हट जाएगी।"
   },
   "ur": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "مقامی ارسال روکنے سے یہ تصدیق نہیں ہوتی کہ پلیٹ فارم پر اشتہارات رک گئے ہیں۔ روکنے کی درخواست بھیجنے کے لیے سرور کا انضمام باقی ہے۔",
@@ -5579,7 +5541,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "یومیہ حد",
     "Daily allowances": "یومیہ حدود",
     "Delete forever": "ہمیشہ کے لیے حذف کریں",
-    "Delete forever?": "ہمیشہ کے لیے حذف کریں؟",
     "Delete {title} forever": "{title} ہمیشہ کے لیے حذف کریں",
     "Deleted forever.": "ہمیشہ کے لیے حذف کر دیا گیا۔",
     "Deployment evidence received": "تعیناتی کے شواہد موصول ہوئے",
@@ -5797,7 +5758,6 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}؛ تصحیح شدہ",
     "{start} to {end} (end exclusive)": "{start} سے {end} تک (آخری دن شامل نہیں)",
     "{status} · Review: {review}": "{status} · جائزہ: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} ہمیشہ کے لیے حذف ہو جائے گی۔ جن چیٹس میں یہ تصویر استعمال ہوئی وہ بھی اسے کھو دیں گی۔"
   },
   "bn": {
     "A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.": "লোকাল পাঠানো বন্ধ করলেই প্ল্যাটফর্মে বিজ্ঞাপন বন্ধ হয়েছে বলে নিশ্চিত হয় না। বন্ধের অনুরোধ পাঠাতে সার্ভার ইন্টিগ্রেশন বাকি।",
@@ -5869,7 +5829,6 @@ export const workspaceCanvasI18n = {
     "Daily allowance": "দৈনিক সীমা",
     "Daily allowances": "দৈনিক সীমা",
     "Delete forever": "স্থায়ীভাবে মুছুন",
-    "Delete forever?": "স্থায়ীভাবে মুছবেন?",
     "Delete {title} forever": "{title} স্থায়ীভাবে মুছুন",
     "Deleted forever.": "স্থায়ীভাবে মুছে ফেলা হয়েছে।",
     "Deployment evidence received": "ডিপ্লয়মেন্টের প্রমাণ পাওয়া গেছে",
@@ -6087,6 +6046,5 @@ export const workspaceCanvasI18n = {
     "{observation}; restated": "{observation}; সংশোধিত",
     "{start} to {end} (end exclusive)": "{start} থেকে {end} পর্যন্ত (শেষ দিন বাদে)",
     "{status} · Review: {review}": "{status} · পর্যালোচনা: {review}",
-    "{title} will be gone for good. Chats that used it lose the picture.": "{title} স্থায়ীভাবে মুছে যাবে। যেসব চ্যাটে ছবিটি ব্যবহার হয়েছে, সেখান থেকেও তা সরে যাবে।"
   }
 } as const;

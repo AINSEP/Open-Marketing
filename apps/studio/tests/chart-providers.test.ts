@@ -10,6 +10,7 @@ import type { ChartMountOptions, ChartProvider, ChartSpec } from '@jini-ai/core/
 import type { ChartProviderDescriptor, Outcome } from '@open-marketing/contracts';
 import { createBrowserChartHost, useStudioChartProviders, loadStudioChartProviders, mountChart } from '../src/features/chart-providers/index.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
+import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
 const descriptor: ChartProviderDescriptor = { id: 'uploaded.example', pluginId: 'fixture-charts', version: '1.0.0',
@@ -184,17 +185,30 @@ it('exposes enabled chart providers to the existing A2UI registry and renders th
 
 it('loads authenticated bounded inventory with tracing, and rejects malformed/oversized responses', async () => {
     const f = fixture(); const time = testRuntime(); const observer = { observe: vi.fn() };
-    const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ok: true, value: { providers: [descriptor] } })));
-    const host = createBrowserChartHost({ document, fetch: transport, runtime: time.runtime, observer, importModule: f.importModule });
-    expect(await host.readInventory({ signal: f.abort.signal })).toEqual({ ok: true, value: { providers: [descriptor] } });
-    expect(transport).toHaveBeenCalledWith('/api/addons/v1/chart-providers', expect.objectContaining({ credentials: 'same-origin', redirect: 'manual' }));
+    const revision = 'f'.repeat(64), cursor = { revision, offset: 1 };
+    const second = { ...descriptor, id: 'second' };
+    const reply = ({ output }: { output: unknown }) => Response.json({ ok: true, value: { status: 'completed', output } });
+    const transport = vi.fn<typeof fetch>(async () => reply({ output: { providers: [second], revision, nextCursor: null } }));
+    const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', fetch: transport, runtime: time.runtime, observer });
+    const host = createBrowserChartHost({ document, api, runtime: time.runtime, importModule: f.importModule });
+    const firstPage = { providers: [descriptor], revision, nextCursor: cursor };
+    transport.mockResolvedValueOnce(reply({ output: firstPage }));
+    expect(await host.readInventory({ signal: f.abort.signal })).toEqual({ ok: true, value: { providers: [descriptor, second] } });
+    expect(transport.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/api/tools/call', '/api/tools/call']);
+    expect(transport.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+        { name: 'om_chart_providers_list', operationId: expect.any(String), input: { page: {} } },
+        { name: 'om_chart_providers_list', operationId: expect.any(String), input: { page: { cursor } } },
+    ]);
+    expect(transport.mock.calls[0][1]).toMatchObject({ method: 'POST', credentials: 'same-origin', redirect: 'manual' });
     const traceId = new Headers(transport.mock.calls[0][1]?.headers).get('x-trace-id');
     expect(traceId).toEqual(expect.any(String));
-    expect(observer.observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'studio.charts.inventory', outcome: 'succeeded', traceId }));
+    expect(observer.observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'studio.http.post', outcome: 'succeeded', traceId }));
     expect(time.pending()).toBe(0);
-    for (const body of ['{}', 'x'.repeat(262145), JSON.stringify({ ok: true, value: { providers: [descriptor, { ...descriptor, contractVersion: 2 }] } })]) {
-        transport.mockResolvedValueOnce(new Response(body));
-        expect(await host.readInventory({ signal: f.abort.signal })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    transport.mockResolvedValueOnce(reply({ output: firstPage })).mockResolvedValueOnce(reply({ output: { providers: [second], revision: 'a'.repeat(64), nextCursor: null } }));
+    expect(await host.readInventory({ signal: f.abort.signal })).toMatchObject({ ok: false, error: { code: 'protocol_mismatch' } });
+    for (const response of [new Response('{}'), new Response('x'.repeat(262145)), reply({ output: { ...firstPage, providers: [descriptor, { ...descriptor, contractVersion: 2 }] } })]) {
+        transport.mockResolvedValueOnce(response);
+        expect(await host.readInventory({ signal: f.abort.signal })).toMatchObject({ ok: false });
     }
     expect(f.importModule).not.toHaveBeenCalled();
 });
@@ -202,7 +216,8 @@ it('loads authenticated bounded inventory with tracing, and rejects malformed/ov
 it('cancels inventory deadlines and never accepts a response after cancellation', async () => {
     const f = fixture(); const time = testRuntime(); const pending = Promise.withResolvers<Response>();
     const transport = vi.fn<typeof fetch>(async () => pending.promise);
-    const host = createBrowserChartHost({ document, fetch: transport, runtime: time.runtime, observer: { observe() {} }, importModule: f.importModule });
+    const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', fetch: transport, runtime: time.runtime, observer: { observe() {} } });
+    const host = createBrowserChartHost({ document, api, runtime: time.runtime, importModule: f.importModule });
     const reading = host.readInventory({ signal: f.abort.signal });
     time.advance({ ms: 15000 });
     expect(transport.mock.calls[0][1]?.signal?.aborted).toBe(true);
@@ -216,7 +231,7 @@ it('cancels inventory deadlines and never accepts a response after cancellation'
 
 it('installs/removes CSS and cleans up DOM listeners/deadlines on failure or cancellation', async () => {
     const f = fixture(); const time = testRuntime();
-    const host = createBrowserChartHost({ document, fetch: vi.fn(), runtime: time.runtime, observer: { observe() {} }, importModule: f.importModule });
+    const host = createBrowserChartHost({ document, api: {}, runtime: time.runtime, importModule: f.importModule });
     const loading = host.loadStylesheet({ url: descriptor.stylesheet!, signal: f.abort.signal });
     const link = document.head.querySelector('link')!;
     expect(link.getAttribute('href')).toBe(descriptor.stylesheet);

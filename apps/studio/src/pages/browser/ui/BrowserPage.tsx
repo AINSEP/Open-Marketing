@@ -28,8 +28,13 @@ function StatusCard(props: { page: BrowserPageModel }) {
     </div>
     {page.stopped
       ? <button type="button" className="primary-button om-browser-big" data-agent-element="browser-resume" onClick={page.onResume} disabled={page.busy}>{t("Resume browser actions")}</button>
-      : <button type="button" className="om-browser-big om-browser-stop" data-agent-element="browser-stop-all" onClick={page.onStop}>{t("Stop all browser actions")}</button>}
+      : <BrowserStopButton stop={page.onStop} />}
   </section>;
+}
+
+export function BrowserStopButton({ stop, disabled }: { stop: () => void; disabled?: boolean }) {
+  const t = useT();
+  return <button type="button" className="om-browser-big om-browser-stop" data-agent-element="browser-stop-all" onClick={stop} disabled={disabled}>{t('Stop all browser actions')}</button>;
 }
 
 function TabsCard(props: { page: BrowserPageModel }) {

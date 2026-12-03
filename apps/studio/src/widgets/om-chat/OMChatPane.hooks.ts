@@ -1,6 +1,6 @@
 import { useI18n, useT, type I18nContextValue } from '@jini-ai/ui';
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
-import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import type { SecretReveal, SecretRevealOptional, SecretRevealRequired } from '@jini-ai/ui/react-kit';
 import { formatUsageCost } from '@jini-ai/chat';
@@ -21,7 +21,7 @@ import { A2uiSurface } from './A2uiSurface.js';
 import { useStudioChartProviders } from '../../features/chart-providers/index.js';
 import type { StudioChartHost, ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
-import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller } from '@jini-ai/chat/react';
+import { registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane } from '@jini-ai/chat/react';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
@@ -30,6 +30,19 @@ import type { ChatDisplay } from '../../shared/ui/chat-display.js';
 
 import { useWatchState, watchPreferences, type WatchMode } from '../../features/chat-run/index.js';
 export interface OMChatPaneProps { readonly watch?: WatchMode; readonly doc?: Document; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
+
+export const StudioChatSession = createContext<ChatSession | null>(null);
+
+/** Keep Jini's observer attached until the server settles the selected run. */
+export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]) {
+  const pane = useChatPane(input);
+  const session = useContext(StudioChatSession);
+  function cancel(): void {
+    if (session?.currentRun()) void session.cancel();
+    else pane.conversation.cancel();
+  }
+  return { ...pane, conversation: { ...pane.conversation, cancel } };
+}
 export interface OMChatPaneModel {
   readonly toggle: () => void;
   readonly mountPane: boolean;
@@ -288,7 +301,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (addon) setSelected(current => current.some(candidate => candidate.id === addon.id) ? current : [...current, addon]);
   };
   const pane: ChatPaneProps = {
-    redactUserText: redactChatText,
+    redactUserText: redactChatText, useChatPaneHook: useStudioChatPane,
     transport, initialMessages: savedMessages({ state, sample: required.sample }),
     // Jini caches drafts verbatim when given an id; OM owns conversation identity and hydration.
     conversationId: null, initialDraft: draft.text, composerHandle: draft.handle,
@@ -393,7 +406,8 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: OMChatPanePr
 }
 /** A run failure already sits on its reply in the transcript; the footer only carries the rest. */
 function statusNotice(required: { state: ChatState }): string {
-  const { status, notice, transcriptNotice } = required.state;
+  const { status, notice, transcriptNotice, cancellationNotice } = required.state;
+  if (cancellationNotice) return cancellationNotice;
   if (notice === 'The assistant could not switch chats. Your current chat is still open.') return notice;
   if (notice === 'Conversation could not be safely loaded.') return 'Chat history could not be loaded.';
   return status === 'unavailable' && notice !== transcriptNotice ? notice : '';
@@ -413,13 +427,20 @@ function navigationText(required: { state: ChatState; t: I18nContextValue['t'] }
 function registerRenderers(required: { registry: ExtEventRendererRegistry; host: OMChatPaneProps; providers?: ChartProviderRegistry }): () => void {
   const dispose = [registerMcpUiSurfaceRenderer({ registry: required.registry,
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
-    onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: (input, init) => window.fetch(input, init) }, { path: '/api/frontend-sessions/mcp-ui/tool-calls' }),
+    onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
   }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }, { slotKey: slotIdentity }),
     required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement(UsageEvidence, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),
     required.registry.register({ name: 'om.surface', renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];
   return () => { dispose.forEach(unregister => unregister()); };
 }
+
+const mcpUiAnswerPath = '/api/frontend-sessions/mcp-ui/tool-calls';
+/** Jini request ABI. Only the bound answer exchange may use this transport. */
+const postMcpUiAnswer: typeof fetch = async (input, init) => {
+  if (input !== mcpUiAnswerPath || init?.method !== 'POST') throw new Error('Invalid MCP-UI answer route');
+  return window.fetch(mcpUiAnswerPath, { ...init, method: 'POST', credentials: 'same-origin', redirect: 'error' });
+};
 
 function SampleUsageEvidence() {
  const t = useT();

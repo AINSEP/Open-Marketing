@@ -51,6 +51,8 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   background:var(--jini-shell-bg)
 }
 .shell[data-chat-open=true] { --jini-dock-width:380px }
+.operation-review { width:min(560px, calc(100vw - 2rem)); color:var(--jini-text); background:var(--jini-surface); border:1px solid var(--jini-panel-border); border-radius:var(--jini-radius-lg) }
+.operation-review::backdrop { background:var(--jini-overlay-bg-preview) }
 /* The column paints the entire document; only its inner content sticks and scrolls. */
 .sidebar {
   grid-column:1; grid-row:1 / 3;

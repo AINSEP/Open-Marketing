@@ -23,6 +23,13 @@ function success(required: { value: unknown }): Response {
   return wire({ input: { ok: true, value: required.value } });
 }
 
+it.each(['om_assistant_cli_launches', 'om_browser_backends_list', 'om_browser_backend_get', 'om_browser_state'])('discovers %s through the generic CLI', async name => {
+  const f = fixture({ responses: [success({ value: { name, description: 'Read fixture', inputSchema: { type: 'object' }, effects: ['read'] } })] });
+  expect(await runOmCli({ argv: ['tools', 'show', name, '--json'], runtime: f.runtime })).toMatchObject({ ok: true });
+  expect(f.requests.map(request => new URL(request.url).pathname)).toEqual(['/api/tools/describe/' + name]);
+  expect(f.stdout.join('')).toContain(name);
+});
+
 /** Deterministic native-fetch wrapper; an unexpected request fails rather than returning canned data.
  * Real CLI parsing, transport, validation, rendering, and confirmation all run through index.ts.
  */

@@ -37,3 +37,20 @@ export function TestChatProviders({ children }: PropsWithChildren) {
   return createElement(UiKitProvider, { kit: fakeUiKit,
     children: createElement(ChatSurfacesProvider, { surfaces: chatSurfaces, children }) });
 }
+
+/** Model the native focus stack in jsdom for nested modal assertions. */
+export function stubStudioDialogs() {
+  const openers = new WeakMap<HTMLDialogElement, HTMLElement>();
+  const prototype = HTMLDialogElement.prototype;
+  const original = Object.getOwnPropertyDescriptors(prototype);
+  Object.defineProperties(prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { openers.set(this, document.activeElement as HTMLElement); this.open = true; this.querySelector('button')?.focus(); } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; openers.get(this)?.focus(); } },
+  });
+  return () => {
+    for (const method of ['showModal', 'close']) {
+      if (original[method]) Object.defineProperty(prototype, method, original[method]);
+      else Reflect.deleteProperty(prototype, method);
+    }
+  };
+}

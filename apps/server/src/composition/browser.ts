@@ -216,15 +216,18 @@ export function bindBrowser(required: { db: Db; audit: Pick<AuditService, 'recor
         const saved = await writeSetting({ db: required.db, context: input.context, key: valuesKey({ pluginId }), value: values.value });
         return saved.ok ? updateSettings({ context: input.context, change: value => ({ ...value, backendPluginId: pluginId }) }) : saved;
     }
-    /** Declared fields and saved values for one plugin, so Settings can render the form before choosing it. */
+    /** Declared fields before choosing a backend. Saved values are read only with owner authority. */
     async function backend(input: { context: CallContext; pluginId: string }): Promise<Outcome<unknown>> {
         const loaded = await load(input).catch(() => localFailure<never>({ message: 'Browser backend unavailable' }));
         if (!loaded.ok) return loaded;
+        const { id, label, settings: declared } = loaded.value.descriptor;
+        const form = { pluginId: input.pluginId, id, label, fields: declared.fields };
+        if (input.context.principal.kind !== 'owner') return ok({ value: form });
         const stored = await readSetting({ db: required.db, context: input.context, key: valuesKey(input) });
         if (!stored.ok) return stored;
-        const { id, label, settings: declared } = loaded.value.descriptor;
-        return ok({ value: { pluginId: input.pluginId, id, label, fields: declared.fields, values: stored.value ?? {} } });
+        return ok({ value: { ...form, values: stored.value ?? {} } });
     }
+    const listBackends: Lister = input => plugins?.browserDrivers ? plugins.browserDrivers(input) : Promise.resolve(ok({ value: { items: [] } }));
     type RouteInput = { request: HttpRequest; context: CallContext; options: CallOptions; tools?: Pick<OmTools, 'dispatch'> };
     async function dispatchControl(input: RouteInput & { name: string; args: ToolCall['input'] }): Promise<Outcome<unknown>> {
         if (!input.tools) return localFailure({ message: 'OM tool catalog unavailable' });
@@ -240,7 +243,7 @@ export function bindBrowser(required: { db: Db; audit: Pick<AuditService, 'recor
         [browserRoutes.state]: input => service.state(input, input.options),
         [browserRoutes.stop]: input => dispatchControl({ ...input, name: 'om_browser_stop', args: {} }),
         [browserRoutes.resume]: input => dispatchControl({ ...input, name: 'om_browser_settings', args: { op: 'resume' } }),
-        [browserRoutes.backends]: input => plugins?.browserDrivers ? plugins.browserDrivers(input) : Promise.resolve(ok({ value: { items: [] } })),
+        [browserRoutes.backends]: listBackends,
         [browserRoutes.backendRead]: input => backend({ context: input.context, pluginId: input.request.query?.pluginId ?? '' }),
         [browserRoutes.sites]: async input => {
             const site = await body({ request: input.request, schema: siteBodySchema });
@@ -272,7 +275,7 @@ export function bindBrowser(required: { db: Db; audit: Pick<AuditService, 'recor
         await backends.dispose();
         desktop.dispose();
     }
-    const tools: BrowserToolBinding = { service, capabilities, ...(plugins ? { chooseBackend: (input: { context: CallContext; backendPluginId: string | null; values?: Record<string, string> }) =>
+    const tools: BrowserToolBinding = { service, capabilities, listBackends, readBackend: backend, ...(plugins ? { chooseBackend: (input: { context: CallContext; backendPluginId: string | null; values?: Record<string, string> }) =>
         chooseBackend({ context: input.context, request: { backendPluginId: input.backendPluginId, ...(input.values ? { values: input.values } : {}) } }) } : {}) };
     return { tools, handleRequest, dispose };
 }

@@ -4,9 +4,10 @@ import { activationOutcomeUnknown } from '../composition/campaign-activation-job
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
 import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
+import { fitsToolOutput } from '../om-tool-schema.js';
 
 // Reserve 1 KiB for ToolResult/Outcome fields and MCP's escaped text wrapper (128 KiB wire cap).
-const toolOutputSchema = boundedJsonSchema.refine(value => Buffer.byteLength(JSON.stringify(value)) <= 64512,
+const toolOutputSchema = boundedJsonSchema.refine(value => fitsToolOutput({ value }),
     'Tool output exceeds the envelope allowance');
 
 // Only these fixed ingress refusals establish that the import reached no asset publication.

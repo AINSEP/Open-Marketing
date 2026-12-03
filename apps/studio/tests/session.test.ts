@@ -33,19 +33,21 @@ it("navigation failures are acknowledged as failures rather than requested-as-co
   expect(acknowledgements).toEqual([{ status: "failed", actionId: "nav-1", error: { code: "unavailable", message: "No browser", retryable: false } }]);
   expect(session.getSnapshot().navigation).toEqual(acknowledgements[0]); session.dispose();
 });
-it("owner cancellation stops observation and distinguishes requested from acknowledged cancellation", async () => {
-  const host = testRuntime();
-  const { session } = setup({ override: { async *events(input) { await host.runtime.timers.wait({ delayMs: 60000, signal: input.signal }); }, async cancel(input) { return { ok: true, value: { runId: input.runId, status: "requested" } }; } } });
+it("keeps observing a requested cancellation until a terminal event", async () => {
+  const terminal = Promise.withResolvers<void>();
+  const { session } = setup({ override: { async *events() { await terminal.promise; yield { ok: true, value: event({ sequence: 1, kind: 'cancelled', payload: {} }) }; },
+    async cancel(input) { return { ok: true, value: { runId: input.runId, status: "requested" } }; } } });
   const sending = session.send({ text: "a brief" }); await vi.waitFor(() => expect(session.getSnapshot().status).toBe("running"));
-  expect(session.getSnapshot().status).toBe("running"); await session.cancel(); await sending;
-  expect(session.getSnapshot().status).toBe("cancelling");
-  expect(session.getSnapshot().notice).toBe("Cancellation requested; remote completion is unconfirmed."); session.dispose();
+  await session.cancel();
+  expect(session.getSnapshot()).toMatchObject({ status: 'running', cancellationNotice: 'Cancellation requested; remote completion is unconfirmed.' });
+  terminal.resolve(); await sending;
+  expect(session.getSnapshot().status).toBe('cancelled'); session.dispose();
 });
-it("expiry aborts observation and sends the typed expiry reason without claiming a refund", async () => {
+it("expiry aborts observation without dispatching a cancellation", async () => {
   const fixture = testRuntime(); const cancelled: string[] = [];
   const { session, host } = setup({ override: { async *events(input) { await fixture.runtime.timers.wait({ delayMs: 60000, signal: input.signal }); }, async cancel(input) { cancelled.push(input.reason); return { ok: true, value: { runId: input.runId, status: "cancelled" } }; } } });
   const sending = session.send({ text: "a brief" }); await vi.waitFor(() => expect(session.getSnapshot().status).toBe("running")); host.advance({ ms: 10000 }); await sending;
-  expect(session.getSnapshot().status).toBe("expired"); expect(cancelled).toEqual(["expired"]);
+  expect(session.getSnapshot().status).toBe("expired"); expect(cancelled).toEqual([]);
   expect(session.getSnapshot().notice).toBe("Run expired. External outcomes remain unconfirmed."); session.dispose();
 });
 it("invalid and sensitive events cannot enter the transcript", async () => {
@@ -69,9 +71,10 @@ it("recognizable credentials are rejected before outgoing transcript insertion",
 it("a repeated stop cannot convert pending server cancellation into local success", async () => {
   const fixture = testRuntime(); let count = 0;
   const { session } = setup({ override: { async *events(input) { await fixture.runtime.timers.wait({ delayMs: 60000, signal: input.signal }); }, async cancel(input) { count += 1; return { ok: true, value: { runId: input.runId, status: "requested" } }; } } });
-  const sending = session.send({ text: "a brief" }); await vi.waitFor(() => expect(session.getSnapshot().status).toBe("running")); await session.cancel(); await sending; await session.cancel();
-  expect(count).toBe(1); expect(session.getSnapshot().status).toBe("cancelling");
-  expect(session.getSnapshot().notice).toBe("Cancellation requested; remote completion is unconfirmed."); session.dispose();
+  const sending = session.send({ text: "a brief" }); await vi.waitFor(() => expect(session.getSnapshot().status).toBe("running"));
+  await session.cancel(); await session.cancel();
+  expect(count).toBe(1); expect(session.getSnapshot().status).toBe("running");
+  expect(session.getSnapshot().cancellationNotice).toBe("Cancellation requested; remote completion is unconfirmed."); session.dispose(); await sending;
 });
 
 it('forwards validated image references through the Jini session transport', async () => {

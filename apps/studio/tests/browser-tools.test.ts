@@ -19,8 +19,26 @@ import { createPageEffects } from '../src/features/chat-run/model/page-effects.j
 import { createSampleStudioApi, createHttpStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+import { browserFrontendRequest } from '../src/composition/adapters/browser.js';
 
 afterEach(cleanup);
+
+it('pins frontend acknowledgements to a same-origin POST with the original bind and trace headers', async () => {
+    const { runtime } = testRuntime();
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 204 }));
+    const send = browserFrontendRequest({ fetch, runtime, observer: { observe() {} } });
+    const url = '/api/frontend-sessions/session-1/responses';
+    const init = { method: 'POST', headers: { 'x-frontend-bind-token': 'fixture' }, body: '{}' };
+    await send({ url, init, timeoutMs: 15000 });
+    expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ method: 'POST', credentials: 'same-origin', redirect: 'error' }));
+    const headers = new Headers(fetch.mock.calls[0][1]?.headers);
+    expect(headers.get('x-frontend-bind-token')).toBe('fixture');
+    expect(headers.get('x-trace-id')).toBeTruthy();
+    for (const invalid of ['https://foreign.invalid' + url, url + '?other=1', url.replace('session-1', '..')])
+        await expect(send({ url: invalid, init, timeoutMs: 15000 })).rejects.toThrow('Invalid frontend response route');
+    await expect(send({ url, init: { ...init, method: 'GET' }, timeoutMs: 15000 })).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
+});
 function surface(required: { components?: unknown[]; runId?: string; frontendSessionId?: string } = {}): A2uiSurfacePayload {
     const messages = [
         { version: 'v1.0', createSurface: { surfaceId: 'surface', catalogId: createLabCatalog({}).catalogId, dataModel: {} } },

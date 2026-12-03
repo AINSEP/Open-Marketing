@@ -32,9 +32,13 @@ function handle(required: { prefix: string; value: string }): string {
 
 type Command = BrowserCommand | { kind: 'stop' } | { kind: 'resume' } | { kind: 'handback'; tabId: string };
 
+export async function stopBrowser({ api, runtime, signal }: BrowserPageProps & { signal?: AbortSignal }): Promise<boolean> {
+  const result = await api.tool?.({ call: { name: 'om_browser_stop', operationId: runtime.ids.next({}), input: {} }, signal });
+  return result?.ok === true && result.value.status === 'completed';
+}
+
 function controlTool({ command }: { command: Command }): Omit<ToolCall, 'operationId'> | undefined {
   switch (command.kind) {
-    case 'stop': return { name: 'om_browser_stop', input: {} };
     case 'resume': return { name: 'om_browser_settings', input: { op: 'resume' } };
     case 'handback': return { name: 'om_browser_handoff', input: { op: 'resume', tabId: command.tabId } };
     default: return undefined;
@@ -64,11 +68,12 @@ export function useBrowserPage(required: BrowserPageProps) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
+  const working = useRef(false);
   useEffect(() => {
     const controller = runtime.abort();
     active.current = controller;
-    void refresh({ signal: controller.signal, pick: true });
-    return () => { controller.abort(); active.current = null; };
+    void refresh({ signal: controller.signal, pick: true }).then(() => { if (!controller.signal.aborted) setBusy(false); });
+    return () => { controller.abort(); active.current = null; working.current = false; };
   }, [api, runtime]);
 
   async function choose(input: { pluginId: string; signal: AbortSignal }) {
@@ -87,9 +92,9 @@ export function useBrowserPage(required: BrowserPageProps) {
       setLoaded(next);
       if (input.pick) await choose({ pluginId: next.state.settings.backendPluginId ?? '', signal: input.signal });
     } catch { if (!input.signal.aborted) setError('Browser unavailable.'); }
-    finally { if (!input.signal.aborted) setBusy(false); }
   }
   async function invokeCommand({ command, signal }: { command: Command; signal: AbortSignal }): Promise<boolean> {
+    if (command.kind === 'stop') return stopBrowser({ api, runtime, signal });
     if (command.kind === 'sites' || command.kind === 'backend' || command.kind === 'handoff')
       return (await api.browserCommand?.({ command, signal }))?.ok ?? false;
     const tool = controlTool({ command })!;
@@ -98,17 +103,21 @@ export function useBrowserPage(required: BrowserPageProps) {
   }
   async function command(input: { command: Command }) {
     const controller = active.current;
-    if (!controller || (busy && input.command.kind !== 'stop')) return;
-    setBusy(true); setError('');
+    const stop = input.command.kind === 'stop';
+    if (!controller || (!stop && (busy || working.current))) return false;
+    if (!stop) { working.current = true; setBusy(true); }
+    setError('');
     const completed = await invokeCommand({ ...input, signal: controller.signal }).catch(() => false);
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted) return false;
     if (!completed) setError(failureText(input));
     await refresh({ signal: controller.signal, pick: false });
+    if (!stop && !controller.signal.aborted) { working.current = false; setBusy(false); }
+    return completed && !controller.signal.aborted;
   }
   function addSite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!site.url.trim()) return;
-    void command({ command: { kind: 'sites', body: { url: site.url.trim(), mode: site.mode } } }).then(() => setSite(current => ({ ...current, url: '' })));
+    void command({ command: { kind: 'sites', body: { url: site.url.trim(), mode: site.mode } } }).then(saved => { if (saved) setSite(current => ({ ...current, url: '' })); });
   }
   function saveBackend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

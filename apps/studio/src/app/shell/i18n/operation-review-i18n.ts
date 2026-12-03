@@ -1,0 +1,25 @@
+import type { Locale } from '@open-marketing/contracts';
+
+export const operationReviewDictionaries = {
+  "es": { "Operation {id} is unconfirmed.": "La operación {id} está sin confirmar." },
+  "id": { "Operation {id} is unconfirmed.": "Operasi {id} belum dikonfirmasi." },
+  "de": { "Operation {id} is unconfirmed.": "Vorgang {id} ist unbestätigt." },
+  "zh-CN": { "Operation {id} is unconfirmed.": "操作 {id} 尚未确认。" },
+  "zh-TW": { "Operation {id} is unconfirmed.": "作業 {id} 尚未確認。" },
+  "pt-BR": { "Operation {id} is unconfirmed.": "A operação {id} não foi confirmada." },
+  "ru": { "Operation {id} is unconfirmed.": "Операция {id} не подтверждена." },
+  "fa": { "Operation {id} is unconfirmed.": "عملیات {id} تأیید نشده است." },
+  "ar": { "Operation {id} is unconfirmed.": "العملية {id} غير مؤكدة." },
+  "ja": { "Operation {id} is unconfirmed.": "操作 {id} は未確認です。" },
+  "ko": { "Operation {id} is unconfirmed.": "작업 {id}이(가) 확인되지 않았습니다." },
+  "pl": { "Operation {id} is unconfirmed.": "Operacja {id} jest niepotwierdzona." },
+  "hu": { "Operation {id} is unconfirmed.": "A(z) {id} művelet nincs megerősítve." },
+  "fr": { "Operation {id} is unconfirmed.": "L’opération {id} reste à confirmer." },
+  "uk": { "Operation {id} is unconfirmed.": "Операцію {id} не підтверджено." },
+  "tr": { "Operation {id} is unconfirmed.": "{id} işlemi doğrulanmadı." },
+  "th": { "Operation {id} is unconfirmed.": "ยังไม่ยืนยันการดำเนินการ {id}" },
+  "it": { "Operation {id} is unconfirmed.": "L’operazione {id} non è confermata." },
+  "hi": { "Operation {id} is unconfirmed.": "ऑपरेशन {id} की पुष्टि नहीं हुई है।" },
+  "ur": { "Operation {id} is unconfirmed.": "عمل {id} کی تصدیق نہیں ہوئی۔" },
+  "bn": { "Operation {id} is unconfirmed.": "অপারেশন {id} নিশ্চিত করা হয়নি।" },
+} satisfies Record<Exclude<Locale, 'en'>, Record<string, string>>;

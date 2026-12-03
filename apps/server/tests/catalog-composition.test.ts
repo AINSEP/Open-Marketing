@@ -297,6 +297,7 @@ describe('shared generation completion', () => {
 function assertCatalogParity({ definitions }: { definitions: readonly OmToolDefinition[] }): void {
     const mounted = mountedRouteVariants();
     expect(parityFailures({ mounted, definitions })).toEqual([]);
+    expect(routeDispositions.get('POST /api/dev/events')).toMatchObject({ kind: 'exempt', reason: 'inbound-callback' });
     for (const name of ['integrations_plugin_secret_clear', 'integrations_oauth_client_clear']) {
         expect(parityFailures({ mounted, definitions: definitions.filter(tool => tool.name !== name) })).toEqual([expect.stringContaining(name)]);
         expect(parityFailures({ mounted, definitions: definitions.map(tool => tool.name === name ? { ...tool, policy: 'write', effects: ['write'] } : tool) }))
@@ -447,6 +448,17 @@ describe('real feature catalog composition', () => {
                 addons }) }),
                 ...value({ result: await backends.definitions({ context: f.owner }) })];
             assertCatalogParity({ definitions });
+            const tools = createOmTools({ clock: f.clock, observer: { observe() {} }, confirmations: f.services.confirmations!,
+                authorize: ({ context }) => context.scope.workspaceId === f.owner.scope.workspaceId ? { ok: true, value: undefined }
+                    : { ok: false, error: { code: 'forbidden', message: 'Foreign scope', retryable: false } },
+                definitions: async () => ({ ok: true, value: definitions }) });
+            try {
+                for (const name of ['om_assistant_cli_launches', 'om_browser_backends_list', 'om_browser_backend_get', 'om_browser_state']) {
+                    const reply = await handleOwnerRequest({ request: { method: 'GET', path: '/api/tools/describe/' + name }, context: f.owner, services: { ...services, tools } });
+                    expect(reply).toMatchObject({ status: 200, body: { ok: true, value: { name } } });
+                    expect(await tools.describe({ context: f.agent, name })).toMatchObject({ ok: true, value: { name } });
+                }
+            } finally { await tools.dispose({}); }
             const missing = await handleOwnerRequest({ request: { method: 'POST', path: '/api/browser/stop' }, context: f.owner, services: f.services });
             expect(missing.status).toBe(503);
             expect(definitions.some(tool => tool.name === 'om_account_bind')).toBe(false);

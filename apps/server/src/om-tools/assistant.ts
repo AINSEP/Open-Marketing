@@ -1,5 +1,5 @@
-import { assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, type Outcome } from '@open-marketing/contracts';
-import { resourceId } from '../om-tool-schema.js';
+import { assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, parseBoundary, type Outcome } from '@open-marketing/contracts';
+import { resourceId, toolOutputMaxBytes } from '../om-tool-schema.js';
 import { z } from 'zod';
 import type { OwnerServices } from '../inbound/owner.js';
 import { routes } from '../cli/http.js';
@@ -11,11 +11,33 @@ export function assistantReadDefinitions({ services }: { services: OwnerServices
     return [
         serviceDefinition({ name: 'om_assistant_settings_get', capability: 'Assistant selection and runtime inventory; pass refresh: true to re-detect runtimes', schema: z.strictObject({ refresh: z.boolean().optional() }), policy: 'read', ownerRoute: 'assistantSettings', outputSchema: routes.assistantSettings.schema,
             invoke: async ({ context, value }) => services.conversations?.settings({ context, ...value }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
+        serviceDefinition({ name: 'om_assistant_cli_launches', capability: 'Redacted CLI launch evidence, newest first and restricted to the calling run when bound',
+            schema: z.strictObject({}), policy: 'read', ownerRoute: 'cliLaunches', preservePrincipal: true,
+            invoke: async ({ context }) => {
+                const outcome = await services.conversations?.cliLaunches?.({ context }) ?? localFailure({ message: 'CLI launch evidence unavailable.' });
+                const runId = context.principal.kind === 'agent' ? context.principal.runId : context.runId;
+                return launchEvidence({ outcome, runId, owner: context.principal.kind === 'owner' });
+            } }),
         serviceDefinition({ name: 'om_conversations_list', capability: 'Conversation list and history search', schema: pageQuerySchema.extend({ query: z.string().trim().max(200).optional(), limit: z.number().int().min(1).max(10) }), policy: 'read', ownerRoute: 'conversations', outputSchema: routes.conversations.schema,
             invoke: async ({ context, value: query }) => services.conversations?.list({ context, query }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
         serviceDefinition({ name: 'om_conversations_get', capability: 'Conversation history (64 KiB output; reduce limit if exceeded)', schema: pageQuerySchema.extend({ id: resourceId, limit: z.number().int().min(1).max(5) }), policy: 'read', ownerRoute: 'conversation', outputSchema: routes.conversation.schema,
             invoke: async ({ context, value: { id: conversationId, ...query } }) => services.conversations?.read({ context, conversationId, query }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
     ];
+}
+
+function launchEvidence({ outcome, runId, owner }: { outcome: Outcome<z.infer<typeof routes.cliLaunches.schema>>; runId?: string; owner: boolean }) {
+    if (!outcome.ok) return outcome;
+    const parsed = parseBoundary({ schema: routes.cliLaunches.schema, input: outcome.value });
+    if (!parsed.ok) return parsed;
+    const scoped = parsed.value.filter(launch => runId ? launch.runId === runId : owner).reverse();
+    const launches: typeof parsed.value = [];
+    let bytes = 1;
+    for (const launch of scoped) {
+        bytes += Buffer.byteLength(JSON.stringify(launch)) + 1;
+        if (bytes > toolOutputMaxBytes) break;
+        launches.push(launch);
+    }
+    return scoped.length && !launches.length ? localFailure({ code: 'limit_exceeded', message: 'CLI launch exceeds the tool output bound' }) : { ok: true as const, value: launches };
 }
 
 export function ownerSettingsDefinition(required: { services: OwnerServices }): OmToolDefinition {
@@ -26,7 +48,7 @@ export function ownerSettingsDefinition(required: { services: OwnerServices }): 
 
 export function assistantDefinitions({ services }: { services: OwnerServices }) {
     return [
-        serviceDefinition({ name: 'om_conversation_rename', capability: 'Rename conversation', policy: 'write', schema: z.strictObject({ conversationId: idSchema, title: z.string().trim().min(1).max(200) }), ownerRoute: 'renameConversation',
+        serviceDefinition({ name: 'om_conversation_rename', capability: 'Rename conversation', policy: 'write', schema: z.strictObject({ conversationId: idSchema, title: z.string().trim().min(1).max(200) }), ownerRoute: 'renameConversation', outputSchema: routes.renameConversation.schema,
             invoke: async ({ context, value }) => services.conversations?.rename({ context, ...value }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
         serviceDefinition({ name: 'om_conversations_create', capability: 'Create conversation and request that attached Studio open it at turn end', policy: 'write', schema: z.strictObject({}), ownerRoute: 'createConversation',
             invoke: async ({ context }) => {
@@ -59,8 +81,11 @@ export function runDefinitions({ services }: { services: OwnerServices }) {
     return [
         serviceDefinition({ name: 'om_runs_events', capability: 'Run events; continue after the last returned sequence', policy: 'read', schema: run.extend({ after: z.number().int().nonnegative().safe() }), ownerRoute: 'runEvents',
             invoke: async ({ context, value }) => runEventsOutput({ outcome: await (services.runs?.events({ context, ...value }) ?? localFailure({ message: 'Run storage unavailable' })) }) }),
-        serviceDefinition({ name: 'om_runs_cancel', sideEffects: 'local', capability: 'Cancel run; self-cancellation can end this turn before a result returns', policy: 'write', schema: run, ownerRoute: 'cancelRun',
-            invoke: async ({ context, value }) => services.runs?.cancel({ context, ...value }) ?? localFailure({ message: 'Run control unavailable' }) }),
+        serviceDefinition({ name: 'om_runs_cancel', sideEffects: 'local', capability: 'Cancel run; self-cancellation can end this turn before a result returns', policy: 'write', schema: run, ownerRoute: 'cancelRun', outputSchema: routes.cancelRun.schema,
+            async invoke({ context, value }) {
+                const result = await services.runs?.cancel({ context, ...value }) ?? localFailure({ message: 'Run control unavailable' });
+                return result.ok && result.value.runId !== value.runId ? localFailure({ code: 'protocol_mismatch', message: 'Cancellation receipt identifies another run' }) : result;
+            } }),
     ];
 }
 

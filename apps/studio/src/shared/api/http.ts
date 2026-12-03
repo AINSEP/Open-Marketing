@@ -6,7 +6,8 @@ import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequest
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
 import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
-import type { RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
+import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
+import { createStudioToolOperations } from './tool-operation.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
 
 interface Dependencies {
@@ -15,6 +16,7 @@ interface Dependencies {
     readonly fetch: typeof fetch;
     readonly runtime: StudioRuntime;
     readonly observer: ObserverPort;
+    readonly toolOperations?: StudioApiPort['toolOperations'];
 }
 const envelope = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true), value: z.unknown() }),
     z.strictObject({ ok: z.literal(false), error: appErrorSchema })]);
@@ -170,17 +172,23 @@ async function request<T>(required: {
  */
 export function createHttpStudioApi(required: Dependencies): StudioApiPort {
     const origin = baseOrigin(required);
-    return {
+    const toolOperations = required.toolOperations ?? createStudioToolOperations();
+    const action = <T>(input: { name: string; input: unknown; schema: z.ZodType<T>; target?: string; signal?: AbortSignal; trace?: StudioTrace }) =>
+        toolOperations.run({ ...input, api, runtime: required.runtime });
+    const api: StudioApiPort = {
+        toolOperations,
         browserState: input => request({ dependencies: required, origin, path: '/api/browser/state', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
         browserBackends: input => request({ dependencies: required, origin, path: '/api/browser/backends', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserBackendListSchema, input: value.input }) }),
         browserBackend: input => request({ dependencies: required, origin, path: '/api/browser/backend?pluginId=' + encodeURIComponent(input.pluginId), method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserBackendFormSchema, input: value.input }) }),
-        browserCommand: input => request({ dependencies: required, origin, path: input.command.kind === 'sites' ? '/api/browser/sites'
-            : input.command.kind === 'backend' ? '/api/browser/backend' : '/api/browser/handoff', method: 'POST',
-            body: input.command.body, signal: input.signal, parse: () => ({ ok: true as const, value: null }) }),
-        setLeadStage: input => addonWrite({ dependencies: required, origin, path: '/api/leads/stage', schema: leadDisplaySchema, inputSchema: leadStageRequestSchema, ...input }),
+        browserCommand: input => action({ ...input, ...browserAction({ command: input.command }) }),
+        setLeadStage: ({ request: stage, ...options }) => {
+            const parsed = parseBoundary({ schema: leadStageRequestSchema, input: stage });
+            return parsed.ok ? action({ ...options, name: 'om_leads_set_stage', input: parsed.value,
+                schema: leadDisplaySchema.refine(lead => lead.leadId === stage.leadId && lead.stage === stage.to && lead.revision === stage.expectedRevision + 1) }) : Promise.resolve(parsed);
+        },
         tokenPaste: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/token-paste', schema: tokenPasteSchema.response, inputSchema: tokenPasteSchema.request, ...input }),
         async captureEvent(input) {
             const event = captureEventSchema.safeParse(input.event);
@@ -194,9 +202,12 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             const call = parseBoundary({ schema: toolCallSchema, input: input.call });
             if (!call.ok) return call;
             const body = input.runId || input.frontendSessionId ? { call: call.value, runId: input.runId, frontendSessionId: input.frontendSessionId, watchToken: input.watchToken } : call.value;
-            const method = call.value.name === 'om_measure_results' ? 'READ_POST' : 'POST';
+            const method = ['om_measure_results', 'om_chart_providers_list'].includes(call.value.name) ? 'READ_POST' : 'POST';
             return request({ dependencies: required, origin, path: '/api/tools/call', method, body, signal: input.signal, trace: input.trace,
-                parse: value => parseBoundary({ schema: toolResultSchema, input: value.input }) });
+                parse: value => {
+                    const result = parseBoundary({ schema: toolResultSchema, input: value.input });
+                    return result.ok ? result : failure({ code: 'protocol_mismatch', message: 'Invalid tool response' });
+                } });
         },
         operation: input => addonRead({ dependencies: required, origin, path: '/api/tools/operations/' + encodeURIComponent(input.operationId), schema: toolOperationSchema,
             querySchema: z.strictObject({}), query: {}, signal: input.signal, trace: input.trace }).then(result => {
@@ -206,8 +217,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             }),
         approvalCard: input => request({ dependencies: required, origin, path: '/api/safety/approvals/' + encodeURIComponent(input.cardId), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: confirmationCardSchema, input: value.input }) }),
-        acknowledgeAlert: input => request({ dependencies: required, origin, path: '/api/alerts/acknowledge', method: 'POST', body: { noticeId: input.noticeId }, signal: input.signal, trace: input.trace,
-            parse: value => parseBoundary({ schema: acknowledgedSchema, input: value.input }) }),
+        acknowledgeAlert: ({ noticeId, ...options }) => action({ ...options, name: 'om_alerts_acknowledge', input: { noticeId }, schema: acknowledgedSchema }),
         async acknowledgeSurface(input) {
             const result = parseBoundary({ schema: surfaceAcknowledgementSchema, input: input.result });
             if (!result.ok) return result;
@@ -237,9 +247,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             list: input => request({ dependencies: required, origin, method: 'GET', signal: input.signal, parse: value => parseBoundary({ schema: mediaPageSchema, input: value.input }),
                 path: '/api/media?limit=100&status=' + input.status + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') }),
             contentUrl: input => '/api/media/' + encodeURIComponent(input.id) + '/content',
-            saveDetails: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/details', body: input.details, parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
-            restore: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/restore', body: {}, parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
-            purge: input => request({ dependencies: required, origin, method: 'POST', path: '/api/media/' + encodeURIComponent(input.id) + '/purge', body: {}, parse: value => parseBoundary({ schema: mediaPurgedSchema, input: value.input }) }),
+            saveDetails: input => action({ ...input, name: 'om_media_update_details', input: { assetId: input.id, details: input.details }, schema: mediaItemSchema.refine(item => item.id === input.id) }),
+            restore: input => action({ ...input, name: 'om_media_restore', input: { assetId: input.id }, schema: mediaItemSchema.refine(item => item.id === input.id && item.status === 'active') }),
+            purge: input => action({ ...input, name: 'om_media_purge', input: { assetId: input.id }, schema: mediaPurgedSchema }),
         },
         attachments: {
             async upload(input) {
@@ -281,10 +291,12 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         },
         runStatus: input => readRunStatus({ dependencies: required, origin, runId: input.runId, after: input.after ?? 0, trace: input.trace, signal: input.signal ?? required.runtime.abort().signal }),
         events: input => pollEvents({ dependencies: required, origin, ...input }),
-        cancel: input => request({ dependencies: required, origin, path: '/api/runs/' + encodeURIComponent(input.runId) + '/cancel', method: 'POST', body: {}, trace: input.trace,
-            parse: value => parseBoundary({ schema: cancellationSchema, input: value.input }) }),
-        renameConversation: input => request({ dependencies: required, origin, path: '/api/conversations/' + encodeURIComponent(input.conversationId) + '/rename', method: 'POST', body: { title: input.title }, parse: value => parseBoundary({ schema: conversationSchema.shape.conversation, input: value.input }) }),
-        deleteConversation: input => request({ dependencies: required, origin, path: '/api/conversations/' + encodeURIComponent(input.conversationId), method: 'DELETE', parse: value => parseBoundary({ schema: z.strictObject({ deleted: z.literal(true) }), input: value.input }) }),
+        cancel: ({ runId, reason, ...options }) => reason === 'owner'
+            ? action({ ...options, name: 'om_runs_cancel', target: runId, input: { runId }, schema: cancellationSchema.refine(receipt => receipt.runId === runId) })
+            : Promise.resolve(failure({ code: 'expired', message: 'Run observation expired' })),
+        renameConversation: input => action({ ...input, name: 'om_conversation_rename', input: { conversationId: input.conversationId, title: input.title },
+            schema: conversationSchema.shape.conversation.refine(summary => summary.conversationId === input.conversationId) }),
+        deleteConversation: input => action({ ...input, name: 'om_conversations_delete', input: { conversationId: input.conversationId }, schema: z.strictObject({ deleted: z.literal(true) }) }),
         conversations: input => request({ dependencies: required, origin, path: '/api/conversations?limit=25' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') + (input.query ? '&query=' + encodeURIComponent(input.query) : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: conversationListSchema, input: value.input }) }),
         conversation: input => request({ dependencies: required, origin, path: '/api/conversations/' + encodeURIComponent(input.conversationId) + '?limit=100' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : ''), method: 'GET', signal: input.signal, trace: input.trace,
@@ -294,19 +306,28 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         async setWorkspaceLanguage({ locale, signal, trace }) {
             const parsed = parseBoundary({ schema: workspaceLanguageSchema, input: { locale } });
             if (!parsed.ok) return parsed;
-            return request({ dependencies: required, origin, path: workspaceLanguagePath, method: 'POST', body: parsed.value, signal, trace,
-                parse: value => parseBoundary({ schema: workspaceLanguageSchema, input: value.input }) });
+            return action({ name: 'om_workspace_language_set', input: parsed.value, signal, trace, schema: workspaceLanguageSchema });
         },
         settings: input => request({ dependencies: required, origin, path: '/api/assistant/settings' + (input.refresh ? '?refresh=true' : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) }),
         async setSettings(input) {
             const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
             if (!parsed.ok) return parsed;
-            return request({ dependencies: required, origin, path: '/api/assistant/settings', method: 'POST', body: parsed.value, signal: input.signal, trace: input.trace,
-                parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) });
+            return action({ name: 'om_assistant_settings_set', input: parsed.value, signal: input.signal, trace: input.trace, schema: assistantSettingsStatusSchema });
         },
         async acknowledgeNavigation() { return unavailable(); },
     };
+    return api;
+}
+
+const browserSettingsReceipt = z.union([browserOwnerStateSchema.shape.settings, z.strictObject({ saved: z.literal(true) })]).transform(() => null);
+function browserAction({ command }: { command: BrowserCommand }): { name: string; input: unknown; schema: z.ZodType<null> } {
+    switch (command.kind) {
+        case 'backend': return { name: 'om_browser_settings', input: { op: 'set_backend', ...command.body }, schema: browserSettingsReceipt };
+        case 'sites': return { name: 'om_browser_settings', input: { op: 'set_site', url: command.body.url, mode: command.body.mode === 'allow' ? 'remove' : command.body.mode }, schema: browserSettingsReceipt };
+        case 'handoff': return { name: 'om_browser_handoff', input: { op: 'request', tabId: command.body.tabId, reason: 'manual' },
+            schema: z.strictObject({ tabId: z.literal(command.body.tabId), state: z.literal('waiting_for_user') }).transform(() => null) };
+    }
 }
 
 const runReceiptSchema = z.strictObject({ runId: idSchema, status: z.enum(['requested', 'pending']), expiresAt: epochSchema,

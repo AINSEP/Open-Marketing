@@ -2,15 +2,18 @@
  * (service) runs stay read-only inside the service; approval comes from the generic dispatcher. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { browserActionSchema, browserCommitSchema, browserRefusal, browserConditionSchema, browserHandoffRequestSchema, browserLookRequestSchema,
+import { browserActionSchema, browserBackendFormSchema, browserBackendListSchema, browserCommitSchema, browserOwnerStateSchema, browserRefusal, browserConditionSchema, browserHandoffRequestSchema, browserLookRequestSchema,
     browserTabIdSchema, browserTabsRequestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { BrowserCapabilities, CallContext, Outcome } from '@open-marketing/contracts';
 import type { BrowserService } from '@open-marketing/browser';
-import { toolInputSchema } from './om-tool-schema.js';
+import { fitsToolOutput, toolInputSchema, toolOutputMaxBytes } from './om-tool-schema.js';
 import type { OmToolDefinition, OmToolPolicy } from './om-tool-types.js';
+import { localFailure } from './composition/local-auth.js';
 
 /** Composition supplies the service and the selected backend's declared capabilities (an error message when none is usable). */
 export type BrowserToolBinding = { service: BrowserService; capabilities(required: { context: CallContext }): Promise<Outcome<BrowserCapabilities>>;
+    listBackends?(required: { context: CallContext }): Promise<Outcome<unknown>>;
+    readBackend?(required: { context: CallContext; pluginId: string }): Promise<Outcome<unknown>>;
     /** The owner route's backend choice (checks the plugin's declared fields); absent when plugins are not bound. */
     chooseBackend?(required: { context: CallContext; backendPluginId: string | null; values?: Record<string, string> }): Promise<Outcome<unknown>> };
 type Invoke = (required: { context: CallContext; value: never; signal?: AbortSignal }) => Promise<Outcome<unknown>>;
@@ -108,6 +111,70 @@ const settingsSchema = z.discriminatedUnion('op', [
     z.strictObject({ op: z.literal('set_backend'), backendPluginId: idSchema.nullable(), values: z.record(z.string(), z.string().max(1024)).optional() }),
 ]);
 type SettingsRequest = z.infer<typeof settingsSchema>;
+const empty = z.strictObject({});
+const backendQuery = z.strictObject({ pluginId: idSchema });
+const stateQuery = z.strictObject({ after: z.string().min(1).max(512).optional() });
+const statePageSchema = browserOwnerStateSchema.extend({ tabs: z.array(browserOwnerStateSchema.shape.tabs.element.omit({ origin: true })).max(100),
+    nextAfter: stateQuery.shape.after.unwrap().nullable() });
+const readNames = { state: 'om_browser_state', list: 'om_browser_backends_list', detail: 'om_browser_backend_get' };
+
+function boundedRead<T>(required: { outcome: Outcome<unknown>; schema: z.ZodType<T> }): Outcome<T> {
+    if (!required.outcome.ok) return required.outcome;
+    const parsed = parseBoundary({ schema: required.schema, input: required.outcome.value });
+    return parsed.ok && !fitsToolOutput(parsed) ? oversizedBrowserResult() : parsed;
+}
+
+function oversizedBrowserResult(): Outcome<never> {
+    return localFailure({ code: 'limit_exceeded', message: 'Browser result exceeds the tool output bound' });
+}
+
+function statePage({ state, after }: { state: z.infer<typeof browserOwnerStateSchema>; after?: string }): Outcome<unknown> {
+    if (after === undefined && fitsToolOutput({ value: state })) return { ok: true, value: state };
+    const sites = Object.keys(state.settings.sites).sort().filter(origin => after === undefined || origin > after);
+    const summary = { settings: { ...state.settings, sites: {} }, tabs: state.tabs.map(({ tabId, controller }) => ({ tabId, controller })) };
+    // Reserve enough space to repeat the last origin as the continuation.
+    let bytes = Buffer.byteLength(JSON.stringify(summary)) + 3100;
+    const page: [string, 'read' | 'block'][] = [];
+    for (const origin of sites.slice(0, 25)) {
+        const mode = state.settings.sites[origin]!;
+        bytes += Buffer.byteLength(JSON.stringify(origin)) + mode.length + 4;
+        if (bytes > toolOutputMaxBytes) break;
+        page.push([origin, mode]);
+    }
+    if (sites.length && !page.length) return oversizedBrowserResult();
+    return boundedRead({ outcome: { ok: true, value: { ...summary, settings: { ...summary.settings, sites: Object.fromEntries(page) },
+        nextAfter: page.length < sites.length ? page.at(-1)![0] : null } }, schema: statePageSchema });
+}
+
+function readSpecs({ binding }: { binding: BrowserToolBinding }): ToolSpec[] {
+    return [
+        { name: readNames.state, policy: 'read', schema: stateQuery,
+            description: 'Read browser Stop-all state, backend, site rules and tab controllers. Large results omit tab origins. Pass nextAfter as after to continue a large site list.',
+            async invoke({ context, value, signal }) {
+                const result = await binding.service.state({ context }, { signal });
+                const parsed = result.ok ? parseBoundary({ schema: browserOwnerStateSchema, input: result.value }) : result;
+                return parsed.ok ? statePage({ state: parsed.value, ...(value as z.infer<typeof stateQuery>) }) : parsed;
+            } },
+        { name: readNames.list, policy: 'read', schema: empty, description: 'List installed browser backends.',
+            async invoke({ context }) {
+                const outcome = await binding.listBackends?.({ context }) ?? { ok: true as const, value: { items: [] } };
+                return boundedRead({ outcome, schema: browserBackendListSchema });
+            } },
+        { name: readNames.detail, policy: 'read', schema: backendQuery, description: 'Read a browser backend’s declared settings form. Only the owner can read saved values.',
+            async invoke({ context, value }) {
+                const outcome = await binding.readBackend?.({ context, ...(value as z.infer<typeof backendQuery>) })
+                    ?? browserRefusal({ reason: 'unsupported', detail: 'browser plugins are not available' });
+                return context.principal.kind === 'owner' ? boundedRead({ outcome, schema: browserBackendFormSchema })
+                    : boundedRead({ outcome, schema: browserBackendFormSchema.omit({ values: true }) });
+            } },
+    ];
+}
+
+async function settingsReceipt(required: Parameters<typeof changeSettings>[0]): Promise<Outcome<unknown>> {
+    const result = await changeSettings(required);
+    if (result.ok && !fitsToolOutput(result)) return { ok: true, value: { saved: true } };
+    return result;
+}
 /** Same service and owner-route logic as Studio's Browser page; scheduled (service) runs may only stop. */
 function changeSettings(required: { binding: BrowserToolBinding; context: CallContext; request: SettingsRequest; signal?: AbortSignal }): Promise<Outcome<unknown>> {
     const { binding, request } = required;
@@ -122,7 +189,7 @@ function changeSettings(required: { binding: BrowserToolBinding; context: CallCo
 function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
     const { binding } = required;
     return [
-        { name: 'om_browser_stop', policy: 'read', sideEffects: 'local', schema: z.strictObject({}),
+        { name: 'om_browser_stop', policy: 'read', sideEffects: 'local', schema: empty,
             description: 'Stop all browser actions now: aborts running calls and blocks new ones until the owner resumes. No approval needed.',
             async invoke({ context, signal }) {
                 const stopped = await binding.service.stopAll({ context }, { signal });
@@ -130,7 +197,8 @@ function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
             } },
         { name: 'om_browser_settings', policy: 'write', sideEffects: 'local', ownerOnly: true, schema: settingsSchema,
             description: 'Change browser settings; op "resume" lifts Stop all immediately for the owner or after fresh exact owner approval for an agent. Other changes require an owner approval. op "set_site" sets a site to read (look only) or block, or removes its rule. op "set_backend" picks the browser plugin (null for none) with its declared setting values.',
-            invoke: ({ context, value, signal }) => changeSettings({ binding, context, request: value as SettingsRequest, signal }) },
+            invoke: ({ context, value, signal }) => settingsReceipt({ binding, context, request: value as SettingsRequest, signal }) },
+        ...readSpecs({ binding }),
     ];
 }
 function withoutOperation(required: { value: unknown }): z.infer<typeof browserCommitSchema> {
@@ -142,7 +210,7 @@ function withoutOperation(required: { value: unknown }): z.infer<typeof browserC
 const noBackendCapabilities: BrowserCapabilities = { contract: 1, label: 'none', missing: [], upload: 'user_staged', download: 'browser_downloads', approvesActionsItself: false,
     optional: { coordinates: false, profiles: false, script: false, devtools: false, dragDrop: false, resize: false, recording: false, batch: false } };
 
-/** Seven tools. The five page tools are listed but unavailable until the owner picks a browser; stop and settings always work. The revision binds the backend's capabilities,
+/** The five page tools are listed but unavailable until the owner picks a browser; reads, stop and settings always work. The revision binds the backend's capabilities,
  * so a remembered grant never carries across a backend switch. devtools is omitted until a backend declares it.
  * @example await browserToolDefinitions({ context, browser }) */
 export async function browserToolDefinitions(required: { context: CallContext; browser: BrowserToolBinding; name?: string }): Promise<OmToolDefinition[]> {
@@ -162,7 +230,7 @@ export async function browserToolDefinitions(required: { context: CallContext; b
 }
 
 export function isBrowserControl({ name }: { name?: string }): boolean {
-    return name === 'om_browser_stop' || name === 'om_browser_settings';
+    return name === 'om_browser_stop' || name === 'om_browser_settings' || Object.values(readNames).some(read => read === name);
 }
 
 export async function checkBrowserStopReplay({ definition, context, signal }: {

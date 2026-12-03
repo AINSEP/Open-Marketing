@@ -16,7 +16,7 @@ function recorder() {
     onError: error => errors.push(error.message), onDone() { completions++; done.resolve(); } };
   return { events, statuses, errors, handlers, done: done.promise, completions: () => completions };
 }
-function fixture({ kind, terminal = 'ended', mode = 'model' }: { kind: 'memory' | 'http'; mode?: 'model' | 'cli'; terminal?: 'ended' | 'cancelled' | 'error' }) {
+function fixture({ kind, terminal = 'ended', mode = 'model', heldCancellation }: { kind: 'memory' | 'http'; mode?: 'model' | 'cli'; terminal?: 'ended' | 'cancelled' | 'error'; heldCancellation?: Promise<void> }) {
   const host = testRuntime(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let starts = 0, cancellations = 0; const cursors: number[] = [], prompts: string[] = [];
   const receipt = { runId: 'run', mode, status: 'pending' as const, expiresAt: 301000, conversationId: 'chat' };
@@ -34,7 +34,12 @@ function fixture({ kind, terminal = 'ended', mode = 'model' }: { kind: 'memory' 
     async fetch(url, options) {
       const path = new URL(String(url));
       if (path.pathname === '/api/runs') { starts++; prompts.push(JSON.parse(String(options?.body)).prompt); return Response.json({ ok: true, value: receipt }); }
-      if (path.pathname.endsWith('/cancel')) { cancellations++; return Response.json({ ok: true, value: { runId: 'run', status: 'cancelled' } }); }
+      if (path.pathname === '/api/tools/call') {
+        expect(JSON.parse(String(options?.body))).toMatchObject({ name: 'om_runs_cancel', input: { runId: 'run' } });
+        cancellations++;
+        await heldCancellation;
+        return Response.json({ ok: true, value: { status: 'completed', output: { runId: 'run', status: 'cancelled' } } });
+      }
       const after = Number(path.searchParams.get('after')); cursors.push(after);
       if (after === 0) return Response.json({ ok: true, value: { runId: 'run', status: 'running', events: [event({ sequence: 1 })] } });
       await pause({ signal: options?.signal ?? undefined });
@@ -49,7 +54,7 @@ function fixture({ kind, terminal = 'ended', mode = 'model' }: { kind: 'memory' 
       if (!input.signal.aborted) yield { ok: true as const, value: event({ sequence: 2, kind: terminal }) };
     },
     async runStatus() { return { ok: true as const, value: { runId: 'run', status: status as 'completed' | 'cancelled' | 'interrupted', usage } }; },
-    async cancel() { cancellations++; return { ok: true as const, value: { runId: 'run', status: 'cancelled' as const } }; },
+    async cancel() { cancellations++; await heldCancellation; return { ok: true as const, value: { runId: 'run', status: 'cancelled' as const } }; },
   };
   const session = createChatSession({ api, runtime: host.runtime, frontendSessionId: () => 'frontend', async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
   const input = { history: [{ id: 'user', role: 'user' as const, content: 'hello' }], signal: new AbortController().signal };
@@ -92,13 +97,17 @@ describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' 
     } finally { f.release(); f.session.dispose(); }
   });
   it('Stop requests cancellation and emits one canceled terminal callback', async () => {
-    const f = fixture({ kind, mode }), r = recorder();
+    const approval = Promise.withResolvers<void>();
+    const f = fixture({ kind, mode, heldCancellation: approval.promise }), r = recorder();
     try {
       await f.session.transport.startRun(f.input, r.handlers); await f.entered;
-      await f.session.transport.stopRun('run'); await r.done; f.release();
+      const stopped = f.session.transport.stopRun('run');
+      expect(f.session.currentRun()?.runId).toBe('run');
+      expect(r.completions()).toBe(0);
+      approval.resolve(); await stopped; await r.done; f.release();
       expect(f.cancellations()).toBe(1); expect(r.completions()).toBe(1); expect(r.statuses.at(-1)).toBe('canceled');
       expect(f.session.getSnapshot().status).toBe('cancelled'); expect(f.host.pending()).toBe(0);
-    } finally { f.release(); f.session.dispose(); }
+    } finally { approval.resolve(); f.release(); f.session.dispose(); }
   });
   it.each([['cancelled', 'canceled'], ['error', 'failed']] as const)('maps %s without claiming success', async (terminal, expected) => {
     const f = fixture({ kind, mode, terminal }), r = recorder();
@@ -107,6 +116,19 @@ describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' 
       expect(r.statuses.at(-1)).toBe(expected); expect(r.completions()).toBe(1); expect(r.errors).toHaveLength(terminal === 'error' ? 1 : 0);
     } finally { f.release(); f.session.dispose(); }
   });
+});
+
+it('detaches expired observation and reads scoped status without submitting a cancellation', async () => {
+  const f = fixture({ kind: 'http' }), r = recorder();
+  try {
+    await f.session.transport.startRun(f.input, r.handlers); await f.entered;
+    f.host.advance({ ms: 300000 });
+    await r.done;
+    expect(f.session.getSnapshot().status).toBe('expired');
+    expect(f.session.currentRun()).toBeNull();
+    expect(f.cancellations()).toBe(0);
+    expect(f.cursors.filter(cursor => cursor === 1)).toHaveLength(2);
+  } finally { f.release(); f.session.dispose(); }
 });
 it('delivers distinct live deltas in page order with one observer notification per page', async () => {
   const host = testRuntime(); const r = recorder(); const size = 100; let notifications = 0, atFirst = -1, atLast = -1, seen = 0;
