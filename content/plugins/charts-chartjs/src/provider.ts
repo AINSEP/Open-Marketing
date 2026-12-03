@@ -17,6 +17,7 @@ export class ChartProviderError extends Error {
 
 const defaults = ['#007A52', '#B7791F', '#D14343', '#64748B', '#8B5CF6', '#0891B2'];
 type Kind = Extract<ChartType, 'line' | 'bar'>;
+type RenderInput = { spec: ChartSpec; theme: ChartRenderInput['theme'] };
 
 /** Published schema plus numeric admission. O(input size + plotted values); plots capped at 5,000/16. */
 function validate({ spec }: { spec: ChartSpec }): ChartSpec & { kind: Kind } {
@@ -61,10 +62,9 @@ function appearance({ element, input }: { element: HTMLElement; input: ChartRend
   };
 }
 
-/** Chart.js tick/tooltip callbacks are positional, so wrap Intl at this adapter boundary. */
 function formatter({ format }: { format: ChartSpec['format'] }) {
   const number = new Intl.NumberFormat(format?.locale ?? 'en-US', { notation: format?.notation ?? 'standard', maximumFractionDigits: 20 });
-  return ((value: unknown): string => typeof value === 'number' ? number.format(value) : String(value)) satisfies TickOptions['callback'];
+  return ({ value }: { value: unknown }): string => typeof value === 'number' ? number.format(value) : String(value);
 }
 
 /** Translate only admitted numeric series; no mutation of host data. O(plotted values) space/time. */
@@ -73,13 +73,17 @@ function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kin
   const xFormat = formatter({ format: spec.axes?.x?.format });
   const yFormat = formatter({ format: spec.axes?.y?.format ?? spec.format });
   const valueFormat = formatter({ format: spec.format });
+  const rows: Record<string, unknown>[] = spec.data;
+  const series: { key: string; label?: string; color?: string }[] = spec.series;
+  // Chart.js supplies the tick value as the first positional argument.
+  const tick = (function () { return yFormat({ value: arguments[0] }); }) satisfies TickOptions['callback'];
   return {
     type: spec.kind,
     data: {
-      labels: spec.data.map(row => xFormat(row[spec.categoryKey!])),
-      datasets: spec.series.map((series, index) => {
-        const ink = color({ element, value: series.color ?? theme.palette[index % theme.palette.length]! });
-        return { label: series.label ?? series.key, data: spec.data.map(row => row[series.key] as number), backgroundColor: ink, borderColor: ink };
+      labels: rows.map(row => xFormat({ value: row[spec.categoryKey!] })),
+      datasets: series.map((item, index) => {
+        const ink = color({ element, value: item.color ?? theme.palette[index % theme.palette.length]! });
+        return { label: item.label ?? item.key, data: rows.map(row => row[item.key] as number), backgroundColor: ink, borderColor: ink };
       }),
     },
     options: {
@@ -89,11 +93,11 @@ function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kin
         subtitle: { display: Boolean(spec.description), text: spec.description ?? '', color: theme.axis },
         legend: { labels: { color: theme.text } },
         tooltip: { backgroundColor: theme.surface, titleColor: theme.text, bodyColor: theme.text,
-          callbacks: { label: context => `${context.dataset.label ?? ''}: ${valueFormat(context.parsed.y)}` } },
+          callbacks: { label: (context: { dataset: { label?: string }; parsed: { y: unknown } }) => `${context.dataset.label ?? ''}: ${valueFormat({ value: context.parsed.y })}` } },
       },
       scales: {
         x: { type: 'category', title: { display: Boolean(spec.axes?.x?.label), text: spec.axes?.x?.label ?? '', color: theme.axis }, ticks: { color: theme.axis }, grid: { color: theme.grid } },
-        y: { type: 'linear', beginAtZero: true, title: { display: Boolean(spec.axes?.y?.label), text: spec.axes?.y?.label ?? '', color: theme.axis }, ticks: { color: theme.axis, callback: yFormat }, grid: { color: theme.grid } },
+        y: { type: 'linear', beginAtZero: true, title: { display: Boolean(spec.axes?.y?.label), text: spec.axes?.y?.label ?? '', color: theme.axis }, ticks: { color: theme.axis, callback: tick }, grid: { color: theme.grid } },
       },
     },
   };
@@ -106,7 +110,7 @@ function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kin
  * @throws {ChartProviderError} Invalid specs or vendor failures; the host owns table fallback.
  * @example mount({ element, spec, theme })
  */
-export function mount({ element, ...input }: ChartRenderInput & { element: HTMLElement }, _options: ChartMountOptions = {}): ChartInstance {
+export function mount({ element, ...input }: RenderInput & { element: HTMLElement }, _options: { onError?: ChartMountOptions['onError'] } = {}): ChartInstance {
   const spec = validate({ spec: input.spec });
   const frame = element.ownerDocument.createElement('div');
   frame.className = 'jini-chart'; frame.dataset.chartProvider = 'plugin.chartjs';
@@ -123,7 +127,7 @@ export function mount({ element, ...input }: ChartRenderInput & { element: HTMLE
     finally { frame.remove(); }
   }
   /** Validate before mutating the vendor instance; replace datasets, options and kind together. */
-  function update(next: ChartRenderInput, _options = {}): void {
+  function update(next: RenderInput, _options = {}): void {
     if (destroyed) return;
     const nextSpec = validate({ spec: next.spec });
     try {

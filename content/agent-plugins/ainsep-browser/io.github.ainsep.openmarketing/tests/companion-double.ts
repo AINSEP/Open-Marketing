@@ -88,7 +88,7 @@ export function createCompanionDouble(required: { pages: Record<string, DoublePa
     },
     browser_download({ args, tab, tabId }) {
       if (!sameOrigin({ tab, url: args.url })) throw new Error("Download URLs must be on the shared origin and omit fragments.");
-      return { tabId, downloadId: 7, filename: "/Users/someone/Downloads/report.csv", bytes: 42 };
+      return { tabId, downloadId: 7, filename: "report.csv", bytes: 42 };
     },
     browser_navigate({ args, tab, tabId }) {
       if (!sameOrigin({ tab, url: args.url })) throw new Error("Navigation is limited to the shared site.");
