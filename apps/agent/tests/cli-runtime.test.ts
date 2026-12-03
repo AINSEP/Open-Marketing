@@ -311,7 +311,7 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a relativ
   await vi.waitFor(() => {
    const prompt = runtimeId === 'claude'
     ? (JSON.parse(stdin.join('').split('\n', 1)[0]) as { message: { content: { text: string }[] } }).message.content[0].text
-    : f.launches[0].argv.join(' ');
+    : stdin.join('') + ' ' + f.launches[0].argv.join(' ');
    expect(prompt).toContain('1. ' + relative);
    expect(prompt).toContain('{"id":"archive-ref","name":"package.zip"}');
   });
