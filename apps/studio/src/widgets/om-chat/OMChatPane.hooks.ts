@@ -32,6 +32,7 @@ import { useWatchState, watchPreferences, type WatchMode } from '../../features/
 export interface OMChatPaneProps { readonly watch?: WatchMode; readonly doc?: Document; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 export interface OMChatPaneModel {
   readonly toggle: () => void;
+  readonly mountPane: boolean;
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
   readonly panelRef: RefObject<HTMLElement | null>; readonly fab: ReturnType<typeof useChatFabDrag> & { onClick: (event: MouseEvent<HTMLButtonElement>) => void };
@@ -69,7 +70,7 @@ export function useStudioSecretReveal(required: SecretRevealRequired, optional?:
   return { revealed, inputType: revealed ? 'text' : 'password', toggleLabel: revealed ? required.labels.hide : required.labels.show, toggle };
 }
 
-/** The dock stays mounted when hidden; device-local display choices survive reloads.
+/** Keep the composer mounted after first use so closing the dock preserves draft and queue state.
  * Effects use the existing owner API and cancel stale reads on unmount.
  * @complexity O(messages + add-ons), bounded by the session and one <=100 add-on page.
  */
@@ -79,6 +80,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   useLayoutEffect(() => { currentText.current = t; }, [t]);
   const state = usePortSnapshot(required.session);
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
+  const [opened, setOpened] = useState(required.open);
   const overlayContainer = () => panelRef.current?.ownerDocument.body ?? null;
   const draft = useDockDraft({ ...required, state, panelRef });
   // Jini owns the drag gesture. Only validated viewport coordinates are persisted.
@@ -247,7 +249,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   }, [required.api, required.runtime, required.sample, required.session, required.providers]);
   useLayoutEffect(() => registerRenderers({ registry, host: required, providers: required.providers }), [registry, required.api, required.runtime, required.sample, required.session, required.providers]);
   useEffect(() => {
-    if (required.open) panelRef.current?.focus();
+    if (required.open) { setOpened(true); panelRef.current?.focus(); }
     if (wasOpen.current && !required.open) fab.buttonRef.current?.focus();
     wasOpen.current = required.open;
   }, [required.open]);
@@ -304,7 +306,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   };
-  return { toggle: draft.toggle, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, overlayContainer, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
+  return { toggle: draft.toggle, mountPane: required.open || opened, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, overlayContainer, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
     title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || t('Open Marketing assistant'),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };

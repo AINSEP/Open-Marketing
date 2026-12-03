@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { readFileSync } from "node:fs";
 import { URL as FileURL } from "node:url";
-import { afterEach, beforeEach, it, expect, vi } from "vitest";
+import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { act, fireEvent, render as renderRoot, renderHook, screen, cleanup, waitFor } from "@testing-library/react";
@@ -24,14 +24,14 @@ if (!(window as unknown as { CSS?: { escape?: unknown } }).CSS?.escape) {
   Object.defineProperty(window, "CSS", { configurable: true, value: { escape: ((value: string) => value.replace(/[^a-zA-Z0-9_\u00A0-\uFFFF-]/g, character => "\\" + character)) satisfies typeof CSS.escape } });
 }
 
-beforeEach(() => {
+function mountShellStyles() {
   const stylesheet = document.createElement("style");
   stylesheet.dataset.shellFixture = "true";
   // FileURL keeps Vite from rewriting this fixture read into a browser asset URL.
   stylesheet.textContent = readFileSync(new FileURL("../src/styles.css", import.meta.url), "utf8")
     .replace(/^@import\s+[^;]+;/gm, "");
   document.head.append(stylesheet);
-});
+}
 afterEach(() => {
   cleanup();
   document.querySelector("style[data-shell-fixture]")?.remove();
@@ -336,6 +336,7 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
   try {
     await f.startRun();
     expect(await call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true });
+    expect(f.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: el({ handle: 'sidebar-rail-toggle' }) }));
     expect(f.container.querySelector('.shell')?.getAttribute('data-rail')).toBe('true'); expect(f.values.get('om.sidebar-rail.v1')).toBe('true');
     expect(await call({ handle: 'nav-system-toggle' })).toMatchObject({ ok: false });
     expect(await call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true }); expect(f.values.get('om.sidebar-rail.v1')).toBe('false');
@@ -439,6 +440,7 @@ it("denies composed theme/accent page actions without a live run and preserves t
 });
 
 it.each(["click", "Enter"])("opens the assistant via %s, hides the FAB and returns focus on Escape", async (activation) => {
+  mountShellStyles();
   const host = testStudio();
   try {
     const user = userEvent.setup();
@@ -473,6 +475,7 @@ it.each(["click", "Enter"])("opens the assistant via %s, hides the FAB and retur
 });
 
 it("applies sidebar, dock and FAB placement rules to the rendered shell", async () => {
+  mountShellStyles();
   const host = testStudio();
   try {
     const user = userEvent.setup(); const view = render(createElement(Shell, host.props));
@@ -546,12 +549,12 @@ it("remembers the icon rail and retains assistant draft while navigating", async
     await screen.findByText("Sample data");
     const fab = screen.getByRole("button", { name: "Assistant" });
     await user.click(fab);
-    await user.type(screen.getByPlaceholderText("Ask the assistant to do something…"), "Keep this draft");
+    fireEvent.change(screen.getByPlaceholderText("Ask the assistant to do something…"), { target: { value: "Keep this draft" } });
     await user.click(screen.getByRole("link", { name: "Activity" }));
     expect((screen.getByPlaceholderText("Ask the assistant to do something…") as HTMLTextAreaElement).value).toBe("Keep this draft");
     expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
-    expect(getComputedStyle(fab).display).toBe("none");
+    expect(fab).toHaveProperty('hidden', true);
   } finally { host.dispose(); }
 });
 

@@ -42,7 +42,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   return <UiKitProvider kit={{ components: { SecretInput: StudioSecretInput }, hooks: { useOverlayContainer: chat.overlayContainer, useSecretReveal: useStudioSecretReveal } }}>
     <ChatFab {...chat.fab} open={props.open} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label={t('Assistant')} tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
-      <JiniChatProvider i18n={{ t, locale }} transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
+      {chat.mountPane && <JiniChatProvider i18n={{ t, locale }} transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
           <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
             emptyState={<div className="om-chat-empty-state" role="status"><p>{t('Hello! Ask me to help with your marketing.')}</p></div>}
             header={<ChatHeader chat={chat} />}
@@ -58,7 +58,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
               {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.secureText}</p> : <p>{chat.secureText}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
             </div>} />
           {chat.settings.open && <ChatSettingsDialog open onClose={chat.settings.close} displaySections={chat.displaySections} permissions={{ ...chatPermissions, unavailableReason: t(chatPermissions.unavailableReason ?? '') }} t={t} />}
-      </JiniChatProvider>
+      </JiniChatProvider>}
     </aside>
     {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} />}
   </UiKitProvider>;
