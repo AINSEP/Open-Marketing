@@ -202,8 +202,8 @@ export function createFrontendSessions(required: {
         },
         async handle(input) {
             if (input.context.principal.kind !== 'owner') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Owner frontend authentication required' }) };
-            if (input.request.path === '/api/frontend-sessions/mcp-ui/tool-calls' && input.request.method === 'POST') return deliverSurfaceAnswer({ ...input, store: required.surfaceExchanges });
-            if (input.request.path === '/api/frontend-sessions/stream' && input.request.method === 'GET') return attach(input);
+            if (input.request.path === frontendPaths.calls && input.request.method === 'POST') return deliverSurfaceAnswer({ ...input, store: required.surfaceExchanges });
+            if (input.request.path === frontendPaths.stream && input.request.method === 'GET') return attach(input);
             const match = /^\/api\/frontend-sessions\/([^/]+)\/responses$/.exec(input.request.path);
             if (!match || input.request.method !== 'POST') return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Frontend route unavailable' }) };
             const session = idSchema.safeParse(match[1]);
@@ -289,3 +289,6 @@ async function deliverSurfaceAnswer(required: { request: HttpRequest; context: C
     return delivered.ok ? { status: 202, body: { delivered: true } }
         : { status: 403, body: { error: 'Card is unavailable for this owner and tool' } };
 }
+
+const frontendPaths = { calls: '/api/frontend-sessions/mcp-ui/tool-calls', stream: '/api/frontend-sessions/stream' } as const;
+export const frontendRouteKeys = ['POST ' + frontendPaths.calls, 'GET ' + frontendPaths.stream, 'POST /api/frontend-sessions/:id/responses'] as const;

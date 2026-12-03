@@ -57,7 +57,7 @@ export interface OwnerServices {
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Browser driver owner routes (state, Stop-all, resume, site rules, backend choice); composition/browser.ts. */
-    handleBrowserRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
+    handleBrowserRequest?: (required: { request: HttpRequest; context: CallContext; tools?: Pick<OmTools, 'dispatch'> }) => Promise<HttpResponse>;
     integrations?: Integrations;
     tokenPaste?: ReturnType<typeof import('../integration-connection-card.js').createTokenPaste>;
     tools?: OmTools;
@@ -261,7 +261,7 @@ function requestBody(required: { request: HttpRequest }): Promise<Outcome<unknow
 
 /** Browser driver owner routes live in composition/browser.ts; absent wiring answers 503. */
 function browserOwnerRequest(required: OwnerInput): Promise<HttpResponse> | HttpResponse {
-    return required.services.handleBrowserRequest?.(required) ?? { status: 503, body: localFailure({ message: 'Browser unavailable' }) };
+    return required.services.handleBrowserRequest?.({ ...required, tools: required.services.tools }) ?? { status: 503, body: localFailure({ message: 'Browser unavailable' }) };
 }
 
 /** Record the durable local halt. Remote stop remains pending because no provider is wired. */

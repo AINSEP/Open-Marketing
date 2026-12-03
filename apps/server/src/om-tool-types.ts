@@ -66,6 +66,7 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly review?: string;
     readonly revision: string;
     readonly policy: OmToolPolicy;
+    readonly sideEffects?: 'none' | 'local' | 'external';
     readonly capability: string;
     readonly ownerRoute?: keyof typeof routes;
     /** Only server bindings provide verified financial requests; plugin metadata cannot do so. */
@@ -81,4 +82,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     /** Read current metadata without calling credentials, vendor endpoints or the outbox. */
     preflight?(required: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<void>>;
     invoke(required: { context: CallContext; input: unknown; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit }): Promise<Outcome<unknown>>;
+}
+
+export function toolSideEffects({ definition }: { definition: OmToolDefinition }): NonNullable<OmToolDefinition['sideEffects']> {
+    return definition.sideEffects ?? (definition.policy === 'read' ? 'none' : 'external');
 }

@@ -121,7 +121,7 @@ export const browserHandoffRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("request"), tabId, reason: z.enum(["sign_in", "code", "payment", "captcha", "consent", "manual"]),
     instructions: z.string().max(240).optional() }),
   z.strictObject({ op: z.literal("status"), tabId }),
-  z.strictObject({ op: z.literal("resume"), tabId }),   // owner route only
+  z.strictObject({ op: z.literal("resume"), tabId }),   // direct owner or fresh exact owner approval
 ]);
 export type BrowserHandoffRequest = z.infer<typeof browserHandoffRequestSchema>;
 export type BrowserHandoffState = { readonly tabId: string; readonly state: "agent" | "waiting_for_user" | "resumed" };

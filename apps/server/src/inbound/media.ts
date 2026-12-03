@@ -67,14 +67,22 @@ export async function ownerMediaResource(required: MediaInput): Promise<HttpResp
     const input = { context: required.context, assetId: id.value };
     const options = { signal: required.request.signal };
     switch (required.request.method + ' ' + match[2]) {
-        case 'GET content': return content({ ...required, assetId: id.value });
-        case 'POST details': return saveDetails({ ...required, assetId: id.value });
-        case 'POST trash': return replyItem({ outcome: await required.media.trash(input, options) });
-        case 'POST restore': return replyItem({ outcome: await required.media.restore(input, options) });
-        case 'POST purge': return purge({ ...required, assetId: id.value });
+        case mediaActions.content: return content({ ...required, assetId: id.value });
+        case mediaActions.details: return saveDetails({ ...required, assetId: id.value });
+        case mediaActions.trash: return replyItem({ outcome: await required.media.trash(input, options) });
+        case mediaActions.restore: return replyItem({ outcome: await required.media.restore(input, options) });
+        case mediaActions.purge: return purge({ ...required, assetId: id.value });
         default: return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable for media' }) };
     }
 }
 function decodeSegment(required: { segment: string }): string {
     try { return decodeURIComponent(required.segment); } catch { return ''; }
 }
+
+export const mediaActions = {
+    content: 'GET content',
+    details: 'POST details',
+    trash: 'POST trash',
+    restore: 'POST restore',
+    purge: 'POST purge',
+} as const;

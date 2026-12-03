@@ -1,3 +1,4 @@
+import { checkStudioWriteBaseline, studioWriteOccurrences } from '../scripts/studio-tool-parity.mjs';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -98,4 +99,24 @@ it('configured alias and type-only relative feature access fail the real checker
   writeFileSync(join(root,'apps/consumer/src/composition/index.ts'),'import type { Sample } from "@alias/sample"; export type Value = Sample;');
   expect((await checkBoundaries({ root })).failures.some(failure => failure.includes('feature-public-name'))).toBe(true);
  } finally { rmSync(root,{ recursive: true, force: true }); }
+});
+
+it('ratchets direct Studio writes and rejects unknown routes even when the total stays fixed', () => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const source = "request({ method: 'POST', path: '/api/business' }); request({ method: 'GET', path: '/api/read' }); request({ method: 'POST', path: '/api/tools/call' });";
+ const occurrences = studioWriteOccurrences({ file, source });
+ const baseline = { 'POST /api/business': 1 };
+ expect(checkStudioWriteBaseline({ occurrences, baseline })).toEqual([]);
+ expect(checkStudioWriteBaseline({ occurrences: [...occurrences, ...occurrences], baseline })).toHaveLength(1);
+ expect(checkStudioWriteBaseline({ occurrences: studioWriteOccurrences({ file, source: source.replace('business', 'different') }), baseline })).toHaveLength(2);
+ expect(checkStudioWriteBaseline({ occurrences: studioWriteOccurrences({ file, source: "request({ method: verb, path: '/api/business' })" }), baseline: {} })).toEqual([expect.stringContaining('unresolved')]);
+ expect(checkStudioWriteBaseline({ occurrences: [], baseline })).toEqual([expect.stringContaining('Stale')]);
+ expect(checkStudioWriteBaseline({ occurrences: [], baseline: {} })).toEqual([]);
+});
+
+it('keeps credential clears visible and reports direct Studio fetch calls', () => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const source = "addonWrite({ path: '/api/addons/v1/integrations/plugin-secret' }); request({ method: 'READ_POST', path: '/api/tools/call' });";
+ expect(studioWriteOccurrences({ file, source })).toEqual([{ key: 'POST /api/addons/v1/integrations/plugin-secret [values=null]', location: file + ':1' }]);
+ expect(studioWriteOccurrences({ file: 'apps/studio/src/example.ts', source: "window.fetch('/new')" })).toHaveLength(1);
 });

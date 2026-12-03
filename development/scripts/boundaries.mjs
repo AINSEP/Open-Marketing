@@ -1,3 +1,4 @@
+import { checkStudioToolParity } from './studio-tool-parity.mjs';
 import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, dirname, relative, isAbsolute } from 'node:path';
 import ts from 'typescript';
@@ -175,7 +176,7 @@ export async function checkBoundaries({ root = process.cwd() } = {}) {
   const packages = workspacePackages({ root }); const files = sourceFiles({ root });
   const failures = manifestViolations({ packages, root }); const edges = [];
   for (const file of files) { const result = fileEdges({ file, root, packages }); failures.push(...result.failures); edges.push(...result.edges); }
-  failures.push(...graphCycles({ edges }));
+  failures.push(...graphCycles({ edges }), ...checkStudioToolParity({ root }));
   failures.push(...reportingBoundaryViolations({ edges }));
   const graph = await cruise(files.map(file => relative(process.cwd(), resolve(root, file))), { validate: true, tsPreCompilationDeps: true, doNotFollow: { path: 'node_modules|/dist/' }, ruleSet: { forbidden: [{ name: 'no-cycles', severity: 'error', from: {}, to: { circular: true } }] } });
   const output = typeof graph.output === 'string' ? JSON.parse(graph.output) : graph.output;

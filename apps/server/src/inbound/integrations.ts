@@ -20,25 +20,25 @@ export async function handleIntegrationRequest(required: {
     if (!context.success) return denied({ code: 'invalid_input' });
     if (context.data.principal.kind !== 'owner' || context.data.principal.ownerId !== context.data.scope.ownerId) return denied({ code: 'forbidden' });
     switch (required.request.method + ' ' + required.request.path) {
-        case 'POST /api/addons/v1/integrations/token-paste': return pasteToken(required);
-        case 'GET /api/addons/v1/integrations/conversion-settings': return conversionSettings(required);
-        case 'POST /api/addons/v1/integrations/conversion-settings': return setConversionSettings(required);
-        case 'GET /api/addons/v1/integrations/credential-asset': return credentialAsset(required);
-        case 'POST /api/addons/v1/integrations/plugin-secret': return setPluginSecret(required);
-        case 'GET /api/addons/v1/integrations/plugin-secret': return pluginSecretStatus(required);
-        case 'POST /api/addons/v1/integrations/oauth/client': {
+        case integrationRoutes.paste: return pasteToken(required);
+        case integrationRoutes.conversionRead: return conversionSettings(required);
+        case integrationRoutes.conversionWrite: return setConversionSettings(required);
+        case integrationRoutes.asset: return credentialAsset(required);
+        case integrationRoutes.secretWrite: return setPluginSecret(required);
+        case integrationRoutes.secretRead: return pluginSecretStatus(required);
+        case integrationRoutes.client: {
             const body = await readBody(required);
             return respond({ outcome: body.ok ? await required.integrations.setOAuthClient({ context: required.context, request: body.value }, { signal: required.request.signal }) : body });
         }
-        case 'GET /api/addons/v1/integrations': return list(required);
-        case 'POST /api/addons/v1/integrations/token': return token(required);
-        case 'POST /api/addons/v1/integrations/disconnect': return disconnect(required);
-        case 'POST /api/addons/v1/integrations/oauth/start': return startOAuth(required);
-        case 'GET /api/addons/v1/integrations/oauth/status': {
+        case integrationRoutes.list: return list(required);
+        case integrationRoutes.token: return token(required);
+        case integrationRoutes.disconnect: return disconnect(required);
+        case integrationRoutes.start: return startOAuth(required);
+        case integrationRoutes.status: {
             const query = parseBoundary({ schema: oauthStatusQuerySchema, input: required.request.query ?? {} });
             return respond({ outcome: query.ok ? await required.integrations.oauthStatus({ context: required.context, ...query.value }, { signal: required.request.signal }) : query });
         }
-        case 'POST ' + oauthCallbackPath: {
+        case integrationRoutes.callback: {
             const body = await readBody(required);
             return respond({ outcome: body.ok ? await required.integrations.completeOAuth({ context: required.context, response: body.value }, { signal: required.request.signal }) : body });
         }
@@ -153,3 +153,19 @@ async function pasteToken(required: IntegrationInput): Promise<HttpResponse> {
     if (!required.services?.tokenPaste) return respond({ outcome: { ok: false, error: { code: 'unavailable', message: 'Secure token save unavailable', retryable: false } } });
     return respond({ outcome: await required.services.tokenPaste({ context: required.context, request: body.value, signal: required.request.signal }) });
 }
+
+export const integrationRoutes = {
+    paste: 'POST /api/addons/v1/integrations/token-paste',
+    conversionRead: 'GET /api/addons/v1/integrations/conversion-settings',
+    conversionWrite: 'POST /api/addons/v1/integrations/conversion-settings',
+    asset: 'GET /api/addons/v1/integrations/credential-asset',
+    secretWrite: 'POST /api/addons/v1/integrations/plugin-secret',
+    secretRead: 'GET /api/addons/v1/integrations/plugin-secret',
+    client: 'POST /api/addons/v1/integrations/oauth/client',
+    list: 'GET /api/addons/v1/integrations',
+    token: 'POST /api/addons/v1/integrations/token',
+    disconnect: 'POST /api/addons/v1/integrations/disconnect',
+    start: 'POST /api/addons/v1/integrations/oauth/start',
+    status: 'GET /api/addons/v1/integrations/oauth/status',
+    callback: 'POST ' + oauthCallbackPath,
+} as const;

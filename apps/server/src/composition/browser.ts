@@ -1,3 +1,5 @@
+import type { ToolCall } from '@open-marketing/contracts';
+import type { OmTools } from '../om-tools.js';
 /** Browser driver composition: om_owner_settings adapters, backend loading, audit/media adapters and owner routes.
  * Construction is inert: no backend is loaded and no child process starts until a browser tool or route runs. */
 import { createHash } from 'node:crypto';
@@ -223,35 +225,45 @@ export function bindBrowser(required: { db: Db; audit: Pick<AuditService, 'recor
         const { id, label, settings: declared } = loaded.value.descriptor;
         return ok({ value: { pluginId: input.pluginId, id, label, fields: declared.fields, values: stored.value ?? {} } });
     }
-    type Handler = (input: { request: HttpRequest; context: CallContext; options: CallOptions }) => Promise<Outcome<unknown>>;
+    type RouteInput = { request: HttpRequest; context: CallContext; options: CallOptions; tools?: Pick<OmTools, 'dispatch'> };
+    async function dispatchControl(input: RouteInput & { name: string; args: ToolCall['input'] }): Promise<Outcome<unknown>> {
+        if (!input.tools) return localFailure({ message: 'OM tool catalog unavailable' });
+        const operationId = input.request.headers?.['idempotency-key'] ?? required.ids.next({});
+        const result = await input.tools.dispatch({ context: input.context, signal: input.options.signal,
+            call: { name: input.name, input: input.args, operationId } });
+        if (!result.ok) return result;
+        if (result.value.status !== 'completed') return localFailure({ code: 'conflict', message: 'Browser control is pending' });
+        return ok({ value: input.name === 'om_browser_stop' ? undefined : result.value.output });
+    }
+    type Handler = (input: RouteInput) => Promise<Outcome<unknown>>;
     const routes: Readonly<Record<string, Handler>> = {
-        'GET /api/browser/state': input => service.state(input, input.options),
-        'POST /api/browser/stop': input => service.stopAll(input, input.options),
-        'POST /api/browser/resume': input => service.resume(input, input.options),
-        'GET /api/browser/backends': input => plugins?.browserDrivers ? plugins.browserDrivers(input) : Promise.resolve(ok({ value: { items: [] } })),
-        'GET /api/browser/backend': input => backend({ context: input.context, pluginId: input.request.query?.pluginId ?? '' }),
-        'POST /api/browser/sites': async input => {
+        [browserRoutes.state]: input => service.state(input, input.options),
+        [browserRoutes.stop]: input => dispatchControl({ ...input, name: 'om_browser_stop', args: {} }),
+        [browserRoutes.resume]: input => dispatchControl({ ...input, name: 'om_browser_settings', args: { op: 'resume' } }),
+        [browserRoutes.backends]: input => plugins?.browserDrivers ? plugins.browserDrivers(input) : Promise.resolve(ok({ value: { items: [] } })),
+        [browserRoutes.backendRead]: input => backend({ context: input.context, pluginId: input.request.query?.pluginId ?? '' }),
+        [browserRoutes.sites]: async input => {
             const site = await body({ request: input.request, schema: siteBodySchema });
             return site.ok ? service.setSite({ context: input.context, ...site.value }, input.options) : site;
         },
-        'POST /api/browser/backend': async input => {
+        [browserRoutes.backendWrite]: async input => {
             const choice = await body({ request: input.request, schema: backendBodySchema });
             return choice.ok ? chooseBackend({ context: input.context, request: choice.value }) : choice;
         },
         /** Owner take-over (manual handoff) and resume; the service records the tab's controller. */
-        'POST /api/browser/handoff': async input => {
+        [browserRoutes.handoff]: async input => {
             const asked = await body({ request: input.request, schema: handoffBodySchema });
             if (!asked.ok) return asked;
-            const request = asked.value.op === 'resume' ? { op: 'resume' as const, tabId: asked.value.tabId } : { op: 'request' as const, tabId: asked.value.tabId, reason: 'manual' as const };
-            return service.handoff({ context: input.context, request }, input.options);
+            const request: ToolCall['input'] = asked.value.op === 'resume' ? { op: 'resume' as const, tabId: asked.value.tabId } : { op: 'request' as const, tabId: asked.value.tabId, reason: 'manual' as const };
+            return dispatchControl({ ...input, name: 'om_browser_handoff', args: request });
         },
     };
-    function route(input: { request: HttpRequest; context: CallContext }): Promise<Outcome<unknown>> {
+    function route(input: Omit<RouteInput, 'options'>): Promise<Outcome<unknown>> {
         const handler = routes[input.request.method + ' ' + input.request.path];
         return handler ? handler({ ...input, options: { signal: input.request.signal } }) : Promise.resolve(localFailure({ code: 'invalid_input', message: 'Browser route not found' }));
     }
     /** Owner-authenticated ingress only (the owner router calls this after cookie/origin checks). */
-    async function handleRequest(input: { request: HttpRequest; context: CallContext }): Promise<HttpResponse> {
+    async function handleRequest(input: Omit<RouteInput, 'options'>): Promise<HttpResponse> {
         if (input.context.principal.kind !== 'owner') return reply({ outcome: localFailure({ code: 'forbidden', message: 'browser.owner_only' }) });
         return reply({ outcome: await route(input).catch(() => localFailure({ message: 'Browser unavailable' })) });
     }
@@ -264,3 +276,14 @@ export function bindBrowser(required: { db: Db; audit: Pick<AuditService, 'recor
         chooseBackend({ context: input.context, request: { backendPluginId: input.backendPluginId, ...(input.values ? { values: input.values } : {}) } }) } : {}) };
     return { tools, handleRequest, dispose };
 }
+
+export const browserRoutes = {
+    state: 'GET /api/browser/state',
+    stop: 'POST /api/browser/stop',
+    resume: 'POST /api/browser/resume',
+    backends: 'GET /api/browser/backends',
+    backendRead: 'GET /api/browser/backend',
+    sites: 'POST /api/browser/sites',
+    backendWrite: 'POST /api/browser/backend',
+    handoff: 'POST /api/browser/handoff',
+} as const;
