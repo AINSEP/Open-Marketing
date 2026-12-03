@@ -52,7 +52,7 @@ export function Shell(props: ShellProps) {
         {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} reconnectVersion={props.reconnectVersion} /> : shell.marketplaceTarget || ["measure", "settings", "activity", "appearance", "browser"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} watch={props.watch} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">{t('Opening your workspace…')}</p>}
       </div>
     </main>
-    <OMChatPane watch={props.watch} doc={props.doc} storage={props.appearance?.storage} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
+    <OMChatPane watch={props.watch} doc={props.doc} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
   </div></UiKitProvider>;
 }
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */

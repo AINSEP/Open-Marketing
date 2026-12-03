@@ -1,4 +1,4 @@
-import { assistantSettingsSchema, idSchema, pageQuerySchema, type Outcome } from '@open-marketing/contracts';
+import { assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, type Outcome } from '@open-marketing/contracts';
 import { resourceId } from '../om-tool-schema.js';
 import { z } from 'zod';
 import type { OwnerServices } from '../inbound/owner.js';
@@ -8,10 +8,9 @@ import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition } from './service-definition.js';
 
 export function assistantReadDefinitions({ services }: { services: OwnerServices }) {
-    const empty = z.strictObject({});
     return [
-        serviceDefinition({ name: 'om_assistant_settings_get', capability: 'Assistant selection', schema: empty, policy: 'read', ownerRoute: 'assistantSettings', outputSchema: routes.assistantSettings.schema,
-            invoke: async ({ context }) => services.conversations?.settings({ context }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
+        serviceDefinition({ name: 'om_assistant_settings_get', capability: 'Assistant selection and runtime inventory; pass refresh: true to re-detect runtimes', schema: z.strictObject({ refresh: z.boolean().optional() }), policy: 'read', ownerRoute: 'assistantSettings', outputSchema: routes.assistantSettings.schema,
+            invoke: async ({ context, value }) => services.conversations?.settings({ context, ...value }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
         serviceDefinition({ name: 'om_conversations_list', capability: 'Conversation list and history search', schema: pageQuerySchema.extend({ query: z.string().trim().max(200).optional(), limit: z.number().int().min(1).max(10) }), policy: 'read', ownerRoute: 'conversations', outputSchema: routes.conversations.schema,
             invoke: async ({ context, value: query }) => services.conversations?.list({ context, query }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
         serviceDefinition({ name: 'om_conversations_get', capability: 'Conversation history (64 KiB output; reduce limit if exceeded)', schema: pageQuerySchema.extend({ id: resourceId, limit: z.number().int().min(1).max(5) }), policy: 'read', ownerRoute: 'conversation', outputSchema: routes.conversation.schema,
@@ -29,12 +28,26 @@ export function assistantDefinitions({ services }: { services: OwnerServices }) 
     return [
         serviceDefinition({ name: 'om_conversation_rename', capability: 'Rename conversation', policy: 'write', schema: z.strictObject({ conversationId: idSchema, title: z.string().trim().min(1).max(200) }), ownerRoute: 'renameConversation',
             invoke: async ({ context, value }) => services.conversations?.rename({ context, ...value }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
-        serviceDefinition({ name: 'om_conversations_create', capability: 'Create conversation', policy: 'write', schema: z.strictObject({}), ownerRoute: 'createConversation',
-            invoke: async ({ context }) => services.conversations?.create({ context }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
+        serviceDefinition({ name: 'om_conversations_create', capability: 'Create conversation and request that attached Studio open it at turn end', policy: 'write', schema: z.strictObject({}), ownerRoute: 'createConversation',
+            invoke: async ({ context }) => {
+                const created = await services.conversations?.create({ context }) ?? localFailure({ message: 'Conversation storage unavailable' });
+                if (!created.ok || !context.runId) return created;
+                return { ok: true, value: { ...created.value, ...conversationNavigation({ conversationId: created.value.conversationId }) } };
+            } }),
+        serviceDefinition({ name: 'om_conversations_open', capability: 'Request that attached Studio open a scoped conversation at turn end', policy: 'write', sideEffects: 'local', schema: conversationNavigationSchema.pick({ conversationId: true }),
+            invoke: async ({ context, value }) => {
+                if (!services.conversations) return localFailure({ message: 'Conversation storage unavailable' });
+                const found = await services.conversations.store({ context }).get({ id: value.conversationId });
+                return found ? { ok: true, value: conversationNavigation(value) } : localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
+            } }),
         serviceDefinition({ name: 'om_conversations_delete', capability: 'Permanently delete a scoped conversation after its active run stops', policy: 'destructive',
             schema: z.strictObject({ conversationId: resourceId }), ownerRoute: 'deleteConversation', outputSchema: routes.deleteConversation.schema,
             invoke: async ({ context, value }) => services.conversations?.delete({ context, ...value }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
     ];
+}
+
+function conversationNavigation({ conversationId }: { conversationId: string }) {
+    return { navigation: conversationNavigationSchema.parse({ kind: 'open-conversation', conversationId }) };
 }
 
 /** Existing owner services supply history/run control. Cancellation may end the calling run

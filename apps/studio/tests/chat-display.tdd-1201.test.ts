@@ -1,7 +1,14 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, expect, it } from 'vitest';
+import { executePageCapability } from '@jini-ai/agentic';
+import { chatDisplayActionHandle } from '@open-marketing/contracts';
 import { useChatDisplay } from '../src/widgets/om-chat/chat-display.hooks.js';
+import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
+import { createChatDisplay } from '../src/shared/ui/chat-display.js';
+import { createStudioPageDriver } from '../src/features/chat-run/index.js';
+import { testStudio, TestChatProviders } from './support/studio.js';
 
 const key = 'om.chat-display.v1';
 const defaults = { tools: 'collapsed', done: true, thinking: false } as const;
@@ -91,4 +98,33 @@ it('D09 saves the current display when the storage changes', () => {
   act(() => activate({ sections: view.result.current.sections, key: 'done' }));
   view.rerender({ storage: localStorage });
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...defaults, done: false });
+});
+
+it('applies the local action to the mounted dock and restores those choices in the native dialog', async () => {
+  const host = testStudio();
+  const { runtime } = host.props;
+  const display = createChatDisplay({ storage: localStorage });
+  const props = { ...host.props, storage: localStorage, sample: true, available: true, open: true, toggle() {} };
+  const view = render(createElement(OMChatPane, { ...props, display }), { wrapper: TestChatProviders });
+  const page = createStudioPageDriver({ dom: { root: view.container, pages: {} }, runtime, localWriteHandles: new Set(), chatDisplay: display,
+    currentRun: () => ({ runId: 'run', expiresAt: 2000 }), browser: { timers: runtime.timers, reducedMotion: () => true,
+      scroll() {}, highlightClass: 'fixture', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 50 } });
+  try {
+    for (const tools of ['show', 'hidden', 'collapsed', 'show']) {
+      await act(async () => { await executePageCapability({ driver: page.driver, capabilityId: 'page.fill',
+        input: { handle: chatDisplayActionHandle, text: JSON.stringify({ tools, done: false, thinking: true }) } }); });
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ tools, done: false, thinking: true });
+    }
+    view.unmount();
+    render(createElement(OMChatPane, props), { wrapper: TestChatProviders });
+    const open = screen.getByRole('button', { name: 'Chat settings' });
+    fireEvent.click(open);
+    expect(screen.getByRole('radio', { name: 'show' })).toHaveProperty('checked', true);
+    expect(screen.getByRole('switch', { name: 'Done line' })).toHaveProperty('checked', false);
+    expect(screen.getByRole('switch', { name: 'Thinking' })).toHaveProperty('checked', true);
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent permissions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    fireEvent.click(open);
+    expect(screen.getByRole('tab', { name: 'Display' }).getAttribute('aria-selected')).toBe('true');
+  } finally { page.dispose(); host.dispose(); }
 });

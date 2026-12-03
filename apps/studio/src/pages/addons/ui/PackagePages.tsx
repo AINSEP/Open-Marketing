@@ -69,7 +69,7 @@ function PackageRow(props: PackageRowProps) {
   const t = useT();
   const row = usePackageRow(props);
   const description = props.addon.description || t('Additional tools and instructions for the assistant.');
-  return <li className="package-row" data-enabled={props.addon.enabled} aria-label={props.addon.name}>
+  return <li className="package-row" data-enabled={props.addon.enabled} aria-label={props.addon.name} data-agent-selection={row.expanded || props.connectionExpanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
     <span className="package-glyph" aria-hidden="true"><RemixIcon name={props.addon.kind === 'skill' ? 'book-open-line' : 'plug-line'} /></span>
     <button type="button" className="package-detail package-expand" onClick={row.expand} aria-expanded={row.expanded} data-agent-element={'addons-details-' + props.addon.id}>
       <span className="package-name">{props.addon.name} <small>{props.addon.version}</small></span>
@@ -102,7 +102,7 @@ function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspe
   const t = useT();
   const files = props.inspection;
   const modal = usePackageModal();
-  return <div ref={modal.ref} onKeyDown={modal.keyDown}>
+  return <div ref={modal.ref} onKeyDown={modal.keyDown} data-agent-selection="dialog" data-agent-selection-id={files.addon?.id}>
     <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: files.addon!.name })} onClose={files.close} views={[{ id: 'files', label: t('Package files'), custom:
       <div className="package-file-browser">
         <nav aria-label={t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}

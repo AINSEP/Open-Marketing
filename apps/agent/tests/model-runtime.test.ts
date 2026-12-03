@@ -197,6 +197,22 @@ it('includes clearly fenced document text in the current API turn within the bro
     } finally { await f.dispose(); }
 });
 
+it('adds typed Studio identifiers to the provider turn while leaving the saved user prompt intact', async () => {
+    const f = await fixture({ transport: 'memory', calls: [] });
+    const screen = { page: 'media-library', tab: 'library', selection: { kind: 'lightbox', id: 'asset-1' } } as const;
+    const request = { ...run({}), screen };
+    try {
+        await f.runtime.startRun(request);
+        await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'));
+        const user = JSON.parse(f.upstreamRequests[0].body).messages.at(-1);
+        expect(JSON.stringify(user.content)).toContain('Studio screen context');
+        expect(JSON.stringify(user.content)).toContain('activeTab');
+        expect(JSON.stringify(user.content)).toContain('asset-1');
+        expect(request.prompt).toBe('Find my campaign');
+        expect(JSON.stringify(f.published)).not.toContain('asset-1');
+    } finally { await f.dispose(); }
+});
+
 it('rejects expired, revoked, misbound, missing-token and sandbox-only grants without egress', async () => {
     const f = await fixture({ transport: 'memory' });
     try {

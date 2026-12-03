@@ -12,7 +12,7 @@ const tools = {
     'GET /api/conversations': 'om_conversations_list', 'POST /api/conversations': 'om_conversations_create',
     'GET /api/conversations/:id': 'om_conversations_get', 'DELETE /api/conversations/:id': 'om_conversations_delete',
     'POST /api/conversations/:id/rename': 'om_conversation_rename', 'GET /api/runs/:id/events': 'om_runs_events', 'POST /api/runs/:id/cancel': 'om_runs_cancel',
-    'GET /api/assistant/settings [saved]': 'om_assistant_settings_get', 'POST /api/assistant/settings': 'om_assistant_settings_set',
+    'GET /api/assistant/settings [saved]': 'om_assistant_settings_get', 'GET /api/assistant/settings [refresh=true]': 'om_assistant_settings_get', 'POST /api/assistant/settings': 'om_assistant_settings_set',
     'GET /api/workspace/language': 'om_workspace_language_get', 'POST /api/workspace/language': 'om_workspace_language_set',
     'GET /api/dev/events': 'om_dev_events_list', 'GET /api/media': 'om_media_list',
     'POST /api/media/:id/details': 'om_media_update_details', 'POST /api/media/:id/trash': 'om_media_trash',

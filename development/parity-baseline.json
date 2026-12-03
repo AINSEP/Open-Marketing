@@ -1,6 +1,5 @@
 {
   "GET /api/assistant/cli-launches": "O1-cli-launches",
-  "GET /api/assistant/settings [refresh=true]": "103",
   "GET /api/browser/backend": "O1-browser-backend-detail",
   "GET /api/browser/backends": "O1-browser-backends",
   "GET /api/browser/state": "O1-browser-state",

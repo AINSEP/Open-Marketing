@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef } from 'react';
 import { z } from 'zod';
-import { canonicalizeArguments, studioScreenSchema, watchMessageSchema, type ConfirmationCard, type StudioScreen, type ToolCall, type WatchMessage } from '@open-marketing/contracts';
+import { canonicalizeArguments, watchMessageSchema, type ConfirmationCard, type StudioScreen, type ToolCall, type WatchMessage } from '@open-marketing/contracts';
 import { agentHandleSegment, resolveHandleSelector } from '@jini-ai/core/agent-handles';
 import { usePortSnapshot } from '../../../shared/ui/index.js';
 import { pageTabHandle } from '../../../shared/ui/page-tab-handles.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import type { createStudioPageDriver } from './page-actions.js';
+import { createScreenContext } from './screen-context.js';
 
 export const watchPreferences = ['auto', 'watch', 'background'] as const;
 type Preference = typeof watchPreferences[number];
@@ -71,10 +72,7 @@ export function createWatchMode(required: {
     update({ status, card: null, destination: undefined });
   }
   const foreground = () => doc.visibilityState === 'visible' && doc.hasFocus();
-  const screen = () => studioScreenSchema.safeParse({
-    page: root.querySelector('[data-agent-page]')?.getAttribute('data-agent-page'),
-    tab: root.querySelector('[data-agent-page] [role="tab"][aria-selected="true"]')?.getAttribute('data-tab-id') ?? undefined,
-  }).data;
+  const { read: screen, dispose: disposeScreen } = createScreenContext({ root });
   function onView({ call }: { call: ToolCall }): boolean {
     const binding = bindingFor(call);
     const current = screen();
@@ -269,7 +267,7 @@ export function createWatchMode(required: {
       if (sequence?.call.operationId === operationId) stop({ status });
     },
     dispose() {
-      stop({}); observer.disconnect(); surfaces.clear();
+      stop({}); observer.disconnect(); surfaces.clear(); disposeScreen();
       doc.removeEventListener('pointerdown', interrupted, true); doc.removeEventListener('keydown', interrupted, true);
       doc.removeEventListener('input', userInput, true);
       doc.defaultView?.removeEventListener('blur', lostFocus);

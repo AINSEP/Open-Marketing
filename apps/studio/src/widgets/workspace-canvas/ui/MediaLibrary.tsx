@@ -50,8 +50,8 @@ function MediaGrid({ page, rows, total, more, scope }: { page: MediaLibraryModel
 function renderCard(row: MediaRow) { return <MediaCard key={row.item.id} row={row} />; }
 function MediaCard({ row }: { row: MediaRow }) {
   const t = useT();
-  return <li className="media-card">
-    <button type="button" className="media-thumb" onClick={row.open} aria-label={t('View {title}', { title: row.item.title })} data-agent-element={'media-open-' + agentHandleSegment({ value: row.item.id })}><img src={row.url} alt={row.item.alt} loading="lazy" /></button>
+  return <li className="media-card" data-agent-selection="row" data-agent-selection-id={row.item.id}>
+    <button type="button" className="media-thumb" onClick={row.open} aria-label={t('View {title}', { title: row.item.title })} data-agent-media-preview={row.item.id} data-agent-element={'media-open-' + agentHandleSegment({ value: row.item.id })}><img src={row.url} alt={row.item.alt} loading="lazy" /></button>
     <div className="media-card-body">
       <span className="media-title">{row.item.title}</span>
       <small className="muted">{row.facts}</small>
@@ -75,12 +75,15 @@ function MediaViewer({ page }: { page: MediaLibraryModel }) {
   const t = useT();
   const row = page.viewer.row;
   return <Lightbox useLightboxHook={useLocalizedMediaLightbox} labels={{ close: t("Close preview"), previous: t("Previous"), next: t("Next") }} open={row !== null} title={row?.item.title ?? ''} onClose={page.viewer.close} index={page.viewer.index} count={page.viewer.count} onNavigate={page.viewer.navigate}
+    partAttrs={{ dialog: { 'data-agent-selection': 'lightbox', 'data-agent-selection-id': row?.item.id ?? '' },
+      previous: { 'data-agent-element': 'media-preview-previous', 'data-agent-lightbox-step': 'previous' },
+      next: { 'data-agent-element': 'media-preview-next', 'data-agent-lightbox-step': 'next' } }}
     actions={row && <div className="media-viewer-actions"><span>{row.facts}</span><MediaActions row={row} /></div>}>
     {row && <img src={row.url} alt={row.item.alt} />}
   </Lightbox>;
 }
-function MediaDialog({ title, dialog, children }: { title: string; dialog: ReturnType<typeof useModalDialog>; children: ReactNode }) {
-  return <dialog ref={dialog.ref} className="media-dialog" aria-label={title} onCancel={dialog.cancel}>
+function MediaDialog({ title, dialog, children, selectionId }: { title: string; dialog: ReturnType<typeof useModalDialog>; children: ReactNode; selectionId?: string }) {
+  return <dialog ref={dialog.ref} className="media-dialog" aria-label={title} onCancel={dialog.cancel} data-agent-selection={selectionId ? 'dialog' : undefined} data-agent-selection-id={selectionId}>
     <h2>{title}</h2>
     {children}
   </dialog>;
@@ -88,7 +91,7 @@ function MediaDialog({ title, dialog, children }: { title: string; dialog: Retur
 function MediaEditor({ page }: { page: MediaLibraryModel }) {
   const t = useT();
   const { editor } = page;
-  return <MediaDialog title={t("Edit details")} dialog={editor.dialog}>
+  return <MediaDialog title={t("Edit details")} dialog={editor.dialog} selectionId={editor.item?.id}>
     <form className="media-form" onSubmit={editor.submit}>
       <label>{t("Title")}<input name="title" required value={editor.details.title} onChange={editor.change} data-agent-element="media-edit-title" /></label>
       <label>{t("Alt text")}<input name="alt" value={editor.details.alt} onChange={editor.change} data-agent-element="media-edit-alt" /></label>

@@ -39,12 +39,12 @@ const topicTools: Record<z.infer<typeof topicId>, readonly string[]> = {
     integrations: ['integrations_list', 'integrations_oauth_start', 'integrations_oauth_status', 'integrations_disconnect', 'om_mail_provider_get', 'om_mail_provider_set', 'om_message_connections', 'om_message_preview', 'om_message_send'],
     addons: ['addons_list', 'addons_install', 'addons_set_enabled', 'addons_uninstall', 'om_chart_providers_list'],
     safety: ['om_safety_status', 'om_halt_account', 'om_allowance_get', 'om_approvals_list', 'om_approvals_get'],
-    settings: ['om_assistant_settings_get', 'om_assistant_settings_set', 'om_allowance_get', 'om_allowance_set', 'om_workspace_language_get', 'om_workspace_language_set', 'om_dev_events_list', 'page.navigate', 'page.find_elements', 'page.select_option', 'page.click'],
+    settings: ['om_assistant_settings_get', 'om_assistant_settings_set', 'om_allowance_get', 'om_allowance_set', 'om_workspace_language_get', 'om_workspace_language_set', 'om_dev_events_list', 'page.navigate', 'page.find_elements', 'page.select_option', 'page.click', 'page.fill'],
     'build-agent-plugin': ['addons_install', 'addons_set_enabled'],
     browser: ['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings'],
     marketplace: ['addons_list', 'addons_install'],
     activity: ['om_leads_list', 'om_leads_get', 'om_leads_history', 'om_leads_set_stage', 'om_alerts_list', 'om_alerts_acknowledge'],
-    conversations: ['om_conversations_list', 'om_conversations_get', 'om_conversations_create', 'om_conversation_rename', 'om_conversations_delete'],
+    conversations: ['om_conversations_list', 'om_conversations_get', 'om_conversations_create', 'om_conversations_open', 'om_conversation_rename', 'om_conversations_delete'],
 };
 const factReads: Partial<Record<z.infer<typeof topicId>, readonly string[]>> = {
     workspaces: ['om_workspace_current'], creative: ['om_allowance_get'], settings: ['om_allowance_get'],

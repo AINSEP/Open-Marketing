@@ -129,8 +129,12 @@ export const excludedAgentPluginLimit = 100;
 export const excludedAgentPluginIdsSchema = idSchema.array().max(excludedAgentPluginLimit);
 /** Studio identifiers are conversational hints. The server never uses them as authority. */
 export const studioScreenSchema = z.strictObject({ page: studioNavigationTargetSchema, tab: idSchema.optional(),
- assetId: idSchema.optional(), brandRevision: epochSchema.optional() });
+ activeTab: idSchema.optional(), assetId: idSchema.optional(), brandRevision: epochSchema.optional(),
+ selection: z.strictObject({ kind: z.enum(['lightbox', 'addon', 'dialog', 'row']), id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.:@-]*$/) }).optional() });
 export type StudioScreen = z.infer<typeof studioScreenSchema>;
+export const conversationNavigationSchema = z.strictObject({ kind: z.literal('open-conversation'), conversationId: idSchema });
+export const chatDisplayActionHandle = 'chat-display-set';
+export const chatDisplaySchema = z.strictObject({ tools: z.enum(['show', 'collapsed', 'hidden']), done: z.boolean(), thinking: z.boolean() });
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
 export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ error: promptError }).max(maxPromptBytes, promptError)
  .pipe(z.string().refine(value => value.trim().length > 0 && new TextEncoder().encode(value).length <= maxPromptBytes, promptError)),

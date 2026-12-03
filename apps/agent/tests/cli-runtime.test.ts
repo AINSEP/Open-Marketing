@@ -18,7 +18,10 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
  it('accepts canonical lifecycle start/chunk envelopes without cancelling the CLI', async () => {
   const f = await cliFixture({ adapter });
   try {
-   await f.runtime.startRun(f.request); await f.entered;
+   const screen = { page: 'media-library', activeTab: 'library', selection: { kind: 'lightbox', id: 'asset-1' } } as const;
+   await f.runtime.startRun({ ...f.request, screen }); await f.entered;
+   expect(f.prompts[0]).toContain('user: ' + f.request.prompt + '\n\nStudio screen context');
+   expect(f.prompts[0]).toContain(JSON.stringify(screen));
    await f.emitNative({ event: 'stderr', data: { chunk: 'Private native diagnostic, never an OM failure by itself.' } });
    await f.emitNative({ event: 'stdout', data: { chunk: 'Native protocol bytes' } });
    expect(f.stopped).toEqual([]);

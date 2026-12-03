@@ -3,7 +3,10 @@ import { createElement } from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { buildFormSurface } from '@jini-ai/ui/mcp-ui/surfaces';
+import { executePageCapability } from '@jini-ai/agentic';
+import { chatDisplayActionHandle } from '@open-marketing/contracts';
 import { bindPageActions, checkedFrontendFrame, createStudioPageDriver } from '../src/features/chat-run/index.js';
+import { createChatDisplay } from '../src/shared/ui/chat-display.js';
 import { testRuntime } from './support/runtime.js';
 
 afterEach(cleanup);
@@ -28,11 +31,12 @@ function page() {
   const root = container.querySelector('main')!;
   const output = screen.getByLabelText('Preview state');
   screen.getByRole('button', { name: 'Preview' }).addEventListener('click', () => { output.textContent = String(Number(output.textContent) + 1); });
+  const chatDisplay = createChatDisplay({ storage: null });
   const binding = createStudioPageDriver({
     dom: { root, pages: { preferences: { label: 'Preferences', navigate: () => { moved.push('preferences'); } } } },
     browser: { reducedMotion: () => true, scroll: ({ element, options }) => { scrolled.push({ id: element.id, options }); },
       timers: host.runtime.timers, highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 120 },
-    runtime: host.runtime, currentRun: () => run, localWriteHandles: new Set(['draft', 'filter', 'counter', 'secret', 'shared', 'approval-card-one', 'approve', 'chat', 'surface']),
+    runtime: host.runtime, currentRun: () => run, chatDisplay, localWriteHandles: new Set(['draft', 'filter', 'counter', 'secret', 'shared', 'approval-card-one', 'approve', 'chat', 'surface']),
   });
   return { ...binding, host, root, output, moved, scrolled, current: () => run,
     bind({ next }: { next: typeof run }) { run = next; }, draft: screen.getByRole<HTMLInputElement>('textbox', { name: 'Local draft' }) };
@@ -44,6 +48,28 @@ it('lists the advertised page and navigates through its declared callback', asyn
     expect(await f.driver.listPages({})).toEqual([{ id: 'preferences', label: 'Preferences' }]);
     await f.driver.navigate({ page: 'preferences' });
     expect(f.moved).toEqual(['preferences']);
+  } finally { f.dispose(); }
+});
+
+it('admits the exact typed display action only while a live dock is available', async () => {
+  const f = page();
+  const dock = document.createElement('aside'); dock.id = 'om-chat'; f.root.append(dock);
+  dock.innerHTML = '<button type="button" data-agent-element="permissions">Permissions</button><textarea data-agent-element="chat"></textarea>';
+  const setDisplay = ({ text }: { text: string }) => executePageCapability({ driver: f.driver, capabilityId: 'page.fill', input: { handle: chatDisplayActionHandle, text } });
+  const text = '{"tools":"hidden","done":false,"thinking":true}';
+  try {
+    for (const invalid of ['{}', '{"tools":"all","done":false,"thinking":true}', text.replace('false', '"false"'), text.replace('}', ',"permissions":true}')])
+      await expect(setDisplay({ text: invalid })).rejects.toThrow();
+    await expect(setDisplay({ text })).resolves.toMatchObject({ filled: chatDisplayActionHandle, targetChanged: true });
+    await expect(f.driver.click({ handle: 'permissions' })).rejects.toThrow(unavailable);
+    await expect(f.driver.fill({ handle: 'chat', text })).rejects.toThrow(unavailable);
+    await expect(f.driver.click({ handle: chatDisplayActionHandle })).rejects.toThrow();
+    const duplicate = document.createElement('button'); duplicate.dataset.agentElement = chatDisplayActionHandle; f.root.append(duplicate);
+    await expect(setDisplay({ text })).rejects.toThrow('Chat display is unavailable'); duplicate.remove();
+    dock.hidden = true; await expect(setDisplay({ text })).rejects.toThrow('Chat display is unavailable'); dock.hidden = false;
+    f.root.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true" data-agent-private></div>');
+    await expect(setDisplay({ text })).rejects.toThrow('Chat display is unavailable');
+    f.bind({ next: null }); await expect(setDisplay({ text })).rejects.toThrow(noRun);
   } finally { f.dispose(); }
 });
 

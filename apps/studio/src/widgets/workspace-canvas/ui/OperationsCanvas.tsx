@@ -39,22 +39,22 @@ export function OperationsCanvas(props: { readonly model: OperationsModel; reado
 }
 function ReportCard(props: { readonly item: ReportView }): ReactElement {
   const t = useT();
-  return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body"><span className="row-status">{props.item.sourceText}</span><h3>{props.item.title}</h3><p>{props.item.period}</p>
+  return <article className="canvas-card" aria-label={props.item.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={props.item.id}><div className="canvas-card-body"><span className="row-status">{props.item.sourceText}</span><h3>{props.item.title}</h3><p>{props.item.period}</p>
     <dl className="domain-facts"><div><dt>{t("CAC")}</dt><dd>{props.item.cacText}</dd></div></dl>{props.item.cacReason && <p>{props.item.cacReason}</p>}
     <details open><summary>{t("Freshness, gaps and restatement")}</summary><p>{props.item.freshness}</p><ul className="domain-evidence">{renderGaps({ gaps: props.item.gaps })}</ul><p>{props.item.restatementText}</p><code>{props.item.id}</code>{props.item.restates && <a href="#activity">{t("Inspect restatement activity")}</a>}</details>
   </div></article>;
 }
 function ConnectionCard(props: { readonly item: OperationsModel["connections"][number] }): ReactElement {
   const t = useT();
-  return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body"><span className="row-status">{t(connectionStatuses[props.item.status])}</span><h3>{props.item.title}</h3><p>{props.item.scope}</p><p>{props.item.recovery}</p><a href="#plugins">{t("Inspect required plugins")}</a></div></article>;
+  return <article className="canvas-card" aria-label={props.item.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={props.item.id}><div className="canvas-card-body"><span className="row-status">{t(connectionStatuses[props.item.status])}</span><h3>{props.item.title}</h3><p>{props.item.scope}</p><p>{props.item.recovery}</p><a href="#plugins">{t("Inspect required plugins")}</a></div></article>;
 }
 function PluginCard(props: { readonly item: OperationsModel["plugins"][number] }): ReactElement {
   const t = useT();
-  return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body"><span className="row-status">{t(pluginStatuses[props.item.status])}</span><h3>{props.item.title}</h3><p>{t('Version {version}', { version: props.item.version })}</p><p>{props.item.authority}</p><p>{props.item.recovery}</p><a href="#connections">{t("Inspect account connection")}</a></div></article>;
+  return <article className="canvas-card" aria-label={props.item.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={props.item.id}><div className="canvas-card-body"><span className="row-status">{t(pluginStatuses[props.item.status])}</span><h3>{props.item.title}</h3><p>{t('Version {version}', { version: props.item.version })}</p><p>{props.item.authority}</p><p>{props.item.recovery}</p><a href="#connections">{t("Inspect account connection")}</a></div></article>;
 }
 function ActivityCard(props: { readonly item: OperationsModel["activity"][number] }): ReactElement {
   const t = useT();
-  return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body"><span className="row-status">{t(activityStatuses[props.item.status])}</span><h3>{props.item.title}</h3><p>{props.item.detail}</p>
+  return <article className="canvas-card" aria-label={props.item.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={props.item.operationId}><div className="canvas-card-body"><span className="row-status">{t(activityStatuses[props.item.status])}</span><h3>{props.item.title}</h3><p>{props.item.detail}</p>
     <details open><summary>{t("Operation, job and audit evidence")}</summary><code>{t('Operation: {id}', { id: props.item.operationId })}</code><code>{t('Job: {id}', { id: props.item.jobId ?? t("No job evidence supplied") })}</code><code>{t('Audit: {id}', { id: props.item.auditId ?? t("No audit evidence supplied") })}</code></details>
   </div></article>;
 }

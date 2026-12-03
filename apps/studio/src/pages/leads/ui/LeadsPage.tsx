@@ -27,7 +27,7 @@ function LeadRow(props: LeadRowProps) {
   const t = useT();
   const campaign = props.lead.attribution.campaign;
   const label = t("{source}: {reference}", { source: t(sourceKinds[props.lead.source.kind]), reference: props.lead.source.ref });
-  return <li {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: props.lead.leadId }) }, { label, role: 'region' })}>
+  return <li tabIndex={0} data-agent-selection="row" data-agent-selection-id={props.lead.leadId} {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: props.lead.leadId }) }, { label, role: 'region' })}>
     <p><strong>{label}</strong></p>
     <p>{campaign ? <>{campaign.pluginId} / {campaign.accountId} / {campaign.vendorCampaignId}</> : t('Unattributed')}</p>
     <label>{t('Stage for {reference}', { reference: props.lead.source.ref })}

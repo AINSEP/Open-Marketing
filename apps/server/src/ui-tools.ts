@@ -6,7 +6,7 @@ import { createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jin
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema, toolDescriptorSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, idSchema, parseBoundary, surfaceAcknowledgementSchema, toolDescriptorSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { localFailure } from './composition/local-auth.js';
@@ -122,7 +122,8 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 if (!result.ok) return result;
                 return checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId ?? '' });
             } }),
-        ...PAGE_CAPABILITIES.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description, description: capability.description,
+        ...PAGE_CAPABILITIES.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
+            description: capability.description + (capability.id === 'page.fill' ? ` In an open Studio chat, handle ${chatDisplayActionHandle} sets device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean).` : ''),
             revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || capability.id === 'page.highlight' || capability.id === 'page.scroll_to' ? 'local' : 'none',
             inputSchema: toolDescriptorSchema.shape.inputSchema.parse(capability.inputSchema),
             unavailableReason: !required.frontend ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
