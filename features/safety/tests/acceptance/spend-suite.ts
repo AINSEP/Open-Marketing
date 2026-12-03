@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSafetyService, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemoryPlatformLimitEvidence } from "../../index.js";
 import { approve, capEvidence, capSettings, approver, context, createHarness, NOW, otherContext, spendRequest, unwrap } from "../fixtures.js";
 import type { EffectRequest, FrozenDispatchRequest, PlatformLimitEvidence } from "../../index.js";
+const currentRoom = { minorUnits: 600, currency: "USD" };
 /** Exact authorization and financial authority are independent across both repositories. */
 export function spendSuite(required: { backend: "memory" | "sql" }) {
  describe(`${required.backend} exact spend acceptance`, () => {
@@ -109,6 +110,64 @@ export function spendSuite(required: { backend: "memory" | "sql" }) {
    const service = harness.service({ evidence: [evidence] });
    expect((await service.authorizeDispatch({ context, request: frozen })).ok).toBe(false);
    harness.close();
+  });
+  it.each([
+   { amount: 800, held: 0, reserved: 0, calls: 0 },
+   { amount: 600, held: 0, reserved: 600, calls: 1 },
+   { amount: 400, held: 250, reserved: 250, calls: 0 },
+  ])("checks exposure of $amount against room of 600 with $held already held", async ({ amount, held, reserved, calls }) => {
+   const harness = createHarness(required);
+   try {
+    const request = spendRequest({ amount });
+    const separate = held > 0 ? spendRequest({ operationId: "separate-hold", amount: held }) : null;
+    const requests = separate ? [request, separate] : [request];
+    const review = harness.service({ requests });
+    const frozen = await approve({ harness, service: review, request });
+    const evidence = { ...capEvidence({ request }), amount: currentRoom };
+    const service = harness.service({ requests, evidence: [evidence] });
+    if (separate) {
+     const hold = await approve({ harness, service: review, request: separate });
+     unwrap({ outcome: await service.authorizeDispatch({ context, request: hold }) });
+    }
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: "sent" }));
+    const result = await service.withDispatch({ context, request: frozen, dispatch });
+    expect(result).toMatchObject(calls ? { ok: true, value: "sent" } : { ok: false, error: { code: "limit_exceeded" } });
+    expect(dispatch).toHaveBeenCalledTimes(calls);
+    expect(await harness.repo.snapshot({ context, accountId: "account" })).toMatchObject({ ok: true, value: { reserved: { minorUnits: reserved } } });
+   } finally { harness.close(); }
+  });
+  it("refuses replay of an 800 reservation against current room of 600 and retains the hold", async () => {
+   const harness = createHarness(required);
+   try {
+    const request = spendRequest({ amount: 800 });
+    const review = harness.service({ requests: [request] });
+    const frozen = await approve({ harness, service: review, request });
+    unwrap({ outcome: await review.authorizeDispatch({ context, request: frozen }) });
+    const evidence = { ...capEvidence({ request }), amount: currentRoom };
+    const service = harness.service({ requests: [request], evidence: [evidence] });
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: "sent" }));
+    expect(await service.withDispatch({ context, request: frozen, dispatch })).toMatchObject({ ok: false, error: { code: "limit_exceeded" } });
+    expect(dispatch).toHaveBeenCalledTimes(0);
+    expect(await harness.repo.snapshot({ context, accountId: "account" })).toMatchObject({ ok: true, value: { reserved: { minorUnits: 800 } } });
+   } finally { harness.close(); }
+  });
+  it.each([
+   { observedAt: NOW + 1_000, expiresAt: NOW + 30_000 },
+   { observedAt: NOW - 45_000, expiresAt: NOW + 15_000 },
+  ])("replays a fitting hold once with expiry $expiresAt", async ({ observedAt, expiresAt }) => {
+   const harness = createHarness(required);
+   try {
+    const request = spendRequest();
+    const review = harness.service();
+    const frozen = await approve({ harness, service: review, request });
+    const original = unwrap({ outcome: await review.authorizeDispatch({ context, request: frozen }) });
+    harness.time.setNow({ now: NOW + 1_000 });
+    const evidence = { ...capEvidence({ request, now: observedAt }), amount: currentRoom };
+    const service = harness.service({ requests: [request], evidence: [evidence] });
+    const result = await service.withDispatch({ context, request: frozen, dispatch: async ({ permit, request }) => ({ ok: true, value: { permit, request } }) });
+    expect(result).toEqual({ ok: true, value: { permit: { ...original, expiresAt }, request: frozen } });
+    expect(await harness.repo.snapshot({ context, accountId: "account" })).toMatchObject({ ok: true, value: { reserved: { minorUnits: 600 } } });
+   } finally { harness.close(); }
   });
   it("missing cap, revoked confirmation, or policy change prevents dispatch", async () => {
    const harness = createHarness(required);

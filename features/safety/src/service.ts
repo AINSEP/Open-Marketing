@@ -64,7 +64,9 @@ async function dispatchAdmission(required: { runtime: Runtime; context: CallCont
  if (!evidence.ok) return evidence;
  if (!evidenceSchema.safeParse(evidence.value).success) return failure({ message: "Invalid platform cap evidence" });
  if (!evidenceMatches({ runtime: required.runtime, request: required.request, evidence: evidence.value, now })) return failure({ message: "Missing, stale, incomparable or insufficient cap evidence" });
- return success({ value: { maximum: envelope.requiredLimit.amount, window: evidence.value.window, expiresAt: Math.min(expiresAt, evidence.value.window.end, evidence.value.observedAt + (required.runtime.options.evidenceMaxAgeMs ?? 60_000)) } });
+ const reviewed = envelope.requiredLimit.amount;
+ const maximum = { ...reviewed, minorUnits: Math.min(reviewed.minorUnits, evidence.value.amount.minorUnits) };
+ return success({ value: { maximum, window: evidence.value.window, expiresAt: Math.min(expiresAt, evidence.value.window.end, evidence.value.observedAt + (required.runtime.options.evidenceMaxAgeMs ?? 60_000)) } });
 }
 /** Compare cap DTOs without treating approval as platform proof. @complexity O(1). */
 function evidenceMatches(required: { runtime: Runtime; request: EffectRequest; evidence: import("./types.js").PlatformLimitEvidence; now: number }): boolean {
