@@ -347,7 +347,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         if (!input.plugin.files.includes(capabilityPath)) {
             if (input.metadata.hostedMcp === true) return { admitted: input.metadata.admitted === true, capabilities: [] };
             const modelOnly = Array.isArray(provides) && provides.length === 1 && provides[0] === 'model';
-            return { admitted: modelOnly, capabilities: [] };
+            // Browser backends contribute no catalog capabilities; their declaration is parsed again by the loader.
+            const browserOnly = Array.isArray(input.metadata.browserDrivers) && input.metadata.admitted === true;
+            return { admitted: modelOnly || browserOnly, capabilities: [] };
         }
         return parseAgentCapabilities({ bytes: await credentialFile({ plugin: input.plugin, path: capabilityPath, maxBytes: 65536 }) });
     }

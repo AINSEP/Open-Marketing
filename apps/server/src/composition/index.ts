@@ -30,6 +30,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { createAssistantRuns, type AssistantDatabase, type AssistantRuns } from '../runs.js';
 import { createConversations } from '../conversations.js';
 import { bindOwnerLanguage } from '../owner-language.js';
+import { bindBrowser } from './browser.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
 import { readModelProviders, selectedModel } from '../model-providers.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../inbound/model.js';
@@ -113,7 +114,7 @@ export interface ServerBootIo extends HttpEffects {
 }
 /** Explicit owned lifecycle returned after successful boot. stop is idempotent and closes SQLite last. */
 export interface BootedServer { readonly studioUrl: string; stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; stopped?: Promise<Outcome<void>> }
+interface BootResources { recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }): void {
@@ -157,6 +158,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     if (!agent.ok) result = agent;
     const workers = await stopService({ service: required.resources.workers, message: 'Worker cleanup failed' });
     if (!workers.ok) result = workers;
+    await required.resources.browser?.dispose().catch(() => undefined);
     try {
         const addons = await required.resources.addons?.dispose();
         if (addons && !addons.ok) result = addons;
@@ -398,6 +400,9 @@ export async function bootServer(required: {
             unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         publicServices.webhooks = (input, options) => pluginBackends?.ingestWebhook(input, options)
             ?? Promise.resolve(localFailure({ code: 'not_implemented', message: 'Webhook unavailable' }));
+        resources.browser = bindBrowser({ db: campaignDb, audit, media, ids: required.ids, stateRoot: config.value.stateRoot, env: required.env, plugins: pluginBackends });
+        services.browser = resources.browser.tools;
+        services.handleBrowserRequest = resources.browser.handleRequest;
         const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads });
         services.reporting = reporting;
         const membership = observedCampaignMembership({ metrics: reporting.repo, accounts: services.accountBindings!, state: i => resources.addons?.agentPluginState(i) ?? Promise.resolve(null) });

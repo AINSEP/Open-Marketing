@@ -6,8 +6,8 @@ import { timeWindowSchema } from '@open-marketing/contracts';
 import { createMailAdapterContext, createMailProviderRegistry } from '@jini-ai/platform/mail';
 import type { MailProviderModule, MailerSendResult } from '@jini-ai/platform/mail';
 import { fetchTextWithTimeout } from '@jini-ai/platform/fetch-with-timeout';
-import { appErrorSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema } from '@open-marketing/contracts';
-import type { AddonKind, Page, PageQuery, CampaignDeploymentRequired, CallableCapabilityId, CapabilityInput, CapabilityOutput, CapabilityEnvelope, PluginCapabilitiesFactory, PluginToolsFactory, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilityDependencies, PluginCapability, CallContext, CallOptions, ClockPort, HaltStopPermit, IdPort, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
+import { appErrorSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, browserManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema } from '@open-marketing/contracts';
+import type { BrowserDriverDescriptor, AddonKind, Page, PageQuery, CampaignDeploymentRequired, CallableCapabilityId, CapabilityInput, CapabilityOutput, CapabilityEnvelope, PluginCapabilitiesFactory, PluginToolsFactory, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilityDependencies, PluginCapability, CallContext, CallOptions, ClockPort, HaltStopPermit, IdPort, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { digestArguments, effectRequestSchema } from '@open-marketing/safety';
 import type { AccountDispatchLockPort, SafetyRepoPort, SafetyService } from '@open-marketing/safety';
 import type { CampaignConstituent, ConfirmationExchangePort, DispatchPermit, EffectRequest, FrozenDispatchRequest } from '@open-marketing/safety';
@@ -121,6 +121,9 @@ export function bindAgentPluginBackends(required: Dependencies) {
         /** Send through the selected installed module; reserve must recheck notification consent.
          * @example backends.mail({ context, pluginId, request: { connectionId, idempotencyKey, message, reserve } }); */
         mail: (input: MailInvocation) => mail({ dependencies: required, ...input }),
+        /** Load one declared browser backend factory; the caller owns construction, caching and disposal.
+         * @example backends.browserDriver({ context, pluginId: 'ainsep-browser' }); */
+        browserDriver: (input: { context: CallContext; pluginId: string }) => browserDriverModule({ dependencies: required, ...input }),
         /** Signed public callbacks only increase suppression; they are accepted in every mode. */
         ingestWebhook: (input: WebhookInvocation, options?: CallOptions) => ingestWebhook({ dependencies: required, ...input }, options),
         async definitions({ context }: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> {
@@ -450,7 +453,7 @@ async function executeCapability(required: Execution): Promise<Outcome<unknown>>
 
 // Keys the host owns or reads itself.
 const hostOwned = new Set(['admitted', 'enabled', 'version', 'capabilities', 'credentialCards', 'credentialAssets', 'servers', 'provides',
-    'campaignFixture', 'mailAdapters', 'modelProvider']);
+    'campaignFixture', 'mailAdapters', 'modelProvider', 'browserDrivers']);
 
 /** Share opaque install options across tool and mail contexts; host declarations stay private.
  * @complexity O(k) metadata keys, no I/O or credentials. */
@@ -490,6 +493,25 @@ async function mailProvider(required: { dependencies: Dependencies; context: Cal
     if (!registry.contribute({ definition: { id: descriptor.id, provider, label: descriptor.label }, pluginId: required.pluginId })) return localFailure({ code: 'not_implemented', message: 'Mail provider registration refused' });
     if (descriptor.feedback !== provider.capabilities.feedback || JSON.stringify(descriptor.credentialKeys) !== JSON.stringify(provider.credentialKeys)) return localFailure({ code: 'not_implemented', message: 'Mail provider declaration mismatch' });
     return { ok: true, value: { state, provider: registry.get({ id: descriptor.id })!.provider } };
+}
+
+export type BrowserDriverModule = { revision: string; descriptor: BrowserDriverDescriptor; create: (required: Record<string, unknown>, optional?: Record<string, unknown>) => unknown };
+/** Resolve the plugin's first browser backend declaration like mailProvider: lifecycle, executable revision, contained module.
+ * The plugin is never registered for MCP federation; its factory receives only host ports.
+ * @complexity One module load; <=4 descriptors. */
+async function browserDriverModule(required: { dependencies: Dependencies; context: CallContext; pluginId: string }): Promise<Outcome<BrowserDriverModule>> {
+    const loaded = await required.dependencies.state({ context: required.context, pluginId: required.pluginId });
+    if (!loaded?.enabled || !loaded.admitted || !loaded.entryUrl) return localFailure({ code: 'unavailable', message: 'browser.no_backend: the browser plugin is not enabled' });
+    const metadata = browserManifestExtensionSchema.safeParse(loaded.metadata);
+    const descriptor = metadata.success ? metadata.data.browserDrivers?.[0] : undefined;
+    if (!descriptor || !loaded.entryUrl.endsWith('/' + descriptor.module)) return localFailure({ code: 'not_implemented', message: 'Browser backend declaration unavailable' });
+    const revision = await executableRevision({ ...required, state: loaded });
+    const moduleUrl = new URL(pluginModuleUrl({ state: loaded }));
+    moduleUrl.searchParams.set('revision', revision);
+    const module = await required.dependencies.loadModule({ moduleUrl: moduleUrl.href }) as Record<string, unknown>;
+    const create = module[descriptor.export];
+    if (typeof create !== 'function') return localFailure({ code: 'not_implemented', message: 'Browser backend module unavailable' });
+    return { ok: true, value: { revision, descriptor, create: create as BrowserDriverModule['create'] } };
 }
 
 /** One-shot foreign HTTP ABI: recheck lifecycle, caller consent/cap, then lifecycle again.
