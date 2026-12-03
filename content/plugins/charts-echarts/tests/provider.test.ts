@@ -10,7 +10,7 @@ vi.mock('echarts/core', () => ({ use: vendor.use, init: vendor.init, getInstance
 vi.mock('echarts/charts', () => ({ LineChart: 'line', BarChart: 'bar', FunnelChart: 'funnel', HeatmapChart: 'heatmap' }));
 vi.mock('echarts/components', () => ({ GridComponent: 'grid', TooltipComponent: 'tooltip', TitleComponent: 'title', LegendComponent: 'legend', VisualMapComponent: 'visualMap' }));
 vi.mock('echarts/renderers', () => ({ CanvasRenderer: 'canvas' }));
-const spec = (overrides: Partial<ChartSpec> = {}): ChartSpec => ({ kind: 'line', categoryKey: 'date', series: [{ key: 'a', label: 'Visits' }, { key: 'b' }], data: [{ date: '2026-10-25', a: 0, b: 2 }, { date: '2026-10-01', a: 3, b: -1 }], ...overrides });
+const spec = ({ overrides = {} }: { overrides?: Partial<ChartSpec> } = {}): ChartSpec => ({ kind: 'line', categoryKey: 'date', series: [{ key: 'a', label: 'Visits' }, { key: 'b' }], data: [{ date: '2026-10-25', a: 0, b: 2 }, { date: '2026-10-01', a: 3, b: -1 }], ...overrides });
 const theme = { mode: 'light' as const };
 const element = (): HTMLDivElement => { const host = document.createElement('div'); document.body.append(host); return host; };
 beforeEach(() => {
@@ -30,7 +30,7 @@ it('registers only the four supported series, used components and canvas rendere
 });
 
 it.each(['line', 'bar'])('maps %s series, zero and date order without coercion', kind => {
-  const input = spec({ kind }); const original = JSON.stringify(input);
+  const input = spec({ overrides: { kind } }); const original = JSON.stringify(input);
   const instance = mount({ element: element(), spec: input, theme });
   expect(vendor.setOption).toHaveBeenLastCalledWith(expect.objectContaining({
     animation: false, xAxis: expect.objectContaining({ type: 'category', data: ['2026-10-25', '2026-10-01'] }),
@@ -40,12 +40,12 @@ it.each(['line', 'bar'])('maps %s series, zero and date order without coercion',
   expect(JSON.stringify(input)).toBe(original); instance.destroy({});
 });
 it('keeps funnel stage order and zeros', () => {
-  const instance = mount({ element: element(), theme, spec: spec({ kind: 'funnel', series: [{ key: 'a' }] }) });
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { kind: 'funnel', series: [{ key: 'a' }] } }) });
   expect(vendor.setOption.mock.lastCall![0].series).toEqual([expect.objectContaining({ type: 'funnel', sort: 'none', data: [{ name: '2026-10-25', value: 0 }, { name: '2026-10-01', value: 3 }] })]);
   instance.destroy({});
 });
 it('maps every heatmap cell with stable row and column indices', () => {
-  const instance = mount({ element: element(), theme, spec: spec({ kind: 'heatmap' }) });
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { kind: 'heatmap' } }) });
   expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
     yAxis: { type: 'category', data: ['Visits', 'b'] },
     series: [{ type: 'heatmap', data: [[0, 0, 0], [1, 0, 3], [0, 1, 2], [1, 1, -1]] }],
@@ -61,19 +61,19 @@ it.each<Partial<ChartSpec>>([
   { data: Array.from({ length: 2501 }, () => ({ date: 'x', a: 1, b: 2 })) },
   { kind: 'funnel' }, { kind: 'funnel', series: [{ key: 'b' }] },
 ])('rejects unsupported or partially invalid data before vendor effects: %j', overrides => {
-  expect(() => mount({ element: element(), theme, spec: spec(overrides) })).toThrow(ChartProviderError);
+  expect(() => mount({ element: element(), theme, spec: spec({ overrides: overrides }) })).toThrow(ChartProviderError);
   expect(vendor.init).not.toHaveBeenCalled();
 });
 it('accepts exactly 5,000 plotted values and 16 series', () => {
-  const instance = mount({ element: element(), theme, spec: spec({ data: Array.from({ length: 2500 }, () => ({ date: 'x', a: 0, b: 2 })) }) });
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { data: Array.from({ length: 2500 }, () => ({ date: 'x', a: 0, b: 2 })) } }) });
   expect(vendor.setOption.mock.lastCall![0].series[1].data).toHaveLength(2500);
-  instance.update({ theme, spec: spec({ series: Array.from({ length: 16 }, () => ({ key: 'a' })) }) });
+  instance.update({ theme, spec: spec({ overrides: { series: Array.from({ length: 16 }, () => ({ key: 'a' })) } }) });
   expect(vendor.setOption.mock.lastCall![0].series).toHaveLength(16); instance.destroy({});
 });
 it('updates kind, labels, format and theme; replaces old tokens', () => {
   const host = element(); const instance = mount({ element: host, theme, spec: spec() });
   vi.spyOn(window, 'getComputedStyle').mockReturnValue({ color: 'rgb(1, 2, 3)' } as CSSStyleDeclaration);
-  instance.update({ spec: spec({ kind: 'bar', title: 'New', format: { locale: 'de-DE' }, axes: { y: { label: 'Count' } } }), theme: { mode: 'dark', tokens: { '--jini-chart-1': '#123456' } } });
+  instance.update({ spec: spec({ overrides: { kind: 'bar', title: 'New', format: { locale: 'de-DE' }, axes: { y: { label: 'Count' } } } }), theme: { mode: 'dark', tokens: { '--jini-chart-1': '#123456' } } });
   const options = vendor.setOption.mock.lastCall![0];
   expect(options).toMatchObject({ title: { text: 'New' }, yAxis: { name: 'Count' }, textStyle: { color: 'rgb(1, 2, 3)' }, color: ['rgb(1, 2, 3)', 'rgb(1, 2, 3)'] });
   expect(options.yAxis.axisLabel.formatter(1234.5)).toBe('1.234,5');
@@ -97,7 +97,7 @@ it('uses window resize when ResizeObserver is unavailable', () => {
 });
 it('rejects unsupported updates without changing the current chart', () => {
   const instance = mount({ element: element(), theme, spec: spec() });
-  expect(() => instance.update({ theme, spec: spec({ kind: 'pie' }) })).toThrow(ChartProviderError);
+  expect(() => instance.update({ theme, spec: spec({ overrides: { kind: 'pie' } }) })).toThrow(ChartProviderError);
   expect(vendor.setOption).toHaveBeenCalledOnce(); instance.destroy({});
 });
 it('removes its frame even when vendor disposal fails', () => {

@@ -1,53 +1,10 @@
 import { z } from "zod";
-import { definePluginTools, epochSchema, parseBoundary, pluginConnectionConfigurationSchema } from "@open-marketing/contracts";
-import type { AppError, CallOptions, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolsFactory } from "@open-marketing/contracts";
-import { credentialSchema, configurationSchema, decodeTwilioRead, encodeTwilioRead, invocationSchema, twilioSmsTools } from "./commands.js";
+import { epochSchema, parseBoundary } from "@open-marketing/contracts";
+import type { AppError, CallOptions, Outcome } from "@open-marketing/contracts";
+import { credentialSchema, configurationSchema, decodeTwilioRead, encodeTwilioRead, invocationSchema } from "./commands.js";
 import type { TwilioCommand, TwilioConfiguration, TwilioDependencies, TwilioInvocation, TwilioResult, TwilioSmsAdapter } from "./ports.js";
 import type { Credential } from "./commands.js";
-import { accountDiscoveryTool, discoverAccounts } from "./account-discovery.js";
-import type { AccountDiscoveryInput } from "./account-discovery.js";
 export type { Credential } from "./commands.js";
-
-/** Pure discovery and parsing over the existing read schemas; declarations grant no authority. */
-export const { tools, parseTool } = definePluginTools({ tools: [...twilioSmsTools.map(tool => ({
-  name: tool.name, description: "Twilio SMS " + tool.name, effects: [tool.effect], capabilityId: "sms.read.v1", inputSchema: tool.inputSchema,
-})), accountDiscoveryTool] });
-
-/** Bind standard host invocations to the existing read adapter, with call-local wait cleanup.
- * @returns An inert invoker; invalid configuration/input or a foreign connection fails before I/O.
- * @example createTools({ configuration, credentials, fetch, clock, observer, wait })
- * @complexity O(1) construction; each invoke retains one deadline and one bounded GET.
- */
-export function createTools(required: PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>): ReturnType<PluginToolsFactory> {
-  return { async invoke(invocation, options) {
-    const discovering = invocation.name === accountDiscoveryTool.name;
-    const schema = discovering ? configurationSchema.or(pluginConnectionConfigurationSchema) : configurationSchema;
-    const configuration = schema.safeParse(required.configuration);
-    if (!configuration.success) return failure({ code: "invalid_input" });
-    const connection = invocation.connection;
-    if (connection.connectionId !== configuration.data.connectionId || connection.accountId !== configuration.data.accountId) return failure({ code: "forbidden" });
-    const command = parseTool({ name: invocation.name, input: invocation.input });
-    if (!command.ok) return command;
-    const timers: AbortController[] = [];
-    const dependencies = { ...required,
-      deadlineSignal: ({ timeoutMs }: { timeoutMs: number }) => {
-        const timer = new AbortController(), deadline = new AbortController();
-        timers.push(timer);
-        const expire = () => { if (!timer.signal.aborted) deadline.abort(); };
-        void required.wait({ milliseconds: timeoutMs }, { signal: timer.signal }).then(expire, expire);
-        return deadline.signal;
-      },
-    };
-    try {
-      const { context, operationId } = invocation;
-      const binding = configuration.data;
-      if (discovering) return await discoverAccounts({ dependencies: { ...dependencies, configuration: binding },
-        context, operationId, input: command.value as AccountDiscoveryInput }, options);
-      if (binding.accountId === null) return failure({ code: "forbidden" });
-      return await createTwilioSmsAdapter({ ...dependencies, configuration: binding }).invoke({ context, operationId, command: command.value as TwilioCommand }, options);
-    } finally { timers.forEach(timer => timer.abort()); }
-  } };
-}
 
 /** Decode the broker's JSON card for this call only; malformed cards return a fixed, secret-free failure.
  * @complexity O(b) time/space, card JSON capped at 16KiB; no I/O. */

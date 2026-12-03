@@ -20,6 +20,8 @@ export class ChartProviderError extends Error {
 
 const kinds = ['line', 'bar', 'funnel', 'heatmap'];
 const defaults = ['#007A52', '#B7791F', '#D14343', '#64748B', '#8B5CF6', '#0891B2'];
+type RenderInput = { spec: ChartSpec; theme: ChartRenderInput['theme'] };
+type Series = { key: string; label?: string; color?: string };
 
 /** Validate the published schema and plotted cells before invoking vendor code.
  * O(input size + plotted values) time/space; plots are capped at 5,000 values/16 series.
@@ -70,13 +72,12 @@ function appearance({ element, input }: { element: HTMLElement; input: ChartRend
   };
 }
 
-/** ECharts formatter ABI is positional; only finite plotted numbers reach numeric formatting. */
 function formatter({ format }: { format: ChartSpec['format'] }) {
   const number = new Intl.NumberFormat(format?.locale ?? 'en-US', { notation: format?.notation ?? 'standard', maximumFractionDigits: 20 });
-  return ((value: unknown): string => {
+  return ({ value }: { value: unknown }): string => {
     const scalar = Array.isArray(value) ? value.at(-1) : value;
     return typeof scalar === 'number' ? number.format(scalar) : String(scalar);
-  }) satisfies NonNullable<TooltipComponentOption['valueFormatter']>;
+  };
 }
 
 /** Translate one bounded spec. Heatmap columns follow rows; its rows follow series order. */
@@ -84,36 +85,43 @@ function option({ spec, element, input }: { spec: ChartSpec; element: HTMLElemen
   const theme = appearance({ element, input });
   const xFormat = formatter({ format: spec.axes?.x?.format });
   const yFormat = formatter({ format: spec.axes?.y?.format ?? spec.format });
-  const categories = spec.data.map(row => xFormat(row[spec.categoryKey!]));
-  const seriesColors = spec.series.map((series, index) => color({ element, value: series.color ?? theme.palette[index % theme.palette.length]! }));
+  const formatValue = formatter({ format: spec.format });
+  const rows: Record<string, unknown>[] = spec.data;
+  const series: Series[] = spec.series;
+  const categories = rows.map(row => xFormat({ value: row[spec.categoryKey!] }));
+  const seriesColors = series.map((item, index) => color({ element, value: item.color ?? theme.palette[index % theme.palette.length]! }));
+  // ECharts supplies the value as the first positional argument to each formatter.
+  const valueFormatter = (function () { return formatValue({ value: arguments[0] }); }) satisfies NonNullable<TooltipComponentOption['valueFormatter']>;
   const base: EChartsOption = {
     animation: false, color: seriesColors, textStyle: { color: theme.text },
     title: { text: spec.title, subtext: spec.description, textStyle: { color: theme.text }, subtextStyle: { color: theme.axis } },
-    tooltip: { renderMode: 'richText', backgroundColor: theme.surface, textStyle: { color: theme.text }, valueFormatter: formatter({ format: spec.format }) },
+    tooltip: { renderMode: 'richText', backgroundColor: theme.surface, textStyle: { color: theme.text }, valueFormatter },
   };
   if (spec.kind === 'funnel') return { ...base, series: [{
-    type: 'funnel', sort: 'none', top: 65, bottom: 25, name: spec.series[0]!.label ?? spec.series[0]!.key,
-    data: spec.data.map((row, index) => ({ name: categories[index]!, value: row[spec.series[0]!.key] as number })),
+    type: 'funnel', sort: 'none', top: 65, bottom: 25, name: series[0]!.label ?? series[0]!.key,
+    data: rows.map((row, index) => ({ name: categories[index]!, value: row[series[0]!.key] as number })),
     label: { color: theme.text },
   }] };
   const axes = {
     grid: { top: 80, bottom: 65, left: 65, right: 30, containLabel: true },
     xAxis: { type: 'category' as const, data: categories, name: spec.axes?.x?.label, axisLabel: { color: theme.axis } },
-    yAxis: { type: 'value' as const, name: spec.axes?.y?.label, axisLabel: { color: theme.axis, formatter: yFormat }, splitLine: { lineStyle: { color: theme.grid } } },
+    yAxis: { type: 'value' as const, name: spec.axes?.y?.label, axisLabel: { color: theme.axis, formatter: function () { return yFormat({ value: arguments[0] }); } }, splitLine: { lineStyle: { color: theme.grid } } },
   };
   if (spec.kind === 'heatmap') return heatmap({ spec, base: { ...base, ...axes }, theme });
   return { ...base, ...axes,
     legend: { bottom: 0, textStyle: { color: theme.text } },
-    series: spec.series.map(series => ({ type: spec.kind as 'line' | 'bar', name: series.label ?? series.key, data: spec.data.map(row => row[series.key] as number) })),
+    series: series.map(item => ({ type: spec.kind as 'line' | 'bar', name: item.label ?? item.key, data: rows.map(row => row[item.key] as number) })),
   };
 }
 
 /** Bound extrema and retain a nonzero visual range for empty/all-zero heatmaps. */
 function heatmap({ spec, base, theme }: { spec: ChartSpec; base: EChartsOption; theme: ReturnType<typeof appearance> }): EChartsOption {
-  const data = spec.series.flatMap((series, y) => spec.data.map((row, x) => [x, y, row[series.key] as number]));
+  const rows: Record<string, unknown>[] = spec.data;
+  const series: Series[] = spec.series;
+  const data = series.flatMap((item, y) => rows.map((row, x) => [x, y, row[item.key] as number]));
   const values = data.map(cell => cell[2]!);
   return { ...base,
-    yAxis: { type: 'category', data: spec.series.map(series => series.label ?? series.key), name: spec.axes?.y?.label, axisLabel: { color: theme.axis } },
+    yAxis: { type: 'category', data: series.map(item => item.label ?? item.key), name: spec.axes?.y?.label, axisLabel: { color: theme.axis } },
     visualMap: { min: Math.min(0, ...values), max: Math.max(1, ...values), bottom: 0, orient: 'horizontal', calculable: false, textStyle: { color: theme.text }, inRange: { color: [theme.surface, theme.palette[0]!] } },
     series: [{ type: 'heatmap', data }],
   };
@@ -126,7 +134,7 @@ function heatmap({ spec, base, theme }: { spec: ChartSpec; base: EChartsOption; 
  * @throws {ChartProviderError} Invalid specs or vendor rendering failures.
  * @example mount({ element, spec, theme }, { onError: reportProviderFailure })
  */
-export function mount({ element, ...input }: ChartRenderInput & { element: HTMLElement }, options: ChartMountOptions = {}): ChartInstance {
+export function mount({ element, ...input }: RenderInput & { element: HTMLElement }, options: { onError?: ChartMountOptions['onError'] } = {}): ChartInstance {
   const spec = validate({ spec: input.spec });
   const frame = element.ownerDocument.createElement('div');
   frame.className = 'jini-chart'; frame.dataset.chartProvider = 'plugin.echarts';
@@ -145,7 +153,7 @@ export function mount({ element, ...input }: ChartRenderInput & { element: HTMLE
     finally { frame.remove(); }
   }
   /** Validate before vendor effects; replace options so kind changes leave no stale series. */
-  function update(next: ChartRenderInput, _options = {}): void {
+  function update(next: RenderInput, _options = {}): void {
     if (destroyed) return;
     const nextSpec = validate({ spec: next.spec });
     try {

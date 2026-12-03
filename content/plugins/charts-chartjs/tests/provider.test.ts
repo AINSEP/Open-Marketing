@@ -11,12 +11,12 @@ vi.mock('chart.js', () => ({ Chart: class {
   config: Config; data: Config['data']; options: Config['options']; ctx: object | null = {}; update = vendor.update; destroy = vendor.destroy;
   static register = vendor.register;
   static getChart(canvas: HTMLCanvasElement) { return vendor.instances.find(chart => chart.canvas === canvas); }
-  constructor(readonly canvas: HTMLCanvasElement, config: Config) {
+  constructor(readonly canvas: HTMLCanvasElement, config: { type: Config['type']; data: Config['data']; options?: Config['options'] }) {
     this.config = config; this.data = config.data; this.options = config.options;
     vendor.instances.push(this); vendor.construct(canvas, config);
   }
 }, LineController: 'line', BarController: 'bar', LineElement: 'lineElement', PointElement: 'point', BarElement: 'barElement', CategoryScale: 'category', LinearScale: 'linear', Title: 'title', SubTitle: 'subtitle', Legend: 'legend', Tooltip: 'tooltip' }));
-const spec = (overrides: Partial<ChartSpec> = {}): ChartSpec => ({ kind: 'line', categoryKey: 'date', series: [{ key: 'a', label: 'Visits' }, { key: 'b' }], data: [{ date: '2026-10-25', a: 0, b: 2 }, { date: '2026-10-01', a: 3, b: -1 }], ...overrides });
+const spec = ({ overrides = {} }: { overrides?: Partial<ChartSpec> } = {}): ChartSpec => ({ kind: 'line', categoryKey: 'date', series: [{ key: 'a', label: 'Visits' }, { key: 'b' }], data: [{ date: '2026-10-25', a: 0, b: 2 }, { date: '2026-10-01', a: 3, b: -1 }], ...overrides });
 const theme = { mode: 'light' as const };
 const element = (): HTMLDivElement => { const host = document.createElement('div'); document.body.append(host); return host; };
 beforeEach(() => { vi.resetAllMocks(); vendor.instances.length = 0; document.body.replaceChildren(); });
@@ -29,7 +29,7 @@ it('registers only line/bar controllers, their elements, scales and used plugins
 });
 
 it.each(['line', 'bar'])('maps %s, multiple series, zero and supplied date order', kind => {
-  const input = spec({ kind }); const original = JSON.stringify(input);
+  const input = spec({ overrides: { kind } }); const original = JSON.stringify(input);
   const instance = mount({ element: element(), theme, spec: input });
   expect(vendor.construct.mock.lastCall![1]).toMatchObject({ type: kind,
     data: { labels: ['2026-10-25', '2026-10-01'], datasets: [{ label: 'Visits', data: [0, 3] }, { label: 'b', data: [2, -1] }] },
@@ -46,19 +46,19 @@ it.each<Partial<ChartSpec>>([
   { data: Array.from({ length: 5001 }, () => ({ date: 'x', a: 1 })), series: [{ key: 'a' }] },
   { data: Array.from({ length: 2501 }, () => ({ date: 'x', a: 1, b: 2 })) },
 ])('rejects unsupported or mixed-invalid rows before construction: %j', overrides => {
-  expect(() => mount({ element: element(), theme, spec: spec(overrides) })).toThrow(ChartProviderError);
+  expect(() => mount({ element: element(), theme, spec: spec({ overrides: overrides }) })).toThrow(ChartProviderError);
   expect(vendor.construct).not.toHaveBeenCalled();
 });
 it('accepts exactly 5,000 values and 16 series', () => {
-  const instance = mount({ element: element(), theme, spec: spec({ data: Array.from({ length: 2500 }, () => ({ date: 'x', a: 0, b: 2 })) }) });
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { data: Array.from({ length: 2500 }, () => ({ date: 'x', a: 0, b: 2 })) } }) });
   expect(vendor.instances[0]!.data.datasets[1]!.data).toHaveLength(2500);
-  instance.update({ theme, spec: spec({ series: Array.from({ length: 16 }, () => ({ key: 'a' })) }) });
+  instance.update({ theme, spec: spec({ overrides: { series: Array.from({ length: 16 }, () => ({ key: 'a' })) } }) });
   expect(vendor.instances[0]!.data.datasets).toHaveLength(16); instance.destroy({});
 });
 it('updates kind, title, labels, colors and numeric formatting without a second canvas', () => {
   const host = element(); const instance = mount({ element: host, theme, spec: spec() });
   vi.spyOn(window, 'getComputedStyle').mockReturnValue({ color: 'rgb(1, 2, 3)' } as CSSStyleDeclaration);
-  instance.update({ spec: spec({ kind: 'bar', title: 'New', format: { locale: 'de-DE' }, axes: { y: { label: 'Count' } } }), theme: { mode: 'dark', tokens: { '--jini-chart-1': '#123456' } } });
+  instance.update({ spec: spec({ overrides: { kind: 'bar', title: 'New', format: { locale: 'de-DE' }, axes: { y: { label: 'Count' } } } }), theme: { mode: 'dark', tokens: { '--jini-chart-1': '#123456' } } });
   const chart = vendor.instances[0]!;
   expect(chart.config.type).toBe('bar');
   expect(chart.data.datasets[0]).toMatchObject({ backgroundColor: 'rgb(1, 2, 3)', borderColor: 'rgb(1, 2, 3)' });
@@ -95,7 +95,7 @@ it('treats a missing canvas context as failure and releases the partial chart', 
 });
 it('rejects unsupported updates before vendor effects and removes a failed destroy', () => {
   const host = element(); const instance = mount({ element: host, theme, spec: spec() });
-  expect(() => instance.update({ theme, spec: spec({ kind: 'heatmap' }) })).toThrow(ChartProviderError);
+  expect(() => instance.update({ theme, spec: spec({ overrides: { kind: 'heatmap' } }) })).toThrow(ChartProviderError);
   expect(vendor.update).not.toHaveBeenCalled();
   vendor.destroy.mockImplementationOnce(() => { throw new Error('destroy'); });
   expect(() => instance.destroy({})).toThrow(ChartProviderError);

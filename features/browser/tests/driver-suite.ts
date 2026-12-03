@@ -37,7 +37,7 @@ function value<T>(outcome: Outcome<T>): T {
 function failure(outcome: Outcome<unknown>): string { return outcome.ok ? "ok" : outcome.error.message; }
 
 /** One mechanical contract for every BrowserDriver (memory, in-app, AINSEP). Policy is the core's; this checks mechanics only. */
-export function browserDriverSuite(required: { name: string; create: () => Promise<{ driver: BrowserDriver; url: string; frameUrl: string; close?: () => Promise<void> }> }): void {
+export function browserDriverSuite(required: { name: string; snapshotFieldNames?: false; create: () => Promise<{ driver: BrowserDriver; url: string; frameUrl: string; close?: () => Promise<void> }> }): void {
   describe(required.name, () => {
     let driver: BrowserDriver;
     let url: string;
@@ -78,8 +78,10 @@ export function browserDriverSuite(required: { name: string; create: () => Promi
       if (look.op !== "snapshot") throw new Error("expected snapshot");
       const password = look.snapshot.fields.find(e => e.inputType === "password");
       expect(password?.inputType).toBe("password");
-      // Backends may hide a sensitive field's identity; only non-sensitive fields must keep their raw name.
-      const message = look.snapshot.fields.find(e => e.fieldName === "message");
+      // AINSEP 0.6.0 exposes the label but no DOM name, even for non-sensitive fields.
+      const message = look.snapshot.fields.find(e => e.name === "Message");
+      expect(message).toBeDefined();
+      expect(message?.fieldName).toBe(required.snapshotFieldNames === false ? undefined : "message");
       expect(message?.inputType).not.toBe("password");
       for (const field of [password, message]) expect(look.snapshot.outline.split("\n").filter(line => line.includes("[ref=" + field?.ref + "]"))).toHaveLength(1);
     });

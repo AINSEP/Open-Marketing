@@ -265,9 +265,12 @@ export function createBrowserBackend(required: { openChannel: AinsepChannelPort;
     if (result.value.requiresDialog) return dialogReceipt(input, options);
     if (result.value.complete === false && !result.value.entries?.length && result.value.error) return failure({ reply: { ok: false, kind: "refused", message: result.value.error }, stopped: false, tabId: input.tabId });
     if (input.call.name === "browser_dialog") dialogs.delete(input.tabId);
-    const saved = downloadResultSchema.safeParse(input.value);
-    const download = saved.success ? { download: { name: (saved.data.filename.split(/[\\/]/).pop() ?? "").slice(0, 255), bytes: saved.data.bytes } } : {};
-    return ok({ value: toReceipt({ result: result.value, observed: download }) });
+    const saved = input.call.name === "browser_download" && downloadResultSchema.safeParse(input.value);
+    if (saved && saved.success) {
+      const name = (saved.data.filename.split(/[\\/]/).pop() ?? "").slice(0, 255);
+      return ok({ value: toReceipt({ result: { complete: true }, observed: { download: { name, bytes: saved.data.bytes } } }) });
+    }
+    return ok({ value: toReceipt({ result: result.value }) });
   }
 
   async function act(input: { tabId: string; action: Parameters<BrowserDriver["act"]>[0]["action"] }, options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
