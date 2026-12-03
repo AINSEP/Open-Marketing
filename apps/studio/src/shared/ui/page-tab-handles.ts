@@ -12,7 +12,7 @@ const tabsByPage = {
   '/addons/skills': ['installed', 'add'], '/addons/agent-plugins': ['installed', 'advanced', 'add'],
   '/marketplace/plugins': ['plugins', 'agent-plugins'], '/marketplace/creators': ['ugc', 'influencers', 'affiliates', 'on-camera', 'local'],
   '/marketplace/sponsorships': ['newsletters', 'podcasts', 'streams'],
-  '/marketplace/freelancers': ['video-editors', 'writers', 'translators', 'designers', 'social-media', 'media-buyers'],
+  '/marketplace/freelancers': ['video-editors', 'designers', 'copywriters', 'voice-over', 'translators', 'social-media', 'media-buyers'],
 } as const;
 
 export const pageTabWriteHandles: readonly string[] = Object.entries(tabsByPage).flatMap(([page, ids]) => ids.map(id => pageTabHandle({ page, kind: 'tab', id })));
