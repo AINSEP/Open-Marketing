@@ -1,4 +1,4 @@
-import { assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, parseBoundary, type Outcome } from '@open-marketing/contracts';
+import { assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { resourceId, toolOutputMaxBytes } from '../om-tool-schema.js';
 import { z } from 'zod';
 import type { OwnerServices } from '../inbound/owner.js';
@@ -72,20 +72,25 @@ function conversationNavigation({ conversationId }: { conversationId: string }) 
     return { navigation: conversationNavigationSchema.parse({ kind: 'open-conversation', conversationId }) };
 }
 
-/** Existing owner services supply history/run control. Cancellation may end the calling run
- * before its tool result returns; run events, rather than a completion claim, are the evidence.
- * @complexity O(1) service calls; events are capped at 128 by the owning service.
- */
-export function runDefinitions({ services }: { services: OwnerServices }) {
-    const run = z.strictObject({ runId: idSchema });
+const run = z.strictObject({ runId: idSchema });
+export const runCancelToolName = 'om_runs_cancel';
+
+/** A standalone owner may stop a scoped run immediately. Run-bound callers use write approval. */
+export function runCancelDefinition({ services, context }: { services: OwnerServices; context: CallContext }): OmToolDefinition {
+    const directOwner = context.principal.kind === 'owner' && context.runId === undefined;
+    return serviceDefinition({ name: runCancelToolName, sideEffects: 'local', capability: 'Cancel run; self-cancellation can end this turn before a result returns',
+        policy: directOwner ? 'read' : 'write', preservePrincipal: true, schema: run, ownerRoute: 'cancelRun', outputSchema: routes.cancelRun.schema,
+        async invoke({ context, value }) {
+            const result = await services.runs?.cancel({ context, ...value }) ?? localFailure({ message: 'Run control unavailable' });
+            return result.ok && result.value.runId !== value.runId ? localFailure({ code: 'protocol_mismatch', message: 'Cancellation receipt identifies another run' }) : result;
+        } });
+}
+
+export function runDefinitions(required: { services: OwnerServices; context: CallContext }) {
     return [
         serviceDefinition({ name: 'om_runs_events', capability: 'Run events; continue after the last returned sequence', policy: 'read', schema: run.extend({ after: z.number().int().nonnegative().safe() }), ownerRoute: 'runEvents',
-            invoke: async ({ context, value }) => runEventsOutput({ outcome: await (services.runs?.events({ context, ...value }) ?? localFailure({ message: 'Run storage unavailable' })) }) }),
-        serviceDefinition({ name: 'om_runs_cancel', sideEffects: 'local', capability: 'Cancel run; self-cancellation can end this turn before a result returns', policy: 'write', schema: run, ownerRoute: 'cancelRun', outputSchema: routes.cancelRun.schema,
-            async invoke({ context, value }) {
-                const result = await services.runs?.cancel({ context, ...value }) ?? localFailure({ message: 'Run control unavailable' });
-                return result.ok && result.value.runId !== value.runId ? localFailure({ code: 'protocol_mismatch', message: 'Cancellation receipt identifies another run' }) : result;
-            } }),
+            invoke: async ({ context, value }) => runEventsOutput({ outcome: await (required.services.runs?.events({ context, ...value }) ?? localFailure({ message: 'Run storage unavailable' })) }) }),
+        runCancelDefinition(required),
     ];
 }
 

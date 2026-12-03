@@ -49,8 +49,9 @@ async function readInventory({ api, runtime, signal }: BrowserInput & { signal: 
 async function readPage({ api, runtime, signal, cursor, trace }: Pick<BrowserInput, 'api' | 'runtime'> & {
     signal: AbortSignal; cursor?: NonNullable<InventoryPage['nextCursor']>; trace: { correlationId: string; traceId: string };
 }): Promise<Outcome<InventoryPage>> {
-    const input = { page: cursor ? { cursor } : {} };
-    const result = await api.tool?.({ call: { name: 'om_chart_providers_list', input, operationId: runtime.ids.next({}) }, trace, signal }).catch(() => undefined);
+    const page: Record<string, NonNullable<InventoryPage['nextCursor']>> = {};
+    if (cursor) page.cursor = cursor;
+    const result = await api.tool?.({ call: { name: 'om_chart_providers_list', input: { page }, operationId: runtime.ids.next({}) }, trace, signal }).catch(() => undefined);
     if (signal.aborted) return inventoryFailure({ code: 'cancelled' });
     if (!result) return inventoryFailure({ code: 'unavailable' });
     if (!result.ok) return result.error.code === 'expired' ? inventoryFailure({ code: 'unavailable' }) : result;

@@ -3,6 +3,7 @@ import type { Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAckno
 import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
 import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState } from '@open-marketing/contracts';
+import type { ZodType } from 'zod';
 /** Owner browser commands mapped to catalog settings and handoff operations. */
 export type BrowserCommand =
   | { kind: 'sites'; body: { url: string; mode: 'read' | 'block' | 'allow' } }
@@ -40,9 +41,26 @@ type BrowserEvent = Exclude<CaptureEvent, { kind: 'trace' }>;
 export type StudioTrack = <N extends BrowserEvent['name']>(required: { name: N }, optional: { properties: Omit<Extract<BrowserEvent, { name: N }>, 'kind' | 'name' | 'at' | 'correlationId' | 'traceId'> }) => void;
 /** `more` says further events of this page follow at once, so a consumer may hold rendering until the last. */
 export type RunEventDelivery = Outcome<RunEvent> & { readonly more?: boolean };
+/** The operation runner uses only the catalog call and its scoped reads. */
+export interface StudioToolOperationInput<T> {
+  api: Pick<StudioApiPort, 'tool' | 'operation' | 'approvalCard'>;
+  runtime: StudioRuntime;
+  name: string;
+  input: unknown;
+  schema: ZodType<T>;
+  target?: string;
+  signal?: AbortSignal;
+  trace?: StudioTrace;
+}
+export interface StudioToolOperations {
+  run<T>(required: StudioToolOperationInput<T>): Promise<Outcome<T>>;
+  getSnapshot(): { card: ConfirmationCard | null; unconfirmedId: string | null };
+  subscribe(required: { listener: () => void }): () => void;
+  dispose(): void;
+}
 /** Fixture and future HTTP adapters implement this boundary. Writes are never implicitly retried. */
 export interface StudioApiPort {
-  readonly toolOperations?: ReturnType<typeof import('./tool-operation.js').createStudioToolOperations>;
+  readonly toolOperations?: StudioToolOperations;
   tokenPaste?(required: { request: import('@open-marketing/contracts').TokenPasteRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').TokenPasteResult>>;
   /** Direct authenticated owner change; conflicts require rereading the inbox. */
   setLeadStage?(required: { request: LeadStageRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<LeadDisplay>>;
