@@ -10,7 +10,7 @@
         "contract": 1, "hostPorts": ["openChannel"],
         "settings": { "fields": [
           { "name": "companionPath", "label": "AINSEP companion", "kind": "string", "required": true, "hint": "Absolute path to apps/chrome-native-host/ainsep.mjs" },
-          { "name": "browser", "label": "Browser", "kind": "enum", "values": ["chrome", "firefox"], "default": "chrome" },
+          { "name": "browser", "label": "Browser", "kind": "enum", "values": ["chrome", "chromium", "chrome-for-testing", "firefox"], "default": "chrome" },
           { "name": "profile", "label": "Companion profile", "kind": "string", "required": false, "hint": "Only if you registered the companion with --profile" },
           { "name": "nodePath", "label": "Node.js", "kind": "string", "required": false, "hint": "Node 22 or later; leave empty to use the default" }
         ] }
