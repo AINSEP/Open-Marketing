@@ -116,6 +116,7 @@ describe('OM site guide', () => {
             const result = value({ outcome: await f.call({ operation: 'overview' }) });
             expect(result).toMatchObject({ status: 'completed', output: { version: '1.0.0', operation: 'overview' } });
             const text = JSON.stringify(result);
+            expect(new Set(catalog.topics.map((topic: { id: string }) => topic.id)).size).toBe(16);
             for (const topic of catalog.topics) { expect(text).toContain(topic.title); expect(text).not.toContain(topic.explanation); }
             expect(f.reads).toEqual([]);
             expect(value({ outcome: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
@@ -380,4 +381,29 @@ describe('OM site guide', () => {
             expect(value({ outcome: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
         } finally { await f.tools.dispose({}); }
     });
+});
+
+it.each([
+    ['activity', ['om_leads_list', 'om_leads_get', 'om_leads_history', 'om_leads_set_stage', 'om_alerts_list', 'om_alerts_acknowledge'], /Leads.*Alerts/i],
+    ['conversations', ['om_conversations_list', 'om_conversations_get', 'om_conversations_create', 'om_conversation_rename', 'om_conversations_delete'], /exact.*Using/i],
+    ['safety', ['om_approvals_list', 'om_approvals_get'], /human/i],
+    ['creative', ['om_brand_get', 'om_brand_confirmed', 'om_brand_save_draft', 'om_brand_confirm'], /Brand profile/i],
+    ['integrations', ['om_message_connections', 'om_message_preview', 'om_message_send'], /Advanced/i],
+    ['measurement', ['om_measure_grants_list', 'om_measure_grant', 'om_measure_revoke_grant'], /revoke/i],
+    ['forms-events', ['om_web_events_snippet', 'om_tracking_readiness'], /Tracking setup/i],
+    ['media', ['om_media_update_details', 'om_media_trash', 'om_media_restore', 'om_media_purge'], /Delete forever.*exact card/i],
+    ['addons', ['addons_install'], /Using shows.*future turns/i],
+    ['settings', ['om_workspace_language_get', 'om_workspace_language_set', 'om_dev_events_list', 'page.navigate', 'page.find_elements', 'page.select_option', 'page.click'], /Developer.*Appearance/i],
+] as const)('explains %s without dispatching its newly documented actions', async (topic, names, prose) => {
+    const f = fixture();
+    try {
+        for (const name of names) f.read({ name });
+        const result = value({ outcome: await f.call({ operation: 'explain', topic }) });
+        expect(result).toMatchObject({ output: { topic: { explanation: expect.stringMatching(prose) }, capabilities: expect.arrayContaining(names.map(tool => expect.objectContaining({ tool }))) } });
+        expect(f.reads.map(read => read.name).filter(name => names.some(tool => tool === name))).toEqual([]);
+        for (const name of names) f.hiddenForAgent.add(name);
+        const filtered = JSON.stringify(await f.call({ operation: 'explain', topic }));
+        for (const name of names) expect(filtered).not.toContain(name);
+        expect(value({ outcome: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
+    } finally { await f.tools.dispose({}); }
 });

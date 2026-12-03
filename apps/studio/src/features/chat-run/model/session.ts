@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
 import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
-import { cliFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
+import { excludedAgentPluginLimit, cliFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ChatAttachmentRef, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
@@ -211,6 +212,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       case "confirmation_resolved": update({ cards: state.cards.filter(card => card.cardId !== payload.cardId),
         tools: state.tools.map(tool => tool.operationId === payload.operationId
           ? { ...tool, status: payload.status === 'interrupted' ? 'cancelled' : payload.status } : tool) }); return;
+      case "agent_plugins": return;
       case "status": return; // Status copy is derived from lifecycle, not untrusted agent claims.
       case "navigation": {
         releaseRender(); // Navigation waits on the browser; the transcript must not wait with it.
@@ -426,7 +428,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const conversationId = state.conversationId ?? undefined;
     const known = new Set(state.conversations.map(row => row.conversationId));
     const result = await Promise.race([timedOut.promise, required.api.start({ ...input, conversationId, frontendSessionId,
-      frontendBindToken: required.frontendBindToken?.(), signal: AbortSignal.any([signal, deadline.signal]) })]);
+      frontendBindToken: required.frontendBindToken?.(), excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: AbortSignal.any([signal, deadline.signal]) })]);
     if (signal.aborted) return null;
     required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
     const receipt = result && !result.acceptanceUnknown && (!result.ok || validReceipt(result.value))
@@ -736,6 +738,14 @@ function prepareMessage(required: { text: string; id: string }): Outcome<ChatMes
   return parsed;
 }
 
+/** Jini owns the browser preference. Forward only valid IDs for the selected conversation. */
+function excludedPlugins({ conversationId }: { conversationId?: string }): string[] | undefined {
+  if (!conversationId) return;
+  const { excluded } = readAgentPluginChatState({ conversationId });
+  const recent = [...new Set(excluded)].filter(id => idSchema.safeParse(id).success).slice(-excludedAgentPluginLimit);
+  return recent.length ? recent : undefined;
+}
+
 /** Pure display translation; authority remains in the validated OM payload/session. */
 function displayPayload(required: { payload: StudioPayload; state: ChatState }): AgentEvent | null {
   const p = required.payload;
@@ -748,9 +758,16 @@ function displayPayload(required: { payload: StudioPayload; state: ChatState }):
       if (p.result.status === 'failed' || p.result.status === 'unknown') return { kind: 'tool_result', toolUseId: p.operationId, content: p.result.error.message, isError: true };
       return null;
     case 'confirmation_resolved': return p.status === 'cancelled' ? { kind: 'tool_result', toolUseId: p.operationId, content: 'Cancelled', isError: true } : null;
+    case 'agent_plugins': return pluginUsageEvent({ payload: p, expectedConversation: required.state.conversationId });
     case 'confirmation': case 'a2ui': case 'navigation': case 'status': return null;
     default: { const exhaustive: never = p; return exhaustive; }
   }
+}
+function pluginUsageEvent(required: { payload: Extract<StudioPayload, { type: 'agent_plugins' }>; expectedConversation: string | null }): AgentEvent | null {
+  if (!required.expectedConversation) return null;
+  const { conversationId, state, plugins } = required.payload;
+  if (conversationId !== required.expectedConversation) throw new Error('Plugin usage conversation mismatch');
+  return { kind: 'ext', name: 'agent_plugins', data: { conversationId, state, plugins } };
 }
 function displayStatus(required: { status: ChatState['status'] }): ChatRunStatus | null {
   switch (required.status) {

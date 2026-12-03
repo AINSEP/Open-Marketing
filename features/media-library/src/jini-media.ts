@@ -155,20 +155,23 @@ async function projectAsset(required: { deps: JiniMediaDependencies; record: Med
 async function listPage(required: { deps: JiniMediaDependencies; scope: Scope; query: AssetQuery }): Promise<Outcome<AssetPage>> {
   const records = await loadRecords(required);
   if (!records.ok) return records;
-  const active = records.value.filter(record => record.status === (required.query.status ?? 'active'));
+  const search = required.query.query?.toLowerCase() ?? '';
+  const status = required.query.status ?? 'active';
+  const matches = records.value.filter(record => record.status === status && (!search ||
+    [record.title, record.originalFilename ?? '', record.alt, record.caption].join(' ').toLowerCase().includes(search)));
   let offset = 0;
   if (required.query.cursor) {
-    const index = active.findIndex(record => record.id === required.query.cursor);
+    const index = matches.findIndex(record => record.id === required.query.cursor);
     if (index < 0) return fail({ code: 'forbidden', message: 'Cursor is absent or inaccessible' });
     offset = index + 1;
   }
-  const selected = active.slice(offset, offset + required.query.limit);
+  const selected = matches.slice(offset, offset + required.query.limit);
   const items: Asset[] = [];
   for (const record of selected) {
     const asset = await projectAsset({ deps: required.deps, scope: required.scope, record });
     if (!asset.ok) return asset;
     items.push(asset.value);
   }
-  const hasMore = offset + selected.length < active.length;
+  const hasMore = offset + selected.length < matches.length;
   return success({ value: { items, cursor: hasMore ? selected[selected.length - 1].id : null } });
 }

@@ -663,3 +663,25 @@ it('lead tools isolate scope and owner stage CAS appends history without an appr
             .toMatchObject({ status: 503, body: { ok: false, error: { code: 'unavailable' } } });
     } finally { await f.close(); }
 });
+
+it('searches persisted media across pages and rejects cursors outside the selected filter or workspace', async () => {
+    const f = await fixture();
+    try {
+        const media = f.reopenMedia();
+        const assets = [];
+        for (const filename of ['one.png', 'two.png', 'three.png']) {
+            assets.push(value({ result: await media.uploadAttachment({ context: f.owner, bytes: imageBytes,
+                filename, kind: 'media', contentTypes: ['image/png'] }) }));
+        }
+        const [first, second, third] = assets.sort((a, b) => a.record.id.localeCompare(b.record.id, 'en'));
+        for (const item of [second, third]) value({ result: await media.updateDetails({ context: f.owner, assetId: item.record.id, details: { alt: 'Needle' } }) });
+        const input = { limit: 1, query: ' NEEDLE ' };
+        expect(await f.call({ name: 'om_media_list', input })).toMatchObject({ output: { items: [{ record: { id: second.record.id } }], cursor: second.record.id } });
+        expect(await f.call({ name: 'om_media_list', input: { ...input, cursor: second.record.id } })).toMatchObject({ output: { items: [{ record: { id: third.record.id } }], cursor: null } });
+        expect(await f.tools.dispatch({ context: f.agent, call: { name: 'om_media_list', operationId: 'wrong-filter', input: { ...input, cursor: first.record.id } } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await f.tools.dispatch({ context: f.agent, call: { name: 'om_media_list', operationId: 'wrong-status', input: { ...input, status: 'trash', cursor: second.record.id } } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await f.call({ name: 'om_media_list', input: { ...input, query: '  ' } })).toMatchObject({ output: { items: [{ record: { id: first.record.id } }] } });
+        const foreign = { ...f.owner, scope: { ...f.owner.scope, workspaceId: 'foreign' } };
+        expect(await media.list({ context: foreign, query: input })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    } finally { await f.close(); }
+});

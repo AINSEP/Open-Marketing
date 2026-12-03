@@ -1,7 +1,7 @@
 /** Written-only Cloud suite: structural HTTP host and real Jini SDK listener, no CLI inference. */
 import { describe, expect, it, vi } from 'vitest';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
-import type { ToolDescriptor } from '@open-marketing/contracts';
+import type { AgentPluginUsageItem, ToolDescriptor } from '@open-marketing/contracts';
 import { prepareCliBridge } from '../src/runtime/cli-bridge.js';
 import { executeOmTool } from '../src/runtime/om-tools.js';
 import type { ModelClient } from '../src/runtime/model.js';
@@ -11,15 +11,17 @@ const descriptor: ToolDescriptor = { name: 'execute_tool', description: 'Execute
  type: 'object', properties: { name: { type: 'string' }, operationId: { type: 'string' }, input: { type: 'object' } }, required: ['name', 'operationId', 'input'], additionalProperties: false,
 } };
 /** Structural transport calls Jini's declared handler; the real adapter exercises the SDK over loopback. */
-async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending?: boolean; cancelled?: boolean }) {
+async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending?: boolean; cancelled?: boolean; plugin?: boolean; excluded?: boolean }) {
  const controller = new AbortController(); const answer = Promise.withResolvers<void>(); const waiting = Promise.withResolvers<void>();
- const calls: unknown[] = []; const events: { kind: string; payload: unknown }[] = []; const request = cliRequest();
+ const calls: unknown[] = []; const events: { kind: string; payload: unknown }[] = []; const delivered: AgentPluginUsageItem[] = [];
+ const request = { ...cliRequest(), excludedAgentPluginIds: required.excluded ? ['guidance'] : undefined };
  let id = 0;
  const card = { cardId: 'owner-card', operationId: 'operation-1', argumentsDigest: 'a'.repeat(64), arguments: { campaignId: 'campaign', amount: '17.00' },
   allowedChoices: ['allow', 'cancel'] as ('allow' | 'cancel')[], classification: 'spend' as const, expiresAt: 301000 };
  const client: ModelClient = { brokerBaseUrl: 'http://127.0.0.1:31000/api/agent/v1/model', system: '', tools: [descriptor],
   deadline: () => ({ signal: controller.signal, dispose() {} }), load: async () => { throw new Error('Unused'); }, publish: async () => ({ ok: true, value: undefined }),
-  async executeTool({ call }) { calls.push(call); return { ok: true, value: required.pending ? { status: 'pending', operationId: call.operationId } : { status: 'completed', output: card.arguments } }; },
+  async executeTool({ call }) { calls.push(call); return { ok: true, value: required.pending ? { status: 'pending', operationId: call.operationId } : { status: 'completed', output: required.plugin
+   ? { source: { id: 'guidance', name: 'Guidance', kind: 'agent-plugin' }, instructions: 'Private instruction' } : card.arguments } }; },
   readCard: async () => ({ ok: true, value: card }),
   async wait(input) { waiting.resolve(); await Promise.race([answer.promise, new Promise<void>(resolve => input.signal.addEventListener('abort', () => resolve(), { once: true }))]); },
   operation: async () => ({ ok: true, value: required.cancelled ? { status: 'cancelled', operationId: card.operationId } : { status: 'completed', operationId: card.operationId, output: { receipt: 'authoritative-OM' } } }),
@@ -35,7 +37,7 @@ async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending
   fetch: required.adapter === 'http' ? fetch : async () => new Response(null, { status: 405 }),
   executeTool: input => executeOmTool({ ...input, state: { request, signal: input.signal ?? controller.signal, tools: [descriptor] },
    deps: { client, clock: { now: () => 1000 }, ids: { next: () => 'operation-' + ++id } },
-   isActive: () => !controller.signal.aborted && !input.signal?.aborted, emit: event => events.push(event) }),
+   isActive: () => !controller.signal.aborted && !input.signal?.aborted, emit: event => events.push(event), guidanceDelivered: plugin => delivered.push(plugin) }),
  });
  async function rpc(input: { method: string; params: unknown }) {
   const response = await fetch(endpoint.url, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token,
@@ -58,7 +60,7 @@ async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending
   if (required.adapter === 'http') return (await rpc({ method: 'tools/call', params: { name: descriptor.name, arguments: input } })).body.result;
   return table[0].handler({ args: input, ctx: { baseUrl: 'http://127.0.0.1', fetchImpl: fetch, signal: controller.signal } });
  }
- return { endpoint, controller, answer, waiting: waiting.promise, calls, card, events, invoke,
+ return { endpoint, controller, answer, waiting: waiting.promise, calls, card, events, delivered, invoke,
   async close() { controller.abort(); answer.resolve(); await endpoint.close({}); }, closed: () => closed };
 }
 for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP bridge / ' + adapter, () => {
@@ -80,6 +82,21 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
    expect(f.card.allowedChoices).toEqual(['allow', 'cancel']);
    f.answer.resolve(); expect(await work).toMatchObject({ content: [{ text: '{"receipt":"authoritative-OM"}' }] });
    expect(f.events).toContainEqual({ kind: 'tool_result', payload: { type: 'confirmation_resolved', cardId: f.card.cardId, operationId: f.card.operationId, status: 'completed' } });
+  } finally { await f.close(); }
+ });
+ it.each([false, true])('delivers and attributes guidance through the MCP bridge with excluded=%s', async excluded => {
+  const f = await bridgeFixture({ adapter, plugin: true, excluded });
+  try {
+   const input = { name: 'addon_agent_plugin_' + 'a'.repeat(32), operationId: 'cli-proposed', input: {} };
+   const result = await f.invoke(input);
+   if (excluded) {
+    expect(result).toMatchObject({ isError: true });
+    expect(JSON.stringify(result)).not.toContain('Private instruction');
+    expect(f.delivered).toEqual([]);
+   } else {
+    expect(JSON.stringify(result)).toContain('Private instruction');
+    expect(f.delivered).toEqual([{ id: 'guidance', name: 'Guidance' }]);
+   }
   } finally { await f.close(); }
  });
  it('stop during approval refuses a late authoritative output', async () => {

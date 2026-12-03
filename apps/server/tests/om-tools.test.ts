@@ -45,6 +45,8 @@ import { bindAccountTool } from '../src/composition/account-binding.js';
 import { zeroHandoffCampaignHalt } from '../src/composition/agent-plugin-backends.js';
 import { createMemoryWorkspaceRepo } from '@open-marketing/workspaces';
 import { createAuditService, createMemoryAuditRepo, createMemoryAuditRedactor } from '@open-marketing/audit';
+import { bindOwnerLanguage } from '../src/owner-language.js';
+import { createRecentEvents } from '../src/recent-events.js';
 import { createConversations } from '../src/conversations.js';
 import { createMediaLibrary, createMemoryJiniDependencies, createMemoryJiniMedia, createMemoryMediaRepo, createMemoryGuardedAssetImport, createMemoryImageTransform, createMemoryMediaAudit } from '@open-marketing/media-library';
 
@@ -259,7 +261,8 @@ function at1Fixture() {
         transforms: createMemoryImageTransform({ scope: owner.scope, dependencies }) });
     const services: OwnerServices & OmFeatureServices = { ...f.services, conversations, media,
         async handleChartRequest() { return { status: 200, body: { ok: true, value: { providers: [] } } }; } };
-    const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: input => input.context.scope.workspaceId === owner.scope.workspaceId && input.context.scope.ownerId === owner.scope.ownerId
+            ? { ok: true, value: undefined } : { ok: false, error: { code: 'forbidden', message: 'Outside fixture scope', retryable: false } },
         // The chart-provider inventory is an injected dependency; without it the tool fails closed as unavailable.
         definitions: input => buildOmToolDefinitions({ ...input, services, chartProviders: async () => ({ ok: true, value: { providers: [] } }) }) });
     const provenance = { operationId: 'import', source: 'upload', prompt: null, model: null, seed: null, cost: null, vendorTerms: null,
@@ -275,7 +278,7 @@ function at1Fixture() {
         await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
         return value({ result: await tools.operation({ context: owner, operationId: input.name }) });
     }
-    return { ...f, services, tools, conversations, persistence, native, repo, request, call, approve, async close() { await tools.dispose({}); await f.tools.dispose({}); native.close(); } };
+    return { ...f, services, tools, conversations, persistence, native, repo, request, call, approve, database, dependencies, async close() { await tools.dispose({}); await f.tools.dispose({}); native.close(); } };
 }
 
 it('routes all ten AT1 capabilities through existing service results and one write card', async () => {
@@ -421,7 +424,7 @@ it('binds durable canonical media, crop cache and evidence through all four cata
         expect(f.native.prepare('SELECT COUNT(*) AS count FROM om_media_evidence').get()).toEqual({ count: 3 });
         f.services.media = bindCatalogMedia({ ...f, db, context: owner, audit,
             effects: { ...effects, blobStore: createCatalogMediaEffects({ stateRoot: directory, clock: f.clock }).blobStore } });
-        expect(await f.call({ name: 'om_media_list', input: { limit: 5 } })).toMatchObject({ value: { output: { items: [asset] } } });
+        expect(await f.call({ name: 'om_media_list', input: { limit: 5 } })).toMatchObject({ value: { output: { items: [{ record: { id: asset.record.id, originalFilename: asset.record.originalFilename }, blob: { sha256: asset.blob.sha256 } }] } } });
         expect(await f.services.media.importAsset({ context: owner, request: f.request })).toMatchObject({ ok: true, value: { record: asset.record } });
         expect(await f.services.media.createCrop({ context: owner, request })).toMatchObject({ ok: true, value: { assetId: asset.record.id } });
         expect(send).toHaveBeenCalledTimes(1); expect(transform).toHaveBeenCalledTimes(1);
@@ -1896,4 +1899,194 @@ it('matches every query word across the tool name and description and returns it
  const found = value({ result: await f.tools.list({ context: owner, query: 'exact fixture', limit: 10 }) });
  expect(found).toHaveLength(1); expect(found[0]).toMatchObject({ name: 'fixture_write', inputSchema: expect.any(Object) });
  expect(value({ result: await f.tools.list({ context: owner, query: 'fixture absent', limit: 10 }) })).toEqual([]);
+});
+
+it('uses the standard approval and replay paths for media details, Trash, restore and purge', async () => {
+    const f = at1Fixture();
+    try {
+        const media = f.services.media!;
+        const asset = value({ result: await media.importAsset({ context: owner, request: f.request }) });
+        const input = { assetId: asset.record.id };
+        const details = { title: 'Edited', alt: 'Alternative', caption: 'Caption', credit: 'Credit' };
+        const update = vi.spyOn(media, 'updateDetails');
+        expect(await f.call({ name: 'om_media_update_details', operationId: 'bad', input: { ...input, details: { title: 'Incomplete' } } })).toMatchObject({ ok: false });
+        expect(update).not.toHaveBeenCalled();
+        expect(await f.call({ name: 'om_media_update_details', input: { ...input, details } })).toMatchObject({ value: { status: 'pending' } });
+        expect(update).not.toHaveBeenCalled();
+        expect(await f.approve({ name: 'om_media_update_details', input: { ...input, details } })).toMatchObject({ status: 'completed', output: details });
+        expect(update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...input, details }), expect.any(Object));
+        expect(await f.approve({ name: 'om_media_trash', input })).toMatchObject({ status: 'completed', output: { status: 'trashed' } });
+        expect(await f.call({ name: 'om_media_trash', input })).toMatchObject({ value: { status: 'completed', output: { status: 'trashed' } } });
+        expect(await f.call({ name: 'om_media_list', input: { status: 'trash', query: ' edited ' } })).toMatchObject({
+            value: { output: { items: [{ record: { id: input.assetId }, blob: { sha256: asset.blob.sha256 } }], cursor: null } },
+        });
+        expect(await f.approve({ name: 'om_media_restore', input })).toMatchObject({ status: 'completed', output: { status: 'active' } });
+        expect(await f.call({ name: 'om_media_list', input: {} })).toMatchObject({ value: { output: { items: [{ record: { id: input.assetId } }] } } });
+    } finally { await f.close(); }
+});
+
+async function answerAt1({ f, operationId, choice }: { f: ReturnType<typeof at1Fixture>; operationId: string; choice: 'allow' | 'cancel' }) {
+    const card = value({ result: await f.tools.card({ context: owner, operationId }) })!;
+    return f.tools.answer({ context: owner, approver: f.services.approver!,
+        response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice } });
+}
+
+it('purges only an approved scoped asset in Trash, with no second effect on replay', async () => {
+    const f = at1Fixture();
+    try {
+        const media = f.services.media!;
+        const { record } = value({ result: await media.importAsset({ context: owner, request: f.request }) });
+        const purge = vi.spyOn(media, 'purge');
+        const input = { assetId: record.id };
+        const name = 'om_media_purge';
+        expect(await f.approve({ name, input })).toMatchObject({ status: expect.stringMatching(/failed|unknown/) });
+        expect(purge).toHaveBeenCalledTimes(1);
+        purge.mockClear();
+        expect(await f.call({ name, input, context: { ...agent, scope: { ...agent.scope, workspaceId: 'other' } } })).toMatchObject({ ok: false });
+        const foreign = { ...record, id: 'foreign-asset', workspaceId: 'other', status: 'trashed' as const };
+        await f.dependencies.mediaRepo.save(foreign);
+        const foreignCall = { name, input: { assetId: foreign.id }, operationId: 'foreign-purge' };
+        expect(await f.call(foreignCall)).toMatchObject({ value: { status: 'pending' } });
+        await answerAt1({ f, operationId: foreignCall.operationId, choice: 'allow' });
+        expect(await f.call(foreignCall)).toMatchObject({ ok: false });
+        expect(await f.dependencies.mediaRepo.findById({ workspaceId: foreign.workspaceId, id: foreign.id })).toEqual(foreign);
+        purge.mockClear();
+        value({ result: await media.trash({ context: owner, ...input }) });
+        const denied = { name, input, operationId: 'denied-purge' };
+        expect(await f.call(denied)).toMatchObject({ value: { status: 'pending' } });
+        expect(purge).not.toHaveBeenCalled();
+        await answerAt1({ f, operationId: denied.operationId, choice: 'cancel' });
+        expect(purge).not.toHaveBeenCalled();
+        const allowed = { name, input, operationId: 'allowed-purge' };
+        expect(await f.call(allowed)).toMatchObject({ value: { status: 'pending' } });
+        expect(purge).not.toHaveBeenCalled();
+        await answerAt1({ f, operationId: allowed.operationId, choice: 'allow' });
+        expect(await f.call(allowed)).toMatchObject({ value: { status: 'completed', output: { purged: true } } });
+        expect(purge).toHaveBeenCalledTimes(1);
+        expect(value({ result: await media.list({ context: owner, query: { limit: 5, status: 'trashed' } }) }).items).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('preserves bounded Media previews, exact digests and cursors without private fields', async () => {
+    const f = at1Fixture();
+    try {
+        const media = f.services.media!;
+        const asset = value({ result: await media.importAsset({ context: owner, request: f.request }) });
+        const longText = '\u0001"\\😀漢'.repeat(200);
+        const items = Array.from({ length: 25 }, (_, index) => ({ ...asset, record: { ...asset.record,
+            id: 'image-' + index, alt: longText, caption: longText, title: longText, originalFilename: longText } }));
+        const list = vi.spyOn(media, 'list').mockResolvedValue({ ok: true, value: { items, cursor: 'image-24' } });
+        const response = await f.call({ name: 'om_media_list', input: {} });
+        expect(response).toMatchObject({ value: { output: { items: Array.from({ length: 25 }, () => expect.objectContaining({ blob: { sha256: asset.blob.sha256 } })), cursor: 'image-24' } } });
+        expect(list).toHaveBeenCalledWith(expect.objectContaining({ query: { limit: 25, status: 'active' } }), expect.any(Object));
+        expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThan(65536);
+        expect(JSON.stringify(response)).not.toMatch(/storageKey|provenance|byteLength/);
+        await f.call({ name: 'om_media_list', operationId: 'old-list', input: { limit: 5, cursor: 'before' } });
+        expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ query: { limit: 5, cursor: 'before', status: 'active' } }), expect.any(Object));
+    } finally { await f.close(); }
+});
+
+it('deletes once after exact conversation approval and refuses denied or expired cards', async () => {
+    const f = at1Fixture();
+    try {
+        const chat = value({ result: await f.conversations.create({ context: owner }) });
+        const deletion = vi.spyOn(f.conversations, 'delete');
+        const action = { name: 'om_conversations_delete', input: { conversationId: chat.conversationId } };
+        const denied = { ...action, operationId: 'deny-delete' };
+        expect(await f.call(denied)).toMatchObject({ value: { status: 'pending' } });
+        await answerAt1({ f, operationId: denied.operationId, choice: 'cancel' });
+        expect(deletion).not.toHaveBeenCalled();
+        expect(await f.approve(action)).toMatchObject({ status: 'completed', output: { deleted: true } });
+        expect(await f.call(action)).toMatchObject({ value: { status: 'completed', output: { deleted: true } } });
+        expect(deletion).toHaveBeenCalledTimes(1);
+        const next = value({ result: await f.conversations.create({ context: owner }) });
+        const expired = { ...action, input: { conversationId: next.conversationId }, operationId: 'expired-delete' };
+        expect(await f.call(expired)).toMatchObject({ value: { status: 'pending' } });
+        const card = value({ result: await f.tools.card({ context: owner, operationId: expired.operationId }) })!;
+        f.advance();
+        expect(await f.tools.answer({ context: owner, approver: f.services.approver!, response: { cardId: card.cardId,
+            operationId: expired.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: false, error: { code: 'expired' } });
+        expect(deletion).toHaveBeenCalledTimes(1);
+    } finally { await f.close(); }
+});
+
+it('updates the same workspace language used by Studio and next-turn context after approval', async () => {
+    const f = at1Fixture();
+    try {
+        const get = { name: 'om_workspace_language_get', input: {} };
+        expect(await f.call({ ...get, operationId: 'missing-language' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        f.services.ownerLanguage = bindOwnerLanguage({ db: f.database.workspace });
+        expect(await f.call(get)).toMatchObject({ value: { output: { locale: 'en' } } });
+        const set = { name: 'om_workspace_language_set', input: { locale: 'es' } };
+        expect(await f.call({ ...set, operationId: 'unsupported-language', input: { locale: 'xx' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await f.call(set)).toMatchObject({ value: { status: 'pending' } });
+        const studio = () => handleOwnerRequest({ context: owner, services: f.services, request: { method: 'GET', path: '/api/workspace/language' } });
+        expect(await studio()).toMatchObject({ body: { ok: true, value: { locale: 'en' } } });
+        expect(await f.approve(set)).toMatchObject({ status: 'completed', output: { locale: 'es' } });
+        expect(await studio()).toMatchObject({ body: { ok: true, value: { locale: 'es' } } });
+        expect(await f.call({ ...get, operationId: 'saved-language' })).toMatchObject({ value: { output: { locale: 'es' } } });
+        const { conversationId } = value({ result: await f.conversations.create({ context: owner }) });
+        expect(await f.conversations.modelContext({ context: owner, conversationId, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } })).toMatchObject({ value: { locale: 'es' } });
+    } finally { await f.close(); }
+});
+
+it('validates the boot-local Developer event tail and fails closed without authority or a binding', async () => {
+    const f = at1Fixture();
+    try {
+        const name = 'om_dev_events_list';
+        expect(await f.call({ name, input: {}, operationId: 'no-buffer' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        const recent = createRecentEvents({});
+        f.services.recentEvents = recent;
+        function observation({ at }: { at: number }) {
+            return { at, kind: 'product', name: 'approval.clicked', choice: 'allow', durationMs: 1, cardId: 'c'.repeat(256),
+                operationId: 'o'.repeat(256), correlationId: 'r'.repeat(256), traceId: 't'.repeat(256) };
+        }
+        const events = Array.from({ length: 100 }, (_, at) => observation({ at }));
+        for (const event of events) value({ result: recent.capture({ event }) });
+        const result = await f.call({ name, input: {} });
+        expect(result).toMatchObject({ value: { output: { items: events.slice(-25) } } });
+        expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(65536);
+        expect(await f.call({ name, input: { scope: owner.scope }, operationId: 'injected-scope' })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await f.call({ name, input: {}, context: { ...agent, scope: { ...agent.scope, workspaceId: 'foreign' } } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        const malformed = { ...observation({ at: 100 }), token: 'extra-field' };
+        vi.spyOn(recent, 'recent').mockReturnValue({ items: [malformed] } as unknown as ReturnType<typeof recent.recent>);
+        expect(await f.call({ name, input: {}, operationId: 'malformed-buffer' })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    } finally { await f.close(); }
+});
+
+it('discovers and calls the new scoped tools through the agent MCP surface', async () => {
+    const f = at1Fixture();
+    f.services.ownerLanguage = bindOwnerLanguage({ db: f.database.workspace });
+    try {
+        async function rpc({ name, args }: { name: string; args: unknown }) {
+            const response = await handleOmRequest({ tools: f.tools, grants: f.grants, clock: f.clock, ids: f.ids,
+                request: { method: 'POST', path: '/api/agent/v1/mcp', body: { jsonrpc: '2.0', id: 'job2', method: 'tools/call', params: { name, arguments: args } } } });
+            expect(response.status).toBe(200);
+            const body = response.body as { result: { content: { text: string }[] } };
+            return JSON.parse(body.result.content[0].text) as unknown;
+        }
+        expect(await rpc({ name: 'search_tools', args: { query: 'om_workspace_language_get', limit: 10 } })).toMatchObject({
+            ok: true, value: expect.arrayContaining([expect.objectContaining({ name: 'om_workspace_language_get' })]),
+        });
+        expect(await rpc({ name: 'execute_tool', args: { name: 'om_workspace_language_get', operationId: 'mcp-language', input: {} } })).toMatchObject({
+            ok: true, value: { status: 'completed', output: { locale: 'en' } },
+        });
+        expect(await rpc({ name: 'execute_tool', args: { name: 'om_media_list', operationId: 'mcp-media', input: { status: 'trash' } } })).toMatchObject({
+            ok: true, value: { status: 'completed', output: { items: [], cursor: null } },
+        });
+    } finally { await f.close(); }
+});
+
+it('rechecks whether a chat became active after its deletion card was issued', async () => {
+    const f = at1Fixture();
+    try {
+        const { conversationId } = value({ result: await f.conversations.create({ context: owner }) });
+        const action = { name: 'om_conversations_delete', input: { conversationId } };
+        expect(await f.call(action)).toMatchObject({ value: { status: 'pending' } });
+        value({ result: await f.persistence.start({ context: owner, conversationId, prompt: 'Started after delete was requested',
+            async launch(input) { return { ok: true, value: { ...input, status: 'pending' } }; },
+        }) });
+        expect(await f.approve(action)).toMatchObject({ status: 'unknown', error: { code: 'conflict' } });
+        expect(await f.conversations.read({ context: owner, conversationId, query: { limit: 1 } })).toMatchObject({ ok: true });
+    } finally { await f.close(); }
 });

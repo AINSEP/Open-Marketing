@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@t
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
 import { chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
-import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef } from '@open-marketing/contracts';
+import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef, RunEvent } from '@open-marketing/contracts';
 import { useOMChatPane, savedMessages } from '../src/widgets/om-chat/OMChatPane.hooks.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
@@ -1032,4 +1032,44 @@ it('shows reported CLI costs and preserves the server partial total without deri
  const unknown = usageEvents({ usage: { kind: 'usage', costBasis: 'unavailable', totalCostUsdMicros: '375000', complete: false, inputTokens: 12 } });
  expect(unknown[0]).not.toHaveProperty('costUsd');
  expect(unknown[1]).toMatchObject({ data: { costBasis: 'unavailable', totalCostUsdMicros: '375000' } });
+});
+
+it('uses the built-in live plugin strip and sends its exclusion only for the same chat', async () => {
+  const host = testStudio(), starts: Array<string[] | undefined> = [];
+  const conversationId = 'usage-chat';
+  host.props.api.conversation = async ({ conversationId }) => ({ ok: true, value: { conversation: { conversationId, title: 'Chat', createdAt: 1, updatedAt: 1 }, messages: [], cursor: null } });
+  host.props.api.start = async input => {
+    starts.push(input.excludedAgentPluginIds);
+    return { ok: true, value: { runId: 'run-' + starts.length, status: 'pending', expiresAt: 61000, conversationId: input.conversationId ?? conversationId } };
+  };
+  host.props.api.events = async function* (input) {
+    const first = input.runId === 'run-1';
+    const identity = { protocolVersion: 1 as const, runId: input.runId, correlationId: 'correlation', traceId: 'trace' };
+    const events: RunEvent[] = [
+      { ...identity, eventId: 'usage', sequence: 1, kind: 'agent_plugins', payload: {
+        type: 'agent_plugins', conversationId: input.runId === 'run-3' ? 'other-chat' : conversationId,
+        state: { decision: null, excluded: [] }, plugins: first ? [{ id: 'fixture-guide', name: 'Fixture guide' }] : [],
+      } },
+      { ...identity, eventId: 'end', sequence: 2, kind: 'ended', payload: {} },
+    ];
+    for (const value of events) yield { ok: true, value };
+  };
+  try {
+    const user = userEvent.setup();
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
+    fireEvent.change(composer, { target: { value: 'Load guidance' } });
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(await screen.findByRole('button', { name: 'Stop using Fixture guide' }));
+    expect(screen.queryByRole('button', { name: 'Stop using Fixture guide' })).toBeNull();
+    await waitFor(() => expect(host.props.session.getSnapshot().status).toBe('complete'));
+    fireEvent.change(composer, { target: { value: 'Follow up' } });
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(starts).toEqual([undefined, ['fixture-guide']]));
+    await waitFor(() => expect(host.props.session.getSnapshot().status).toBe('complete'));
+    await act(async () => host.props.session.selectConversation({ conversationId: 'other-chat' }));
+    fireEvent.change(screen.getByPlaceholderText('Ask the assistant to do something…'), { target: { value: 'Different chat' } });
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(starts).toEqual([undefined, ['fixture-guide'], undefined]));
+  } finally { host.dispose(); }
 });

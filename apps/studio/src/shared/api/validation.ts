@@ -1,4 +1,4 @@
-import { cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema } from '@open-marketing/contracts';
+import { agentPluginsPayloadSchema, cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema } from '@open-marketing/contracts';
 import { z } from "zod";
 import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, chatMessageSchema, confirmationCardSchema, navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, moneySchema, runEventSchema, parseBoundary } from "@open-marketing/contracts";
 import type { Outcome, RunEvent } from "@open-marketing/contracts";
@@ -26,7 +26,7 @@ const payloadSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("navigation"), action: navigationActionSchema }),
   z.strictObject({ type: z.literal("status"), text: z.string().max(1024) }),
   z.strictObject({ type: z.literal("text_delta"), text: z.string().max(65536) }),
-  toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, a2uiSurfacePayloadSchema,
+  toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, a2uiSurfacePayloadSchema, agentPluginsPayloadSchema,
 ]);
 const secretKey = /^(authorization|password|secret|client[_-]?secret|access[_-]?token|refresh[_-]?token|api[_-]?key|bearer|credentials?)$/i;
 const secretText = /\bBearer\s+\S+|\bsk-[a-zA-Z0-9_-]{12,}|-----BEGIN .*PRIVATE KEY-----/;
@@ -63,6 +63,7 @@ export function parseStudioEvent(required: { input: unknown }): Outcome<{ event:
   const raw = normalizePayload({ event: event.value });
   const payload = parseBoundary({ schema: payloadSchema, input: raw });
   if (!payload.ok) return payload;
+  if ((event.value.kind === 'agent_plugins') !== (payload.value.type === 'agent_plugins')) return unsafe();
   return { ok: true, value: { event: event.value, payload: payload.value } };
 }
 

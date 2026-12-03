@@ -1,6 +1,7 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
-import { confirmationCardSchema, operationPollSchema, parseBoundary, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
-import type { AppError, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
+import { z } from 'zod';
+import { agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ModelClient } from '../ports.js';
 interface ToolState { request: StartRunRequest; signal: AbortSignal; tools: readonly ToolDescriptor[] }
@@ -8,6 +9,7 @@ interface ToolDependencies { client: ModelClient; clock: ClockPort; ids: IdPort 
 interface ToolExecution {
  state: ToolState; deps: ToolDependencies;
  isActive(required: Record<string, never>): boolean;
+ guidanceDelivered?(required: AgentPluginUsageItem): void;
  emit(required: { kind: RunEvent['kind']; payload: RunEvent['payload'] }): void;
 }
 /** Validate before invoking OM and after its result. Jini's callback stays open during approval.
@@ -32,8 +34,33 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     checkPendingIdentity({ result: parsed.value, operationId: target.value.operationId });
     const completed = parsed.value.status === 'pending'
         ? await awaitOperation({ ...required, pending: parsed.value }) : parsed.value;
-    required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: target.value.operationId, result: completed } });
-    return { content: JSON.stringify(completed.output) };
+    return deliverResult({ ...required, target: target.value, completed, direct: parsed.value.status === 'completed' });
+}
+
+const guidanceSourceSchema = z.object({
+    source: addonSummarySchema.pick({ id: true, name: true }).extend({ kind: z.literal('agent-plugin') }),
+    instructions: z.string().refine(text => text.trim().length > 0),
+});
+
+/** Only the reserved instruction source can establish usage or be excluded in this chat. */
+function deliveredSource(required: { call: ProviderToolCall; target: ToolCall; direct: boolean; output: unknown }) {
+    if (!required.direct || required.call.name !== 'execute_tool' || !/^addon_agent_plugin_[a-f0-9]{32}$/.test(required.target.name)) return;
+    return guidanceSourceSchema.safeParse(required.output).data?.source;
+}
+
+function deliverResult(required: ToolExecution & { call: ProviderToolCall; target: ToolCall; direct: boolean; completed: Extract<ToolResult, { status: 'completed' }> }): ProviderToolResult {
+    if (!required.isActive({})) throw new Error('Model tool unavailable');
+    const source = deliveredSource({ ...required, output: required.completed.output });
+    if (source && required.state.request.excludedAgentPluginIds?.includes(source.id)) {
+        const error: AppError = { code: 'forbidden', message: 'Plugin guidance is excluded in this conversation.', retryable: false };
+        publishToolFailure({ emit: required.emit, operationId: required.target.operationId, status: 'failed', code: error.code });
+        return { content: JSON.stringify(error), isError: true };
+    }
+    const content = JSON.stringify(required.completed.output);
+    required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: required.target.operationId, result: required.completed } });
+    const plugin = source && agentPluginUsageItemSchema.safeParse({ id: source.id, name: source.name }).data;
+    if (plugin) required.guidanceDelivered?.(plugin);
+    return { content };
 }
 /** Keep the original diagnostic on the model path and publish only fixed text in the run log. */
 function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code'] }): void {

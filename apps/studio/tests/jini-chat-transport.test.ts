@@ -208,3 +208,41 @@ it.each(['missing_executable', 'login_required', 'unsupported_policy', 'unsuppor
   if (category === 'login_required') expect(r.errors[0]).toContain('terminal');
  } finally { session.dispose(); }
 });
+
+it.each([false, true])('validates live plugin snapshots and checkpoints for a foreign conversation=%s', async foreign => {
+  const f = fixture({ kind: 'memory' }), r = recorder();
+  const checkpoints: (readonly AgentEvent[] | undefined)[] = [];
+  const preference = { decision: null, excluded: [] };
+  const plugins = [{ id: 'guide', name: 'Guide' }];
+  const snapshot = { type: 'agent_plugins', conversationId: 'chat', state: preference, plugins };
+  const empty: RunEvent = { ...event({ sequence: 1, kind: 'agent_plugins' }), payload: { ...snapshot, plugins: [] } };
+  const usage: RunEvent = { ...event({ sequence: 2, kind: 'agent_plugins' }), payload: { ...snapshot, conversationId: foreign ? 'other' : 'chat' } };
+  f.api.events = async function* () {
+    for (const value of [empty, usage, usage, event({ sequence: 3, kind: 'ended' })]) yield { ok: true as const, value };
+  };
+  try {
+    await f.session.transport.startRun(f.input, { ...r.handlers, onCheckpoint: message => checkpoints.push(message.events) });
+    await r.done;
+    const clear = { kind: 'ext', name: 'agent_plugins', data: { conversationId: 'chat', state: preference, plugins: [] } };
+    const used = { kind: 'ext', name: 'agent_plugins', data: { conversationId: 'chat', state: preference, plugins } };
+    const snapshots = r.events.filter(item => item.kind === 'ext' && item.name === 'agent_plugins');
+    expect(snapshots).toEqual(foreign ? [clear] : [clear, used]);
+    expect(checkpoints.at(-1)).toEqual(expect.arrayContaining(snapshots));
+    expect(r.errors).toHaveLength(foreign ? 1 : 0);
+  } finally { f.session.dispose(); }
+});
+
+it('serializes the bounded exclusions in the ordinary HTTP run request', async () => {
+  const host = testRuntime(), bodies: unknown[] = [];
+  const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:31000', observer: { observe() {} }, runtime: host.runtime,
+    async fetch(_url, options) {
+      bodies.push(JSON.parse(String(options?.body)));
+      return Response.json({ ok: true, value: { runId: 'run', status: 'pending', conversationId: 'chat', expiresAt: 301000 } });
+    },
+  });
+  const start = { message: { id: 'user', role: 'user' as const, text: 'Hello' }, signal: new AbortController().signal, conversationId: 'chat' };
+  expect(await api.start({ ...start, excludedAgentPluginIds: ['guide'] })).toMatchObject({ ok: true });
+  expect(bodies).toEqual([{ prompt: 'Hello', conversationId: 'chat', excludedAgentPluginIds: ['guide'] }]);
+  expect(await api.start({ ...start, excludedAgentPluginIds: Array(101).fill('guide') })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  expect(bodies).toHaveLength(1);
+});

@@ -99,7 +99,7 @@ describe('CLI run lifecycle', () => {
             await f.finish({ code: 7 });
             await f.ended;
             expect(await events(f)).toMatchObject({ ok: true, value: [
-                { kind: 'started' }, { kind: 'delta', payload: { text: 'Partial reply' } },
+                { kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'delta', payload: { text: 'Partial reply' } },
                 { kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } },
             ] });
             expect(f.bridgeClosed()).toBe(1);
@@ -114,7 +114,7 @@ describe('CLI run lifecycle', () => {
             expect(await f.runtime.cancelRun(stopRequest)).toEqual({ ok: true, value: { runId, status: 'cancelled' } });
             expect(await f.runtime.cancelRun(stopRequest)).toMatchObject({ ok: false, error: { code: 'conflict' } });
             await vi.waitFor(() => expect(f.bridgeClosed()).toBe(1));
-            expect(await events(f)).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'cancelled' }] });
+            expect(await events(f)).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'cancelled' }] });
         } finally { await f.close(); }
     });
 
@@ -139,7 +139,7 @@ describe('CLI run lifecycle', () => {
             expect(await f.runtime.cancelRun(stopRequest)).toMatchObject({ ok: true, value: { status: 'cancelled' } });
             release.resolve();
             await new Promise<void>(resolve => setImmediate(resolve));
-            expect(await events(f)).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'delta' }, { kind: 'cancelled' }] });
+            expect(await events(f)).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'delta' }, { kind: 'cancelled' }] });
         } finally { release.resolve(); await f.close(); }
     });
 });
@@ -163,7 +163,7 @@ describe('CLI tool routing', () => {
             }));
             expect(received).toHaveBeenCalledWith({ content: '{"from":"OM"}' });
             expect(await events({ runtime })).toMatchObject({ ok: true, value: [
-                { kind: 'started' }, { kind: 'tool_requested' }, { kind: 'tool_result' }, { kind: 'ended' },
+                { kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'tool_requested' }, { kind: 'tool_result' }, { kind: 'ended' },
             ] });
         } finally { await runtime.dispose({}); await f.close(); }
     });
@@ -178,7 +178,7 @@ describe('CLI tool routing', () => {
         try {
             expect(await runtime.startRun(f.request)).toMatchObject({ ok: true });
             await f.ended;
-            expect(await events({ runtime })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error' }] });
+            expect(await events({ runtime })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error' }] });
             expect(execute).not.toHaveBeenCalled();
         } finally { await runtime.dispose({}); await f.close(); }
     });
@@ -203,7 +203,7 @@ describe('CLI sandbox flags', () => {
             Object.assign(f.context.cliLaunch, { nativeCapabilities: { ...locked.nativeCapabilities, shell: true } });
             expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true });
             await f.ended;
-            expect(await events(f)).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'error' }] });
+            expect(await events(f)).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error' }] });
             expect(f.prepared()).toBe(0);
             expect(f.launches).toEqual([]);
         } finally { await f.close(); }

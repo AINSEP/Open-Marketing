@@ -334,13 +334,27 @@ it('a CLI run has no model-broker authority and cannot read the body or resolve 
  expect(response.status).toBe(403); expect({ reads, credentials, upstream }).toEqual({ reads: 0, credentials: 0, upstream: 0 });
 });
 
+async function verifyPluginEvents({ accepted, started, callback }: { accepted: StartRunRequest; started: RunEvent; callback(input: { event: RunEvent }): Promise<number> }): Promise<RunEvent[]> {
+ expect(accepted.excludedAgentPluginIds).toEqual(['blocked']);
+ const usage = { type: 'agent_plugins', conversationId: 'chat', state: { decision: null, excluded: [] }, plugins: [{ id: 'plugin', name: 'Guide' }] };
+ const snapshot: RunEvent = { ...started, eventId: 'plugin-usage', sequence: 2, kind: 'agent_plugins', payload: usage };
+ expect(await callback({ event: { ...snapshot, payload: { ...usage, conversationId: 'foreign' } } })).toBe(409);
+ expect(await callback({ event: { ...snapshot, payload: { ...usage, instructions: 'private' } } })).toBe(409);
+ expect(await callback({ event: snapshot })).toBe(200);
+ expect(await callback({ event: snapshot })).toBe(200);
+ expect(await callback({ event: { ...snapshot, payload: { ...usage, plugins: [] } } })).toBe(409);
+ return [snapshot];
+}
+
 const nativeUsage = { inputTokens: 91, outputTokens: 12 };
 it.each<{
  name: string; mode: 'sandbox' | 'model' | 'cli'; kind: 'ended' | 'error'; payload: RunEvent['payload'];
- replay?: true; rejectedPayload?: RunEvent['payload']; toolFailure?: true;
+ replay?: true; excludedAgentPluginIds?: string[]; rejectedPayload?: RunEvent['payload']; toolFailure?: true;
 }>([
  { name: 'native success with usage completes once through callback', mode: 'cli', kind: 'ended', payload: { usage: nativeUsage } },
  { name: 'native success with usage completes once through control replay', mode: 'cli', kind: 'ended', payload: { usage: nativeUsage }, replay: true },
+ { name: 'binds live plugin usage to the accepted model conversation and replays it once', mode: 'model', kind: 'ended', payload: {}, excludedAgentPluginIds: ['blocked'] },
+ { name: 'binds live plugin usage to the accepted CLI conversation and replays it once', mode: 'cli', kind: 'ended', payload: {}, excludedAgentPluginIds: ['blocked'] },
  { name: 'model success also accepts bounded terminal usage', mode: 'model', kind: 'ended', payload: { usage: nativeUsage } },
  { name: 'a refused OM tool is persisted once through callback', mode: 'model', kind: 'ended', payload: {}, toolFailure: true },
  { name: 'a refused OM tool is persisted once through control replay', mode: 'model', kind: 'ended', payload: {}, toolFailure: true, replay: true },
@@ -349,7 +363,7 @@ it.each<{
  { name: 'sandbox success accepts only an empty terminal payload', mode: 'sandbox', kind: 'ended', payload: {}, rejectedPayload: { usage: nativeUsage } },
  { name: 'generic failure with usage stays interrupted', mode: 'model', kind: 'error', payload: { code: 'unavailable', usage: nativeUsage } },
  { name: 'categorized native failure with usage stays interrupted', mode: 'cli', kind: 'error', payload: { code: 'unavailable', category: 'cli_failed', usage: nativeUsage } },
-])('$name', async ({ mode, kind, payload, replay, rejectedPayload, toolFailure }) => {
+])('$name', async ({ mode, kind, payload, replay, rejectedPayload, toolFailure, excludedAgentPluginIds }) => {
  const events: RunEvent[] = []; const controlEvents: RunEvent[] = []; const cursors: number[] = [];
  let accepted!: StartRunRequest;
  let grantKey!: string;
@@ -386,7 +400,7 @@ it.each<{
   value({ result: await listener.start({ handle: request => handleOmRequest({ request, grants: agent.grants, clock, callbacks: agent.callbacks }) }) });
   const origin = listener.origin({})!;
   value({ result: await agent.start({ serverUrl: origin }) });
-  expect(value({ result: await agent.owner.start({ context, prompt: 'synthetic stream' }) }).mode).toBe(mode);
+  expect(value({ result: await agent.owner.start({ context, prompt: 'synthetic stream' }, { excludedAgentPluginIds }) }).mode).toBe(mode);
   expect(accepted.grant.capabilities).toEqual(mode === 'sandbox' ? ['context', 'events'] : ['context', 'events', mode, 'tools']);
   const bearer = accepted.runBearer ?? createHmac('sha256', grantKey).update(accepted.grant.grantId).digest('hex');
   async function callback(input: { event: RunEvent }): Promise<number> {
@@ -401,12 +415,14 @@ it.each<{
   const started: RunEvent = { protocolVersion: 1, runId: 'run', eventId: 'start', sequence: 1, kind: 'started',
    correlationId: context.correlationId, traceId: context.traceId, payload: {} };
   expect(await callback({ event: started })).toBe(200);
+  const usageEvents = excludedAgentPluginIds ? await verifyPluginEvents({ accepted, started, callback }) : [];
   const deltas = (mode === 'sandbox' ? [sandboxText] : ['part-1', 'part-2']).map((text, index): RunEvent =>
-   ({ ...started, eventId: 'delta-' + index, sequence: index + 2, kind: 'delta', payload: { text } }));
-  const request: RunEvent = { ...started, eventId: 'tool-request', sequence: deltas.length + 2, kind: 'tool_requested',
+   ({ ...started, eventId: 'delta-' + index, sequence: index + 2 + usageEvents.length, kind: 'delta', payload: { text } }));
+  const request: RunEvent = { ...started, eventId: 'tool-request', sequence: deltas.length + 2 + usageEvents.length, kind: 'tool_requested',
    payload: { type: 'tool_requested', call: { name: 'fixture_tool', input: {}, operationId: 'operation' } } };
-  const prefix = toolFailure ? [...deltas, request] : deltas;
-  await publish({ events: prefix });
+  const freshPrefix = toolFailure ? [...deltas, request] : deltas;
+  const prefix = [...usageEvents, ...freshPrefix];
+  await publish({ events: freshPrefix });
   const refused: RunEvent = { ...started, eventId: 'refused', sequence: prefix.length + 2, kind: 'tool_result',
    payload: { type: 'tool_result', operationId: 'operation', result: { status: 'failed', error: { code: 'forbidden', message: 'OM tool call failed.' } } } };
   const tail = toolFailure ? [refused] : [];

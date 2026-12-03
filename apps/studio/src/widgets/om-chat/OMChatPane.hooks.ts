@@ -292,7 +292,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
-    workingDirectoryControlPlacement: 'none', agentPluginsMode: 'off',
+    workingDirectoryControlPlacement: 'none', agentPluginsMode: 'auto',
     // Typing never waits for CLI discovery or a selection save; the server still checks each send.
     disabled: !required.available || !(runtime.ready || runtime.checking),
     placeholder: t('Ask the assistant to do something…'), toolCallDisplay: display.display.tools, showUsageLine: display.display.done, showThinking: display.display.thinking,

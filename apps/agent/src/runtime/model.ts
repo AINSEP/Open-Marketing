@@ -1,8 +1,8 @@
 /** One OM event/cancellation owner for provider and CLI turns; every tool effect goes through OM. */
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
-import type { AppError, AssistantContext, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor } from '@open-marketing/contracts';
+import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
+import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
 import { replyLanguage } from './reply-language.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
@@ -11,6 +11,7 @@ export type { ModelClient } from '../ports.js';
 
 interface ModelRun {
     request: StartRunRequest; events: RunEvent[]; controller: AbortController; signal: AbortSignal;
+    usedPlugins: Map<string, AgentPluginUsageItem>;
     usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
     terminal: boolean; settled: boolean; bytes: number; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
@@ -94,6 +95,7 @@ function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; de
 async function performTurn(required: { state: ModelRun; deps: ModelDependencies }): Promise<void> {
     const { state, deps } = required;
     append({ ...required, kind: 'started', payload: {} });
+    publishPlugins(required);
     await state.publications;
     const context = await deps.client.load({ run: state.request, signal: state.signal });
     if (!context.ok || !active(required)) throw new Error('Model context unavailable');
@@ -123,8 +125,23 @@ function validContext(required: { context: AssistantContext; run: StartRunReques
 /** Both transports use exactly this OM execution/approval seam. */
 function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies; signal?: AbortSignal }): Promise<ProviderToolResult> {
  const signal = required.signal ? AbortSignal.any([required.state.signal, required.signal]) : required.state.signal;
- return executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required), emit: event => append({ ...required, ...event }) });
+ return executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required), emit: event => append({ ...required, ...event }),
+  guidanceDelivered: plugin => recordPlugin({ ...required, plugin }) });
 }
+function recordPlugin(required: { state: ModelRun; deps: ModelDependencies; plugin: AgentPluginUsageItem }): void {
+ const { usedPlugins } = required.state;
+ if (usedPlugins.has(required.plugin.id) || usedPlugins.size >= agentPluginUsageLimit) return;
+ usedPlugins.set(required.plugin.id, required.plugin);
+ publishPlugins(required);
+}
+
+function publishPlugins(required: { state: ModelRun; deps: ModelDependencies }): void {
+ const { request, usedPlugins } = required.state;
+ const payload: AgentPluginsPayload = { type: 'agent_plugins', conversationId: request.grant.conversationId,
+  state: { decision: null, excluded: [] }, plugins: [...usedPlugins.values()] };
+ append({ ...required, kind: 'agent_plugins', payload });
+}
+
 type Turn = { state: ModelRun; deps: ModelDependencies; context: AssistantContext; documents?: readonly RunDocument[] };
 async function performCliTurn(required: Turn): Promise<void> {
  if (!required.deps.cli) throw new Error('CLI adapter unavailable');
@@ -147,7 +164,7 @@ async function performModelTurn(required: Turn): Promise<void> {
     const result = await runProviderToolTurn({ protocol: required.context.protocol, adapters: deps.adapters, apiKey: state.request.runBearer!,
         model: required.context.settings.model, system, messages, tools,
         executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
-    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: 24, signal: state.signal });
+    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal });
     if (!active(required)) throw new Error('Model run interrupted');
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
 }
@@ -240,7 +257,7 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             const deadline = required.client.deadline({ timeoutMs: deadlineAt - required.clock.now({}) });
             const controller = new AbortController();
             const state: ModelRun = { request: structuredClone(parsed.value), events: [], controller, signal: AbortSignal.any([controller.signal, deadline.signal]),
-                terminal: false, settled: false, bytes: 0, tools: [], publications: Promise.resolve(), releaseDeadline: deadline.dispose };
+                terminal: false, settled: false, bytes: 0, tools: [], usedPlugins: new Map(), publications: Promise.resolve(), releaseDeadline: deadline.dispose };
             runs.set(input.runId, state);
             state.work = executeRun({ state, deps: required });
             return { ok: true, value: { runId: input.runId, status: 'pending' } };

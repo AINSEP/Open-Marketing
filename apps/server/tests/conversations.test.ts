@@ -274,7 +274,7 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
    await new Promise<void>(resolve => setTimeout(resolve, 20));
   }
   expect(page?.value.status).toBe('completed');
-  expect(page?.value.events.map(item => item.kind)).toEqual(['started', 'delta', 'ended']);
+  expect(page?.value.events.map(item => item.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
   expect(upstreamRequests).toHaveLength(1);
   expect(upstreamRequests[0].url).toBe('https://api.anthropic.com/v1/messages');
   expect(upstreamRequests[0].headers['x-api-key']).toBe('sealed-fixture-key');
@@ -663,5 +663,17 @@ it('gives overlapping deadline polls the same single interruption event', async 
   expect(full).toMatchObject({ status: 'interrupted', events: [{ kind: 'started', sequence: 1 }, { kind: 'error', sequence: 2 }] });
   expect(tail).toMatchObject({ status: 'interrupted', events: [full.events[1]] });
   expect(await f.runs.events({ context, runId, after: 2 })).toMatchObject({ ok: true, value: { status: 'interrupted', events: [] } });
+ } finally { f.close(); }
+});
+
+it('refuses deletion of running chats and chats in another workspace', async () => {
+ const f = await fixture();
+ try {
+  const receipt = await accepted({ f });
+  const foreign = { ...context, scope: { ...context.scope, workspaceId: 'foreign' } };
+  const otherChat = value({ result: await f.conversations.create({ context: foreign }) });
+  expect(await f.conversations.delete({ context, conversationId: receipt.conversationId! })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(await f.conversations.delete({ context, conversationId: otherChat.conversationId })).toMatchObject({ ok: true });
+  expect(await f.conversations.read({ context: foreign, conversationId: otherChat.conversationId, query: { limit: 1 } })).toMatchObject({ ok: true });
  } finally { f.close(); }
 });

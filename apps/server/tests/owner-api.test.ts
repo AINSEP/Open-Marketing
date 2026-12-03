@@ -784,3 +784,24 @@ it('reopens original PDF bytes from persisted media and confines extracted text 
         expect(JSON.stringify(f.events)).not.toContain(marker);
     } finally { await f.close(); }
 });
+
+it('serves the same Developer buffer over Settings HTTP and the generic tool CLI', async () => {
+    const fixture = await ownerFixture({});
+    const tools = createOmTools({ ...fixture, authorize: ({ context }) => context.scope.workspaceId === fixture.context.scope.workspaceId
+        ? { ok: true, value: undefined } : { ok: false, error: { code: 'forbidden', message: 'Outside fixture workspace', retryable: false } },
+        definitions: input => buildOmToolDefinitions({ ...input, services: { ...fixture.services, media: undefined } }) });
+    fixture.services.tools = tools;
+    try {
+        const items = Array.from({ length: 28 }, (_, at) => ({ kind: 'product', name: 'screen.viewed', at, screen: 'settings' }));
+        for (const event of items) value({ result: fixture.recentEvents.capture({ event }) });
+        expect(await (await fixture.get({ path: '/api/dev/events' })).json()).toEqual({ ok: true, value: { items } });
+        const call = { name: 'om_dev_events_list', operationId: 'developer-events', input: {} };
+        expect(await (await fixture.post({ path: '/api/tools/call', body: call })).json()).toMatchObject({ value: { output: { items: items.slice(-25) } } });
+        for (const args of [['list'], ['show', call.name], ['call', call.name, '--input-file', '-']]) {
+            const runtime = { ...fixture.runtime, readPrompt: async function* () { yield new TextEncoder().encode('{}'); } };
+            expect(await runOmCli({ argv: ['tools', ...args, '--json'], runtime })).toMatchObject({ ok: true });
+        }
+        expect(fixture.output.join('')).toContain(call.name);
+        expect(fixture.output.join('')).toMatch(/"at":\s*27/);
+    } finally { await tools.dispose({}); await fixture.close(); }
+});
