@@ -58,7 +58,8 @@ export function browserFrontendRequest(required: { fetch: typeof fetch; runtime:
     let outcome = 'unavailable';
     try {
       const headers = new Headers(input.init.headers); headers.set('x-correlation-id', correlationId); headers.set('x-trace-id', traceId);
-      const response = await required.fetch(input.url, { ...input.init, headers, signal: controller.signal, credentials: 'same-origin', redirect: 'error' });
+      if (input.init.method !== 'POST' || !/^\/api\/frontend-sessions\/[A-Za-z0-9_-]{1,256}\/responses$/.test(input.url)) throw new Error('Invalid frontend response route');
+      const response = await required.fetch(input.url, { ...input.init, method: 'POST', headers, signal: controller.signal, credentials: 'same-origin', redirect: 'error' });
       if (controller.signal.aborted) throw new Error('Frontend response interrupted');
       outcome = String(response.status); return response;
     } finally {

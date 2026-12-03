@@ -27,10 +27,26 @@ import { bindServerDatabase } from '../src/composition/database.js';
 import { bindModelCredentials, bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
+import { assistantReadDefinitions } from '../src/om-tools/assistant.js';
+import { handleOwnerRequest, type OwnerServices } from '../src/inbound/owner.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
 
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
+
+it('keeps launch evidence scoped, redacted and within the catalog envelope', async () => {
+ const launches = ['first', 'second', 'third'].map(runId => ({ runId, runtimeId: 'fixture', executable: 'fixture', argv: Array<string>(15).fill('x'.repeat(2000)) }));
+ const f = await fixture({ cliInventory: async () => ({ ok: true, value: { runtimes: [], launches } }) });
+ try {
+  const services = { conversations: f.conversations } as OwnerServices;
+  const tool = assistantReadDefinitions({ services }).find(definition => definition.name === 'om_assistant_cli_launches')!;
+  const runId = 'first';
+  const agent: CallContext = { ...context, runId, principal: { kind: 'agent', agentInstanceId: 'fixture', runId } };
+  expect(await tool.invoke({ context: agent, input: {} })).toEqual({ ok: true, value: [launches[0]] });
+  expect(await tool.invoke({ context, input: {} })).toEqual({ ok: true, value: [launches[2], launches[1]] });
+  expect(await handleOwnerRequest({ services, context, request: { method: 'GET', path: '/api/assistant/cli-launches' } })).toMatchObject({ body: { ok: true, value: launches } });
+ } finally { f.close(); }
+});
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error(required.result.error.message); return required.result.value; }
 
 /** Reuse provider manifests as declaration fixtures; the catalog/state doubles never access keys. */

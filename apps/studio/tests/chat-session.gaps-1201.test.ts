@@ -181,7 +181,7 @@ it('reports an unconfirmed start when history matches the text and an assistant 
   } finally { host.dispose(); }
 });
 
-it('ignores a late terminal event while the server is acknowledging cancellation', async () => {
+it('keeps observing until a terminal event wins over the pending cancellation', async () => {
   const host = testStudio();
   const { api, session } = host.props;
   const display = displayRecorder();
@@ -202,17 +202,17 @@ it('ignores a late terminal event while the server is acknowledging cancellation
     await session.transport.startRun(turn({ text: draft }), display.handlers);
     const signal = await observeSignal.promise;
     const stopping = session.cancel();
-    expect(signal.aborted).toBe(true);
-    expect(session.getSnapshot().status).toBe('cancelling');
-    expect(cancel).toHaveBeenCalledExactlyOnceWith({ runId, reason: 'owner' });
+    expect(signal.aborted).toBe(false);
+    expect(session.getSnapshot().status).toBe('running');
+    expect(cancel).toHaveBeenCalledExactlyOnceWith({ runId, reason: 'owner', signal: expect.any(AbortSignal) });
     await session.cancel();
     late.resolve();
+    await vi.waitFor(() => expect(display.onDone).toHaveBeenCalledTimes(1));
     acknowledgement.resolve({ ok: true, value: { runId, status: 'requested' } });
     await stopping;
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(session.getSnapshot()).toMatchObject({ status: 'cancelling', notice: expect.stringContaining('unconfirmed') });
-    expect(display.deltas).toEqual(['Visible before Stop.']);
-    expect(display.onDone).not.toHaveBeenCalled();
+    expect(session.getSnapshot().status).toBe('complete');
+    expect(display.deltas).toEqual(['Visible before Stop.', 'Late text.']);
   } finally { late.resolve(); acknowledgement.resolve({ ok: true, value: { runId, status: 'requested' } }); host.dispose(); }
 });
 

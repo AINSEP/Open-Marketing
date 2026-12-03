@@ -1,4 +1,5 @@
-import { idSchema, pageQuerySchema, parseBoundary, recentEventsSchema, workspaceLanguageSchema, type Locale, type Outcome, type CallContext } from '@open-marketing/contracts';
+import { createHash } from 'node:crypto';
+import { chartProviderCursorSchema, chartProviderPageSchema, idSchema, pageQuerySchema, parseBoundary, recentEventsSchema, workspaceLanguageSchema, type Locale, type Outcome, type CallContext, type ChartProviderList } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { type OwnerServices, readStudioSnapshot } from '../inbound/owner.js';
 import { localFailure } from '../composition/local-auth.js';
@@ -69,9 +70,31 @@ export function ownerReadDefinitions({ services }: { services: OwnerServices }) 
 }
 
 export function chartProviderDefinitions(required: { chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }) {
-    const empty = z.strictObject({});
+    const query = z.strictObject({ page: z.strictObject({ cursor: chartProviderCursorSchema.optional() }).optional() });
     return [
-        serviceDefinition({ name: 'om_chart_providers_list', capability: 'Chart provider inventory', schema: empty, policy: 'read', ownerRoute: 'chartProviders', outputSchema: routes.chartProviders.schema,
-            invoke: async ({ context }) => required.chartProviders?.({ context }) ?? localFailure({ message: 'Chart providers unavailable' }) }),
+        serviceDefinition({ name: 'om_chart_providers_list', capability: 'Chart provider inventory. Pass page: {} for bounded pages and reuse nextCursor to continue.',
+            schema: query, policy: 'read', ownerRoute: 'chartProviders', async invoke({ context, value }) {
+                const result = await required.chartProviders?.({ context }) ?? localFailure({ message: 'Chart providers unavailable' });
+                if (!result.ok) return result;
+                const inventory = parseBoundary({ schema: routes.chartProviders.schema, input: result.value });
+                return inventory.ok && value.page ? chartPage({ inventory: inventory.value, cursor: value.page.cursor }) : inventory;
+            } }),
     ];
+}
+
+function chartPage({ inventory, cursor }: { inventory: ChartProviderList; cursor?: z.infer<typeof chartProviderCursorSchema> }): Outcome<unknown> {
+    const revision = createHash('sha256').update(JSON.stringify(inventory)).digest('hex');
+    const offset = cursor?.offset ?? 0;
+    if (cursor && (cursor.revision !== revision || offset >= inventory.providers.length))
+        return localFailure({ code: 'conflict', message: 'Chart inventory cursor is stale; start a new list' });
+    const providers: ChartProviderList['providers'] = [];
+    let bytes = 256; // Revision, continuation and JSON fields.
+    for (const provider of inventory.providers.slice(offset)) {
+        bytes += Buffer.byteLength(JSON.stringify(provider)) + 1;
+        if (bytes >= 60000) break;
+        providers.push(provider);
+    }
+    const next = offset + providers.length;
+    if (!providers.length && next < inventory.providers.length) return localFailure({ code: 'limit_exceeded', message: 'Chart provider exceeds the page bound' });
+    return parseBoundary({ schema: chartProviderPageSchema, input: { providers, revision, nextCursor: next < inventory.providers.length ? { revision, offset: next } : null } });
 }

@@ -19,6 +19,12 @@ const credentialClears = new Map([
   ['POST /api/addons/v1/integrations/plugin-secret', 'values=null'],
   ['POST /api/addons/v1/integrations/oauth/client', 'client=null'],
 ]);
+const frontendTransports = new Map([
+  ['apps/studio/src/composition/adapters/browser.ts', { caller: 'browserFrontendRequest', callee: 'required.fetch', arg: 'input.url', guard:
+    String.raw`input.init.method !== 'POST' || !/^\/api\/frontend-sessions\/[A-Za-z0-9_-]{1,256}\/responses$/.test(input.url)` }],
+  ['apps/studio/src/widgets/om-chat/OMChatPane.hooks.ts', { caller: 'postMcpUiAnswer', callee: 'window.fetch', arg: 'mcpUiAnswerPath', path: '/api/frontend-sessions/mcp-ui/tool-calls',
+    guard: "input !== mcpUiAnswerPath || init?.method !== 'POST'" }],
+]);
 
 /** @param {{ node?: ts.Node, constants: Map<string, string[]> }} input @returns {string[]} */
 function values({ node, constants }) {
@@ -98,18 +104,77 @@ export function studioWriteOccurrences({ file, source }) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']]]);
   const occurrences = [];
+  const exempted = new Set();
   /** @param {{ node: ts.Node }} input */
   function visit({ node }) {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) constants.set(node.name.text, values({ node: node.initializer, constants }));
     if (ts.isCallExpression(node)) {
-      const keys = file === adapter ? routeKeys({ node, constants }) : directFetch({ node, file });
-      const line = ast.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-      for (const key of keys.filter(key => !ingress.has(key))) occurrences.push({ key: studioWriteKey({ key }), location: file + ':' + line });
+      const exception = callbackKind({ node, file, constants });
+      if (exception && !exempted.has(exception)) exempted.add(exception);
+      else recordWrites({ ast, node, file, constants, occurrences });
     }
     ts.forEachChild(node, child => visit({ node: child }));
   }
   visit({ node: ast });
   return occurrences;
+}
+
+function recordWrites({ ast, node, file, constants, occurrences }) {
+  const line = ast.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+  const keys = directFetch({ node, file });
+  if (file === adapter) keys.push(...routeKeys({ node, constants }));
+  for (const key of keys.filter(key => !ingress.has(key))) occurrences.push({ key: studioWriteKey({ key }), location: file + ':' + line });
+}
+
+function callbackKind({ node, file, constants }) {
+  if (file === adapter && diagnosticCallback({ node })) return 'inbound-callback';
+  if (file === adapter && node.expression.getText() === 'required.dependencies.fetch' && node.arguments[0]?.getText() === 'url'
+      && withinDeclaration({ node, name: 'request' })) return 'http-adapter';
+  if (verifiedFrontend({ node, file, constants })) return 'streaming-transport';
+}
+
+function verifiedFrontend({ node, file, constants }) {
+  const transport = frontendTransports.get(file);
+  if (!transport || node.expression.getText() !== transport.callee || node.arguments[0]?.getText() !== transport.arg) return false;
+  if (!withinDeclaration({ node, name: transport.caller })) return false;
+  if (transport.path && constants.get(transport.arg)?.join() !== transport.path) return false;
+  const guard = previousStatement({ node });
+  return guard && ts.isIfStatement(guard) && ts.isThrowStatement(guard.thenStatement)
+    && guard.expression.getText() === transport.guard && pinnedFetchOptions({ node: node.arguments[1] });
+}
+
+function withinDeclaration({ node, name }) {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if ((ts.isFunctionDeclaration(parent) || ts.isVariableDeclaration(parent)) && parent.name?.getText() === name) return true;
+  }
+  return false;
+}
+
+function diagnosticCallback({ node }) {
+  if (node.expression.getText() !== 'request' || node.parent?.parent?.parent?.name?.getText() !== 'captureEvent') return false;
+  const arg = node.arguments[0];
+  if (!arg || !ts.isObjectLiteralExpression(arg) || arg.properties.some(prop => unprovenProperty({ prop }))) return false;
+  const props = Object.fromEntries(arg.properties.filter(ts.isPropertyAssignment).map(prop => [prop.name.getText(), prop.initializer]));
+  return literalIs({ node: props.method, value: 'POST' }) && literalIs({ node: props.path, value: '/api/dev/events' });
+}
+
+function previousStatement({ node }) {
+  while (node.parent && !ts.isBlock(node.parent)) node = node.parent;
+  const block = node.parent;
+  return block?.statements[block.statements.indexOf(node) - 1];
+}
+
+function pinnedFetchOptions({ node }) {
+  if (!node || !ts.isObjectLiteralExpression(node)) return false;
+  const final = [...node.properties].reverse();
+  return Object.entries({ method: 'POST', credentials: 'same-origin', redirect: 'error' }).every(([key, value]) => {
+    const prop = final.find(item => unprovenProperty({ prop: item }) || item.name?.getText() === key);
+    return prop && ts.isPropertyAssignment(prop) && literalIs({ node: prop.initializer, value });
+  });
+}
+
+function literalIs({ node, value }) {
+  return node && ts.isStringLiteralLike(node) && node.text === value;
 }
 
 function studioWriteKey({ key }) {

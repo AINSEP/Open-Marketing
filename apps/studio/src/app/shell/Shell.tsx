@@ -8,13 +8,14 @@ import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/in
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
-import { useShell, useStudioSecretInput, useStudioSecretReveal } from "./Shell.hooks.js";
+import { useOperationReview, useShell, useStudioSecretInput, useStudioSecretReveal } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { Events } from "./Events.js";
 import { AppearancePicker } from "./AppearancePicker.js";
 import { TrackingPage } from "../../pages/tracking/index.js";
 import { LeadsPage } from "../../pages/leads/index.js";
-import { BrowserPage } from "../../pages/browser/index.js";
+import { BrowserPage, BrowserStopButton } from "../../pages/browser/index.js";
+import { ApprovalCard } from '../../features/approve/index.js';
 import { MeasurePage } from "../../pages/measure/index.js";
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from "../../pages/sections/index.js";
 
@@ -35,6 +36,7 @@ function StudioSecretInput(props: KitSecretInputProps) {
 export function Shell(props: ShellProps) {
   const t = useT();
   const shell = useShell(props);
+  const review = useOperationReview(props);
   useStudioTooltips();
   return <UiKitProvider kit={studioUiKit}><div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
     <TooltipLayer />
@@ -43,6 +45,7 @@ export function Shell(props: ShellProps) {
     <main id="workspace-canvas" className="workspace-main" tabIndex={-1} aria-label={t('Workspace canvas')} data-agent-page={shell.target}>
       <div className="canvas-content"><header className="page-heading"><div><span className="eyebrow">{shell.sidebar.groupLabel}</span><h1 tabIndex={-1} ref={shell.headingRef}>{shell.page.label}</h1><p>{shell.page.description}</p></div><span className="mode-badge" role="status" data-state={shell.connection.state}>{shell.connection.badge}</span></header>
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
+        {review.unconfirmedId && <p role="status">{t('Operation {id} is unconfirmed.', { id: review.unconfirmedId })}</p>}
         {shell.target === "appearance" && <AppearancePicker appearance={shell.appearance} />}
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} />}
         {shell.target === "settings" && <SettingsSections language={<WorkspaceLanguage {...props.language} />} allowance={shell.snapshot && <WorkspaceCanvas target="settings" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} developer={<Events api={props.api} runtime={props.runtime} />} />}
@@ -53,6 +56,10 @@ export function Shell(props: ShellProps) {
       </div>
     </main>
     <OMChatPane watch={props.watch} doc={props.doc} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
+    <dialog className="operation-review" ref={review.dialog.ref} onCancel={review.dialog.cancel} aria-labelledby={review.titleId}>
+      {review.card && <ApprovalCard key={review.card.cardId} titleId={review.titleId} card={review.card} api={props.api} runtime={props.runtime} sample={false} />}
+      {review.browser && <BrowserStopButton stop={review.stop} disabled={review.stopping} />}
+    </dialog>
   </div></UiKitProvider>;
 }
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */

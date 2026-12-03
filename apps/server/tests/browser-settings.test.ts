@@ -6,6 +6,7 @@ import type { BrowserDriverDescriptor, CallContext } from '@open-marketing/contr
 import type { OmTools } from '../src/om-tools.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { backendValues, bindBrowser, createOwnerBrowserSettings } from '../src/composition/browser.js';
+import { browserToolDefinitions } from '../src/browser-tools.js';
 
 const opened: Database.Database[] = [];
 afterAll(() => { for (const native of opened) native.close(); });
@@ -28,6 +29,28 @@ it('checks owner backend values against the declared fields and applies defaults
     expect(backendValues({ descriptor, input: { companionPath: '/opt/c.mjs', profile: '' } })).toEqual({ ok: true, value: { companionPath: '/opt/c.mjs', browser: 'chrome' } });
     expect(backendValues({ descriptor, input: {} })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     expect(backendValues({ descriptor, input: { companionPath: '/opt/c.mjs', browser: 'safari' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+});
+
+it('reads backend metadata before selection and only returns saved values to the owner', async () => {
+    const db = ownerSettingsDb();
+    const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
+    const agent: CallContext = { ...context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' } };
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
+    const item = { pluginId: 'fixture', label: descriptor.label };
+    const create = vi.fn(() => { throw new Error('The inventory must not start a browser driver'); });
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable },
+        plugins: { browserDriver: async () => ({ ok: true, value: { descriptor, create, revision: 'fixture' } }), browserDrivers: async () => ({ ok: true, value: { items: [item] } }) } });
+    try {
+        await db.query({ text: 'INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4)', values: ['owner', 'workspace', 'browser.backend:fixture', '{"companionPath":"/private/owner/companion"}'] });
+        const definitions = await browserToolDefinitions({ context, browser: browser.tools });
+        const call = ({ who, name, input }: { who: CallContext; name: string; input: unknown }) => definitions.find(definition => definition.name === name)!.invoke({ context: who, input });
+        const form = { ...item, id: descriptor.id, fields: descriptor.settings.fields };
+        expect(await call({ who: agent, name: 'om_browser_state', input: {} })).toMatchObject({ ok: true, value: { settings: { backendPluginId: null } } });
+        expect(await call({ who: agent, name: 'om_browser_backends_list', input: {} })).toEqual({ ok: true, value: { items: [item] } });
+        expect(await call({ who: agent, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } })).toEqual({ ok: true, value: form });
+        expect(await call({ who: context, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } })).toEqual({ ok: true, value: { ...form, values: { companionPath: '/private/owner/companion' } } });
+        expect(create).not.toHaveBeenCalled();
+    } finally { await browser.dispose(); }
 });
 
 it('translates legacy controls to exact dispatcher calls using the request signal and idempotency key', async () => {

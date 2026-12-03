@@ -30,7 +30,7 @@ async function tool(required: { browser: BrowserToolBinding; name: string }) {
 
 it('lists stop and settings as usable even before a backend is picked', async () => {
     const definitions = await browserToolDefinitions({ context: owner, browser: fixture().browser });
-    expect(definitions.map(definition => definition.name)).toEqual(['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings']);
+    expect(definitions.map(definition => definition.name)).toEqual(['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings', 'om_browser_state', 'om_browser_backends_list', 'om_browser_backend_get']);
     expect(definitions.find(definition => definition.name === 'om_browser_tabs')?.unavailableReason).toBeTruthy();
     const stop = definitions.find(definition => definition.name === 'om_browser_stop')!;
     const settings = definitions.find(definition => definition.name === 'om_browser_settings')!;
@@ -83,6 +83,21 @@ it('picks the backend through the owner-route chooser, and explains when plugins
 
 const agent: CallContext = { ...owner, runId: 'run', principal: { kind: 'agent', runId: 'run', agentInstanceId: 'instance' } };
 const approver = { kind: 'local_token' as const, ownerId: 'owner', deviceId: 'device', tokenId: 'token' };
+
+it('pages large browser state and returns an acknowledged compact settings receipt', async () => {
+    const f = fixture();
+    const sites = Object.fromEntries(Array.from({ length: 250 }, (_, i) => ['https://' + String(i).padStart(3, '0') + 'x'.repeat(255) + '.example', 'block' as const]));
+    await f.settings.set({ context: owner, value: { backendPluginId: null, stopped: true, sites } });
+    const state = await tool({ browser: f.browser, name: 'om_browser_state' });
+    const first = await state.invoke({ context: agent, input: {} });
+    const keys = Object.keys(sites).sort();
+    expect(first).toMatchObject({ ok: true, value: { settings: { stopped: true, backendPluginId: null, sites: Object.fromEntries(keys.slice(0, 25).map(key => [key, 'block'])) }, tabs: [], nextAfter: keys[24] } });
+    const next = await state.invoke({ context: agent, input: { after: keys[24] } });
+    expect(next).toMatchObject({ ok: true, value: { nextAfter: keys[49] } });
+    const settings = await tool({ browser: f.browser, name: 'om_browser_settings' });
+    expect(await settings.invoke({ context: owner, input: { op: 'set_site', url: 'https://fixture.example', mode: 'read' } })).toEqual({ ok: true, value: { saved: true } });
+    expect(f.settings.current().sites['https://fixture.example']).toBe('read');
+});
 
 function dispatcher() {
     const f = fixture();

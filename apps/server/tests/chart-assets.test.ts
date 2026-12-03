@@ -8,7 +8,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { createPluginContributionRegistry, InMemoryPluginActivationRepo } from '@jini-ai/plugins/host';
 import type { AdmittedBrowserProvider, PluginDiscoveryRecord, PluginManifest } from '@jini-ai/plugins/host';
 import { admitBrowserProviderAssets, verifyPluginSnapshotIntegrity, snapshotSitePluginPackage, snapshotPluginModuleGraph } from '@jini-ai/plugins/host/node';
-import type { CallContext } from '@open-marketing/contracts';
+import type { CallContext, ToolCall } from '@open-marketing/contracts';
 import { createChartAssets, handleChartAssetRequest } from '../src/inbound/chart-assets.js';
 import type { ExecutablePluginHostDependencies } from '../src/plugin-host.js';
 import { createExecutablePluginHost, executablePackageRoot, retainOmChartProviders } from '../src/plugin-host.js';
@@ -17,6 +17,10 @@ import { bindServerDatabase } from '../src/composition/database.js';
 import Database from 'better-sqlite3';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
+import { createOmTools } from '../src/om-tools.js';
+import { chartProviderDefinitions } from '../src/om-tools/workspace.js';
+import { createMemoryConfirmationExchange } from '@open-marketing/safety';
+import { chartProviderPageSchema } from '@open-marketing/contracts';
 import { removeStateRoot } from './state-root.js';
 
 const context: CallContext = { scope: { ownerId: 'fixture-owner', workspaceId: 'fixture-workspace' },
@@ -26,6 +30,30 @@ beforeEach(() => observer.observe.mockClear());
 const javascript = 'export function mount(){return {update(){},destroy(){}}}';
 const stylesheet = '.fixture { color: var(--om-text); }';
 const digest = (required: { text: string }) => 'sha256-' + createHash('sha256').update(required.text).digest('hex');
+
+it('pages large retained inventories and rejects a cursor after a toggle', async () => {
+    const f = await packageFixture();
+    const charts = createChartAssets({});
+    const clock = { now: () => 1000 }, ids = { next: () => randomUUID() };
+    const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
+    const tools = createOmTools({ clock, confirmations, observer, authorize: () => ({ ok: true, value: undefined }),
+        definitions: async () => ({ ok: true, value: chartProviderDefinitions({ chartProviders: async () => ({ ok: true, value: charts.list({}) }) }) }) });
+    const read = (input: Pick<ToolCall, 'input'>) => tools.dispatch({ context, call: { name: 'om_chart_providers_list', operationId: ids.next(), ...input } });
+    try {
+        const [provider] = await admittedFixture(f);
+        const kinds = Array.from({ length: 100 }, (_, i) => 'fixture-' + i + 'x'.repeat(200));
+        charts.replace({ pluginId: provider.pluginId, providers: Array.from({ length: 4 }, (_, i) => ({ ...provider, declaration: { ...provider.declaration, id: 'fixture-' + i, kinds } })) });
+        const first = await read({ input: { page: {} } });
+        const page = chartProviderPageSchema.parse(first.ok && first.value.status === 'completed' ? first.value.output : null);
+        expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(60000);
+        expect(page.nextCursor?.offset).toBe(2);
+        const next = { page: { cursor: page.nextCursor } };
+        expect(await read({ input: next })).toMatchObject({ ok: true, value: { output: { providers: charts.list({}).providers.slice(2), nextCursor: null } } });
+        charts.remove({ pluginId: provider.pluginId });
+        expect(await read({ input: next })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await read({ input: {} })).toEqual({ ok: true, value: { status: 'completed', output: { providers: [] } } });
+    } finally { await tools.dispose({}); await f.dispose(); }
+});
 
 async function packageFixture() {
     const root = await fs.mkdtemp(join(tmpdir(), 'om-charts-d4-'));

@@ -10,6 +10,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserChartHost, mountChart, useStudioChartProviders } from '../src/features/chart-providers/index.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
 import { testRuntime } from './support/runtime.js';
+import { createHttpStudioApi } from '../src/shared/api/index.js';
 
 afterEach(cleanup);
 const descriptor: ChartProviderDescriptor = { id: 'fixture.chart', pluginId: 'fixture-provider', version: '1', digest: 'a'.repeat(64),
@@ -123,16 +124,17 @@ it('C06 returns validation failure when admitted inventory has duplicate provide
 it('C07 exposes the real inventory deadline and recovers on the next revision', async () => {
   const time = testRuntime();
   let stalled = true;
-  const host = createBrowserChartHost({ document, runtime: time.runtime, observer: { observe() {} }, importModule: importFixture,
+  const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime: time.runtime, observer: { observe() {} },
     async fetch(url, init) {
-      if (url !== '/api/addons/v1/chart-providers' || init?.credentials !== 'same-origin' || !init.signal) throw new Error('Unexpected inventory request');
-      if (!stalled) return Response.json(loaded);
+      if (new URL(String(url)).pathname !== '/api/tools/call' || init?.method !== 'POST' || init.credentials !== 'same-origin' || !init.signal) throw new Error('Unexpected inventory request');
+      if (!stalled) return Response.json({ ok: true, value: { status: 'completed', output: { providers: [descriptor], revision: 'f'.repeat(64), nextCursor: null } } });
       const signal = init.signal;
       return new Promise((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       });
     },
   });
+  const host = createBrowserChartHost({ document, api, runtime: time.runtime, importModule: importFixture });
   const view = viewOf({ host });
   await act(async () => { time.advance({ ms: 14999 }); });
   expect(view.result.current.error).toBeNull();

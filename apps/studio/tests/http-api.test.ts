@@ -1,27 +1,56 @@
 /** Written-only adapter contract and hostile wire tests. No live server/vendor network. */
 import { describe, expect, it } from 'vitest';
-import type { ApprovalResponse, Outcome, ObserverEvent } from '@open-marketing/contracts';
+import type { ApprovalResponse, Outcome, ObserverEvent, ToolCall } from '@open-marketing/contracts';
 import { createHttpStudioApi, createSampleStudioApi, parseStudioSnapshot } from '../src/shared/api/index.js';
 import type { StudioSnapshot, StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
-it('sends the owner stage path/body, validates its response, and keeps sample leads unavailable', async () => {
+it('sends one catalog stage change, validates its response, and keeps sample leads unavailable', async () => {
     const host = testRuntime();
     const calls: { path: string; init?: RequestInit }[] = [];
     let malformed = false;
     const lead = { leadId: 'lead-1', source: { kind: 'form', ref: 'submission-1' }, stage: 'qualified', revision: 2, erased: false, attribution: { campaign: null } };
     const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: host.runtime, observer: { observe() {} },
         fetch: async (input, init) => { calls.push({ path: new URL(String(input)).pathname, init });
-            return Response.json({ ok: true, value: malformed ? { ...lead, revision: '2' } : lead }); } });
+            return Response.json({ ok: true, value: { status: 'completed', output: malformed ? { ...lead, revision: '2' } : lead } }); } });
     const request = { leadId: 'lead-1', to: 'qualified' as const, expectedRevision: 1, changeId: 'change-1' };
     expect(await api.setLeadStage!({ request })).toEqual({ ok: true, value: lead });
-    expect(calls[0].path).toBe('/api/leads/stage');
+    expect(calls[0].path).toBe('/api/tools/call');
     expect(calls[0].init?.method).toBe('POST');
-    expect(JSON.parse(String(calls[0].init?.body))).toEqual(request);
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ input: request, name: 'om_leads_set_stage', operationId: expect.any(String) });
     malformed = true;
     expect(await api.setLeadStage!({ request: { ...request, changeId: 'change-2' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     expect(await createSampleStudioApi({ runtime: host.runtime }).setLeadStage!({ request })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    expect(calls).toHaveLength(2);
     expect(host.pending()).toBe(0);
+});
+
+it.each(['lost', 'foreign-card', 'foreign-receipt'] as const)('reconciles %s by the original operation ID without another POST', async fault => {
+    const { runtime } = testRuntime();
+    const posts: ToolCall[] = [];
+    let repaired = false;
+    const api = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(url, init) {
+            if (init?.method === 'POST') {
+                const call = JSON.parse(String(init.body)) as ToolCall;
+                posts.push(call);
+                if (fault === 'lost') throw new Error('Lost POST reply');
+                return Response.json({ ok: true, value: { status: 'pending', operationId: call.operationId, cardId: 'card' } });
+            }
+            const operationId = posts[0].operationId;
+            if (String(url).endsWith('/card')) return Response.json({ ok: true, value: { operationId: 'foreign', cardId: 'card', argumentsDigest: 'a'.repeat(64),
+                arguments: { tool: 'om_conversations_delete', input: { conversationId: 'chat' } }, expiresAt: 301000, classification: 'destructive', allowedChoices: ['allow', 'cancel'] } });
+            expect(String(url)).toMatch('/api/tools/operations/' + operationId);
+            if (repaired) return Response.json({ ok: true, value: { status: 'completed', operationId, output: { deleted: true } } });
+            return Response.json({ ok: true, value: { status: 'pending', operationId: fault === 'foreign-card' ? operationId : 'foreign', cardId: 'card' } });
+        } });
+    const input = { conversationId: 'chat' };
+    expect(await api.deleteConversation!(input)).toMatchObject({ ok: false, error: { message: expect.stringContaining(posts[0].operationId) } });
+    expect(api.toolOperations?.getSnapshot()).toEqual({ card: null, unconfirmedId: posts[0].operationId });
+    repaired = true;
+    expect(await api.deleteConversation!(input)).toEqual({ ok: true, value: { deleted: true } });
+    expect(posts).toHaveLength(1);
+    expect(api.toolOperations?.getSnapshot().unconfirmedId).toBeNull();
 });
 
 it('sends browser pilot controls over the generic call endpoint', async () => {
@@ -39,6 +68,24 @@ it('sends browser pilot controls over the generic call endpoint', async () => {
     ];
     for (const call of controls) expect(await api.tool!({ call })).toMatchObject({ ok: true, value: { status: 'completed' } });
     expect(calls).toEqual(controls.map(body => ({ path: '/api/tools/call', body })));
+});
+
+it.each([
+    [{ kind: 'backend', body: { backendPluginId: null } }, { op: 'set_backend', backendPluginId: null }],
+    [{ kind: 'backend', body: { backendPluginId: 'plugin', values: { profile: 'owner' } } }, { op: 'set_backend', backendPluginId: 'plugin', values: { profile: 'owner' } }],
+    [{ kind: 'sites', body: { url: 'https://fixture.test', mode: 'allow' } }, { op: 'set_site', url: 'https://fixture.test', mode: 'remove' }],
+    [{ kind: 'handoff', body: { op: 'take_over', tabId: 'tab' } }, { op: 'request', tabId: 'tab', reason: 'manual' }],
+] as const)('maps browser $kind through one catalog action', async (command, input) => {
+    const { runtime } = testRuntime(); const calls: ToolCall[] = [];
+    const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime, observer: { observe() {} }, async fetch(url, init) {
+        expect(new URL(String(url)).pathname).toBe('/api/tools/call');
+        expect(init?.method).toBe('POST');
+        calls.push(JSON.parse(String(init?.body)) as ToolCall);
+        const output = command.kind === 'handoff' ? { tabId: 'tab', state: 'waiting_for_user' } : { saved: true };
+        return Response.json({ ok: true, value: { status: 'completed', output } });
+    } });
+    expect(await api.browserCommand!({ command })).toEqual({ ok: true, value: null });
+    expect(calls).toEqual([{ name: command.kind === 'handoff' ? 'om_browser_handoff' : 'om_browser_settings', input, operationId: expect.any(String) }]);
 });
 
 function value<T>(required: { result: Outcome<T> }): T {
@@ -149,7 +196,8 @@ it('dispatches assistant requests once and reports transport failures without sa
     expect(events).toEqual([{ ok: false, error: { code: 'unavailable', message: 'Server response unavailable', retryable: false } }]);
     expect(calls).toEqual([
         { path: '/api/runs', method: 'POST', body: JSON.stringify({ prompt: 'fixture', conversationId: 'chat' }) },
-        { path: '/api/runs/run/cancel', method: 'POST', body: '{}' },
+        { path: '/api/tools/call', method: 'POST', body: expect.stringContaining('"input":{"runId":"run"}') },
+        { path: expect.stringMatching(/^\/api\/tools\/operations\/test-/), method: 'GET', body: undefined },
         { path: '/api/runs/run/events?after=0', method: 'GET', body: undefined },
     ]);
     expect(host.pending()).toBe(0);

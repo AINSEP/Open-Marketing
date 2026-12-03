@@ -6,14 +6,14 @@ import { useApprovalCard } from "./ApprovalCard.hooks.js";
 import type { ApprovalCardProps, ApprovalButton } from "./ApprovalCard.hooks.js";
 
 /** Server-owned exact review card, rendered with native accessible controls. */
-export function ApprovalCard(props: ApprovalCardProps & { inChat?: boolean }) {
+export function ApprovalCard(props: ApprovalCardProps & { inChat?: boolean; titleId?: string }) {
   const t = useApprovalText();
   const card = useApprovalCard(props);
   const activation = useActivationSummary({ card: props.card });
   const launch = useLaunchSummary({ card: props.card });
   const handle = 'approval-card-' + agentHandleSegment({ value: props.card.cardId });
   return <article className="approval-card" aria-label={card.title} {...(!props.inChat && agentHandle({ handle }, { label: card.title, role: 'region' }))}>
-    <header><span className="eyebrow">{card.classification}</span><h3>{card.title}</h3></header>
+    <header><span className="eyebrow">{card.classification}</span><h3 id={props.titleId}>{card.title}</h3></header>
     {launch && <section aria-label={t('Grouped campaign launch')}>
       <div className="approval-summary"><div><h3>{launch.name}</h3><p>{t('{objective} · {count} destination sequences', { objective: launch.objective, count: launch.callCount })}</p></div><span className="integration-status">{t('Exact launch review')}</span></div>
       <p>{launch.schedule}</p><p>{t('Creatives: {creatives}', { creatives: launch.creatives })}</p><p>{t('Expires: {date}', { date: launch.expires })}</p>

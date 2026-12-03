@@ -3,11 +3,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { executePageCapability } from '@jini-ai/agentic';
-import type { MediaItem } from '@open-marketing/contracts';
+import type { MediaItem, ToolCall } from '@open-marketing/contracts';
 import { MediaLibrary } from '../src/widgets/workspace-canvas/ui/MediaLibrary.js';
 import { matchingMedia, mediaFacts } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
 import type { MediaLibraryProps } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
-import { createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
+import { createHttpStudioApi, createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
+import { Shell } from '../src/app/shell/Shell.js';
+import { stubStudioDialogs, testStudio } from './support/studio.js';
 import { createChatSession, createStudioPageDriver, createWatchMode } from '../src/features/chat-run/index.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -98,7 +100,7 @@ it('discovers and clicks only the published preview controls and captures the di
     await expect(click({ handle: 'media-open-a' })).rejects.toThrow();
   } finally { session.dispose(); watch.dispose(); page.dispose(); }
 });
-it('moves a picture to trash and back, and deletes only after asking', async () => {
+it('moves a picture to trash and back, and refreshes both lists after a purge receipt', async () => {
   const fixture = host({ items: [item({ id: 'a' })] });
   render(createElement(MediaLibrary, fixture.props));
   await waitFor(() => expect(control({ name: 'media-trash-a' })).toBeTruthy());
@@ -110,13 +112,60 @@ it('moves a picture to trash and back, and deletes only after asking', async () 
   fireEvent.click(control({ name: 'media-trash-a' }));
   await waitFor(() => expect(control({ name: 'media-purge-a' })).toBeTruthy());
   fireEvent.click(control({ name: 'media-purge-a' }));
-  expect(fixture.media.purge).not.toHaveBeenCalled();
-  fireEvent.click(control({ name: 'media-purge-cancel' }));
-  expect(fixture.media.purge).not.toHaveBeenCalled();
-  fireEvent.click(control({ name: 'media-purge-a' }));
-  fireEvent.click(control({ name: 'media-purge-confirm' }));
   await waitFor(() => expect(fixture.media.purge).toHaveBeenCalledWith({ id: 'a' }));
   await waitFor(() => expect(document.querySelector('[data-agent-element="media-purge-a"]')).toBeNull());
+});
+
+it.each(['purge', 'edit'] as const)('renders one exact media %s review above open editors and restores focus on denial', async kind => {
+  const studio = testStudio();
+  const { runtime } = studio.props;
+  const media = host({ items: [item({ id: 'a', status: kind === 'purge' ? 'trashed' : 'active' })] }).media;
+  const calls: ToolCall[] = [];
+  let denied = false;
+  const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime, observer: { observe() {} },
+    async fetch(url, init) {
+      const path = new URL(String(url)).pathname;
+      if (path === '/api/tools/call') calls.push(JSON.parse(String(init?.body)) as ToolCall);
+      if (path.endsWith('/answer')) denied = JSON.parse(String(init?.body)).choice === 'cancel';
+      const [call] = calls;
+      if (path.endsWith('/answer')) return Response.json({ ok: true, value: { status: 'recorded' } });
+      if (path.endsWith('/card')) return Response.json({ ok: true, value: {
+        cardId: 'card', operationId: call.operationId, argumentsDigest: 'a'.repeat(64), arguments: { tool: call.name, input: call.input },
+        allowedChoices: ['allow', 'cancel'], expiresAt: 301000, classification: kind === 'purge' ? 'destructive' : 'write',
+      } });
+      return Response.json({ ok: true, value: { status: denied ? 'cancelled' : 'pending', operationId: call.operationId, ...(denied ? {} : { cardId: 'card' }) } });
+    } });
+  const restoreDialogs = stubStudioDialogs();
+  studio.props.navigation.select({ target: 'media-library' });
+  const mounted = render(createElement(Shell, { ...studio.props, api: { ...api, snapshot: studio.props.api.snapshot,
+    media: { ...api.media!, list: media.list } } }));
+  try {
+    if (kind === 'purge') fireEvent.click(await screen.findByRole('tab', { name: 'Trash' }));
+    const launch = 'media-' + kind + '-a';
+    await waitFor(() => expect(control({ name: launch })).toBeTruthy());
+    const opener = control({ name: launch });
+    opener.focus(); fireEvent.click(opener);
+    if (kind === 'edit') {
+      const title = control({ name: 'media-edit-title' });
+      title.focus(); fireEvent.change(title, { target: { value: 'Keep the draft' } });
+      fireEvent.click(control({ name: 'media-edit-save' }));
+    }
+    const review = await screen.findByRole('dialog', { name: kind === 'purge' ? 'Confirm destructive action' : 'Review tool call' });
+    expect(review.contains(document.activeElement)).toBe(true);
+    expect(calls).toEqual([expect.objectContaining({ name: kind === 'purge' ? 'om_media_purge' : 'om_media_update_details', input: expect.objectContaining({ assetId: 'a' }) })]);
+    fireEvent.click(within(review).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(denied).toBe(true));
+    await act(async () => { studio.timer.advance({ ms: 1000 }); });
+    await waitFor(() => expect(review.hasAttribute('open')).toBe(false));
+    if (kind === 'edit') {
+      expect((control({ name: 'media-edit-title' }) as HTMLInputElement).value).toBe('Keep the draft');
+      expect(document.activeElement).toBe(control({ name: 'media-edit-title' }));
+    }
+    expect(calls).toHaveLength(1);
+  } finally {
+    mounted.unmount(); api.toolOperations?.dispose(); studio.dispose();
+    restoreDialogs();
+  }
 });
 it('saves edited details and uploads each chosen file, stopping at the first refusal', async () => {
   const fixture = host({ items: [item({ id: 'a' })] });

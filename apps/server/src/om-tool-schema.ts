@@ -12,3 +12,10 @@ export function toolInputSchema(required: { schema: z.ZodType }): ToolDescriptor
 }
 
 export const resourceId = idSchema.refine(value => value !== '.' && value !== '..' && !/[\x00-\x1f/\\]/.test(value));
+
+// Leave room for the catalog result and MCP wire envelope.
+export const toolOutputMaxBytes = 64512;
+export function fitsToolOutput({ value }: { value: unknown }): boolean {
+    const json = JSON.stringify(value);
+    return json !== undefined && Buffer.byteLength(json) <= toolOutputMaxBytes;
+}

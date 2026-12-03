@@ -3,7 +3,7 @@ import type { Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAckno
 import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
 import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState } from '@open-marketing/contracts';
-/** Owner browser commands; each maps to POST /api/browser/<kind>. */
+/** Owner browser commands mapped to catalog settings and handoff operations. */
 export type BrowserCommand =
   | { kind: 'sites'; body: { url: string; mode: 'read' | 'block' | 'allow' } }
   | { kind: 'backend'; body: { backendPluginId: string | null; values?: Record<string, string> } }
@@ -42,6 +42,7 @@ export type StudioTrack = <N extends BrowserEvent['name']>(required: { name: N }
 export type RunEventDelivery = Outcome<RunEvent> & { readonly more?: boolean };
 /** Fixture and future HTTP adapters implement this boundary. Writes are never implicitly retried. */
 export interface StudioApiPort {
+  readonly toolOperations?: ReturnType<typeof import('./tool-operation.js').createStudioToolOperations>;
   tokenPaste?(required: { request: import('@open-marketing/contracts').TokenPasteRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import('@open-marketing/contracts').TokenPasteResult>>;
   /** Direct authenticated owner change; conflicts require rereading the inbox. */
   setLeadStage?(required: { request: LeadStageRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<LeadDisplay>>;
@@ -55,7 +56,7 @@ export interface StudioApiPort {
   tool?(required: { call: ToolCall; signal?: AbortSignal; trace?: StudioTrace; runId?: string; frontendSessionId?: string; watchToken?: string }): Promise<Outcome<ToolResult>>;
   operation?(required: { operationId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import("@open-marketing/contracts").ToolOperation>>;
   approvalCard?(required: { cardId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConfirmationCard>>;
-  /** Direct owner acknowledgement; the server supplies approver identity. */
+  /** Owner acknowledgement; the server supplies approver identity. */
   acknowledgeAlert?(required: { noticeId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ status: 'acknowledged' }>>;
   acknowledgeSurface?(required: { result: SurfaceAcknowledgement; trace?: StudioTrace }): Promise<Outcome<{ status: 'recorded' }>>;
 
@@ -98,7 +99,7 @@ export interface StudioApiPort {
   /** Validated cursor scan of the existing endpoint; no run is started. */
   runStatus?(required: { runId: string; after?: number; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ runId: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; usage?: import('@open-marketing/contracts').AssistantUsage }>>;
   events(required: { runId: string; after: number; signal: AbortSignal; trace?: StudioTrace }): AsyncIterable<RunEventDelivery>;
-  cancel(required: { runId: string; reason: "owner" | "expired"; trace?: StudioTrace }): Promise<Outcome<CancellationReceipt>>;
+  cancel(required: { runId: string; reason: "owner" | "expired"; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<CancellationReceipt>>;
   approve(required: { response: ApprovalResponse; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ status: "recorded" }>>;
   acknowledgeNavigation(required: { result: NavigationResult; trace?: StudioTrace }): Promise<Outcome<{ status: "recorded" }>>;
 }

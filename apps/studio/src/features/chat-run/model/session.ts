@@ -25,6 +25,7 @@ export interface ChatState {
   readonly cards: readonly ConfirmationCard[];
   readonly status: "idle" | "starting" | "running" | "cancelling" | "cancelled" | "expired" | "complete" | "unavailable";
   readonly notice: string;
+  readonly cancellationNotice?: string;
   /** The notice Jini already shows in the transcript, so other surfaces do not repeat it. */
   readonly transcriptNotice?: string;
   readonly secureNotice?: string;
@@ -95,6 +96,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   let settingsSave: Promise<boolean> | null = null;
   let settingsRevision = 0;
   const lifetime = required.runtime.abort();
+  const cancelling = new Map<string, AbortController>();
   let lastRun: ActiveRun | null = null;
   let displayEvents: AgentEvent[] = [];
   let display: { handlers: RunHandlers; release: () => void } | null = null;
@@ -156,13 +158,19 @@ export function createChatSession(required: Dependencies): ChatSession {
   const listeners = new Set<() => void>();
   const update = (patch: Partial<ChatState>): void => {
     if (disposed) return;
-    state = { ...state, ...(Object.hasOwn(patch, 'secureNotice') ? { secureNoticeVars: undefined } : {}), ...patch };
+    state = { ...state, ...(Object.hasOwn(patch, 'secureNotice') ? { secureNoticeVars: undefined } : {}),
+      ...(patch.status && patch.status !== state.status ? { cancellationNotice: undefined } : {}), ...patch };
     extensions();
     if (holdRender) heldNotify = true; else notify();
   };
   const notify = (): void => { for (const listener of listeners) listener(); };
+  function clearCancellation({ runId }: { runId: string }): void {
+    cancelling.get(runId)?.abort();
+    cancelling.delete(runId);
+  }
   const clearRun = (): void => {
     if (!active) return;
+    clearCancellation({ runId: active.receipt.runId });
     active.controller.abort();
     required.runtime.timers.cancel({ handle: active.timer });
     active = null;
@@ -183,20 +191,47 @@ export function createChatSession(required: Dependencies): ChatSession {
   const clearLocalRun = (): Pick<ChatState, 'cards' | 'tools' | 'mcpSurfaces'> => {
     clearPending();
     const cards = state.cards.filter(card => !lastRun?.cardIds.has(card.cardId) && !frontendCardIds.has(card.cardId));
+    if (frontendRun) clearCancellation(frontendRun);
     frontendRun = null;
     frontendCardIds.clear();
     clearRun();
     return { cards, mcpSurfaces: [], tools: state.tools.map(tool => tool.status === 'running' || tool.status === 'pending' ? { ...tool, status: 'cancelled' } : tool) };
   };
-  const stop = async (input: { reason: "owner" | "expired" }): Promise<void> => {
-    const runId = active?.receipt.runId ?? frontendRun?.runId ?? lastRun?.receipt.runId;
-    update({ ...clearLocalRun(), status: input.reason === "expired" ? "expired" : "cancelling", notice: input.reason === "expired" ? "Run expired. External outcomes remain unconfirmed." : "Observation stopped. Requesting server cancellation…" });
-    if (!runId) { update({ status: "cancelled", notice: "Local request cancelled." }); return; }
-    const result = await required.api.cancel({ runId, reason: input.reason });
-    if (input.reason === "expired") return;
-    if (!result.ok) { update({ status: "unavailable", notice: "Observation stopped; server cancellation could not be confirmed." }); return; }
-    update({ status: result.value.status === "cancelled" ? "cancelled" : "cancelling", notice: result.value.status === "cancelled" ? "Server acknowledged cancellation. External outcomes may still need reconciliation." : "Cancellation requested; remote completion is unconfirmed." });
-  };
+  function expire({ runId }: { runId: string }): void {
+    if (active?.receipt.runId !== runId) return;
+    const after = active.sequence;
+    update({ ...clearLocalRun(), status: 'expired', notice: 'Run expired. External outcomes remain unconfirmed.' });
+    finishDisplay();
+    void required.api.runStatus?.({ runId, after, signal: lifetime.signal }).catch(() => undefined);
+  }
+  function observedRunId(): string | undefined {
+    if (state.status === 'running' || state.status === 'starting') return active?.receipt.runId ?? frontendRun?.runId;
+  }
+  function selectedRunId(): string | undefined {
+    return observedRunId() ?? (state.status === 'running' ? lastRun?.receipt.runId : undefined);
+  }
+  async function requestStop({ runId }: { runId: string }) {
+    if (disposed || cancelling.has(runId)) return;
+    const controller = required.runtime.abort();
+    cancelling.set(runId, controller);
+    const signal = AbortSignal.any([lifetime.signal, controller.signal]);
+    const result = await required.api.cancel({ runId, reason: 'owner', signal }).catch(() => undefined);
+    if (cancelling.get(runId) !== controller) return result;
+    const current = !signal.aborted && selectedRunId() === runId;
+    if (!current || !result?.ok || result.value.runId !== runId || result.value.status !== 'requested') cancelling.delete(runId);
+    if (current) applyStopReceipt({ runId, result });
+    return result;
+  }
+  function applyStopReceipt({ runId, result }: { runId: string; result?: Awaited<ReturnType<StudioApiPort['cancel']>> }): void {
+    if (!result?.ok || result.value.runId !== runId) {
+      update({ cancellationNotice: 'Cancellation could not be confirmed.' });
+      return;
+    }
+    if (result.value.status === 'requested') { update({ cancellationNotice: 'Cancellation requested; remote completion is unconfirmed.' }); return; }
+    emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
+    update({ ...clearLocalRun(), status: 'cancelled', notice: runStoppedNotice });
+    finishDisplay();
+  }
   const applySurface = (input: { payload: Extract<StudioPayload, { type: 'a2ui' }>; run: ActiveRun }): void => {
     const payload = input.payload;
     if (payload.runId !== input.run.receipt.runId || payload.frontendSessionId !== input.run.frontendSessionId)
@@ -523,7 +558,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!result.ok || !validReceipt(result.value)) { update({ status: "unavailable", notice: result.ok ? 'Run could not be started.' : result.error.message }); return null; }
       if (!matchingFrontendReceipt({ binding: frontendRun, receipt: result.value })) { update({ status: 'unavailable', notice: 'Frontend run binding disagrees with the server receipt.' }); return null; }
       if (result.value.expiresAt <= required.runtime.clock.now({})) { update({ status: "expired", notice: "Server run receipt already expired." }); return null; }
-      const timer = required.runtime.timers.schedule({ delayMs: result.value.expiresAt - required.runtime.clock.now({}), callback: () => { void stop({ reason: "expired" }).then(finishDisplay); } });
+      const timer = required.runtime.timers.schedule({ delayMs: result.value.expiresAt - required.runtime.clock.now({}), callback: () => expire({ runId: result.value.runId }) });
       active = { frontendSessionId, receipt: result.value, controller, timer, sequence: 0, count: 0, bytes: 0, cardIds: new Set(frontendCardIds), seen: new Map(),
         navigation: frontendSessionId ? { handled: new Set() } : undefined };
       lastRun = active;
@@ -590,7 +625,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (lastRun.receipt.expiresAt <= required.runtime.clock.now({})) throw new Error('Run observation expired.');
       const alreadyObserving = active?.receipt.runId === runId;
       if (!alreadyObserving) {
-        active = { ...lastRun, navigation: undefined, controller: required.runtime.abort(), timer: required.runtime.timers.schedule({ delayMs: lastRun.receipt.expiresAt - required.runtime.clock.now({}), callback: () => { void stop({ reason: 'expired' }).then(finishDisplay); } }) };
+        active = { ...lastRun, navigation: undefined, controller: required.runtime.abort(), timer: required.runtime.timers.schedule({ delayMs: lastRun.receipt.expiresAt - required.runtime.clock.now({}), callback: () => expire({ runId }) }) };
         lastRun = active; update({ status: 'running' });
       }
       observe({ handlers, signal: options?.signal });
@@ -603,9 +638,8 @@ export function createChatSession(required: Dependencies): ChatSession {
       return { running: 'running', completed: 'succeeded', cancelled: 'canceled', interrupted: 'failed' }[result.value.status] as ChatRunStatus;
     },
     async stopRun(runId) {
-      if (lastRun?.receipt.runId === runId) { await stop({ reason: 'owner' }); finishDisplay(); return; }
-      const result = await required.api.cancel({ runId, reason: 'owner' });
-      if (!result.ok) throw new Error(result.error.message);
+      const result = await requestStop({ runId });
+      if (result && !result.ok && selectedRunId() !== runId) throw new Error(result.error.message);
     },
   };
   return {
@@ -708,8 +742,9 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     async send(input) { const run = await start(input); if (run) await consumeSafely({ run }); },
     async cancel() {
-      if (disposed || state.status === "cancelling") return;
-      await stop({ reason: "owner" }); finishDisplay();
+      const runId = selectedRunId();
+      if (runId) { await requestStop({ runId }); return; }
+      if (state.status === 'starting') update({ ...clearLocalRun(), status: 'cancelled', notice: 'Local request cancelled.' });
     },
     dispose() { lifetime.abort(); display?.release(); historyController?.abort(); historyListController?.abort(); settingsController?.abort(); clearPending(); clearRun(); frontendRun = null; frontendCardIds.clear(); disposed = true; listeners.clear(); },
   };

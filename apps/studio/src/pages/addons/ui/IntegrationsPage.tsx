@@ -131,6 +131,5 @@ function PluginSecretForm(props: PluginCardRow) {
 
 export function AddonApproval({ operation }: { operation: ReturnType<typeof usePluginSecret>['operation'] }) {
   const t = useT();
-  if (operation.card) return <ApprovalCard key={operation.card.cardId} card={operation.card} api={operation.api} runtime={operation.runtime} sample={false} />;
   return operation.waiting ? <p role="status">{t('Updating add-ons…')}</p> : null;
 }

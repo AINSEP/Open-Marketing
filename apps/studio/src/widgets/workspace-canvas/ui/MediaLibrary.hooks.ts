@@ -1,11 +1,12 @@
 /** Media browser state and effects; MediaLibrary.tsx holds markup only. */
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, FormEvent, RefObject } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import { useFileDropzone, useI18n } from '@jini-ai/ui';
 import { useLightbox } from '@jini-ai/ui/admin-widgets';
 import type { ConfirmationCard, MediaDetails, MediaItem, Outcome } from '@open-marketing/contracts';
 import { useWatchSurface, type WatchMode } from '../../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { useModalDialog } from '../../../shared/ui/index.js';
 
 type Copy = Pick<ReturnType<typeof useI18n>, "locale" | "t">;
 type MediaApi = NonNullable<StudioApiPort['media']>;
@@ -65,19 +66,6 @@ function useMediaLists(required: MediaLibraryProps) {
   return { lists, cursors, loading, error, setError, load, more };
 }
 
-/** Native modal open/close follows React state; the browser owns focus and Escape. */
-export function useModalDialog(required: { open: boolean; close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (required.open && !dialog.open) dialog.showModal?.();
-    if (!required.open && dialog.open) dialog.close?.();
-  }, [required.open]);
-  const cancel = (event: FormEvent<HTMLDialogElement>): void => { event.preventDefault(); required.close(); };
-  return { ref: ref as RefObject<HTMLDialogElement>, cancel, close: required.close };
-}
-
 /** One write at a time; each success reloads both lists. Writes are never retried. */
 function useMediaWrites(required: { lists: ReturnType<typeof useMediaLists> }) {
   const [busy, setBusy] = useState(false);
@@ -114,16 +102,6 @@ function useMediaEditor(required: MediaLibraryProps & { write: ReturnType<typeof
     void required.write({ message: 'Details saved.', run: () => required.api.media.saveDetails({ id: item.id, details }) }).then(saved => { if (saved) close(); });
   };
   return { item, details, open, close, change, submit, dialog: useModalDialog({ open: item !== null, close }) };
-}
-
-function useMediaPurge(required: MediaLibraryProps & { write: ReturnType<typeof useMediaWrites>['write'] }) {
-  const [item, setItem] = useState<MediaItem | null>(null);
-  const close = (): void => { setItem(null); };
-  const confirm = (): void => {
-    if (!item) return;
-    void required.write({ message: 'Deleted forever.', run: () => required.api.media.purge({ id: item.id }) }).then(close);
-  };
-  return { item, ask: (input: { item: MediaItem }): void => { setItem(input.item); }, close, confirm, dialog: useModalDialog({ open: item !== null, close }) };
 }
 
 /** Sequential uploads through the chat attachment route; the first refusal stops the batch. */
@@ -231,12 +209,11 @@ export function useMediaLibrary(required: MediaLibraryProps) {
   const lists = useMediaLists(required);
   const { busy, notice, write, setNotice } = useMediaWrites({ lists });
   const editor = useMediaEditor({ ...required, write });
-  const purge = useMediaPurge({ ...required, write });
   const [search, setSearch] = useState('');
   const visible = { active: matchingMedia({ items: lists.lists.active, search }), trashed: matchingMedia({ items: lists.lists.trashed, search }) };
   const viewer = useMediaViewer({ items: ({ id }) => visible.active.some(item => item.id === id) ? visible.active : visible.trashed });
   const review = useMediaTrash({ ...required, lists, active: visible.active, working: busy || lists.loading,
-    dirty: !!editor.item || !!purge.item, selected: viewer.item?.id, closeViewer: viewer.close, applied: async () => {
+    dirty: !!editor.item, selected: viewer.item?.id, closeViewer: viewer.close, applied: async () => {
       setNotice({ message: 'Moved to trash.' }); await lists.load();
     } });
   const upload = ({ files }: { files: File[] }): void => {
@@ -247,12 +224,12 @@ export function useMediaLibrary(required: MediaLibraryProps) {
   const drop = useFileDropzone({ onFiles: files => upload({ files }) });
   const choose = (event: ChangeEvent<HTMLInputElement>): void => { upload({ files: Array.from(event.currentTarget.files ?? []) }); event.currentTarget.value = ''; };
   const restore = (input: { item: MediaItem }): void => { viewer.close(); void write({ message: 'Restored.', run: () => required.api.media.restore({ id: input.item.id }) }); };
-  const askPurge = (input: { item: MediaItem }): void => { viewer.close(); purge.ask(input); };
+  const purge = (input: { item: MediaItem }): void => { viewer.close(); void write({ message: 'Deleted forever.', run: () => required.api.media.purge({ id: input.item.id }) }); };
   const edit = (input: { item: MediaItem }): void => { viewer.close(); editor.open(input); };
   const row = (item: MediaItem) => ({ item, facts: mediaFacts({ item }, i18n), url: required.api.media.contentUrl({ id: item.id }), busy,
     open: (): void => { viewer.open({ id: item.id }); }, edit: (): void => { edit({ item }); }, trash: (): void => { review.trash({ item }); }, trashDisabled: busy || review.pending || !!review.card || !required.api.tool,
-    restore: (): void => { restore({ item }); }, purge: (): void => { askPurge({ item }); } });
-  return { busy, loading: lists.loading, error: lists.error && i18n.t(lists.error), notice: mediaNotice({ notice, ...i18n }), search, drop, choose, editor, purge, review,
+    restore: (): void => { restore({ item }); }, purge: (): void => { purge({ item }); } });
+  return { busy, loading: lists.loading, error: lists.error && i18n.t(lists.error), notice: mediaNotice({ notice, ...i18n }), search, drop, choose, editor, review,
     canUpload: Boolean(required.api.attachments),
     changeSearch: (event: ChangeEvent<HTMLInputElement>): void => { setSearch(event.currentTarget.value); },
     refresh: review.refresh,

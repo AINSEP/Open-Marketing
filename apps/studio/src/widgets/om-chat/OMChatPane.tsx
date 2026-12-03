@@ -11,7 +11,7 @@ import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
 import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import '@jini-ai/ui/settings-dialog.css';
 import './chat.css';
-import { chatPermissions, useWatchControls, useOMChatPane, usePluginOMChatPane, useStudioSecretReveal } from './OMChatPane.hooks.js';
+import { chatPermissions, StudioChatSession, useWatchControls, useOMChatPane, usePluginOMChatPane, useStudioSecretReveal } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { ChatFab } from './ChatFab.js';
 
@@ -24,9 +24,9 @@ export const chatSurfaces = {
 
 /** Keep the shell's dock/FAB and single session alive across close/reopen and navigation. */
 export function OMChatPane(props: OMChatPaneProps) {
-  return <ChatSurfacesProvider surfaces={chatSurfaces}>
+  return <ChatSurfacesProvider surfaces={chatSurfaces}><StudioChatSession.Provider value={props.session}>
     {props.charts ? <PluginChatPane {...props} charts={props.charts} /> : <FallbackChatPane {...props} />}
-  </ChatSurfacesProvider>;
+  </StudioChatSession.Provider></ChatSurfacesProvider>;
 }
 function PluginChatPane(props: OMChatPaneProps & { charts: NonNullable<OMChatPaneProps['charts']> }) {
   const chat = usePluginOMChatPane(props);

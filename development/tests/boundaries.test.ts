@@ -121,6 +121,30 @@ it('keeps credential clears visible and reports direct Studio fetch calls', () =
  expect(studioWriteOccurrences({ file: 'apps/studio/src/example.ts', source: "window.fetch('/new')" })).toHaveLength(1);
 });
 
+it('admits one exact Studio diagnostic callback and flags copies, raw fetches and stale baseline entries', () => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const call = "return request({ method: 'POST', path: '/api/dev/events' });";
+ const source = `const api = { captureEvent() { ${call} } };`;
+ expect(studioWriteOccurrences({ file, source })).toEqual([]);
+ expect(studioWriteOccurrences({ file, source: source.repeat(2) })).toHaveLength(1);
+ expect(studioWriteOccurrences({ file, source: source.replace('/events', '/other') })).toHaveLength(1);
+ expect(studioWriteOccurrences({ file, source: "window.fetch('/api/dev/events', { method: 'POST' })" })).toHaveLength(1);
+ expect(checkStudioWriteBaseline({ occurrences: [], baseline: { 'POST /api/dev/events': 1 } })).toEqual([expect.stringContaining('Stale')]);
+});
+
+it.each([
+ ['apps/studio/src/composition/adapters/browser.ts', 'browserFrontendRequest', String.raw`input.init.method !== 'POST' || !/^\/api\/frontend-sessions\/[A-Za-z0-9_-]{1,256}\/responses$/.test(input.url)`, 'required.fetch(input.url'],
+ ['apps/studio/src/widgets/om-chat/OMChatPane.hooks.ts', 'postMcpUiAnswer', "input !== mcpUiAnswerPath || init?.method !== 'POST'", 'window.fetch(mcpUiAnswerPath'],
+])('admits only the pinned frontend answer call in %s', (file, caller, guard, call) => {
+ const source = `const mcpUiAnswerPath = '/api/frontend-sessions/mcp-ui/tool-calls'; function ${caller}() {
+   if (${guard}) throw new Error('Invalid route');
+   return ${call}, { method: 'POST', credentials: 'same-origin', redirect: 'error' }); }`;
+ expect(studioWriteOccurrences({ file, source })).toEqual([]);
+ expect(studioWriteOccurrences({ file, source: source.replace("method: 'POST'", "method: verb") })).toHaveLength(1);
+ expect(studioWriteOccurrences({ file, source: source.replace(caller, 'nearMiss') })).toHaveLength(1);
+ expect(studioWriteOccurrences({ file, source: source + source })).toHaveLength(1);
+});
+
 it.each([
  ['plugin-secret', 'values', 'pluginSecretSaveSchema', '@open-marketing/contracts'],
  ['oauth/client', 'client', 'oauthClientSetSchema', './validation.js'],

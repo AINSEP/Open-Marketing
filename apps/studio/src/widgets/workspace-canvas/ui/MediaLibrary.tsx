@@ -7,7 +7,8 @@ import '@jini-ai/ui/styles/lightbox.css';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { PageTabs } from '../../../shared/ui/index.js';
 import { useMediaLibrary, useLocalizedMediaLightbox } from './MediaLibrary.hooks.js';
-import type { MediaLibraryModel, MediaLibraryProps, MediaRow, useModalDialog } from './MediaLibrary.hooks.js';
+import type { MediaLibraryModel, MediaLibraryProps, MediaRow } from './MediaLibrary.hooks.js';
+import type { useModalDialog } from '../../../shared/ui/index.js';
 import './media-library.css';
 
 /** Browse, view, upload, edit, trash and restore the workspace's images. */
@@ -35,7 +36,6 @@ export function MediaLibrary(props: MediaLibraryProps) {
     </section>}
     <MediaViewer page={page} />
     <MediaEditor page={page} />
-    <MediaPurge page={page} />
   </section>;
 }
 function MediaGrid({ page, rows, total, more, scope }: { page: MediaLibraryModel; rows: readonly MediaRow[]; total: number; more: (() => void) | null; scope: 'library' | 'trash' }) {
@@ -104,16 +104,5 @@ function MediaEditor({ page }: { page: MediaLibraryModel }) {
         <button type="submit" disabled={page.busy} data-agent-element="media-edit-save">{t("Save")}</button>
       </div>
     </form>
-  </MediaDialog>;
-}
-function MediaPurge({ page }: { page: MediaLibraryModel }) {
-  const t = useT();
-  const { purge } = page;
-  return <MediaDialog title={t("Delete forever?")} dialog={purge.dialog}>
-    <p>{t('{title} will be gone for good. Chats that used it lose the picture.', { title: purge.item?.title ?? "" })}</p>
-    <div className="media-dialog-actions">
-      <button type="button" onClick={purge.close} data-agent-element="media-purge-cancel">{t("Cancel")}</button>
-      <button type="button" className="danger" onClick={purge.confirm} disabled={page.busy} data-agent-element="media-purge-confirm">{t("Delete forever")}</button>
-    </div>
   </MediaDialog>;
 }

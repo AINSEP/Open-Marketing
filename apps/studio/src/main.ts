@@ -4,7 +4,7 @@ import remixiconCss from "@jini-ai/ui/remixicon.css?inline";
 import { createStudioApp } from "./index.js";
 import { browserFrontendRequest, browserRuntime, browserRoutes, browserStorage } from "./composition/adapters/browser.js";
 import { createBrowserChartHost } from './features/chart-providers/index.js';
-import { createHttpStudioApi } from "./shared/api/index.js";
+import { createHttpStudioApi, createStudioToolOperations } from "./shared/api/index.js";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/dm-sans";
 import "./styles.css";
@@ -29,10 +29,10 @@ if (element) {
   const browserFetch = window.fetch.bind(window);
   const observer = { observe: (event: Parameters<import('@open-marketing/contracts').ObserverPort['observe']>[0]) => console.info(event) };
   const api = configured === undefined ? undefined : createHttpStudioApi({
-    baseUrl: configured === '/' ? window.location.origin : configured, fetch: browserFetch, runtime, observer,
+    baseUrl: configured === '/' ? window.location.origin : configured, fetch: browserFetch, runtime, observer, toolOperations: createStudioToolOperations(),
   });
   createStudioApp({ root: createRoot(element), browser: browserRoutes({ host: window }), runtime, api, observer,
-    charts: api ? createBrowserChartHost({ document, fetch: browserFetch, runtime, observer,
+    charts: api ? createBrowserChartHost({ document, api, runtime,
       importModule: ({ url }) => import(/* @vite-ignore */ url) }) : undefined,
     frontend: api ? { root: element, transport: { baseUrl: '', openStream: ({ url }) => new EventSource(url),
       request: browserFrontendRequest({ fetch: browserFetch, runtime, observer }) },

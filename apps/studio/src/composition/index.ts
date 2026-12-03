@@ -5,7 +5,7 @@ import { StudioErrorBoundary } from "../app/shell/StudioErrorBoundary.js";
 import { createElement } from "react";
 import type { Root } from "react-dom/client";
 import { StudioI18n } from "../app/shell/i18n/StudioI18n.js";
-import { createSampleStudioApi, instrumentStudioApi } from "../shared/api/index.js";
+import { createSampleStudioApi, createStudioToolOperations, instrumentStudioApi } from "../shared/api/index.js";
 import type { StudioApiPort } from "../shared/api/index.js";
 import type { StudioRuntime } from "../shared/api/index.js";
 import { createNavigationController } from "../features/navigate/index.js";
@@ -48,7 +48,9 @@ export function createStudioApp(required: StudioAppDependencies) {
         if (online === false && input.online) reconnectVersion++;
         online = input.online; paint();
       };
-      const { api, runtime } = instrumentStudioApi({ api: chartAwareApi({ api: required.api ?? createSampleStudioApi({ runtime: required.runtime }), changed: refreshCharts }), runtime: required.runtime, observability: createNoopObservabilityPort({}) });
+      const source = required.api ?? createSampleStudioApi({ runtime: required.runtime });
+      const toolOperations = source.toolOperations ?? createStudioToolOperations();
+      const { api, runtime } = instrumentStudioApi({ api: chartAwareApi({ api: { ...source, toolOperations }, changed: refreshCharts }), runtime: required.runtime, observability: createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
       let watch: ReturnType<typeof createWatchMode> | undefined;
@@ -81,7 +83,7 @@ export function createStudioApp(required: StudioAppDependencies) {
         } catch { language = { initialLocale: 'en', languageUnavailable: true }; }
         paint();
       }
-      stopCurrent = () => { mounted = false; controller.abort(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); session.dispose(); navigation.dispose(); };
+      stopCurrent = () => { mounted = false; controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); session.dispose(); navigation.dispose(); };
       void loadLanguage();
     },
     stop() { stopCurrent?.(); stopCurrent = null; },
