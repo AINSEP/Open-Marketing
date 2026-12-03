@@ -1145,6 +1145,19 @@ it('generic CLI calls both tracking tools through the existing HTTP dispatcher',
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
+it('returns activation unavailable through the generic CLI and HTTP ingress on a closed host', async () => {
+    const input = { campaignId: 'campaign', deploymentOperationId: 'deployment' };
+    const f = toolCliFixture({ file: JSON.stringify(input), confirmed: true });
+    try {
+        const result = await runOmCli({ argv: ['tools', 'call', 'om_campaign_activate', '--input-file', '-', '--json'], runtime: f.runtime });
+        expect(result).toMatchObject({ ok: false, error: { code: 'unavailable', retryable: false } });
+        expect(f.requests).toEqual([{ path: '/api/tools/call', method: 'POST',
+            body: { name: 'om_campaign_activate', operationId: expect.any(String), input } }]);
+        expect(f.confirmationCount()).toBe(0);
+        expect(f.effects).toEqual([]);
+    } finally { await f.tools.dispose({}); }
+});
+
 it('generic CLI list/show/call reaches the same catalog and human approval returns the actual tool output', async () => {
     const f = toolCliFixture({ confirmed: true });
     try {

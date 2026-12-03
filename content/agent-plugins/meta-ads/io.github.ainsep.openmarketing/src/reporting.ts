@@ -83,3 +83,10 @@ export function decimalToMinor(required: { amount: string; exponent: number }): 
   if (minor > BigInt(Number.MAX_SAFE_INTEGER)) return failure({ code: "limit_exceeded", message: "Meta spend overflows safe money units" });
   return { ok: true, value: Number(minor) };
 }
+
+const offsetOneCurrencies = ["CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND"];
+
+/** Graph's currency offset can differ from the ISO exponent used by OM Money. */
+export function metaCurrencyExponent(required: { currency: string }): number {
+  return offsetOneCurrencies.includes(required.currency) ? 0 : 2;
+}

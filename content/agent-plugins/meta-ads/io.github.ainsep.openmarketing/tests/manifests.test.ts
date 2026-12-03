@@ -12,7 +12,6 @@ const liveControls = {
   "campaign.activate-exact.v1": ["ad_spend"],
   "campaign.cut.v1": ["write"],
   "campaign.stop-only.v1": ["halt_stop"],
-  "campaign.limit-readback.v1": ["read"],
 };
 
 describe("actual packaged Meta manifests and evidence", () => {
@@ -61,9 +60,13 @@ describe("actual packaged Meta manifests and evidence", () => {
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/instagram.ts", root))).digest("hex");
     expect(envelopes.filter(value => value.capabilityId.startsWith("instagram.")).every(value => value.schemaFingerprint === fingerprint)).toBe(true);
   });
-  it("binds all four admitted live controls to the same exact handler source", () => {
+  it("binds the admitted controls and private evidence to their handler sources", () => {
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/campaign-controls.ts", root))).digest("hex");
     const extension = manifest.extensions["io.github.ainsep.openmarketing"];
+    const evidence = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/campaign-activation-evidence.ts", root))).digest("hex");
+    expect(extension.capabilities.find(value => (value as { capabilityId: string }).capabilityId === "campaign.activation-evidence.v1"))
+      .toMatchObject({ schemaFingerprint: evidence, admitted: true, effects: ["read"] });
+    expect(extension.capabilities.some(value => (value as { capabilityId: string }).capabilityId === "campaign.limit-readback.v1")).toBe(false);
     const declarations = extension.capabilities.filter(value => Object.hasOwn(liveControls, (value as { capabilityId: string }).capabilityId));
     expect(declarations).toEqual(Object.entries(liveControls).map(([capabilityId, effects]) => ({
       capabilityId, version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects,

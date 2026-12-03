@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSafetyService, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemoryPlatformLimitEvidence } from "../../index.js";
 import { approve, capEvidence, capSettings, approver, context, createHarness, NOW, otherContext, spendRequest, unwrap } from "../fixtures.js";
-import type { EffectRequest, FrozenDispatchRequest, PlatformLimitEvidence } from "../../index.js";
+import type { EffectRequest, FrozenDispatchRequest, PlatformLimitEvidence, PlatformLimitEvidencePort } from "../../index.js";
 const currentRoom = { minorUnits: 600, currency: "USD" };
 /** Exact authorization and financial authority are independent across both repositories. */
 export function spendSuite(required: { backend: "memory" | "sql" }) {
@@ -27,6 +27,42 @@ export function spendSuite(required: { backend: "memory" | "sql" }) {
     expect(await service.prepareApproval({ context, request: paused })).toMatchObject({ ok: true, value: { operationId: "paused-deploy" } });
     unwrap({ outcome: await harness.repo.setAdSpendCap({ context, settings: capSettings({ daily: 300, monthly: 600, expectedRevision: 1 }) }) });
     expect(await service.prepareApproval({ context, request })).toMatchObject({ ok: true, value: { classification: "spend", allowedChoices: ["allow", "cancel"] } });
+   } finally { harness.close(); }
+  });
+  it("charges cumulative account room for non-overlapping windows across connections", async () => {
+   const harness = createHarness(required);
+   try {
+    const first = activationRequest({ operationId: "first-flight", connectionId: "first", start: NOW, end: NOW + 1000 });
+    const second = activationRequest({ operationId: "second-flight", connectionId: "second", start: NOW + 2000, end: NOW + 3000 });
+    let room = 1000, gap = false;
+    const service = harness.service({ requests: [first, second], activation: args => activationEvidence({ ...args, room, now: harness.time.clock.now({}), gap }) });
+    const approved = await approve({ harness, service, request: first });
+    const competing = await approve({ harness, service, request: second });
+    harness.time.setNow({ now: NOW + 1 });
+    room = 800;
+    expect(await service.authorizeDispatch({ context, request: approved })).toMatchObject({ ok: true, value: { accountCommitmentMinor: 600 } });
+    expect(await service.prepareApproval({ context, request: second })).toMatchObject({ ok: false, error: { code: "limit_exceeded" } });
+    const send = vi.fn();
+    expect(await service.withDispatch({ context, request: competing, dispatch: send })).toMatchObject({ ok: false, error: { code: "limit_exceeded" } });
+    gap = true;
+    expect(await service.withDispatch({ context, request: approved, dispatch: send })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(send).not.toHaveBeenCalled();
+   } finally { harness.close(); }
+  });
+  it("charges the full evidenced flight on both sides of DST and a workspace-local month boundary", async () => {
+   const start = Date.parse("2026-10-31T23:59:00-07:00");
+   const end = Date.parse("2026-11-02T00:01:00-08:00");
+   const harness = createHarness({ ...required, now: start });
+   try {
+    const request = activationRequest({ operationId: "calendar-flight", connectionId: "first", start, end });
+    const service = harness.service({ requests: [request], activation: args => activationEvidence({ ...args, room: 1000, now: harness.time.clock.now({}) }) });
+    unwrap({ outcome: await harness.repo.setAdSpendCap({ context, settings: capSettings({ daily: 599, monthly: 600 }) }) });
+    expect(await service.prepareApproval({ context, request })).toMatchObject({ ok: false, error: { code: "limit_exceeded" } });
+    unwrap({ outcome: await harness.repo.setAdSpendCap({ context, settings: capSettings({ daily: 600, monthly: 600, expectedRevision: 1 }) }) });
+    const approved = await approve({ harness, service, request });
+    unwrap({ outcome: await service.authorizeDispatch({ context, request: approved }) });
+    harness.time.setNow({ now: Date.parse("2026-11-01T12:00:00-08:00") });
+    expect(await harness.repo.getAdSpendCap({ context })).toMatchObject({ ok: true, value: { usedToday: { minorUnits: 600 }, usedThisMonth: { minorUnits: 600 } } });
    } finally { harness.close(); }
   });
   it("requires an exact card for each distinct call; activation approval cannot authorize reallocation", async () => {
@@ -240,4 +276,22 @@ export function spendSuite(required: { backend: "memory" | "sql" }) {
    harness.close();
   });
  });
+}
+
+function activationRequest(input: { operationId: string; connectionId: string; start: number; end: number }): EffectRequest {
+ const { operationScope: _scope, ...request } = spendRequest({ operationId: input.operationId, window: { start: input.start, end: input.end } });
+ const { moneyExposure, requiredLimit } = request.envelope;
+ return { ...request, activation: { pluginId: "ads", reviewedRoom: requiredLimit!.amount }, envelope: { ...request.envelope, connectionId: input.connectionId,
+  moneyExposure: { ...moneyExposure!, dailyCeiling: moneyExposure!.amount }, requiredLimit: { ...requiredLimit!, amount: moneyExposure!.amount, semantics: "maximum_billed", evidenceId: "a".repeat(64) } } };
+}
+
+async function activationEvidence({ request, room, now, gap }: { request: EffectRequest; room: number; now: number; gap?: boolean }):
+ ReturnType<NonNullable<PlatformLimitEvidencePort["activation"]>> {
+ const { accountId, connectionId, moneyExposure, requiredLimit } = request.envelope;
+ const { window, amount } = moneyExposure!;
+ return { ok: true, value: { accountId: accountId!, connectionId, pluginId: "ads", pluginDigest: request.pluginDigest,
+  schemaFingerprint: request.schemaFingerprint, timezone: requiredLimit!.timezone, evidenceId: requiredLimit!.evidenceId,
+  coverage: { ...window, start: window.start + (gap ? 1 : 0) }, dailyCeiling: amount, flightCeiling: amount,
+  accountLimit: { scope: "account", semantics: "resettable_cumulative", cap: { currency: "USD", minorUnits: 1000 },
+   room: { currency: "USD", minorUnits: room }, observedAt: now } } };
 }

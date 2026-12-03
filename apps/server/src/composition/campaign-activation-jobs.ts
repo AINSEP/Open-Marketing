@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { capabilityCatalog, idSchema, epochSchema, type CallContext, type ClockPort, type IdPort, type Outcome, type SqlSession, type UnitOfWork } from '@open-marketing/contracts';
+import { campaignActivationReviewSchema as reviewSchema, capabilityCatalog, idSchema, epochSchema, type CallContext, type ClockPort, type IdPort, type Outcome, type SqlSession, type UnitOfWork } from '@open-marketing/contracts';
 import type { AuditService } from '@open-marketing/audit';
 import { createSqlInlineClaims, createSqlOutboxStore, type JobRequest, type OutboxJob } from '@open-marketing/jobs';
-import { effectRequestSchema, type AccountDispatchLockPort, type DispatchPermit } from '@open-marketing/safety';
+import { effectRequestSchema, type AccountDispatchLockPort, type DispatchPermit, type FrozenDispatchRequest } from '@open-marketing/safety';
 import type { ActivationGuard, ActivationTarget, OmToolDefinition } from '../om-tool-types.js';
 import { localFailure } from './local-auth.js';
 
@@ -23,10 +23,15 @@ type EligibleHost = { mode: 'desktop' | 'self_hosted'; locks: Pick<AccountDispat
     verifyEgress(input: Approval & { mutation: Egress }): Promise<Outcome<void>> };
 type Attempt = Approval & { host: EligibleHost; dispatch: Parameters<Dispatch>[0]['dispatch'] };
 const handler = 'campaign.activate.inline';
-const unknownActivation = () => localFailure<never>({ message: 'Activation outcome unknown; reconcile the activation operation ID' });
+export const activationOutcomeUnknown = localFailure<never>({ message: 'Activation outcome unknown; reconcile the activation operation ID' });
 
 export function pluginOperationKey(input: { operationId: string }): string {
     return 'agent-plugin:' + createHash('sha256').update(JSON.stringify(input.operationId)).digest('hex');
+}
+
+function selectionForDispatch({ request }: { request: FrozenDispatchRequest }): unknown {
+    const activation = reviewSchema.safeParse(request.arguments.activation);
+    return activation.success ? { ...activation.data, entityIds: activation.data.entities.map(entity => entity.entityId) } : null;
 }
 
 function observe(input: { intent: ActivationIntent; entities: unknown }) {
@@ -59,10 +64,10 @@ export function bindCampaignActivationJobs(required: { unit: UnitOfWork; clock: 
         const claimed = await claims.claim({ context, parentId: intent.parentId, leaseMs: 300000,
             job: { handler, operationId, argumentsDigest, idempotencyKey: pluginOperationKey({ operationId }), payload: intent },
             validateParent: parent => required.validateParent({ ...parent, context, intent }) });
-        if (!claimed.ok) return claimed.error.code === 'unavailable' ? unknownActivation() : claimed;
+        if (!claimed.ok) return claimed.error.code === 'unavailable' ? activationOutcomeUnknown : claimed;
         if (claimed.value.kind === 'conflict') return localFailure({ code: 'conflict', message: 'Activation operation already binds different intent' });
         if (claimed.value.kind === 'inserted') return runLeased({ ...input, job: claimed.value.job });
-        return claimed.value.job.state === 'succeeded' ? { ok: true, value: { operationId, status: 'active' } } : unknownActivation();
+        return claimed.value.job.state === 'succeeded' ? { ok: true, value: { operationId, status: 'active' } } : activationOutcomeUnknown;
     }
 
     async function runLeased(input: Attempt & { job: OutboxJob }): Promise<Outcome<unknown>> {
@@ -71,15 +76,24 @@ export function bindCampaignActivationJobs(required: { unit: UnitOfWork; clock: 
         try {
             const fence = { id: job.id, tenantId: job.tenantId, token: job.leaseToken!, now: now() };
             const recorded = await audit({ ...input, event: 'activation_claim', kind: 'intent' });
-            if (!recorded.ok || !await outbox.beginDispatch({ ...fence, now: now() })) return unknownActivation();
+            if (!recorded.ok || !await outbox.beginDispatch({ ...fence, now: now() })) return activationOutcomeUnknown;
             const egress = guard({ ...input, childId: job.id, token: fence.token });
             const result = await input.dispatch({ activationGuard: egress.check }).finally(egress.close);
             const parsed = capability.output.safeParse(result.ok ? result.value : null);
             const active = egress.complete() && parsed.success && parsed.data.status === 'active' && observe({ intent, entities: parsed.data.entities }) === 'active';
-            const outcome = await audit({ ...input, kind: 'outcome', event: active ? 'activation_active' : 'activation_unknown' });
-            if (!outcome.ok || !await outbox.complete({ ...fence, now: now() }, { state: active ? 'succeeded' : 'reconcile' })) return unknownActivation();
-            return active ? { ok: true, value: { operationId, status: 'active' } } : unknownActivation();
-        } catch { return unknownActivation(); }
+            return finishActivation({ ...input, result, observed: active && parsed.data ? parsed.data : undefined, fence, attempted: egress.attempted() });
+        } catch { return activationOutcomeUnknown; }
+    }
+
+    async function finishActivation(input: Attempt & { result: Outcome<unknown>; observed?: z.infer<typeof capability.output>;
+        attempted: boolean; fence: { id: string; tenantId: string; token: string } }): Promise<Outcome<unknown>> {
+        const { observed, attempted, result, fence } = input;
+        const state = observed ? 'succeeded' : attempted ? 'reconcile' : 'denied';
+        const outcome = await audit({ ...input, kind: 'outcome', event: 'activation_' + state });
+        if (!outcome.ok || !await outbox.complete({ ...fence, now: now() }, { state })) return activationOutcomeUnknown;
+        if (observed) return { ok: true, value: { operationId: input.intent.request.envelope.operationId, ...observed } };
+        if (attempted) return activationOutcomeUnknown;
+        return result.ok ? localFailure({ code: 'forbidden', message: 'Activation refused before handoff' }) : result;
     }
 
     /** The caller holds Safety's account barrier through each guarded fetch and acknowledgement. */
@@ -88,16 +102,18 @@ export function bindCampaignActivationJobs(required: { unit: UnitOfWork; clock: 
         const { accountId, operationId, argumentsDigest } = intent.request.envelope;
         const fence = { context, parentId: intent.parentId, childId: input.childId, token: input.token };
         const sent = new Set<string>();
-        let busy = false, stopped = false, closed = false;
+        let busy = false, stopped = false, closed = false, attempted = false;
         const live = ({ permit }: Pick<Egress, 'permit'>) => accountId !== null && !signal?.aborted
             && !host.locks.hasPendingHalt({ context, accountId }) && now() < permit.expiresAt;
         async function admit(mutation: Egress): Promise<boolean> {
-            if (mutation.operationId !== operationId || mutation.action !== 'activate' || !intent.selection.entityIds.includes(mutation.entityId)
+            if (mutation.operationId !== operationId || mutation.action !== 'activate' || intent.selection.entityIds[sent.size] !== mutation.entityId
                 || mutation.permit.operationId !== operationId || mutation.permit.argumentsDigest !== argumentsDigest
                 || mutation.permit.approvalId !== intent.request.approvalId || !live(mutation)) return false;
             if (!(await host.verifyEgress({ ...input, mutation })).ok) return false;
             if (sent.size === 0) {
-                if (!live(mutation) || !(await claims.handoff({ ...fence, first: true })).ok) return false;
+                if (!live(mutation)) return false;
+                attempted = true;
+                if (!(await claims.handoff({ ...fence, first: true })).ok) return false;
                 if (!(await audit({ ...input, event: 'activation_handoff', kind: 'dispatch' })).ok) return false;
             }
             return (await claims.handoff({ ...fence, first: false })).ok;
@@ -115,7 +131,7 @@ export function bindCampaignActivationJobs(required: { unit: UnitOfWork; clock: 
             } catch { return denied(); }
             finally { busy = false; }
         };
-        return { check, close: () => { closed = true; }, complete: () => !stopped && sent.size === intent.selection.entityIds.length };
+        return { check, close: () => { closed = true; }, attempted: () => attempted, complete: () => !stopped && sent.size === intent.selection.entityIds.length };
     }
 
     return {
@@ -123,7 +139,7 @@ export function bindCampaignActivationJobs(required: { unit: UnitOfWork; clock: 
             return async input => {
                 if (!('verifyEgress' in host) || (host.mode !== 'desktop' && host.mode !== 'self_hosted'))
                     return localFailure({ code: 'forbidden', message: 'Host is closed to campaign activation' });
-                const selection = selectionSchema.strip().safeParse(input.request.arguments.input);
+                const selection = selectionSchema.strip().safeParse(selectionForDispatch({ request: input.request }));
                 if (!selection.success) return localFailure({ code: 'invalid_input', message: 'Invalid activation selection' });
                 const parent = await required.parent({ context: input.context, operationId: selection.data.deploymentOperationId });
                 if (!parent.ok) return parent;

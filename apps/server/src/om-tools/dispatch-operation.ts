@@ -1,4 +1,4 @@
-import { addonToolEffectsSchema, type AppError, type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolOperation, type ToolResult } from '@open-marketing/contracts';
+import { campaignActivationName, campaignActivationReviewSchema, addonToolEffectsSchema, type AppError, type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolOperation, type ToolResult } from '@open-marketing/contracts';
 import { checkBrowserStopReplay } from '../browser-tools.js';
 import { digestArguments, type EffectRequest } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
@@ -24,6 +24,9 @@ export function sameRun(required: { context: CallContext; operation: Operation }
 /** A neutral deployment adds its frozen review to the original tool/input; all other financial
  * bindings must still equal the original arguments exactly. @complexity O(1), pure projection. */
 export function financialToolInput(required: { request: EffectRequest; operation: Operation }): Readonly<Record<string, unknown>> {
+    if (required.operation.call.name === campaignActivationName
+        && campaignActivationReviewSchema.safeParse(required.request.arguments.activation).success)
+        return { tool: required.request.arguments.tool, input: required.request.arguments.input };
     if (!required.request.pausedCampaignCalls || required.operation.call.name !== 'om_campaign_deploy_paused') return required.request.arguments;
     return { tool: required.request.arguments.tool, input: required.request.arguments.input };
 }

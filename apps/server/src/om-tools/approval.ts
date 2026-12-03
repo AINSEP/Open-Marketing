@@ -42,12 +42,17 @@ export function createToolApproval(required: {
         const card = input.definition.safety && input.definition.prepareEffect
             ? await input.definition.safety.prepareApproval({ context: operation.context, request: operation.request })
             : await required.confirmations.present({ context: operation.context, request: operation.request, policyRevision: 0, classification: operation.classification });
-        if (!card.ok) { operation.state = unknownState({ operation, error: card.error }); await persist({ operation }); return; }
+        if (!card.ok) { await presentationFailed({ ...input, error: card.error }); return; }
         if (operation.state.status !== 'pending') { await required.confirmations.revoke({ context: operation.context, cardId: card.value.cardId }); return; }
         operation.classification = card.value.classification;
         operation.card = card.value;
         operation.expiresAt = Math.min(operation.expiresAt, card.value.expiresAt);
         operation.state = { status: 'pending', operationId: operation.call.operationId, cardId: card.value.cardId };
+        await persist({ operation });
+    }
+    async function presentationFailed({ operation, definition, error }: { operation: Operation; definition: OmToolDefinition; error: import('@open-marketing/contracts').AppError }) {
+        if (operation.state.status !== 'pending') return;
+        operation.state = definition.activationDispatch ? { status: 'failed', operationId: operation.call.operationId, error } : unknownState({ operation, error });
         await persist({ operation });
     }
     async function answer(input: { context: CallContext; response: ApprovalResponse; approver: ApproverRef }): Promise<Outcome<void>> {

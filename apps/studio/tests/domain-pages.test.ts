@@ -400,3 +400,25 @@ it.each(['standalone', 'draft'] as const)('delivers a live %s launch card and re
     resolveCard.resolve(); await sending; view.unmount(); session.dispose(); host.dispose();
   }
 });
+
+it('requests Review launch through the catalog and protects the shared spend buttons from synthetic approval', async () => {
+  const host = await domainHost();
+  const campaign = { id: 'draft', title: 'Test campaign', status: 'paused', detail: 'Traffic', deploymentOperationId: 'deployed' };
+  const snapshot: StudioSnapshot = { ...host.snapshot, mode: 'connected', pages: undefined, cards: [],
+    rows: { ...host.snapshot.rows, campaigns: [campaign] } };
+  const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async ({ call }) =>
+    ({ ok: true, value: { status: 'pending', operationId: call.operationId, cardId: 'exact' } }));
+  const approvalCard = vi.fn<NonNullable<StudioApiPort['approvalCard']>>(async () => ({ ok: true,
+    value: { ...host.snapshot.cards[0], cardId: 'exact', operationId: tool.mock.calls[0][0].call.operationId,
+      allowedChoices: ['allow', 'cancel'], classification: 'spend', arguments: { tool: 'om_campaign_activate' } } }));
+  const approve = vi.fn(host.api.approve);
+  render(createElement(WorkspaceCanvas, { ...host, snapshot, target: 'campaigns', api: { ...host.api, tool, approvalCard, approve } }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review launch' }));
+  const allow = await screen.findByRole('button', { name: 'Approve and launch' });
+  expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: { name: 'om_campaign_activate',
+    operationId: expect.any(String), input: { campaignId: 'draft', deploymentOperationId: 'deployed' } } }));
+  fireEvent.click(allow);
+  expect(approve).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
+});

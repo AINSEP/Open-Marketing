@@ -32,7 +32,7 @@ it("types catalog-keyed factories without authority fields or reserved handlers"
 it("owns immutable effect-set floors and returns fresh unions without lowering any floor", () => {
   const floors = { "report.metrics.v1": ["read"], "campaign.status.v1": ["read"], "tracking.tag.v1": ["read"], "campaign.validate.v1": ["read"],
     "campaign.deploy": ["write", "ad_spend"], "campaign.activate-exact.v1": ["ad_spend"], "campaign.cut.v1": ["write"],
-    "campaign.limit-readback.v1": ["read"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"],
+    "campaign.limit-readback.v1": ["read"], "campaign.activation-evidence.v1": ["read"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"],
     "organic.publish.v1": ["write"], "audience.member.add.v1": ["write"] };
   for (const capabilityId of capabilityIdSchema.options) {
     expect(capabilityCatalog[capabilityId].requiredEffects).toEqual(floors[capabilityId]);
@@ -70,7 +70,7 @@ it("types halt handlers separately from the catalog read map", () => {
 });
 it("bounds an exact activation and retains configured and effective readback", () => {
   const catalog = capabilityCatalog["campaign.activate-exact.v1"];
-  const input = { operationId: "op", entityIds: ["campaign", "set", "ad"], maxDailyBudgetMinor: 1000 };
+  const input = { operationId: "op", campaignId: "campaign", entityIds: ["campaign", "set", "ad"], maxDailyBudgetMinor: 1000, minimumAccountRoomMinor: 1500, evidenceDigest: "a".repeat(64) };
   expect(catalog.input.parse(input)).toEqual(input);
   for (const entityIds of [[], ["ad", "ad"], Array.from({ length: 11 }, (_, i) => String(i))]) {
     expect(catalog.input.safeParse({ ...input, entityIds }).success).toBe(false);
@@ -168,4 +168,15 @@ it("validates exact-plan dry-run boundaries without accepting unsupported vendor
   const evidence = { pluginDigest: "a".repeat(64), schemaFingerprint: "b".repeat(64), argumentsDigest: "c".repeat(64), status: "validated", evidenceDigest: "d".repeat(64) };
   expect(campaignValidationEvidenceSchema.parse(evidence)).toEqual(evidence);
   expect(campaignValidationEvidenceSchema.safeParse({ ...evidence, evidenceDigest: "not-hex" }).success).toBe(false);
+});
+
+it("keeps activation evidence private and requires the exact complete ID selection", () => {
+  const catalog = capabilityCatalog["campaign.activation-evidence.v1"];
+  const selection = { campaignId: "c", entityIds: ["c", "s", "a"] };
+  expect(catalog.input.parse(selection)).toEqual(selection);
+  expect(catalog.input.safeParse({ ...selection, entityIds: ["c", "s", "s"] }).success).toBe(false);
+  expect(catalog.input.safeParse({ ...selection, accountId: "other" }).success).toBe(false);
+  // @ts-expect-error Only the private activation workflow may invoke this read.
+  const readId: CallableCapabilityId = "campaign.activation-evidence.v1";
+  expect(readId).toBe("campaign.activation-evidence.v1");
 });

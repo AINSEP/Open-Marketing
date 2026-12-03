@@ -27,3 +27,4 @@ export type { MetaInstagramFetchCredentials } from "./instagram-fetch.js";
 export { createCapabilities, createReadCapabilities } from "./read-capabilities.js";
 export { metricMapping } from "./metrics.js";
 export { createOAuthExchange } from "./oauth-exchange.js";
+export { decodeActivationMutation } from "./campaign-activation-evidence.js";

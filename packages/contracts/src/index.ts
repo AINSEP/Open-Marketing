@@ -59,7 +59,7 @@ export { holdsOpaqueToken, mayHoldToken, oneWordLineRuns, redactKeepingSafeIds, 
 export type { ChatTextRedaction, ChatTextRedactor } from './values/chat-secret-shape.js';
 export { neutralCampaignLaunchSchema, neutralCampaignRecordSchema, saveNeutralCampaignSchema } from './launch/index.js';
 export type { NeutralCampaignLaunch, NeutralCampaignRecord } from './launch/index.js';
-export { campaignDeploymentReceiptSchema } from './launch/index.js';
+export { campaignDeploymentReceiptSchema, campaignActivationInputSchema, campaignActivationReviewSchema, campaignActivationName } from './launch/index.js';
 export type { CampaignDeploymentReceipt, CampaignDeploymentRequired } from './launch/index.js';
 
 export { cliRuntimeSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema } from './api/index.js';

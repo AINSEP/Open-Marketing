@@ -1,33 +1,43 @@
 import type { CallContext, Outcome, Money } from "@open-marketing/contracts";
 import { idSchema, moneyExposureSchema } from "@open-marketing/contracts";
 import type { SafetyRepoPort } from "./ports.js";
-import type { AdSpendCap, CutMandate, DispatchPermit, DispatchAdmission, FrozenDispatchRequest, FrozenGenerationRequest, GenerationReservation, SafetySnapshot } from "./types.js";
+import type { AdSpendCap, CutMandate, DispatchPermit, DispatchAdmission, EffectRequest, FrozenDispatchRequest, FrozenGenerationRequest, GenerationReservation, SafetySnapshot } from "./types.js";
 import type { RepositoryDependencies, ReservationRecord, SafetyState, StateStore } from "./state.js";
 import { activeCycle, appendJournal, assessInState, generationUsage, recordKey, sameGeneration, settleInState, validTimezone } from "./state.js";
 import { allowanceEditSchema, dispatchRequestSchema, failure, generationAssessmentSchema, sameValue, settlementSchema, success, validContext } from "./rules.js";
 import { adSpendCapEditSchema, cutMandateKeySchema } from "./state-schema.js";
 import { adSpendCapView, capDecision } from "./ad-spend-cap.js";
 type RepoDependencies = RepositoryDependencies & { store: StateStore };
-/** Sum unresolved account exposure across overlapping approved windows, excluding the exact hold being retried. @complexity O(r), O(r) scan, r <=10,000. */
-function accountReserved(required: { state: SafetyState; accountId: string; amount: Money; window: { start: number; end: number }; existing?: ReservationRecord }): number {
+/** Sum account exposure, excluding the replay’s own hold. Cumulative counters include nonoverlapping reservations. @complexity O(r), r <=10,000. */
+function accountReserved(required: { state: SafetyState; accountId: string; amount: Money; window: { start: number; end: number }; cumulativePluginId?: string; existing?: ReservationRecord }): number {
  return Object.values(required.state.reservations).reduce((total, record) => {
   if (record === required.existing) return total;
-  if (record.request.envelope.accountId !== required.accountId || record.amount?.currency !== required.amount.currency || !record.window) return total;
-  if (record.window.start >= required.window.end || record.window.end <= required.window.start) return total;
+  if (record.request.envelope.accountId !== required.accountId || !record.amount) return total;
+  if (required.cumulativePluginId ? incomparableHold({ record, ...required }) : record.amount.currency !== required.amount.currency) {
+   return required.cumulativePluginId ? Infinity : total;
+  }
+  if (!required.cumulativePluginId && (!record.window || record.window.start >= required.window.end || record.window.end <= required.window.start)) return total;
   const next = total + record.amount.minorUnits;
   return Number.isSafeInteger(next) ? next : Infinity;
  }, 0);
 }
-/** Validate independent cap and reservation evidence inside the atomic mutation. @complexity O(r), O(r) scan. */
-function fitsAdmission(required: { state: SafetyState; request: FrozenDispatchRequest; admission: DispatchAdmission; existing?: ReservationRecord }): boolean {
- const exposure = required.request.envelope.moneyExposure;
- if (!exposure) return !required.request.envelope.effects.includes("ad_spend");
- const maximum = required.admission.maximum;
- const window = required.admission.window;
- if (!maximum || !window || !required.request.envelope.accountId) return false;
- if (exposure.amount.currency !== maximum.currency || exposure.window.start < window.start || exposure.window.end > window.end) return false;
- const used = accountReserved({ state: required.state, accountId: required.request.envelope.accountId, amount: exposure.amount, window, existing: required.existing });
- return used + exposure.amount.minorUnits <= maximum.minorUnits;
+function incomparableHold({ record, amount, cumulativePluginId }: { record: ReservationRecord; amount: Money; cumulativePluginId?: string }): boolean {
+ const pluginId = record.request.activation?.pluginId;
+ return record.amount?.currency !== amount.currency || (pluginId !== undefined && pluginId !== cumulativePluginId);
+}
+
+/** Return the total commitment so the final provider read can check room before the first mutation. */
+function accountCommitment(required: { state: SafetyState; request: EffectRequest; admission: DispatchAdmission; existing?: ReservationRecord }): number {
+ const { moneyExposure: exposure, accountId, effects } = required.request.envelope;
+ const { maximum, window, cumulativePluginId } = required.admission;
+ if (!exposure) return effects.includes("ad_spend") ? Infinity : 0;
+ if (!maximum || !window || !accountId || exposure.amount.currency !== maximum.currency) return Infinity;
+ if (exposure.window.start < window.start || exposure.window.end > window.end) return Infinity;
+ return accountReserved({ ...required, accountId, amount: exposure.amount, window, cumulativePluginId }) + exposure.amount.minorUnits;
+}
+
+function fitsAdmission({ commitment, admission }: { commitment: number; admission: DispatchAdmission }): boolean {
+ return Number.isSafeInteger(commitment) && commitment <= (admission.maximum?.minorUnits ?? 0);
 }
 /** Idempotent exact reservation. Halt and duplicate operations are checked before writing any state. @complexity O(r), O(r) scan. */
 function reserveInState(required: { state: SafetyState; request: FrozenDispatchRequest; admission: DispatchAdmission; dependencies: RepoDependencies }): Outcome<DispatchPermit> {
@@ -40,13 +50,15 @@ function reserveInState(required: { state: SafetyState; request: FrozenDispatchR
  const existing = required.state.reservations[key];
  const prior = existing ? existingPermit({ existing, request, now, admissionExpiresAt: required.admission.expiresAt }) : undefined;
  if (prior && !prior.ok) return prior;
- if (!fitsAdmission({ ...required, existing })) return failure({ code: "limit_exceeded", message: "Reserved exposure exceeds verified authority" });
+ const commitment = accountCommitment({ ...required, existing });
+ if (!fitsAdmission({ commitment, admission: required.admission })) return failure({ code: "limit_exceeded", message: "Reserved exposure exceeds verified authority" });
  const cap = assessSpendInState({ state: required.state, exposure: request.envelope.moneyExposure, timezone: required.dependencies.ownerTimezone, now, existing });
  if (!cap.ok) return cap;
- if (prior) return prior;
+ const accounted = required.admission.cumulativePluginId ? { accountCommitmentMinor: commitment } : {};
+ if (prior) return success({ value: { ...prior.value, ...accounted } });
  const permit: DispatchPermit = { operationId: request.envelope.operationId, argumentsDigest: request.envelope.argumentsDigest, approvalId: request.approvalId, expiresAt: required.admission.expiresAt, reservationId: required.dependencies.ids.next({}) };
  required.state.reservations[key] = { request: structuredClone(request), permit, amount: request.envelope.moneyExposure?.amount ?? null, window: request.envelope.moneyExposure?.window ?? null };
- return success({ value: permit });
+ return success({ value: { ...permit, ...accounted } });
 }
 /** Card preparation and atomic admission share the same cap decision. A retry counts its reservation once. */
 function assessSpendInState(required: { state: SafetyState; exposure: FrozenDispatchRequest["envelope"]["moneyExposure"]; timezone: string; now: number; existing?: ReservationRecord }): Outcome<void> {
@@ -139,8 +151,12 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
    const exposure = moneyExposureSchema.safeParse(input.exposure);
    if (!validContext(input) || !exposure.success) return failure({ code: "invalid_input", message: "Invalid ad-spend exposure or context" });
    if (options?.signal?.aborted) return failure({ code: "cancelled", message: "Ad-spend cap assessment cancelled" });
-   return required.store.read({ context: input.context, change: ({ state }) => assessSpendInState({ state, exposure: exposure.data,
-    timezone: required.ownerTimezone, now: required.clock.now({}) }) });
+   return required.store.read({ context: input.context, change: ({ state }) => {
+    const { activation } = input;
+    if (activation && !fitsAdmission({ commitment: accountCommitment({ state, ...activation }), admission: activation.admission }))
+     return failure({ code: "limit_exceeded", message: "Reserved exposure exceeds verified authority" });
+    return assessSpendInState({ state, exposure: exposure.data, timezone: required.ownerTimezone, now: required.clock.now({}) });
+   } });
   },
   async getGenerationAllowance(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });

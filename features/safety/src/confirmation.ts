@@ -38,7 +38,11 @@ export function makeCard(required: { context: CallContext; request: EffectReques
  const digest = digestArguments({ arguments: required.request.arguments });
  if (!digest.ok || digest.value !== required.request.envelope.argumentsDigest) return failure({ message: "Reviewed values differ from argument digest" });
  const classification = required.classification ?? classify({ envelope: required.request.envelope });
- const card: ConfirmationCard = { cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, grantable: !!required.request.operationScope }), expiresAt: required.clock.now({}) + (required.ttlMs ?? 300_000), classification };
+ const now = required.clock.now({});
+ const endsAt = required.request.activation ? required.request.envelope.moneyExposure?.window.end ?? now : Infinity;
+ const expiresAt = Math.min(now + (required.ttlMs ?? 300_000), endsAt);
+ if (expiresAt <= now) return failure({ code: "expired", message: "Approval window has ended" });
+ const card: ConfirmationCard = { cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, grantable: !!required.request.operationScope }), expiresAt, classification };
  return success({ value: { context: structuredClone(required.context), request: structuredClone(required.request), card, revision: required.policyRevision ?? 0, answer: null } });
 }
 /** Validate a response without changing it; each adapter commits the first answer once. @complexity O(1). */

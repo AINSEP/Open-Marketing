@@ -4,12 +4,16 @@ import { callContextSchema, canonicalizeArguments, digestSchema, effectEnvelopeS
 import type { Outcome, AppError, CallContext, ConfirmationCard, EffectEnvelope } from "@open-marketing/contracts";
 const generationInputSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, argumentsDigest: digestSchema, configurationDigest: digestSchema });
 const campaignCallSchema = z.strictObject({ envelope: effectEnvelopeSchema, arguments: z.record(z.string(), z.json()), pluginDigest: digestSchema, schemaFingerprint: digestSchema });
-export const effectRequestSchema = campaignCallSchema.extend({ pausedCampaignCalls: z.array(campaignCallSchema).min(1).max(16).optional(), operationScope: idSchema.optional(), generation: z.strictObject({ request: generationInputSchema, quote: generationCostQuoteSchema }).optional() });
+export const effectRequestSchema = campaignCallSchema.extend({ activation: z.strictObject({ pluginId: idSchema, reviewedRoom: moneySchema }).optional(), pausedCampaignCalls: z.array(campaignCallSchema).min(1).max(16).optional(), operationScope: idSchema.optional(), generation: z.strictObject({ request: generationInputSchema, quote: generationCostQuoteSchema }).optional() });
 export const dispatchRequestSchema = effectRequestSchema.extend({ approvalId: idSchema, policyRevision: epochSchema, campaignApproval: z.strictObject({ operationId: idSchema, argumentsDigest: digestSchema, index: z.number().int().min(0).max(15) }).optional() });
 export const generationRequestSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, argumentsDigest: digestSchema, configurationDigest: digestSchema });
 export const generationAssessmentSchema = z.strictObject({ context: callContextSchema, request: generationRequestSchema, quote: generationCostQuoteSchema });
 export const allowanceEditSchema = z.strictObject({ context: callContextSchema, settings: generationAllowanceSettingsSchema });
 export const evidenceSchema = z.strictObject({ evidenceId: idSchema, accountId: idSchema, amount: moneySchema, window: timeWindowSchema, observedAt: epochSchema, semantics: z.enum(["hard_limit", "average_budget", "maximum_billed"]), pluginDigest: digestSchema });
+export const activationLimitSchema = z.strictObject({ evidenceId: digestSchema, accountId: idSchema, connectionId: idSchema,
+ pluginId: idSchema, pluginDigest: digestSchema, schemaFingerprint: digestSchema, timezone: idSchema, coverage: timeWindowSchema,
+ dailyCeiling: moneySchema, flightCeiling: moneySchema, accountLimit: z.strictObject({ scope: z.literal("account"),
+  semantics: z.literal("resettable_cumulative"), cap: moneySchema, room: moneySchema, observedAt: epochSchema }) });
 export const settlementSchema = z.strictObject({ reservationId: idSchema, observationId: idSchema, actual: moneySchema, correctsObservationId: idSchema.optional() });
 /** Stable typed failure without tainted payloads. @complexity O(1). */
 export function failure<T>(required: { code?: AppError["code"]; message: string }): Outcome<T> {

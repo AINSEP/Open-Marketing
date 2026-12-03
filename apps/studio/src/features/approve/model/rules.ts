@@ -1,7 +1,7 @@
-import { useI18n } from '@jini-ai/ui';
+import { humanizeSkillCategory, useI18n } from '@jini-ai/ui';
 import { approvalTranslator, useApprovalText } from './approval-text.js';
 import { z } from "zod";
-import { campaignValidationEvidenceSchema, confirmationCardSchema, moneySchema, neutralCampaignLaunchSchema, parseBoundary } from "@open-marketing/contracts";
+import { campaignActivationInputSchema, campaignActivationName, campaignActivationReviewSchema, campaignValidationEvidenceSchema, confirmationCardSchema, moneySchema, neutralCampaignLaunchSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ApprovalResponse, ConfirmationCard, Outcome } from "@open-marketing/contracts";
 import { isSafeUiValue } from "../../../shared/api/index.js";
 
@@ -75,4 +75,31 @@ export function summaryMoney(required: { money: { currency: string; minorUnits: 
   } catch { const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
     const t = required.t ?? approvalTranslator({ locale: required.locale });
     return t('{amount} minor units {currency}', args); }
+}
+
+/** Project activation facts into the existing approval card without editing its exact arguments. */
+export function useActivationSummary({ card }: { card: unknown }) {
+  const { locale } = useI18n();
+  const t = useApprovalText();
+  const checked = readApprovalCard({ input: card });
+  if (!checked.ok) return null;
+  const parsed = z.strictObject({ tool: z.literal(campaignActivationName), input: campaignActivationInputSchema,
+    activation: campaignActivationReviewSchema }).safeParse(checked.value.arguments);
+  if (!parsed.success) return null;
+  const { activation, input } = parsed.data;
+  const { accountLimit, coverage } = activation;
+  const money = (amount: typeof activation.dailyCeiling) => summaryMoney({ money: amount, locale, t });
+  const provider = humanizeSkillCategory(activation.pluginId);
+  return { name: activation.name, destination: t('Campaign {campaign} · Deployment {deployment} · Account {account}', {
+    campaign: input.campaignId, deployment: input.deploymentOperationId, account: provider + ' ' + activation.connectionId + ' / ' + activation.accountId,
+  }), schedule: new Date(coverage.start).toISOString() + ' → ' + new Date(coverage.end).toISOString() + ' · ' + activation.timezone,
+    expires: checked.value.expiresAt <= 8640000000000000 ? new Date(checked.value.expiresAt).toISOString() : String(checked.value.expiresAt),
+    budget: t('Configured daily budget: {budget}', { budget: money(activation.configuredBudget) }),
+    ceilings: t('Maximum billed per day: {daily} · Maximum billed for flight: {flight}', { daily: money(activation.dailyCeiling), flight: money(activation.flightCeiling) }),
+    account: t('Resettable account cap: {cap} · Current room: {room}', { cap: money(accountLimit.cap), room: money(accountLimit.room) }),
+    workspace: activation.workspaceDailyCap && activation.workspaceDailyRoom
+      ? t('Workspace daily cap: {cap} · Room today: {room}', { cap: money(activation.workspaceDailyCap), room: money(activation.workspaceDailyRoom) })
+      : t('No workspace daily cap set'),
+    entities: activation.entities.map(entity => ({ id: entity.entityId, text: entity.kind + ' ' + entity.entityId + ' · PAUSED → ACTIVE' })),
+  };
 }

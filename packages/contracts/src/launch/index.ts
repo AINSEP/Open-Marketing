@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { callContextSchema, digestSchema, idSchema, moneySchema, scopeSchema, timeWindowSchema, validTimezone } from "../values/index.js";
 import type { CallContext, Outcome } from "../values/index.js";
-import type { PluginCapabilityDependencies } from "../capabilities/index.js";
+import { capabilityCatalog, type PluginCapabilityDependencies } from "../capabilities/index.js";
 
 /** Paused/draft deployment evidence; plugin checkpoint extensions remain opaque to core. */
 export const campaignDeploymentReceiptSchema = z.looseObject({
@@ -68,3 +68,11 @@ function boundLaunchJson(required: { value: unknown; context: z.RefinementCtx })
   required.context.addIssue({ code: "custom", message: "Launch must be JSON of at most 64 KiB" });
   return z.NEVER;
 }
+
+/** Exact catalog input and server-built approval projection. */
+export const campaignActivationInputSchema = z.strictObject({ campaignId: idSchema, deploymentOperationId: idSchema });
+export const campaignActivationName = "om_campaign_activate";
+export const campaignActivationReviewSchema = capabilityCatalog["campaign.activation-evidence.v1"].output.safeExtend({
+  deploymentOperationId: idSchema, pluginId: idSchema, connectionId: idSchema, name: z.string().min(1).max(200),
+  draftDigest: digestSchema, workspaceDailyCap: moneySchema.nullable(), workspaceDailyRoom: moneySchema.nullable(),
+});

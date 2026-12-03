@@ -2,7 +2,7 @@ import type { Outcome, CallContext, CallOptions, ClockPort, IdPort, ObserverPort
 import { confirmationCardSchema, effectEnvelopeSchema, haltStopRequestSchema, scopeSchema, idSchema } from "@open-marketing/contracts";
 import type { SafetyRepoPort, SpendPolicyPort, ConfirmationExchangePort, VerifiedEffectResolverPort, PlatformLimitEvidencePort, AccountDispatchLockPort, SafetyAuditPort } from "./ports.js";
 import type { CampaignConstituent, EffectRequest, FrozenDispatchRequest, DispatchPermit, DispatchAdmission, SafetyService, GenerationAuthorization, GenerationReservation } from "./types.js";
-import { allowanceEditSchema, choices, classify, digestArguments, dispatchRequestSchema, effectRequestSchema, evidenceSchema, failure, freezeJson, generationAssessmentSchema, sameValue, settlementSchema, success, validContext } from "./rules.js";
+import { allowanceEditSchema, choices, classify, digestArguments, dispatchRequestSchema, effectRequestSchema, evidenceSchema, activationLimitSchema, failure, freezeJson, generationAssessmentSchema, sameValue, settlementSchema, success, validContext } from "./rules.js";
 type Dependencies = { repo: SafetyRepoPort; policy: SpendPolicyPort; confirmations: ConfirmationExchangePort; effects: VerifiedEffectResolverPort; platformLimits: PlatformLimitEvidencePort; accountLocks: AccountDispatchLockPort; clock: ClockPort; ids: IdPort; audit: SafetyAuditPort };
 type Options = { observer?: ObserverPort; policyRevision?: number; evidenceMaxAgeMs?: number; permitTtlMs?: number; haltServiceId?: string; costServiceId?: string };
 const GENERATION_LOCK_KEY = "@om:generation-allowance";
@@ -55,6 +55,7 @@ async function approvalClassification(required: { runtime: Runtime; context: Cal
 }
 /** Platform evidence independently binds account, age, window, currency, semantics and implementation. Nominal average budgets are insufficient. @complexity O(1) DTO checks; one evidence read. */
 async function dispatchAdmission(required: { runtime: Runtime; context: CallContext; request: EffectRequest }, optional?: CallOptions): Promise<Outcome<DispatchAdmission>> {
+ if (required.request.activation) return activationAdmission(required, optional);
  const now = required.runtime.dependencies.clock.now({});
  const expiresAt = now + (required.runtime.options.permitTtlMs ?? 30_000);
  const envelope = required.request.envelope;
@@ -67,6 +68,38 @@ async function dispatchAdmission(required: { runtime: Runtime; context: CallCont
  const reviewed = envelope.requiredLimit.amount;
  const maximum = { ...reviewed, minorUnits: Math.min(reviewed.minorUnits, evidence.value.amount.minorUnits) };
  return success({ value: { maximum, window: evidence.value.window, expiresAt: Math.min(expiresAt, evidence.value.window.end, evidence.value.observedAt + (required.runtime.options.evidenceMaxAgeMs ?? 60_000)) } });
+}
+/** Campaign coverage and the account counter have independent scopes and freshness. */
+async function activationAdmission(required: { runtime: Runtime; context: CallContext; request: EffectRequest }, optional?: CallOptions): Promise<Outcome<DispatchAdmission>> {
+ const { runtime, context, request } = required;
+ const { accountId, connectionId, moneyExposure: exposure, requiredLimit: limit } = request.envelope;
+ if (!accountId || !exposure?.dailyCeiling || !limit || request.operationScope || limit.semantics !== "maximum_billed")
+  return failure({ message: "Activation lacks exact spending authority" });
+ const current = await runtime.dependencies.platformLimits.activation?.({ context, request }, optional);
+ if (!current?.ok) return current ?? failure({ code: "unavailable", message: "Activation spending evidence unavailable" });
+ const parsed = activationLimitSchema.safeParse(current.value);
+ if (!parsed.success) return failure({ message: "Invalid activation spending evidence" });
+ const evidence = parsed.data;
+ const identity = [evidence.accountId, evidence.connectionId, evidence.pluginId, evidence.pluginDigest, evidence.schemaFingerprint, evidence.evidenceId, evidence.timezone];
+ const binding = [accountId, connectionId, request.activation!.pluginId, request.pluginDigest, request.schemaFingerprint, limit.evidenceId, limit.timezone];
+ if (!sameValue({ left: identity, right: binding })) return failure({ message: "Activation evidence binding changed" });
+ return activationRoom({ runtime, exposure, limit, evidence, reviewedRoom: request.activation!.reviewedRoom });
+}
+
+function activationRoom({ runtime, exposure, limit, evidence, reviewedRoom }: { runtime: Runtime;
+ exposure: NonNullable<EffectRequest["envelope"]["moneyExposure"]>; limit: NonNullable<EffectRequest["envelope"]["requiredLimit"]>;
+ evidence: import("./types.js").ActivationLimitEvidence; reviewedRoom: typeof limit.amount }): Outcome<DispatchAdmission> {
+ const { accountLimit: { observedAt, cap, room }, coverage, dailyCeiling, flightCeiling } = evidence;
+ const now = runtime.dependencies.clock.now({});
+ const freshUntil = observedAt + (runtime.options.evidenceMaxAgeMs ?? 60_000);
+ const expiresAt = Math.min(now + (runtime.options.permitTtlMs ?? 30_000), freshUntil, coverage.end);
+ const comparable = [cap, room, reviewedRoom, limit.amount, dailyCeiling, flightCeiling].every(amount => amount.currency === exposure.amount.currency);
+ const matches = sameValue({ left: [exposure.amount, exposure.dailyCeiling, limit.amount], right: [flightCeiling, dailyCeiling, dailyCeiling] });
+ const covered = exposure.window.start >= coverage.start && exposure.window.end <= coverage.end;
+ if (!comparable || !matches || !covered || cap.minorUnits < room.minorUnits || observedAt > now || expiresAt <= now)
+  return failure({ message: "Activation limits are stale, incomparable or outside campaign coverage" });
+ const maximum = { currency: room.currency, minorUnits: Math.min(room.minorUnits, reviewedRoom.minorUnits) };
+ return success({ value: { maximum, window: coverage, expiresAt, cumulativePluginId: evidence.pluginId } });
 }
 /** Compare cap DTOs without treating approval as platform proof. @complexity O(1). */
 function evidenceMatches(required: { runtime: Runtime; request: EffectRequest; evidence: import("./types.js").PlatformLimitEvidence; now: number }): boolean {
@@ -96,14 +129,20 @@ async function prepare(required: { runtime: Runtime; context: CallContext; reque
  if (!verified.ok) return verified;
  const classification = await approvalClassification(input, optional);
  if (!classification.ok) return classification;
- const exposure = input.request.envelope.moneyExposure;
- if (exposure !== null) {
-  const assessed = await required.runtime.dependencies.repo.assessAdSpend({ context: input.context, exposure }, optional);
-  if (!assessed.ok) return assessed;
- }
+ const room = await reviewSpend(input, optional);
+ if (!room.ok) return room;
  const card = await required.runtime.dependencies.confirmations.present({ context: input.context, request: input.request, policyRevision: required.runtime.options.policyRevision ?? 0, classification: classification.value }, optional);
  if (!card.ok) return card;
  return validCard({ card: card.value, request: input.request, classification: classification.value, now: required.runtime.dependencies.clock.now({}) }) ? card : failure({ message: "Confirmation adapter changed review or authority" });
+}
+/** Run the same account and workspace checks on a snapshot before any activation card. */
+async function reviewSpend(input: { runtime: Runtime; context: CallContext; request: EffectRequest }, optional?: CallOptions): Promise<Outcome<void>> {
+ const exposure = input.request.envelope.moneyExposure;
+ if (!exposure) return success({ value: undefined });
+ const repo = input.runtime.dependencies.repo;
+ if (!input.request.activation) return repo.assessAdSpend({ context: input.context, exposure }, optional);
+ const admission = await dispatchAdmission(input, optional);
+ return admission.ok ? repo.assessAdSpend({ context: input.context, exposure, activation: { request: input.request, admission: admission.value } }, optional) : admission;
 }
 /** Dispatch rechecks binding, policy, confirmation and current financial state under one account barrier. @complexity O(n log n + r+g), bounded ports. */
 async function admit(required: { runtime: Runtime; context: CallContext; request: FrozenDispatchRequest }, optional?: CallOptions): Promise<Outcome<DispatchPermit>> {

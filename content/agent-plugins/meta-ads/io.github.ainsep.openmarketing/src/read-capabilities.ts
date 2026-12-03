@@ -1,8 +1,9 @@
+import { metaCurrencyExponent } from "./reporting.js";
 import { z } from "zod";
 import { capabilityCatalog, metricBatchSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, CampaignStatusOutput, CapabilityInput, CapabilityOutput, ClockPort, Outcome, PluginCapability, PluginCapabilityDependencies, PluginCapabilities, PluginCapabilitiesFactory, TrackingTagInput } from "@open-marketing/contracts";
 import { createAudienceCapabilities } from "./audiences.js";
-import { campaignIdFilter, createCampaignControlCapabilities, metaCurrencyExponent } from "./campaign-controls.js";
+import { campaignIdFilter, createCampaignControlCapabilities } from "./campaign-controls.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import { vendorIdSchema } from "./commands.js";
 import { boundContext } from "./evidence.js";
@@ -36,7 +37,7 @@ type ReadCall = (required: { edge: string; parameters: Record<string, string> })
 export const createCapabilities = ((required: PluginCapabilityDependencies): Reads & PluginCapabilities & ReturnType<typeof createCampaignControlCapabilities> => {
   const configured = createConfiguredDispatch(required);
   const audiences = createAudienceCapabilities({ configured });
-  const controls = createCampaignControlCapabilities({ configured, clock: required.clock });
+  const controls = createCampaignControlCapabilities({ configured, clock: required.clock, billingProof: required.activationBillingProof });
   if (!configured.ok) return {
     "report.metrics.v1": async () => configured,
     "campaign.status.v1": async () => configured,
