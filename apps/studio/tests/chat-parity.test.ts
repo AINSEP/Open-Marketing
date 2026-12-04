@@ -950,6 +950,9 @@ it('counts queued images and documents until cancellation or run acceptance and 
   host.props.api.start = async input => { received.push(input.attachments ?? []); return start(input); };
   host.props.api.attachments = { upload };
   const drop = (input: { files: File[] }) => fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), { dataTransfer: fileTransfer(input) });
+  const expectStagedFiles = () => vi.waitFor(() => {
+    for (const file of batch) expect(screen.getByRole('button', { name: 'Remove ' + file.name })).toBeDefined();
+  });
   const send = async (input: { text: string }) => {
     await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), input.text);
     await user.click(screen.getByRole('button', { name: 'Send' }));
@@ -960,15 +963,17 @@ it('counts queued images and documents until cancellation or run acceptance and 
     await send({ text: 'Begin run' });
     await screen.findByText('Server reply');
     drop({ files: batch });
-    expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(5);
+    await expectStagedFiles();
     await send({ text: 'Queue these files' });
     const queued = await screen.findByTestId('chat-pane-queued');
+    for (const file of batch) expect(within(queued).getByRole('button', { name: 'Open ' + file.name })).toBeDefined();
     drop({ files: files.slice(4) });
     expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(5);
     await user.click(within(queued).getByRole('button', { name: 'Remove queued message' }));
+    expect(screen.queryByTestId('chat-pane-queued')).toBeNull();
     drop({ files: batch });
-    expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(5);
+    await expectStagedFiles();
     await send({ text: 'Queue replacement files' });
     await screen.findByTestId('chat-pane-queued');
     drop({ files: files.slice(4) });

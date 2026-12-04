@@ -1,5 +1,5 @@
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
-import { formatUsageCost, type AgentEvent, type ChatMessage as JiniMessage } from '@jini-ai/chat';
+import { formatUsageCost, type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
 import { useI18n, useT } from '@jini-ai/ui';
 import { assistantUsageSchema } from '@open-marketing/contracts';
@@ -11,12 +11,17 @@ import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 
-export const StudioChatSession = createContext<ChatSession | null>(null);
+export interface StudioChatBinding {
+  session: ChatSession;
+  releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
+}
 
-/** Keep the pending turn in Jini's transcript when its start receipt is lost. */
+export const StudioChatContext = createContext<StudioChatBinding | null>(null);
+
+/** Bind Jini's cancellation actions and pending transcript to the Studio session. */
 export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): ReturnType<typeof useChatPane> {
   const pane = useChatPane(input);
-  const session = useContext(StudioChatSession)!;
+  const { session, releaseQueuedAttachments } = useContext(StudioChatContext)!;
   const state = usePortSnapshot(session);
   const { messages, setMessages, isStreaming } = pane.conversation;
   const retained = isStreaming ? undefined : state.unconfirmedMessage;
@@ -28,7 +33,12 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     if (session.currentRun()) void session.cancel();
     else pane.conversation.cancel();
   }
-  return { ...pane, conversation: { ...pane.conversation, messages: visible, cancel,
+  const cancelQueuedMessage: typeof pane.cancelQueuedMessage = (request, options) => {
+    const queued = pane.queuedMessages.find(message => message.id === request.id);
+    pane.cancelQueuedMessage(request, options);
+    if (queued) releaseQueuedAttachments({ attachments: queued.attachments });
+  };
+  return { ...pane, cancelQueuedMessage, conversation: { ...pane.conversation, messages: visible, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
 }
 

@@ -20,9 +20,10 @@ import '@jini-ai/ui/settings-dialog.css';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import '@jini-ai/admin/themes/default/chat.css';
 import './chat.css';
-import { chatPermissions, StudioChatSession, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
+import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { useDockChatI18n, useDockGearMenu } from './dock-chrome.hooks.js';
+import { StudioChatContext } from './dock-transcript.hooks.js';
 
 export const chatSurfaces = {
   mcpUi: { Host: McpUiHost },
@@ -33,9 +34,9 @@ export const chatSurfaces = {
 
 /** Keep the shell's dock/FAB and single session alive across close/reopen and navigation. */
 export function OMChatPane(props: OMChatPaneProps) {
-  return <ChatSurfacesProvider surfaces={chatSurfaces}><StudioChatSession.Provider value={props.session}>
+  return <ChatSurfacesProvider surfaces={chatSurfaces}>
     {props.charts ? <PluginChatPane {...props} charts={props.charts} /> : <FallbackChatPane {...props} />}
-  </StudioChatSession.Provider></ChatSurfacesProvider>;
+  </ChatSurfacesProvider>;
 }
 function PluginChatPane(props: OMChatPaneProps & { charts: NonNullable<OMChatPaneProps['charts']> }) {
   const chat = usePluginOMChatPane(props);
@@ -51,7 +52,8 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   return <>
     <ChatFab {...chat.fab} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label={t('Assistant')} tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
-      {chat.mountPane && chat.pane.transport && <JiniChatProvider i18n={{ t, locale }} transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
+      {chat.mountPane && chat.pane.transport && <StudioChatContext.Provider value={chat.binding}>
+        <JiniChatProvider i18n={{ t, locale }} transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
           <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
             emptyState={<div className="jini-assistant-empty-state" role="status"><p>{t('Hello! Ask me to help with your marketing.')}</p></div>}
             header={props.open ? <DockControls chat={chat} /> : <></>}
@@ -70,7 +72,8 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
               {chat.nativeBrowser && <Switch {...chat.nativeBrowser} />}
               <Button ref={chat.keys.ref} className="jini-chat-cleanup-toggle" onPress={chat.keys.show} agentHandle="chat-api-keys" attrs={{ 'aria-haspopup': 'dialog' }}><RemixIcon name="key-2-line" size={18} />{t('API keys')}</Button>
             </div>} />}
-      </JiniChatProvider>}
+        </JiniChatProvider>
+      </StudioChatContext.Provider>}
     </aside>
     {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} leave={chat.keys.leave} />}
   </>;

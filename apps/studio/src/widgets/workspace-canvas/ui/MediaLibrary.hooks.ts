@@ -15,14 +15,24 @@ export interface MediaLibraryProps {
   readonly runtime: StudioRuntime;
 }
 
-function useMediaFindBar(): ComponentProps<typeof FindBar> {
+type MediaFindBarProps = ComponentProps<typeof FindBar>;
+
+export interface MediaLibraryModel {
+  admin: ReturnType<typeof useMediaAdmin>;
+  rows: Map<string, MediaItem>;
+  review: ReturnType<typeof useMediaTrash>;
+  findBar: MediaFindBarProps;
+  libraryPermissions: readonly string[];
+}
+
+function useMediaFindBar(): MediaFindBarProps {
   const [query, setQuery] = useState('');
   const t = useT();
   const field = t('Search media');
   const close = t('Clear search');
   const previous = t('Previous');
   const next = t('Next');
-  const inputRef: NonNullable<ComponentProps<typeof FindBar>['find']['inputRef']> = node => {
+  const inputRef: MediaFindBarProps['find']['inputRef'] = node => {
     if (!node) return;
     node.placeholder = t('Search by name or description');
     node.dataset.agentElement = 'media-search';
@@ -39,7 +49,7 @@ export function attachVideoPoster(event: SyntheticEvent<HTMLElement>): void {
   if (src && /^\/api\/media\/[^/]+\/content$/.test(src)) video.poster = src.replace(/\/content$/, '/poster');
 }
 
-export function useMediaLibrary(props: MediaLibraryProps) {
+export function useMediaLibrary(props: MediaLibraryProps): MediaLibraryModel {
   const rows = useRef(new Map<string, MediaItem>()).current;
   const review = useMediaTrash({ ...props, rows });
   const currentTrash = useRef(review.trash);

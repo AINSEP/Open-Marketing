@@ -6,7 +6,7 @@ import { media } from '@jini-ai/admin/media/react';
 import { queryMedia } from '@jini-ai/admin/media';
 import type { EmbedPolicyPort, LibraryState, MediaApiPort, MediaQuery } from '@jini-ai/admin/media';
 import type { MediaItem } from '@open-marketing/contracts';
-import type { ButtonProps, MenuProps, TextFieldProps } from '@jini-ai/admin/react/kit';
+import type { AdminKit, ButtonProps, MenuProps, TextFieldProps } from '@jini-ai/admin/react/kit';
 import type { ModulePageProps } from '@jini-ai/core/contracts/admin-module';
 import type { ControllerStore } from '@jini-ai/core/admin-runtime';
 import { useT } from '@jini-ai/ui';
@@ -104,6 +104,6 @@ function MediaTextField(props: TextFieldProps) {
   return createElement(TextField, props);
 }
 
-export const mediaAdminKit = { ...studioAdminKit, components: {
+export const mediaAdminKit: AdminKit = { ...studioAdminKit, components: {
   ...studioAdminKit.components, Button: MediaButton, Menu: MediaMenu, TextField: MediaTextField,
 } };
