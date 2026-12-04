@@ -223,6 +223,11 @@ it('cold discovery returns pending facts immediately and a failed rescan cannot 
   await f.runtime.startRun(f.request);
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error' }] }));
   expect(f.factories()).toBe(0);
+  const rescan = Promise.withResolvers<typeof f.detection[]>();
+  f.native.detectAgents = () => rescan.promise;
+  expect(await f.cli.inventory({ refresh: true })).toMatchObject({ ok: true, value: { runtimes: [expect.objectContaining({ discoveryPending: true })] } });
+  rescan.resolve([f.detection]);
+  await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [expect.objectContaining({ discoveryPending: false })] } }));
  } finally { detection.resolve([f.detection]); await f.close(); }
 });
 it('retains the registry Default effort alongside a model’s advertised reasoning levels', async () => {

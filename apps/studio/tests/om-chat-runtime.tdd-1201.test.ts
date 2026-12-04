@@ -3,7 +3,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { assistantSettingsSchema } from '@open-marketing/contracts';
 import type { AssistantSettings, AssistantSettingsStatus, Outcome } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../src/shared/ui/index.js';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { useOMChatRuntime } from '../src/widgets/om-chat/OMChatRuntime.hooks.js';
 import type { Runtime } from '../src/widgets/om-chat/runtime.rules.js';
 import { sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
@@ -32,7 +33,7 @@ afterEach(() => {
 async function fixture(required: { settings?: AssistantSettings; runtimes?: Runtime[] } = {}) {
   const host = testStudio();
   hosts.push(host);
-  const { api, session } = host.props;
+  const { api, session, runtime } = host.props;
   let server: AssistantSettingsStatus = { settings: required.settings ?? connected, runtimes: required.runtimes ?? [codex, ...sampleRuntimes],
     ready: required.settings?.mode !== 'sandbox', status: required.settings?.mode === 'sandbox' ? 'sandbox' : 'ready' };
   const commit = (settings: AssistantSettings): Outcome<AssistantSettingsStatus> => {
@@ -48,7 +49,7 @@ async function fixture(required: { settings?: AssistantSettings; runtimes?: Runt
   await session.refresh();
   const renderRuntime = (initialProps: { busy: boolean; sample: boolean; available: boolean } = { busy: false, sample: false, available: true }) =>
     renderHook(props => useOMChatRuntime({ ...props, state: usePortSnapshot(session), session }), { initialProps });
-  return { api, session, renderRuntime, commit, saved: () => server.settings, catalogue: () => server };
+  return { api, session, runtime, renderRuntime, commit, saved: () => server.settings, catalogue: () => server };
 }
 
 it('R01 normalizes preview effort locally while retaining confirmed connected settings', async () => {
@@ -66,6 +67,45 @@ it('R02 automatically selects the first available restricted CLI in idle sandbox
   await waitFor(() => expect(host.saved()).toEqual(local));
   expect(view.result.current.selection).toEqual(localSelection);
   expect(view.result.current.ready).toBe(true);
+});
+
+it('loads the finished scan and saves the default through the owner route without requesting a card', async () => {
+  const host = await fixture({ settings: sandbox, runtimes: [{ ...codex, available: false, discoveryPending: true }] });
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname !== '/api/assistant/settings') return new Response(null, { status: 404 });
+    if (init?.method === 'POST') return Response.json(host.commit(JSON.parse(String(init.body))));
+    return Response.json({ ok: true, value: host.catalogue() });
+  });
+  const api = createHttpStudioApi({ baseUrl: 'http://localhost', runtime: host.runtime, fetch, observer: { observe() {} } });
+  host.api.settings = api.settings;
+  host.api.setSettings = api.setSettings;
+  const view = host.renderRuntime();
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  expect(view.result.current.checking).toBe(true);
+  host.catalogue().runtimes = [codex];
+  await waitFor(() => expect(view.result.current.ready).toBe(true), { timeout: 3000 });
+  const posts = fetch.mock.calls.filter(([, request]) => request?.method === 'POST');
+  expect(posts.map(([url]) => String(url))).toEqual(['http://localhost/api/assistant/settings?ifUnset=true']);
+  expect(host.saved()).toEqual(local);
+});
+
+it('keeps the manual runtime choice when the automatic selection is already saving', async () => {
+  const claude: Runtime = { ...codex, id: 'cli:claude', runtimeId: 'claude', provider: 'anthropic' };
+  const host = await fixture({ settings: sandbox, runtimes: [codex, claude] });
+  const defaultWrite = Promise.withResolvers<void>();
+  const write = vi.fn<NonNullable<typeof host.api.setSettings>>(async ({ settings, ifUnset }) => {
+    if (ifUnset) await defaultWrite.promise;
+    return host.commit(settings);
+  });
+  host.api.setSettings = write;
+  const { result } = host.renderRuntime();
+  expect(write).toHaveBeenCalledWith(expect.objectContaining({ ifUnset: true }));
+  act(() => result.current.change({ ...localSelection, agentId: 'claude' }));
+  await act(async () => { defaultWrite.resolve(); });
+  expect(host.saved()).toMatchObject({ runtimeId: 'claude', provider: 'anthropic' });
+  expect(result.current.selection.agentId).toBe('claude');
+  expect(write).toHaveBeenCalledTimes(2);
 });
 
 it('R03 waits until idle before replacing sandbox with an eligible CLI', async () => {
@@ -173,7 +213,7 @@ it('R15 keeps discovery visible after daemon availability changes', async () => 
   await act(async () => {});
   view.rerender({ busy: false, sample: false, available: false });
   await act(async () => {});
-  expect(view.result.current.scanning).toBe(true);
+  expect(view.result.current.agents).toContainEqual(expect.objectContaining({ discoveryPending: true }));
   expect(view.result.current.checking).toBe(true);
   expect(view.result.current.notice).toBe('Checking your AI tools…');
   expect(view.result.current.daemonOnline).toBe(false);
@@ -205,10 +245,16 @@ it('R17 queues an effort change behind an in-flight model write for that model',
 it('R18 rescans the server catalogue and exposes its updated local model', async () => {
   const host = await fixture({ settings: local });
   const models = [{ id: 'local-model', label: 'Rescanned local model', reasoning: effort }];
-  host.api.settings = async ({ refresh }) => ({ ok: true, value: refresh ? { ...host.catalogue(), runtimes: [{ ...codex, models }] } : host.catalogue() });
+  let rescanned = false;
+  host.api.settings = async ({ refresh }) => {
+    if (refresh) rescanned = true;
+    const runtime = refresh ? { ...codex, discoveryPending: true } : rescanned ? { ...codex, models } : codex;
+    return { ok: true, value: { ...host.catalogue(), runtimes: [runtime] } };
+  };
   const { result } = host.renderRuntime();
   await act(async () => { await result.current.rescan(); });
-  expect(result.current.agents.find(agent => agent.id === 'codex')?.models).toEqual(models);
+  expect(result.current.agents.find(agent => agent.id === 'codex')?.discoveryPending).toBe(true);
+  await waitFor(() => expect(result.current.agents.find(agent => agent.id === 'codex')?.models).toEqual(models), { timeout: 3000 });
 });
 
 // Regression: switching to local took the first restricted CLI even when it was unavailable.

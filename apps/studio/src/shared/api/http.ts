@@ -313,7 +313,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         async setSettings(input) {
             const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
             if (!parsed.ok) return parsed;
-            return action({ name: 'om_assistant_settings_set', input: parsed.value, signal: input.signal, trace: input.trace, schema: assistantSettingsStatusSchema });
+            return request({ dependencies: required, origin, path: '/api/assistant/settings' + (input.ifUnset ? '?ifUnset=true' : ''),
+                method: 'POST', body: parsed.value, signal: input.signal, trace: input.trace,
+                parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) });
         },
         async acknowledgeNavigation() { return unavailable(); },
     };

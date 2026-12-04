@@ -404,7 +404,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
     };
     return { owner, grants, callbacks,
         inventory(input: { refresh?: boolean }) {
-            return client ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable' }));
+            return client ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable', retryable: true }));
         },
         /** Recheck current run authority at every tool dispatch and owner continuation. */
         authorize(input: { context: CallContext }): Outcome<void> {

@@ -22,7 +22,7 @@ export function workspaceSettingsDefinitions({ services }: { services: OwnerServ
             outputSchema: workspaceLanguageSchema, invoke: async ({ context }) => languageReceipt({
                 result: await services.ownerLanguage?.read({ scope: context.scope }),
             }) }),
-        serviceDefinition({ name: 'om_workspace_language_set', capability: 'Set workspace language', policy: 'write', ownerOnly: true,
+        serviceDefinition({ name: 'om_workspace_language_set', capability: 'Set workspace language', policy: 'write', sideEffects: 'local-preference',
             schema: workspaceLanguageSchema, outputSchema: workspaceLanguageSchema, invoke: async ({ context, value }) => languageReceipt({
                 result: await services.ownerLanguage?.write({ scope: context.scope, locale: value.locale }),
             }) }),

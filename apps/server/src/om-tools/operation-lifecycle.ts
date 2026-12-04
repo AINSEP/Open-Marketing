@@ -25,13 +25,19 @@ export function createOperationLifecycle(required: {
     }
     let restored = false;
 
-    /** Persist before proceeding; a failed save never permits egress or advertises retry. */
-    async function persist(input: { operation: Operation }): Promise<boolean> {
-        if (!required.store) return true;
+    async function save(input: { operation: Operation; store: ToolOperationStore }): Promise<boolean> {
         try {
-            const saved = await required.store.save({ context: input.operation.context, operation: input.operation });
-            if (saved.ok) return true;
+            const saved = await input.store.save({ context: input.operation.context, operation: input.operation });
+            return saved.ok;
         } catch { /* Storage implementations are isolated here; no effect follows failed persistence. */ }
+        return false;
+    }
+    /** An invocation can retry its terminal snapshot once. This never calls the tool again. */
+    async function persist(input: { operation: Operation }, optional?: { retryTerminal?: boolean }): Promise<boolean> {
+        if (!required.store) return true;
+        const snapshot = { ...input, store: required.store };
+        if (await save(snapshot)) return true;
+        if (optional?.retryTerminal && input.operation.state.status !== 'pending' && await save(snapshot)) return true;
         input.operation.state = unknownState({ operation: input.operation,
             error: { code: 'unavailable', message: 'Operation persistence failed; reconcile before retrying' } });
         return false;

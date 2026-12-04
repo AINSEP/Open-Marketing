@@ -531,10 +531,12 @@ async function assistantSettings(required: OwnerInput): Promise<HttpResponse> {
  return respond({ outcome, schema: routes.assistantSettings.schema });
 }
 async function assistantSettingsWrite(required: OwnerInput): Promise<HttpResponse> {
+ const query = parseBoundary({ schema: z.strictObject({ ifUnset: z.literal('true').optional() }), input: required.request.query ?? {} });
+ if (!query.ok) return respond({ outcome: query, schema: routes.setAssistantSettings.schema });
  const body = await requestBody(required);
  const parsed = body.ok ? parseBoundary({ schema: assistantSettingsSchema, input: body.value }) : body;
  if (!parsed.ok) return respond({ outcome: parsed, schema: routes.setAssistantSettings.schema });
- const outcome = required.services.conversations ? await required.services.conversations.setSettings({ context: required.context, settings: parsed.value }) : localFailure({ message: 'Assistant settings unavailable' });
+ const outcome = required.services.conversations ? await required.services.conversations.setSettings({ context: required.context, settings: parsed.value, ifUnset: query.value.ifUnset === 'true' }) : localFailure({ message: 'Assistant settings unavailable' });
  return respond({ outcome, schema: routes.setAssistantSettings.schema });
 }
 

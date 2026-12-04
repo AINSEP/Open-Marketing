@@ -297,6 +297,23 @@ it('refreshes detected runtimes only for the exact boolean request through catal
     } finally { await f.close(); }
 });
 
+it('saves an owner default without a card, preserves an existing choice, and applies an assistant preference directly', async () => {
+    const f = at1Fixture();
+    const settings = { mode: 'sandbox', model: 'initial', connectionId: null } as const;
+    const changed = { ...settings, model: 'manual' };
+    const write = (input: { body: typeof changed; ifUnset?: boolean }) => handleOwnerRequest({ context: owner, services: f.services,
+        request: { method: 'POST', path: '/api/assistant/settings', body: input.body, query: input.ifUnset ? { ifUnset: 'true' } : {} } });
+    try {
+        expect(await write({ body: { ...settings }, ifUnset: true })).toMatchObject({ status: 200, body: { value: { settings } } });
+        expect(await write({ body: changed })).toMatchObject({ status: 200, body: { value: { settings: changed } } });
+        expect(await write({ body: { ...settings }, ifUnset: true })).toMatchObject({ status: 200, body: { value: { settings: changed } } });
+        const name = 'om_assistant_settings_set';
+        expect(await f.call({ name, input: settings })).toMatchObject({ value: { status: 'completed', output: { settings } } });
+        expect(await f.tools.card({ context: owner, operationId: name })).toEqual({ ok: true, value: null });
+        expect(await f.services.confirmations.list({ context: owner, query: { limit: 10 } })).toMatchObject({ value: { items: [] } });
+    } finally { await f.close(); }
+});
+
 it('returns scoped conversation navigation after approval and preserves the standalone create receipt', async () => {
     const f = at1Fixture();
     try {
@@ -1606,6 +1623,30 @@ function durableFixture(input: { backend: 'memory' | 'sql' }) {
     const inputBackend = input.backend;
     return { ...base, open, revokeAgent() { agentActive = false; }, async close() { await base.tools.dispose({}); native.close(); } };
 }
+
+it('records a successful approved dispatch after a transient terminal snapshot failure', async () => {
+    const f = durableFixture({ backend: 'sql' });
+    const { store } = f.open();
+    let completedSaves = 0;
+    const first = f.open({ store: { ...store, async save(input) {
+        if (input.operation.state.status === 'completed' && ++completedSaves === 1)
+            return { ok: false, error: { code: 'unavailable', message: 'Fixture terminal save failure', retryable: false } };
+        return store.save(input);
+    } } });
+    try {
+        value({ result: await first.tools.dispatch({ context: agent, call: f.call }) });
+        const card = value({ result: await first.tools.card({ context: owner, operationId: f.call.operationId }) })!;
+        value({ result: await first.tools.answer({ context: owner, approver: f.services.approver!, response: {
+            cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+        } }) });
+        const reopened = f.open();
+        value({ result: await reopened.tools.restore({ context: owner }) });
+        expect(await reopened.tools.operation({ context: owner, operationId: f.call.operationId })).toMatchObject({ value: { status: 'completed', output: { saved: 7 } } });
+        expect(f.effects).toEqual([{ value: 7 }]);
+        expect(completedSaves).toBe(2);
+        await reopened.tools.dispose({});
+    } finally { await first.tools.dispose({}); await f.close(); }
+});
 for (const backend of ['memory', 'sql'] as const) describe('durable tool operations / ' + backend, () => {
     it('restores the same card under fresh owner authority and executes exactly once', async () => {
         const f = durableFixture({ backend });
@@ -1838,9 +1879,8 @@ it('direct conversations/settings bindings keep scope, pagination, output valida
         expect(seen[1]).toEqual({ context: { ...agent, principal: owner.principal }, conversationId: 'conversation', query: { limit: 2, cursor: 'page' } });
         const settings = { mode: 'sandbox', model: 'fixture', connectionId: null };
         const write = definitions.find(tool => tool.name === 'om_assistant_settings_set')!;
-        expect(write.ownerOnly).toBe(true);
-        expect(await write.invoke({ context: owner, input: settings })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-        expect(seen[2]).toEqual({ context: owner, settings });
+        expect(await write.invoke({ context: agent, input: settings })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(seen[2]).toEqual({ context: agent, settings });
         expect(await definitions.find(tool => tool.name === 'om_conversations_list')!.invoke({ context: agent, input: { limit: 11 } })).toMatchObject({ ok: false });
         expect(seen).toHaveLength(3);
         expect(await definitions.find(tool => tool.name === 'om_conversations_get')!.invoke({ context: agent, input: { id: 'x/y', limit: 2 } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
@@ -2097,7 +2137,7 @@ it('deletes once after exact conversation approval and refuses denied or expired
     } finally { await f.close(); }
 });
 
-it('updates the same workspace language used by Studio and next-turn context after approval', async () => {
+it('updates the same workspace language used by Studio and next-turn context without a card', async () => {
     const f = at1Fixture();
     try {
         const get = { name: 'om_workspace_language_get', input: {} };
@@ -2106,10 +2146,10 @@ it('updates the same workspace language used by Studio and next-turn context aft
         expect(await f.call(get)).toMatchObject({ value: { output: { locale: 'en' } } });
         const set = { name: 'om_workspace_language_set', input: { locale: 'es' } };
         expect(await f.call({ ...set, operationId: 'unsupported-language', input: { locale: 'xx' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-        expect(await f.call(set)).toMatchObject({ value: { status: 'pending' } });
         const studio = () => handleOwnerRequest({ context: owner, services: f.services, request: { method: 'GET', path: '/api/workspace/language' } });
         expect(await studio()).toMatchObject({ body: { ok: true, value: { locale: 'en' } } });
-        expect(await f.approve(set)).toMatchObject({ status: 'completed', output: { locale: 'es' } });
+        expect(await f.call(set)).toMatchObject({ value: { status: 'completed', output: { locale: 'es' } } });
+        expect(await f.tools.card({ context: owner, operationId: set.name })).toEqual({ ok: true, value: null });
         expect(await studio()).toMatchObject({ body: { ok: true, value: { locale: 'es' } } });
         expect(await f.call({ ...get, operationId: 'saved-language' })).toMatchObject({ value: { output: { locale: 'es' } } });
         const { conversationId } = value({ result: await f.conversations.create({ context: owner }) });

@@ -344,7 +344,7 @@ it('enables legacy seeded charts while honoring their recorded owner disables', 
         }
         value({ result: await restarted.start() });
         const catalog = value({ result: await restarted.addons.list({ context, query: { kind: 'plugin', limit: 100 } }) });
-        expect(catalog.items).toMatchObject([{ id: pluginId, enabled: false }, { id: 'charts-recharts', enabled: true }]);
+        expect([...catalog.items].sort((a, b) => a.id.localeCompare(b.id))).toMatchObject([{ id: pluginId, enabled: false }, { id: 'charts-recharts', enabled: true }]);
         expect(value({ result: await restarted.listChartProviders({ context }) }).providers).toMatchObject([{ id: 'plugin.recharts' }]);
     } finally { await restarted.dispose(); await f.dispose(); }
 });

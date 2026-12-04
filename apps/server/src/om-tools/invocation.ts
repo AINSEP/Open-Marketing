@@ -23,7 +23,7 @@ export function createToolInvocation(required: {
     beginDispatch(input: { operation: Operation; signal?: AbortSignal }): Promise<boolean>;
     interrupt(input: { operation: Operation; status: 'interrupted' | 'cancelled' }): Promise<Outcome<void>>;
     operationSignal(input: { operation: Operation; signal?: AbortSignal }): AbortSignal;
-    persist(input: { operation: Operation }): Promise<boolean>;
+    persist(input: { operation: Operation }, optional?: { retryTerminal?: boolean }): Promise<boolean>;
 }) {
     const { admitted, beginDispatch, interrupt, operationSignal, persist } = required;
     /** Check metadata during initial dispatch and again immediately before invocation. */
@@ -53,7 +53,7 @@ export function createToolInvocation(required: {
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
         } catch {
             settleInvocation({ ...input, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });
-        } finally { await persist({ operation }); operation.executing = false; }
+        } finally { await persist({ operation }, { retryTerminal: true }); operation.executing = false; }
     }
     function settleInvocation(input: { operation: Operation; definition: OmToolDefinition; result: Outcome<unknown>; activationRefusal?: boolean }): void {
         const { operation, result } = input;

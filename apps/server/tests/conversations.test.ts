@@ -561,10 +561,11 @@ it('durable CLI acceptance stores the exact selection and restrictions in settin
  } finally { f.close(); }
 });
 
-it('preserves the exact declared full-access notice and OFF state when agent inventory is unavailable', async () => {
- const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: false, error: { code: 'unavailable', message: 'offline', retryable: false } }) });
+it.each([true, false])('preserves full-access notices and projects pending discovery when inventory retryable is %s', async retryable => {
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: false, error: { code: 'unavailable', message: 'offline', retryable } }) });
  expect(catalog.runtimes.find(row => row.runtimeId === 'antigravity')).toMatchObject({ available: false, installed: false, fullAccessOnly: true, notice: cliInventoryFixture().runtimes[2].notice });
- expect(catalog.runtimes.find(row => row.runtimeId === 'codex')).toMatchObject({ available: false, authStatus: 'unknown', diagnostic: expect.stringContaining('discovery is unavailable') });
+ expect(catalog.runtimes.find(row => row.runtimeId === 'codex')).toMatchObject({ available: false, authStatus: 'unknown', discoveryPending: retryable,
+  diagnostic: expect.stringContaining(retryable ? 'Checking local CLI' : 'discovery is unavailable') });
 });
 
 it('a discovery exception keeps API choices selectable and never claims that a CLI executable is missing', async () => {
