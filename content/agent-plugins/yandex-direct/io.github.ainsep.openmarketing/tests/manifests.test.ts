@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { credentialSetupUrlSchema } from "@open-marketing/contracts";
 import { yandexDirectTools } from "../src/index.js";
 
 const root = new URL("../../", import.meta.url);
@@ -10,7 +11,7 @@ async function json(required: { path: string }): Promise<unknown> { return JSON.
 const capability = z.strictObject({ capabilityId: z.enum(["campaign.read.v1", "report.account-spend.v1", "campaign.create-draft.v1", "report.metrics.v1", "campaign.status.v1"]), version: z.literal(1), pluginId: z.literal("yandex-direct"), schemaFingerprint: z.string().regex(/^[a-f0-9]{64}$/), admitted: z.literal(true), effects: z.union([z.tuple([z.literal("read")]), z.tuple([z.literal("write")])]) });
 describe("Yandex portable package", () => {
   it("ships enabled and admitted with read-only tools and a grouped draft backend", async () => {
-    const manifest = z.object({ name: z.literal("yandex-direct"), extensions: z.strictObject({ "io.github.ainsep.openmarketing": z.strictObject({ version: z.literal(1), enabled: z.literal(true), admitted: z.literal(true), capabilities: z.array(capability).length(5), credentialCards: z.array(z.unknown()), credentialAssets: z.record(z.string(), z.string()) }) }) }).parse(await json({ path: "plugin.json" }));
+    const manifest = z.object({ name: z.literal("yandex-direct"), extensions: z.strictObject({ "io.github.ainsep.openmarketing": z.strictObject({ version: z.literal(1), enabled: z.literal(true), admitted: z.literal(true), capabilities: z.array(capability).length(5), credentialCards: z.array(z.unknown()), credentialSetupUrl: credentialSetupUrlSchema, credentialAssets: z.record(z.string(), z.string()) }) }) }).parse(await json({ path: "plugin.json" }));
     const declaration = z.strictObject({ version: z.literal(1), admitted: z.literal(true), capabilities: z.array(capability).length(5), tools: z.array(z.strictObject({ name: z.enum(["list_accounts", "list_campaigns", "report"]), effects: z.tuple([z.literal("read")]), capabilityId: capability.shape.capabilityId })).length(3), fingerprintBasis: z.string(), deployment: z.strictObject({ capabilityId: z.literal("campaign.create-draft.v1"), create: z.literal("deployCampaignPaused"), read: z.literal("readCampaignDeployment"), planSchema: z.literal("campaignDeploymentPlanSchema"), admitted: z.literal(true) }) }).parse(await json({ path: "io.github.ainsep.openmarketing/capabilities.json" }));
     expect(declaration.capabilities).toEqual(manifest.extensions["io.github.ainsep.openmarketing"].capabilities);
     expect(declaration.tools).toEqual([{ name: "list_accounts", effects: ["read"], capabilityId: "campaign.read.v1" }, { name: "list_campaigns", effects: ["read"], capabilityId: "campaign.read.v1" }, { name: "report", effects: ["read"], capabilityId: "report.account-spend.v1" }]);

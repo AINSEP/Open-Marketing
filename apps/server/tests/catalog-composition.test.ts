@@ -674,15 +674,21 @@ it('real boot injects direct chart inventory into the catalog as providers enabl
             expect(response.status).toBe(200);
             return (await response.json()).value.output;
         };
-        expect(await inventory()).toEqual({ providers: [] });
-        expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
-            body: JSON.stringify({ kind: 'plugin', id: 'charts-recharts', enabled: true }) })).status).toBe(200);
-        const http = await (await fetch(origin + '/api/addons/v1/chart-providers', { headers })).json();
-        expect(http.value.providers).toHaveLength(1);
-        expect(await inventory()).toEqual(http.value);
-        expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
-            body: JSON.stringify({ kind: 'plugin', id: 'charts-recharts', enabled: false }) })).status).toBe(200);
-        expect(await inventory()).toEqual({ providers: [] });
+        const http = async () => (await (await fetch(origin + '/api/addons/v1/chart-providers', { headers })).json()).value;
+        const setEnabled = (input: { enabled: boolean }) => fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
+            body: JSON.stringify({ kind: 'plugin', id: 'charts-recharts', enabled: input.enabled }) });
+        const initial = await http();
+        expect(initial.providers).toHaveLength(3);
+        expect(await inventory()).toEqual(initial);
+        expect((await setEnabled({ enabled: false })).status).toBe(200);
+        const disabled = await http();
+        expect(disabled.providers).toHaveLength(2);
+        expect(disabled.providers).not.toContainEqual(expect.objectContaining({ id: 'plugin.recharts' }));
+        expect(await inventory()).toEqual(disabled);
+        expect((await setEnabled({ enabled: true })).status).toBe(200);
+        const enabled = await http();
+        expect(enabled.providers).toHaveLength(3);
+        expect(await inventory()).toEqual(enabled);
     } finally { await server?.stop({}); await removeStateRoot({ path: directory }); }
 });
 

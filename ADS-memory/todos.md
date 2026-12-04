@@ -21,6 +21,10 @@ Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remov
 - [OPEN, ui-verifier] Chat vs Tovu: OM lacks the cleanup panel, voice input, folder button, skill-install confirmation and agent failure card (some may be justified for OM). Not yet compared with Tovu running live.
 - [VERIFIED by screenshot 12-03] Watch mode: Auto / Prefer watch / Prefer background segmented pill in the gear menu and Chat settings. Sidebar mark and favicon. Bundled plugins Enabled, incl. "How Open Marketing works". Browser = browser-playwright, no path question. Owner still to see.
 
+- [OPEN, ai-stress 12-03] First load is stuck on "Choose a runtime / Checking your AI tools…" until a page reload. Nothing re-fetches after CLI discovery finishes, and Rescan doesn't help.
+- [OPEN, ai-stress] The auto-default runtime pops a raw-JSON WRITE approval card for om_assistant_settings_set (a local, non-spend setting): DEFAULTS ON violation; cards are only for spend/post/send. The auto-pick (Codex) also overwrote the user's manual pick (Claude Code).
+- [OPEN, ai-stress, recheck on a clean dist] Allow on that card → "Choice could not be confirmed"; the operation stuck in 'dispatching' although the setting saved (relates to the dispatcher marker bug below?).
+
 ## Iron-rule follow-ups from Tovu's structure debate (2026-12-03)
 - [ ] **Dispatcher bug (found during O6, 2026-12-03):** a failed save of the dispatching marker leaves the in-memory operation `unknown` with `executing` still set. `beginDispatch` returns before invocation cleanup, and retention skips executing records, so it is never freed. The fix is in apps/server/src/om-tools/{dispatch-operation,operation-lifecycle}.ts.
 Source: /Users/la/Programming/Tovu/ADS-memory/reports/swarm-consensus/runs/2026-12-02-app-structure-debate/SYNTHESIS.md (read only).

@@ -205,9 +205,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         } }),
         start: () => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.start', run: async () => {
             await lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId });
-            const chartIds = (await bundledSourceEntries({ effects: required.effects, path: join(required.projectRoot, 'content', 'plugins') }))
-                .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
-            for (const id of chartIds) { builtInCharts.add(id); await seedChartPlugin({ id }); }
+            await seedCharts();
             const bundled = await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
                 sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
             await restoreAgentPlugins({ bundled });
@@ -245,23 +243,39 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         } }, options);
     }
 
-    /** Install bundled charts with an enabled catalog choice for the ordinary boot restore.
-     * Existing catalog choices win; activation still goes through the published Jini loader.
-     * @complexity <=5 files/32 MiB, using the same no-follow reader and upload caps as Agent Plugins.
-     */
-    async function seedChartPlugin(input: { id: string }): Promise<void> {
-        const previous = await repo.list({ context: required.context });
-        if (previous.some(row => row.kind === 'plugin' && row.id === input.id)) return;
+    async function seedCharts(): Promise<void> {
+        const { context, effects, projectRoot, choiceAudit } = required;
+        const chartIds = (await bundledSourceEntries({ effects, path: join(projectRoot, 'content', 'plugins') }))
+            .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+        if (!chartIds.length) return;
+        const installed = new Map((await repo.list({ context })).filter(row => row.kind === 'plugin').map(row => [row.id, row]));
+        const disabledIds = chartIds.filter(id => installed.get(id)?.enabled === false);
+        const ownerDisabled = await legacyDisabledAddons({ context, pluginIds: disabledIds, audit: choiceAudit });
+        for (const id of chartIds) {
+            builtInCharts.add(id);
+            const previous = installed.get(id);
+            if (previous && (previous.enabled || !ownerDisabled || ownerDisabled.has(id))) continue;
+            await seedChartPlugin({ id, previous });
+        }
+    }
+
+    /** Publish the enabled default for Jini boot restore. Only the bundled revision can be upgraded. */
+    async function seedChartPlugin(input: { id: string; previous?: AddonSummary }): Promise<void> {
+        const { context, effects } = required;
         const sourceDir = join(required.projectRoot, 'content', 'plugins', input.id, '0.1.0');
-        const entries = await bundledSourceEntries({ effects: required.effects, path: sourceDir });
+        const entries = await bundledSourceEntries({ effects, path: sourceDir });
         if (!entries.length) return;
         const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };
         for (const path of ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE']) {
-            await readBundledPath({ effects: required.effects, sourceDir, path, scan });
+            await readBundledPath({ effects, sourceDir, path, scan });
         }
-        const addon = checked({ result: await addons.install({ context: required.context, request: { kind: 'plugin', upload: { kind: 'files',
-            files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } } }) });
-        await repo.save({ context: required.context, addon: { ...addon, enabled: true } });
+        const upload = { kind: 'files' as const, files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) };
+        if (input.previous) {
+            const decoded = checked({ result: await decodeAddonUpload({ archiveReader: effects.archiveReader, upload }) });
+            if (decoded.revision !== input.previous.revision) return;
+        }
+        const addon = input.previous ?? checked({ result: await addons.install({ context, request: { kind: 'plugin', upload } }) });
+        await repo.save({ context, addon: { ...addon, enabled: true } });
     }
 
     /** Resolve only retained catalog identities through the existing installer layouts.
@@ -575,7 +589,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return bundled.enabled && record?.enabled === false && !record.updatedBy.startsWith(addonOperatorPrefix)
                 && !record.updatedBy.startsWith('system:') ? [pluginId] : [];
         });
-        const legacyDisabled = await legacyDisabledAddons({ context, pluginIds: legacy, audit: required.choiceAudit });
+        const legacyDisabled = await legacyDisabledAddons({ context, pluginIds: legacy, audit: required.choiceAudit }) ?? new Set<string>();
         for (const plugin of installed) await restoreBundledSummary({ plugin, bundled: input.bundled.get(plugin.pluginId),
             record: activation.plugins[plugin.pluginId], catalog, legacyDisabled });
         for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }) });

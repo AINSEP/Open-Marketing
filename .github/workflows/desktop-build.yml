@@ -2,7 +2,7 @@
 name: desktop-build
 on:
   push:
-    branches: [om/cleanup-1025, main]
+    branches: ['om/**', main]
     paths-ignore: ['ADS-memory/**', 'AI-Dev-Shop/**']
   workflow_dispatch:
 permissions:
