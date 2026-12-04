@@ -254,12 +254,14 @@ function operationWrapper({ node, checker }: { node: ts.Expression; checker: ts.
         && /StudioToolOperations|addon-operation\.hooks/.test(declaration.parent.getText() + declaration.getSourceFile().fileName)) ?? false;
 }
 
+function jsxActionNames({ node, checker }: { node: ts.JsxAttribute; checker: ts.TypeChecker }): string[] {
+    const input = node.initializer && ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer;
+    const names = input ? fieldNames({ node: input, checker, fields: [] }) : [];
+    return names.length ? names.map(name => name === 'navigate' ? 'page.navigate' : name) : ['<unresolved>'];
+}
+
 function authoredNames({ node, checker, file }: { node: ts.Node; checker: ts.TypeChecker; file: string }): string[] {
-    if (ts.isJsxAttribute(node) && node.name.getText() === 'data-action') {
-        const input = node.initializer && ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer;
-        const names = input ? fieldNames({ node: input, checker, fields: [] }) : [];
-        return names.length ? names.map(name => name === 'navigate' ? 'page.navigate' : name) : ['<unresolved>'];
-    }
+    if (ts.isJsxAttribute(node) && node.name.getText() === 'data-action') return jsxActionNames({ node, checker });
     if (!ts.isCallExpression(node)) return [];
     const fields = callFields({ node, checker, file });
     if (!fields.length) return [];
