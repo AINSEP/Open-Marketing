@@ -40,7 +40,7 @@ function sameTargets({ previous, next }: { previous: ShareTarget[]; next: ShareT
         && entry.item.id === next[index].item.id && entry.item.title === next[index].item.title && entry.item.active === next[index].item.active);
 }
 
-/** Jini 0.7.5 keeps host action slots private. Scope portals to the live Library panel until it exports them. */
+/** Admin Media 0.7.5 has no host action prop. Anchor Share to the visible gallery and its lightbox. */
 export function useMediaSharing({ enabled }: { enabled: boolean }) {
     const host = useRef<HTMLDivElement>(null);
     const [actions, setActions] = useState<ShareTarget[]>([]);
@@ -54,9 +54,10 @@ export function useMediaSharing({ enabled }: { enabled: boolean }) {
         };
         const Observer = node.ownerDocument.defaultView?.MutationObserver;
         const observer = Observer && new Observer(sync);
-        observer?.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'hidden', 'src', 'href'] });
+        observer?.observe(node, { subtree: true, childList: true, characterData: true,
+            attributes: true, attributeFilter: ['open', 'hidden', 'src', 'href'] });
         sync();
         return () => observer?.disconnect();
     }, [enabled]);
-    return { host, actions, active, open: setActive, close: () => setActive(undefined) };
+    return { host, actions: enabled ? actions : [], active: enabled ? active : undefined, open: setActive, close: () => setActive(undefined) };
 }

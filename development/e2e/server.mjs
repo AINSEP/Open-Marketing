@@ -60,6 +60,18 @@ function guardBrowserModules({ io, config, fault }) {
   };
 }
 
+function guardMediaSharePlugins({ io, config, fault }) {
+  const load = io.mediaSharePlugins;
+  const refuse = async () => { throw fault({ message: 'External media sharing refused in the fixture lane' }); };
+  io.mediaSharePlugins = async ({ env }) => {
+    const plugins = await load({ env });
+    if (config.scenario === '17') return { ...fakeMediaShare(), oauth: plugins.oauth };
+    return { ...plugins, providers: plugins.providers.map(({ ...provider }) => ({
+      ...provider, upload: refuse, publish: refuse, revoke: refuse,
+    })) };
+  };
+}
+
 async function main() {
   const env = process.env;
   const files = paths({ state: env.OM_STATE_ROOT });
@@ -86,16 +98,7 @@ async function main() {
     process.stdout.write('OM_READY ' + JSON.stringify({ studioUrl }) + '\n');
   };
   const io = createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready });
-  const loadSharePlugins = io.mediaSharePlugins;
-  io.mediaSharePlugins = async input => {
-    const plugins = await loadSharePlugins(input);
-    if (config.scenario === '17') return { ...fakeMediaShare(), oauth: plugins.oauth };
-    return { ...plugins, providers: plugins.providers.map(provider => ({ ...provider,
-      upload: async () => { throw fault({ message: 'External media sharing refused in the fixture lane' }); },
-      publish: async () => { throw fault({ message: 'External media sharing refused in the fixture lane' }); },
-      revoke: async () => { throw fault({ message: 'External media sharing refused in the fixture lane' }); },
-    })) };
-  };
+  guardMediaSharePlugins({ io, config, fault });
   io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault });
   io.addonFederation.exchange.send = async () => { throw fault({ message: 'External MCP request refused in the fixture lane' }); };
   io.addonFederation.openStdio = async () => { throw fault({ message: 'External MCP subprocess refused in the fixture lane' }); };

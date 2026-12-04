@@ -1,4 +1,5 @@
 import type { Locale } from '@open-marketing/contracts';
+import { workspaceCanvasI18n as canvasMessages } from './workspace-canvas-i18n.js';
 
 const keys = [
   'Share', 'Share media', 'Share via', 'Never expires', '{count} days', 'Create share link',
@@ -6,7 +7,6 @@ const keys = [
 ] as const;
 type Messages = readonly string[] & { readonly length: typeof keys.length };
 const rows = {
-  en: keys,
   es: ['Compartir', 'Compartir archivo', 'Compartir mediante', 'Nunca caduca', '{count} días', 'Crear enlace para compartir',
     'El enlace ha caducado', 'No se pudo confirmar que se compartió', 'Copiado', 'Copiar', 'Dejar de compartir', 'No se pudo copiar el enlace.', 'No se pudo abrir el inicio de sesión'],
   id: ['Bagikan', 'Bagikan media', 'Bagikan melalui', 'Tidak pernah kedaluwarsa', '{count} hari', 'Buat tautan berbagi',
@@ -49,8 +49,12 @@ const rows = {
     'لنک کی میعاد ختم ہوگئی', 'شیئر کرنے کی تصدیق نہیں ہوئی', 'کاپی ہوگیا', 'کاپی کریں', 'شیئر کرنا بند کریں', 'لنک کاپی نہیں ہو سکا۔', 'سائن ان کا صفحہ نہیں کھل سکا'],
   bn: ['শেয়ার করুন', 'মিডিয়া শেয়ার করুন', 'যার মাধ্যমে শেয়ার করবেন', 'মেয়াদ শেষ হবে না', '{count} দিন', 'শেয়ার লিংক তৈরি করুন',
     'লিংকের মেয়াদ শেষ হয়েছে', 'শেয়ার নিশ্চিত হয়নি', 'কপি হয়েছে', 'কপি করুন', 'শেয়ার বন্ধ করুন', 'লিংকটি কপি করা যায়নি।', 'সাইন-ইন পৃষ্ঠা খোলা যায়নি'],
-} as const satisfies Record<Locale, Messages>;
+} as const satisfies Record<Exclude<Locale, 'en'>, Messages>;
 
-export const mediaSharingDictionaries: Record<string, Record<string, string>> = Object.fromEntries(
-  Object.entries(rows).map(([locale, values]) => [locale, Object.fromEntries(keys.map((key, index) => [key, values[index]]))]),
+export const workspaceCanvasI18n: Record<string, Record<string, string>> = Object.fromEntries(
+  Object.entries(canvasMessages).map(([locale, canvas]) => {
+    const values = rows[locale as keyof typeof rows];
+    const messages: Record<string, string> = { ...canvas, ...Object.fromEntries(keys.map((key, index) => [key, values[index]])) };
+    return [locale, Object.fromEntries(Object.keys(messages).sort().map(key => [key, messages[key]]))];
+  }),
 );

@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { withSha256Lock } from '@jini-ai/cms/media';
@@ -21,15 +20,17 @@ const metadata = z.object({ id: idSchema, label: z.string().min(1).max(100), exp
     revoke: z.custom<MediaShareProvider['revoke']>(value => typeof value === 'function'),
 });
 const envNames = z.strictObject({ clientId: z.string().regex(/^[A-Z][A-Z0-9_]{1,100}$/), clientSecret: z.string().regex(/^[A-Z][A-Z0-9_]{1,100}$/).optional() });
-const factory = z.object({ createMediaShareProvider: z.function(), oauth: z.function().optional() });
+type RegistryJson = (input: { path: string }) => unknown;
+const factory = z.object({
+    createMediaShareProvider: z.custom<(input: { fetch: typeof fetch; json: typeof providerJson }) => unknown>(value => typeof value === 'function'),
+    oauth: z.custom<(input: { registryJson: RegistryJson }) => unknown>(value => typeof value === 'function').optional(),
+});
 
 /** Only packaged first-party provider modules run here. Installed copies and arbitrary uploads cannot add sharing egress. */
 export async function loadMediaSharePlugins(input: { projectRoot: string; env: Readonly<Record<string, string | undefined>>;
     entries(input: { path: string }): Promise<string[]>; read(input: { path: string }): Promise<string>; fetch: typeof fetch;
-    load(input: { moduleUrl: string }): Promise<unknown> }): Promise<SharePlugins> {
+    load(input: { moduleUrl: string }): Promise<unknown>; registryJson: RegistryJson }): Promise<SharePlugins> {
     const root = join(input.projectRoot, 'content/agent-plugins');
-    const require = createRequire(import.meta.url);
-    const registryJson = ({ path }: { path: string }): unknown => require(path);
     const providers: MediaShareProvider[] = [];
     const oauth = new Map<string, unknown>();
     const clients = new Map<string, { clientId: string; clientSecret?: string }>();
@@ -40,7 +41,7 @@ export async function loadMediaSharePlugins(input: { projectRoot: string; env: R
         const provider = metadata.parse(module.createMediaShareProvider({ fetch: input.fetch, json: providerJson }));
         if (provider.id !== id || providers.length >= 10) throw new Error('Invalid bundled sharing providers');
         providers.push(provider);
-        if (module.oauth) oauth.set(id, module.oauth({ registryJson }));
+        if (module.oauth) oauth.set(id, module.oauth({ registryJson: input.registryJson }));
         const client = await configuredClient({ ...input, path });
         if (client) clients.set(id, client);
     }
@@ -74,15 +75,16 @@ async function providerJson({ response, acceptedStatus }: { response: Response; 
 }
 
 /** Reuse sealed account records and freeze the selected connection in the exact review. */
-export function bindMediaSharing(input: { plugins: ShareRuntime; db: Pick<SqlSession, 'query'>; media: ReturnType<typeof bindCatalogMedia>;
+export function bindMediaSharing(input: { plugins?: ShareRuntime; db: Pick<SqlSession, 'query'>; media: ReturnType<typeof bindCatalogMedia>;
     integrations: Integrations; addons?: Pick<ReturnType<typeof bindServerAddons>, 'agentPluginState'>; clock: ClockPort; ids: IdPort; unit: UnitOfWork }) {
-    const { integrations, addons } = input;
+    const { integrations, addons, plugins } = input;
+    if (!plugins) return { media: input.media };
     const contextFor = ({ context }: { context: CallContext }): CallContext => ({ ...context, principal: { kind: 'service', serviceId: pluginBackendCredentialServiceId } });
     async function enabled(request: { context: CallContext; provider: string }): Promise<boolean> {
         const state = await addons?.agentPluginState({ context: request.context, pluginId: request.provider });
         return state?.bundled === true && state.admitted;
     }
-    const connections: MediaShareConnections = input.plugins.connections ?? {
+    const connections: MediaShareConnections = plugins.connections ?? {
         async current(request) {
             if (!await enabled(request)) return undefined;
             const result = await integrations.list({ context: contextFor(request), query: { pluginId: request.provider, limit: 100 } }, { signal: request.signal });
@@ -95,7 +97,7 @@ export function bindMediaSharing(input: { plugins: ShareRuntime; db: Pick<SqlSes
             return result.ok ? { ok: true, value: result.value.accessToken } : result;
         },
     };
-    const sharing = createMediaSharing({ media: input.media, providers: input.plugins.providers, connections, clock: input.clock,
+    const sharing = createMediaSharing({ media: input.media, providers: plugins.providers, connections, clock: input.clock,
         jobs: bindMediaShareJobs({ database: input.unit, clock: input.clock, ids: input.ids }),
         store: createMediaShareStore({ db: input.db }), locked: ({ key, work }) => withSha256Lock({ key, criticalSection: work }) });
     const media = { ...input.media, purge: (request: Parameters<typeof input.media.purge>[0], options?: Parameters<typeof input.media.purge>[1]) =>
@@ -105,9 +107,9 @@ export function bindMediaSharing(input: { plugins: ShareRuntime; db: Pick<SqlSes
 
 /** Install operator-provided app configuration only when the plugin has no saved client. */
 export async function provisionMediaShareClients({ context, integrations, clients }: {
-    context: CallContext; integrations: Integrations; clients: SharePlugins['clients'];
+    context: CallContext; integrations: Integrations; clients?: SharePlugins['clients'];
 }) {
-    for (const [pluginId, client] of clients) {
+    for (const [pluginId, client] of clients ?? []) {
         const status = await integrations.oauthStatus({ context, pluginId });
         if (status.ok && 'configured' in status.value && status.value.configured === false) {
             await integrations.setOAuthClient({ context, request: { pluginId, client } });

@@ -5,6 +5,9 @@ const files = origin + '/drive/v3/files';
 const chunkBytes = 8 * 1024 * 1024;
 const safeId = /^[a-zA-Z0-9_-]{1,192}$/;
 
+/** @typedef {{ accessToken: string, signal?: AbortSignal, trace: Record<string, string> }} ProviderCall */
+/** @typedef {ProviderCall & { remoteRef: string }} RemoteFile */
+
 /** Map Jini's published connection and its least-privilege base scope into OM's OAuth host. */
 export function oauth({ registryJson }) {
   const { connections: [connection] } = registryJson({ path: '@jini-ai/agent-plugins/google-workspace/jini-connections.json' });
@@ -21,6 +24,7 @@ export function createMediaShareProvider({ fetch, json }) {
     redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
   });
 
+  /** @param {ProviderCall & { filename: string, contentType: string, bytes: Uint8Array }} input */
   async function upload(input) {
     const response = await request({ ...input, url: origin + '/upload/drive/v3/files?uploadType=resumable&fields=id',
       init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-upload-content-type': input.contentType,
@@ -39,6 +43,7 @@ export function createMediaShareProvider({ fetch, json }) {
     throw new Error('Drive upload did not finish');
   }
 
+  /** @param {RemoteFile} input */
   async function publish(input) {
     const url = files + '/' + input.remoteRef + '/permissions?fields=id,type,role,allowFileDiscovery';
     const response = await request({ ...input, url, init: { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -49,6 +54,7 @@ export function createMediaShareProvider({ fetch, json }) {
     return { url: 'https://drive.google.com/file/d/' + input.remoteRef + '/view' };
   }
 
+  /** @param {RemoteFile} input */
   async function revoke(input) {
     const url = files + '/' + input.remoteRef + '/permissions';
     const response = await request({ ...input, url: url + '?fields=permissions(id,type),nextPageToken' });

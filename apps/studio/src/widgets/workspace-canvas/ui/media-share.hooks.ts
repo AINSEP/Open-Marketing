@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useT, useWiredCopyToClipboard } from '@jini-ai/ui';
+import type { ShareExpiryControls } from '@jini-ai/devops/react/site-share-expiry';
 import { mediaShareInputSchema, mediaShareLinkSchema, mediaShareStatusSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
@@ -12,6 +13,10 @@ export type ShareDialogInput = { api: StudioApiPort; runtime: StudioRuntime; ite
 const revokeSchema = z.strictObject({ revoked: z.literal(true) });
 export const shareExpiryChoices = [7, 30, 90] as const;
 
+export function shareExpiryCopy({ t }: { t: ReturnType<typeof useT> }): Parameters<typeof ShareExpiryControls>[0]['copy'] {
+    return { never: t('Never expires'), days: count => t('{count} days', { count }), expired: '', showExpired: '', acknowledge: '' };
+}
+
 export function useMediaShare(input: ShareDialogInput) {
     const operation = useAddonOperation(input);
     const [status, setStatus] = useState<Status>();
@@ -21,6 +26,7 @@ export function useMediaShare(input: ShareDialogInput) {
     const [revision, setRevision] = useState('');
     const [created, setCreated] = useState<string>();
     const choices = status?.providers ?? [];
+    const labels = new Map(choices.map(({ id, label }) => [id, label]));
     const destination = choices.find(candidate => candidate.id === selected)
         ?? choices.find(candidate => candidate.connected) ?? choices[0];
     const provider = destination?.connected ? destination : undefined;
@@ -53,7 +59,7 @@ export function useMediaShare(input: ShareDialogInput) {
         else setError(result.error.message);
         await refresh();
     }
-    return { status, provider, destination, choices, error, created, existing, busy: operation.waiting,
+    return { status, provider, destination, choices, labels, error, created, existing, busy: operation.waiting,
         connectedAccount: () => { void refresh(); },
         choose(event: ChangeEvent<HTMLSelectElement>) { setSelected(event.currentTarget.value); changeDays(null); },
         useExpiry: () => ({ expiresInDays, change: ({ expiresInDays: days }: { expiresInDays: typeof expiresInDays }) => changeDays(days),
