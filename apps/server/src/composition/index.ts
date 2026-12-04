@@ -472,9 +472,7 @@ export async function bootServer(required: {
         const bootContext = context;
         resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
             studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) });
-        const started = await resources.app.start({});
-        if (!started.ok) { await stopResources({ resources }); return started; }
-        const runtime = await startBootRuntime({ listener, agent, resources, setPhase: input => { phase = input.phase; } });
+        const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = input.phase; } });
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
         const origin = runtime.value;
         await syncInstalledOAuthProviders({ context, addons: resources.addons, observer: required.observer }, { providers });
@@ -500,8 +498,10 @@ async function previousHttpPort(required: { port: number; stateRoot: string; fs:
     return endpoint.ok ? Number(new URL(endpoint.value).port) : undefined;
 }
 
-/** Start runtime integrations after HTTP binds, retaining the failure phase for boot diagnostics. */
-async function startBootRuntime(required: { listener: NodeHttpListener; agent: ReturnType<typeof createLocalAgent>; resources: BootResources; setPhase: (input: { phase: string }) => void }): Promise<Outcome<string>> {
+/** Bind HTTP before starting runtime integrations, retaining the failure phase for diagnostics. */
+async function startBootRuntime(required: { app: LifecyclePort; listener: NodeHttpListener; agent: ReturnType<typeof createLocalAgent>; resources: BootResources; setPhase: (input: { phase: string }) => void }): Promise<Outcome<string>> {
+    const started = await required.app.start({});
+    if (!started.ok) return started;
     const origin = required.listener.origin({});
     if (!origin) return localFailure({ message: 'Local server address unavailable' });
     required.setPhase({ phase: 'sandbox agent' });

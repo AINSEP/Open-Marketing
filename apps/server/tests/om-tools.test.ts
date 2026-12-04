@@ -304,13 +304,34 @@ it('saves an owner default without a card, preserves an existing choice, and app
     const write = (input: { body: typeof changed; ifUnset?: boolean }) => handleOwnerRequest({ context: owner, services: f.services,
         request: { method: 'POST', path: '/api/assistant/settings', body: input.body, query: input.ifUnset ? { ifUnset: 'true' } : {} } });
     try {
+        const name = 'om_assistant_settings_set';
+        const saveDefault = ({ operationId }: { operationId: string }) => f.call({ context: owner, name, operationId, input: { ...settings, ifUnset: true } });
+        expect(await saveDefault({ operationId: 'first-default' })).toMatchObject({ value: { status: 'completed', output: { settings } } });
         expect(await write({ body: { ...settings }, ifUnset: true })).toMatchObject({ status: 200, body: { value: { settings } } });
         expect(await write({ body: changed })).toMatchObject({ status: 200, body: { value: { settings: changed } } });
+        expect(await saveDefault({ operationId: 'late-default' })).toMatchObject({ value: { status: 'completed', output: { settings: changed } } });
         expect(await write({ body: { ...settings }, ifUnset: true })).toMatchObject({ status: 200, body: { value: { settings: changed } } });
-        const name = 'om_assistant_settings_set';
         expect(await f.call({ name, input: settings })).toMatchObject({ value: { status: 'completed', output: { settings } } });
         expect(await f.tools.card({ context: owner, operationId: name })).toEqual({ ok: true, value: null });
         expect(await f.services.confirmations.list({ context: owner, query: { limit: 10 } })).toMatchObject({ value: { items: [] } });
+    } finally { await f.close(); }
+});
+
+it('returns the saved selection when the runtime inventory exceeds the tool receipt limit', async () => {
+    const f = at1Fixture();
+    const settings = { mode: 'sandbox', model: 'initial', connectionId: null } as const;
+    const models = Array.from({ length: 64 }, (_, index) => ({ id: `model-${index}`, label: 'm'.repeat(80) }));
+    const runtimes = Array.from({ length: 16 }, (_, index) => ({ id: `runtime-${index}`, name: `Runtime ${index}`,
+        available: true, authStatus: 'ok' as const, models, reasoningOptions: [] }));
+    const setSettings = f.conversations.setSettings;
+    vi.spyOn(f.conversations, 'setSettings').mockImplementationOnce(async input => {
+        const saved = await setSettings(input);
+        return saved.ok ? { ok: true, value: { ...saved.value, runtimes } } : saved;
+    });
+    try {
+        expect(await f.call({ context: owner, name: 'om_assistant_settings_set', input: settings })).toEqual({
+            ok: true, value: { status: 'completed', output: { settings, ready: true, status: 'sandbox' } },
+        });
     } finally { await f.close(); }
 });
 

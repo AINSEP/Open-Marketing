@@ -175,6 +175,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
     const toolOperations = required.toolOperations ?? createStudioToolOperations();
     const action = <T>(input: { name: string; input: unknown; schema: z.ZodType<T>; target?: string; signal?: AbortSignal; trace?: StudioTrace }) =>
         toolOperations.run({ ...input, api, runtime: required.runtime });
+    const readSettings: NonNullable<StudioApiPort['settings']> = input => request({ dependencies: required, origin,
+        path: '/api/assistant/settings' + (input.refresh ? '?refresh=true' : ''), method: 'GET', signal: input.signal, trace: input.trace,
+        parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) });
     const api: StudioApiPort = {
         toolOperations,
         browserState: input => request({ dependencies: required, origin, path: '/api/browser/state', method: 'GET', signal: input.signal,
@@ -308,14 +311,14 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             if (!parsed.ok) return parsed;
             return action({ name: 'om_workspace_language_set', input: parsed.value, signal, trace, schema: workspaceLanguageSchema });
         },
-        settings: input => request({ dependencies: required, origin, path: '/api/assistant/settings' + (input.refresh ? '?refresh=true' : ''), method: 'GET', signal: input.signal, trace: input.trace,
-            parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) }),
-        async setSettings(input) {
-            const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
+        settings: readSettings,
+        async setSettings({ settings, ifUnset, ...options }) {
+            const parsed = parseBoundary({ schema: assistantSettingsSchema, input: settings });
             if (!parsed.ok) return parsed;
-            return request({ dependencies: required, origin, path: '/api/assistant/settings' + (input.ifUnset ? '?ifUnset=true' : ''),
-                method: 'POST', body: parsed.value, signal: input.signal, trace: input.trace,
-                parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) });
+            const write = Object.fromEntries(Object.entries({ ...parsed.value, ifUnset }).filter(([, value]) => value !== undefined));
+            const saved = await action({ ...options, name: 'om_assistant_settings_set', target: ifUnset ? 'default' : undefined,
+                input: write, schema: assistantSettingsStatusSchema });
+            return saved.ok && !saved.value.runtimes ? readSettings(options) : saved;
         },
         async acknowledgeNavigation() { return unavailable(); },
     };

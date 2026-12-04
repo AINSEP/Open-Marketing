@@ -110,7 +110,24 @@ it('distinguishes the UTF-8 prompt cap from the JSON body cap in Studio', async 
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
-it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted', 'timeout'] as const)(
+const lostReceiptOutcomes = ['accepted', 'missing', 'refused', 'malformed', 'interrupted', 'timeout'] as const;
+
+function lostRunReceipt({ outcome, signal, onAbort }: { outcome: typeof lostReceiptOutcomes[number]; signal?: AbortSignal | null; onAbort(): void }): Response | Promise<Response> {
+  switch (outcome) {
+    case 'timeout': return new Promise<Response>((_resolve, reject) => {
+      signal?.addEventListener('abort', () => {
+        onAbort();
+        reject(new DOMException('Request aborted', 'AbortError'));
+      }, { once: true });
+    });
+    case 'refused': return Response.json({ ok: false, error: { code: 'limit_exceeded', message: 'Request body exceeds route limit', retryable: false } }, { status: 413 });
+    case 'malformed': return Response.json({ ok: true, value: { status: 'pending' } });
+    case 'interrupted': return new Response(new ReadableStream({ start(controller) { controller.error(new Error('Lost acknowledgement')); } }), { status: 202 });
+    default: return Response.json({ ok: false, error: { code: 'unavailable', message: 'Receipt unavailable', retryable: true } }, { status: 503 });
+  }
+}
+
+it.each(lostReceiptOutcomes)(
   'reconciles a lost run receipt by original message ID before any resubmission (%s)', async outcome => {
     const host = testStudio(), user = userEvent.setup();
     const chat = { conversationId: 'saved', title: 'Recovered chat', createdAt: 1000, updatedAt: 1000 };
@@ -126,16 +143,7 @@ it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted', 'timeout'
         switch (path) {
           case '/api/runs':
             correlationId = new Headers(init?.headers).get('x-correlation-id');
-            if (outcome === 'timeout') return new Promise<Response>((_resolve, reject) => {
-              init?.signal?.addEventListener('abort', () => {
-                postAborted = true;
-                reject(new DOMException('Request aborted', 'AbortError'));
-              }, { once: true });
-            });
-            if (outcome === 'refused') return Response.json({ ok: false, error: { code: 'limit_exceeded', message: 'Request body exceeds route limit', retryable: false } }, { status: 413 });
-            if (outcome === 'malformed') return Response.json({ ok: true, value: { status: 'pending' } });
-            if (outcome === 'interrupted') return new Response(new ReadableStream({ start(controller) { controller.error(new Error('Lost acknowledgement')); } }), { status: 202 });
-            return Response.json({ ok: false, error: { code: 'unavailable', message: 'Receipt unavailable', retryable: true } }, { status: 503 });
+            return lostRunReceipt({ outcome, signal: init?.signal, onAbort() { postAborted = true; } });
           case '/api/conversations':
             return Response.json({ ok: true, value: { items: [chat], cursor: null } });
           case '/api/conversations/saved': {
