@@ -87,10 +87,13 @@ export function runtimeReadiness(required: { sample: boolean; status: AssistantS
   if (required.selected?.id === selectedId && required.selected?.discoveryPending) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   if (!required.selected?.available || !required.status.ready) return { ready: false,
     notice: required.selected ? t("{name} can't run in chat yet. Choose another runtime.", { name: required.selected.name }) : t('Select an available runtime before sending.') };
-  const matches = required.choice?.provider === selectedId && required.choice?.model === configured.model
-    && (configured.effort === undefined || required.choice?.effort === configured.effort);
-  if (!matches) return { ready: false, notice: t('Select a model to start chatting.') };
+  if (!matchesRuntimeChoice({ choice: required.choice, selectedId, configured })) return { ready: false, notice: t('Select a model to start chatting.') };
   return { ready: true, notice: '' };
+}
+
+function matchesRuntimeChoice({ choice, selectedId, configured }: { choice: ReturnType<typeof runtimeChoice>; selectedId?: string; configured: AssistantSettingsStatus['settings'] }): boolean {
+  return choice?.provider === selectedId && choice?.model === configured.model
+    && (configured.effort === undefined || choice?.effort === configured.effort);
 }
 
 /** Facts stay distinct even when authentication cannot be probed by a CLI. */

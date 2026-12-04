@@ -1,5 +1,5 @@
 import { assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
-import { resourceId, toolOutputMaxBytes } from '../om-tool-schema.js';
+import { fitsToolOutput, resourceId, toolOutputMaxBytes } from '../om-tool-schema.js';
 import { z } from 'zod';
 import type { OwnerServices } from '../inbound/owner.js';
 import { routes } from '../cli/http.js';
@@ -41,9 +41,13 @@ function launchEvidence({ outcome, runId, owner }: { outcome: Outcome<z.infer<ty
 }
 
 export function ownerSettingsDefinition(required: { services: OwnerServices }): OmToolDefinition {
-    return serviceDefinition({ name: 'om_assistant_settings_set', capability: 'Assistant selection change', schema: assistantSettingsSchema,
-        policy: 'write', sideEffects: 'local-preference', ownerRoute: 'setAssistantSettings', outputSchema: routes.setAssistantSettings.schema,
-        invoke: async ({ context, value: settings }) => required.services.conversations?.setSettings({ context, settings }) ?? localFailure({ message: 'Assistant settings unavailable' }) });
+    return serviceDefinition({ name: 'om_assistant_settings_set', capability: 'Assistant selection change; pass ifUnset: true to save only when no selection exists',
+        schema: assistantSettingsSchema.safeExtend({ ifUnset: z.boolean().optional() }),
+        policy: 'write', sideEffects: 'local-preference', ownerRoute: 'setAssistantSettings',
+        // Keep the saved selection in the receipt even when the inventory needs a separate read.
+        outputSchema: routes.setAssistantSettings.schema.transform(value => fitsToolOutput({ value }) ? value
+            : { settings: value.settings, ready: value.ready, status: value.status }),
+        invoke: async ({ context, value: { ifUnset, ...settings } }) => required.services.conversations?.setSettings({ context, settings, ifUnset }) ?? localFailure({ message: 'Assistant settings unavailable' }) });
 }
 
 export function assistantDefinitions({ services }: { services: OwnerServices }) {

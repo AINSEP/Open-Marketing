@@ -69,13 +69,16 @@ it('R02 automatically selects the first available restricted CLI in idle sandbox
   expect(view.result.current.ready).toBe(true);
 });
 
-it('loads the finished scan and saves the default through the owner route without requesting a card', async () => {
+it.each([false, true])('loads the finished scan and saves the default through the settings tool (compact receipt: %s)', async compact => {
   const host = await fixture({ settings: sandbox, runtimes: [{ ...codex, available: false, discoveryPending: true }] });
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = new URL(String(input));
-    if (url.pathname !== '/api/assistant/settings') return new Response(null, { status: 404 });
-    if (init?.method === 'POST') return Response.json(host.commit(JSON.parse(String(init.body))));
-    return Response.json({ ok: true, value: host.catalogue() });
+    if (url.pathname === '/api/assistant/settings' && init?.method === 'GET') return Response.json({ ok: true, value: host.catalogue() });
+    if (url.pathname !== '/api/tools/call' || init?.method !== 'POST') return new Response(null, { status: 404 });
+    const result = host.commit(assistantSettingsSchema.strip().parse(JSON.parse(String(init.body)).input));
+    if (!result.ok) return Response.json(result);
+    const { settings, ready, status } = result.value;
+    return Response.json({ ok: true, value: { status: 'completed', output: compact ? { settings, ready, status } : result.value } });
   });
   const api = createHttpStudioApi({ baseUrl: 'http://localhost', runtime: host.runtime, fetch, observer: { observe() {} } });
   host.api.settings = api.settings;
@@ -86,7 +89,10 @@ it('loads the finished scan and saves the default through the owner route withou
   host.catalogue().runtimes = [codex];
   await waitFor(() => expect(view.result.current.ready).toBe(true), { timeout: 3000 });
   const posts = fetch.mock.calls.filter(([, request]) => request?.method === 'POST');
-  expect(posts.map(([url]) => String(url))).toEqual(['http://localhost/api/assistant/settings?ifUnset=true']);
+  expect(posts.map(([url, request]) => ({ url: String(url), call: JSON.parse(String(request?.body)) }))).toEqual([
+    { url: 'http://localhost/api/tools/call', call: { name: 'om_assistant_settings_set', operationId: expect.any(String), input: { ...local, ifUnset: true } } },
+  ]);
+  expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).not.toContainEqual(expect.stringMatching(/^\/api\/(safety\/approvals|tools\/operations)\//));
   expect(host.saved()).toEqual(local);
 });
 
