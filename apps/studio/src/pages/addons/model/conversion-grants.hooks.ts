@@ -84,7 +84,7 @@ export function useConversionGrants(required: IntegrationsPageProps) {
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
   };
   /** Dispatch once; even a completed dispatch response must be verified through operation lookup. */
-  const write = async (input: { name: string; input: ToolCall['input'] }): Promise<void> => {
+  const write = async (input: { name: 'om_measure_grant' | 'om_measure_revoke_grant'; input: ToolCall['input'] }): Promise<void> => {
     if (!loaded || operation.current) return;
     const id = required.runtime.ids.next({});
     operation.current = { id, name: input.name }; setPending(true); setCard(null);

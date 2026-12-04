@@ -9,7 +9,7 @@ import type { OmToolDefinition } from '../om-tool-types.js';
  * @complexity O(input bytes) validation; one injected service call, no dependency construction.
  */
 export function serviceDefinition<T>(required: { name: string; capability: string; schema: z.ZodType<T>; policy: 'read' | 'write' | 'destructive';
-    ownerRoute?: keyof typeof routes; ownerOnly?: true; preservePrincipal?: true; outputSchema?: z.ZodType; sideEffects?: OmToolDefinition['sideEffects'];
+    ownerRoute?: keyof typeof routes; ownerOnly?: true; preservePrincipal?: true; outputSchema?: z.ZodType; sideEffects: NonNullable<OmToolDefinition['sideEffects']>;
     invoke(input: { context: CallContext; value: T; signal?: AbortSignal }): Promise<Outcome<unknown>> }): OmToolDefinition {
     return { name: required.name, capability: required.capability, description: required.capability + '. Returns the scoped service result. Invalid inputs or missing authority fail explicitly.',
         effects: [required.policy], policy: required.policy, revision: '1', ownerRoute: required.ownerRoute, ownerOnly: required.ownerOnly, sideEffects: required.sideEffects,

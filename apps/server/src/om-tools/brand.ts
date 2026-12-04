@@ -24,13 +24,13 @@ export function brandDefinitions(required: { brand?: OmFeatureServices['brand'] 
             : localFailure({ code: 'conflict', message: 'Brand revision changed' });
     };
     return [
-        serviceDefinition({ name: 'om_brand_get', capability: 'Latest or exact brand revision', policy: 'read', schema: z.strictObject({ revision: revision.optional() }), outputSchema: brandRevisionSchema.nullable(),
+        serviceDefinition({ name: 'om_brand_get', sideEffects: 'none', capability: 'Latest or exact brand revision', policy: 'read', schema: z.strictObject({ revision: revision.optional() }), outputSchema: brandRevisionSchema.nullable(),
             invoke: ({ context, value, signal }) => getBrandRevision({ context, repo: brand.repo, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_brand_confirmed', capability: 'Last confirmed brand facts and offers', policy: 'read', schema: z.strictObject({}), outputSchema: brandRevisionSchema.nullable(),
+        serviceDefinition({ name: 'om_brand_confirmed', sideEffects: 'none', capability: 'Last confirmed brand facts and offers', policy: 'read', schema: z.strictObject({}), outputSchema: brandRevisionSchema.nullable(),
             invoke: ({ context, signal }) => getConfirmedBrand({ context, repo: brand.repo }, { signal }) }),
-        { ...serviceDefinition({ name: 'om_brand_save_draft', capability: 'Save a complete brand draft with the loaded expectedRevision', policy: 'write', schema: draft, outputSchema: brandRevisionSchema,
+        { ...serviceDefinition({ name: 'om_brand_save_draft', sideEffects: 'local', capability: 'Save a complete brand draft with the loaded expectedRevision', policy: 'write', schema: draft, outputSchema: brandRevisionSchema,
             invoke: ({ context, value, signal }) => saveBrandDraft({ ...brand, context, ...value }, { signal }) }), preflight },
-        serviceDefinition({ name: 'om_brand_confirm', capability: 'Owner confirmation of the exact current brand draft', policy: 'write', ownerOnly: true, schema: z.strictObject({ revision }), outputSchema: brandRevisionSchema,
+        serviceDefinition({ name: 'om_brand_confirm', sideEffects: 'local', capability: 'Owner confirmation of the exact current brand draft', policy: 'write', ownerOnly: true, schema: z.strictObject({ revision }), outputSchema: brandRevisionSchema,
             invoke: ({ context, value, signal }) => confirmBrandRevision({ ...brand, context, ...value }, { signal }) }),
     ];
 }

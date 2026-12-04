@@ -1490,6 +1490,18 @@ for (const throughHttp of [false, true]) describe('bound frontend relay / ' + (t
     });
 });
 
+it('refuses unknown A2UI tool IDs at catalog dispatch without an approval card', async () => {
+    const f = await frontendFixture({ throughHttp: true });
+    try {
+        const call = { ...f.call, name: 'unknown_surface_tool' };
+        const request = { method: 'POST' as const, path: '/api/tools/call', body: { call, runId: 'run', frontendSessionId: f.attachment.sessionId } };
+        const dispatched = await handleOwnerRequest({ services: f.services, context: owner, request });
+        expect(dispatched.body).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
+        expect(await f.tools.card({ context: owner, operationId: call.operationId })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(f.effects).toEqual([]);
+    } finally { await f.dispose(); }
+});
+
 it('surface tool calls use the existing exact card, and cancellation prevents its effect', async () => {
     const f = await frontendFixture({ throughHttp: true });
     try {

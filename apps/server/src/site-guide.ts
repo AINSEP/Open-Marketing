@@ -4,6 +4,7 @@ import { addonListSchema, boundedJsonSchema, callContextSchema, chartProviderLis
     idSchema, integrationListSchema, parseBoundary, scopeSchema } from '@open-marketing/contracts';
 import type { CallContext, IdPort, Outcome } from '@open-marketing/contracts';
 import type { OmTools, OmToolDefinition } from './om-tools.js';
+import { toolInputSchema } from './om-tool-schema.js';
 import { localFailure } from './composition/local-auth.js';
 
 const topicId = z.enum(['workspaces', 'creative', 'media', 'campaigns', 'measurement', 'contacts', 'forms-events', 'integrations', 'addons', 'safety', 'settings', 'build-agent-plugin', 'browser', 'marketplace', 'activity', 'conversations']);
@@ -15,6 +16,17 @@ export const siteGuideInputSchema = z.discriminatedUnion('operation', [
     z.strictObject({ operation: z.literal('overview') }),
     z.strictObject({ operation: z.literal('explain'), topic: topicId }),
 ]);
+export function siteGuideDefinition({ invoke }: { invoke: OmToolDefinition['invoke'] }): OmToolDefinition {
+    return {
+        name: 'site_guide', capability: 'How Open Marketing works', description: 'Read OM capability overview, then explain one topic with fresh scoped facts. Help grants no action authority.',
+        effects: ['read'], policy: 'read', sideEffects: 'none', revision: '1', inputSchema: toolInputSchema({ schema: siteGuideInputSchema }),
+        parse: ({ input }) => {
+            const parsed = siteGuideInputSchema.safeParse(input);
+            return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid guide input' });
+        },
+        invoke,
+    };
+}
 const factSchema = z.discriminatedUnion('status', [
     z.strictObject({ tool: idSchema, status: z.literal('available'), data: z.json(), truncated: z.boolean() }),
     z.strictObject({ tool: idSchema, status: z.literal('unavailable') }),

@@ -95,7 +95,7 @@ export function useBrandProfile(required: BrandProfileProps) {
   });
   const lock = useRef(false);
   /** Read through the shared tool API; a non-completed or malformed read never becomes an empty kit. */
-  const read = async (input: { name: string }): Promise<DisplayRevision | null> => {
+  const read = async (input: { name: 'om_brand_get' | 'om_brand_confirmed' }): Promise<DisplayRevision | null> => {
     const result = await required.api.tool?.({ call: { name: input.name, input: {}, operationId: required.runtime.ids.next({}) }, signal: controller.current?.signal });
     if (!result?.ok || result.value.status !== 'completed') throw new Error('Brand read unavailable');
     return revisionDisplaySchema.nullable().parse(result.value.output);
@@ -171,7 +171,7 @@ export function useBrandProfile(required: BrandProfileProps) {
     }
   };
   /** Dispatch once with a new identity, then read that operation even if dispatch returned completed. */
-  const write = async (input: { kind: 'save' | 'confirm'; name: string; input: ToolCall['input'] },
+  const write = async (input: { kind: 'save' | 'confirm'; name: typeof saveName | 'om_brand_confirm'; input: ToolCall['input'] },
     watched?: { operationId: string; continuation: Pick<Parameters<NonNullable<StudioApiPort['tool']>>[0], 'runId' | 'frontendSessionId' | 'watchToken'> }): Promise<void> => {
     if (!loaded || operation.current || conflict) return;
     const id = watched?.operationId ?? required.runtime.ids.next({}); operation.current = { id, kind: input.kind }; setPending(true); setCard(null);

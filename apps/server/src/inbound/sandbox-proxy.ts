@@ -1,3 +1,4 @@
+import { matchesRoute } from './route-match.js';
 /** Local address for chat cards. A different hostname gives cards their own browser origin, so a
  * card cannot read the owner cookie, call owner routes or inherit the desktop window's strict policy. */
 import { buildIsolatedSandboxProxyHtml } from '@jini-ai/ui/mcp-ui/surfaces';
@@ -8,7 +9,7 @@ export const sandboxProxyPath = '/sandbox-proxy';
 /** True only for GET on the exact card path at localhost on this server's own port. @complexity O(1). */
 export function isSandboxProxyRequest(required: { request: HttpRequest; origin: string }): boolean {
     const { request, origin } = required;
-    return request.method === 'GET' && request.path === sandboxProxyPath
+    return matchesRoute({ request, route: 'GET ' + sandboxProxyPath })
         && request.headers?.host === 'localhost:' + new URL(origin).port;
 }
 

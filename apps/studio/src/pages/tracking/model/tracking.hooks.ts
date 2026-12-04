@@ -26,7 +26,7 @@ function unavailable(required: { message: string }): Outcome<never> {
 }
 
 /** One bounded tool request; runtime supplies cancellation, IDs and deadline. No polling/retry. */
-async function trackingCall(required: TrackingProps & { name: string; input: ToolCall['input']; controller: AbortController }): Promise<Outcome<unknown>> {
+async function trackingCall(required: TrackingProps & { name: 'om_web_events_snippet' | 'om_tracking_readiness'; input: ToolCall['input']; controller: AbortController }): Promise<Outcome<unknown>> {
   const { controller, runtime } = required;
   const handle = runtime.timers.schedule({ delayMs: 25000, callback: () => controller.abort() });
   try {
@@ -57,7 +57,7 @@ export function useTracking(required: TrackingProps) {
   const active = useRef<AbortController | null>(null);
   // A replaced API or runtime scope cancels the request still running against the previous scope.
   useEffect(() => () => { active.current?.abort(); }, [required.api, required.runtime]);
-  const request = async (input: { name: string; input: ToolCall['input'] }) => {
+  const request = async (input: { name: 'om_web_events_snippet' | 'om_tracking_readiness'; input: ToolCall['input'] }) => {
     if (active.current) return unavailable({ message: 'A tracking request is already running.' });
     const controller = required.runtime.abort();
     active.current = controller;

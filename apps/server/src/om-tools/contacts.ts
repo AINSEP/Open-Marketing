@@ -13,11 +13,11 @@ export function contactDefinitions(required: { contacts?: ContactService }) {
     const service = required.contacts;
     if (!service) return [];
     return [
-        serviceDefinition({ name: 'om_contacts_resolve', capability: 'Contact resolve', policy: 'read', schema: z.strictObject({ identifier: identifierInput }),
+        serviceDefinition({ name: 'om_contacts_resolve', sideEffects: 'none', capability: 'Contact resolve', policy: 'read', schema: z.strictObject({ identifier: identifierInput }),
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.resolve({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_contacts_upsert', capability: 'Contact upsert', policy: 'write', schema: z.strictObject({ identifiers: identifierInput.array().min(1).max(20), timezone: z.string().min(1).max(100).optional() }),
+        serviceDefinition({ name: 'om_contacts_upsert', sideEffects: 'local', capability: 'Contact upsert', policy: 'write', schema: z.strictObject({ identifiers: identifierInput.array().min(1).max(20), timezone: z.string().min(1).max(100).optional() }),
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.upsert({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_contacts_merge', capability: 'Contact merge', policy: 'destructive', schema: z.strictObject({ sourceSubjectId: idSchema, targetSubjectId: idSchema }),
+        serviceDefinition({ name: 'om_contacts_merge', sideEffects: 'local', capability: 'Contact merge', policy: 'destructive', schema: z.strictObject({ sourceSubjectId: idSchema, targetSubjectId: idSchema }),
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.merge({ context, ...value }, { signal }) }) }),
     ];
 }
@@ -35,11 +35,11 @@ export function formDefinitions(required: { forms?: FormsService }) {
     const service = required.forms;
     if (!service) return [];
     return [
-        serviceDefinition({ name: 'om_forms_publish', capability: 'Form publish', policy: 'write', schema: z.strictObject({ publication: publicationSchema.omit({ scope: true }) }),
+        serviceDefinition({ name: 'om_forms_publish', sideEffects: 'local', capability: 'Form publish', policy: 'write', schema: z.strictObject({ publication: publicationSchema.omit({ scope: true }) }),
             invoke: ({ context, value, signal }) => service.publish({ context, publication: { ...value.publication, scope: context.scope } }, { signal }) }),
-        serviceDefinition({ name: 'om_forms_preview', capability: 'Form preview', policy: 'read', schema: z.strictObject({ slug: idSchema }),
+        serviceDefinition({ name: 'om_forms_preview', sideEffects: 'none', capability: 'Form preview', policy: 'read', schema: z.strictObject({ slug: idSchema }),
             invoke: ({ context, value, signal }) => service.renderHostedForm({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_forms_submissions', capability: 'Form submissions', policy: 'read', schema: z.strictObject({ publicationId: idSchema, page: pageQuerySchema }),
+        serviceDefinition({ name: 'om_forms_submissions', sideEffects: 'none', capability: 'Form submissions', policy: 'read', schema: z.strictObject({ publicationId: idSchema, page: pageQuerySchema }),
             invoke: ({ context, value, signal }) => service.listSubmissions({ context, ...value }, { signal }) }),
     ];
 }
@@ -49,9 +49,9 @@ export function privacyDefinitions(required: { privacy?: PrivacyService }) {
     const service = required.privacy;
     if (!service) return [];
     return [
-        serviceDefinition({ name: 'om_privacy_request_erasure', capability: 'Privacy erasure request', policy: 'destructive', schema: z.strictObject({ subjectId: idSchema }),
+        serviceDefinition({ name: 'om_privacy_request_erasure', sideEffects: 'local', capability: 'Privacy erasure request', policy: 'destructive', schema: z.strictObject({ subjectId: idSchema }),
             invoke: ({ context, value, signal }) => service.requestErasure({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_privacy_status', capability: 'Privacy erasure status', policy: 'read', schema: z.strictObject({ requestId: idSchema }),
+        serviceDefinition({ name: 'om_privacy_status', sideEffects: 'none', capability: 'Privacy erasure status', policy: 'read', schema: z.strictObject({ requestId: idSchema }),
             invoke: ({ context, value, signal }) => service.status({ context, ...value }, { signal }) }),
     ];
 }
@@ -62,13 +62,13 @@ export function leadDefinitions(required: { leads?: LeadsService }) {
     const leads = required.leads;
     if (!leads) return [];
     return [
-        serviceDefinition({ name: 'om_leads_list', capability: 'Lead inbox', policy: 'read', schema: leadListInputSchema.omit({ context: true }),
+        serviceDefinition({ name: 'om_leads_list', sideEffects: 'none', capability: 'Lead inbox', policy: 'read', schema: leadListInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.list({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_leads_get', capability: 'Lead detail', policy: 'read', schema: leadGetInputSchema.omit({ context: true }),
+        serviceDefinition({ name: 'om_leads_get', sideEffects: 'none', capability: 'Lead detail', policy: 'read', schema: leadGetInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.get({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_leads_history', capability: 'Lead stage history', policy: 'read', schema: leadHistoryInputSchema.omit({ context: true }),
+        serviceDefinition({ name: 'om_leads_history', sideEffects: 'none', capability: 'Lead stage history', policy: 'read', schema: leadHistoryInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.history({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_leads_set_stage', capability: 'Lead stage change', policy: 'write', ownerOnly: true, ownerRoute: 'setLeadStage',
+        serviceDefinition({ name: 'om_leads_set_stage', sideEffects: 'local', capability: 'Lead stage change', policy: 'write', ownerOnly: true, ownerRoute: 'setLeadStage',
             schema: leadStageInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.setStage({ context, ...value }, { signal }) }),
     ];

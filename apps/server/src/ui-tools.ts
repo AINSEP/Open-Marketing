@@ -82,6 +82,18 @@ export function checkedSurfaceAcknowledgement(required: { input: unknown; surfac
     return parsed;
 }
 
+// Page reads can scroll or highlight even when their approval policy allows immediate dispatch.
+const pageSideEffects: Readonly<Partial<Record<string, NonNullable<OmToolDefinition['sideEffects']>>>> = {
+    'page.find_elements': 'none', 'page.click': 'local', 'page.fill': 'local',
+    'page.select_option': 'local', 'page.navigate': 'local', 'page.scroll_to': 'local', 'page.highlight': 'local',
+};
+
+function pageEffect({ id }: { id: string }): NonNullable<OmToolDefinition['sideEffects']> {
+    const effect = Object.hasOwn(pageSideEffects, id) ? pageSideEffects[id] : undefined;
+    if (!effect) throw new Error('Page capability needs explicit side-effect metadata: ' + id);
+    return effect;
+}
+
 /** Plain definitions go through the existing generic OM dispatcher, including local page writes.
  * Missing frontend transport advertises NEEDS; it never fabricates browser completion.
  * @example buildUiToolDefinitions({ runtime: { clock, ids }, frontend });
@@ -89,20 +101,20 @@ export function checkedSurfaceAcknowledgement(required: { input: unknown; surfac
  */
 export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; ids: IdPort } | null; frontend?: UiFrontendPort }): readonly OmToolDefinition[] {
     const catalog = createUiCatalog({});
-    const definition = (input: { name: string; description: string; schema: z.ZodType; policy: 'read' | 'write'; invoke: OmToolDefinition['invoke']; frontend?: true }): OmToolDefinition => ({
-        name: input.name, capability: input.description, description: input.description, revision: 'a5-1', effects: [input.policy], policy: input.policy, sideEffects: input.policy === 'write' ? 'local' : 'none',
+    const definition = (input: { name: string; description: string; schema: z.ZodType; policy: 'read' | 'write'; sideEffects: NonNullable<OmToolDefinition['sideEffects']>; invoke: OmToolDefinition['invoke']; frontend?: true }): OmToolDefinition => ({
+        name: input.name, capability: input.description, description: input.description, revision: 'a5-1', effects: [input.policy], policy: input.policy, sideEffects: input.sideEffects,
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(input.schema, { io: 'input' })),
         unavailableReason: input.frontend && (!required.frontend || !required.runtime) ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
         parse: value => parseBoundary({ schema: input.schema, input: value.input }), invoke: input.invoke,
     });
     return [
-        definition({ name: 'search_components', description: 'Find Jini A2UI components and neutral chart wire IDs; describe_component gives their exact props.', schema: searchSchema, policy: 'read',
+        definition({ name: 'search_components', description: 'Find Jini A2UI components and neutral chart wire IDs; describe_component gives their exact props.', schema: searchSchema, policy: 'read', sideEffects: 'none',
             invoke: async input => {
                 const query = searchSchema.parse(input.input);
                 return { ok: true, value: [...catalog.components.keys()].map(id => componentSummary({ id }))
                     .filter(item => JSON.stringify(item).toLowerCase().includes(query.query.toLowerCase())).slice(0, query.limit) };
             } }),
-        definition({ name: 'describe_component', description: 'Read the exact Jini component props schema before composing a render surface.', schema: describeSchema, policy: 'read',
+        definition({ name: 'describe_component', description: 'Read the exact Jini component props schema before composing a render surface.', schema: describeSchema, policy: 'read', sideEffects: 'none',
             invoke: async input => {
                 const { id } = describeSchema.parse(input.input);
                 const component = catalog.components.get(id);
@@ -112,7 +124,7 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 const propsSchema = toJsonSchemaCompat(component.propsSchema as unknown as Parameters<typeof toJsonSchemaCompat>[0]);
                 return parseBoundary({ schema: boundedJsonSchema, input: { ...componentSummary({ id }), propsSchema } });
             } }),
-        definition({ name: 'render', description: 'Render an A2UI v1.0 flat components array with one root. Charts use chart plugins, falling back to a table. Completion requires browser acknowledgement.', schema: renderSchema, policy: 'write', frontend: true,
+        definition({ name: 'render', description: 'Render an A2UI v1.0 flat components array with one root. Charts use chart plugins, falling back to a table. Completion requires browser acknowledgement.', schema: renderSchema, policy: 'write', sideEffects: 'local', frontend: true,
             invoke: async input => {
                 if (!required.frontend || !required.runtime || !input.context.runId) return localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' });
                 const surfaceId = required.runtime.ids.next({});
@@ -124,7 +136,7 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
             } }),
         ...PAGE_CAPABILITIES.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
             description: capability.description + (capability.id === 'page.fill' ? ` In an open Studio chat, handle ${chatDisplayActionHandle} sets device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean). Handle ${chatWatchPreferenceHandle} saves the device-local assistant work mode for subsequent turns. Pass text as one of ${watchPreferenceSchema.options.join(', ')}. The returned field value confirms the saved preference.` : ''),
-            revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || capability.id === 'page.highlight' || capability.id === 'page.scroll_to' ? 'local' : 'none',
+            revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: pageEffect(capability),
             inputSchema: toolDescriptorSchema.shape.inputSchema.parse(capability.inputSchema),
             unavailableReason: !required.frontend ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
             parse: (input: { input: unknown }) => checkedPageInput({ capability, input: input.input }),

@@ -93,5 +93,6 @@ export interface OmToolDefinition extends ToolDescriptor {
 }
 
 export function toolSideEffects({ definition }: { definition: OmToolDefinition }): NonNullable<OmToolDefinition['sideEffects']> {
-    return definition.sideEffects ?? (definition.policy === 'read' ? 'none' : 'external');
+    if (definition.sideEffects === undefined) throw new Error('Tool is missing explicit side-effect metadata: ' + definition.name);
+    return definition.sideEffects;
 }

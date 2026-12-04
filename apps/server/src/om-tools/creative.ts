@@ -14,14 +14,14 @@ export function creativeDefinitions(required: { creative?: CreativeToolBinding }
     const generationId = z.strictObject({ generationId: idSchema });
     return [
         { name: 'om_creative_generate', capability: 'Creative generation', description: 'Queue a zero-cost local sandbox generation. model is sandbox; this fixture creates durable pending intent. Vendor rendering is I-2.',
-            effects: ['generation'], policy: 'generation', revision: '1', inputSchema: toolInputSchema({ schema: creativeToolInputSchema }),
+            effects: ['generation'], policy: 'generation', sideEffects: 'external', revision: '1', inputSchema: toolInputSchema({ schema: creativeToolInputSchema }),
             safety: binding.safety, prepareEffect: binding.prepareEffect, parse: input => parseBoundary({ schema: creativeToolInputSchema, input: input.input }),
             async invoke({ context, input, authorization, permit }) {
                 if (!authorization || !permit) return localFailure({ code: 'forbidden', message: 'Generation requires verified dispatch authority' });
                 const parsed = parseBoundary({ schema: creativeToolInputSchema, input });
                 return parsed.ok ? redactAddonOutcome({ outcome: await binding.generate({ context, input: parsed.value, authorization, permit }) }) : parsed;
             } },
-        serviceDefinition({ name: 'om_creative_status', capability: 'Creative status', policy: 'read', schema: generationId,
+        serviceDefinition({ name: 'om_creative_status', sideEffects: 'none', capability: 'Creative status', policy: 'read', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.refreshJob({ context, ...value }, { signal }) }) }),
         serviceDefinition({ name: 'om_creative_cancel', sideEffects: 'local', capability: 'Creative cancellation', policy: 'write', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.cancelGeneration({ context, ...value }, { signal }) }) }),
