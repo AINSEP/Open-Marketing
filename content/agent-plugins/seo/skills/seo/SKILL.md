@@ -94,4 +94,11 @@ improve before proposing a new one. Label keyword demand and competition
 unknown unless supplied research supports them. Order technical prerequisites
 before dependent publishing work and describe how each change will be checked.
 
+## Where to find data
+
+For where to find trends, performance and insights, read
+[references/google.md](references/google.md): it says which Google source answers
+which question, where to click, and what to avoid. For Bing, read
+[references/other-engines.md](references/other-engines.md).
+
 Source and license: [PROVENANCE.md](PROVENANCE.md).
