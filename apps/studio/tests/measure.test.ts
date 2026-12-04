@@ -37,7 +37,7 @@ function fixture(required: { reconnect?: boolean; malformed?: boolean } = {}) {
 }
 async function choosePeriod(required: { panel?: HTMLElement } = {}) {
   const fields = required.panel ? within(required.panel) : screen;
-  await waitFor(() => expect((fields.getByLabelText('Connection') as HTMLSelectElement).value).toBe(query.connectionId));
+  await waitFor(() => expect(fields.getByRole('combobox', { name: 'Connection' }).textContent).toBe(`${query.pluginId} / ${query.connectionId}`));
   fireEvent.change(fields.getByLabelText('Account ID'), { target: { value: query.accountId } });
   fireEvent.change(fields.getByLabelText('Start date'), { target: { value: query.days.start } });
   fireEvent.change(fields.getByLabelText('End date (exclusive)'), { target: { value: query.days.end } });

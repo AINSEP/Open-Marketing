@@ -615,7 +615,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 .jini-secret > .jini-secret-toggle {
   position:absolute; inset-block:0; inset-inline-end:var(--jini-space-1); margin-block:auto;
   display:grid; place-items:center; inline-size:var(--jini-space-8); block-size:var(--jini-space-8);
-  min-height:0; padding:0; border:0; background:transparent; box-shadow:none;
+  min-height:0; padding:0; border:0; background:transparent; box-shadow:var(--jini-panel-shadow-flat);
 }
 .settings-card input[type=file] { max-width:100%; font-size:var(--jini-font-size-sm) }
 .settings-card form button { justify-self:start }

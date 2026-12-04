@@ -13,8 +13,8 @@ export function StudioSecretInput({ label, toggleLabels, toggleAttrs, revealed, 
   );
   const inputRef = useSecretInputReset({ ref, hide: visibility.hide });
   return <span className="jini-secret">
-    <input {...secretControlAttrs({ attrs: input })} ref={inputRef} aria-label={input['aria-label'] ?? label} type={visibility.inputType} autoComplete={input.autoComplete ?? 'new-password'} spellCheck={false} />
-    <button {...secretControlAttrs({ attrs: toggleAttrs ?? {} })} type="button" className="jini-secret-toggle"
+    <input {...secretControlAttrs({ attrs: input })} data-agent-private="true" ref={inputRef} aria-label={input['aria-label'] ?? label} type={visibility.inputType} autoComplete={input.autoComplete ?? 'new-password'} spellCheck={false} />
+    <button {...secretControlAttrs({ attrs: toggleAttrs ?? {} })} data-agent-private="true" type="button" className="jini-secret-toggle"
       aria-label={visibility.toggleLabel} title={visibility.toggleLabel} disabled={input.disabled} onClick={visibility.toggle}>
       <RemixIcon name={visibility.revealed ? 'eye-off-line' : 'eye-line'} size={18} />
     </button>
