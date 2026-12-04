@@ -65,9 +65,18 @@ it('shows pictures from the server and tells the owner when there are none', asy
   expect(await within(screen.getByRole('tabpanel')).findByText('No media found')).toBeTruthy();
   cleanup();
   window.history.replaceState(null, '', '#media-library?tab=library');
-  const filled = host({ items: [item({ id: 'a', alt: 'A poster' })] });
+  const filled = host({ items: [item({ id: 'a', alt: 'A poster', filename: 'launch.png', caption: 'Launch day' }), item({ id: 'b', alt: 'B poster' })] });
   render(createElement(MediaLibrary, filled.props));
   expect((await screen.findByRole('img', { name: 'A poster' })).getAttribute('src')).toBe('/api/media/a/content');
+  await screen.findByRole('img', { name: 'B poster' });
+  const search = screen.getByRole('textbox', { name: 'Search media' });
+  for (const value of ['launch.png', 'Launch day']) {
+    fireEvent.change(search, { target: { value } });
+    expect(screen.getByRole('img', { name: 'A poster' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'B poster' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('img', { name: 'B poster' })).toBeTruthy();
+  }
 });
 
 it('discovers and clicks only the published preview controls and captures the displayed asset at send', async () => {
@@ -109,14 +118,14 @@ it('moves a picture to trash and back, and refreshes both lists after a purge re
   const fixture = host({ items: [item({ id: 'a' })] });
   render(createElement(MediaLibrary, fixture.props));
   await mediaAction({ action: 'Trash', title: 'a' });
-  expect(fixture.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_media_trash', input: { assetId: 'a' } }) }));
+  await waitFor(() => expect(fixture.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_media_trash', input: { assetId: 'a' } }) })));
   fireEvent.click(screen.getByRole('tab', { name: 'Trash' }));
   await mediaAction({ action: 'Restore', title: 'a' });
   fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
   await mediaAction({ action: 'Trash', title: 'a' });
   fireEvent.click(screen.getByRole('tab', { name: 'Trash' }));
   await mediaAction({ action: 'Delete permanently', title: 'a' });
-  const confirmation = await screen.findByRole('dialog', { name: 'Delete permanently?' });
+  const confirmation = await screen.findByRole('alertdialog', { name: 'Delete permanently?' });
   fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }));
   await waitFor(() => expect(fixture.media.purge).toHaveBeenCalledWith({ id: 'a' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Actions for "a"' })).toBeNull());
@@ -148,7 +157,7 @@ it.each(['purge', 'edit'] as const)('renders one exact media %s review above ope
     if (kind === 'purge') {
       fireEvent.click(await screen.findByRole('tab', { name: 'Trash' }));
       await mediaAction({ action: 'Delete permanently', title: 'a' });
-      const confirmation = await screen.findByRole('dialog', { name: 'Delete permanently?' });
+      const confirmation = await screen.findByRole('alertdialog', { name: 'Delete permanently?' });
       fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }));
     } else {
       fireEvent.click(await screen.findByRole('button', { name: 'Edit "a"' }));
@@ -173,7 +182,7 @@ it.each(['purge', 'edit'] as const)('renders one exact media %s review above ope
     await waitFor(() => expect(review.hasAttribute('open')).toBe(false));
     if (kind === 'edit') {
       expect((control({ name: 'media-edit-title' }) as HTMLInputElement).value).toBe('Keep the draft');
-      expect(document.activeElement).toBe(control({ name: 'media-edit-title' }));
+      await waitFor(() => expect(document.activeElement).toBe(control({ name: 'media-edit-title' })));
     }
     expect(calls).toHaveLength(1);
   } finally {

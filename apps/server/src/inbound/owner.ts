@@ -301,6 +301,12 @@ async function workspaceLanguage(required: OwnerInput): Promise<HttpResponse> {
     return languageResponse({ outcome: await ownerLanguage.write({ scope, locale: parsed.value.locale }) });
 }
 
+function ownerMediaRequest(required: OwnerInput): Promise<HttpResponse> | HttpResponse {
+    const media = required.services.mediaLibrary;
+    if (!media) return mediaUnavailable();
+    return required.request.method === 'POST' ? uploadOwnerMedia({ ...required, media }) : listOwnerMedia({ ...required, media });
+}
+
 /** Fixed owner route dispatcher. Caller MUST authenticate and derive scope before invocation.
  * Success on answer is recorded only; no route constructs or dispatches vendor dependencies.
  * @example handleOwnerRequest({ request, context: authenticatedOwner, services });
@@ -324,8 +330,8 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'POST /api/alerts/acknowledge': return acknowledgeAlert(required);
         case 'POST /api/attachments': return uploadAttachment(required);
         case 'DELETE /api/attachments': return rollbackAttachments(required);
-        case 'POST /api/media/upload': return required.services.mediaLibrary ? uploadOwnerMedia({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
-        case 'GET /api/media': return required.services.mediaLibrary ? listOwnerMedia({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
+        case 'POST /api/media/upload':
+        case 'GET /api/media': return ownerMediaRequest(required);
         case 'POST /api/runs': return startRun(required);
         case 'GET /api/conversations': return conversationList(required);
         case 'POST /api/conversations': return conversationCreate(required);

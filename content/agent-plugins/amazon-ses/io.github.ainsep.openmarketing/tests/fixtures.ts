@@ -91,12 +91,12 @@ export function mailFixture(required: { provider: (required: Pick<Parameters<typ
       resendPolicy: () => "never", nowIso: () => new Date(state.now).toISOString(),
       limiter: createMailLaneLimiter({ limit: required.limit ?? { perSecond: 100, burst: 100 } }, { now: () => state.now }) });
   const mailer = wrapMailerWithPurposeGate({ inner: createPolicyMailer({ inner, policy }), mode: "production", readiness: { isReady: () => state.ready } });
-  const feedbackIngest = createMailFeedbackIngest({ parserFor: input => input.providerId === provider.id ? provider.feedback : undefined,
+  const feedbackIngest = createMailFeedbackIngest({
     secretsFor: async () => ["whsec_c3ludGhldGlj"], inbox, suppression }, { now: () => state.now });
   const ingest = { async handle(input: Parameters<typeof feedbackIngest.handle>[0]) {
     const prepared = await provider.prepareFeedback({ rawBody: input.rawBody });
     if (!prepared.ok) return { status: prepared.error.retryable ? 503 : 401 };
-    return feedbackIngest.handle(input);
+    return feedbackIngest.handle({ ...input, parser: input.providerId === provider.id ? provider.feedback : undefined });
   } };
   return { mailer, inner, requests, state, rows, suppression, ingest, registry, provider };
 }

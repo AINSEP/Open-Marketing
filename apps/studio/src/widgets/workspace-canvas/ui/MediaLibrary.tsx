@@ -35,19 +35,24 @@ function MediaLibraryContent(props: MediaLibraryProps) {
     </section>}
     <AdminKitProvider kit={mediaAdminKit}>
       <MediaProvider admin={admin}>
-        <Suspense fallback={<p role="status">{t('Loading media…')}</p>}>
-          <PageTabs page="media-library" tabs={[
-            { id: 'library', label: t('Library'), icon: <RemixIcon name="image-line" />, content:
-              <MediaQueryContext.Provider value={{ search, status: 'active' }}>
-                <MediaTab params={{ filter: 'all' }} permissions={libraryPermissions} />
-              </MediaQueryContext.Provider> },
-            { id: 'trash', label: t('Trash'), icon: <RemixIcon name="delete-bin-line" />, content:
-              <MediaQueryContext.Provider value={{ search, status: 'trashed' }}>
-                <MediaTab params={{ filter: 'all' }} permissions={trashPermissions} />
-              </MediaQueryContext.Provider> },
-          ]} />
-        </Suspense>
+        <PageTabs page="media-library" tabs={[
+          { id: 'library', label: t('Library'), icon: <RemixIcon name="image-line" />, content:
+            <MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} /> },
+          { id: 'trash', label: t('Trash'), icon: <RemixIcon name="delete-bin-line" />, content:
+            <MediaPanel status="trashed" rows={rows} search={search} permissions={trashPermissions} /> },
+        ]} />
       </MediaProvider>
     </AdminKitProvider>
   </section>;
+}
+
+function MediaPanel({ status, rows, search, permissions }: {
+  status: 'active' | 'trashed'; rows: ReturnType<typeof useMediaLibrary>['rows']; search: string; permissions: readonly string[];
+}) {
+  const t = useT();
+  return <MediaQueryContext.Provider value={{ search, status, rows }}>
+    <Suspense fallback={<p role="status">{t('Loading media…')}</p>}>
+      <MediaTab params={{ filter: 'all' }} permissions={permissions} />
+    </Suspense>
+  </MediaQueryContext.Provider>;
 }

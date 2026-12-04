@@ -3,9 +3,8 @@ import type { ConfirmationCard, MediaItem } from '@open-marketing/contracts';
 import { AdminApiError } from '@jini-ai/core/admin-runtime';
 import type { MediaApiPort } from '@jini-ai/admin/media';
 import { useInvalidate } from '@jini-ai/ui/fetch-query';
-import { useWatchSurface } from '../../../features/chat-run/index.js';
-import type { StudioApiPort } from '../../../shared/api/index.js';
-import type { MediaLibraryProps } from './MediaLibrary.hooks.js';
+import { useWatchSurface, type WatchMode } from '../../../features/chat-run/index.js';
+import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
 const name = 'om_media_trash';
 type TrashCall = Pick<Parameters<NonNullable<StudioApiPort['tool']>>[0], 'runId' | 'frontendSessionId' | 'watchToken'>;
@@ -15,7 +14,7 @@ function assetId({ input }: { input: unknown }): string | undefined {
 }
 
 /** The Jini controller awaits the existing server-owned approval before reporting a move to Trash. */
-export function useMediaTrash(required: MediaLibraryProps & { rows: Map<string, MediaItem> }) {
+export function useMediaTrash(required: { api: StudioApiPort; runtime: StudioRuntime; watch?: WatchMode; rows: Map<string, MediaItem> }) {
   const { api, runtime, watch, rows } = required;
   const pending = useRef<Pending | null>(null);
   const root = useRef<HTMLElement | null>(null);
@@ -52,15 +51,17 @@ export function useMediaTrash(required: MediaLibraryProps & { rows: Map<string, 
       return;
     }
     if (state.status === 'pending') {
-      if (!watched && state.cardId) {
-        const found = await api.approvalCard?.({ cardId: state.cardId });
-        if (found?.ok && found.value.operationId === current.id) setManualCard(found.value);
-      }
+      if (!watched && state.cardId) await showManualCard({ cardId: state.cardId, operationId: current.id });
       return;
     }
     const completed = state.status === 'completed';
     settle({ current, completed });
     if (watched) watch?.decided({ operationId: current.id, status: completed ? 'Applied' : '' });
+  }
+
+  async function showManualCard({ cardId, operationId }: { cardId: string; operationId: string }) {
+    const found = await api.approvalCard?.({ cardId });
+    if (found?.ok && found.value.operationId === operationId && pending.current?.id === operationId) setManualCard(found.value);
   }
 
   async function request(input: { current: Pending; continuation?: TrashCall }) {

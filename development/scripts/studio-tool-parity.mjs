@@ -7,7 +7,7 @@ import ts from 'typescript';
 const adapter = 'apps/studio/src/shared/api/http.ts';
 const writes = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const ingress = new Set([
-  'POST /api/tools/call', 'POST /api/attachments', 'DELETE /api/attachments', 'POST /api/runs',
+  'POST /api/tools/call', 'POST /api/attachments', 'DELETE /api/attachments', 'POST /api/media/upload', 'POST /api/runs',
   'POST /api/runs/:id/surfaces', 'POST /api/safety/approvals/:id/answer',
   'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
 ]);

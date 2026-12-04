@@ -81,12 +81,12 @@ export async function perform({ ctx, step: raw }) {
   const step = substitute({ value: raw, lookup: ({ key }) => valueOf({ ctx, key }) });
   /** @type {import('playwright-core').Page} */
   const page = ctx.session.page;
-  const target = step.target && locate({ page, target: step.target });
+  const target = step.target ? locate({ page, target: step.target }) : undefined;
   switch (step.do) {
     case 'prompt': return prompt({ ctx, step });
     case 'click': return target.click();
     case 'visible': return target.waitFor();
-    case 'decodeImage': return target.evaluate(async image => { await image.decode(); });
+    case 'decodeImage': return target.evaluate(/** @param {HTMLImageElement} image */ async image => { await image.decode(); });
     case 'playVideo': return playVideo({ target });
     case 'checked': return until({ check: async () => (await target.getAttribute('aria-checked')) === String(step.value), label: 'toggle state' });
     case 'fill': return target.fill(step.value);
@@ -110,13 +110,14 @@ export async function perform({ ctx, step: raw }) {
   }
 }
 
+/** @param {{ target: import('playwright-core').Locator }} required */
 async function playVideo({ target }) {
-  await target.evaluate(video => {
+  await target.evaluate(/** @param {HTMLVideoElement} video */ video => {
     video.muted = true;
     void video.play().catch(() => {});
   });
-  await until({ check: () => target.evaluate(video => video.currentTime > 0 && video.videoWidth > 0 && !video.error), label: 'MP4 playback advances in the lightbox' });
-  await target.evaluate(video => video.pause());
+  await until({ check: () => target.evaluate(/** @param {HTMLVideoElement} video */ video => video.currentTime > 0 && video.videoWidth > 0 && !video.error), label: 'MP4 playback advances in the lightbox' });
+  await target.evaluate(/** @param {HTMLVideoElement} video */ video => video.pause());
 }
 
 async function restart({ ctx }) {

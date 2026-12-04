@@ -91,8 +91,11 @@ export function mailFixture(required: { provider: (required: Pick<Parameters<typ
       resendPolicy: () => "never", nowIso: () => new Date(state.now).toISOString(),
       limiter: createMailLaneLimiter({ limit: required.limit ?? { perSecond: 100, burst: 100 } }, { now: () => state.now }) });
   const mailer = wrapMailerWithPurposeGate({ inner: createPolicyMailer({ inner, policy }), mode: "production", readiness: { isReady: () => state.ready } });
-  const ingest = createMailFeedbackIngest({ parserFor: input => input.providerId === provider.id ? provider.feedback : undefined,
+  const feedbackIngest = createMailFeedbackIngest({
     secretsFor: async () => ["whsec_c3ludGhldGlj"], inbox, suppression }, { now: () => state.now });
+  const ingest = { handle(input: Parameters<typeof feedbackIngest.handle>[0]) {
+    return feedbackIngest.handle({ ...input, parser: input.providerId === provider.id ? provider.feedback : undefined });
+  } };
   return { mailer, inner, requests, state, rows, suppression, ingest, registry, provider };
 }
 /** Exact RFC8058 values; footer destination is supplied by the server's unsubscribe endpoint. */

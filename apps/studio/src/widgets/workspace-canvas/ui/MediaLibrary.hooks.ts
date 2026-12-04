@@ -22,7 +22,7 @@ function useMediaFindBar(): ComponentProps<typeof FindBar> {
   const close = t('Clear search');
   const previous = t('Previous');
   const next = t('Next');
-  const inputRef = (node: HTMLInputElement | null) => {
+  const inputRef: NonNullable<ComponentProps<typeof FindBar>['find']['inputRef']> = node => {
     if (!node) return;
     node.placeholder = t('Search by name or description');
     node.dataset.agentElement = 'media-search';
