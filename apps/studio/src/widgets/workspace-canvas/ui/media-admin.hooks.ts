@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useEffect, useMemo } from 'react';
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
 import type { ComponentType, LazyExoticComponent } from 'react';
 import { createAdmin } from '@jini-ai/admin/core/module';
 import { bindReact, useController, type LazyTabView } from '@jini-ai/admin/core/react';
@@ -19,16 +19,15 @@ const { Button, Menu, TextField } = studioAdminKit.components;
 
 function searchSnapshot<T>(required: { snapshot: T; search?: string; rows?: ReadonlyMap<string, MediaItem> }): T {
   const { snapshot, search, rows } = required;
-  if (!snapshot || typeof snapshot !== 'object' || !('query' in snapshot) || !('items' in snapshot) || !search?.trim() || !rows) return snapshot;
-  const library = snapshot as LibraryState;
-  if (!library.items) return snapshot;
+  if (!search?.trim() || !rows || !snapshot || typeof snapshot !== 'object' || !('items' in snapshot) || !Array.isArray(snapshot.items)) return snapshot;
+  const items: NonNullable<LibraryState['items']> = snapshot.items;
   // Include the canonical filename and caption in the matching text without changing the displayed alt.
-  const indexed = library.items.map(item => {
+  const indexed = items.map(item => {
     const record = rows.get(item.id);
     return { ...item, alt: [item.alt, record?.filename, record?.caption].join(' ') };
   });
-  const ids = new Set(queryMedia({ media: indexed, query: { ...library.query, search } }).map(item => item.id));
-  return { ...snapshot, items: library.items.filter(item => ids.has(item.id)) };
+  const ids = new Set(queryMedia({ media: indexed, query: { search } }).map(item => item.id));
+  return { ...snapshot, items: items.filter(item => ids.has(item.id)) };
 }
 
 function useMediaController<C extends ControllerStore<unknown>>(
@@ -84,8 +83,23 @@ function MediaMenu(props: MenuProps) {
 }
 
 const omDetailFields = new Set(['media.editor.title', 'media.editor.alt', 'media.editor.caption', 'media.editor.credit']);
+function MediaTitleField(props: TextFieldProps) {
+  const { disabled, ref } = props;
+  useLayoutEffect(() => {
+    const field = ref && typeof ref === 'object' ? ref.current : null;
+    const dialog = field?.closest('dialog[open]');
+    const doc = field?.ownerDocument;
+    // The review can close before Jini enables the editor fields again.
+    if (disabled || !field || !dialog || !doc) return;
+    if (doc.activeElement === doc.body || doc.activeElement === dialog) field.focus({ preventScroll: true });
+  }, [disabled, ref]);
+  return createElement(TextField, props);
+}
+
 function MediaTextField(props: TextFieldProps) {
   const part = props.attrs?.['data-jini-part'];
+  if (part === 'media.search') return null;
+  if (part === 'media.editor.title') return createElement(MediaTitleField, props);
   if (typeof part === 'string' && part.startsWith('media.editor.') && !omDetailFields.has(part)) return null;
   return createElement(TextField, props);
 }

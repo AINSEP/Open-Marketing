@@ -1,7 +1,7 @@
 import { MEDIA_MAX_UPLOAD_BYTES, sniffContentType } from '@jini-ai/cms/media';
 import type { StagedMediaFile } from '@jini-ai/cms/media';
 import { assertAllowedSniffedContentType } from '@jini-ai/cms/media/site/upload-content-type';
-import { addonAttachmentNameSchema, chatImageMaxBytes } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, ObserverPort, Outcome, Scope } from '@open-marketing/contracts';
 import type { Asset } from './types.js';
 import type { ImageInspectionPort, JiniMediaDependencies } from './ports.js';
@@ -21,7 +21,7 @@ export interface LibraryFileEffects {
 }
 
 /** Owner library bytes share the canonical CMS repo while chat attachments keep their own admission rules. */
-export function createJiniLibraryFiles(required: { scope: Scope; dependencies: JiniMediaDependencies; effects: LibraryFileEffects },
+export function createJiniLibraryFiles(required: { scope: Scope; dependencies: JiniMediaDependencies; effects: LibraryFileEffects; inspection: ImageInspectionPort },
   optional?: { observer?: ObserverPort }) {
   const { dependencies: deps, scope, effects } = required;
   const media = createJiniMediaAdapter({ scope, dependencies: deps }, optional);
@@ -29,7 +29,7 @@ export function createJiniLibraryFiles(required: { scope: Scope; dependencies: J
     async uploadLibraryFile(input: { context: CallContext; bytes: Uint8Array; filename: string; alt?: string }, options?: CallOptions): Promise<Outcome<Asset>> {
       const context = checkContext({ context: input.context, scope, options });
       if (!context.ok) return context;
-      if (!addonAttachmentNameSchema.safeParse(input.filename).success) return fail<never>({ code: 'invalid_input', message: 'Invalid filename' });
+      if (!addonAttachmentRefSchema.shape.name.safeParse(input.filename).success) return fail<never>({ code: 'invalid_input', message: 'Invalid filename' });
       return boundary({ context: input.context, operation: 'media.library.upload', run: async () => {
         const contentType = assertAllowedSniffedContentType({ bytes: input.bytes });
         const video = contentType.startsWith('video/');

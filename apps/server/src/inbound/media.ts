@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { MEDIA_MAX_UPLOAD_BYTES, decideMediaOriginalReply, inlineOriginalType } from '@jini-ai/cms/media';
 import { parseRangeHeader } from '@jini-ai/http-kit/range';
-import { addonAttachmentNameSchema, chatImageMaxBytes, mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary, toolResultSchema } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, chatImageMaxBytes, mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary, toolResultSchema } from '@open-marketing/contracts';
 import type { CallContext, IdPort, MediaItem, Outcome } from '@open-marketing/contracts';
 import type { Asset, MediaLibrary, createJiniLibraryFiles } from '@open-marketing/media-library';
 import { localFailure } from '../composition/local-auth.js';
@@ -41,7 +41,7 @@ export async function listOwnerMedia(required: MediaInput): Promise<HttpResponse
 }
 const base64Limit = 4 * Math.ceil(MEDIA_MAX_UPLOAD_BYTES / 3);
 export const libraryUploadBodyLimit = base64Limit + 32768;
-const uploadSchema = z.strictObject({ filename: addonAttachmentNameSchema,
+const uploadSchema = z.strictObject({ filename: addonAttachmentRefSchema.shape.name,
     alt: mediaDetailsSchema.shape.alt.optional(), dataBase64: z.string().min(4).max(base64Limit)
         .refine(value => value.length % 4 === 0 && !/[^A-Za-z0-9+/=]/.test(value)) });
 

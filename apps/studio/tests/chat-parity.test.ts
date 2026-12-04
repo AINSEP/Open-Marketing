@@ -966,7 +966,7 @@ it('counts queued images and documents until cancellation or run acceptance and 
     drop({ files: files.slice(4) });
     expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(5);
-    await user.click(within(queued).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(queued).getByRole('button', { name: 'Remove queued message' }));
     drop({ files: batch });
     expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(5);
     await send({ text: 'Queue replacement files' });

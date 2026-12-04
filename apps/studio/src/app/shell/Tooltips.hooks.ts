@@ -74,13 +74,8 @@ function clearTooltip(required: { element: HTMLElement }): void {
 
 function refreshTooltip(required: { element: HTMLElement; attribute: string | null }): void {
   const title = required.element.getAttribute('title');
-  // TooltipLayer lifts the title while a bubble is open. Clearing here would strand that bubble: it finds its target by this class.
-  if (required.element.hasAttribute('data-jini-tooltip-native-title')) return;
-  if (required.attribute === 'title' && !title) {
-    required.element.classList.remove('jini-tooltip');
-    delete required.element.dataset.tooltip;
-    return;
-  }
+  // TooltipLayer temporarily removes the native title and uses data-tooltip to identify the target on pointer exit.
+  if (required.attribute === 'title' && !title) return;
   if (required.attribute === 'title' && title && required.element.dataset.tooltip !== title) required.element.dataset.tooltip = title;
   decorateTooltip({ element: required.element });
 }

@@ -161,21 +161,24 @@ export function createWatchMode(required: {
     input.surface = await open(input);
     if (!input.surface || !await until(input, { ready: () => input.surface?.inspect({ call: input.call, projected: true }) !== undefined })) return 'unsent';
     if (!matches(input, { projected: true })) return 'unsent';
-    input.surface?.prepare?.();
+    input.surface.prepare?.();
     await fill(input);
-    const asset = assetSchema.safeParse(input.call.input);
-    const preview = asset.success && mediaCard({ id: asset.data.assetId })?.querySelector('[data-jini-part="media.preview"]');
-    const handle = preview ? preview.getAttribute('data-agent-element') : undefined;
-    if (handle && live(input) && onView(input)) await point({ handle });
+    await pointAtMedia(input);
     return await until(input, { ready: () => matches(input), attempts: 5 }) ? 'ready' : 'unsent';
   }
+  async function pointAtMedia(input: Sequence): Promise<void> {
+    const asset = assetSchema.safeParse(input.call.input);
+    const preview = asset.success && mediaCard({ id: asset.data.assetId })?.querySelector('[data-jini-part="media.preview"]');
+    const handle = preview && preview.getAttribute('data-agent-element');
+    if (handle && live(input) && onView(input)) await point({ handle });
+  }
   function mediaCard({ id }: { id: string }): HTMLElement | undefined {
-    return [...root.querySelectorAll<HTMLElement>('[data-jini-part="media.card"][data-media-id]')]
+    return Array.from(root.querySelectorAll<HTMLElement>('[data-jini-part="media.card"][data-media-id]'))
       .find(card => card.dataset.mediaId === id && !card.closest('[hidden]'));
   }
   async function submitControl(input: Sequence): Promise<HTMLButtonElement | undefined> {
     if (input.call.name === 'om_brand_save_draft') {
-      const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-watch-submit="brand"]:not(:disabled)')].filter(button => !button.closest('[hidden]'));
+      const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-watch-submit="brand"]:not(:disabled)')).filter(button => !button.closest('[hidden]'));
       return buttons.length === 1 ? buttons[0] : undefined;
     }
     const card = mediaCard({ id: assetSchema.parse(input.call.input).assetId });

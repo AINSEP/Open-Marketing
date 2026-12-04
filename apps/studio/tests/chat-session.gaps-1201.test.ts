@@ -276,7 +276,7 @@ it('removes a cancelled queued draft and sends the replacement once after comple
     await submitDraft({ text: 'Discard this draft', user });
     const queued = await screen.findByTestId('chat-pane-queued');
     expect(queued.textContent).toContain('Discard this draft');
-    await user.click(within(queued).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(queued).getByRole('button', { name: 'Remove queued message' }));
     expect(screen.queryByTestId('chat-pane-queued')).toBeNull();
     await submitDraft({ text: 'Send this replacement', user });
     expect((await screen.findByTestId('chat-pane-queued')).textContent).toContain('Send this replacement');

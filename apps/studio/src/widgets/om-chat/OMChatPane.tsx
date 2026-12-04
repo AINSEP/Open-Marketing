@@ -51,7 +51,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   return <>
     <ChatFab {...chat.fab} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label={t('Assistant')} tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
-      {chat.mountPane && <JiniChatProvider i18n={{ t, locale }} transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
+      {chat.mountPane && chat.pane.transport && <JiniChatProvider i18n={{ t, locale }} transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
           <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
             emptyState={<div className="jini-assistant-empty-state" role="status"><p>{t('Hello! Ask me to help with your marketing.')}</p></div>}
             header={props.open ? <DockControls chat={chat} /> : <></>}
