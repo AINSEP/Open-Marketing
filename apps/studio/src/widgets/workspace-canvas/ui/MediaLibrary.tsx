@@ -1,13 +1,14 @@
-import { Suspense } from 'react';
+import { Suspense, useState } from 'react';
 import { AdminKitProvider } from '@jini-ai/admin/react/kit';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { FindBar } from '@jini-ai/ui/find-bar';
-import '@jini-ai/ui/styles/lightbox.css';
+import { Button, IconButton } from '@jini-ai/ui-kit/react';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { PageTabs } from '../../../shared/ui/index.js';
 import { attachVideoPoster, useMediaLibrary, type MediaLibraryProps } from './MediaLibrary.hooks.js';
 import { MediaProvider, MediaQueryContext, MediaTab, mediaAdminKit, trashPermissions } from './media-admin.hooks.js';
+import { mediaFileAccept, type MediaUploadModel } from './media-upload.hooks.js';
 import './media-library.css';
 
 export function MediaLibrary(props: MediaLibraryProps) {
@@ -16,16 +17,30 @@ export function MediaLibrary(props: MediaLibraryProps) {
 
 function MediaLibraryContent(props: MediaLibraryProps) {
   const t = useT();
-  const { admin, rows, review, findBar, libraryPermissions } = useMediaLibrary(props);
+  const { admin, rows, review, findBar, libraryPermissions, upload } = useMediaLibrary(props);
   const search = findBar.find.query;
+  const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
+  const refresh = t('Refresh');
+  const refreshAttrs = { title: refresh, 'data-agent-element': 'media-refresh' };
   return <section ref={review.root} className="media-library" aria-label={t('Media library')} onLoadStartCapture={attachVideoPoster}>
     <div className="media-toolbar">
-      <div className="media-search">
+      <div className="media-search" data-has-query={Boolean(search)}>
         <span className="media-search-icon" aria-hidden="true"><RemixIcon name="search-line" size={16} /></span>
         <FindBar {...findBar} />
       </div>
-      <button type="button" onClick={review.refresh} data-agent-element="media-refresh">{t('Refresh')}</button>
+      <div className="media-sort" ref={setSortTarget} />
+      <IconButton variant="secondary" label={refresh} attrs={refreshAttrs} onPress={review.refresh}>
+        <RemixIcon name="refresh-line" size={16} />
+      </IconButton>
+      {upload.available && <div className="media-upload-control">
+        <input ref={upload.inputRef} type="file" hidden multiple accept={mediaFileAccept} aria-label={t('Upload media')}
+          data-jini-part="media.upload.file" data-agent-element="media-upload-file" onClick={upload.onInputClick} onChange={upload.onInputChange} />
+        <Button variant="primary" pending={upload.busy} onPress={upload.press} attrs={{ 'data-jini-part': 'media.upload.button', 'data-agent-element': 'media-upload-submit' }}>
+          <RemixIcon name="upload-2-line" size={16} /> {t('Upload media')}
+        </Button>
+      </div>}
     </div>
+    {upload.available && <UploadFeedback upload={upload} />}
     {review.error && <p role="alert">{t(review.error)}</p>}
     {review.card && <section className="canvas-card">
       {review.item && <p>{review.item.title}</p>}
@@ -37,22 +52,43 @@ function MediaLibraryContent(props: MediaLibraryProps) {
       <MediaProvider admin={admin}>
         <PageTabs page="media-library" tabs={[
           { id: 'library', label: t('Library'), icon: <RemixIcon name="image-line" />, content:
-            <MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} /> },
+            <MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} sortTarget={sortTarget} upload={upload} /> },
           { id: 'trash', label: t('Trash'), icon: <RemixIcon name="delete-bin-line" />, content:
-            <MediaPanel status="trashed" rows={rows} search={search} permissions={trashPermissions} /> },
+            <MediaPanel status="trashed" rows={rows} search={search} permissions={trashPermissions} sortTarget={sortTarget} /> },
         ]} />
       </MediaProvider>
     </AdminKitProvider>
   </section>;
 }
 
-function MediaPanel({ status, rows, search, permissions }: {
+function UploadFeedback({ upload }: { upload: MediaUploadModel }) {
+  const t = useT();
+  const cancel = t('Cancel');
+  const cancelAttrs = { title: cancel, 'data-jini-part': 'media.upload.clear' };
+  return <div className="media-upload-feedback">
+    {upload.selected && <div className="media-selection">
+      <p role="status">{upload.selected}</p>
+      <IconButton variant="ghost" label={cancel} attrs={cancelAttrs} disabled={upload.busy} onPress={upload.clear}>
+        <RemixIcon name="close-line" size={16} />
+      </IconButton>
+    </div>}
+    {upload.uploaded && <p role="status">{t('Uploaded')}</p>}
+    {upload.error && <p role="alert">{upload.error}</p>}
+  </div>;
+}
+
+function MediaPanel({ status, rows, search, permissions, sortTarget, upload }: {
   status: 'active' | 'trashed'; rows: ReturnType<typeof useMediaLibrary>['rows']; search: string; permissions: readonly string[];
+  sortTarget: HTMLDivElement | null; upload?: MediaUploadModel;
 }) {
   const t = useT();
-  return <MediaQueryContext.Provider value={{ search, status, rows }}>
-    <Suspense fallback={<p role="status">{t('Loading media…')}</p>}>
-      <MediaTab params={{ filter: 'all' }} permissions={permissions} />
-    </Suspense>
+  const drop = upload?.available ? upload : undefined;
+  return <MediaQueryContext.Provider value={{ search, status, rows, sortTarget }}>
+    <div className="media-drop-area" data-drag-over={drop?.dragOver} onDragEnter={drop?.onZoneDragEnter}
+      onDragOver={drop?.onZoneDragOver} onDragLeave={drop?.onZoneDragLeave} onDrop={drop?.onZoneDrop}>
+      <Suspense fallback={<p role="status">{t('Loading media…')}</p>}>
+        <MediaTab params={{ filter: 'all' }} permissions={permissions} />
+      </Suspense>
+    </div>
   </MediaQueryContext.Provider>;
 }
