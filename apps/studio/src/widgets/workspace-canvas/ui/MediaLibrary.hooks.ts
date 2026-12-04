@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { useFileDropzone, useI18n } from '@jini-ai/ui';
 import { useLightbox } from '@jini-ai/ui/admin-widgets';
+import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import type { ConfirmationCard, MediaDetails, MediaItem, Outcome } from '@open-marketing/contracts';
 import { useWatchSurface, type WatchMode } from '../../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { useModalDialog } from '../../../shared/ui/index.js';
 
 type Copy = Pick<ReturnType<typeof useI18n>, "locale" | "t">;
 type MediaApi = NonNullable<StudioApiPort['media']>;
@@ -101,7 +101,8 @@ function useMediaEditor(required: MediaLibraryProps & { write: ReturnType<typeof
     if (!item) return;
     void required.write({ message: 'Details saved.', run: () => required.api.media.saveDetails({ id: item.id, details }) }).then(saved => { if (saved) close(); });
   };
-  return { item, details, open, close, change, submit, dialog: useModalDialog({ open: item !== null, close }) };
+  const dialog = useNativeDialog({ open: item !== null, title: '', className: 'media-dialog', onClose: close });
+  return { item, details, open, close, change, submit, dialog };
 }
 
 /** Sequential uploads through the chat attachment route; the first refusal stops the batch. */

@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { I18nProvider } from '@jini-ai/ui';
 import { supportedLocales } from '@open-marketing/contracts';
 import { createElement } from 'react';
@@ -10,6 +10,7 @@ import { chatRunDictionaries } from '../src/features/chat-run/index.js';
 import { omChatDictionaries, OMChatPane } from '../src/widgets/om-chat/index.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { testStudio } from './support/studio.js';
+import { renderWithStudioUi as render } from './support/render.js';
 
 afterEach(() => {
   cleanup();

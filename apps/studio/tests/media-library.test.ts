@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { executePageCapability } from '@jini-ai/agentic';
 import type { MediaItem, ToolCall } from '@open-marketing/contracts';
 import { MediaLibrary } from '../src/widgets/workspace-canvas/ui/MediaLibrary.js';
@@ -10,6 +10,7 @@ import type { MediaLibraryProps } from '../src/widgets/workspace-canvas/ui/Media
 import { createHttpStudioApi, createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
 import { Shell } from '../src/app/shell/Shell.js';
 import { stubStudioDialogs, testStudio } from './support/studio.js';
+import { renderWithStudioUi as render } from './support/render.js';
 import { createChatSession, createStudioPageDriver, createWatchMode } from '../src/features/chat-run/index.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -147,13 +148,22 @@ it.each(['purge', 'edit'] as const)('renders one exact media %s review above ope
     opener.focus(); fireEvent.click(opener);
     if (kind === 'edit') {
       const title = control({ name: 'media-edit-title' });
+      expect(title.closest('dialog')?.getAttribute('data-agent-selection-id')).toBe('a');
+      expect(document.activeElement).toBe(title);
       title.focus(); fireEvent.change(title, { target: { value: 'Keep the draft' } });
       fireEvent.click(control({ name: 'media-edit-save' }));
     }
     const review = await screen.findByRole('dialog', { name: kind === 'purge' ? 'Confirm destructive action' : 'Review tool call' });
-    expect(review.contains(document.activeElement)).toBe(true);
+    const cancel = within(review).getByRole('button', { name: 'Cancel' });
+    expect(document.activeElement).toBe(cancel);
+    const escape = new Event('cancel', { cancelable: true });
+    fireEvent(review, escape);
+    fireEvent.click(review);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(review.hasAttribute('open')).toBe(true);
+    expect(denied).toBe(false);
     expect(calls).toEqual([expect.objectContaining({ name: kind === 'purge' ? 'om_media_purge' : 'om_media_update_details', input: expect.objectContaining({ assetId: 'a' }) })]);
-    fireEvent.click(within(review).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(cancel);
     await waitFor(() => expect(denied).toBe(true));
     await act(async () => { studio.timer.advance({ ms: 1000 }); });
     await waitFor(() => expect(review.hasAttribute('open')).toBe(false));

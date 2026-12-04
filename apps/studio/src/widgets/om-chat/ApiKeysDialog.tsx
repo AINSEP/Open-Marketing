@@ -1,10 +1,11 @@
 import { Notice, RemixIcon, SettingsDialogShell, useT } from '@jini-ai/ui';
+import { Button } from '@jini-ai/ui-kit/react';
 import type { CredentialCard } from '@open-marketing/contracts';
 import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
-import { CredentialField } from '../../shared/integrations/CredentialField.js';
-import type { CredentialFieldProps } from '../../shared/integrations/CredentialField.js';
-import { useApiKeysDialog, useKeyForm, useOAuthClientForm } from './ApiKeysDialog.hooks.js';
+import { CredentialFields } from '../../shared/integrations/CredentialFields.js';
+import { cardFields, submitOAuthClient } from '../../shared/integrations/credential-form.js';
+import { useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
 import type { KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
 import { usesCredentialConnection } from './api-keys.rules.js';
 import type { KeyCard, KeysRow } from './api-keys.rules.js';
@@ -15,10 +16,10 @@ type FormProps = Omit<RowProps, 'row'> & { row: KeyCard };
 export function ApiKeysDialog(props: KeysHost & { close(): void }) {
   const t = useT();
   const dialog = useApiKeysDialog(props);
-  return <dialog className="om-keys-dialog" data-agent-private="true" ref={dialog.ref} aria-labelledby={dialog.titleId} onCancel={dialog.cancel} onKeyDown={dialog.keyDown}>
+  return <dialog {...dialog.props} data-agent-private="true" onKeyDown={dialog.keyDown}>
     <SettingsDialogShell presentation="inline" fullscreenEnabled={false} defaultSidebarCollapsed className="jini-tabbed-dialog--inline"
       dialogAriaLabelledBy={dialog.titleId} labels={{ kicker: '' }}
-      chromeExtra={<button type="button" className="jini-tabbed-dialog-chrome-btn" onClick={props.close} aria-label={t('Close API keys')}><RemixIcon name="close-line" size={18} /></button>}
+      chromeExtra={<button type="button" className="jini-tabbed-dialog-chrome-btn" onClick={props.close} aria-label={t('Close API keys')} data-jini-autofocus><RemixIcon name="close-line" size={18} /></button>}
       tabs={[{ id: 'api-keys', label: t('API keys'), panel: <div className="om-keys-content">
         {dialog.message && <p role="status">{t(dialog.message)}</p>}
         <ul>{dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}</ul>
@@ -57,17 +58,13 @@ function KeyForm(props: FormProps) {
     <p className="om-keys-status"><KeyStatus saved={saved} /> <CardHelp card={card} /></p>
     <form onSubmit={form.submit} data-private="true" data-agent-private="true">
       <fieldset disabled={form.busy || !form.fields.length || !card.actionSupported}>
-        {form.fields.map(renderField.bind(null, { onBlur: card.saveKind === 'api-key' && !card.tokenPattern ? form.checkFormat : undefined }))}
+        <CredentialFields fields={form.fields} masked onBlur={card.saveKind === 'api-key' && !card.tokenPattern ? form.checkFormat : undefined} />
         {form.warning && <p role="status">{t('Double-check the API key format.')}</p>}
-        <button type="submit" className="primary-button">{t('Save')}</button>
+        <Button type="submit" className="primary-button" agentHandle={false}>{t('Save')}</Button>
       </fieldset>
     </form>
     {form.outcome && <Notice outcome={{ ...form.outcome, message: t(form.outcome.message) }} />}
   </section>;
-}
-
-function renderField({ onBlur }: Pick<CredentialFieldProps, 'onBlur'>, field: CredentialFieldProps['field']) {
-  return <CredentialField key={field.id} field={field} masked onBlur={onBlur} />;
 }
 
 function OAuthActions(props: RowProps) {
@@ -101,12 +98,11 @@ function OAuthSection(props: RowProps & { oauth?: KeyCard; client?: KeyCard }) {
 
 function OAuthClientForm(props: { card: CredentialCard; busy: boolean; saveClient: ReturnType<typeof usePluginOAuth>['saveClient'] }) {
   const t = useT();
-  const form = useOAuthClientForm(props);
-  return <form onSubmit={form.submit} data-private="true" data-agent-private="true">
+  return <form onSubmit={submitOAuthClient(props)} data-private="true" data-agent-private="true">
     <p className="om-keys-status"><KeyStatus saved={false} /> <CardHelp card={props.card} /></p>
     <fieldset disabled={props.busy}>
-      {form.fields.map(renderField.bind(null, {}))}
-      <button type="submit" className="primary-button">{t('Save')}</button>
+      <CredentialFields fields={cardFields({ ...props, prefix: 'api-keys-' })} masked />
+      <Button type="submit" className="primary-button" agentHandle={false}>{t('Save')}</Button>
     </fieldset>
   </form>;
 }

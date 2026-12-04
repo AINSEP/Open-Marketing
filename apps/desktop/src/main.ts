@@ -4,6 +4,8 @@ import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
+import { claimSingleInstanceLock } from "@jini-ai/desktop-host";
+import { decideBeforeQuit } from "@jini-ai/desktop-host/shutdown";
 import type { Outcome } from "@open-marketing/contracts";
 import { composeDesktop, packagedEnv, type createDesktopApp } from "./composition/index.js";
 import { initialWindowBounds } from "./electron-host.js";
@@ -14,6 +16,7 @@ const localServerPort = 43120;
 let desktop: ReturnType<typeof createDesktopApp> | undefined;
 let quitting: Promise<void> | undefined;
 let finished = false;
+let primaryWindow: BrowserWindow | undefined;
 
 function showError(required: { message: string }): void {
  dialog.showErrorBox("Open Marketing desktop", required.message);
@@ -29,7 +32,13 @@ async function quit(): Promise<void> {
 
 function requestQuit(): void {
  // Assign the shared promise before destroying windows can reenter through Electron events.
- quitting ??= Promise.resolve().then(quit);
+ if (!finished) quitting ??= Promise.resolve().then(quit);
+}
+
+function focusPrimaryWindow(): void {
+ if (!primaryWindow || primaryWindow.isDestroyed()) return;
+ if (primaryWindow.isMinimized()) primaryWindow.restore();
+ primaryWindow.focus();
 }
 
 /** Probe the fixed loopback port before spawning; report collisions without changing origin.
@@ -68,7 +77,7 @@ async function start(): Promise<void> {
  // Chromium installs its own SIGTERM/SIGINT/SIGHUP handlers during startup, replacing any set earlier; its
  // quit path left the process alive 15-45s after cleanup finished. Registering after ready puts Node's in place.
  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, requestQuit);
- if (quitting) return;
+ if (quitting || finished) return;
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }) } : process.env;
  const composed = composeDesktop({
   env,
@@ -86,6 +95,7 @@ async function start(): Promise<void> {
    createSession: required => session.fromPartition(required.partition, { cache: false }),
    createWindow: required => {
     const window = new BrowserWindow({ ...required, ...initialWindowBounds({ workArea: screen.getPrimaryDisplay().workArea }) });
+    primaryWindow = window;
     window.once("closed", requestQuit); // the Studio window owns the app: open browser windows never keep it alive
     return window;
    },
@@ -102,13 +112,24 @@ async function start(): Promise<void> {
   const available = await checkLocalPort();
   if (!available.ok) { showError({ message: available.error.message }); requestQuit(); return; }
  }
- if (quitting) return;
+ if (quitting || finished) return;
  desktop = composed.value;
  const result = await desktop.start();
  if (!result.ok) { showError({ message: result.error.message }); requestQuit(); }
 }
 
 // Electron event wrappers retain the foreign event ABI; lifecycle logic stays above.
-app.on("before-quit", event => { if (!finished) { event.preventDefault(); requestQuit(); } });
-app.on("window-all-closed", requestQuit);
-void start();
+if (claimSingleInstanceLock({ app: {
+ requestSingleInstanceLock: () => app.requestSingleInstanceLock(),
+ quit: () => app.quit(),
+ onSecondInstance: ({ listener }) => { app.on("second-instance", listener); },
+}, onSecondInstance: focusPrimaryWindow })) {
+ app.on("before-quit", event => {
+  const action = decideBeforeQuit({ phase: finished ? "drained" : quitting ? "draining" : "idle", nothingToDrain: desktop === undefined });
+  if (action === "proceed") { finished = true; return; }
+  event.preventDefault();
+  if (action === "drain") requestQuit();
+ });
+ app.on("window-all-closed", requestQuit);
+ void start();
+}

@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { BrowserWindow, BrowserWindowConstructorOptions, Display, Rectangle, Screen, Session, WebContents } from "electron";
 import { expect, it, vi } from "vitest";
-import { centeredWindowBounds, createElectronHost, initialWindowBounds, intersectsWorkArea } from "../src/electron-host.js";
+import { centeredWindowBounds, createElectronHost, initialWindowBounds } from "../src/electron-host.js";
 
 const success = { ok: true, value: undefined };
 const opening = { studioUrl: "http://127.0.0.1:43210/studio" } as const;
@@ -99,7 +99,7 @@ it.each([
  expect(callback).toHaveBeenCalledExactlyOnceWith({ cancel: denied });
  for (const event of ["will-navigate", "will-redirect", "will-frame-navigate"]) {
   const preventDefault = vi.fn();
-  adapter.contents.emit(event, { url, preventDefault }, url);
+  adapter.contents.emit(event, { url, preventDefault });
   expect(preventDefault).toHaveBeenCalledTimes(Number(denied));
  }
 });
@@ -213,8 +213,10 @@ it.each([
  { workAreas: [retinaWorkArea, leftWorkArea], bounds: { x: 1440, y: 100, width: 800, height: 600 }, visible: false },
  { workAreas: [retinaWorkArea, leftWorkArea], bounds: { x: 0, y: 900, width: 800, height: 600 }, visible: false },
  { workAreas: [{ x: 0, y: 25, width: 1440, height: 0 }], bounds: { x: 0, y: 0, width: 800, height: 600 }, visible: false },
-])("checks positive overlap against every DIP work area: %j", ({ bounds, workAreas, visible }) => {
- expect(intersectsWorkArea({ bounds, workAreas })).toBe(visible);
+])("checks one-DIP overlap against every work area: %j", async ({ bounds, workAreas, visible }) => {
+ const adapter = fixture({ bounds, workAreas });
+ expect(await adapter.host.open(opening)).toEqual(success);
+ expect(adapter.window.setBounds).toHaveBeenCalledTimes(visible ? 0 : 1);
 });
 
 it.each([

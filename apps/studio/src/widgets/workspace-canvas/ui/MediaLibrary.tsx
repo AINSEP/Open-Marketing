@@ -1,6 +1,5 @@
 import { useT } from '@jini-ai/ui';
 import { agentHandleSegment } from '@jini-ai/core/agent-handles';
-import type { ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { Lightbox } from '@jini-ai/ui/admin-widgets';
 import '@jini-ai/ui/styles/lightbox.css';
@@ -8,7 +7,6 @@ import { ApprovalCard } from '../../../features/approve/index.js';
 import { PageTabs } from '../../../shared/ui/index.js';
 import { useMediaLibrary, useLocalizedMediaLightbox } from './MediaLibrary.hooks.js';
 import type { MediaLibraryModel, MediaLibraryProps, MediaRow } from './MediaLibrary.hooks.js';
-import type { useModalDialog } from '../../../shared/ui/index.js';
 import './media-library.css';
 
 /** Browse, view, upload, edit, trash and restore the workspace's images. */
@@ -82,18 +80,13 @@ function MediaViewer({ page }: { page: MediaLibraryModel }) {
     {row && <img src={row.url} alt={row.item.alt} />}
   </Lightbox>;
 }
-function MediaDialog({ title, dialog, children, selectionId }: { title: string; dialog: ReturnType<typeof useModalDialog>; children: ReactNode; selectionId?: string }) {
-  return <dialog ref={dialog.ref} className="media-dialog" aria-label={title} onCancel={dialog.cancel} data-agent-selection={selectionId ? 'dialog' : undefined} data-agent-selection-id={selectionId}>
-    <h2>{title}</h2>
-    {children}
-  </dialog>;
-}
 function MediaEditor({ page }: { page: MediaLibraryModel }) {
   const t = useT();
   const { editor } = page;
-  return <MediaDialog title={t("Edit details")} dialog={editor.dialog} selectionId={editor.item?.id}>
+  return <dialog {...editor.dialog.props} data-agent-selection={editor.item ? 'dialog' : undefined} data-agent-selection-id={editor.item?.id}>
+    <h2 id={editor.dialog.titleId}>{t("Edit details")}</h2>
     <form className="media-form" onSubmit={editor.submit}>
-      <label>{t("Title")}<input name="title" required value={editor.details.title} onChange={editor.change} data-agent-element="media-edit-title" /></label>
+      <label>{t("Title")}<input name="title" required value={editor.details.title} onChange={editor.change} data-agent-element="media-edit-title" data-jini-autofocus /></label>
       <label>{t("Alt text")}<input name="alt" value={editor.details.alt} onChange={editor.change} data-agent-element="media-edit-alt" /></label>
       <label>{t("Caption")}<textarea name="caption" rows={3} value={editor.details.caption} onChange={editor.change} data-agent-element="media-edit-caption" /></label>
       <label>{t("Credit")}<input name="credit" value={editor.details.credit} onChange={editor.change} data-agent-element="media-edit-credit" /></label>
@@ -104,5 +97,5 @@ function MediaEditor({ page }: { page: MediaLibraryModel }) {
         <button type="submit" disabled={page.busy} data-agent-element="media-edit-save">{t("Save")}</button>
       </div>
     </form>
-  </MediaDialog>;
+  </dialog>;
 }

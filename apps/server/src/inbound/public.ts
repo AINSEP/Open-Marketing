@@ -91,7 +91,9 @@ async function consentReceipt(required: PublicInput): Promise<HttpResponse> {
     if (!raw.ok) return response({ result: raw });
     const forwarded = ['origin', 'content-type', 'cookie', 'sec-gpc', 'dnt'].flatMap(name => headers[name] === undefined ? [] : [[name, headers[name]] as [string, string]]);
     const request = new Request(new URL(required.request.path, base), { method: 'POST', headers: forwarded, body: new Uint8Array(raw.value) });
-    const result = await handleReceipt({ request, ports: { store: required.consent.store, policy: () => OM_CONSENT_POLICY, ids: required.consent.ids, now: () => required.clock.now({}) } }, { regionMode: 'opt-in', ...(required.consent.limiter ? { allow: () => required.consent.limiter!.allow({ address: required.request.remoteAddress }) } : {}) });
+    const { store, ids, limiter } = required.consent;
+    const result = await handleReceipt({ request, ports: { store, policy: () => OM_CONSENT_POLICY, ids, now: () => required.clock.now({}) } },
+        { regionMode: 'opt-in', allow: limiter && (() => limiter.allow({ address: required.request.remoteAddress })) });
     return { status: result.status, contentType: result.headers.get('content-type') ?? 'application/json', body: await result.text(), headers: { 'cache-control': 'no-store' } };
 }
 let consentClient: Promise<string> | undefined;

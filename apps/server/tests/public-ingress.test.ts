@@ -98,7 +98,7 @@ describe('consent receipt endpoint', () => {
         expect(response).toMatchObject({ status: 400, body: { ok: false, error: { code: 'limit_exceeded' } } });
     });
     it('asks the limiter per remote address and denies when it refuses', async () => {
-        const allow = vi.fn(() => false);
+        const allow = vi.fn(async () => false);
         const s = services({ consent: { store: { save: vi.fn(async () => undefined) }, ids: () => 'id', limiter: { allow } } });
         const response = await call({ s, request: receipt() });
         expect(allow).toHaveBeenCalledWith({ address: '203.0.113.9' });

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { AddonSummary, ToolCall } from '@open-marketing/contracts';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import { Shell } from '../src/app/shell/Shell.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 import { stubStudioDialogs, testStudio } from './support/studio.js';
+import { renderWithStudioUi as render } from './support/render.js';
 
 type Addons = NonNullable<StudioApiPort['addons']>;
 type List = Addons['list'];
@@ -189,6 +190,7 @@ it('P7 stages the ZIP once per intent, preserves the selection on Cancel and ins
     await user.click(panel.getByRole('button', { name: 'Install' }));
     expect(await screen.findByRole('button', { name: 'Allow' })).toBeDefined();
     expect(panel.getByRole('button', { name: 'Install' }).matches(':disabled')).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await act(async () => sample.advance({ ms: 1000 }));
     expect(panel.getByText(/owner.zip · 1 file/)).toBeDefined();

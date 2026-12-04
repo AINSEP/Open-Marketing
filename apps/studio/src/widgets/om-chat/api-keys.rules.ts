@@ -105,7 +105,3 @@ export async function saveKey(required: { api: StudioApiPort; addons: KeysApi; r
   return request.success && (await addons.connect({ request: request.data, signal })).ok;
 }
 
-export function matchesKeyPattern(required: { pattern?: string; token?: string }): boolean {
-  if (!required.pattern) return true;
-  return new RegExp('^(?:' + required.pattern + ')$').test(required.token ?? '');
-}

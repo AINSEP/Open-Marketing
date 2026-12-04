@@ -112,6 +112,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@jini-ai/desktop-host':
+        specifier: 0.7.4
+        version: 0.7.4
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -155,6 +158,9 @@ importers:
       '@jini-ai/diagnostics':
         specifier: 0.7.4
         version: 0.7.4(kysely@0.29.6)(parse5@7.3.0)
+      '@jini-ai/http-kit':
+        specifier: 0.7.4
+        version: 0.7.4
       '@jini-ai/mcp':
         specifier: 0.7.4
         version: 0.7.4(kysely@0.29.6)(react@19.2.0)(zod@4.6.7)
@@ -293,12 +299,18 @@ importers:
       '@jini-ai/platform':
         specifier: 0.7.4
         version: 0.7.4(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(kysely@0.29.6)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/plugins':
+        specifier: 0.7.4
+        version: 0.7.4(kysely@0.29.6)(react@19.2.0)(semver@7.8.5)
       '@jini-ai/protocol':
         specifier: 0.7.4
         version: 0.7.4
       '@jini-ai/ui':
         specifier: 0.7.4
         version: 0.7.4(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-checkbox@1.4.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-label@2.1.17(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-radio-group@1.5.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-select@2.4.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-slot@1.5.0(@types/react@19.2.6)(react@19.2.0))(class-variance-authority@0.7.1)(clsx@2.1.1)(parse5@7.3.0)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(tailwind-merge@2.6.1)
+      '@jini-ai/ui-kit':
+        specifier: 0.7.4
+        version: 0.7.4(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@mcp-ui/client':
         specifier: 7.1.1
         version: 7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -1534,6 +1546,9 @@ packages:
       react-dom:
         optional: true
 
+  '@jini-ai/desktop-host@0.7.4':
+    resolution: {integrity: sha512-Du/Ruk1siANgpPW0T0B2wCnWwNjPBFwXvggfvWhQi22+ihcJlxF0pRRsmRD76ylVCdEKmhYYRTzySEWLidD9XA==}
+
   '@jini-ai/diagnostics@0.7.4':
     resolution: {integrity: sha512-Zc1DeSfYzzubrFuf7emKFp0crCUbwOtvy2RL/ifA+ypldPm4QsRENAPv73/NK0GCiSv7stNNAu4bmEGtwR97jA==}
     peerDependencies:
@@ -1544,6 +1559,9 @@ packages:
         optional: true
       parse5:
         optional: true
+
+  '@jini-ai/http-kit@0.7.4':
+    resolution: {integrity: sha512-b9uBG+RFghANvXr5MxyCYt3ojJoluw9qjYBNcSbOkjlHmrwiAH7q4Bvvd3cdUk/4zKQxHHvLsxdvtHo+vCoRuw==}
 
   '@jini-ai/integrations@0.7.4':
     resolution: {integrity: sha512-/wEro/HnJSLXHoNUT02FapudUJOhmKVHoINgx38fauhYWeojDV37iesOaWqN0gXJ0Ur0MJpuvCaQEueNK+UD8Q==}
@@ -1628,6 +1646,12 @@ packages:
 
   '@jini-ai/protocol@0.7.4':
     resolution: {integrity: sha512-TKLeoygMADVElsibzs4n3ISR7GvU+bQUhsubE2HjIRlEf8ay9CwPit7+iEQkzM2fD0PTxx4kZPamqfhFQx1InA==}
+
+  '@jini-ai/ui-kit@0.7.4':
+    resolution: {integrity: sha512-x9HP3cV+vci3C4LhUV7WB4ugrUhvC3niLtLn+rT1B+SXrpJnwub9MicbSrMTeIKdxDnkuwCeQbgURguv5unJXw==}
+    peerDependencies:
+      react: ^18.3.0 || ^19.0.0
+      react-dom: ^18.3.0 || ^19.0.0
 
   '@jini-ai/ui@0.7.4':
     resolution: {integrity: sha512-+kwOoXIORxh4JyQ9rhFyZI3hqV+eeGpFS4AG7KD9vRoUpWu+bC9M2iAQF3zSBb+wdakLXHBoM9QG/6Qjr9ZeOA==}
@@ -5422,6 +5446,10 @@ snapshots:
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)
 
+  '@jini-ai/desktop-host@0.7.4':
+    dependencies:
+      '@jini-ai/core': 0.7.4
+
   '@jini-ai/diagnostics@0.7.4(kysely@0.29.6)(parse5@7.3.0)':
     dependencies:
       '@jini-ai/core': 0.7.4
@@ -5430,6 +5458,11 @@ snapshots:
     optionalDependencies:
       kysely: 0.29.6
       parse5: 7.3.0
+
+  '@jini-ai/http-kit@0.7.4':
+    dependencies:
+      '@jini-ai/core': 0.7.4
+      '@jini-ai/protocol': 0.7.4
 
   '@jini-ai/integrations@0.7.4(@cfworker/json-schema@4.1.6)(@jini-ai/platform@0.7.4(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(kysely@0.29.6)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0))(better-sqlite3@13.0.3)(kysely@0.29.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3)':
     dependencies:
@@ -5497,6 +5530,12 @@ snapshots:
   '@jini-ai/protocol@0.7.4':
     dependencies:
       zod: 4.6.7
+
+  '@jini-ai/ui-kit@0.7.4(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
+    dependencies:
+      '@jini-ai/core': 0.7.4
+      react: 19.2.0
+      react-dom: 19.2.0(react@19.2.0)
 
   '@jini-ai/ui@0.7.4(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-checkbox@1.4.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-label@2.1.17(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-radio-group@1.5.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-select@2.4.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@radix-ui/react-slot@1.5.0(@types/react@19.2.6)(react@19.2.0))(class-variance-authority@0.7.1)(clsx@2.1.1)(parse5@7.3.0)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(tailwind-merge@2.6.1)':
     dependencies:

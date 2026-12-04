@@ -1,11 +1,12 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AddonSummary, CredentialCard, IntegrationSummary } from '@open-marketing/contracts';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { testStudio } from './support/studio.js';
+import { renderWithStudioUi as render } from './support/render.js';
 
 afterEach(() => {
   cleanup();
@@ -87,6 +88,8 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     expect(input.type).toBe('password');
     const reveal = modal.getByRole('button', { name: 'Show Access key' });
     expect(reveal.parentElement).toBe(input.parentElement);
+    expect(input.hasAttribute('data-agent-private')).toBe(true);
+    expect(reveal.hasAttribute('data-agent-private')).toBe(true);
     fireEvent.click(reveal);
     expect(input.type).toBe('password');
     fireEvent.change(input, { target: { value: 'wrong-format' } });
@@ -134,7 +137,9 @@ it('saves declared plugin fields and uses the existing browser sign-in flow', { 
   const secretCard: CredentialCard = { ...card({ id: pluginId, kind: 'plugin-secret' }), target: 'settings',
     label: 'Partner settings', secretFields: [{ name: 'access', label: 'Partner access key', required: true }] };
   let configured = false;
-  const pluginSecretStatus = vi.fn<typeof addons.pluginSecretStatus>(async () => ({ ok: true, value: { configured } }));
+  const pluginSecretStatus = vi.fn<typeof addons.pluginSecretStatus>(async () => configured
+    ? { ok: false, error: { code: 'unavailable', message: 'fixture-value', retryable: false } }
+    : { ok: true, value: { configured: false } });
   const setPluginSecret = vi.fn<typeof addons.setPluginSecret>(async () => {
     configured = true;
     return { ok: true, value: { configured } };
@@ -154,7 +159,9 @@ it('saves declared plugin fields and uses the existing browser sign-in flow', { 
     const input = await modal.findByLabelText<HTMLInputElement>('Partner access key');
     fireEvent.change(input, { target: { value: 'fixture-value' } });
     fireEvent.click(modal.getByRole('button', { name: 'Save' }));
-    await modal.findByText('Credential saved.');
+    await modal.findByText('Credential saved. Status could not be confirmed.');
+    expect(modal.getByText('Status unavailable')).toBeTruthy();
+    expect(modal.getByRole('region', { name: 'Partner settings' }).outerHTML).not.toContain('fixture-value');
     expect(setPluginSecret).toHaveBeenCalledWith({ request: { pluginId, values: { access: 'fixture-value' } }, signal: expect.any(AbortSignal) });
     expect(pluginSecretStatus).toHaveBeenCalledTimes(2);
     expect(input.value).toBe('');
