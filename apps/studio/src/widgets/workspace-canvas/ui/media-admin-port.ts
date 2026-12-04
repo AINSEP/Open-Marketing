@@ -18,15 +18,17 @@ function adminAsset({ item }: { item: MediaItem }): MediaAsset {
   return { ...item, publicUrl: null, sha256: '', version: 1 };
 }
 
-async function listStatus(required: ListInput): Promise<MediaItem[]> {
+/** The gallery and Overview use the same owner media pages. */
+export async function listMediaStatus(required: ListInput): Promise<MediaItem[]> {
   const items: MediaItem[] = [];
   let cursor: string | undefined;
-  do {
+  for (let index = 0; index < 10; index++) {
     const page = value({ result: await required.api.list({ status: required.status, cursor, signal: required.signal }) });
     items.push(...page.items);
-    cursor = page.cursor ?? undefined;
-  } while (cursor && items.length < 1001);
-  return items;
+    if (!page.cursor) return items;
+    cursor = page.cursor;
+  }
+  throw new Error('Media list exceeds the workspace read limit');
 }
 
 function metadata(required: { item: MediaItem; patch: MediaMetadataPatch }): MediaDetails {
@@ -40,8 +42,8 @@ export function createMediaAdminPort(required: { api: OwnerMediaApi; rows: Map<s
   return {
     async list(_query, options) {
       const [active, trashed] = await Promise.all([
-        listStatus({ api, status: 'active', signal: options?.signal }),
-        listStatus({ api, status: 'trashed', signal: options?.signal }),
+        listMediaStatus({ api, status: 'active', signal: options?.signal }),
+        listMediaStatus({ api, status: 'trashed', signal: options?.signal }),
       ]);
       const items = [...active, ...trashed];
       rows.clear();

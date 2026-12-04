@@ -34,7 +34,7 @@ it("a sample chat requests native navigation and acknowledges only the rendered 
   const host = testStudio();
   try {
     const user = userEvent.setup(); render(createElement(Shell, host.props));
-    await screen.findByRole("heading", { name: "Workspace overview", level: 2 });
+    await screen.findByRole("heading", { name: "What do you want to do?", level: 2 });
     await user.click(screen.getByRole("button", { name: "Open assistant" }));
     await user.type(screen.getByPlaceholderText("Ask the assistant to do something…"), "open campaigns");
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -49,7 +49,7 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
   const host = testStudio();
   try {
     render(createElement(Shell, host.props));
-    await screen.findByRole('heading', { name: 'Workspace overview', level: 2 });
+    await screen.findByRole('heading', { name: 'What do you want to do?', level: 2 });
     fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
     const dock = within(screen.getByRole('complementary', { name: 'Assistant' }));
     fireEvent.click(dock.getByRole('button', { name: 'Choose AI runtime' }));
@@ -212,7 +212,7 @@ it('loads the chosen server conversation into Jini and uses server model choices
   host.props.api.conversation = async input => ({ ok: true, value: { conversation: { conversationId: input.conversationId, title: input.conversationId === 'saved' ? 'Saved chat' : 'Second chat', createdAt: 1000, updatedAt: 1000 }, messages: [{ id: input.conversationId + '-reply', role: 'assistant', text: input.conversationId === 'saved' ? 'Saved answer from the server' : 'Second answer from the server' }], cursor: null } });
   try {
     render(createElement(Shell, host.props));
-    await screen.findByRole('heading', { name: 'Workspace overview', level: 2 });
+    await screen.findByRole('heading', { name: 'What do you want to do?', level: 2 });
     await act(() => host.props.session.refresh());
     fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
     const dock = within(screen.getByRole('complementary', { name: 'Assistant' }));

@@ -10,6 +10,7 @@ import { attachVideoPoster, useMediaLibrary, type MediaLibraryProps } from './Me
 import { MediaProvider, MediaQueryContext, MediaTab, mediaAdminKit, trashPermissions } from './media-admin.hooks.js';
 import { mediaFileAccept, type MediaUploadModel } from './media-upload.hooks.js';
 import './media-library.css';
+import { useMediaSelection } from './canvas-selection.hooks.js';
 
 export function MediaLibrary(props: MediaLibraryProps) {
   return <FetchQueryProvider><MediaLibraryContent {...props} /></FetchQueryProvider>;
@@ -18,6 +19,7 @@ export function MediaLibrary(props: MediaLibraryProps) {
 function MediaLibraryContent(props: MediaLibraryProps) {
   const t = useT();
   const { admin, rows, review, findBar, libraryPermissions, upload } = useMediaLibrary(props);
+  useMediaSelection({ root: review.root });
   const search = findBar.find.query;
   const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
   const refresh = t('Refresh');

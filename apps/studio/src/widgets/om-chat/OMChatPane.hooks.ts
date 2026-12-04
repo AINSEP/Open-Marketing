@@ -22,18 +22,20 @@ import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
+import type { DockDraftEditor } from './dock-transcript.hooks.js';
 import type { ChatDisplay } from '../../shared/ui/chat-display.js';
-import { useDockDialogs, useDockFab, useWatchControls } from './dock-chrome.hooks.js';
+import { navigationText, statusNotice, useDockDialogs, useDockFab, useRefreshAfterKeys, useWatchControls } from './dock-chrome.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
 import { savedMessages, useDockRegistry, useStudioChatPane, type StudioChatBinding } from './dock-transcript.hooks.js';
 
 export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
-export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
+export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number }
 
 export interface OMChatPaneModel {
   readonly mountPane: boolean;
   readonly binding: StudioChatBinding;
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
+  readonly draftEditor?: DockDraftEditor;
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
   readonly panelRef: RefObject<HTMLElement | null>; readonly fab: ReturnType<typeof useDockFab>;
   readonly watch: ReturnType<typeof useWatchControls>;
@@ -80,6 +82,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   useLayoutEffect(() => required.session.bindConversationPane({ canSwitch: () => required.open && quota.count === 0 && !draft.hasInput() }),
     [required.session, required.open, quota, draft.hasInput]);
   const [overLimit, setOverLimit] = useState<{ quota: typeof quota; message: string } | null>(null);
+  const [draftEditor, setDraftEditor] = useState<DockDraftEditor>();
   const releaseAttachments = useCallback(({ attachments }: { attachments: readonly ChatAttachment[] | undefined }) => {
     for (const attachment of attachments ?? []) {
       if (!quota.refs.delete(attachment)) continue;
@@ -89,6 +92,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   }, [quota]);
   const binding: StudioChatBinding = {
     session: required.session,
+    updateDraftEditor: required.prefill ? setDraftEditor : undefined,
     releaseQueuedAttachments(input) {
       releaseAttachments(input);
       setOverLimit(null);
@@ -192,12 +196,17 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   };
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
-  const { keys, settings } = useDockDialogs({ open: required.open, panelRef });
+  const { keys, settings } = useDockDialogs({ open: required.open, panelRef, setupRequest: required.setupRequest });
+  useRefreshAfterKeys({ keysOpen: keys.open, session: required.session, sample: required.sample });
   const watch = useWatchControls(required);
   const display = useChatDisplay({ storage: required.storage, store: required.display }, { watch: watch.section, showSettings: settings.show });
   const registry = useDockRegistry(required);
   useEffect(() => {
-    if (required.open) { setOpened(true); panelRef.current?.focus(); }
+    if (required.open) {
+      setOpened(true);
+      const panel = panelRef.current;
+      if (panel && !panel.contains(panel.ownerDocument.activeElement)) panel.focus();
+    }
     if (wasOpen.current && !required.open) fab.ref.current?.focus();
     wasOpen.current = required.open;
   }, [required.open]);
@@ -255,7 +264,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   };
-  return { mountPane: required.open || opened, binding, keys, tokenPaste, state, busy, pane, nativeBrowser: runtime.nativeBrowser, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, menuSections: display.menu, selectedPlugins, selectedPluginHandles, removePlugin,
+  return { mountPane: required.open || opened, binding, keys, tokenPaste, state, busy, pane, draftEditor: required.prefill && !runtime.ready ? draftEditor : undefined,
+    nativeBrowser: runtime.nativeBrowser, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, menuSections: display.menu, selectedPlugins, selectedPluginHandles, removePlugin,
     title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || t('Open Marketing assistant'),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
@@ -278,20 +288,4 @@ function validateAttachmentFiles(required: { files: File[]; t: I18nContextValue[
 export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNullable<OMChatPaneProps['charts']> }): OMChatPaneModel {
   const snapshot = useStudioChartProviders(required.charts);
   return useOMChatPane({ ...required, providers: snapshot.providers });
-}
-/** A run failure already sits on its reply in the transcript; the footer only carries the rest. */
-function statusNotice(required: { state: ChatState }): string {
-  const { status, notice, transcriptNotice, cancellationNotice } = required.state;
-  if (cancellationNotice) return cancellationNotice;
-  if (notice === 'The assistant could not switch chats. Your current chat is still open.') return notice;
-  if (notice === 'Conversation could not be safely loaded.') return 'Chat history could not be loaded.';
-  return status === 'unavailable' && (notice !== transcriptNotice || required.state.unconfirmedMessage) ? notice : '';
-}
-function navigationText(required: { state: ChatState; t: I18nContextValue['t'] }): string {
-  const { t } = required;
-  const result = required.state.navigation;
-  if (!result) return '';
-  if (result.status === 'completed') return t('Opened {target} in this browser.', { target: result.target });
-  if (result.status === 'failed') return t('Navigation failed: {reason}', { reason: t(result.error.message) });
-  return t('Navigation pending browser acknowledgement.');
 }

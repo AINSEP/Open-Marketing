@@ -8,7 +8,7 @@ import { AgentPluginsPage, PluginsPage } from '../src/pages/addons/index.js';
 import { MeasurePage } from '../src/pages/measure/index.js';
 import { createHttpStudioApi, createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort, StudioRow, StudioSnapshot } from '../src/shared/api/index.js';
-import { WorkspaceCanvas } from '../src/widgets/workspace-canvas/index.js';
+import { Overview, WorkspaceCanvas } from '../src/widgets/workspace-canvas/index.js';
 import { testRuntime } from './support/runtime.js';
 
 afterEach(cleanup);
@@ -40,7 +40,7 @@ function serverHost(required: { snapshot: StudioSnapshot }) {
   return { api, runtime };
 }
 
-async function showCanvas(required: { snapshot: StudioSnapshot; target: 'campaigns' | 'workspaces' }) {
+async function showCanvas(required: { snapshot: StudioSnapshot; target: 'campaigns' }) {
   const { api, runtime } = serverHost({ snapshot: required.snapshot });
   const result = await api.snapshot({});
   if (!result.ok) throw new Error(result.error.message);
@@ -244,29 +244,27 @@ describe('Plugins', () => {
 });
 
 describe('Overview', () => {
-  it('keeps the server metric labels, values and explanations together', async () => {
+  it('shows an empty campaign list and the live remaining limit', async () => {
     const snapshot = await connectedSnapshot({ rows: {}, metrics: [
       { label: 'Campaigns', value: '0', detail: 'Recorded campaigns in this workspace.' },
       { label: 'AI generation limit', value: '$8.40 left today', detail: 'Includes unresolved reservations.' },
     ] });
-    await showCanvas({ snapshot, target: 'workspaces' });
+    const { api, runtime } = pageHost();
+    render(createElement(Overview, { api: { ...api, addons: undefined, tool: undefined }, runtime, settings: null, onPrompt: vi.fn(), snapshot }));
 
-    const campaigns = cardContaining({ element: screen.getByText('Campaigns') });
-    const allowance = cardContaining({ element: screen.getByText('AI generation limit') });
-    expect(campaigns.getByText('0')).toBeTruthy();
-    expect(campaigns.getByText('Recorded campaigns in this workspace.')).toBeTruthy();
-    expect(allowance.getByText('$8.40 left today')).toBeTruthy();
-    expect(allowance.getByText('Includes unresolved reservations.')).toBeTruthy();
+    expect(screen.getByText('No campaigns yet')).toBeTruthy();
+    expect(screen.getByText('AI images and videos: $7.60 left today')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Change limit' }).getAttribute('href')).toBe('#settings?tab=allowance');
+    expect(screen.queryByText(/recorded campaigns|reservations/i)).toBeNull();
   });
 
-  it('shows the server overview card without inventing metrics when the metric list is empty', async () => {
+  it('renders recent campaign links even with no snapshot metrics', async () => {
     const snapshot = await connectedSnapshot({ metrics: [], rows: { workspaces: [springFlight] } });
-    await showCanvas({ snapshot, target: 'workspaces' });
+    const { api, runtime } = pageHost();
+    render(createElement(Overview, { api: { ...api, addons: undefined, tool: undefined }, runtime, settings: null, onPrompt: vi.fn(), snapshot }));
 
-    expect(screen.getByRole('heading', { name: 'Workspace overview' })).toBeTruthy();
-    const row = cardContaining({ element: screen.getByRole('heading', { name: springFlight.title }) });
-    expect(row.getByText(springFlight.detail)).toBeTruthy();
-    expect(screen.getAllByRole('article')).toHaveLength(1);
-    expect(screen.queryByText(/Preview workspace|SAMPLE CONTENT/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Recent campaigns' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Northwind spring flight/ })).toBeTruthy();
+    expect(screen.queryByText(/NW-203|Preview workspace/)).toBeNull();
   });
 });

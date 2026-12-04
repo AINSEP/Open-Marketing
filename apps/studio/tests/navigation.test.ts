@@ -42,10 +42,10 @@ it("a changed target with the same action ID is rejected and a superseded action
   route.rendered({ target: "creative" }); expect(await second).toEqual({ status: "completed", actionId: "second", target: "creative" }); route.dispose();
 });
 
-it("keeps literal grouped destinations and distinct icons", async () => {
-  const { NAV_GROUPS, ROUTES, NAV_ICONS } = await import("../src/shared/navigation/index.js");
+it("keeps Dashboard on top, literal grouped destinations and distinct icons", async () => {
+  const { NAV_TOP, NAV_GROUPS, ROUTES, NAV_ICONS } = await import("../src/shared/navigation/index.js");
   expect(NAV_GROUPS.map(group => group.label)).toEqual(["WORKSPACE", "MARKETPLACE", "ADD-ONS", "SYSTEM"]);
-  const targets = NAV_GROUPS.flatMap(group => group.targets);
+  const targets = [...NAV_TOP, ...NAV_GROUPS.flatMap(group => group.targets)];
   expect(targets).toEqual(["workspaces", "creative", "media-library", "campaigns", "measure", "activity", "browser",
     "/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins",
     "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "settings", "appearance"]);

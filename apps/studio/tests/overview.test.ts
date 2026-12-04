@@ -1,0 +1,170 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { createElement } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { AddonSummary, AssistantSettingsStatus, MediaItem, Outcome } from '@open-marketing/contracts';
+import { generationAllowanceSettingsSchema } from '@open-marketing/contracts';
+import { Shell } from '../src/app/shell/Shell.js';
+import { createChatSession } from '../src/features/chat-run/index.js';
+import type { StudioApiPort } from '../src/shared/api/index.js';
+import { renderWithStudioUi as render } from './support/render.js';
+import { stubStudioDialogs, testStudio } from './support/studio.js';
+
+afterEach(cleanup);
+const campaign = { id: 'campaign-1', title: 'Summer hats', detail: 'traffic · References: 52544890305398', status: 'partial', channelIds: ['search-ads'] };
+const media: MediaItem = { id: 'media-1', title: 'Summer hats photo', filename: 'hats.png', alt: '', caption: '', credit: '', contentType: 'image/png',
+  width: 200, height: 200, origin: 'upload', status: 'active', createdAt: '2026-12-04T00:00:00Z', updatedAt: '2026-12-04T00:00:00Z' };
+const addons: AddonSummary[] = [
+  { id: 'search-ads', kind: 'agent-plugin', name: 'Search Ads', description: '', version: '1', enabled: true, revision: '1', accountKinds: ['ad'] },
+  { id: 'social-publishing', kind: 'agent-plugin', name: 'Social Publishing', description: '', version: '1', enabled: true, revision: '1', accountKinds: ['social'] },
+];
+const ready: AssistantSettingsStatus = { settings: { mode: 'model', provider: 'provider', model: 'model', connectionId: 'connection' }, ready: true, status: 'ready',
+  runtimes: [{ id: 'provider', name: 'Provider', mode: 'model', available: true, authStatus: 'ok', models: [{ id: 'model', label: 'Model' }], reasoningOptions: [] }] };
+const brandKit = { business: { name: 'Summer hats', facts: [] }, offers: [], audience: { pains: [], goals: [] }, voice: { use: [], avoid: [] },
+  prohibitedClaims: [], colours: [], fonts: [], logoAssetIds: [], assetIds: [] };
+const unavailable = { ok: false, error: { code: 'not_implemented', message: 'Fixture operation unavailable', retryable: false } } as const;
+function ok<T>({ value }: { value: T }): Outcome<T> { return { ok: true, value }; }
+
+async function overviewHost({ complete = false, assistant = ready }: { complete?: boolean; assistant?: AssistantSettingsStatus } = {}) {
+  const host = testStudio({ hashRoutes: true });
+  const { api: base, navigation, runtime } = host.props;
+  const initial = await base.snapshot({});
+  if (!initial.ok) throw new Error('Sample snapshot unavailable');
+  const snapshot = { ...initial.value, pages: undefined, mode: 'connected' as const,
+    rows: { ...initial.value.rows, workspaces: [campaign], campaigns: [campaign] } };
+  let allowance = { amount: snapshot.allowance.daily, revision: 4, dayTimezone: snapshot.allowance.timezone };
+  const saved = addons.map(addon => ({ pluginId: addon.id, connectionId: addon.id, status: 'saved' as const }));
+  const api: StudioApiPort = { ...base, snapshot: async () => ok({ value: snapshot }),
+    settings: vi.fn(async () => ok({ value: assistant })), start: vi.fn(base.start),
+    addons: { ...base.addons!, list: async () => ok({ value: { items: addons, cursor: null } }),
+      integrations: vi.fn(async () => ok({ value: { items: complete ? saved : [], cursor: null } })) },
+    media: { list: vi.fn(async ({ status }: { status: MediaItem['status'] }) => ok({ value: { items: complete && status === 'active' ? [media] : [], cursor: null } })),
+      upload: async () => unavailable, saveDetails: async () => unavailable, restore: async () => unavailable, purge: async () => unavailable,
+      contentUrl: ({ id }) => '/api/media/' + encodeURIComponent(id) + '/content' },
+    tool: vi.fn<NonNullable<StudioApiPort['tool']>>(async ({ call }) => {
+      if (call.name === 'om_brand_get') return ok({ value: { status: 'completed', output: complete ? { revision: 1, at: 1, status: 'draft', kit: brandKit } : null } });
+      if (call.name === 'om_allowance_get') return ok({ value: { status: 'completed', output: allowance } });
+      if (call.name !== 'om_allowance_set') return unavailable;
+      allowance = generationAllowanceSettingsSchema.parse(call.input);
+      snapshot.allowance = { daily: allowance.amount, remaining: allowance.amount, timezone: allowance.dayTimezone };
+      return ok({ value: { status: 'completed', output: allowance } });
+    }),
+  };
+  const session = createChatSession({ api, runtime, navigate: input => navigation.apply({ input: input.action }) });
+  const preferences = new Map<string, string>();
+  const storage = { getItem: (key: string) => preferences.get(key) ?? null, setItem: (key: string, value: string) => { preferences.set(key, value); } };
+  return { api, props: { ...host.props, api, session, appearance: { root: null, storage } },
+    dispose() { session.dispose(); host.dispose(); } };
+}
+
+it.each([
+  ['Make an ad', 'Help me draft a new ad campaign.'],
+  ['Create an image or video', 'Help me make an image or video'],
+  ['See how my ads are doing', 'Show me how my ads did'],
+])('opens the editable assistant draft from %s without sending', async (label, prompt) => {
+  const host = await overviewHost();
+  try {
+    render(createElement(Shell, host.props));
+    const tiles = await screen.findByRole('region', { name: 'What do you want to do?' });
+    await act(() => host.props.session.refreshRuntime());
+    await userEvent.click(within(tiles).getByRole('button', { name: new RegExp('^' + label) }));
+    expect(screen.getByRole('complementary', { name: 'Assistant' })).toBeDefined();
+    const draft = await screen.findByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…');
+    await waitFor(() => expect(draft.value).toContain(prompt));
+    expect(draft.disabled).toBe(false);
+    fireEvent.change(draft, { target: { value: 'My edited request' } });
+    expect(draft.value).toBe('My edited request');
+    expect(host.api.start).not.toHaveBeenCalled();
+  } finally { host.dispose(); }
+});
+
+it('keeps the prefilled draft editable when AI still needs setup', async () => {
+  const host = await overviewHost({ assistant: { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: false, status: 'sandbox' } });
+  try {
+    render(createElement(Shell, host.props));
+    const actions = await screen.findByRole('region', { name: 'What do you want to do?' });
+    await userEvent.click(within(actions).getByRole('button', { name: /^Make an ad/ }));
+    const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message draft' });
+    await waitFor(() => expect(field.value).toContain('Help me draft a new ad campaign.'));
+    expect(field.disabled).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
+  } finally { host.dispose(); }
+});
+
+it('links to the selected campaign and keeps reference IDs off the Dashboard', async () => {
+  const host = await overviewHost();
+  try {
+    render(createElement(Shell, host.props));
+    const link = await screen.findByRole('link', { name: /Summer hats Search Ads Not finished: open to complete/ });
+    expect(screen.queryByText(/52544890305398|References:/)).toBeNull();
+    await userEvent.click(link);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Campaigns' })).toBeDefined();
+    const selected = await screen.findByRole('heading', { name: 'Summer hats' });
+    expect(selected.closest('[data-selected-campaign="true"]')).toBeTruthy();
+  } finally { host.dispose(); }
+});
+
+it('opens account setup without opening the assistant', async () => {
+  const host = await overviewHost();
+  try {
+    render(createElement(Shell, host.props));
+    await userEvent.click(await screen.findByRole('link', { name: /^Connect an account/ }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agent Plugins' })).toBeDefined();
+    expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it('hides the checklist once all setup reads report completion', async () => {
+  const host = await overviewHost({ complete: true });
+  try {
+    render(createElement(Shell, host.props));
+    await screen.findByRole('link', { name: 'Summer hats photo' });
+    await act(() => host.props.session.refreshRuntime());
+    await waitFor(() => expect(host.api.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_brand_get' }) })));
+    expect(screen.queryByRole('heading', { name: 'Getting started' })).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it('opens a recent thumbnail in the existing Media preview', async () => {
+  const host = await overviewHost({ complete: true });
+  const restoreDialogs = stubStudioDialogs();
+  try {
+    render(createElement(Shell, host.props));
+    await userEvent.click(await screen.findByRole('link', { name: media.title }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Media' })).toBeDefined();
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('img', { name: media.title })).toBeTruthy();
+  } finally { cleanup(); restoreDialogs(); host.dispose(); }
+});
+
+it('remembers a checklist dismissal after returning to the Dashboard', async () => {
+  const host = await overviewHost();
+  try {
+    render(createElement(Shell, host.props));
+    await screen.findByRole('link', { name: 'Connect a social account' });
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss checklist' }));
+    await userEvent.click(screen.getByRole('link', { name: 'See all campaigns' }));
+    await screen.findByRole('heading', { level: 1, name: 'Campaigns' });
+    await userEvent.click(screen.getByRole('link', { name: 'Dashboard', exact: true }));
+    await screen.findByRole('heading', { name: 'Recent campaigns' });
+    expect(screen.queryByRole('heading', { name: 'Getting started' })).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it('opens the allowance setting and refreshes the Dashboard after a confirmed change', async () => {
+  const host = await overviewHost();
+  try {
+    render(createElement(Shell, host.props));
+    await userEvent.click(await screen.findByRole('link', { name: 'Change limit' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change limit' }));
+    const input = await screen.findByRole('textbox', { name: 'Daily limit (USD)' });
+    fireEvent.change(input, { target: { value: '12.30' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save limit' }));
+    await screen.findByText('Daily limit saved.');
+    expect(host.api.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_allowance_set',
+      input: expect.objectContaining({ amount: { currency: 'USD', minorUnits: 1230 }, revision: 4 }) }) }));
+    await userEvent.click(screen.getByRole('link', { name: 'Dashboard', exact: true }));
+    expect(await screen.findByText('AI images and videos: $12.30 left today')).toBeDefined();
+  } finally { host.dispose(); }
+});

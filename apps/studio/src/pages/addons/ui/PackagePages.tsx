@@ -33,10 +33,12 @@ type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePa
 function InstalledPackages({ page, kind, integrations, onOpenChat }: PackagePanelProps) {
   const t = useT();
   return <section className="package-panel" aria-label={t('Installed add-ons list')}>
+    {page.accountSetup && <div className="section-heading"><h2>{t(page.accountSetup.label)}</h2><a href="#/addons/agent-plugins?tab=installed">{t('Show all add-ons')}</a></div>}
     <div className="package-toolbar"><label>{t('Search add-ons')}<input type="search" value={page.search} onChange={page.changeSearch} placeholder={t('Search by name, description, or package ID')} data-agent-element="addons-search" /></label><button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">{t('Refresh')}</button>{kind === 'agent-plugin' && <button type="button" onClick={onOpenChat} disabled={!onOpenChat} data-agent-element="integrations-ask-connect">{t('Ask the assistant to connect')}</button>}</div>
     {kind === 'plugin' && <p className="muted">{t('Charts are available only while their provider plugin is enabled.')}</p>}
-    {!page.items.length && !page.loading && !page.error && <div className="package-empty">{kind === 'skill' ? <><h2>{t('No skills installed')}</h2><p>{t('Add a skill to give the assistant reusable instructions. Enable it, then select it from the chat composer when you need it.')}</p><button type="button" onClick={page.addSkill} data-agent-element="skills-empty-add">{t('Add a skill')}</button></> : <p>{t('Installed add-ons will appear here. Upload a ZIP or folder to add one.')}</p>}</div>}
-    {page.items.length > 0 && !page.rows.length && <p>{t('No matching add-ons. Try another search.')}</p>}
+    {page.accountSetup && !page.accountItems.length && !page.loading && !page.cursor && <p>{t('No accounts of this type are available.')}</p>}
+    {!page.accountSetup && !page.items.length && !page.loading && !page.error && <div className="package-empty">{kind === 'skill' ? <><h2>{t('No skills installed')}</h2><p>{t('Add a skill to give the assistant reusable instructions. Enable it, then select it from the chat composer when you need it.')}</p><button type="button" onClick={page.addSkill} data-agent-element="skills-empty-add">{t('Add a skill')}</button></> : <p>{t('Installed add-ons will appear here. Upload a ZIP or folder to add one.')}</p>}</div>}
+    {page.accountItems.length > 0 && !page.rows.length && <p>{t('No matching add-ons. Try another search.')}</p>}
     <ul className="package-list">{page.rows.map(renderPackageRow)}</ul>
     {integrations?.cursor && <button type="button" onClick={integrations.next} disabled={integrations.busy} data-agent-element="addons-next-connections" data-action="integrations_list">{t('Next connections page')}</button>}
     {page.cursor && <button type="button" onClick={page.next} disabled={page.busy} data-action="addons_list">{t('Next page')}</button>}
