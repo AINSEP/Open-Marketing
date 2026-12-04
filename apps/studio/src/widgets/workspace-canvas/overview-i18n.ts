@@ -1,4 +1,4 @@
-import { OM_LOCALES } from '@open-marketing/contracts';
+import { workspaceCanvasI18n } from './workspace-canvas-i18n.js';
 
 const english = {
   'Start something new or pick up where you left off.': 'Start something new or pick up where you left off.',
@@ -30,6 +30,7 @@ const english = {
   'Running': 'Running',
   'Channel unavailable': 'Channel unavailable',
   'Recent media': 'Recent media',
+  'Untitled': 'Untitled',
   'Open Media': 'Open Media',
   'No media yet': 'No media yet',
   'Could not load recent media.': 'Could not load recent media.',
@@ -50,4 +51,4 @@ const english = {
 } as const;
 
 /** Keep English fallback copy in every workspace locale until translations are available. */
-export const overviewI18n = Object.fromEntries(OM_LOCALES.map(({ code }) => [code, english]));
+export const overviewI18n = Object.fromEntries(['en', ...Object.keys(workspaceCanvasI18n)].map(code => [code, english]));
