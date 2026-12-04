@@ -41,8 +41,8 @@ No OM tool yet: read in Chrome.
   average and mixes countries and devices, so filter before judging. Anonymised
   queries are missing from the table but are in the totals. Brand queries (the
   company name) hide non-brand trends: filter them out with Query > "Does not contain".
-- **Indexing > Pages**: counts of indexed vs not indexed and the reasons. Click a
-  reason to see example URLs. "Excluded by noindex" or "Alternate page with proper
+- **Indexing > Pages** (Google calls it the Page indexing report): counts of indexed vs not indexed and the reasons. Click a
+  reason to see example URLs (a sample, up to 1,000). For one URL's status use URL Inspection. "Excluded by noindex" or "Alternate page with proper
   canonical" is often intended; check before calling it a problem.
 - **Experience > Core Web Vitals / Page experience**: groups of URLs rated Good /
   Needs improvement / Poor for mobile and desktop, from real visitors. Small sites
@@ -58,7 +58,8 @@ No OM tool yet: read in Chrome.
 ## Google Trends
 `https://trends.google.com/trends/explore`. No login. No OM tool: read in Chrome.
 - Search a term, set Region, Time range (past 12 months, or 5 years for seasonality)
-  and Category. Add up to 5 terms with "+ Add comparison" to compare.
+  and Category. Add terms to compare (up to 5 groups). The Explore page is being
+  redesigned with a Gemini side panel, so labels may differ; the same controls exist.
 - Read the line shape (rising, flat, yearly peaks), "Interest by subregion", and
   "Related queries" with Top and Rising. "Breakout" means growth above 5000%.
 - **Pitfalls**: numbers are relative, 0 to 100 against the peak in that view, not
@@ -70,8 +71,8 @@ No OM tool yet: read in Chrome.
 `https://pagespeed.web.dev/`. Paste one URL, press Analyze, switch Mobile / Desktop.
 No login. Read in Chrome (or use any OM tool that returns the same data).
 - **Discover what real people experience** is field data (CrUX, last 28 days).
-  This is what counts for Core Web Vitals: LCP, INP, CLS. Origin-level view
-  covers the whole site.
+  Real-user data for the last 28 days (75th percentile). This is what counts for Core Web Vitals: LCP, INP, CLS. If the page has too little data, PSI falls back to the
+  whole-site (origin) view; say which one you read.
 - **Diagnose performance issues** is lab data from one simulated test. Use it to
   find causes (large images, slow scripts), not to judge pass or fail.
 - **Pitfalls**: no field data for low-traffic pages; say so. Lab scores swing
@@ -83,8 +84,8 @@ No login. Read in Chrome (or use any OM tool that returns the same data).
 - **Reports > Acquisition > Traffic acquisition**: set the date range with compare.
   Row "Organic Search" in Session default channel group is Google and other search
   engines together. Read Sessions, Engaged sessions, Key events (conversions).
-- **Reports > Engagement > Landing page** (or Pages and screens): add the filter
-  "Session default channel group exactly matches Organic Search" to see which
+- **Reports > Engagement > Landing page** (or Pages and screens): add a filter (or the secondary dimension "Session source / medium")
+  for Organic Search; the report is session-based to see which
   landing pages organic visitors enter on.
 - **Search Console linked reports**: under Reports > Search Console, if linked,
   shows queries and Google organic pages inside GA4. If it is missing, tell the user
@@ -100,8 +101,8 @@ equal periods. Only if the tool is unavailable, read Performance at
 `https://business.google.com` in Chrome. Call clicks are not completed calls.
 
 ## Google Keyword Planner
-Part of Google Ads; needs a Google Ads account (no spend needed). In Ads: Tools >
-Planning > Keyword Planner > "Discover new keywords", enter seed words, set
+Part of Google Ads; needs a Google Ads account with account setup and billing
+ details completed (Google requires it even for basic keyword ideas). In Ads: click the Tools icon > Planning > Keyword Planner > "Discover new keywords", enter seed words or a website, set
 location and language. Read Avg. monthly searches, Competition, three-month and
 year-over-year change, and the bid range. OM's `google-ads` tools do not return
 planner volumes; read it in Chrome. Pitfalls: volumes are ranges unless the account
@@ -118,6 +119,7 @@ create a campaign from the planner unasked.
 
 ## Google Search Status Dashboard
 `https://status.search.google.com/`. Lists ranking and spam updates, and crawling,
-indexing or serving incidents, with start and end dates. Open it when performance
+indexing or serving incidents, with start and end dates (history kept 5 years; the
+"Summary" and "History" views are linked on the page). Open it when performance
 changed: compare the dates to the drop. An overlap is a clue to mention, not proof;
 check which pages and queries moved. Updates can roll out over several weeks.
