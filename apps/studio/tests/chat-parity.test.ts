@@ -131,6 +131,61 @@ it('Escape dismisses the active Jini effort menu before closing the dock', async
   } finally { host.dispose(); }
 });
 
+it('selects server effort with the keyboard and closes its listbox before the dock', async () => {
+  const host = testStudio(), writes: AssistantSettings[] = [];
+  let config = status(), closes = 0;
+  host.props.api.settings = async () => ({ ok: true, value: config });
+  host.props.api.setSettings = async ({ settings }) => {
+    writes.push(settings);
+    config = { ...config, settings };
+    return { ok: true, value: config };
+  };
+  try {
+    await host.props.session.refresh();
+    const user = userEvent.setup();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
+    const reasoning = screen.getByRole('combobox', { name: 'Server model reasoning' });
+    await user.click(reasoning);
+    await screen.findByRole('listbox');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(reasoning);
+    expect(closes).toBe(0);
+
+    await user.keyboard('{Enter}');
+    await screen.findByRole('listbox');
+    await user.keyboard('{End}{Enter}');
+    await waitFor(() => expect(writes).toEqual([{ ...status().settings, effort: 'max' }]));
+    expect(reasoning.textContent).toBe('Max');
+    expect(reasoning.hasAttribute('data-agent-element')).toBe(false);
+    await user.keyboard('{Escape}');
+    expect(closes).toBe(1);
+  } finally { host.dispose(); }
+});
+
+it('shows the private subagent tip for a capable CLI and dismisses it on Escape', async () => {
+  const host = testStudio(), config = cliStatus();
+  config.settings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-model', effort: 'high', connectionId: null };
+  config.runtimes = config.runtimes?.map(runtime => runtime.runtimeId === 'codex' ? { ...runtime, supportsSubagents: true } : runtime);
+  host.props.api.settings = async () => ({ ok: true, value: config });
+  try {
+    await host.props.session.refresh();
+    const user = userEvent.setup();
+    const toggle = vi.fn();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle }), { wrapper: TestChatProviders });
+    const label = 'This chat can use subagents';
+    const tip = screen.getByRole('button', { name: label });
+    expect(tip.hasAttribute('data-agent-element')).toBe(false);
+    fireEvent.focus(tip);
+    expect(screen.getByText(label)).toBeTruthy();
+    fireEvent.keyDown(tip, { key: 'Escape' });
+    expect(screen.queryByText(label)).toBeNull();
+    expect(toggle).not.toHaveBeenCalled();
+    await user.pointer([{ keys: '[TouchA]', target: tip }, { keys: '[/TouchA]' }]);
+    expect(tip.getAttribute('aria-expanded')).toBe('true');
+  } finally { host.dispose(); }
+});
+
 it('Escape inside chat settings leaves the dock open', async () => {
   const host = testStudio(); let closes = 0;
   try {

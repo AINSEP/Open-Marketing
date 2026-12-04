@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import { ComingSoonPanel } from '@jini-ai/ui/admin-widgets';
 import type { MarketplaceNavigationTarget } from '@open-marketing/contracts';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 import { usePlannedTabs } from '../model/planned-tabs.js';
@@ -33,9 +34,8 @@ function PluginMarketplace() {
 function ComingSoon(props: { readonly lead?: string }) {
   const t = useT();
   return <section className="om-marketplace-soon">
-    <span className="om-soon-tag">{t('Soon')}</span>
     {props.lead && <p>{props.lead}</p>}
-    <p>{t('This part of the marketplace is not open yet.')}</p>
+    <ComingSoonPanel label={t('Soon')} note={t('This part of the marketplace is not open yet.')}>{null}</ComingSoonPanel>
   </section>;
 }
 

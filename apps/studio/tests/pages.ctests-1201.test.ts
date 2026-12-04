@@ -1,6 +1,7 @@
 import { installFixture } from './support/addon-calls.js';
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { renderWithStudioUi as render } from './support/render.js';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentPluginsPage, PluginsPage } from '../src/pages/addons/index.js';
@@ -153,7 +154,8 @@ describe('Measure', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load' }));
     expect(await screen.findByRole('rowheader', { name: 'search-flight' })).toBeTruthy();
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Connection' }), { target: { value: 'alternate-reporting' } });
+    fireEvent.click(screen.getByRole('combobox', { name: 'Connection' }));
+    fireEvent.click(await screen.findByRole('option', { name: /\/ alternate-reporting$/ }));
     expect(screen.queryByRole('table')).toBeNull();
     expect(tool).toHaveBeenCalledOnce();
   });

@@ -19,7 +19,7 @@ export function AppearancePicker(props: { appearance: Appearance }) {
       <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[5]} />
     </fieldset>
     <div className="appearance-control"><label htmlFor="appearance-mode">{t('Appearance')}</label>
-      <select data-agent-element="appearance-mode" data-agent-role="field" data-agent-label={t('Appearance')} id="appearance-mode" value={props.appearance.preference} onChange={props.appearance.change}>
+      <select className="jini-input" data-agent-element="appearance-mode" data-agent-role="field" data-agent-label={t('Appearance')} id="appearance-mode" value={props.appearance.preference} onChange={props.appearance.change}>
         <option value="system">{t('System')}</option><option value="light">{t('Light')}</option><option value="dark">{t('Dark')}</option>
       </select></div>
     <p className="muted">{t('System follows your device’s light or dark appearance.')}</p>

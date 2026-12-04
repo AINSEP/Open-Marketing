@@ -74,6 +74,9 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     const modal = within(dialog);
     await modal.findByRole('heading', { name: 'Zulu account' });
     expect(modal.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Zulu account', 'Alpha account']);
+    expect(dialog.getAttribute('data-agent-private')).toBe('true');
+    expect(dialog.querySelector('[data-agent-element="tab-api-keys"]')?.closest('[data-agent-private="true"]')).toBe(dialog);
+    expect(dialog.textContent).not.toContain('key-fixture');
     expect(modal.queryByText('Disabled account')).toBeNull();
     expect(modal.queryByText('No credentials')).toBeNull();
     expect(modal.getByText('Connected')).toBeTruthy();
@@ -82,9 +85,13 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     const input = modal.getByLabelText<HTMLInputElement>('Access key');
     const save = modal.getByRole('button', { name: 'Save' });
     expect(input.type).toBe('password');
+    const reveal = modal.getByRole('button', { name: 'Show Access key' });
+    expect(reveal.parentElement).toBe(input.parentElement);
+    fireEvent.click(reveal);
+    expect(input.type).toBe('password');
     fireEvent.change(input, { target: { value: 'wrong-format' } });
     fireEvent.click(save);
-    expect(modal.getByText('The key does not match the required format.')).toBeTruthy();
+    expect(modal.getByText('The key does not match the required format.').closest('[role="status"]')?.classList.contains('is-error')).toBe(true);
     expect(tokenPaste).not.toHaveBeenCalled();
 
     tokenPaste.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: secret, retryable: false } });
@@ -95,7 +102,8 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
 
     fireEvent.change(input, { target: { value: secret } });
     fireEvent.click(save);
-    await modal.findByText('Credential saved.');
+    const receipt = await modal.findByText('Credential saved.');
+    expect(receipt.closest('[role="status"]')?.classList.contains('jini-is-success')).toBe(true);
     expect(tokenPaste).toHaveBeenCalledWith({ request: { text: secret }, signal: expect.any(AbortSignal) });
     expect(input.value).toBe('');
     expect(modal.getByText('Saved')).toBeTruthy();
@@ -106,7 +114,10 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     const pluginsLink = modal.getByRole('link', { name: 'Open Plugins' });
     pluginsLink.focus();
     fireEvent.keyDown(pluginsLink, { key: 'Tab' });
-    expect(document.activeElement).toBe(modal.getByRole('button', { name: 'Close API keys' }));
+    const close = modal.getByRole('button', { name: 'Close API keys' });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(pluginsLink);
     fireEvent(dialog, new Event('cancel', { cancelable: true }));
     expect(screen.queryByRole('dialog', { name: 'API keys' })).toBeNull();
     expect(document.activeElement).toBe(trigger);

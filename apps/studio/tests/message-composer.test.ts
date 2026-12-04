@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { renderWithStudioUi as render } from './support/render.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ConfirmationCard, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
 import { AgentPluginsPage as IntegrationsPage } from '../src/pages/addons/index.js';
@@ -115,7 +116,8 @@ async function sendWith(required: { rows: readonly (typeof connection)[]; choose
   fireEvent.change(screen.getByLabelText('Contact phone'), { target: { value: '+15555550100' } });
   fireEvent.click(screen.getByRole('button', { name: 'Find contact' }));
   await screen.findByText('OM contact subject-1');
-  fireEvent.change(screen.getByLabelText('Connection'), { target: { value: required.choose } });
+  fireEvent.click(screen.getByRole('combobox', { name: 'Connection' }));
+  fireEvent.click(await screen.findByRole('option', { name: required.choose }));
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } });
   fireEvent.change(screen.getByLabelText('Consent purpose'), { target: { value: 'notice' } });
   fireEvent.change(screen.getByLabelText('Maximum cost (USD cents)'), { target: { value: '5' } });
@@ -123,7 +125,7 @@ async function sendWith(required: { rows: readonly (typeof connection)[]; choose
 }
 
 it('selects the connection by id: a reordered list keeps the chosen target', async () => {
-  const { tool, view, host, api } = await sendWith({ rows: [connection, second], choose: 'fixture-messaging/second/account-2' });
+  const { tool, view, host, api } = await sendWith({ rows: [connection, second], choose: 'sms · fixture-messaging · second' });
   view.rerender(createElement(MessageComposer, { api, runtime: host.runtime, connections: [second, connection] }));
   fireEvent.click(screen.getByRole('button', { name: 'Review and send' }));
   await screen.findByText('stop');

@@ -175,7 +175,7 @@ export function useMeasure(required: MeasureProps) {
     setForm(current => ({ ...current, ...input })); setReport(null); setStatus(''); setError(''); setFollowUp(null); setCard(null);
   }
   // React change/click callback ABIs; all derived state and handlers stay outside TSX.
-  const onConnection = (event: ChangeEvent<HTMLSelectElement>) => update({ connectionId: event.target.value });
+  const onConnection = (value: string) => { if (!busy) update({ connectionId: value }); };
   const onAccount = (event: ChangeEvent<HTMLInputElement>) => update({ accountId: event.target.value });
   const onStart = (event: ChangeEvent<HTMLInputElement>) => update({ start: event.target.value });
   const onEnd = (event: ChangeEvent<HTMLInputElement>) => update({ end: event.target.value });
@@ -206,7 +206,8 @@ export function useMeasure(required: MeasureProps) {
         setStatus(jobStatuses[job.state]);
       } });
   };
-  return { form, connections, busy, error: error && t(error), status: status && t(status), emptyConnections: !busy && !error && connections.length === 0, reconnect: selected?.status === 'reconnect_required',
+  return { form, busy, error: error && t(error), status: status && t(status), emptyConnections: !busy && !error && connections.length === 0, reconnect: selected?.status === 'reconnect_required',
+    connectionOptions: [{ value: '', label: t('Choose a connection') }, ...connections.map(item => ({ value: item.connectionId, label: item.pluginId + ' / ' + item.connectionId }))],
     disconnected: selected?.status === 'disconnected', display: report ? resultsDisplay({ report, t, locale }) : null,
     onConnection, onAccount, onStart, onEnd, load, refresh, card, checkingAvailable: followUp !== null, awaitingOperation: followUp?.kind === 'operation', checkStatus };
 }

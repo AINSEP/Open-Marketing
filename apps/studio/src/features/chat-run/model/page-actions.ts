@@ -1,6 +1,6 @@
 /** Browser binding only: Jini owns execution, frontend attachment and invocation deduplication. */
 import { z } from 'zod';
-import { mcpUiSurfaceFrameSchema, watchCapability, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, chatDisplayActionHandle, chatDisplaySchema } from '@open-marketing/contracts';
+import { mcpUiSurfaceFrameSchema, watchCapability, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, watchPreferenceSchema } from '@open-marketing/contracts';
 import { createDomPageDriver } from '@jini-ai/agentic/dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
 import { executePageCapability, PAGE_CAPABILITIES } from '@jini-ai/agentic';
@@ -14,6 +14,7 @@ import type { StudioRuntime } from '../../../shared/api/index.js';
 import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 import type { ChatDisplay } from '../../../shared/ui/chat-display.js';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
+import type { WatchMode } from './watch.js';
 
 type StudioPageDriver = PageDriver & {
     findExactElement(input: { handle: string }): ReturnType<PageDriver['findElements']>;
@@ -36,9 +37,10 @@ function mediaClick({ element, handle }: { element: Element; handle: string }): 
  */
 export function createStudioPageDriver(required: {
     dom: DomPageDriverRequired; browser: PageEffectsRequired; runtime: StudioRuntime;
-    currentRun(): { runId: string; expiresAt: number } | null;
+    currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
     localWriteHandles: ReadonlySet<string>;
     chatDisplay?: ChatDisplay;
+    watchMode?(): Pick<WatchMode, 'getSnapshot' | 'preference'> | undefined;
 }): { driver: StudioPageDriver; fill: PageDriver['fill']; clearHighlight(): void; dispose(): void } {
     const driver = createDomPageDriver(required.dom);
     const actions = createPageEffects(required.browser);
@@ -50,9 +52,10 @@ export function createStudioPageDriver(required: {
         if (element.parentElement?.closest('.approval-card')) return;
         if (!element.matches('.approval-card') || (!options?.write && element.matches('article'))) return element;
     }
-    function admitted(input: { handle?: string }): { runId: string } {
+    function admitted(input: { handle?: string; bound?: true }) {
         const run = required.currentRun();
-        if (disposed || !run || run.expiresAt <= required.runtime.clock.now({})) throw new Error('No live run is bound to this page');
+        if (disposed || !run || run.expiresAt <= required.runtime.clock.now({}) || (input.bound && !run.frontendSessionId))
+            throw new Error('No live run is bound to this page');
         if (input.handle && !visible({ handle: input.handle }))
             throw new Error('Control is unavailable to the page driver');
         return run;
@@ -64,15 +67,26 @@ export function createStudioPageDriver(required: {
         if (!required.localWriteHandles.has(input.handle) && !(input.click && mediaClick({ ...input, element })))
             throw new Error('Use the OM catalog for this business action');
     }
-    // The existing page.fill wire shape carries this single local action until Jini publishes display control attributes.
+    // These settings have no DOM fill targets. Jini observes their values through the existing page.fill binding.
     const displayField = { type: 'text', id: chatDisplayActionHandle };
-    function displayStore(): ChatDisplay {
-        admitted({});
+    const watchField = { type: 'text', id: chatWatchPreferenceHandle };
+    function admitChatSetting(input: { handle: string; unavailable: string; bound?: true }): void {
+        admitted({ bound: input.bound });
         const { root } = required.dom;
         const dock = root.querySelector('#om-chat');
-        if (!required.chatDisplay || !dock || !renderedOnPage({ element: dock }) || frontmostModal({ doc: dock.ownerDocument })
-            || root.querySelector(resolveHandleSelector({ handle: chatDisplayActionHandle }))) throw new Error('Chat display is unavailable');
+        if (!dock || !renderedOnPage({ element: dock }) || frontmostModal({ doc: dock.ownerDocument })
+            || root.querySelector(resolveHandleSelector(input))) throw new Error(input.unavailable);
+    }
+    function displayStore(): ChatDisplay {
+        admitChatSetting({ handle: chatDisplayActionHandle, unavailable: 'Chat display is unavailable' });
+        if (!required.chatDisplay) throw new Error('Chat display is unavailable');
         return required.chatDisplay;
+    }
+    function watchMode() {
+        admitChatSetting({ handle: chatWatchPreferenceHandle, unavailable: 'Assistant work mode is unavailable', bound: true });
+        const watch = required.watchMode?.();
+        if (!watch) throw new Error('Assistant work mode is unavailable');
+        return watch;
     }
     /** Confirm live visibility, then recheck the run and target identity before applying a DOM effect. */
     async function point(input: { handle: string; effect: (target: { element: Element }) => void }): Promise<void> {
@@ -105,10 +119,12 @@ export function createStudioPageDriver(required: {
         async listPages(input, options) { admitted({}); return driver.listPages(input, options); },
         async describeField(input) {
             if (input.handle === chatDisplayActionHandle) { displayStore(); return displayField; }
+            if (input.handle === chatWatchPreferenceHandle) { watchMode(); return watchField; }
             admitted(input); return driver.describeField(input);
         },
         async describeState(input) {
             if (input.handle === chatDisplayActionHandle) return { text: '', field: displayField, value: JSON.stringify(displayStore().getSnapshot()) };
+            if (input.handle === chatWatchPreferenceHandle) return { text: '', field: watchField, value: watchMode().getSnapshot().preference };
             admitted(input); return driver.describeState?.(input) ?? null;
         },
         highlight(input) { return point({ handle: input.handle, effect: actions.applyHighlight }); },
@@ -116,6 +132,10 @@ export function createStudioPageDriver(required: {
         async navigate(input) { admitted({}); await driver.navigate(input); },
         async click(input) { write({ ...input, click: true }); await driver.click(input); },
         async fill(input) {
+            if (input.handle === chatWatchPreferenceHandle) {
+                watchMode().preference({ value: watchPreferenceSchema.parse(input.text) });
+                return;
+            }
             if (input.handle !== chatDisplayActionHandle) { write(input); await driver.fill(input); return; }
             const store = displayStore();
             if (input.text.length > 256) throw new Error('Invalid chat display settings');

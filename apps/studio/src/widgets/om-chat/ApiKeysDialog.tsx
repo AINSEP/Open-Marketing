@@ -1,8 +1,10 @@
-import { RemixIcon, SecretInput, useT } from '@jini-ai/ui';
+import { Notice, RemixIcon, SettingsDialogShell, useT } from '@jini-ai/ui';
 import type { CredentialCard } from '@open-marketing/contracts';
 import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
-import { keyFields, useApiKeysDialog, useKeyForm, useOAuthClientForm } from './ApiKeysDialog.hooks.js';
+import { CredentialField } from '../../shared/integrations/CredentialField.js';
+import type { CredentialFieldProps } from '../../shared/integrations/CredentialField.js';
+import { useApiKeysDialog, useKeyForm, useOAuthClientForm } from './ApiKeysDialog.hooks.js';
 import type { KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
 import { usesCredentialConnection } from './api-keys.rules.js';
 import type { KeyCard, KeysRow } from './api-keys.rules.js';
@@ -13,14 +15,14 @@ type FormProps = Omit<RowProps, 'row'> & { row: KeyCard };
 export function ApiKeysDialog(props: KeysHost & { close(): void }) {
   const t = useT();
   const dialog = useApiKeysDialog(props);
-  return <dialog className="om-keys-dialog" ref={dialog.ref} aria-labelledby={dialog.titleId} onCancel={dialog.cancel} onKeyDown={dialog.keyDown}>
-    <header className="jini-chat-settings-header"><h2 id={dialog.titleId}>{t('API keys')}</h2>
-      <button type="button" onClick={props.close} aria-label={t('Close API keys')}><RemixIcon name="close-line" size={18} /></button>
-    </header>
-    <div className="jini-chat-settings-body om-keys-content">
-      {dialog.message && <p role="status">{t(dialog.message)}</p>}
-      <ul>{dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}</ul>
-    </div>
+  return <dialog className="om-keys-dialog" data-agent-private="true" ref={dialog.ref} aria-labelledby={dialog.titleId} onCancel={dialog.cancel} onKeyDown={dialog.keyDown}>
+    <SettingsDialogShell presentation="inline" fullscreenEnabled={false} defaultSidebarCollapsed className="jini-tabbed-dialog--inline"
+      dialogAriaLabelledBy={dialog.titleId} labels={{ kicker: '' }}
+      chromeExtra={<button type="button" className="jini-tabbed-dialog-chrome-btn" onClick={props.close} aria-label={t('Close API keys')}><RemixIcon name="close-line" size={18} /></button>}
+      tabs={[{ id: 'api-keys', label: t('API keys'), panel: <div className="om-keys-content">
+        {dialog.message && <p role="status">{t(dialog.message)}</p>}
+        <ul>{dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}</ul>
+      </div> }]} />
     <footer><a href="#/addons/agent-plugins" onClick={props.close}>{t('Open Plugins')}</a></footer>
   </dialog>;
 }
@@ -60,19 +62,12 @@ function KeyForm(props: FormProps) {
         <button type="submit" className="primary-button">{t('Save')}</button>
       </fieldset>
     </form>
-    {form.message && <p role="status">{t(form.message)}</p>}
+    {form.outcome && <Notice outcome={{ ...form.outcome, message: t(form.outcome.message) }} />}
   </section>;
 }
 
-function renderField({ onBlur }: { onBlur?: ReturnType<typeof useKeyForm>['checkFormat'] }, field: ReturnType<typeof keyFields>['fields'][number]) {
-  const input = { id: field.id, name: field.name, maxLength: field.maxLength, required: field.required, spellCheck: false,
-    'data-private': true, 'data-agent-private': true, 'aria-describedby': field.hint ? field.id + '-hint' : undefined };
-  return <div key={field.id} className="om-key-field"><label htmlFor={field.id}>{field.label}</label>
-    {field.inputType === 'password'
-      ? <SecretInput {...input} label={field.label} revealed={false} autoComplete="new-password" onBlur={onBlur} />
-      : <input {...input} type={field.inputType} autoComplete="off" />}
-    {field.hint && <span className="muted" id={field.id + '-hint'}>{field.hint}</span>}
-  </div>;
+function renderField({ onBlur }: Pick<CredentialFieldProps, 'onBlur'>, field: CredentialFieldProps['field']) {
+  return <CredentialField key={field.id} field={field} masked onBlur={onBlur} />;
 }
 
 function OAuthActions(props: RowProps) {

@@ -5,11 +5,31 @@ import { createBrowserService, createMemoryBrowserDriver, createMemoryBrowserSet
 import type { CallContext, ToolCall } from '@open-marketing/contracts';
 import { browserToolDefinitions } from '../src/browser-tools.js';
 import type { BrowserToolBinding } from '../src/browser-tools.js';
+import { createFrontendSessions } from '../src/inbound/frontend.js';
+import { buildUiToolDefinitions } from '../src/ui-tools.js';
 
 const scope = { ownerId: 'owner', workspaceId: 'workspace' };
 const owner: CallContext = { scope, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'c', traceId: 't' };
 const cron = { ...owner, principal: { kind: 'service', serviceId: 'cron' } } as unknown as CallContext;
 const unavailable = { ok: false as const, error: { code: 'unavailable' as const, message: 'Pick a browser in Settings → Browser', retryable: false } };
+
+it('publishes the local Watch preference through page.fill and requires a bound frontend', async () => {
+    const runtime = { clock: { now: () => 1000 }, ids: { next: () => crypto.randomUUID() } };
+    const frontend = createFrontendSessions({ ...runtime, schedule: () => () => {}, randomToken: () => 'fixture',
+        authorize: () => ({ ok: true, value: undefined }), disconnected: async () => {} });
+    const fill = buildUiToolDefinitions({ runtime, frontend: frontend.frontend }).find(definition => definition.name === 'page.fill')!;
+    const handle = 'chat-watch-preference';
+    try {
+        expect(fill.description).toContain(handle);
+        expect(fill.description).toContain('subsequent turns');
+        expect(fill).toMatchObject({ policy: 'write', sideEffects: 'local' });
+        for (const text of ['auto', 'watch', 'background'])
+            expect(fill.parse({ input: { handle, text } })).toEqual({ ok: true, value: { handle, text } });
+        expect(fill.parse({ input: { handle, text: 'always' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await fill.invoke({ context: { ...owner, runId: 'unbound' }, input: { handle, text: 'watch' } }))
+            .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    } finally { await frontend.dispose({}); }
+});
 
 function fixture(optional: { chooseBackend?: BrowserToolBinding['chooseBackend'] } = {}) {
     const driver = createMemoryBrowserDriver({ pages: {} });

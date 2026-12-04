@@ -2,7 +2,7 @@
 /** A5 written-only fixtures: real Jini renderer/driver, no model or vendor calls. */
 import { TestChatProviders } from "./support/studio.js";
 import { createElement } from 'react';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createLabCatalog, parseAgentToRendererMessage } from '@jini-ai/protocol/a2ui';
@@ -11,6 +11,7 @@ import { executePageCapability } from '@jini-ai/agentic';
 import type { A2uiSurfacePayload, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import { A2uiSurface } from '../src/widgets/om-chat/A2uiSurface.js';
 import { MeasurePage } from '../src/pages/measure/ui/MeasurePage.js';
+import { BrowserPage } from '../src/pages/browser/index.js';
 import { chatSurfaces, OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
 import { dispatchSurfaceAction, surfaceRenderStatus } from '../src/widgets/om-chat/A2uiSurface.hooks.js';
@@ -20,6 +21,7 @@ import { createSampleStudioApi, createHttpStudioApi } from '../src/shared/api/in
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 import { browserFrontendRequest } from '../src/composition/adapters/browser.js';
+import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
 
@@ -461,6 +463,40 @@ it('discovers actual results controls while retaining the business catalog requi
   await waitFor(() => expect(root.querySelector('[data-agent-element="measure-on-account"]')).toBeTruthy());
   const elements = await binding.driver.findElements({});
   expect(JSON.stringify(elements)).toContain('measure-on-account');
+  await expect(binding.driver.click({ handle: 'measure-on-connection' })).rejects.toThrow('OM catalog');
   await expect(binding.driver.fill({ handle: 'measure-on-account', text: 'fixture-account' })).rejects.toThrow('OM catalog');
  } finally { binding.dispose(); view.unmount(); root.remove(); }
+});
+
+it('chooses Browser rules and backends through listboxes and saves through the owner API', async () => {
+  const { runtime } = testRuntime();
+  const browserCommand = vi.fn<NonNullable<StudioApiPort['browserCommand']>>(async () => ({ ok: true, value: null }));
+  const api: StudioApiPort = {
+    ...createSampleStudioApi({ runtime }), browserCommand,
+    browserState: async () => ({ ok: true, value: { settings: { backendPluginId: null, sites: {}, stopped: false }, tabs: [] } }),
+    browserBackends: async () => ({ ok: true, value: { items: [{ pluginId: 'fixture-backend', label: 'Fixture browser' }] } }),
+    browserBackend: async ({ pluginId }) => ({ ok: true, value: { pluginId, id: 'driver', label: 'Fixture browser',
+      fields: [{ name: 'channel', label: 'Channel', kind: 'enum', values: ['stable', 'beta'], required: true }], values: { channel: 'stable' } } }),
+  };
+  const { container } = render(createElement(BrowserPage, { api, runtime }));
+  const rule = await screen.findByRole<HTMLButtonElement>('combobox', { name: 'Rule' });
+  await waitFor(() => expect(rule.disabled).toBe(false));
+  const { driver } = screenDriver({ root: container, runtime });
+  await expect(driver.click({ handle: 'browser-site-mode' })).rejects.toThrow('OM catalog');
+  expect(browserCommand).not.toHaveBeenCalled();
+  fireEvent.click(rule);
+  fireEvent.click(await screen.findByRole('option', { name: 'Blocked' }));
+  fireEvent.change(screen.getByLabelText('Site address'), { target: { value: 'https://fixture.example' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+  expect(browserCommand).toHaveBeenCalledWith(expect.objectContaining({ command: { kind: 'sites', body: { url: 'https://fixture.example', mode: 'block' } } }));
+
+  const backend = screen.getByRole<HTMLButtonElement>('combobox', { name: 'Backend' });
+  await waitFor(() => expect(backend.disabled).toBe(false));
+  fireEvent.click(backend);
+  fireEvent.click(await screen.findByRole('option', { name: 'Fixture browser' }));
+  const channel = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Channel' });
+  expect(channel.required).toBe(true);
+  expect(channel.classList.contains('jini-input')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Save browser settings' }));
+  expect(browserCommand).toHaveBeenLastCalledWith(expect.objectContaining({ command: { kind: 'backend', body: { backendPluginId: 'fixture-backend', values: { channel: 'stable' } } } }));
 });

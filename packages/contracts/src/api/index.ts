@@ -135,6 +135,8 @@ export type StudioScreen = z.infer<typeof studioScreenSchema>;
 export const conversationNavigationSchema = z.strictObject({ kind: z.literal('open-conversation'), conversationId: idSchema });
 export const chatDisplayActionHandle = 'chat-display-set';
 export const chatDisplaySchema = z.strictObject({ tools: z.enum(['show', 'collapsed', 'hidden']), done: z.boolean(), thinking: z.boolean() });
+export const chatWatchPreferenceHandle = 'chat-watch-preference';
+export const watchPreferenceSchema = z.enum(['auto', 'watch', 'background']);
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
 export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ error: promptError }).max(maxPromptBytes, promptError)
  .pipe(z.string().refine(value => value.trim().length > 0 && new TextEncoder().encode(value).length <= maxPromptBytes, promptError)),
