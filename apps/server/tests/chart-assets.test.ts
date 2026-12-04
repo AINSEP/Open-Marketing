@@ -20,7 +20,7 @@ import { createNodeBootIo } from '../src/composition/serve.js';
 import { createOmTools } from '../src/om-tools.js';
 import { chartProviderDefinitions } from '../src/om-tools/workspace.js';
 import { createMemoryConfirmationExchange } from '@open-marketing/safety';
-import { chartProviderPageSchema } from '@open-marketing/contracts';
+import { chartProviderListSchema, chartProviderPageSchema } from '@open-marketing/contracts';
 import { removeStateRoot } from './state-root.js';
 
 const context: CallContext = { scope: { ownerId: 'fixture-owner', workspaceId: 'fixture-workspace' },
@@ -269,15 +269,15 @@ it.each(['charts-echarts', 'charts-chartjs'])('%s ships a standalone bundle with
     expect(Buffer.from(files.get('server/index.mjs')!).toString()).not.toContain('import');
 });
 
-it('seeds all three chart plugins disabled and preserves their revisions on restart', async () => {
+it('seeds all three chart plugins enabled and preserves revisions and owner disables on restart', async () => {
     const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'om-chart-seed-')));
     const native = new Database(':memory:');
     let binding: ReturnType<typeof bindServerAddons> | undefined;
     try {
         native.exec(await fs.readFile(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8'));
         const { workspace: db, unit } = bindServerDatabase({ native, context, observer });
-        const clock = { now: () => 1000 }; const loadModule = vi.fn(async () => ({ definition: { setup() {} } }));
-        const effects = createNodeAddonEffects({ clock, ids: { next: () => 'fixture-id' }, loadModule });
+        const clock = { now: () => 1000 };
+        const effects = createNodeAddonEffects({ clock, ids: { next: () => 'fixture-id' }, async loadModule() { return { definition: { setup() {} } }; } });
         const dependencies = { context, db, unit, stateRoot: root, projectRoot: root, clock, effects, observer,
         audit: { async record() { return { ok: true as const, value: undefined }; } },
         async runningJobs() { return { ok: true as const, value: 0 }; },
@@ -289,33 +289,25 @@ it('seeds all three chart plugins disabled and preserves their revisions on rest
         binding = bindServerAddons(dependencies);
         expect(await binding.start()).toEqual({ ok: true, value: undefined });
         const initial = await binding.addons.list({ context, query: { kind: 'plugin', limit: 100 } });
-        expect(initial.ok).toBe(true);
         if (!initial.ok) throw new Error('Expected seeded charts');
         expect(initial.value.items.map(item => item.id).sort()).toEqual(['charts-chartjs', 'charts-echarts', 'charts-recharts']);
-        expect(initial.value.items.every(item => !item.enabled && item.version === '0.1.0')).toBe(true);
-        expect(loadModule).not.toHaveBeenCalled();
-        expect(binding.charts.list({})).toEqual({ providers: [] });
-        expect(await binding.listChartProviders({ context })).toEqual({ ok: true, value: { providers: [] } });
+        expect(initial.value.items.every(item => item.enabled && item.version === '0.1.0')).toBe(true);
+        const { providers } = binding.charts.list({});
+        expect(providers.map(provider => provider.id).sort()).toEqual(['plugin.chartjs', 'plugin.echarts', 'plugin.recharts']);
+        expect(await binding.listChartProviders({ context })).toEqual({ ok: true, value: { providers } });
         expect(await binding.listChartProviders({ context: { ...context, scope: { ...context.scope, workspaceId: 'other-workspace' } } }))
             .toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect((await binding.handleChartRequest({ context: { ...context, scope: { ...context.scope, workspaceId: 'other-workspace' } },
             request: { method: 'GET', path: '/api/addons/v1/chart-providers' } })).status).toBe(403);
-        await binding.dispose();
-        binding = bindServerAddons(dependencies);
-        expect(await binding.start()).toEqual({ ok: true, value: undefined });
-        expect(await binding.addons.list({ context, query: { kind: 'plugin', limit: 100 } })).toEqual(initial);
-        expect(loadModule).not.toHaveBeenCalled();
-        expect(await binding.addons.setEnabled({ context, request: { kind: 'plugin', id: 'charts-recharts', enabled: true } })).toMatchObject({ ok: true, value: { enabled: true } });
-        const enabled = binding.charts.list({});
-        expect(enabled.providers).toMatchObject([{ id: 'plugin.recharts' }]);
-        const asset = enabled.providers[0].javascript;
+        const asset = providers.find(provider => provider.id === 'plugin.recharts')!.javascript;
         expect((await binding.handleChartRequest({ context, request: { method: 'GET', path: asset } })).status).toBe(200);
+        expect(await binding.addons.setEnabled({ context, request: { kind: 'plugin', id: 'charts-recharts', enabled: false } })).toMatchObject({ ok: true });
         await binding.dispose();
         binding = bindServerAddons(dependencies);
         expect(await binding.start()).toEqual({ ok: true, value: undefined });
-        expect(binding.charts.list({})).toEqual(enabled);
-        expect(loadModule).toHaveBeenCalledTimes(2);
-        expect(await binding.addons.setEnabled({ context, request: { kind: 'plugin', id: 'charts-recharts', enabled: false } })).toMatchObject({ ok: true });
+        const items = initial.value.items.map(item => ({ ...item, enabled: item.id !== 'charts-recharts' }));
+        expect(await binding.addons.list({ context, query: { kind: 'plugin', limit: 100 } })).toEqual({ ok: true, value: { ...initial.value, items } });
+        expect(binding.charts.list({})).toEqual({ providers: providers.filter(provider => provider.id !== 'plugin.recharts') });
         expect((await binding.handleChartRequest({ context, request: { method: 'GET', path: asset } })).status).toBe(404);
     } finally { await binding?.dispose(); native.close(); await removeStateRoot({ path: root }); }
 });
@@ -340,20 +332,20 @@ it('dispatches chart inventory/assets through real boot owner authentication and
         const cookie = bootstrap.headers.get('set-cookie')!.split(';')[0];
         const headers = { cookie, origin, 'content-type': 'application/json' };
         expect((await fetch(origin + path, { headers: { ...headers, origin: 'https://foreign.invalid' } })).status).toBe(403);
-        expect(await (await fetch(origin + path, { headers })).json()).toEqual({ ok: true, value: { providers: [] } });
-        const enable = (input: { enabled: boolean }) => fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
-            body: JSON.stringify({ kind: 'plugin', id: 'charts-recharts', enabled: input.enabled }) });
-        expect((await enable({ enabled: true })).status).toBe(200);
         const inventory = await (await fetch(origin + path, { headers })).json();
-        const descriptor = inventory.value.providers[0];
+        expect(inventory.ok).toBe(true);
+        const { providers } = chartProviderListSchema.parse(inventory.value);
+        expect(providers.map(provider => provider.id).sort()).toEqual(['plugin.chartjs', 'plugin.echarts', 'plugin.recharts']);
+        const descriptor = providers.find(provider => provider.id === 'plugin.recharts')!;
         expect(descriptor).toMatchObject({ id: 'plugin.recharts', kinds: ['bar', 'line', 'pie'] });
         expect((await fetch(origin + descriptor.javascript)).status).toBe(401);
         const asset = await fetch(origin + descriptor.javascript, { headers });
         expect(asset.status).toBe(200);
         expect(asset.headers.get('content-type')).toContain('text/javascript');
         expect('sha256-' + createHash('sha256').update(Buffer.from(await asset.arrayBuffer())).digest('hex')).toBe('sha256-' + descriptor.digest);
-        expect((await enable({ enabled: false })).status).toBe(200);
+        expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
+            body: JSON.stringify({ kind: 'plugin', id: 'charts-recharts', enabled: false }) })).status).toBe(200);
         expect((await fetch(origin + descriptor.javascript, { headers })).status).toBe(404);
-        expect(await (await fetch(origin + path, { headers })).json()).toEqual({ ok: true, value: { providers: [] } });
+        expect(await (await fetch(origin + path, { headers })).json()).toEqual({ ok: true, value: { providers: providers.filter(provider => provider.id !== 'plugin.recharts') } });
     } finally { await server?.stop({}); await removeStateRoot({ path: root }); }
 });

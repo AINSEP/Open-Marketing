@@ -326,6 +326,29 @@ it('publishes bundled charts on first boot and keeps an owner-disabled provider 
     } finally { await restarted.dispose(); await f.dispose(); }
 });
 
+it('enables legacy seeded charts while honoring their recorded owner disables', async () => {
+    const f = await fixture({});
+    const pluginId = 'charts-chartjs';
+    const argumentsDigest = value({ result: digestArguments({ arguments: { operation: 'disable.requested', pluginId } }) });
+    const restarted = bindServerAddons({ ...f.dependencies, choiceAudit: { async list() {
+        return { ok: true, value: { items: [{ kind: 'intent' as const, operationId: 'owner-choice', argumentsDigest, references: [pluginId] }], cursor: null } };
+    } } });
+    try {
+        const paths = ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE'];
+        for (const id of ['charts-recharts', pluginId]) {
+            const source = new URL('../../../content/plugins/' + id + '/0.1.0/', import.meta.url);
+            await fs.cp(source, join(f.root, 'content/plugins', id, '0.1.0'), { recursive: true });
+            const files = await Promise.all(paths.map(async path => ({ path, base64: await fs.readFile(new URL(path, source), 'base64') })));
+            const installed = value({ result: await f.binding.addons.install({ context, request: { kind: 'plugin', upload: { kind: 'files', files } } }) });
+            expect(installed).toMatchObject({ id, enabled: false });
+        }
+        value({ result: await restarted.start() });
+        const catalog = value({ result: await restarted.addons.list({ context, query: { kind: 'plugin', limit: 100 } }) });
+        expect(catalog.items).toMatchObject([{ id: pluginId, enabled: false }, { id: 'charts-recharts', enabled: true }]);
+        expect(value({ result: await restarted.listChartProviders({ context }) }).providers).toMatchObject([{ id: 'plugin.recharts' }]);
+    } finally { await restarted.dispose(); await f.dispose(); }
+});
+
 /** Write only temporary package fixtures; referenced paths remain literal manifest data. */
 async function writeBundledFixture(required: { root: string; files: Record<string, string | Uint8Array> }): Promise<string> {
     const source = join(required.root, 'content/agent-plugins/fixture-agent');

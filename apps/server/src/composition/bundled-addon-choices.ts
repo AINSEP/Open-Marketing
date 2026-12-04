@@ -17,15 +17,14 @@ function choiceDigests(required: { pluginIds: readonly string[] }) {
     return choices;
 }
 
-/** Old restores wrote the same actor as owner toggles. Consult the existing scoped intent audit
- * for ambiguous disabled rows. An incomplete history cannot establish the latest choice.
- */
+/** Recover operator disables from scoped intent audit. Undefined means the history is unavailable or incomplete. */
 export async function legacyDisabledAddons(required: { context: CallContext; pluginIds: readonly string[];
-    audit?: Pick<AuditService, 'list'> }): Promise<ReadonlySet<string>> {
-    if (!required.audit || !required.pluginIds.length) return new Set();
+    audit?: Pick<AuditService, 'list'> }): Promise<ReadonlySet<string> | undefined> {
+    if (!required.pluginIds.length) return new Set();
+    if (!required.audit) return undefined;
     const audit = required.audit;
     const history = await readBoundedPages({ readPage: ({ query }) => audit.list({ context: required.context, query }) });
-    if (!history.ok) return new Set();
+    if (!history.ok) return undefined;
     const choices = choiceDigests(required);
     const disabled = new Set<string>();
     for (const entry of history.value) {

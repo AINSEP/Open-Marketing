@@ -5,11 +5,11 @@ import { describe, expect, it } from "vitest";
 import { vkAdsTools } from "../src/index.js";
 
 describe("VK read package", () => {
-  it("advertises only verified account/campaign reads while all admission remains false", async () => {
+  it("ships enabled and admitted with verified account and campaign reads", async () => {
     const root = new URL("../../", import.meta.url);
     const manifest = JSON.parse(await readFile(new URL("plugin.json", root), "utf8"));
     const capabilities = JSON.parse(await readFile(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
-    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toEqual({ displayName: "VK Ads", version: 1, enabled: true, admitted: true, capabilities: capabilities.capabilities, credentialCards: expect.any(Array), credentialAssets: expect.any(Object) });
+    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toEqual({ displayName: "VK Ads", version: 1, enabled: true, admitted: true, capabilities: capabilities.capabilities, credentialCards: expect.any(Array), credentialSetupUrl: "https://ads.vk.ru/en/doc/api/info/Authorization", credentialAssets: expect.any(Object) });
     expect(capabilities.admitted).toBe(true);
     expect(capabilities.tools.map((tool: { name: string }) => tool.name)).toEqual(["list_accounts", "list_campaigns"]);
     expect(vkAdsTools.map(tool => [tool.name, tool.effect])).toEqual([["list_accounts", "read"], ["list_campaigns", "read"]]);
