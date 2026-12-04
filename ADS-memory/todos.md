@@ -25,6 +25,9 @@ Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remov
 - [OPEN, ai-stress] The auto-default runtime pops a raw-JSON WRITE approval card for om_assistant_settings_set (a local, non-spend setting): DEFAULTS ON violation; cards are only for spend/post/send. The auto-pick (Codex) also overwrote the user's manual pick (Claude Code).
 - [OPEN, ai-stress, recheck on a clean dist] Allow on that card → "Choice could not be confirmed"; the operation stuck in 'dispatching' although the setting saved (relates to the dispatcher marker bug below?).
 
+- [OPEN, e2e-runner 12-03] GET /api/assistant/settings takes 17–22s and POST 51s. Under DEFAULTS ON, ~30 enabled plugins each re-run agentPluginState serially (model-providers.ts:20 → composition/addons.ts:176), and again in readCliRuntimes and readiness.
+- [OPEN, e2e-runner] Chat loses the conversation: POST /api/runs takes >15s, Studio's 15s client abort fires (shared/api/http.ts:136), and the dock drops to the empty "Hello! Ask me…" state while the run completes on the server.
+
 ## Iron-rule follow-ups from Tovu's structure debate (2026-12-03)
 - [ ] **Dispatcher bug (found during O6, 2026-12-03):** a failed save of the dispatching marker leaves the in-memory operation `unknown` with `executing` still set. `beginDispatch` returns before invocation cleanup, and retention skips executing records, so it is never freed. The fix is in apps/server/src/om-tools/{dispatch-operation,operation-lifecycle}.ts.
 Source: /Users/la/Programming/Tovu/ADS-memory/reports/swarm-consensus/runs/2026-12-02-app-structure-debate/SYNTHESIS.md (read only).

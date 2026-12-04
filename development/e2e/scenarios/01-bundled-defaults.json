@@ -1,7 +1,7 @@
 {
   "id": "01",
   "why": "Bundled agent plugins are enabled and admitted on a fresh workspace.",
-  "guards": "[IN PROGRESS: defaults-on job] 24/26 bundled plugins ship \"admitted\": false and 19 ship \"enabled\": false. This violates DEFAULTS ON (11-14). The AI told the owner TikTok is \"disabled pending host admission\".",
+  "guards": "Owner bug 12-03 (fixed on main 302e3b891): bundled plugins shipped admitted:false / enabled:false, violating DEFAULTS ON (11-14).",
   "surfaces": [
     "web",
     "desktop"
@@ -20,6 +20,5 @@
     }
   ],
   "modelTurns": [],
-  "expect": {},
-  "knownRed": "[IN PROGRESS: defaults-on job] 24/26 bundled plugins ship \"admitted\": false and 19 ship \"enabled\": false. This violates DEFAULTS ON (11-14). The AI told the owner TikTok is \"disabled pending host admission\"."
+  "expect": {}
 }

@@ -1,7 +1,7 @@
 {
   "id": "04",
   "why": "The assistant discovers and loads How Open Marketing works and Media is in Studio navigation.",
-  "guards": "[IN PROGRESS: defaults-on job] \"How Open Marketing works\" (om-playbook) didn't come up; it was admitted:false.",
+  "guards": "Owner bug 12-03 (fixed on main 302e3b891): \"How Open Marketing works\" (om-playbook) didn't come up because it shipped admitted:false.",
   "surfaces": [
     "web",
     "desktop"
@@ -86,6 +86,5 @@
     "guidance": [
       "om-playbook"
     ]
-  },
-  "knownRed": "[IN PROGRESS: defaults-on job] \"How Open Marketing works\" (om-playbook) didn't come up; it was admitted:false."
+  }
 }

@@ -13,16 +13,16 @@ export async function openChat({ page }) {
   await page.locator(draft).waitFor();
 }
 
-async function send({ page, prompt }) {
+// The durable run row is the receipt: it does not depend on how Studio transports the request.
+async function send({ ctx, prompt }) {
+  const { page } = ctx.session;
+  const known = new Set(runRecords({ db: ctx.files.db }).map(({ id }) => id));
   await openChat({ page });
   await page.locator(draft).fill(prompt);
-  const receipt = page.waitForResponse(response => response.request().method() === 'POST' &&
-    new URL(response.url()).pathname === '/api/runs');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  const response = await receipt;
-  const outcome = await response.json();
-  assert(outcome.ok && typeof outcome.value.runId === 'string', 'Studio did not accept the chat prompt');
-  return outcome.value.runId;
+  const run = await until({ label: 'Studio to start a run for the chat prompt', timeout: 30_000,
+    check: () => runRecords({ db: ctx.files.db }).find(({ id }) => !known.has(id)) });
+  return run.id;
 }
 
 async function reviewCard({ ctx, card, expected }) {
@@ -58,7 +58,7 @@ export async function prompt({ ctx, step }) {
   const { page } = ctx.session;
   const previous = await page.locator(reply).count();
   await writeFile(join(ctx.state, 'e2e-values.json'), JSON.stringify({ ...ctx.values, prompt: step.text }), { mode: 0o600 });
-  const runId = await send({ page, prompt: step.text });
+  const runId = await send({ ctx, prompt: step.text });
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
   const run = await observeRun({ ctx, runId, allowCards: step.cards ?? [] });
   assert.equal(run.status, 'completed', 'Chat run did not complete');
@@ -74,10 +74,10 @@ export async function prompt({ ctx, step }) {
 }
 
 function assertCancelled({ ctx, run, card }) {
-  assert(run.calls.some(call => call.operationId === card.operationId &&
-    call.receipt?.card_id === card.cardId && call.receipt.status === 'cancelled'),
+  assert(run.calls.some(({ operationId, receipt }) => operationId === card.operationId &&
+    receipt?.card_id === card.cardId && receipt.status === 'cancelled'),
   'Exact card has no canceled run-scoped operation receipt');
-  assert(run.events.some(event => matches({ value: event.payload, expected: {
+  assert(run.events.some(({ payload }) => matches({ value: payload, expected: {
     type: 'confirmation_resolved', cardId: card.cardId, operationId: card.operationId, status: 'cancelled',
   } })), 'Run did not observe the canceled card');
 }

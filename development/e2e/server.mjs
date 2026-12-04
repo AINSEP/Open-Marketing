@@ -17,13 +17,15 @@ const configuration = z.object({
 });
 
 function pluginFetch({ origin, fault }) {
-  return (input, init) => {
+  /** @type {typeof fetch} */
+  const guarded = (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     if (url.origin !== 'https://graph.facebook.com' || request.method !== 'GET' || !/^\/v\d+\.\d+\//.test(url.pathname))
       throw fault({ message: 'Plugin fetch guard refused an outside host or vendor mutation' });
     return fetch(origin + '/graph' + url.pathname + url.search, { signal: request.signal, redirect: 'error' });
   };
+  return guarded;
 }
 
 function browserGuard({ driver, origin, fault }) {
@@ -34,6 +36,7 @@ function browserGuard({ driver, origin, fault }) {
       throw fault({ message: 'Browser fixture guard refused an outside destination' });
   }
   return { ...driver,
+    /** @param {{ url?: string }} input @param {Record<string, unknown>} [options] */
     tabs(input, options) {
       checkUrl({ url: input.url });
       return driver.tabs(input, options);
@@ -44,10 +47,13 @@ function browserGuard({ driver, origin, fault }) {
 
 function guardBrowserModules({ io, config, fault }) {
   const load = io.agentPlugins.loadModule;
+  /** @param {Record<string, unknown>} input */
   io.agentPlugins.loadModule = async input => {
     const module = await load(input);
     if (typeof module.createBrowserBackend !== 'function') return module;
-    return { ...module, createBrowserBackend(required, optional) {
+    return { ...module,
+      /** @param {Record<string, unknown>} required @param {Record<string, unknown>} [optional] */
+      createBrowserBackend(required, optional) {
       return browserGuard({ driver: module.createBrowserBackend(required, optional), origin: config.fixtureOrigin, fault });
     } };
   };
@@ -93,13 +99,13 @@ async function main() {
   const result = await bootServer({ env: { ...env, OM_TIMEZONE: 'UTC' }, io,
     clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe() {} } },
   { desktop: processChannel({ process }) });
-  if (!result.ok) throw fault({ message: 'OM fixture server boot failed (' + result.error.code + ')' });
+  if (!result.ok) throw fault({ message: 'OM fixture server boot failed (' + result.error.code + ': ' + (result.error.message ?? '') + ')' });
   owned = result.value;
   if (stopping) await stop();
 }
 
-if (import.meta.main) main().catch(() => {
-  process.stderr.write('OM fixture server failed before readiness or during shutdown\n');
+if (import.meta.main) main().catch(error => {
+  process.stderr.write('OM fixture server failed before readiness or during shutdown: ' + String(error?.stack ?? error) + '\n');
   process.exitCode = 1;
   if (process.connected) process.disconnect();
 });

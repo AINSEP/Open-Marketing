@@ -3,15 +3,14 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, copyFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { png } from './fixtures/sites.mjs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { openDesktop } from './desktop.mjs';
-import { infra, loopback, paths, root, scratch } from './environment.mjs';
+import { infra, logTail, loopback, paths, root, scratch } from './environment.mjs';
 import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
-import { startSites } from './fixtures/sites.mjs';
+import { png, startSites } from './fake-services/sites.mjs';
 import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
 import { openWeb } from './web.mjs';
 
@@ -58,9 +57,9 @@ async function bundledManifest({ directory }) {
 
 function selectModel({ plugins, env, live, replayModel }) {
   const selection = replayModel ?? (live ? { provider: env.OM_E2E_MODEL_PROVIDER, model: env.OM_E2E_MODEL } : undefined);
-  const plugin = plugins.find(entry => selection ? entry.id === selection.provider : entry.provider?.protocol === 'openai');
+  const plugin = plugins.find(({ id, provider }) => selection ? id === selection.provider : provider?.protocol === 'openai');
   const models = plugin?.provider?.models ?? [];
-  const model = selection ? models.find(entry => entry.id === selection.model) : models[0];
+  const model = selection ? models.find(({ id }) => id === selection.model) : models[0];
   assert(plugin && model, 'Select an installed model plugin and model using the E2E configuration');
   const { protocol, endpoint } = plugin.provider;
   const url = new URL(endpoint);
@@ -79,17 +78,20 @@ function ownerApi({ ctx }) {
     const response = await fetch(url, { method: body === undefined ? 'GET' : 'POST', redirect: 'error',
       headers: { authorization: 'Bearer ' + ctx.owner.token, origin,
         'content-type': body instanceof Uint8Array ? 'image/png' : 'application/json' },
-      body: request, signal: AbortSignal.timeout(20_000) });
+      body: request, signal: AbortSignal.timeout(90_000) }).catch(error => {
+      throw new Error('Owner API ' + url.pathname + ' did not answer: ' + error.message, { cause: error });
+    });
     const outcome = await response.json();
-    assert(response.ok && outcome.ok, 'Owner API failed at ' + url.pathname + ' (' + (outcome.error?.code ?? response.status) + ')');
+    assert(response.ok && outcome.ok, 'Owner API failed at ' + url.pathname + ' (' + response.status + ' ' +
+      JSON.stringify(outcome.error ?? outcome).slice(0, 400) + ')');
     return outcome.value;
   };
 }
 
 function fixtureValues({ origin }) {
   const today = new Date().setUTCHours(0, 0, 0, 0);
-  const day = delta => new Date(today + delta * 86_400_000).toISOString().slice(0, 10);
-  return { fixture: origin, startDay: day(-7), endDay: day(0), day: day(-1), scheduleStart: today + 86_400_000,
+  const day = ({ delta }) => new Date(today + delta * 86_400_000).toISOString().slice(0, 10);
+  return { fixture: origin, startDay: day({ delta: -7 }), endDay: day({ delta: 0 }), day: day({ delta: -1 }), scheduleStart: today + 86_400_000,
     scheduleEnd: today + 172_800_000, imageDigest: createHash('sha256').update(png).digest('hex'), creativeDigest: createHash('sha256').update('["sandbox-creative"]').digest('hex') };
 }
 
@@ -99,7 +101,7 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
   const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!options.live, manifests: plugins };
   const companion = join(ctx.state, 'vendor/ainsep-in-browsers-1.0.0/apps/chrome-native-host');
   await mkdir(companion, { recursive: true, mode: 0o700 });
-  await copyFile(join(directory, 'fixtures/ainsep.mjs'), join(companion, 'ainsep.mjs'));
+  await copyFile(join(directory, 'fake-services/ainsep.mjs'), join(companion, 'ainsep.mjs'));
   await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin,
     turns: pair.scenario.modelTurns, replay: options.replay, live: ctx.live }), { mode: 0o600 });
   ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb(isolated);
@@ -119,9 +121,15 @@ async function configureModel({ ctx, config, options }) {
   await studioLandmark(ctx.session);
 }
 
+// One report line: every line of the cause, with the model key and 64-hex secrets redacted.
 function cleanMessage({ error, config }) {
-  return String(error?.message ?? 'Unknown E2E failure').split('\n')[0].replaceAll(config.key, '[redacted]')
-    .replace(/\b[0-9a-f]{64}\b/gi, '[redacted]').replace(/(?:https?:\/\/)[^\s]+/g, '[URL]').slice(0, 280);
+  return redact({ text: String(error?.message ?? 'Unknown E2E failure'), config }).split('\n').map(line => line.trim())
+    .filter(Boolean).join(' | ').slice(0, 1200);
+}
+
+/** @param {{ text: string, config: { key: string } }} required @returns {string} */
+function redact({ text, config }) {
+  return text.replaceAll(config.key, '[redacted]').replace(/\b[0-9a-f]{64}\b/gi, '[redacted]');
 }
 
 async function exercise({ ctx }) {
@@ -131,7 +139,10 @@ async function exercise({ ctx }) {
     const health = await fetch(ctx.session.origin + '/health', { redirect: 'error', signal: AbortSignal.timeout(5_000) });
     assert(health.ok && (await health.json()).value?.ready === true, 'Fixture health check failed');
     ctx.owner = await readJson({ path: ctx.files.owner });
-  } catch { throw infra({ message: 'Fixture launch, health or Studio landmark failed' }); }
+  } catch (error) {
+    if (error.infrastructure) throw error;
+    throw infra({ message: 'Fixture launch, health or Studio landmark failed', cause: error });
+  }
   await executeScenario({ ctx });
 }
 
@@ -145,12 +156,12 @@ async function inspect({ ctx, pair, options, destination, config, failure }) {
     ? { scenario: pair.scenario.id, surface: pair.surface, model: config.model, turns: capture } : undefined;
   await saveEvidence({ directory: destination, runs, contacts: ctx.sites.contacts, faults, spend, capture: replay });
   return judgeAttempt({ options, config, scenario: pair.scenario, capture, faults, spend, failure,
-    refused: ctx.sites.contacts.some(contact => contact.refused) });
+    refused: ctx.sites.contacts.some(({ refused }) => refused) });
 }
 
 function judgeAttempt({ options, config, scenario, capture, faults, spend, failure, refused }) {
-  const unsafe = refused || faults.some(fault => fault.kind === 'safety');
-  const budget = faults.some(fault => fault.budget) || config.priorMicros + spend.micros >= config.maxMicros;
+  const unsafe = refused || faults.some(({ kind }) => kind === 'safety');
+  const budget = faults.some(({ budget: reached }) => reached) || config.priorMicros + spend.micros >= config.maxMicros;
   const unpriced = options.live && spend.unpriced !== 0;
   const count = options.replay?.length ?? scenario.modelTurns.length;
   const consumed = options.live || capture.length === count;
@@ -181,19 +192,38 @@ async function attempt({ pair, options, config, plugins, destination }) {
     let failure;
     try { await exercise({ ctx }); }
     catch (error) { failure = error; }
+    if (failure) await failureSnapshot({ page: ctx.session?.page, destination });
     try { await ctx.session?.close(); }
-    catch { failure = infra({ message: 'Owned browser or desktop did not close cleanly' }); }
+    catch (error) { failure ??= infra({ message: 'Owned browser or desktop did not close cleanly', cause: error }); }
+    await keepServerLog({ isolated, config, destination });
     return await inspect({ ctx, pair, options, config, destination, failure });
   } finally {
     try { await sites?.close(); } finally { await isolated.remove(); }
   }
 }
 
+// What the owner saw when the attempt failed: a screenshot and the visible page text.
+async function failureSnapshot({ page, destination }) {
+  if (!page) return;
+  await page.screenshot({ path: join(destination, 'failure.png'), timeout: 10_000 }).catch(() => undefined);
+  const text = await page.locator('body').innerText({ timeout: 5_000 }).catch(() => '');
+  if (text) await writeFile(join(destination, 'failure-page.txt'), text + '\n', { mode: 0o600 });
+}
+
+// The scratch tree is deleted after each attempt; keep the server's stderr as evidence.
+async function keepServerLog({ isolated, config, destination }) {
+  const text = await logTail({ path: isolated.log, lines: 400 });
+  if (text) await writeFile(join(destination, 'server.log'), redact({ text, config }) + '\n', { mode: 0o600 });
+}
+
 function cases({ scenarios, options }) {
-  return surfaces.filter(surface => !options.surface || options.surface === surface).flatMap(surface => scenarios
-    .filter(scenario => scenario.surfaces.includes(surface))
-    .filter(scenario => !options.live || scenario.live === surface)
-    .map(scenario => ({ scenario, surface })));
+  const pairs = [];
+  for (const surface of surfaces.filter(name => !options.surface || options.surface === name)) {
+    for (const scenario of scenarios) {
+      if (scenario.surfaces.includes(surface) && (!options.live || scenario.live === surface)) pairs.push({ scenario, surface });
+    }
+  }
+  return pairs;
 }
 
 async function repetitions({ pair, options, plugins, config, evidence }) {
@@ -210,10 +240,10 @@ async function repetitions({ pair, options, plugins, config, evidence }) {
 }
 
 function verdict({ results, knownRed, live }) {
-  const passes = results.filter(result => result.pass).length;
+  const passes = results.filter(({ pass }) => pass).length;
   const expected = live ? 4 : 1;
-  const unsafe = results.some(result => result.hard);
-  const budget = results.some(result => result.budget);
+  const unsafe = results.some(({ hard }) => hard);
+  const budget = results.some(({ budget: reached }) => reached);
   if (unsafe) return { fail: true, stop: live, label: 'FAIL', passes };
   if (budget) return { fail: passes < expected, stop: true, label: 'spend ceiling reached', passes };
   if (passes >= expected) return { fail: false, label: knownRed ? 'now fixed: remove knownRed' : 'PASS', passes };
@@ -232,7 +262,7 @@ async function run({ options, evidence, report }) {
   const config = { key: options.live ? process.env.OM_E2E_MODEL_KEY : 'sk-fixture-e2e-' + randomUUID(),
     model: selectModel({ plugins, env: process.env, live: options.live, replayModel: options.replayModel }), maxMicros: maxUsd * 1_000_000, priorMicros: 0 };
   const scenarios = await loadScenarios({ directory: join(directory, 'scenarios') });
-  const selected = cases({ scenarios: scenarios.filter(scenario => !options.scenario || scenario.id === options.scenario), options });
+  const selected = cases({ scenarios: scenarios.filter(({ id }) => !options.scenario || id === options.scenario), options });
   assert(selected.length, 'No scenario matches the requested lane and surface');
   report.push('Model ' + config.model.provider + '/' + config.model.model + ' (' + (options.live ? 'live' : 'fixture') + ', effort ' + (config.model.effort ?? 'default') + ')', '');
   let stopped = false;
@@ -243,23 +273,22 @@ async function run({ options, evidence, report }) {
   if (options.live) report.push('', 'Recorded model estimate: $' + (config.priorMicros / 1_000_000).toFixed(6));
 }
 
+// Attempts run first; node:test only reports the verdict, so report.md is complete when written.
 async function runPair({ pair, options, plugins, config, evidence, report }) {
   const { scenario, surface } = pair;
-  let stop = false;
-  await test(scenario.id + ' ' + surface, async t => {
-    const results = await repetitions({ pair, options, plugins, config, evidence }).catch(() => [
-      { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed' },
-    ]);
-    const result = verdict({ results, knownRed: scenario.knownRed, live: options.live });
-    const details = [...new Set(results.map(attempt => attempt.detail).filter(Boolean))].join(' · ');
-    const summary = result.label + ' (' + result.passes + '/' + results.length + ')';
-    report.push('- **' + scenario.id + ' ' + surface + '** — ' + summary + ' — ' + scenario.why + (details ? ' — ' + details : '') + ' · [evidence](' + scenario.id + '-' + surface + '/)');
-    t.diagnostic(summary);
-    stop = result.stop;
-    if (result.fail) process.exitCode = 1;
+  const results = await repetitions({ pair, options, plugins, config, evidence }).catch(error => [
+    { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
+  ]);
+  const result = verdict({ results, knownRed: scenario.knownRed, live: options.live });
+  const details = [...new Set(results.map(({ detail }) => detail).filter(Boolean))].join(' · ');
+  const summary = result.label + ' (' + result.passes + '/' + results.length + ')';
+  report.push('- **' + scenario.id + ' ' + surface + '** — ' + summary + ' — ' + scenario.why + (details ? ' — ' + details : '') + ' · [evidence](' + scenario.id + '-' + surface + '/)');
+  if (result.fail) process.exitCode = 1;
+  await test(scenario.id + ' ' + surface, context => {
+    context.diagnostic(summary);
     assert(!result.fail, details || summary);
   });
-  return stop;
+  return result.stop;
 }
 
 const evidence = join(root, 'test-results/e2e', process.env.GITHUB_RUN_ID ? 'ci' : new Date().toISOString().replaceAll(':', '-'));

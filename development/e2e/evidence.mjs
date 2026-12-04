@@ -43,7 +43,7 @@ function runEvents({ db, run }) {
     ...call, result: results.get(call.operationId), receipt: operation({ db, run, operationId: call.operationId }),
   }));
   const cards = events.filter(event => event.payload?.type === 'confirmation').map(event => event.payload.card);
-  const guidance = [...new Set(events.flatMap(event => event.payload?.type === 'agent_plugins' ? event.payload.plugins.map(plugin => plugin.id) : []))];
+  const guidance = [...new Set(events.flatMap(({ payload }) => payload?.type === 'agent_plugins' ? payload.plugins.map(({ id }) => id) : []))];
   return { calls, cards, events, guidance };
 }
 
@@ -65,17 +65,24 @@ export function matches({ value, expected }) {
 export function assertCalls({ calls, expected }) {
   let cursor = 0;
   for (const wanted of expected) {
-    const index = calls.findIndex((call, index) => index >= cursor && matches({ value: call, expected: wanted }));
+    const index = calls.slice(cursor).findIndex(({ ...call }) => matches({ value: call, expected: wanted }));
     assert(index >= 0, 'Missing ordered tool evidence for ' + (wanted.name ?? 'plugin guidance'));
-    cursor = index + 1;
+    cursor += index + 1;
   }
 }
 
-function runSummary({ id, status, messageStatus, engine, recoveries, calls, cards, events, guidance }) {
-  return { id, status, messageStatus, engine, recoveries, guidance,
+/** Follow property names from a value; undefined when any step is missing. */
+export function dig({ value, keys }) {
+  let current = value;
+  for (const key of keys) current = current?.[key];
+  return current;
+}
+
+function runSummary({ id, status, messageStatus, engine, recoveries, calls, cards, events, guidance, text, conversationId }) {
+  return { id, status, messageStatus, engine, recoveries, guidance, conversationId, text: String(text ?? '').slice(0, 600),
     calls: calls.map(({ name, operationId, result, receipt }) => ({ name, operationId, result: result?.status, receipt: receipt?.status })),
     cards: cards.map(({ cardId, operationId, classification, allowedChoices }) => ({ cardId, operationId, classification, allowedChoices })),
-    eventKinds: events.map(event => event.kind) };
+    eventKinds: events.map(({ kind }) => kind) };
 }
 
 export async function saveEvidence({ directory, runs, contacts, faults, spend, capture }) {

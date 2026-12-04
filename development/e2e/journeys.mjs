@@ -10,7 +10,7 @@ import { matches } from './evidence.mjs';
 export async function catalog({ ctx }) {
   const { page } = ctx.session;
   const packages = await ctx.api({ path: '/api/addons/v1/packages?kind=agent-plugin&limit=100' });
-  assert.deepEqual(packages.items.map(entry => entry.id).sort(), ctx.manifests.map(entry => entry.id).sort(),
+  assert.deepEqual(packages.items.map(({ id }) => id).sort(), ctx.manifests.map(({ id }) => id).sort(),
     'Public inventory differs from bundled manifests');
   assert.equal(packages.cursor, null, 'Fixture inventory exceeded its bound');
   await page.getByRole('link', { name: 'Agent Plugins', exact: true }).click();
@@ -21,7 +21,7 @@ export async function catalog({ ctx }) {
     await toggle.waitFor();
     assert.equal(await toggle.getAttribute('aria-checked'), 'true', id + ' is not enabled in Studio');
   }
-  const off = packages.items.filter(entry => !entry.enabled || entry.admitted !== true).map(entry => entry.id);
+  const off = packages.items.filter(({ enabled, admitted }) => !enabled || admitted !== true).map(({ id }) => id);
   assert.equal(off.length, 0, 'Bundled packages are disabled or unadmitted (' + off.join(', ') + ')');
 }
 
@@ -58,6 +58,7 @@ export async function watch({ page }) {
   await watchChoice({ page, name: 'Auto' });
 }
 
+/** @param {{ page: import('playwright-core').Page }} required */
 async function keysDialog({ page }) {
   const settings = await showSettings({ page });
   await settings.getByRole('button', { name: 'API keys' }).click();
@@ -130,16 +131,18 @@ async function approveFixtureSetup({ ctx, step, operationId, cardId }) {
 }
 
 export async function ownerHandoff({ ctx, path }) {
-  const { page, app } = ctx.session;
+  const { page } = ctx.session;
+  /** @type {import('playwright-core').ElectronApplication | undefined} */
+  const app = ctx.session.app;
   const { tabs } = await ctx.api({ path: '/api/browser/state' });
-  const tab = tabs.find(entry => entry.controller === 'user' && entry.origin === ctx.sites.origin);
+  const tab = tabs.find(({ controller, origin }) => controller === 'user' && origin === ctx.sites.origin);
   assert(tab, 'Browser did not hand the fixture tab to the owner');
   ctx.values.handoffTab = tab.tabId;
   await page.getByRole('link', { name: 'Browser', exact: true }).click();
   const row = page.getByRole('region', { name: 'Open tabs' }).getByRole('listitem').filter({ hasText: 'You are in control' });
   await row.waitFor();
   const target = ctx.sites.origin + path;
-  const window = app.windows().find(win => win.url() === target);
+  const window = app?.windows().find(win => win.url() === target);
   if (window) await window.getByRole('link', { name: 'Complete fixture handoff' }).click();
   else {
     // Chrome exposes a private CDP pipe. Releasing the loopback gate here still
@@ -150,7 +153,7 @@ export async function ownerHandoff({ ctx, path }) {
   await row.getByRole('button', { name: /^Hand back / }).click();
   await until({ label: 'owner handback', check: async () => {
     const state = await ctx.api({ path: '/api/browser/state' });
-    return state.tabs.some(entry => entry.tabId === tab.tabId && entry.controller === 'agent');
+    return state.tabs.some(({ tabId, controller }) => tabId === tab.tabId && controller === 'agent');
   } });
 }
 
