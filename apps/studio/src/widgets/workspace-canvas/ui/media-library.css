@@ -1,29 +1,57 @@
 .media-library { display:grid; gap:var(--jini-space-4) }
-.media-toolbar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--jini-space-3) }
-.media-search { flex:1 1 320px; min-width:0; position:relative }
+.media-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3) }
+.media-search { flex:1 1 16rem; min-width:0; position:relative }
 .media-search .jini-findbar { display:flex; align-items:center; min-height:var(--jini-space-8); padding-inline:var(--jini-space-8) var(--jini-space-2); background:var(--jini-control-bg); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-pill) }
 .media-search .jini-findbar:focus-within { outline:var(--jini-border-width) solid var(--jini-accent-strong); outline-offset:var(--jini-space-1) }
 .media-search-icon { position:absolute; inset-inline-start:var(--jini-space-3); inset-block-start:50%; transform:translateY(-50%); display:grid; color:var(--jini-text-muted); pointer-events:none }
 .media-search .jini-findbar__input { flex:1; min-width:0; padding:var(--jini-space-2) 0; border:0; outline:0; background:none; color:var(--jini-text) }
-.media-search .jini-findbar__count,.media-search .jini-findbar__act:not(.jini-findbar__close) { display:none }
+.media-search .jini-findbar__count,.media-search .jini-findbar__act:not(.jini-findbar__close),.media-search[data-has-query="false"] .jini-findbar__close { display:none }
 .media-search .jini-findbar__close { display:grid; place-items:center; width:var(--jini-space-7); min-height:var(--jini-space-7); padding:0; border:0; border-radius:var(--jini-radius-pill); background:none; color:var(--jini-text-muted) }
 .media-search .jini-findbar__close:hover { color:var(--jini-text) }
 .media-search .jini-findbar__close svg { width:var(--jini-space-4); height:var(--jini-space-4) }
 
-/* Jini's bound media markup takes its layout from the host, following Tovu's Jini media theme. */
+.media-sort .jini-field { display:flex; flex-direction:row; align-items:center; gap:var(--jini-space-2) }
+.media-sort .jini-select { width:auto; max-width:100% }
+.media-library:not(:has([data-tab-id="trash"][aria-selected="true"])) [data-media-sort-for="trashed"],
+.media-library:has([data-tab-id="trash"][aria-selected="true"]) :is([data-media-sort-for="active"], .media-upload-control, .media-upload-feedback),
+.media-upload-feedback:empty, .media-library :is(.jini-media-order-control, .jini-media-success):empty { display:none }
+.media-upload-control { margin-inline-start:auto }
+.media-upload-control input[hidden] { display:none }
+.media-upload-control .jini-btn-primary { display:inline-flex; align-items:center; gap:var(--jini-space-2); background:var(--jini-accent); color:var(--jini-accent-ink) }
+.media-upload-control .jini-btn-primary:hover:enabled { background:var(--jini-accent-hover) }
+.media-upload-feedback { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm); overflow-wrap:anywhere }
+.media-selection { display:flex; align-items:center; gap:var(--jini-space-2) }
+.media-drop-area { min-block-size:var(--jini-space-8); border-radius:var(--jini-radius-lg) }
+.media-drop-area[data-drag-over="true"] { outline:var(--jini-focus-width) dashed var(--jini-accent-strong); outline-offset:var(--jini-space-2) }
+
+/* Tovu's host layout for Jini's renderer, scoped to Studio's gallery. */
 .media-library .jini-media-library { display:grid; gap:var(--jini-space-4) }
-.media-library .jini-media-upload { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3) }
-.media-library .jini-media-upload-filename { overflow-wrap:anywhere; color:var(--jini-text-muted) }
 .media-library .jini-media-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 13rem),1fr)); gap:var(--jini-space-4) }
 .media-library .jini-media-card { min-width:0; overflow:hidden; border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg); background:var(--jini-surface) }
-.media-library .jini-media-card-preview { position:relative; display:grid; place-items:center; aspect-ratio:4/3; background:var(--jini-surface-muted, var(--jini-surface)) }
-.media-library .jini-media-card-media { display:block; width:100%; max-height:100%; object-fit:contain }
-.media-library .jini-media-card-expand,.media-library .jini-media-card-edit { position:absolute; inset-block-start:var(--jini-space-2); z-index:1 }
-.media-library .jini-media-card-expand { inset-inline-end:var(--jini-space-2) }
-.media-library .jini-media-card-edit { inset-inline-start:var(--jini-space-2) }
-.media-library .jini-media-card-expand-fill { position:static; display:block; width:100%; height:100%; padding:0 }
-.media-library .jini-media-card-expand-fill svg { position:absolute; inset-block-start:var(--jini-space-2); inset-inline-end:var(--jini-space-2) }
-.media-library .jini-media-card-preview svg { width:var(--jini-space-4); height:var(--jini-space-4) }
-.media-library .jini-media-card-body { padding:var(--jini-space-3); overflow-wrap:anywhere }
+.media-library .jini-media-card-preview { position:relative; display:grid; place-items:center; aspect-ratio:4/3; overflow:hidden; background:var(--jini-bg-subtle) }
+.media-library .jini-media-card-preview .jini-media-card-media { display:block; width:100%; height:100%; object-fit:cover }
+.media-library .jini-media-card-preview > video { position:absolute; inset:0; pointer-events:none }
+.media-library .jini-media-card-expand-fill { position:absolute; inset:0; display:block; width:100%; height:100%; padding:0; border:0; border-radius:0; background:none; box-shadow:none; cursor:zoom-in }
+.media-library .jini-media-card-expand-fill:hover:enabled { background:none; box-shadow:none }
+.media-library .jini-media-card-expand-fill:focus-visible { outline-offset:calc(-1 * var(--jini-focus-width)) }
+.media-library .jini-media-card-expand-fill > svg,.media-library .jini-media-card-edit,.media-library .jini-media-card-expand:not(.jini-media-card-expand-fill) {
+  position:absolute; display:grid; place-items:center; box-sizing:border-box; width:var(--jini-space-7); height:var(--jini-space-7); min-height:0;
+  border:0; border-radius:var(--jini-radius-sm); padding:0; background:var(--jini-control-media-bg); color:var(--jini-control-media-ink); box-shadow:none
+}
+.media-library .jini-media-card-expand-fill > svg { inset-block-start:var(--jini-space-2); inset-inline-end:var(--jini-space-2); padding:var(--jini-space-2) }
+.media-library .jini-media-card-edit { inset-block-start:var(--jini-space-2); inset-inline-start:var(--jini-space-2) }
+.media-library .jini-media-card-edit:is(:hover,:focus-visible)::after {
+  content:attr(data-tooltip); position:absolute; inset-inline-start:calc(100% + var(--jini-space-1)); white-space:nowrap;
+  padding:var(--jini-space-1) var(--jini-space-2); border-radius:var(--jini-radius-sm); background:var(--jini-control-media-bg-hover); color:var(--jini-control-media-ink)
+}
+.media-library .jini-media-card-expand:not(.jini-media-card-expand-fill) { width:var(--jini-space-8); height:var(--jini-space-8); border-radius:var(--jini-radius-pill) }
+.media-library :is(.jini-media-card-edit,.jini-media-card-expand:not(.jini-media-card-expand-fill)):hover:enabled { background:var(--jini-control-media-bg-hover) }
+@media (hover:hover) {
+  .media-library .jini-media-card:not(:hover):not(:focus-within) .jini-media-card-edit { opacity:0 }
+}
+.media-library .jini-media-card-body { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--jini-space-1) var(--jini-space-2); padding:var(--jini-space-3) }
+.media-library .jini-media-card-title { grid-area:1 / 1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:var(--jini-font-size-base) }
+.media-library .jini-media-card-meta { grid-area:1 / 2 / span 2; align-self:center }
+.media-library .jini-media-card-size { grid-area:2 / 1; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .media-library .jini-media-card-meta,.media-library .jini-editor-actions { display:flex; gap:var(--jini-space-2); align-items:center; justify-content:space-between }
 .media-library .jini-media-lightbox-media video { max-width:100%; max-height:75vh }

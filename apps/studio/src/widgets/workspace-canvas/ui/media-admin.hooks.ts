@@ -1,21 +1,22 @@
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
 import type { ComponentType, LazyExoticComponent } from 'react';
+import { createPortal } from 'react-dom';
 import { createAdmin } from '@jini-ai/admin/core/module';
 import { bindReact, useController, type LazyTabView } from '@jini-ai/admin/core/react';
 import { media } from '@jini-ai/admin/media/react';
 import { queryMedia } from '@jini-ai/admin/media';
 import type { EmbedPolicyPort, LibraryState, MediaApiPort, MediaQuery } from '@jini-ai/admin/media';
 import type { MediaItem } from '@open-marketing/contracts';
-import type { AdminKit, ButtonProps, MenuProps, TextFieldProps } from '@jini-ai/admin/react/kit';
+import type { AdminKit, BadgeProps, ButtonProps, MenuProps, SelectProps, TextFieldProps } from '@jini-ai/admin/react/kit';
 import type { ModulePageProps } from '@jini-ai/core/contracts/admin-module';
 import type { ControllerStore } from '@jini-ai/core/admin-runtime';
-import { useT } from '@jini-ai/ui';
+import { RemixIcon, useT } from '@jini-ai/ui';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 
 export const MediaQueryContext = createContext<{
-  status?: MediaItem['status']; search?: string; rows?: ReadonlyMap<string, MediaItem>;
+  status?: MediaItem['status']; search?: string; rows?: ReadonlyMap<string, MediaItem>; sortTarget?: HTMLDivElement | null;
 }>({});
-const { Button, Menu, TextField } = studioAdminKit.components;
+const { Badge, Button, Menu, Select, TextField } = studioAdminKit.components;
 
 function searchSnapshot<T>(required: { snapshot: T; search?: string; rows?: ReadonlyMap<string, MediaItem> }): T {
   const { snapshot, search, rows } = required;
@@ -60,10 +61,10 @@ type MediaPage = LazyExoticComponent<ComponentType<ModulePageProps<LazyTabView>>
 const library = media<MediaPage, LazyTabView>({ ui: { bindReact, useController: useMediaController }, overlays: { open: async () => null } });
 export const { Provider: MediaProvider } = library.react;
 export const MediaTab = library.react.pages.library.tabs.all;
-const read = 'media.read', upload = 'media.upload', edit = 'media.update', trash = 'media.trash';
+const read = 'media.read', edit = 'media.update', trash = 'media.trash';
 export const trashPermissions = [read, 'media.restore', 'media.delete.force'];
-export function mediaPermissions(required: { canUpload: boolean; canTrash: boolean }): readonly string[] {
-  return [read, edit, ...(required.canTrash ? [trash] : []), ...(required.canUpload ? [upload] : [])];
+export function mediaPermissions(required: { canTrash: boolean }): readonly string[] {
+  return required.canTrash ? [read, edit, trash] : [read, edit];
 }
 
 export function useMediaAdmin(required: { api: MediaApiPort }) {
@@ -73,12 +74,38 @@ export function useMediaAdmin(required: { api: MediaApiPort }) {
 
 function MediaButton(props: ButtonProps) {
   const t = useT();
-  return createElement(Button, { ...props, children: props.attrs?.['data-jini-part'] === 'media.upload.button' ? t('Upload media') : props.children });
+  const part = props.attrs?.['data-jini-part'];
+  if (part === 'media.edit') {
+    const label = t('Edit details');
+    const attrs = { ...props.attrs, 'data-tooltip': label, 'aria-label': label };
+    return createElement(Button, { ...props, attrs, children: createElement(RemixIcon, { name: 'edit-line', size: 16 }) });
+  }
+  if (part === 'media.preview' && props.className === 'jini-media-card-expand') {
+    return createElement(Button, { ...props, children: createElement(RemixIcon, { name: 'play-fill', size: 20 }) });
+  }
+  return createElement(Button, props);
+}
+
+function MediaBadge(props: BadgeProps) {
+  const t = useT();
+  if (props.attrs?.['data-jini-part'] !== 'media.status') return createElement(Badge, props);
+  if (props.children === 'active') return null;
+  return createElement(Badge, { ...props, children: props.children === 'trashed' ? t('Trash') : props.children });
+}
+
+// Jini owns the sort choices and change handler. Studio supplies the toolbar slot.
+function MediaSelect(props: SelectProps) {
+  const { sortTarget, status } = useContext(MediaQueryContext);
+  if (props.attrs?.['data-jini-part'] !== 'media.sort') return createElement(Select, props);
+  if (!sortTarget) return null;
+  const field = createElement('div', { 'data-media-sort-for': status }, createElement(Select, props));
+  return createPortal(field, sortTarget);
 }
 
 function MediaMenu(props: MenuProps) {
+  const t = useT();
   return createElement(Menu, { ...props, items: props.items.map(item => ({
-    ...item, attrs: { ...item.attrs, 'data-om-media-action': item.id },
+    ...item, label: item.id === 'edit' ? t('Edit details') : item.label, attrs: { ...item.attrs, 'data-om-media-action': item.id },
   })) });
 }
 
@@ -105,5 +132,5 @@ function MediaTextField(props: TextFieldProps) {
 }
 
 export const mediaAdminKit: AdminKit = { ...studioAdminKit, components: {
-  ...studioAdminKit.components, Button: MediaButton, Menu: MediaMenu, TextField: MediaTextField,
+  ...studioAdminKit.components, Badge: MediaBadge, Button: MediaButton, Menu: MediaMenu, Select: MediaSelect, TextField: MediaTextField,
 } };

@@ -160,7 +160,7 @@ it.each(['purge', 'edit'] as const)('renders one exact media %s review above ope
       const confirmation = await screen.findByRole('alertdialog', { name: 'Delete permanently?' });
       fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }));
     } else {
-      fireEvent.click(await screen.findByRole('button', { name: 'Edit "a"' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
       const title = control({ name: 'media-edit-title' });
       expect(title.closest('dialog')?.getAttribute('data-jini-part')).toBe('media.editor');
       title.focus(); fireEvent.change(title, { target: { value: 'Keep the draft' } });
@@ -197,7 +197,7 @@ it('saves edited details and uploads each chosen file, stopping at the first ref
   fireEvent.change(control({ name: 'media-edit-title' }), { target: { value: 'New name' } });
   fireEvent.click(control({ name: 'media-edit-save' }));
   await waitFor(() => expect(fixture.media.saveDetails).toHaveBeenCalledWith({ id: 'a', details: { title: 'New name', alt: '', caption: '', credit: '' } }));
-  await screen.findByRole('button', { name: 'Edit "New name"' });
+  await screen.findByRole('heading', { name: 'New name' });
   const file = ({ name }: { name: string }) => new File(['x'], name, { type: 'image/png' });
   fixture.upload.mockResolvedValueOnce({ ok: false, error: { code: 'invalid_input', message: 'Refused', retryable: false } });
   fireEvent.change(control({ name: 'media-upload-file' }), { target: { files: [file({ name: 'one.png' }), file({ name: 'two.png' })] } });
@@ -210,7 +210,7 @@ it('keeps an edit refusal and the draft inside the Media editor', async () => {
   const fixture = host({ items: [item({ id: 'a' })] });
   fixture.media.saveDetails.mockResolvedValueOnce({ ok: false, error: { code: 'invalid_input', message: 'Fixture edit refused', retryable: false } } as never);
   render(createElement(MediaLibrary, fixture.props));
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit "a"' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
   const dialog = control({ name: 'media-edit-save' }).closest('dialog')!;
   const alt = within(dialog).getByLabelText<HTMLInputElement>('Alt');
   fireEvent.change(alt, { target: { value: 'Still editing' } });
