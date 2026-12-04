@@ -74,13 +74,17 @@ export async function prompt({ ctx, step }) {
   return run;
 }
 
-/** Let the real server accept the message and lose only Studio's start response. */
+/** @param {{ page: import('playwright-core').Page }} required */
 async function dropStartReceipt({ page }) {
-  await page.route('**/api/runs', async route => {
-    const response = await route.fetch({ maxRetries: 0 });
-    if (!response.ok()) return route.fulfill({ response });
-    await route.abort();
-  }, { times: 1 });
+  await page.route('**/api/runs', route => loseStartResponse({ route }), { times: 1 });
+}
+
+/** Let the real server accept the message and lose only Studio's start response.
+ * @param {{ route: import('playwright-core').Route }} required */
+async function loseStartResponse({ route }) {
+  const response = await route.fetch({ maxRetries: 0 });
+  if (!response.ok()) return route.fulfill({ response });
+  await route.abort();
 }
 
 function assertCancelled({ ctx, run, card }) {

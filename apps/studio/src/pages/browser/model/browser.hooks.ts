@@ -5,7 +5,7 @@ import type { ChangeEvent, FormEvent } from 'react';
 import type { BrowserBackendForm, BrowserBackendList, BrowserDriverSettingField, BrowserOwnerState } from '@open-marketing/contracts';
 import type { BrowserCommand, StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
-export type BrowserPageProps = { api: StudioApiPort; runtime: StudioRuntime };
+export type BrowserPageProps = { api: StudioApiPort; runtime: StudioRuntime; handoffOperationId?: string };
 type SiteMode = 'read' | 'block';
 type FieldEvent = ChangeEvent<HTMLInputElement | HTMLSelectElement>;
 
@@ -45,7 +45,7 @@ function failureText(required: { command: Command }): string {
  * @example useBrowserPage({ api, runtime }) */
 export function useBrowserPage(required: BrowserPageProps) {
   const t = useT();
-  const { api, runtime } = required;
+  const { api, runtime, handoffOperationId } = required;
   const [state, setState] = useState<BrowserOwnerState | null>(null);
   const [backends, setBackends] = useState<BrowserBackendList['items']>([]);
   const [form, setForm] = useState<BrowserBackendForm | null>(null);
@@ -57,7 +57,10 @@ export function useBrowserPage(required: BrowserPageProps) {
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
   const activeForm = useRef<AbortController | null>(null);
+  const stateRead = useRef(0);
+  const seenHandoff = useRef(handoffOperationId);
   const working = useRef(false);
+  const ready = state !== null;
   useEffect(() => {
     const controller = runtime.abort();
     active.current = controller;
@@ -65,6 +68,12 @@ export function useBrowserPage(required: BrowserPageProps) {
     void refresh({ signal: controller.signal, pick: true }).then(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => { controller.abort(); active.current = null; working.current = false; };
   }, [api, runtime]);
+  useEffect(() => {
+    const controller = active.current;
+    if (!controller || busy || handoffOperationId === seenHandoff.current) return;
+    seenHandoff.current = handoffOperationId;
+    if (handoffOperationId) void refresh({ signal: controller.signal, pick: !ready });
+  }, [handoffOperationId, busy, ready]);
 
   async function choose(input: { pluginId: string; signal: AbortSignal }) {
     activeForm.current?.abort();
@@ -86,15 +95,14 @@ export function useBrowserPage(required: BrowserPageProps) {
     const result = await api.browserBackends?.(input).catch(() => undefined);
     if (!input.signal.aborted && result?.ok) setBackends(result.value.items);
   }
-  /** A failed read stays visible; a cancelled mount never updates state. */
+  /** A handoff can arrive during an owner command. Apply only the latest state read. */
   async function refresh(input: { signal: AbortSignal; pick: boolean }) {
-    try {
-      const next = await api.browserState?.({ signal: input.signal });
-      if (input.signal.aborted) return;
-      if (!next?.ok) { setError('Browser unavailable.'); return; }
-      setState(next.value);
-      if (input.pick) void choose({ pluginId: next.value.settings.backendPluginId ?? '', signal: input.signal });
-    } catch { if (!input.signal.aborted) setError('Browser unavailable.'); }
+    const read = ++stateRead.current;
+    const next = await api.browserState?.({ signal: input.signal }).catch(() => undefined);
+    if (input.signal.aborted || read !== stateRead.current) return;
+    if (!next?.ok) { setError('Browser unavailable.'); return; }
+    setState(next.value);
+    if (input.pick) void choose({ pluginId: next.value.settings.backendPluginId ?? '', signal: input.signal });
   }
   async function invokeCommand({ command, signal }: { command: Command; signal: AbortSignal }): Promise<boolean> {
     if (command.kind === 'stop') return stopBrowser({ api, runtime, signal });
@@ -143,7 +151,7 @@ export function useBrowserPage(required: BrowserPageProps) {
   const fields = (form?.fields ?? []).map((field: BrowserDriverSettingField) => ({ field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),
     onChange: (event: FieldEvent) => { const value = event.target.value; setValues(current => ({ ...current, [field.name]: value })); } }));
   return {
-    busy, error: error && t(error), ready: state !== null, stopped: settings?.stopped ?? false, backend, tabs, sites,
+    busy, error: error && t(error), ready, stopped: settings?.stopped ?? false, backend, tabs, sites,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },
     siteForm: { url: site.url, mode: site.mode, onSubmit: addSite, options: [{ value: 'read', label: t('Read only') }, { value: 'block', label: t('Blocked') }],
       onUrl: (event: ChangeEvent<HTMLInputElement>) => { const url = event.target.value; setSite(current => ({ ...current, url })); },
