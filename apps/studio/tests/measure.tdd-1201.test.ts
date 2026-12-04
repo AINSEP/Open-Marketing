@@ -75,7 +75,10 @@ it('M1 replaces a connection initialization error with the new API’s selected 
   expect(result.current.error).toBe('Connections unavailable. Open Agent Plugins to check your setup.');
   rerender(props);
   await ready(result);
-  expect(result.current.connections).toEqual([connection]);
+  expect(result.current.connectionOptions).toEqual([
+    { value: '', label: 'Choose a connection' },
+    { value: connection.connectionId, label: `${connection.pluginId} / ${connection.connectionId}` },
+  ]);
   expect(result.current.error).toBe('');
 });
 

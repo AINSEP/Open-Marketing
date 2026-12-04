@@ -1,6 +1,6 @@
 import { installFixture } from './support/addon-calls.js';
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -110,7 +110,7 @@ async function showConnectedMeasure(required: { tool: NonNullable<StudioApiPort[
     if (!saved.ok) throw new Error(saved.error.message);
   }
   render(createElement(MeasurePage, { api: { ...api, tool: required.tool }, runtime }));
-  await screen.findByRole('option', { name: `${pluginId} / ${connectionId}`, selected: true });
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Connection' }).textContent).toBe(`${pluginId} / ${connectionId}`));
   fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: reportQuery.accountId } });
   fireEvent.change(screen.getByLabelText('Start date'), { target: { value: reportQuery.days.start } });
   fireEvent.change(screen.getByLabelText('End date (exclusive)'), { target: { value: reportQuery.days.end } });
@@ -124,7 +124,11 @@ describe('Measure', () => {
 
     const setup = await screen.findByRole('link', { name: 'Open Agent Plugins' });
     expect(setup.getAttribute('href')).toBe('#/addons/agent-plugins');
-    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Choose a connection']);
+    const picker = screen.getByRole('combobox', { name: 'Connection' });
+    fireEvent.click(picker);
+    const options = within(await screen.findByRole('listbox'));
+    expect(options.getAllByRole('option').map(option => option.textContent)).toEqual(['Choose a connection']);
+    fireEvent.click(options.getByRole('option', { name: 'Choose a connection', selected: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Load' }));
     expect(screen.getByRole('alert').textContent).toContain('Choose a connection');
     expect(screen.queryByRole('table')).toBeNull();
@@ -154,8 +158,12 @@ describe('Measure', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load' }));
     expect(await screen.findByRole('rowheader', { name: 'search-flight' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('combobox', { name: 'Connection' }));
-    fireEvent.click(await screen.findByRole('option', { name: /\/ alternate-reporting$/ }));
+    const picker = screen.getByRole('combobox', { name: 'Connection' });
+    fireEvent.click(picker);
+    const options = within(await screen.findByRole('listbox'));
+    expect(options.getByRole('option', { name: `${reportQuery.pluginId} / ${reportQuery.connectionId}`, selected: true })).toBeTruthy();
+    fireEvent.click(options.getByRole('option', { name: `${reportQuery.pluginId} / alternate-reporting` }));
+    expect(picker.textContent).toBe(`${reportQuery.pluginId} / alternate-reporting`);
     expect(screen.queryByRole('table')).toBeNull();
     expect(tool).toHaveBeenCalledOnce();
   });
