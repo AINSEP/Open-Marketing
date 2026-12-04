@@ -3,8 +3,9 @@
   "name": "pinterest-ads",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "description": "Server-held Pinterest accounts/campaigns, internal PAUSED grouped launch/readback and backend web signup conversions; disabled until host integration. Reports await verified date semantics.",
+  "description": "Server-held Pinterest accounts/campaigns, internal PAUSED grouped launch/readback and backend web signup conversions. Reports await verified date semantics.",
   "extensions": {"io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "5785232c9414c59e16c1dc23d7bf777c103069c97b596f42621b2ef6b638b351"},
       "credentialCards": [
         {

@@ -113,7 +113,7 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!current.ok) { await interrupt({ operation: input.operation, status: 'interrupted' }); return current; }
         if (input.definition.preflight && !await checkPreflight(input)) { await persist(input); return resultOf(input); }
         const runId = input.context.runId;
-        if (required.watch && input.context.principal.kind === 'agent' && runId
+        if (required.watch && input.context.principal.kind === 'agent' && runId && !browserDelivery(input)
             && input.operation.policy !== 'read' && !input.definition.humanInteraction)
             return watchPrepared({ ...input, runId });
         return dispatchDirect(input);
@@ -251,6 +251,11 @@ export function createOmTools(required: Dependencies): OmTools {
             return dispose({ active });
         },
     };
+}
+
+/** Native browser tools own their visible window. OAuth start prepares the URL for that window. */
+function browserDelivery({ definition }: { definition: OmToolDefinition }): boolean {
+    return definition.name.startsWith('om_browser_') || definition.name === 'integrations_oauth_start';
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {

@@ -2,10 +2,11 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "x-ads",
   "version": "0.1.0",
-  "description": "X Ads v12 reads, paused traffic deployment/readback and server-only conversions; disabled until server admission.",
+  "description": "X Ads v12 reads, paused traffic deployment/readback and server-only conversions.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://raw.githubusercontent.com/xdevplatform/docs/main/fundamentals/developer-apps.mdx",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "53cf7bfaf130f697d0c5fbe081d13c9ac62928941c8667e897d7ea9e36ae815e"},
       "credentialCards": [
         {

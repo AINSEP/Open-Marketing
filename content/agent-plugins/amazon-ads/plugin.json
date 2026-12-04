@@ -2,10 +2,11 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "amazon-ads",
   "version": "0.1.0",
-  "description": "Amazon Ads profiles, SP/SB campaign reads and bounded reports; disabled until server admission.",
+  "description": "Amazon Ads profiles, SP/SB campaign reads and bounded reports.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://advertising.amazon.com/API/docs/en-us/guides/account-management/authorization/authorization-grants",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "19cefcdba24b8a405bfe1e5e854bc3b6951dccc6a664778c438e7239a992d908"},
       "version": 1,
       "enabled": true,

@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "google-business-profile",
   "version": "0.1.0",
-  "description": "Scoped location and daily performance reads, plus owner-approved text Updates. Disabled pending host admission.",
+  "description": "Scoped location and daily performance reads, plus owner-approved text Updates.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

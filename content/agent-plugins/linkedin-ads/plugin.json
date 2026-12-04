@@ -2,10 +2,11 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "linkedin-ads",
   "version": "0.1.0",
-  "description": "LinkedIn DRAFT/PAUSED campaigns, analytics, conversion setup and server-only digest conversions; disabled until host admission.",
+  "description": "LinkedIn DRAFT/PAUSED campaigns, analytics, conversion setup and server-only digest conversions.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow",
       "displayName": "LinkedIn Ads",
       "credentialCards": [
         {"target": "linkedin-ads", "title": "LinkedIn Ads", "label": "Connect LinkedIn Ads", "category": "Advertising", "intro": "Authorize a LinkedIn member with advertising access. Your LinkedIn application must have native PKCE enabled before this host sign-in can work.", "usedFor": ["Read ad accounts, campaigns and performance", "Create draft or paused campaigns and manage approved campaigns", "Read lead forms and configured conversion rules"], "helpUrl": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authentication", "helpLabel": "Authentication and setup", "baseUrl": "https://api.linkedin.com", "saveKind": "oauth", "saveTarget": "linkedin-ads", "icon": "io.github.ainsep.openmarketing/assets/icon.svg", "permissions": ["Manage advertising (rw_ads)", "Read advertising reports (r_ads_reporting)"], "keyHint": "The configured grants do not promise additional conversion permissions."},

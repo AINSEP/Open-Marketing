@@ -2,10 +2,11 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tiktok-ads",
   "version": "0.1.0",
-  "description": "TikTok advertiser reads, disabled creation/status readback, exact activation, reporting and typed server Events delivery. Disabled pending host admission.",
+  "description": "TikTok advertiser reads, disabled creation/status readback, exact activation, reporting and typed server Events delivery.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://business-api.tiktok.com/portal/docs?id=1738373141733378",
       "displayName": "TikTok Ads",
       "conversionSettings": {
         "fields": [{ "name": "pixelId", "label": "Pixel or event-source code", "hint": "Pixel or event-source code for conversion events", "kind": "string", "format": "code" }]

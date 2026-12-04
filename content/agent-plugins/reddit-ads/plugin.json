@@ -2,10 +2,11 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "reddit-ads",
   "version": "0.1.0",
-  "description": "Reddit v3 business discovery and provider reports; account/campaign lists blocked pending evidence; disabled until host admission.",
+  "description": "Reddit v3 business discovery and provider reports; account/campaign lists blocked pending evidence.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://ads-api.reddit.com/docs/v3/guides/quick-start/create-dev-app",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "28c46e2cbb4882133e3eca537ec4b5c92f35a2c3a936947242ee045e46549abb"},
       "credentialCards": [
         {

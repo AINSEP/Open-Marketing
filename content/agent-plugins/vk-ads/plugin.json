@@ -2,10 +2,11 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "vk-ads",
   "version": "0.1.0",
-  "description": "VK token-account and campaign reads; statistics unavailable; disabled until server admission.",
+  "description": "VK token-account and campaign reads; statistics unavailable.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://ads.vk.ru/en/doc/api/info/Authorization",
       "displayName": "VK Ads",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "e461f1b1fcc76525f12acab9031126ee0643c5d0cc7783d3deb46b498493da1a"},
       "credentialCards": [

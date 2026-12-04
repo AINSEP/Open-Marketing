@@ -14,6 +14,13 @@ Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remov
 - [OPEN] The owner's app is stale (started 16:06). Dock and defaults are on main (302e3b891): Cmd+Q, then `npm run desktop` (full rebuild; the server changed). ui-verifier screenshots first.
 - [OPEN, found 12-03 by ui-verifier] OM hand-assembles the Jini dock (own header + 175-line chat.css) instead of Tovu's bound dock (bindAssistantDock/bindDockChatPane). Owner wants it to match Tovu: Codex job after the screenshots.
 
+- [OPEN, ui-verifier 12-03 screenshots] API keys dialog shows the raw id "apple-search-ads" instead of a display name.
+- [OPEN, ui-verifier] Chart providers (Chart.js, ECharts, Recharts) are Disabled in a fresh state: DEFAULTS ON violation (content/plugins/charts-*).
+- [OPEN, ui-verifier] The Browser page backend dropdown shows "Select…" although browser-playwright is the active default.
+- [OPEN, ui-verifier] Cold start: the API keys dialog ("Loading API keys…" 9s+), the Browser page and the chat footer ("Checking your AI tools…") sit on loading text for ~10s.
+- [OPEN, ui-verifier] Chat vs Tovu: OM lacks the cleanup panel, voice input, folder button, skill-install confirmation and agent failure card (some may be justified for OM). Not yet compared with Tovu running live.
+- [VERIFIED by screenshot 12-03] Watch mode: Auto / Prefer watch / Prefer background segmented pill in the gear menu and Chat settings. Sidebar mark and favicon. Bundled plugins Enabled, incl. "How Open Marketing works". Browser = browser-playwright, no path question. Owner still to see.
+
 ## Iron-rule follow-ups from Tovu's structure debate (2026-12-03)
 - [ ] **Dispatcher bug (found during O6, 2026-12-03):** a failed save of the dispatching marker leaves the in-memory operation `unknown` with `executing` still set. `beginDispatch` returns before invocation cleanup, and retention skips executing records, so it is never freed. The fix is in apps/server/src/om-tools/{dispatch-operation,operation-lifecycle}.ts.
 Source: /Users/la/Programming/Tovu/ADS-memory/reports/swarm-consensus/runs/2026-12-02-app-structure-debate/SYNTHESIS.md (read only).

@@ -5,7 +5,7 @@ description: Inspect TikTok advertisers, build disabled website traffic ads, act
 
 # TikTok Ads
 
-Use the ONE OM server tool catalog/dispatcher. Tokens, OAuth configuration and direct vendor calls stay on the server. Current plugin capabilities are disabled and unadmitted until addons/Coordinator integration. Fixtures are not live vendor evidence.
+Use the ONE OM server tool catalog/dispatcher. Tokens, OAuth configuration and direct vendor calls stay on the server. Bundled capabilities are enabled and admitted by default. Use the live catalog to check current availability, and verify the saved connection with an authorized read. Fixture results establish behavior against synthetic data only.
 
 Save a Marketing API advertiser access token from the approved TikTok for Business app in OM Integrations and use the server-bound advertiser. App permissions and account and pixel eligibility remain unverified. [TikTok advertiser authorization](https://business-api.tiktok.com/gateway/docs/index?doc_id=1738373141733378&identify_key=c0138ffadd90a955c1f0670a56fe348d1d40680b3c89461e09f78ed26785164b)
 
@@ -26,7 +26,7 @@ Use stable server-issued operation/delivery IDs. The server's ONE jobs outbox ow
 
 Do not invent OAuth scope names or broaden supported commands into media uploads, audiences, deletion, budget edits, Smart+, shopping or organic posting. Report those as outside the current plugin scope.
 
-The existing grouped campaign launch now includes TikTok: one fixed campaign → group → ad under the owning exact card/job, all DISABLE with scoped configuration readback before children. It supports country-only website traffic, USD daily budget, exact finite UTC-second start/end, and one existing image or one video plus cover with CUSTOMIZED_USER identity. Landing URL is required. Dynamic daily/lifetime/total budgets, other formats/objectives and unmapped metadata are unsupported before network. Reconciliation reads saved IDs only; never resume or recreate missing children. FROZEN means terminated. Endpoints remain v1.3 because v2.0 equivalence is unverified; admission remains false.
+The existing grouped campaign launch now includes TikTok: one fixed campaign → group → ad under the owning exact card/job, all DISABLE with scoped configuration readback before children. It supports country-only website traffic, USD daily budget, exact finite UTC-second start/end, and one existing image or one video plus cover with CUSTOMIZED_USER identity. Landing URL is required. Dynamic daily/lifetime/total budgets, other formats/objectives and unmapped metadata are unsupported before network. Reconciliation reads saved IDs only; never resume or recreate missing children. FROZEN means terminated. Endpoints remain v1.3 because v2.0 equivalence is unverified.
 
 ## Marketing guidance
 

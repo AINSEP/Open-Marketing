@@ -6,6 +6,7 @@
   "description": "Twilio account discovery, gated SMS delivery and signature-verified reply, STOP and status webhooks.",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://www.twilio.com/docs/iam/api-keys",
       "displayName": "Twilio SMS",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "d0923b61f6b5bf7163a0b59742bed6bd71597b4af1c0b562b061b1ef5ec6115f"},
       "version": 1,

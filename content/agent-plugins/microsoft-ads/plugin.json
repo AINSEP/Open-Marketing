@@ -1,8 +1,9 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "microsoft-ads", "version": "0.1.0", "license": "Apache-2.0",
-  "description": "Microsoft Advertising reads/reporting, server-owned paused Search deployment and narrow offline conversions; disabled until host admission.",
+  "description": "Microsoft Advertising reads/reporting, server-owned paused Search deployment and narrow offline conversions.",
   "extensions": { "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://learn.microsoft.com/en-us/advertising/guides/authentication-oauth-get-tokens?view=bingads-13",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "b6beb740c0b6ca6c57b5a5e9811e1c2b1f27087abf7bedb7556d22579e273819"},
       "credentialCards": [
         {

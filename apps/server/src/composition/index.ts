@@ -1,4 +1,5 @@
 import { browserToolDefinitions, isBrowserControl } from '../browser-tools.js';
+import { browserCredentialTool } from '../browser-credential-tool.js';
 import { createEgressLane } from './egress-lane.js';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createIntegrationConnectionCard, createTokenPaste } from '../integration-connection-card.js';
@@ -405,6 +406,10 @@ export async function bootServer(required: {
             ?? Promise.resolve(localFailure({ code: 'not_implemented', message: 'Webhook unavailable' }));
         resources.browser = bindBrowser({ db: database.workspace, audit, media, ids: required.ids, stateRoot: config.value.stateRoot, env: required.env, plugins: pluginBackends, desktop: optional.desktop });
         services.browser = resources.browser.tools;
+        if (resources.addons) services.browser.credentialTool = browserCredentialTool({
+            service: services.browser.service, readCredentialCards: resources.addons.readCredentialCards,
+            custody: { ids: required.ids, integrations, addons: resources.addons.addons },
+        });
         services.handleBrowserRequest = resources.browser.handleRequest;
         const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads });
         services.reporting = reporting;

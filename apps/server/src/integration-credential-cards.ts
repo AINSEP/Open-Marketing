@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { cardSchema, conversionSettingsDeclarationSchema, digestSchema, idSchema } from '@open-marketing/contracts';
+import { cardSchema, conversionSettingsDeclarationSchema, credentialSetupUrlSchema, digestSchema, idSchema } from '@open-marketing/contracts';
 import type { ConversionSettingsDeclaration, CredentialCard, Outcome } from '@open-marketing/contracts';
 
 const assetPath = cardSchema.shape.icon.unwrap();
@@ -17,8 +17,10 @@ export const nonblankCredentialSchema = z.string().refine(value => /\S/.test(val
 export function credentialTokenPattern({ pattern }: { pattern: string }): RegExp {
     return new RegExp('^(?:' + pattern + ')$');
 }
-export type CredentialCardManifest = { pluginId: string; credentialCards: CredentialCard[]; credentialAssets: Record<string, string>; conversionSettings?: ConversionSettingsDeclaration | null };
+export type CredentialCardManifest = { pluginId: string; credentialCards: CredentialCard[]; credentialAssets: Record<string, string>;
+    credentialSetupUrl?: string; conversionSettings?: ConversionSettingsDeclaration | null };
 const extensionSchema = z.object({ credentialCards: z.array(cardSchema).max(32).default([]),
+    credentialSetupUrl: credentialSetupUrlSchema.optional(),
     credentialAssets: z.record(assetPath, digestSchema).refine(value => Object.keys(value).length <= 96).default({}) });
 const manifestSchema = z.object({ name: idSchema, extensions: z.record(z.string(), z.unknown()).optional() });
 
@@ -42,7 +44,8 @@ export function parseCredentialCardManifest(required: { raw: string; pluginId: s
             return { ...metadata, pluginId: manifest.name, saveTarget: manifest.name, actionSupported: credentialCardAction({ card, oauthRegistered: false }),
                 ...(icon && data.credentialAssets[icon] ? { icon, iconDigest: data.credentialAssets[icon] } : {}) };
         });
-        return { ok: true, value: { pluginId: manifest.name, credentialCards, credentialAssets: data.credentialAssets, conversionSettings: conversionSettings.success ? conversionSettings.data : null } };
+        return { ok: true, value: { pluginId: manifest.name, credentialCards, credentialAssets: data.credentialAssets,
+            ...(data.credentialSetupUrl ? { credentialSetupUrl: data.credentialSetupUrl } : {}), conversionSettings: conversionSettings.success ? conversionSettings.data : null } };
     } catch { return cardFailure({}); }
 }
 

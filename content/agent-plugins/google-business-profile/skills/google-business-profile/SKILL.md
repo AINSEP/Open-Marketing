@@ -82,5 +82,4 @@ within 1,500 characters. The owner approves the exact location and text on a fre
 server card for each call. Never reuse approval or substitute another location.
 Report `published`, `processing` or `rejected` as returned. For `unknown`, check
 the profile, never re-post. No media, CTA, Offer/Event, scheduling or review reply
-is implemented. Publishing stays unavailable while server mode is read-only or
-the plugin/capability is unadmitted.
+is implemented. Check the live catalog for current availability. Publishing requires a writable server mode.

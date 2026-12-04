@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "amazon-ses",
   "version": "0.1.0",
-  "description": "SES account/domain reads and a Jini mail provider with signed SNS feedback; disabled until host integration.",
+  "description": "SES account/domain reads and a Jini mail provider with signed SNS feedback.",
   "license": "Apache-2.0",
   "extensions": { "io.github.ainsep.openmarketing": {
     "displayName": "Amazon SES",

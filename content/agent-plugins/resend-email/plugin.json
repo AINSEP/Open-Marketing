@@ -1,9 +1,10 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "resend-email", "version": "0.1.0", "license": "Apache-2.0",
-  "description": "Resend domain reads and a Jini mail provider; disabled pending server delivery integration.",
+  "description": "Resend domain reads and a Jini mail provider.",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://resend.com/docs/api-reference/api-keys/create-api-key",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "f33c321e26ba3eb779e6f2bf5abfbbf77fcaed8383967a97568d1280daf9f53a"},
       "version": 1, "enabled": true, "admitted": true,
       "mailAdapters": [{"id": "resend_email", "label": "Resend", "module": "io.github.ainsep.openmarketing/dist/index.mjs", "credentialKeys": ["token"], "feedback": true}],

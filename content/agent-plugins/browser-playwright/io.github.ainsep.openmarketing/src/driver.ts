@@ -7,6 +7,7 @@ import type { Live, TabState } from "./connection.js";
 import type { launchChrome } from "./chrome.js";
 import type { OpenCdpRelay } from "./relay.js";
 import { describe, find, holds, locate, snapshot } from "./snapshot.js";
+import { captureCredential } from "./credential-capture.js";
 
 const navigationTimeoutMs = 30_000;
 
@@ -69,7 +70,10 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
     const tabs: BrowserTab[] = await Promise.all(visible.map(async tab => {
       const opener = await tab.page.opener().catch(() => null);
       const openerTabId = opener ? idOf.get(opener) : undefined;
-      return { tabId: tab.tabId, url: pageUrl({ url: tab.page.url() }), title: (await tab.page.title().catch(() => "")).slice(0, 512), active: input.live.active === tab.tabId,
+      if (openerTabId && input.live.tabs.get(openerTabId)?.protected) tab.protected = true;
+      const title = tab.protected ? "" : await tab.page.title().catch(() => "");
+      return { tabId: tab.tabId, url: tab.protected ? "about:blank" : pageUrl({ url: tab.page.url() }),
+        title: tab.protected ? "" : title.slice(0, 512), active: input.live.active === tab.tabId,
         ...(openerTabId ? { openerTabId } : {}), controller: tab.controller, dialogOpen: tab.dialog !== undefined };
     }));
     return ok({ value: { tabs } });
@@ -85,6 +89,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
 
   async function tabOp(input: { live: Live; tab: TabState; request: Exclude<BrowserTabsRequest, { op: "list" | "open" }> }): Promise<Outcome<BrowserTabsResult>> {
     const { live, tab, request } = input;
+    if (tab.protected && (request.op === "navigate" || request.op === "history")) return browserRefusal({ reason: "sensitive_field" });
     const navigation = { waitUntil: "domcontentloaded" as const, timeout: navigationTimeoutMs };
     stale({ tab });
     switch (request.op) {
@@ -141,6 +146,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
 
   async function lookAt(input: { tab: TabState; request: BrowserLookRequest }): Promise<Outcome<BrowserLookResult>> {
     const { tab, request } = input;
+    if (tab.protected) return browserRefusal({ reason: "sensitive_field", detail: "use secure capture or handoff on this tab" });
     const snapshotId = "s" + ++snapshots;
     switch (request.op) {
       case "snapshot": { const taken = await snapshot({ tab, includeText: request.includeText, snapshotId }); return taken.ok ? ok({ value: { op: "snapshot", snapshot: taken.value } }) : taken; }
@@ -153,12 +159,18 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
     }
   }
 
-  async function act(input: { live: Live; tab: TabState; action: Parameters<BrowserDriver["act"]>[0]["action"]; localFiles?: readonly string[] }): Promise<Outcome<BrowserActReceipt>> {
+  async function act(input: { live: Live; tab: TabState } & Omit<Parameters<BrowserDriver["act"]>[0], "tabId">): Promise<Outcome<BrowserActReceipt>> {
     if (input.tab.controller === "user") return browserRefusal({ reason: "needs_user", detail: "the user has this tab; wait until they resume" });
+    if (input.tab.protected) return browserRefusal({ reason: "sensitive_field" });
     const planned = await plan({ tab: input.tab, action: input.action, localFiles: input.localFiles });
     if (!planned.ok) return planned;
+    if (input.tab.protected) return browserRefusal({ reason: "sensitive_field" });
+    if (input.protectResult) input.tab.protected = true;
     stale({ tab: input.tab }); // refs are stale after any action, whatever its outcome
-    return perform({ live: input.live, tab: input.tab, dispatch: planned.value });
+    const result = await perform({ live: input.live, tab: input.tab, dispatch: planned.value });
+    if (!result.ok || !input.tab.protected) return result;
+    const { navigated, newTabId } = result.value.observed;
+    return ok({ value: { status: result.value.status, observed: { navigated, ...(newTabId ? { newTabId } : {}) } } });
   }
 
   function handoff(input: { tab: TabState; request: BrowserHandoffRequest }): Promise<Outcome<BrowserHandoffState>> {
@@ -176,8 +188,13 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
       if (request.op === "open") return openTab({ live, url: request.url });
       return tabOp({ live, tab: tab!, request });
     } }, options),
-    look: (request, options) => guarded({ tabId: request.tabId, run: (_live, tab) => lookAt({ tab: tab!, request }) }, options),
-    act: (request, options) => guarded({ tabId: request.tabId, run: (live, tab) => act({ live, tab: tab!, action: request.action, localFiles: request.localFiles }) }, options),
+    look: (request, options) => guarded({ tabId: request.tabId, run: async (_live, tab) => {
+      const result = await lookAt({ tab: tab!, request });
+      return tab!.protected ? browserRefusal({ reason: "sensitive_field", detail: "use secure capture or handoff on this tab" }) : result;
+    } }, options),
+    act: (request, options) => guarded({ tabId: request.tabId, run: (live, tab) => act({ ...request, live, tab: tab! }) }, options),
+    captureCredential: (request, options) => guarded({ tabId: request.tabId,
+      run: (_live, tab) => captureCredential({ ...request, tab: tab! }, options) }, options),
     handoff: (request, options) => guarded({ tabId: request.tabId, run: (_live, tab) => handoff({ tab: tab!, request }) }, options),
     async stop() {
       interrupt.resolve();
