@@ -6,7 +6,7 @@ Authoritative architecture: `ADS-memory/reports/2026-10-01-om-target-architectur
 Engineering contract: `development/COMMON.md` (repeat unchanged in every job brief).
 Feature job ownership and commands: `development/JOBS.md`.
 
-Prefer codebase-memory-mcp search_graph/trace_path/get_code_snippet/query_graph/get_architecture for code discovery. Refresh the index when needed; use direct source discovery when unavailable or insufficient. Strings/config/docs may use rg.
+Do not use or index with codebase-memory-mcp (owner, 2026-12-03: off permanently; it re-indexed the repo on every edit). Use rg and direct source reading for discovery.
 
 Four inert applications: studio (React/Vite), desktop (Electron host port), server (HTTP/DB/workers/plugin composition), agent (separate runtime port). A fifth, gateway (hosted edition only: master vendor keys, credit ledger, top-ups), is approved but not built yet; see architecture §13 (amendment 2026-11-30).
 Features import only public `@open-marketing/<name>` packages; caller-owned ports adapt cross-feature needs. Only safety/measure may import policy pure gates. Contracts stay pure. Vendor implementation and configuration live in `content/agent-plugins`. Parked source is linted and stays outside runtime/workspaces.
