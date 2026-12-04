@@ -47,12 +47,12 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     plugin({ id: 'oauth-fixture', name: 'Alpha account' }),
     plugin({ id: 'key-fixture', name: 'Zulu account' }),
     plugin({ id: 'disabled-fixture', name: 'Disabled account', enabled: false }),
-    plugin({ id: 'no-credentials', name: 'No credentials' }),
+    { ...plugin({ id: 'no-credentials', name: 'No credentials' }), hasCredentialCards: false },
   ];
   const connections: IntegrationSummary[] = [{ pluginId: 'oauth-fixture', connectionId: 'oauth-transaction', status: 'saved' }];
   const addons = host.props.api.addons!;
   const list: typeof addons.list = async () => ({ ok: true, value: { items: plugins, cursor: null } });
-  const integrations: typeof addons.integrations = async () => ({ ok: true, value: { items: connections, cursor: null } });
+  const integrations = vi.fn<typeof addons.integrations>(async () => ({ ok: true, value: { items: connections, cursor: null } }));
   const oauthStatus = vi.fn<typeof addons.oauthStatus>(async ({ query }) => ({ ok: true, value: {
     configured: false, connectionsCursor: null,
     credentialCards: 'pluginId' in query && query.pluginId !== 'no-credentials'
@@ -83,6 +83,8 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     expect(dialog.textContent).not.toContain('key-fixture');
     expect(modal.queryByText('Disabled account')).toBeNull();
     expect(modal.queryByText('No credentials')).toBeNull();
+    expect(oauthStatus).not.toHaveBeenCalledWith(expect.objectContaining({ query: { pluginId: 'no-credentials' } }));
+    expect(integrations).not.toHaveBeenCalled();
     expect(modal.getByText('Connected')).toBeTruthy();
     expect(modal.getByRole('link', { name: 'Open Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
 
@@ -185,7 +187,7 @@ it('loads later plugin and connection pages before showing which credentials are
   const pluginId = 'later-plugin';
   const list = vi.fn<typeof addons.list>(async ({ query }) => ({
     ok: true, value: query.cursor
-      ? { items: [plugin({ id: pluginId, name: 'Later account' })], cursor: null }
+      ? { items: [plugin({ id: pluginId, name: pluginId })], cursor: null }
       : { items: [plugin({ id: 'disabled', name: 'Disabled account', enabled: false })], cursor: 'next-plugin' },
   }));
   const integrations = vi.fn<typeof addons.integrations>(async ({ query }) => ({
@@ -194,7 +196,7 @@ it('loads later plugin and connection pages before showing which credentials are
       : { items: [], cursor: 'next-connection' },
   }));
   const oauthStatus = vi.fn<typeof addons.oauthStatus>(async () => ({ ok: true, value: {
-    configured: false, connections: [], connectionsCursor: null, credentialCards: [card({ id: pluginId, kind: 'api-key' })],
+    configured: false, connections: [], connectionsCursor: 'more-for-plugin', credentialCards: [{ ...card({ id: pluginId, kind: 'api-key' }), title: 'Later account' }],
   } }));
   const api = { ...host.props.api, addons: { ...addons, list, integrations, oauthStatus } };
   try {

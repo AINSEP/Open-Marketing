@@ -308,6 +308,24 @@ it('seeds a bundled default-on plugin and preserves an operator disable across r
     } finally { await f.dispose(); }
 });
 
+it('publishes bundled charts on first boot and keeps an owner-disabled provider off on restart', async () => {
+    const f = await fixture({});
+    const restarted = bindServerAddons(f.dependencies);
+    try {
+        await fs.cp(new URL('../../../content/plugins/', import.meta.url), join(f.root, 'content/plugins'), { recursive: true });
+        value({ result: await f.binding.start() });
+        const providers = value({ result: await f.binding.listChartProviders({ context }) }).providers;
+        expect(providers.map(provider => provider.pluginId).sort()).toEqual(['charts-chartjs', 'charts-echarts', 'charts-recharts']);
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'plugin', id: 'charts-chartjs', enabled: false } }) });
+        value({ result: await f.binding.dispose() });
+        value({ result: await restarted.start() });
+        expect(value({ result: await restarted.listChartProviders({ context }) }).providers.map(provider => provider.pluginId).sort())
+            .toEqual(['charts-echarts', 'charts-recharts']);
+        const catalog = value({ result: await restarted.addons.list({ context, query: { kind: 'plugin', limit: 100 } }) });
+        expect(catalog.items.find(addon => addon.id === 'charts-chartjs')).toMatchObject({ builtIn: true, enabled: false });
+    } finally { await restarted.dispose(); await f.dispose(); }
+});
+
 /** Write only temporary package fixtures; referenced paths remain literal manifest data. */
 async function writeBundledFixture(required: { root: string; files: Record<string, string | Uint8Array> }): Promise<string> {
     const source = join(required.root, 'content/agent-plugins/fixture-agent');

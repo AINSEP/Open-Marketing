@@ -207,7 +207,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (wasOpen.current && !required.open) fab.ref.current?.focus();
     wasOpen.current = required.open;
   }, [required.open]);
-  useEffect(() => { if (required.available && !required.sample) void required.session.refresh(); }, [required.available, required.sample, required.session]);
   useEffect(() => {
     if (!required.api.addons || !required.available) return;
     const controller = required.runtime.abort();

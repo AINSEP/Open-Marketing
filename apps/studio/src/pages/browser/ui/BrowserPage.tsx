@@ -12,7 +12,6 @@ export function BrowserPage(props: BrowserPageProps) {
   return <div className="om-browser">
     <StatusCard page={page} />
     {page.error && <p role="alert" className="error-notice">{page.error}</p>}
-    {page.busy && !page.ready && <p role="status">{t("Loading browser…")}</p>}
     {page.ready && <TabsCard page={page} />}
     {page.ready && <SitesCard page={page} />}
     {page.ready && <BackendCard page={page} />}
@@ -23,11 +22,11 @@ function StatusCard(props: { page: BrowserPageModel }) {
   const t = useT();
   const { page } = props;
   return <section className="settings-card om-browser-status" aria-label={t("Browser status")} data-stopped={page.stopped}>
-    <div>
+    {page.ready ? <div>
       <h2>{page.stopped ? t("Stopped") : t("Running")}</h2>
       <p>{page.backend ? t("Browser: {name}", { name: page.backend }) : t("No browser chosen. Pick one below.")}</p>
       {page.stopped && <p>{t("The assistant can't use the browser until you resume.")}</p>}
-    </div>
+    </div> : page.busy ? <p role="status">{t("Loading browser…")}</p> : null}
     {page.stopped
       ? <button type="button" className="primary-button om-browser-big" data-agent-element="browser-resume" onClick={page.onResume} disabled={page.busy}>{t("Resume browser actions")}</button>
       : <BrowserStopButton stop={page.onStop} />}
@@ -94,7 +93,7 @@ function BackendCard(props: { page: BrowserPageModel }) {
     <form className="om-browser-form" onSubmit={backendForm.onSubmit}>
       <label>{t("Backend")}<Select aria-label={t("Backend")} agentHandle="browser-backend" value={backendForm.picked} onChange={selectChange({ change: backendForm.onPick })} options={backendForm.options} disabled={busy} t={t} /></label>
       {backendForm.fields.map(renderField)}
-      <button type="submit" className="primary-button" data-agent-element="browser-backend-save" disabled={busy}>{t("Save browser settings")}</button>
+      <button type="submit" className="primary-button" data-agent-element="browser-backend-save" disabled={busy || backendForm.formLoading}>{t("Save browser settings")}</button>
     </form>
   </section>;
 }

@@ -64,8 +64,7 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime }
  * @complexity <=32 declarations and <=64 detected entries, no secret reads or inference.
  */
 export async function readCliRuntimes(required: { context: CallContext; addons?: Addons; inventory?: CliInventoryReader; refresh?: boolean }): Promise<CliCatalog> {
- const declared = await declarations(required);
- const found = await required.inventory?.({ refresh: required.refresh }).catch(() => undefined);
+ const [declared, found] = await Promise.all([declarations(required), required.inventory?.({ refresh: required.refresh }).catch(() => undefined)]);
  const parsed = found?.ok ? cliInventorySchema.safeParse(found.value) : undefined;
  const detected = parsed?.success ? parsed.data.runtimes : [];
  const unique = declared.filter(item => declared.filter(other => other.declaration.runtimeId === item.declaration.runtimeId).length === 1);

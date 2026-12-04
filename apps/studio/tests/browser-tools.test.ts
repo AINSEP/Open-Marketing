@@ -25,6 +25,23 @@ import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
 
+it('shows the effective backend while backend discovery is still pending', async () => {
+  const { runtime } = testRuntime();
+  const sample = createSampleStudioApi({ runtime });
+  const discovery = Promise.withResolvers<Awaited<ReturnType<NonNullable<StudioApiPort['browserBackends']>>>>();
+  const api: StudioApiPort = { ...sample,
+    browserState: async () => ({ ok: true, value: { settings: { backendPluginId: 'fixture-default', sites: {}, stopped: false }, tabs: [] } }),
+    browserBackends: () => discovery.promise,
+    browserBackend: async () => ({ ok: false, error: { code: 'unavailable', message: 'Fixture form unavailable', retryable: true } }),
+  };
+  render(createElement(BrowserPage, { api, runtime }));
+  const picker = await screen.findByRole('combobox', { name: 'Backend' });
+  expect(picker.textContent).toContain('fixture-default');
+  expect(screen.queryByText('Loading browser…')).toBeNull();
+  await act(async () => discovery.resolve({ ok: true, value: { items: [{ pluginId: 'fixture-default', label: 'Fixture browser' }] } }));
+  expect(picker.textContent).toContain('Fixture browser');
+});
+
 it('pins frontend acknowledgements to a same-origin POST with the original bind and trace headers', async () => {
     const { runtime } = testRuntime();
     const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 204 }));
