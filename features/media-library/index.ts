@@ -21,3 +21,4 @@ export type { ImageInspection, ImageInspectionLimits } from './src/types.js';
 
 /** Shared canonical CMS record boundary for host persistence and media adapters. */
 export { recordSchema as canonicalMediaRecordSchema } from './src/validation.js';
+export { createJiniLibraryFiles, type LibraryFileEffects } from './src/library-files.js';

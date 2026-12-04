@@ -107,6 +107,7 @@ export interface StudioApiPort {
   };
   /** Owner media browser. Sample mode has no pictures to show, so it omits this. */
   media?: {
+    upload?(required: { filename: string; dataBase64: string; alt?: string; signal?: AbortSignal }): Promise<Outcome<MediaItem>>;
     list(required: { status: MediaItem['status']; cursor?: string; signal?: AbortSignal }): Promise<Outcome<MediaPage>>;
     contentUrl(required: { id: string }): string;
     saveDetails(required: { id: string; details: MediaDetails }): Promise<Outcome<MediaItem>>;

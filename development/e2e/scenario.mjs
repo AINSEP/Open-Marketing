@@ -20,12 +20,13 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('click'), target: selector }),
   z.object({ do: z.literal('visible'), target: selector }),
   z.object({ do: z.literal('decodeImage'), target: selector }),
+  z.object({ do: z.literal('playVideo'), target: selector }),
   z.object({ do: z.literal('checked'), target: selector, value: z.boolean() }),
   z.object({ do: z.literal('fill'), target: selector, value: text }),
   z.object({ do: z.literal('reload') }),
   z.object({ do: z.literal('restart') }),
   z.object({ do: z.literal('value'), target: selector, value: text }),
-  z.object({ do: z.literal('upload'), target: selector, name: text }),
+  z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.literal('e2e-video.mp4').optional() }),
   z.object({ do: z.literal('fixtureUpload'), save: text }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
   z.object({ do: z.literal('tool'), name: text, input: z.json(), save: text.optional() }),
@@ -85,13 +86,16 @@ export async function perform({ ctx, step: raw }) {
     case 'prompt': return prompt({ ctx, step });
     case 'click': return target.click();
     case 'visible': return target.waitFor();
-    case 'decodeImage': return locate({ page, target: step.target }).evaluate(async image => { await image.decode(); });
+    case 'decodeImage': return target.evaluate(async image => { await image.decode(); });
+    case 'playVideo': return playVideo({ target });
     case 'checked': return until({ check: async () => (await target.getAttribute('aria-checked')) === String(step.value), label: 'toggle state' });
     case 'fill': return target.fill(step.value);
     case 'reload': return page.reload();
     case 'restart': return restart({ ctx });
     case 'value': return until({ check: async () => await target.inputValue() === step.value, label: 'saved form value' });
-    case 'upload': return target.setInputFiles({ name: step.name, mimeType: 'image/png', buffer: png });
+    case 'upload': return target.setInputFiles({ name: step.name, ...(step.fixture
+      ? { mimeType: 'video/mp4', buffer: await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)) }
+      : { mimeType: 'image/png', buffer: png }) });
     case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=e2e-draft.png', body: png }); return;
     case 'api': return apiStep({ ctx, step });
     case 'tool': return ownerTool({ ctx, step });
@@ -104,6 +108,15 @@ export async function perform({ ctx, step: raw }) {
     case 'chrome': return chromeWitness({ ctx });
     default: throw new Error('Unknown scenario action');
   }
+}
+
+async function playVideo({ target }) {
+  await target.evaluate(video => {
+    video.muted = true;
+    void video.play().catch(() => {});
+  });
+  await until({ check: () => target.evaluate(video => video.currentTime > 0 && video.videoWidth > 0 && !video.error), label: 'MP4 playback advances in the lightbox' });
+  await target.evaluate(video => video.pause());
 }
 
 async function restart({ ctx }) {

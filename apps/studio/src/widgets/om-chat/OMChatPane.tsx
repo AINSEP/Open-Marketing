@@ -96,6 +96,6 @@ function DockControls({ chat }: { chat: OMChatPaneModel }) {
 function ServerEffort({ chat }: { chat: OMChatPaneModel }) {
   const t = useT();
   return chat.serverEffort?.options.length ? <div className="om-chat-effort">{t('Reasoning')}
-    <Select {...chat.serverEffort} onChange={selectChange({ change: chat.serverEffort.onChange })} aria-label={t('Server model reasoning')} agentHandle="chat-server-effort" t={t} />
+    <Select {...chat.serverEffort} onChange={selectChange({ change: chat.serverEffort.onChange })} aria-label={t('Server model reasoning')} agentHandle="chat-server-effort" translate={t} />
   </div> : null;
 }

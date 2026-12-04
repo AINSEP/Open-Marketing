@@ -20,14 +20,14 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { addonPackageMaxBytes, addonFolderJsonMaxBytes, addonUploadSchema, chatAttachmentSchema, idSchema, digestSchema } from '@open-marketing/contracts';
 import { mimeForTransformFormat, preserveMediaCreator, MediaConflictError, MediaValidationError, withSha256Lock } from '@jini-ai/cms/media';
-import { LocalFsBlobStore } from '@jini-ai/cms/media/node';
+import { createCatalogMediaFiles } from './catalog-media-files.js';
 import { createHttpClient, createNodeGuardedHttpPorts } from '@jini-ai/platform/http/guarded';
 import { canonicalMediaRecordSchema as mediaRecord, createMediaLibrary, createSqlMediaRepo, createJiniMediaAdapter,
-    createJiniGuardedAssetImport, createJiniImageTransform, createImageInspectionAdapter } from '@open-marketing/media-library';
+    createJiniGuardedAssetImport, createJiniImageTransform, createImageInspectionAdapter, createJiniLibraryFiles } from '@open-marketing/media-library';
 import type { JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 
-type MediaEffects = Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash'>
+type MediaEffects = ReturnType<typeof createCatalogMediaFiles> & Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash'>
     & Pick<JiniAssetImportDependencies, 'httpClient' | 'outboundGuard'>
     & Pick<Parameters<typeof createImageInspectionAdapter>[0], 'decode'>;
 
@@ -78,7 +78,7 @@ export function bindCatalogMeasure(required: { repo: MeasureRepoPort; links: Tra
  * @complexity O(1) construction; canonical lists load at most 1,001 records.
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia {
+    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> {
     const scope = required.context.scope;
     const dependencies: JiniMediaDependencies = { ...required.effects, ...catalogMediaRepos({ ...required, publishedOnly: true }),
         clock: { nowMs: () => required.clock.now({}) }, idGen: { newId: () => required.ids.next({}) } };
@@ -93,7 +93,7 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
         transforms: createJiniImageTransform({ scope, dependencies }, { ...observed, inspection }),
         audit: { record: input => catalogAuditPort(required).record({ ...input, outcome: 'media:' + input.assetId }) },
     }, observed);
-    return { ...library, ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
+    return { ...library, ...createJiniLibraryFiles({ scope, dependencies, effects: required.effects.files, inspection }, observed), ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
         readAttachment: (input, options) => attachmentAdapter.read({ ...input, includeDocuments: true }, options),
         readPublishedAttachment: (input, options) => adapter.read({ ...input, includeDocuments: true }, options),
         async uploadAttachment(input, options) {
@@ -305,7 +305,7 @@ export function createCatalogMediaEffects(required: { stateRoot: string; clock: 
     const httpClient = createHttpClient({ ...ports, clock: { ...ports.clock, nowMs: () => required.clock.now({}) }, userAgent: 'Open-Marketing',
         policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 3,
             connectTimeoutMs: 10000, maxResponseBytes: 10000000, maxDecompressedBytes: 10000000 } });
-    return { createHash, blobStore: new LocalFsBlobStore({ rootDir: join(required.stateRoot, 'media') }), httpClient,
+    return { createHash, ...createCatalogMediaFiles({ root: join(required.stateRoot, 'media') }), httpClient,
         outboundGuard: { send: ({ request }) => httpClient.send({ request }) }, decode: inspectCatalogImage,
         imageTransformer: { async transform({ bytes, params }) {
             const pipeline = catalogImagePipeline({ bytes, maxPixels: 40000000 });

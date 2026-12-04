@@ -5,7 +5,6 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { executePageCapability } from '@jini-ai/agentic';
 import type { MediaItem, ToolCall } from '@open-marketing/contracts';
 import { MediaLibrary } from '../src/widgets/workspace-canvas/ui/MediaLibrary.js';
-import { matchingMedia, mediaFacts } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
 import type { MediaLibraryProps } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
 import { createHttpStudioApi, createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
 import { Shell } from '../src/app/shell/Shell.js';
@@ -14,8 +13,12 @@ import { renderWithStudioUi as render } from './support/render.js';
 import { createChatSession, createStudioPageDriver, createWatchMode } from '../src/features/chat-run/index.js';
 import { testRuntime } from './support/runtime.js';
 
-beforeEach(() => { window.history.replaceState(null, '', '#media-library?tab=library'); });
-afterEach(cleanup);
+let restoreDialogs: () => void;
+beforeEach(() => {
+  restoreDialogs = stubStudioDialogs();
+  window.history.replaceState(null, '', '#media-library?tab=library');
+});
+afterEach(() => { cleanup(); restoreDialogs(); });
 const item = (input: Partial<MediaItem> & { id: string }): MediaItem => ({ title: input.id, alt: '', caption: '', credit: '', filename: input.id + '.png', contentType: 'image/png',
   width: 800, height: 600, origin: 'upload', status: 'active', createdAt: '2026-11-05T00:00:00.000Z', updatedAt: '2026-11-05T00:00:00.000Z', ...input });
 function host(required: { items: MediaItem[] }) {
@@ -32,7 +35,11 @@ function host(required: { items: MediaItem[] }) {
     restore: vi.fn(async (input: { id: string }) => change({ id: input.id, patch: { status: 'active' } })),
     purge: vi.fn(async (input: { id: string }) => { store.items = store.items.filter(entry => entry.id !== input.id); return { ok: true as const, value: { purged: true as const } }; }),
   };
-  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: { path: 'new', name: input.file.name, kind: 'image' as const, size: input.file.size } }));
+  const upload = vi.fn<NonNullable<NonNullable<StudioApiPort['media']>['upload']>>(async ({ filename }) => {
+    const added = item({ id: filename, filename });
+    store.items = [...store.items, added];
+    return { ok: true, value: added };
+  });
   const completed = new Map<string, MediaItem>();
   const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async ({ call }) => {
     const { assetId } = call.input as { assetId: string };
@@ -40,25 +47,22 @@ function host(required: { items: MediaItem[] }) {
     completed.set(call.operationId, value);
     return { ok: true, value: { status: 'completed', output: value } };
   });
-  const props: MediaLibraryProps = { api: { ...createSampleStudioApi({ runtime }), media, attachments: { upload }, tool,
+  const props: MediaLibraryProps = { api: { ...createSampleStudioApi({ runtime }), media: { ...media, upload }, tool,
     async operation({ operationId }) { return { ok: true, value: { status: 'completed', operationId, output: completed.get(operationId)! } }; } }, runtime };
   return { props, media, tool, upload };
 }
 const control = ({ name }: { name: string }) => document.querySelector<HTMLElement>('[data-agent-element="' + name + '"]')!;
 
-it('describes a picture with only the facts it has and filters on visible words', () => {
-  expect(mediaFacts({ item: item({ id: 'a' }) })).toBe('800 × 600 · Uploaded');
-  expect(mediaFacts({ item: item({ id: 'a', width: null, height: null, origin: null }) })).toBe('');
-  const items = [item({ id: 'a', title: 'Summer sale' }), item({ id: 'b', title: 'Winter', caption: 'Snowy hills' })];
-  expect(matchingMedia({ items, search: ' SNOWY ' }).map(entry => entry.id)).toEqual(['b']);
-  expect(matchingMedia({ items, search: '' })).toHaveLength(2);
-});
+async function mediaAction({ action, title }: { action: string; title: string }) {
+  fireEvent.click(await screen.findByRole('button', { name: `Actions for "${title}"` }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+}
 it('shows pictures from the server and tells the owner when there are none', async () => {
   const empty = host({ items: [] });
   render(createElement(MediaLibrary, empty.props));
-  expect(await screen.findByText('No images yet')).toBeTruthy();
+  expect(await within(screen.getByRole('tabpanel')).findByText('No media found')).toBeTruthy();
   fireEvent.click(screen.getByRole('tab', { name: 'Trash' }));
-  expect(screen.getByText('Trash is empty.')).toBeTruthy();
+  expect(await within(screen.getByRole('tabpanel')).findByText('No media found')).toBeTruthy();
   cleanup();
   window.history.replaceState(null, '', '#media-library?tab=library');
   const filled = host({ items: [item({ id: 'a', alt: 'A poster' })] });
@@ -67,7 +71,7 @@ it('shows pictures from the server and tells the owner when there are none', asy
 });
 
 it('discovers and clicks only the published preview controls and captures the displayed asset at send', async () => {
-  const { props } = host({ items: [item({ id: 'a', alt: 'First picture' }), item({ id: 'b', alt: 'Second picture' })] });
+  const { props } = host({ items: [item({ id: 'a', alt: 'First picture', createdAt: '2026-11-06T00:00:00.000Z' }), item({ id: 'b', alt: 'Second picture' })] });
   const { runtime, api } = props;
   const mounted = render(createElement('main', { 'data-agent-page': 'media-library' }, createElement(MediaLibrary, props)));
   const currentRun = () => ({ runId: 'run', expiresAt: 2000 });
@@ -81,40 +85,41 @@ it('discovers and clicks only the published preview controls and captures the di
     async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
   const click = ({ handle }: { handle: string }) => executePageCapability({ driver: page.driver, capabilityId: 'page.click', input: { handle } });
   try {
-    const preview = await screen.findByRole('button', { name: 'View a' });
-    const found = await executePageCapability({ driver: page.driver, capabilityId: 'page.find_elements', input: { query: 'media-open-a' } });
-    expect(found).toMatchObject({ elements: [expect.objectContaining({ handle: 'media-open-a' })] });
-    await expect(click({ handle: 'media-edit-a' })).rejects.toThrow('Use the OM catalog');
+    const preview = await screen.findByRole('button', { name: 'View "a" larger' });
+    const found = await executePageCapability({ driver: page.driver, capabilityId: 'page.find_elements', input: { query: 'media-item-a-expand' } });
+    expect(found).toMatchObject({ elements: [expect.objectContaining({ handle: 'media-item-a-expand' })] });
+    await expect(click({ handle: 'media-item-a-edit' })).rejects.toThrow('Use the OM catalog');
     const duplicate = preview.cloneNode(true); preview.after(duplicate);
-    await expect(click({ handle: 'media-open-a' })).rejects.toThrow(); duplicate.parentNode?.removeChild(duplicate);
-    preview.hidden = true; await expect(click({ handle: 'media-open-a' })).rejects.toThrow(); preview.hidden = false;
-    await act(async () => { await click({ handle: 'media-open-a' }); });
-    await expect(click({ handle: 'media-preview-previous' })).rejects.toThrow('disabled');
-    await act(async () => { await click({ handle: 'media-preview-next' }); });
+    await expect(click({ handle: 'media-item-a-expand' })).rejects.toThrow(); duplicate.parentNode?.removeChild(duplicate);
+    preview.hidden = true; await expect(click({ handle: 'media-item-a-expand' })).rejects.toThrow(); preview.hidden = false;
+    await act(async () => { await click({ handle: 'media-item-a-expand' }); });
+    await expect(click({ handle: 'media-lightbox-prev' })).rejects.toThrow('disabled');
+    await act(async () => { await click({ handle: 'media-lightbox-next' }); });
     expect(within(screen.getByRole('dialog')).getByRole('img', { name: 'Second picture' })).toBeTruthy();
     await session.send({ text: 'Describe this one.' });
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ watch: false, screen: { page: 'media-library', tab: 'library', activeTab: 'library', selection: { kind: 'lightbox', id: 'b' } } }));
-    await act(async () => { await click({ handle: 'media-preview-previous' }); });
+    await act(async () => { await click({ handle: 'media-lightbox-prev' }); });
     expect(within(screen.getByRole('dialog')).getByRole('img', { name: 'First picture' })).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close preview' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Trash' }));
-    await expect(click({ handle: 'media-open-a' })).rejects.toThrow();
+    await expect(click({ handle: 'media-item-a-expand' })).rejects.toThrow();
   } finally { session.dispose(); watch.dispose(); page.dispose(); }
 });
 it('moves a picture to trash and back, and refreshes both lists after a purge receipt', async () => {
   const fixture = host({ items: [item({ id: 'a' })] });
   render(createElement(MediaLibrary, fixture.props));
-  await waitFor(() => expect(control({ name: 'media-trash-a' })).toBeTruthy());
-  fireEvent.click(control({ name: 'media-trash-a' }));
-  await waitFor(() => expect(control({ name: 'media-restore-a' })).toBeTruthy());
+  await mediaAction({ action: 'Trash', title: 'a' });
   expect(fixture.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_media_trash', input: { assetId: 'a' } }) }));
-  fireEvent.click(control({ name: 'media-restore-a' }));
-  await waitFor(() => expect(control({ name: 'media-trash-a' })).toBeTruthy());
-  fireEvent.click(control({ name: 'media-trash-a' }));
-  await waitFor(() => expect(control({ name: 'media-purge-a' })).toBeTruthy());
-  fireEvent.click(control({ name: 'media-purge-a' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Trash' }));
+  await mediaAction({ action: 'Restore', title: 'a' });
+  fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+  await mediaAction({ action: 'Trash', title: 'a' });
+  fireEvent.click(screen.getByRole('tab', { name: 'Trash' }));
+  await mediaAction({ action: 'Delete permanently', title: 'a' });
+  const confirmation = await screen.findByRole('dialog', { name: 'Delete permanently?' });
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }));
   await waitFor(() => expect(fixture.media.purge).toHaveBeenCalledWith({ id: 'a' }));
-  await waitFor(() => expect(document.querySelector('[data-agent-element="media-purge-a"]')).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Actions for "a"' })).toBeNull());
 });
 
 it.each(['purge', 'edit'] as const)('renders one exact media %s review above open editors and restores focus on denial', async kind => {
@@ -136,20 +141,19 @@ it.each(['purge', 'edit'] as const)('renders one exact media %s review above ope
       } });
       return Response.json({ ok: true, value: { status: denied ? 'cancelled' : 'pending', operationId: call.operationId, ...(denied ? {} : { cardId: 'card' }) } });
     } });
-  const restoreDialogs = stubStudioDialogs();
   studio.props.navigation.select({ target: 'media-library' });
   const mounted = render(createElement(Shell, { ...studio.props, api: { ...api, snapshot: studio.props.api.snapshot,
     media: { ...api.media!, list: media.list } } }));
   try {
-    if (kind === 'purge') fireEvent.click(await screen.findByRole('tab', { name: 'Trash' }));
-    const launch = 'media-' + kind + '-a';
-    await waitFor(() => expect(control({ name: launch })).toBeTruthy());
-    const opener = control({ name: launch });
-    opener.focus(); fireEvent.click(opener);
-    if (kind === 'edit') {
+    if (kind === 'purge') {
+      fireEvent.click(await screen.findByRole('tab', { name: 'Trash' }));
+      await mediaAction({ action: 'Delete permanently', title: 'a' });
+      const confirmation = await screen.findByRole('dialog', { name: 'Delete permanently?' });
+      fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }));
+    } else {
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit "a"' }));
       const title = control({ name: 'media-edit-title' });
-      expect(title.closest('dialog')?.getAttribute('data-agent-selection-id')).toBe('a');
-      expect(document.activeElement).toBe(title);
+      expect(title.closest('dialog')?.getAttribute('data-jini-part')).toBe('media.editor');
       title.focus(); fireEvent.change(title, { target: { value: 'Keep the draft' } });
       fireEvent.click(control({ name: 'media-edit-save' }));
     }
@@ -174,21 +178,21 @@ it.each(['purge', 'edit'] as const)('renders one exact media %s review above ope
     expect(calls).toHaveLength(1);
   } finally {
     mounted.unmount(); api.toolOperations?.dispose(); studio.dispose();
-    restoreDialogs();
   }
 });
 it('saves edited details and uploads each chosen file, stopping at the first refusal', async () => {
   const fixture = host({ items: [item({ id: 'a' })] });
   render(createElement(MediaLibrary, fixture.props));
-  await waitFor(() => expect(control({ name: 'media-edit-a' })).toBeTruthy());
-  fireEvent.click(control({ name: 'media-edit-a' }));
+  await waitFor(() => expect(control({ name: 'media-item-a-edit' })).toBeTruthy());
+  fireEvent.click(control({ name: 'media-item-a-edit' }));
   fireEvent.change(control({ name: 'media-edit-title' }), { target: { value: 'New name' } });
   fireEvent.click(control({ name: 'media-edit-save' }));
   await waitFor(() => expect(fixture.media.saveDetails).toHaveBeenCalledWith({ id: 'a', details: { title: 'New name', alt: '', caption: '', credit: '' } }));
-  await screen.findByText('Details saved.');
+  await screen.findByRole('button', { name: 'Edit "New name"' });
   const file = ({ name }: { name: string }) => new File(['x'], name, { type: 'image/png' });
-  fixture.upload.mockResolvedValueOnce({ ok: false, error: { code: 'invalid_input', message: 'Refused', retryable: false } } as never);
-  fireEvent.change(control({ name: 'media-upload' }), { target: { files: [file({ name: 'one.png' }), file({ name: 'two.png' })] } });
+  fixture.upload.mockResolvedValueOnce({ ok: false, error: { code: 'invalid_input', message: 'Refused', retryable: false } });
+  fireEvent.change(control({ name: 'media-upload-file' }), { target: { files: [file({ name: 'one.png' }), file({ name: 'two.png' })] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
   await screen.findByText('Refused');
   expect(fixture.upload).toHaveBeenCalledTimes(1);
 });
@@ -197,9 +201,9 @@ it('keeps an edit refusal and the draft inside the Media editor', async () => {
   const fixture = host({ items: [item({ id: 'a' })] });
   fixture.media.saveDetails.mockResolvedValueOnce({ ok: false, error: { code: 'invalid_input', message: 'Fixture edit refused', retryable: false } } as never);
   render(createElement(MediaLibrary, fixture.props));
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit details of a' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit "a"' }));
   const dialog = control({ name: 'media-edit-save' }).closest('dialog')!;
-  const alt = within(dialog).getByLabelText<HTMLInputElement>('Alt text');
+  const alt = within(dialog).getByLabelText<HTMLInputElement>('Alt');
   fireEvent.change(alt, { target: { value: 'Still editing' } });
   fireEvent.click(control({ name: 'media-edit-save' }));
   expect(await within(dialog).findByRole('alert', { hidden: true })).toHaveProperty('textContent', 'Fixture edit refused');

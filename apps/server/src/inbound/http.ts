@@ -6,6 +6,7 @@ import { addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, ch
 import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
+import { libraryUploadBodyLimit } from './media.js';
 import { isSandboxProxyRequest } from './sandbox-proxy.js';
 
 /** Node effects are created only at composition; schedule is a cancellable shutdown deadline. */
@@ -53,6 +54,7 @@ function allowedMethod(required: { method: string | undefined; url: string | und
 /** Raw uploads and model requests have explicit bounds; ordinary JSON stays at 128 KiB. */
 function bodyLimit(required: { path: string; query: Record<string, string> }): number {
     if (required.path === '/api/attachments' && required.query.name !== undefined) return attachmentLimit({ name: required.query.name, kind: required.query.kind });
+    if (required.path === '/api/media/upload') return libraryUploadBodyLimit;
     if (required.path === '/api/dev/events') return 2048;
     if (required.path === '/api/addons/v1/install') return addonFolderJsonMaxBytes;
     return required.path.startsWith('/api/agent/v1/model/') ? modelBrokerMaxBytes : 131072;

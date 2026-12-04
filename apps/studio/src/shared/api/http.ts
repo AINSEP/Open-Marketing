@@ -247,6 +247,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 method: 'POST', body: response.value, signal: input.signal, trace: input.trace, parse: value => parseBoundary({ schema: recordedSchema, input: value.input }) });
         },
         media: {
+            upload: ({ signal, ...body }) => request({ dependencies: required, origin, path: '/api/media/upload', method: 'POST', body, signal,
+                parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
             list: input => request({ dependencies: required, origin, method: 'GET', signal: input.signal, parse: value => parseBoundary({ schema: mediaPageSchema, input: value.input }),
                 path: '/api/media?limit=100&status=' + input.status + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') }),
             contentUrl: input => '/api/media/' + encodeURIComponent(input.id) + '/content',

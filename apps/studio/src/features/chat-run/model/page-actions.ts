@@ -4,7 +4,7 @@ import { mcpUiSurfaceFrameSchema, watchCapability, a2uiSurfacePayloadSchema, bou
 import { createDomPageDriver } from '@jini-ai/agentic/dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
 import { executePageCapability, PAGE_CAPABILITIES } from '@jini-ai/agentic';
-import { agentHandleSegment, isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent-handles';
+import { isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent-handles';
 import type { PageDriver } from '@jini-ai/agentic';
 import { createPageEffects } from './page-effects.js';
 import type { PageEffectsRequired } from './page-effects.js';
@@ -26,10 +26,11 @@ function mediaClick({ element, handle }: { element: Element; handle: string }): 
     if (!element.matches('button[type="button"]') || !element.closest('[data-agent-page="media-library"]')) return false;
     const modal = frontmostModal({ doc: element.ownerDocument });
     if (modal && !modal.contains(element)) return false;
-    const asset = element.getAttribute('data-agent-media-preview');
-    if (asset) return handle === 'media-open-' + agentHandleSegment({ value: asset });
-    const step = element.getAttribute('data-agent-lightbox-step');
-    return (step === 'previous' || step === 'next') && handle === 'media-preview-' + step && !!element.closest('[data-agent-selection="lightbox"]');
+    const part = element.getAttribute('data-jini-part');
+    if (part === 'media.preview') return !!element.closest('[data-jini-part="media.card"][data-media-id]');
+    if (!element.closest('[data-jini-part="media.lightbox"]')) return false;
+    return part === 'media.lightbox.previous' && handle === 'media-lightbox-prev'
+        || part === 'media.lightbox.next' && handle === 'media-lightbox-next';
 }
 
 /** Only host-declared local controls may write through DOM. Business operations use the OM

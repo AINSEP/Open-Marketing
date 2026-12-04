@@ -29,7 +29,7 @@ import type { Conversations } from '../conversations.js';
 import type { bindOwnerLanguage } from '../owner-language.js';
 import type { OwnerRunPort } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
-import { listOwnerMedia, ownerMediaResource } from './media.js';
+import { listOwnerMedia, ownerMediaResource, uploadOwnerMedia } from './media.js';
 import type { OwnerMedia } from './media.js';
 import type { bindAlerts } from '../composition/alerts.js';
 
@@ -324,6 +324,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'POST /api/alerts/acknowledge': return acknowledgeAlert(required);
         case 'POST /api/attachments': return uploadAttachment(required);
         case 'DELETE /api/attachments': return rollbackAttachments(required);
+        case 'POST /api/media/upload': return required.services.mediaLibrary ? uploadOwnerMedia({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
         case 'GET /api/media': return required.services.mediaLibrary ? listOwnerMedia({ ...required, media: required.services.mediaLibrary }) : mediaUnavailable();
         case 'POST /api/runs': return startRun(required);
         case 'GET /api/conversations': return conversationList(required);

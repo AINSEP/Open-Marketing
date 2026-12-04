@@ -22,10 +22,12 @@ const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();
 /** CMS origin metadata is independent of OM's marketing evidence. Legacy rows omit it. */
 const mediaOriginPathSchema = z.string().min(1).max(4096);
+const generationMarker = z.string().min(1).max(256).optional();
 const mediaOriginSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('url'), url: z.url({ protocol: /^https?$/ }).max(2048) }),
   z.strictObject({ kind: z.literal('picked-folder'), path: mediaOriginPathSchema }),
-  z.strictObject({ kind: z.enum(['upload', 'generated']), path: mediaOriginPathSchema.optional() }),
+  z.strictObject({ kind: z.literal('upload'), path: mediaOriginPathSchema.optional() }),
+  z.strictObject({ kind: z.literal('generated'), path: mediaOriginPathSchema.optional(), model: generationMarker, provider: generationMarker }),
 ]);
 export const recordSchema = z.strictObject({
   kind: z.enum(['media', 'document']).optional(), originalFilename: z.string().max(4096).nullable().optional(),
@@ -34,7 +36,9 @@ export const recordSchema = z.strictObject({
   captions: z.strictObject({ assetId: idSchema, srclang: z.string().min(1).max(255),
     label: z.string().max(4096).nullable().optional(),
   }).nullable().optional(),
-  source: z.strictObject({ sha256: digestSchema,
+  description: z.string().max(16000).optional(),
+  source: z.strictObject({ sha256: digestSchema, private: z.literal(true).optional(),
+    videoCodec: z.enum(['h264', 'hevc', 'other']).optional(),
     contentType: z.string().min(1).max(255).regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+\/[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/).optional(),
     provenance: mediaOriginSchema.optional(),
   }), status: z.enum(['active', 'trashed']),
