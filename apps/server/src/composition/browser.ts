@@ -10,9 +10,9 @@ import { defaultFederationMessages } from '@jini-ai/mcp/federation';
 import type { McpStdioChannel } from '@jini-ai/mcp/federation';
 import { spawnMcpStdioChannel, stdioLaunchResolverFromEnv } from '@jini-ai/mcp/federation/stdio';
 import { browserCapabilitiesSchema, browserTabIdSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
-import type { BrowserCapabilities, BrowserDriver, BrowserDriverDescriptor, CallContext, CallOptions, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
-import { browserSettingsSchema, createBrowserService, defaultBrowserSettings } from '@open-marketing/browser';
-import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings, BrowserSettingsPort } from '@open-marketing/browser';
+import type { BrowserCapabilities, BrowserDriver, CallContext, CallOptions, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
+import { createBrowserService } from '@open-marketing/browser';
+import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings } from '@open-marketing/browser';
 import type { AuditService } from '@open-marketing/audit';
 import type { MediaLibrary } from '@open-marketing/media-library';
 import { digestArguments } from '@open-marketing/safety';
@@ -22,65 +22,17 @@ import type { BrowserDriverModule } from './agent-plugin-backends.js';
 import { createDesktopBridge } from './desktop-bridge.js';
 import type { CdpRelayOpener, DesktopChannel } from './desktop-bridge.js';
 import { localFailure } from './local-auth.js';
+import { backendValues, createOwnerBrowserSettings, readSetting, saveBrowserSelection, valuesKey } from './browser-settings.js';
+
+export { backendValues, createOwnerBrowserSettings } from './browser-settings.js';
 
 type Db = Pick<SqlSession, 'query'>;
 type Loader = (required: { context: CallContext; pluginId: string }) => Promise<Outcome<BrowserDriverModule>>;
 type ChannelOpener = (required: { command: string; args: readonly string[] }) => Promise<McpStdioChannel>;
-type BackendValues = Record<string, string>;
 type Lister = (required: { context: CallContext }) => Promise<Outcome<{ items: { pluginId: string; label: string }[] }>>;
-const settingsKey = 'browser';
-const valuesKey = (required: { pluginId: string }) => 'browser.backend:' + required.pluginId;
 const pickBrowser = 'Pick a browser in Settings → Browser';
 
-function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
-function invalid<T>(required: { message: string }): Outcome<T> { return localFailure({ code: 'invalid_input', message: required.message }); }
-
-async function readSetting(required: { db: Db; context: CallContext; key: string }): Promise<Outcome<unknown>> {
-    try {
-        const result = await required.db.query({ text: 'SELECT value_json FROM om_owner_settings WHERE owner_id=$1 AND workspace_id=$2 AND key=$3',
-            values: [required.context.scope.ownerId, required.context.scope.workspaceId, required.key] });
-        const raw = result.rows[0]?.value_json;
-        return ok({ value: typeof raw === 'string' ? JSON.parse(raw) as unknown : undefined });
-    } catch { return localFailure({ message: 'Browser settings unavailable' }); }
-}
-async function writeSetting(required: { db: Db; context: CallContext; key: string; value: unknown }): Promise<Outcome<void>> {
-    try {
-        await required.db.query({ text: `INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4)
-            ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=excluded.value_json`,
-            values: [required.context.scope.ownerId, required.context.scope.workspaceId, required.key, JSON.stringify(required.value)] });
-        return ok({ value: undefined });
-    } catch { return localFailure({ message: 'Browser settings unavailable' }); }
-}
-
-/** The single `browser` owner setting; a stored value that no longer parses fails closed (it may hold the Stop-all latch).
- * @example createOwnerBrowserSettings({ db }).get({ context }) */
-export function createOwnerBrowserSettings(required: { db: Db }): BrowserSettingsPort {
-    return {
-        async get(input) {
-            const stored = await readSetting({ db: required.db, context: input.context, key: settingsKey });
-            if (!stored.ok || stored.value === undefined) return stored.ok ? ok({ value: structuredClone(defaultBrowserSettings) }) : stored;
-            return parseBoundary({ schema: browserSettingsSchema, input: stored.value });
-        },
-        async set(input) {
-            const parsed = parseBoundary({ schema: browserSettingsSchema, input: input.value });
-            return parsed.ok ? writeSetting({ db: required.db, context: input.context, key: settingsKey, value: parsed.value }) : parsed;
-        },
-    };
-}
-
-/** Owner-entered backend options checked against the plugin's declared fields; empty strings fall back to defaults. */
-export function backendValues(required: { descriptor: BrowserDriverDescriptor; input: unknown }): Outcome<BackendValues> {
-    const raw = z.record(z.string(), z.string().max(1024)).safeParse(required.input ?? {});
-    if (!raw.success) return invalid({ message: 'browser.settings: values must be text' });
-    const values: BackendValues = {};
-    for (const field of required.descriptor.settings.fields) {
-        const value = raw.data[field.name] || field.default;
-        if (value === undefined && field.required) return invalid({ message: 'browser.settings: ' + field.label + ' is required' });
-        if (value !== undefined && field.values && !field.values.includes(value)) return invalid({ message: 'browser.settings: ' + field.label + ' must be one of ' + field.values.join(', ') });
-        if (value !== undefined) values[field.name] = value;
-    }
-    return ok({ value: values });
-}
+function ok<T>({ value }: { value: T }): Outcome<T> { return { ok: true, value }; }
 
 /** Jini stdio channel for backends that declare hostPorts ["openChannel"]. The resolver is identity unless the desktop
  * sets OM_MCP_TOOLCHAIN_DIR and OM_MCP_NPM_ROOT (then "node" runs on the bundled runtime). Never an MCP federation entry. */
@@ -202,33 +154,13 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         const declared = browserCapabilitiesSchema.safeParse(driver.value.capabilities({}));
         return declared.success ? ok({ value: declared.data }) : localFailure({ code: 'unavailable', message: 'The selected browser declares unsupported capabilities' });
     }
-    /** A backend selection must never overwrite a concurrent Stop-all latch. */
-    function selectBackend(input: { context: CallContext; backendPluginId: string | null }): Promise<Outcome<BrowserSettings>> {
-        return required.db.transaction({ work: async ({ session }) => {
-            const transactional = createOwnerBrowserSettings({ db: session });
-            const current = await transactional.get({ context: input.context });
-            if (!current.ok) return current;
-            const value = { ...current.value, backendPluginId: input.backendPluginId };
-            const saved = await transactional.set({ context: input.context, value });
-            return saved.ok ? ok({ value }) : saved;
-        } }).catch(() => localFailure<BrowserSettings>({ message: 'Browser settings unavailable' }));
-    }
-    /** Select a backend using its saved settings. An explicit values object replaces those settings. */
     async function chooseBackend(input: { context: CallContext; request: z.infer<typeof backendBodySchema> }): Promise<Outcome<BrowserSettings>> {
-        const pluginId = input.request.backendPluginId;
-        const selection = { context: input.context, backendPluginId: pluginId };
-        if (pluginId === null) return selectBackend(selection);
-        const loaded = await load({ context: input.context, pluginId }).catch(() => localFailure<never>({ message: 'Browser backend unavailable' }));
+        const { context, request: { backendPluginId: pluginId, values } } = input;
+        const selection = { db: required.db, context, pluginId };
+        if (pluginId === null) return saveBrowserSelection(selection);
+        const loaded = await load({ context, pluginId }).catch(() => localFailure<never>({ message: 'Browser backend unavailable' }));
         if (!loaded.ok) return loaded;
-        const stored = input.request.values === undefined
-            ? await readSetting({ db: required.db, context: input.context, key: valuesKey({ pluginId }) })
-            : ok({ value: input.request.values });
-        if (!stored.ok) return stored;
-        const values = backendValues({ descriptor: loaded.value.descriptor, input: stored.value });
-        if (!values.ok) return values;
-        if (input.request.values === undefined) return selectBackend(selection);
-        const saved = await writeSetting({ db: required.db, context: input.context, key: valuesKey({ pluginId }), value: values.value });
-        return saved.ok ? selectBackend(selection) : saved;
+        return saveBrowserSelection({ ...selection, descriptor: loaded.value.descriptor, values });
     }
     /** Declared fields before choosing a backend. Saved values are read only with owner authority. */
     async function backend(input: { context: CallContext; pluginId: string }): Promise<Outcome<unknown>> {

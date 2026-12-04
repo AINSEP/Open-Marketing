@@ -9,6 +9,7 @@ import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget, M
 import type { ChatSession, ChatState } from "../../features/chat-run/index.js";
 import type { NavigationController } from "../../features/navigate/index.js";
 import { parseStudioSnapshot } from "../../shared/api/index.js";
+import { rememberChatHistory, restoreChatHistory } from './chat-history.js';
 import type { StudioApiPort, StudioSnapshot } from "../../shared/api/index.js";
 import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
@@ -75,11 +76,13 @@ export function useShell(required: ShellProps) {
 }
 
 /** Refresh workspace data after a new stream attachment while keeping the open conversation intact. */
-function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "session" | "reconnectVersion">) {
+function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "session" | "reconnectVersion" | "appearance">) {
   const { api, runtime, session, reconnectVersion } = required;
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [error, setError] = useState("");
-  const hydrated = useRef<ChatSession | null>(null);
+  const storage = required.appearance?.storage;
+  const hydrated = useRef<{ session: ChatSession; pending?: Promise<void> } | null>(null);
+  useEffect(() => rememberChatHistory({ session, storage }), [session, storage]);
   useEffect(() => {
     const controller = runtime.abort();
     const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(); setError("Workspace request timed out. No external action is implied."); } });
@@ -90,12 +93,15 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
       if (!result.ok) { setError("Workspace is unavailable. No action has been dispatched."); return; }
       const parsed = parseStudioSnapshot({ input: result.value });
       if (!parsed.ok) { setError("Workspace data could not be safely displayed."); return; }
-      setError(""); setSnapshot(parsed.value);
-      if (hydrated.current === session) return;
-      hydrated.current = session; session.hydrate({ input: parsed.value });
+      if (hydrated.current?.session !== session) {
+        session.hydrate({ input: parsed.value });
+        hydrated.current = { session, pending: parsed.value.mode === 'sample' ? undefined : restoreChatHistory({ session, storage }) };
+      }
+      await hydrated.current?.pending;
+      if (!controller.signal.aborted) { setError(""); setSnapshot(parsed.value); }
     };
     void load(); return () => { controller.abort(); runtime.timers.cancel({ handle: deadline }); };
-  }, [api, runtime, session, reconnectVersion]);
+  }, [api, runtime, session, reconnectVersion, storage]);
   return { snapshot, error };
 }
 

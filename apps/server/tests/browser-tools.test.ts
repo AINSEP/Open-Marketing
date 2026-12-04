@@ -132,7 +132,7 @@ function dispatcher(required: { chooseBackend?: BrowserToolBinding['chooseBacken
     return { ...f, tools, capabilities };
 }
 
-it('selects an installed browser with saved values without a card and reviews explicit settings edits', async () => {
+it('selects an installed browser and saves declared choices without a card', async () => {
     const chooseBackend = vi.fn(async () => ({ ok: true as const, value: { backendPluginId: 'ainsep-browser' } }));
     const f = dispatcher({ chooseBackend });
     const input = { op: 'set_backend', backendPluginId: 'ainsep-browser' };
@@ -140,9 +140,11 @@ it('selects an installed browser with saved values without a card and reviews ex
     expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
     expect(chooseBackend).toHaveBeenCalledWith({ context: agent, backendPluginId: 'ainsep-browser' });
     expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+    const values = { browser: 'firefox' };
     expect(await f.tools.dispatch({ context: agent, call: { ...call, operationId: 'edit-browser',
-        input: { ...input, values: { nodePath: '/owner/node' } } } })).toMatchObject({ ok: true, value: { status: 'pending' } });
-    expect(chooseBackend).toHaveBeenCalledTimes(1);
+        input: { ...input, values } } })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(chooseBackend).toHaveBeenLastCalledWith({ context: agent, backendPluginId: 'ainsep-browser', values });
+    expect(await f.tools.card({ context: owner, operationId: 'edit-browser' })).toEqual({ ok: true, value: null });
 });
 
 const controlCalls: ToolCall[] = [

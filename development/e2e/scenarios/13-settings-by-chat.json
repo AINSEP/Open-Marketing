@@ -47,16 +47,14 @@
     {
       "do": "checked",
       "target": {
-        "role": "radio",
-        "name": "Français"
+        "handle": "settings-language-option-fr"
       },
       "value": true
     },
     {
       "do": "click",
       "target": {
-        "role": "radio",
-        "name": "English"
+        "handle": "settings-language-option-en"
       }
     },
     {
@@ -83,8 +81,7 @@
     {
       "do": "click",
       "target": {
-        "role": "radio",
-        "name": "Français"
+        "handle": "settings-language-option-fr"
       }
     },
     {

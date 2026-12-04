@@ -7,7 +7,7 @@ import type { OmFeatureServices } from './feature-services.js';
 import { serviceDefinition } from './service-definition.js';
 
 /** Results and refresh share the existing tool transport and jobs outbox.
- * Refresh is a normal write, without spend authority or a plugin-specific gate.
+ * Refresh reads vendor metrics into local reporting records.
  * @complexity O(1) declarations; one bounded service call per invocation.
  */
 export const savedResultsToolName = 'om_measure_results';
@@ -24,7 +24,7 @@ export function reportingDefinitions(required: { reporting?: OmFeatureServices['
     if (!service) return [];
     return [
         savedResultsDefinition({ reporting: service }),
-        { ...serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results', policy: 'write', schema: reportingQuerySchema,
+        { ...serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results', policy: 'write', sideEffects: 'local-record', schema: reportingQuerySchema,
             invoke: ({ context, value: { query }, signal }) => service.enqueue({ context, request: {
                 pluginId: query.pluginId, connectionId: query.connectionId, accountId: query.accountId,
                 input: { grain: 'campaign', days: query.days } } }, { signal }) }),

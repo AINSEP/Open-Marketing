@@ -10,20 +10,11 @@
   "seed": [
     {
       "do": "api",
-      "path": "/api/addons/v1/set-enabled",
-      "body": {
-        "kind": "agent-plugin",
-        "id": "meta-ads",
-        "enabled": true
-      }
-    },
-    {
-      "do": "api",
       "path": "/api/addons/v1/integrations/token",
       "body": {
         "pluginId": "meta-ads",
         "connectionId": "fixture-meta",
-        "plaintext": "fixture-only-graph-token"
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
       }
     },
     {

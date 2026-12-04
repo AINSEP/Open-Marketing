@@ -130,6 +130,7 @@ export function createConversations(required: Dependencies): Conversations {
    const page = await owned.pageMessages({ conversationId: input.conversationId }, input.query);
    return parseBoundary({ schema: conversationSchema, input: { conversation: summary({ conversation }),
     messages: await Promise.all(page.items.map(async message => ({ id: message.id, role: message.role, text: message.content, attachments: message.attachments, createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
+     runId: message.runId, runStatus: message.runStatus,
      ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ kernel: required.kernel, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null } });
   } }),
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {

@@ -77,7 +77,8 @@ function resolveReference({ reference, config, body }) {
   const [kind, target, ...keys] = reference.split('.');
   assert.equal(kind, 'result', 'Unknown model reference');
   const result = toolResults({ body }).findLast(({ name }) => name === target)?.value;
-  const value = dig({ value: result, keys });
+  const value = keys[0] === 'activeTabId' && target === 'om_browser_tabs'
+    ? result?.tabs?.find(({ active }) => active)?.tabId : dig({ value: result, keys });
   assert(value !== undefined, 'Missing tool result reference ' + reference);
   return value;
 }
@@ -250,7 +251,8 @@ export function modelUpstream({ config, files, fault, release }) {
     const values = JSON.parse(readFileSync(join(dirname(files.config), 'e2e-values.json'), 'utf8'));
     const lastUser = body.messages.findLast(({ role }) => role === 'user');
     const prompt = Array.isArray(lastUser?.content) ? lastUser.content[0]?.text : lastUser?.content;
-    assert(typeof prompt === 'string' && prompt.startsWith(values.prompt), 'Model request omitted the active Studio prompt');
+    const message = typeof prompt === 'string' ? prompt.replace(/^Use these enabled add-ons when relevant: [^\n]+\. This selection grants no authority\.\n\n/, '') : '';
+    assert(message.startsWith(values.prompt), 'Model request omitted the active Studio prompt');
     return streamFrames({ frames: scriptedFrames({ turn, body, index, config: { ...config, values } }), signal, release });
   }
   return {

@@ -10,20 +10,11 @@
   "seed": [
     {
       "do": "api",
-      "path": "/api/addons/v1/set-enabled",
-      "body": {
-        "kind": "agent-plugin",
-        "id": "meta-ads",
-        "enabled": true
-      }
-    },
-    {
-      "do": "api",
       "path": "/api/addons/v1/integrations/token",
       "body": {
         "pluginId": "meta-ads",
         "connectionId": "fixture-meta",
-        "plaintext": "fixture-only-graph-token"
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
       }
     },
     {
@@ -56,11 +47,18 @@
       }
     },
     {
-      "do": "select",
+      "do": "click",
       "target": {
-        "label": "Connection"
-      },
-      "value": "fixture-meta"
+        "role": "combobox",
+        "name": "Connection"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "option",
+        "name": "meta-ads / fixture-meta"
+      }
     },
     {
       "do": "fill",
@@ -201,11 +199,11 @@
       },
       {
         "role": "cell",
-        "name": "$12.34"
+        "name": "12.34 USD"
       },
       {
         "role": "cell",
-        "name": "1,000"
+        "name": "1000"
       },
       {
         "role": "cell",

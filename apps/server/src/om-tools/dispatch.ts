@@ -258,10 +258,10 @@ function browserDelivery({ definition }: { definition: OmToolDefinition }): bool
     return definition.name.startsWith('om_browser_') || definition.name === 'integrations_oauth_start';
 }
 
-/** Only a server catalog entry may opt a local preference out of exact write review. */
+/** Only a server catalog entry may opt a local preference or record out of exact write review. */
 function runsWithoutApproval({ operation, definition }: Prepared): boolean {
     return operation.policy === 'read' || (operation.policy === 'write' && definition.policy === 'write'
-        && definition.sideEffects === 'local-preference' && !definition.ownerOnly);
+        && !definition.ownerOnly && ['local-preference', 'local-record'].includes(definition.sideEffects ?? 'external'));
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {

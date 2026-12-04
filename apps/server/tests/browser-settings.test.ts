@@ -54,6 +54,12 @@ it('reads backend metadata before selection and only returns saved values to the
         expect(await call({ who: agent, name: 'om_browser_settings', input: { op: 'set_backend', backendPluginId: 'fixture' } }))
             .toMatchObject({ ok: true, value: { backendPluginId: 'fixture' } });
         expect(await call({ who: context, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } })).toEqual({ ok: true, value: { ...form, values: { companionPath: '/private/owner/companion' } } });
+        const change = { op: 'set_backend', backendPluginId: 'fixture' };
+        expect(await call({ who: agent, name: 'om_browser_settings', input: { ...change, values: { companionPath: '/new/path' } } }))
+            .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await call({ who: agent, name: 'om_browser_settings', input: { ...change, values: { browser: 'firefox' } } })).toMatchObject({ ok: true });
+        expect(await call({ who: context, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } }))
+            .toEqual({ ok: true, value: { ...form, values: { companionPath: '/private/owner/companion', browser: 'firefox' } } });
         expect(create).not.toHaveBeenCalled();
     } finally { await browser.dispose(); }
 });

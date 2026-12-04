@@ -15,13 +15,12 @@ const selector = z.object({ role: text.optional(), name: text.optional(), label:
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
 const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('prompt'), text, reply: text.optional(), facts: z.array(text).optional(), cards: z.array(z.json()).optional(),
-    midstream: z.object({ first: text, layout: z.boolean().optional(), reload: z.boolean().optional() }).optional() }),
+    midstream: z.object({ first: text, layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }),
   z.object({ do: z.literal('click'), target: selector }),
   z.object({ do: z.literal('visible'), target: selector }),
   z.object({ do: z.literal('decodeImage'), target: selector }),
   z.object({ do: z.literal('checked'), target: selector, value: z.boolean() }),
   z.object({ do: z.literal('fill'), target: selector, value: text }),
-  z.object({ do: z.literal('select'), target: selector, value: text }),
   z.object({ do: z.literal('reload') }),
   z.object({ do: z.literal('restart') }),
   z.object({ do: z.literal('value'), target: selector, value: text }),
@@ -88,7 +87,6 @@ export async function perform({ ctx, step: raw }) {
     case 'decodeImage': return locate({ page, target: step.target }).evaluate(async image => { await image.decode(); });
     case 'checked': return until({ check: async () => (await target.getAttribute('aria-checked')) === String(step.value), label: 'toggle state' });
     case 'fill': return target.fill(step.value);
-    case 'select': return target.selectOption(step.value);
     case 'reload': return page.reload();
     case 'restart': return restart({ ctx });
     case 'value': return until({ check: async () => await target.inputValue() === step.value, label: 'saved form value' });

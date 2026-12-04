@@ -80,7 +80,7 @@ export function dig({ value, keys }) {
 
 function runSummary({ id, status, messageStatus, engine, recoveries, calls, cards, events, guidance, text, conversationId }) {
   return { id, status, messageStatus, engine, recoveries, guidance, conversationId, text: String(text ?? '').slice(0, 600),
-    calls: calls.map(({ name, operationId, result, receipt }) => ({ name, operationId, result: result?.status, receipt: receipt?.status })),
+    calls: calls.map(({ name, operationId, result, receipt }) => ({ name, operationId, result: result?.status, errorCode: result?.error?.code, receipt: receipt?.status })),
     cards: cards.map(({ cardId, operationId, classification, allowedChoices }) => ({ cardId, operationId, classification, allowedChoices })),
     eventKinds: events.map(({ kind }) => kind) };
 }

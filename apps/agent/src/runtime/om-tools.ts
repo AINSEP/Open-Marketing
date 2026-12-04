@@ -34,6 +34,8 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     checkPendingIdentity({ result: parsed.value, operationId: target.value.operationId });
     const completed = parsed.value.status === 'pending'
         ? await awaitOperation({ ...required, pending: parsed.value }) : parsed.value;
+    if (completed.status === 'cancelled') return { isError: true,
+        content: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' };
     return deliverResult({ ...required, target: target.value, completed, direct: parsed.value.status === 'completed' });
 }
 
@@ -91,7 +93,7 @@ function targetCall(required: { call: ToolCall }): Outcome<ToolCall> {
  * Pending cards are authoritative server values; an approved result is fed to the active Jini loop.
  * @complexity At most one poll/sec until the run deadline; constant polling storage.
  */
-async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }> }): Promise<Extract<ToolResult, { status: 'completed' }>> {
+async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }> }): Promise<Extract<ToolResult, { status: 'completed' }> | { status: 'cancelled' }> {
     const { state, deps, pending } = required;
     const poll = operationPollSchema.parse({ operationId: pending.operationId, intervalMs: 1000,
         deadlineAt: Math.min(state.request.deadlineAt ?? state.request.grant.expiresAt, state.request.grant.expiresAt) });
@@ -106,7 +108,7 @@ async function awaitOperation(required: ToolExecution & { pending: Extract<ToolR
         resolveCard({ ...required, card, operation });
         switch (operation.status) {
             case 'completed': return { status: 'completed', output: operation.output };
-            case 'cancelled': throw new Error('Open Marketing cancelled this approval request. Do not retry unless the user asks.');
+            case 'cancelled': return { status: 'cancelled' };
             case 'failed': case 'unknown':
                 publishToolFailure({ emit: required.emit, operationId: poll.operationId, status: operation.status, code: operation.error.code });
                 throw new Error(operation.error.message);

@@ -1,18 +1,27 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 
-export const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+W65sAAAAASUVORK5CYII=', 'base64');
+export const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 const accounts = '<h1>Fixture accounts</h1><ul><li>om-fixture-main</li><li>om-fixture-shop</li></ul>';
 const walls = { '/sign-in': 'Sign in', '/captcha': 'CAPTCHA' };
 const compose = '<h1>Fixture draft</h1><form method="post"><button formaction="/publish">Publish</button><button formaction="/send">Send</button></form>';
 const account = { id: 'act_123', account_id: '123', name: 'Fixture Ads', currency: 'USD', timezone_name: 'UTC' };
+const page = { id: '456', instagram_business_account: { id: '789' } };
+
+export function fixtureValues({ now }) {
+  const today = new Date(now).setUTCHours(0, 0, 0, 0);
+  const day = ({ delta }) => new Date(today + delta * 86_400_000).toISOString().slice(0, 10);
+  return { startDay: day({ delta: -7 }), endDay: day({ delta: 0 }), day: day({ delta: -1 }), scheduleStart: today + 86_400_000,
+    scheduleEnd: today + 172_800_000, imageDigest: createHash('sha256').update(png).digest('hex'), creativeDigest: createHash('sha256').update('["sandbox-creative"]').digest('hex') };
+}
 
 function graph({ path, day }) {
   const reads = {
     '/debug_token': { data: { is_valid: true, expires_at: 0, scopes: ['ads_read', 'ads_management', 'pages_show_list', 'pages_read_engagement', 'instagram_basic'] } },
     '/me/adaccounts': { data: [account] },
-    '/me/accounts': { data: [{ id: '456' }] },
-    '/456': { id: '456' },
+    '/me/accounts': { data: [page] },
+    '/456': page,
     '/act_123': { ...account, account_status: 1, funding_source: 'fixture-billing' },
     '/act_123/campaigns': { data: [{ id: '201', account_id: '123', effective_status: 'PAUSED', daily_budget: '1200' }] },
     '/act_123/ads': { data: [] },

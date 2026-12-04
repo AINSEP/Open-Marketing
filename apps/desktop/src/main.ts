@@ -61,8 +61,8 @@ function checkLocalPort(): Promise<Outcome<void>> {
  });
 }
 
-/** Local CLIs use these keys to locate the owner's sign-in, including USER and PATH. */
-const hostLoginKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"] as const;
+/** Local CLIs find the owner's sign-in, and installed Chrome connects to the X11 session. */
+const hostLoginKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "DISPLAY", "XAUTHORITY"] as const;
 const hostLoginEnvironment = () => Object.fromEntries(hostLoginKeys.flatMap(key => process.env[key] ? [[key, process.env[key]]] : []));
 
 /** Development builds may forward the one explicit paused-campaign flag; packaged apps never do. */

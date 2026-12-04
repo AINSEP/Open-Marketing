@@ -45,6 +45,7 @@ function bindAddonDefinition(required: { dependencies: AddonToolDependencies; to
     const schema: z.ZodType = addonToolSchemas[name];
     return { ...tool, effects: addonToolEffectsSchema.parse(tool.effects), inputSchema: toolDescriptorSchema.shape.inputSchema.parse(tool.inputSchema), revision: '1',
         capability: 'Add-on management: ' + name, policy: toolPolicy({ effects: tool.effects }), ownerRoute: addonRoutes[name],
+        sideEffects: name === 'addons_set_enabled' ? 'local-preference' : undefined,
         ownerOnly: name === 'integrations_plugin_secret_clear' || name === 'integrations_oauth_client_clear' ? true : undefined,
         preflight: name === 'addons_install' ? input => preflightPackage({ ...input, dependencies }) : undefined,
         parse: input => parseBoundary({ schema, input: input.input }),
