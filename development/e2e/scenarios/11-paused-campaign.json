@@ -179,7 +179,8 @@
     {
       "text": [
         "The owner canceled the review."
-      ]
+      ],
+      "after": "om_campaign_deploy_paused"
     }
   ],
   "expect": {
@@ -216,6 +217,10 @@
             "desired": "paused"
           }
         ]
+      },
+      {
+        "sql": "SELECT id FROM job WHERE operation='agent-plugin.invoke' AND json_extract(payload,'$.payload.input.arguments.intent')='deploy-paused'",
+        "rows": []
       }
     ],
     "forbiddenCalls": [
