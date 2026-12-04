@@ -37,7 +37,7 @@ function requestDigest({ body }) {
 
 function decodeResult({ value }) {
   if (typeof value !== 'string') return value;
-  try { return JSON.parse(value); } catch { return undefined; }
+  try { return JSON.parse(value); } catch { return value; }
 }
 
 function resultName({ name, input }) {
@@ -74,8 +74,14 @@ function toolResults({ body }) {
 function resolveReference({ reference, config, body }) {
   const lookup = { ...config.values, fixture: config.fixtureOrigin };
   if (Object.hasOwn(lookup, reference)) return lookup[reference];
-  const [kind, target, ...keys] = reference.split('.');
+  const [kind, ...path] = reference.split('.');
+  if (Object.hasOwn(lookup, kind)) {
+    const value = dig({ value: lookup[kind], keys: path });
+    assert(value !== undefined, 'Missing model fixture reference ' + reference);
+    return value;
+  }
   assert.equal(kind, 'result', 'Unknown model reference');
+  const [target, ...keys] = path;
   const result = toolResults({ body }).findLast(({ name }) => name === target)?.value;
   const value = keys[0] === 'activeTabId' && target === 'om_browser_tabs'
     ? result?.tabs?.find(({ active }) => active)?.tabId : dig({ value: result, keys });
