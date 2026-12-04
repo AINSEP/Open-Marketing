@@ -8,15 +8,15 @@ import { naverAdsTools } from "../src/index.js";
 const root = new URL("../../", import.meta.url);
 function read(required: { path: string }): unknown { return JSON.parse(readFileSync(new URL(required.path, root), "utf8")); }
 const cap = capabilityEnvelopeSchema.omit({ pluginDigest: true });
-const declarationSchema = z.object({ admitted: z.literal(false), capabilities: z.array(cap).length(4), tools: z.array(z.object({ name: z.string(), effects: z.array(z.literal("read")), capabilityId: z.string() })).length(3) });
+const declarationSchema = z.object({ admitted: z.literal(true), capabilities: z.array(cap).length(4), tools: z.array(z.object({ name: z.string(), effects: z.array(z.literal("read")), capabilityId: z.string() })).length(3) });
 describe("Naver portable package", () => {
   it("declares only implemented reads, with all admission flags off", () => {
-    const manifest = z.object({ $schema: z.literal("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"), name: z.literal("naver-ads"), license: z.literal("Apache-2.0"), extensions: z.strictObject({ "io.github.ainsep.openmarketing": z.object({ enabled: z.literal(false), admitted: z.literal(false), capabilities: z.array(cap) }) }) }).parse(read({ path: "plugin.json" }));
+    const manifest = z.object({ $schema: z.literal("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"), name: z.literal("naver-ads"), license: z.literal("Apache-2.0"), extensions: z.strictObject({ "io.github.ainsep.openmarketing": z.object({ enabled: z.literal(true), admitted: z.literal(true), capabilities: z.array(cap) }) }) }).parse(read({ path: "plugin.json" }));
     const declaration = declarationSchema.parse(read({ path: "io.github.ainsep.openmarketing/capabilities.json" }));
     expect(declaration.capabilities).toEqual(manifest.extensions["io.github.ainsep.openmarketing"].capabilities);
     expect(declaration.tools.map(tool => [tool.name, tool.effects])).toEqual(naverAdsTools.map(tool => [tool.name, [tool.effect]]));
     for (const capability of declaration.capabilities) {
-      expect(capability).toMatchObject({ pluginId: "naver-ads", admitted: false, effects: ["read"] });
+      expect(capability).toMatchObject({ pluginId: "naver-ads", admitted: true, effects: ["read"] });
       const sources = ["report.metrics.v1", "campaign.status.v1"].includes(capability.capabilityId) ? ["transport", "reporting"] : capability.capabilityId === "report.account-spend.v1" ? ["reporting"] : ["commands"];
       const bytes = sources.map(source => readFileSync(new URL("io.github.ainsep.openmarketing/src/" + source + ".ts", root)));
       expect(capability.schemaFingerprint).toBe(createHash("sha256").update(Buffer.concat(bytes)).digest("hex"));

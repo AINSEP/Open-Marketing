@@ -1,9 +1,9 @@
 {
-  "version": 1, "admitted": false,
+  "version": 1, "admitted": true,
   "capabilities": [],
   "tools": [
     {"name": "list_accounts", "effects": ["read"]},
     {"name": "list_campaigns", "effects": ["read"]}
   ],
-  "deployment": {"create": "deployCampaignPaused", "read": "readCampaignDeployment", "planSchema": "campaignDeploymentPlanSchema", "admitted": false}
+  "deployment": {"create": "deployCampaignPaused", "read": "readCampaignDeployment", "planSchema": "campaignDeploymentPlanSchema", "admitted": true}
 }

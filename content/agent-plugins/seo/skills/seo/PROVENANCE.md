@@ -1,10 +1,9 @@
 # Provenance
 
-Optional skills-only Agent Plugins 1.0.0 package, version 0.1.0. Both enabled
-and admitted default to false; no executable capabilities are declared.
-OM automatically seeds this package into the bundled Add-ons catalog and includes
-it in desktop packaging, disabled by default. Enable it separately; upload remains
-available for other installations. Example requests after enablement: “Review this page HTML for SEO” or “Draft a content plan from this brief”.
+This skills-only Agent Plugins 1.0.0 package, version 0.1.0, is enabled and
+admitted by default in the bundled Add-ons catalog and desktop packaging. It declares
+no executable capabilities. Upload remains available for other installations.
+Example requests include “Review this page HTML for SEO” or “Draft a content plan from this brief”.
 
 ## Immutable upstream sources
 

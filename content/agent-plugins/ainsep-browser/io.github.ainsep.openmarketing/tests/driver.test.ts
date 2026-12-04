@@ -1,4 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BrowserDriver, Outcome } from "@open-marketing/contracts";
 import { browserDriverSuite, driverSuitePage } from "@open-marketing/browser/testing";
@@ -8,9 +11,10 @@ import { createCompanionDouble } from "./companion-double.js";
 const url = "https://fixture.test/";
 const frameUrl = "https://frame.example/";
 const companionPath = "/opt/ainsep/apps/chrome-native-host/ainsep.mjs";
-function setup(input: { browser?: "chrome" | "firefox"; settings?: unknown } = {}) {
+function setup(input: { browser?: "chrome" | "firefox"; settings?: unknown; stateRoot?: string } = {}) {
   const companion = createCompanionDouble({ pages: { [url]: driverSuitePage({ url, frameUrl }) }, shared: [url] }, { browser: input.browser });
-  const driver = createBrowserBackend({ openChannel: companion.openChannel, settings: input.settings ?? { companionPath, browser: input.browser ?? "chrome" } });
+  const driver = createBrowserBackend({ openChannel: companion.openChannel, stateRoot: input.stateRoot,
+    settings: input.settings ?? { companionPath, browser: input.browser ?? "chrome" } });
   return { companion, driver };
 }
 function value<T>(outcome: Outcome<T>): T { if (!outcome.ok) throw new Error(outcome.error.message); return outcome.value; }
@@ -82,7 +86,30 @@ describe("AINSEP backend specifics", () => {
   });
   it("never starts the companion without a valid companion path", async () => {
     const { companion, driver } = setup({ settings: { companionPath: "relative/ainsep.mjs" } });
-    expect(failure(await driver.tabs({ op: "list" }))).toMatch(/^browser\.needs_user: Set the AINSEP companion path/);
+    expect(failure(await driver.tabs({ op: "list" }))).toMatch(/^browser\.needs_user: The AINSEP companion is unavailable/);
     expect(companion.launches).toHaveLength(0);
   });
+});
+
+it("auto-detects a versioned companion on first use and honors a saved override", async () => {
+  const stateRoot = await mkdtemp(join(tmpdir(), "om-ainsep-"));
+  const automatic = setup({ stateRoot, settings: {} });
+  const configured = setup({ stateRoot });
+  try {
+    for (const version of ["9", "10"]) {
+      const path = join(stateRoot, "vendor", "ainsep-in-browsers-" + version, "apps", "chrome-native-host", "ainsep.mjs");
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, "");
+    }
+    expect(automatic.companion.launches).toEqual([]);
+    await firstTab({ driver: automatic.driver });
+    await firstTab({ driver: configured.driver });
+    const detected = join(stateRoot, "vendor", "ainsep-in-browsers-10", "apps", "chrome-native-host", "ainsep.mjs");
+    expect(automatic.companion.launches).toEqual([{ command: "node", args: [detected, "mcp", "--browser", "chrome"] }]);
+    expect(configured.companion.launches[0]?.args[0]).toBe(companionPath);
+  } finally {
+    await automatic.driver.dispose({});
+    await configured.driver.dispose({});
+    await rm(stateRoot, { recursive: true, force: true });
+  }
 });

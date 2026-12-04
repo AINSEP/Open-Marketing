@@ -5,9 +5,9 @@ import { context, value } from "./fixtures.js";
 /** One contract for the memory settings double and the server's om_owner_settings adapter. */
 export function browserSettingsSuite(required: { name: string; create: () => Promise<BrowserSettingsPort> }): void {
   describe(required.name, () => {
-    it("starts with no backend, no site rules and not stopped", async () => {
+    it("starts with Playwright selected, no site rules and not stopped", async () => {
       const port = await required.create();
-      expect(value(await port.get({ context }))).toEqual({ backendPluginId: null, sites: {}, stopped: false });
+      expect(value(await port.get({ context }))).toEqual({ backendPluginId: "browser-playwright", sites: {}, stopped: false });
     });
     it("round-trips a full value", async () => {
       const port = await required.create();
@@ -19,7 +19,7 @@ export function browserSettingsSuite(required: { name: string; create: () => Pro
       const port = await required.create();
       const otherOwner = { ...context, scope: { ...context.scope, ownerId: "other-owner" }, principal: { kind: "owner" as const, ownerId: "other-owner" } };
       const otherWorkspace = { ...context, scope: { ...context.scope, workspaceId: "other-workspace" } };
-      const defaults = { backendPluginId: null, sites: {}, stopped: false };
+      const defaults = { backendPluginId: "browser-playwright", sites: {}, stopped: false };
       const next = { backendPluginId: "browser-playwright", sites: { "https://a.example": "read" as const }, stopped: true };
       value(await port.set({ context, value: next }));
       expect(value(await port.get({ context: otherOwner }))).toEqual(defaults);

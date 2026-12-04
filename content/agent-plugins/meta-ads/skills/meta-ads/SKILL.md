@@ -3,7 +3,7 @@ name: meta-ads
 description: Discover Meta accounts and deploy or control reviewed campaigns through server Open Marketing tools.
 ---
 
-Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This plugin is disabled by default. Account discovery, setup checks, paused deployment, scheduled metrics reads, campaign status and live campaign controls are admitted. Organic publishing and conversions remain unadmitted. Installation grants no execution authority.
+Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This bundled plugin is enabled and admitted by default. Use catalog availability, connection and account scope to decide which actions can run. Campaign creation stays paused. Conversions use typed server jobs under the measurement grant, and spend and publishing still require owner approval.
 
 ## Paused sandbox campaign sequence
 
@@ -82,7 +82,7 @@ Field references checked on 2026-11-30 (public documentation only; no account ca
 
 Reports distinguish platform spend from OM-attributed verified conversions. Preserve account, currency, timezone, period and attribution window. Do not add together platform-attributed totals or divide mixed-currency spend. Late/restated observations append lineage in the server.
 
-Organic publishing remains unadmitted in this deployment. The following describes the parked workflow only; do not invoke it until separately admitted. For organic Instagram, use `instagram_accounts` to discover professional accounts linked to Facebook Pages. Ask for the intended account when ambiguous. The server handles token/scopes through Integrations; never request a token in chat. The four definitions are exported by the plugin for the assistant's ONE server catalog; they become available after composition/catalog integration and admission, not through a separate MCP server.
+For organic Instagram, discover the available tools in the OM catalog and use `instagram_accounts` to find professional accounts linked to Facebook Pages. Ask for the intended account when ambiguous. The server handles token and scope requirements through Integrations. The owner answers a fresh exact card for each publish or resume request.
 
 Use ONE `instagram_publish_post` call for the whole post. Arguments have `kind: image|carousel|reel|resume`, `igUserId` and `caption`. Images add `imageUrl`, Reels add `videoUrl`, carousels add ordered `items` (2–10 imageUrl/videoUrl objects). JPEG is the supported image format; Reel is not a carousel child. Keep hashtags in the unchanged caption (<=2,200 characters, <=30 hashtags, <=20 mentions). The generic exact card reviews the account, caption and media URLs; organic publishing is an ordinary write, not ad spend. Do not request per-container/per-child approvals.
 

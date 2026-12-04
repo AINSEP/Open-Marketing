@@ -1,19 +1,19 @@
 {
-  "version": 1, "admitted": false,
+  "version": 1, "admitted": true,
   "capabilities": [
-    { "capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "791ad0638f6308cfa8e90f2e72cd79a27125a70a592805a3dc5dd44f90898e43", "admitted": false, "effects": ["write"] },
-    { "capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "bda72232b20b678da2e71f647bb03149b558cf7feb46a1dbbd33cbab933d93b2", "admitted": false, "effects": ["conversion"] },
-    { "capabilityId": "campaign.read.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "29aa91195c060b35a44bf169646cdef54bd8272aa1b0ff75f00d3c5efac62b0d", "admitted": false, "effects": ["read"] },
-    { "capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": false, "effects": ["read"] },
-    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": false, "effects": ["read"]},
-    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": false, "effects": ["read"]}
+    { "capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "791ad0638f6308cfa8e90f2e72cd79a27125a70a592805a3dc5dd44f90898e43", "admitted": true, "effects": ["write"] },
+    { "capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "bda72232b20b678da2e71f647bb03149b558cf7feb46a1dbbd33cbab933d93b2", "admitted": true, "effects": ["conversion"] },
+    { "capabilityId": "campaign.read.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "29aa91195c060b35a44bf169646cdef54bd8272aa1b0ff75f00d3c5efac62b0d", "admitted": true, "effects": ["read"] },
+    { "capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": true, "effects": ["read"] },
+    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": true, "effects": ["read"]}
   ],
   "tools": [
     { "name": "list_accounts", "effects": ["read"], "capabilityId": "campaign.read.v1" },
     { "name": "list_campaigns", "effects": ["read"], "capabilityId": "campaign.read.v1" },
     { "name": "report", "effects": ["read"], "capabilityId": "report.account-spend.v1" }
   ],
-  "deployment": { "capabilityId": "campaign.create-paused.v1", "create": "deployCampaignPaused", "read": "readCampaignDeployment", "planSchema": "campaignDeploymentPlanSchema", "admitted": false },
+  "deployment": { "capabilityId": "campaign.create-paused.v1", "create": "deployCampaignPaused", "read": "readCampaignDeployment", "planSchema": "campaignDeploymentPlanSchema", "admitted": true },
   "backendConversion": { "capabilityId": "conversion.deliver.v1", "effects": ["conversion"], "agentTool": false },
   "fingerprintBasis": "SHA-256 of src/commands.ts for campaign.read.v1 and src/reporting.ts for report.account-spend.v1. Paused deployment uses src/campaign-deployment.ts; conversion uses src/capi.ts. Compatibility metadata only, never a trust allowlist. Canonical report.metrics.v1 and campaign.status.v1 use SHA-256 of src/reporting.ts; canonical factory binds server-supplied configuration and guarded I/O without construction-time effects."
 }

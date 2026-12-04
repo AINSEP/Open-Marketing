@@ -7,11 +7,11 @@
   "extensions": { "io.github.ainsep.openmarketing": {
     "displayName": "Amazon SES",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "968752e8b4f9f81e4c237a8692b22e567648f872494adc632e8ba92fe8e21488"},
-    "version": 1, "enabled": false, "admitted": false,
+    "version": 1, "enabled": true, "admitted": true,
     "mailAdapters": [{"id": "amazon_ses", "label": "Amazon SES", "module": "io.github.ainsep.openmarketing/dist/index.mjs", "credentialKeys": ["token"], "feedback": false}],
     "capabilities": [
-      {"capabilityId": "email.account-read.v1", "version": 1, "pluginId": "amazon-ses", "schemaFingerprint": "521c94c2b0f58114f1ca2c13c7bd95ebd5d968164ca82b80e1ccfa5cf6220886", "admitted": false, "effects": ["read"]},
-      {"capabilityId": "email.identity-read.v1", "version": 1, "pluginId": "amazon-ses", "schemaFingerprint": "521c94c2b0f58114f1ca2c13c7bd95ebd5d968164ca82b80e1ccfa5cf6220886", "admitted": false, "effects": ["read"]}
+      {"capabilityId": "email.account-read.v1", "version": 1, "pluginId": "amazon-ses", "schemaFingerprint": "521c94c2b0f58114f1ca2c13c7bd95ebd5d968164ca82b80e1ccfa5cf6220886", "admitted": true, "effects": ["read"]},
+      {"capabilityId": "email.identity-read.v1", "version": 1, "pluginId": "amazon-ses", "schemaFingerprint": "521c94c2b0f58114f1ca2c13c7bd95ebd5d968164ca82b80e1ccfa5cf6220886", "admitted": true, "effects": ["read"]}
     ],
     "credentialCards": [
         {

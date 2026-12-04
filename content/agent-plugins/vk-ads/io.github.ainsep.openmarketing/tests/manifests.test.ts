@@ -9,15 +9,15 @@ describe("VK read package", () => {
     const root = new URL("../../", import.meta.url);
     const manifest = JSON.parse(await readFile(new URL("plugin.json", root), "utf8"));
     const capabilities = JSON.parse(await readFile(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
-    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toEqual({ displayName: "VK Ads", version: 1, enabled: false, admitted: false, capabilities: capabilities.capabilities, credentialCards: expect.any(Array), credentialAssets: expect.any(Object) });
-    expect(capabilities.admitted).toBe(false);
+    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toEqual({ displayName: "VK Ads", version: 1, enabled: true, admitted: true, capabilities: capabilities.capabilities, credentialCards: expect.any(Array), credentialAssets: expect.any(Object) });
+    expect(capabilities.admitted).toBe(true);
     expect(capabilities.tools.map((tool: { name: string }) => tool.name)).toEqual(["list_accounts", "list_campaigns"]);
     expect(vkAdsTools.map(tool => [tool.name, tool.effect])).toEqual([["list_accounts", "read"], ["list_campaigns", "read"]]);
     const fingerprint = createHash("sha256").update(await readFile(new URL("io.github.ainsep.openmarketing/src/commands.ts", root))).digest("hex");
     expect(capabilities.capabilities).toHaveLength(1);
     for (const declaration of capabilities.capabilities) {
 
-      expect(declaration).toMatchObject({ admitted: false, effects: ["read"], schemaFingerprint: fingerprint });
+      expect(declaration).toMatchObject({ admitted: true, effects: ["read"], schemaFingerprint: fingerprint });
     }
     expect(JSON.parse(await readFile(new URL("mcp.json", root), "utf8")).mcpServers).toEqual({});
     const pkg = JSON.parse(await readFile(new URL("package.json", root), "utf8"));

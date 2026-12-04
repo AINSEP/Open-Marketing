@@ -27,7 +27,7 @@ No consumed request field or enum needs changing. Existing schema-byte fingerpri
 
 ## Host integration
 
-The plugin is host-composed only (`hostEntry`), starts disabled/unadmitted, and has no standalone launcher.
+The bundled plugin starts enabled and admitted through the OM server's host composition (`hostEntry`).
 
 The authenticated OM server loads the namespace public `src/index.ts` only after package trust/admission. Inject `AccountBinding`, `ClockPort`, `CredentialPort`, bounded `HttpPort`, and `HostAuthorityPort`. `createGoogleRestTransport` contains the fixed v26 endpoint mapping; `createHttpAdapter` bounds response bytes and deadlines and emits correlated observations. Do not expose these factories, credential ports or fixture authority to the agent runtime.
 

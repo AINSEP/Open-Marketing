@@ -1,13 +1,13 @@
 {
-  "version": 1, "admitted": false,
+  "version": 1, "admitted": true,
   "capabilities": [
-    {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "pinterest-ads", "schemaFingerprint": "aab0e24e6a0b395c0127a2df839fec8333f6918745897337547051b92ea1fcf5", "admitted": false, "effects": ["read"]},
-    {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "pinterest-ads", "schemaFingerprint": "45197d816f32c9e520661c98efdf9c38faa1cf4db72c6ec7edca9c4324ec0a73", "admitted": false, "effects": ["read"]},
-    {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "pinterest-ads", "schemaFingerprint": "784d3ea5a26eaeab507234be1314722cc9d5033c00bafdcbc67f97eaf9cda20c", "admitted": false, "effects": ["write"]},
-    {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "pinterest-ads", "schemaFingerprint": "7b53e4446a87d681d8dfb46261a64a0da612e2d2671f833ca909ef5579054b80", "admitted": false, "effects": ["conversion"]}
-  , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"pinterest-ads","schemaFingerprint":"cff62ef8135605d42d54492d2fefa016a8dd48e35eef63e7b60a90be9d81814c","admitted":false,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"pinterest-ads","schemaFingerprint":"cff62ef8135605d42d54492d2fefa016a8dd48e35eef63e7b60a90be9d81814c","admitted":false,"effects":["read"]}],
+    {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "pinterest-ads", "schemaFingerprint": "aab0e24e6a0b395c0127a2df839fec8333f6918745897337547051b92ea1fcf5", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "pinterest-ads", "schemaFingerprint": "45197d816f32c9e520661c98efdf9c38faa1cf4db72c6ec7edca9c4324ec0a73", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "pinterest-ads", "schemaFingerprint": "784d3ea5a26eaeab507234be1314722cc9d5033c00bafdcbc67f97eaf9cda20c", "admitted": true, "effects": ["write"]},
+    {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "pinterest-ads", "schemaFingerprint": "7b53e4446a87d681d8dfb46261a64a0da612e2d2671f833ca909ef5579054b80", "admitted": true, "effects": ["conversion"]}
+  , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"pinterest-ads","schemaFingerprint":"cff62ef8135605d42d54492d2fefa016a8dd48e35eef63e7b60a90be9d81814c","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"pinterest-ads","schemaFingerprint":"cff62ef8135605d42d54492d2fefa016a8dd48e35eef63e7b60a90be9d81814c","admitted":true,"effects":["read"]}],
   "tools": [{"name": "list_accounts", "effects": ["read"], "capabilityId": "campaign.read.v1"}, {"name": "list_campaigns", "effects": ["read"], "capabilityId": "campaign.read.v1"}, {"name": "report", "effects": ["read"], "capabilityId": "report.account-spend.v1"}],
   "fingerprintBasis": "SHA-256 of commands.ts (reads), reporting.ts (reports), campaign-translation.ts (paused plan), capi.ts (backend conversion). Source compatibility metadata only; never plugin trust restrictions. Standard metrics/status: SHA-256 of concatenated src/metrics-status.ts and src/transport.ts; discovery only, unadmitted.",
-  "deployment": {"capabilityId": "campaign.create-paused.v1", "create": "deployCampaignPaused", "read": "readCampaignDeployment", "planSchema": "campaignDeploymentPlanSchema", "admitted": false},
+  "deployment": {"capabilityId": "campaign.create-paused.v1", "create": "deployCampaignPaused", "read": "readCampaignDeployment", "planSchema": "campaignDeploymentPlanSchema", "admitted": true},
   "backendConversion": {"capabilityId": "conversion.deliver.v1", "effects": ["conversion"], "agentTool": false}
 }

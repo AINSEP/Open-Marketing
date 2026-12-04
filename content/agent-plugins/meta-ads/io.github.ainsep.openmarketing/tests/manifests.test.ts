@@ -39,12 +39,10 @@ describe("actual packaged Meta manifests and evidence", () => {
   it("admits the declared Meta capabilities under the exact namespace", () => {
     expect(Object.keys(manifest.extensions)).toEqual(["io.github.ainsep.openmarketing"]);
     const extension = manifest.extensions["io.github.ainsep.openmarketing"];
-    expect(extension.enabled).toBe(false); expect(extension.admitted).toBe(true);
+    expect(extension.enabled).toBe(true); expect(extension.admitted).toBe(true);
     const envelopes = extension.capabilities.map(value => capabilityEnvelopeSchema.parse({ ...(value as object), pluginDigest }));
     expect(envelopes).toHaveLength(18);
-    const admitted = ["campaign.create-paused.v1", "campaign.status.v1", "accounts.discover.v1", "token.access.v1", "instagram.accounts.v1",
-      "setup.check.v1", "report.metrics.v1", "campaign.activation-evidence.v1", ...Object.keys(liveControls)];
-    expect(envelopes.every(value => value.admitted === admitted.includes(value.capabilityId) && value.pluginId === "meta-ads")).toBe(true);
+    expect(envelopes.every(value => value.admitted && value.pluginId === "meta-ads")).toBe(true);
     expect(new Set(envelopes.map(value => value.capabilityId)).size).toBe(envelopes.length);
   });
   it("binds the four organic Instagram effects to their handler source", () => {
@@ -77,13 +75,13 @@ describe("actual packaged Meta manifests and evidence", () => {
     const ids = ["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1"];
     const declarations = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
     const reads = declarations.filter(value => ids.includes((value as { capabilityId: string }).capabilityId));
-    expect(reads).toEqual(ids.map(capabilityId => ({ capabilityId, version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: capabilityId !== "tracking.tag.v1", effects: ["read"] })));
+    expect(reads).toEqual(ids.map(capabilityId => ({ capabilityId, version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects: ["read"] })));
   });
-  it("declares audience membership as one unadmitted write bound to its handler source", () => {
+  it("declares audience membership as one admitted write bound to its handler source", () => {
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/audiences.ts", root))).digest("hex");
     const declarations = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
     expect(declarations.filter(value => (value as { capabilityId: string }).capabilityId === "audience.member.add.v1")).toEqual([
-      { capabilityId: "audience.member.add.v1", version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: false, effects: ["write"] },
+      { capabilityId: "audience.member.add.v1", version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects: ["write"] },
     ]);
   });
   it("does not disguise proposed schemas as a captured actual tools/list", () => {

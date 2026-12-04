@@ -36,7 +36,7 @@ function searchText(required: { value: string }): string {
 
 /** Model sees only three discovery tools; execute_tool's policy is always the target's policy. */
 export const discoveryTools: readonly ToolDescriptor[] = [
-    { name: 'search_tools', description: 'Find available OM tools by name or description. Limit defaults to 25 and accepts 1–100. Unavailable capabilities are absent.',
+    { name: 'search_tools', description: 'Find available OM tools or skills by name or description. Search for om-playbook to load the How Open Marketing works skill, or site_guide for built-in help. Limit defaults to 25 and accepts 1–100. Unavailable capabilities are absent.',
         effects: ['read'], inputSchema: toolInputSchema({ schema: toolSearchSchema }) },
     { name: 'describe_tool', description: 'Read a tool schema only when search_tools did not supply it. Unknown or disconnected tools return a typed failure.',
         effects: ['read'], inputSchema: toolInputSchema({ schema: z.strictObject({ name: idSchema }) }) },

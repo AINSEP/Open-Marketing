@@ -4,6 +4,7 @@ import type { BrowserActReceipt, BrowserCapabilities, BrowserDriver, BrowserHand
 import { perform, plan } from "./actions.js";
 import { createConnection } from "./connection.js";
 import type { Live, TabState } from "./connection.js";
+import type { launchChrome } from "./chrome.js";
 import type { OpenCdpRelay } from "./relay.js";
 import { describe, find, holds, locate, snapshot } from "./snapshot.js";
 
@@ -20,11 +21,12 @@ const stopResumeMs = 15_000; // upper bound: Playwright action and look timeouts
 const delay = (input: { ms: number }) => new Promise<void>(resolve => { setTimeout(resolve, input.ms); });
 const pageUrl = (required: { url: string }) => /^https?:/.test(required.url) ? required.url.slice(0, 2048) : "about:blank";
 
-/** BrowserDriver over a separate Open Marketing browser window, driven by playwright-core through the desktop's in-process
- * debugger (no listening port). Construction is inert: nothing connects until the first call.
- * @example createBrowserBackend({ openCdpRelay, settings: {} }) */
-export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; settings?: unknown }): BrowserDriver {
-  const connection = createConnection({ openCdpRelay: required.openCdpRelay });
+/** BrowserDriver over OM's persistent Chrome profile with the desktop relay as a fallback. Construction is inert.
+ * @example createBrowserBackend({ openCdpRelay, profileRoot }) */
+export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; profileRoot?: string },
+  optional: { launch?: typeof launchChrome } = {}): BrowserDriver {
+  const connection = createConnection(required, optional);
+  const capabilities = required.profileRoot ? { ...inappCapabilities, label: "Open Marketing Chrome" } : inappCapabilities;
   let snapshots = 0;
   let interrupt = Promise.withResolvers<void>();
   const inFlight = new Set<Promise<unknown>>();
@@ -38,23 +40,25 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; set
 
   /** Runs one call against the live connection; Stop-all, an aborted signal or a closed page end it as a refusal. */
   async function guarded<T>(input: { tabId?: string; run: (live: Live, tab?: TabState) => Promise<Outcome<T>> }, options?: CallOptions): Promise<Outcome<T>> {
-    if (options?.signal?.aborted) return browserRefusal({ reason: "stopped" });
+    const started = interrupt;
+    const interrupted = () => options?.signal?.aborted || started !== interrupt;
+    if (interrupted()) return browserRefusal({ reason: "stopped" });
     const live = await connection.live();
+    if (interrupted()) return browserRefusal({ reason: "stopped" });
     if (!live.ok) return live;
     const tab = input.tabId === undefined ? undefined : live.value.tabs.get(input.tabId);
     if (input.tabId !== undefined && (!tab || tab.released || tab.page.isClosed())) return browserRefusal({ reason: "tab_gone" });
     // Stop-all and an aborted signal answer at once; Stop-all also fails the page calls in flight (cdp-bridge cancel).
-    const cut = new Promise<Outcome<T>>(resolve => {
-      const stopped = () => resolve(browserRefusal({ reason: "stopped" }));
-      void interrupt.promise.then(stopped);
-      options?.signal?.addEventListener("abort", stopped, { once: true });
-    });
+    const cut = Promise.withResolvers<Outcome<T>>();
+    const stopped = () => cut.resolve(browserRefusal({ reason: "stopped" }));
+    void started.promise.then(stopped);
+    options?.signal?.addEventListener("abort", stopped, { once: true });
     try {
-      return await Promise.race([track({ running: input.run(live.value, tab) }), cut]);
-    } catch (error) {
+      return await Promise.race([track({ running: input.run(live.value, tab) }), cut.promise]);
+    } catch {
       if (tab?.page.isClosed()) return browserRefusal({ reason: "tab_gone" });
-      return failed({ message: "In-app browser: " + (error instanceof Error ? error.message.split("\n")[0]!.slice(0, 300) : "call failed") });
-    }
+      return failed({ message: "The Open Marketing browser call failed" });
+    } finally { options?.signal?.removeEventListener("abort", stopped); }
   }
 
   function stale(input: { tab: TabState }): void { input.tab.generation += 1; input.tab.refs.clear(); }
@@ -166,7 +170,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; set
   }
 
   return {
-    capabilities: () => inappCapabilities,
+    capabilities: () => capabilities,
     tabs: (request, options) => guarded({ tabId: request.op === "list" || request.op === "open" ? undefined : request.tabId, run: (live, tab) => {
       if (request.op === "list") return listTabs({ live });
       if (request.op === "open") return openTab({ live, url: request.url });
@@ -179,7 +183,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; set
       interrupt.resolve();
       interrupt = Promise.withResolvers<void>();
       const live = await connection.peek();
-      live?.cancel();
+      await live?.cancel();
       const settled = Promise.allSettled([...inFlight]);
       void Promise.race([settled, delay({ ms: stopResumeMs })]).then(() => live?.resume());
       for (const tab of live?.tabs.values() ?? []) stale({ tab });

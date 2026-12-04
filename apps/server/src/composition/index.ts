@@ -403,7 +403,7 @@ export async function bootServer(required: {
             unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         publicServices.webhooks = (input, options) => pluginBackends?.ingestWebhook(input, options)
             ?? Promise.resolve(localFailure({ code: 'not_implemented', message: 'Webhook unavailable' }));
-        resources.browser = bindBrowser({ db: campaignDb, audit, media, ids: required.ids, stateRoot: config.value.stateRoot, env: required.env, plugins: pluginBackends, desktop: optional.desktop });
+        resources.browser = bindBrowser({ db: database.workspace, audit, media, ids: required.ids, stateRoot: config.value.stateRoot, env: required.env, plugins: pluginBackends, desktop: optional.desktop });
         services.browser = resources.browser.tools;
         services.handleBrowserRequest = resources.browser.handleRequest;
         const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads });
@@ -789,6 +789,7 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
+        choiceAudit: audit,
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
         sessions: federation ?? unavailableAddonSessions(),
         audit: { async record(input) {

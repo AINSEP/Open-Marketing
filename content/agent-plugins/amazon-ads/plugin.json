@@ -8,15 +8,15 @@
     "io.github.ainsep.openmarketing": {
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "19cefcdba24b8a405bfe1e5e854bc3b6951dccc6a664778c438e7239a992d908"},
       "version": 1,
-      "enabled": false,
-      "admitted": false,
+      "enabled": true,
+      "admitted": true,
       "capabilities": [
         {
           "capabilityId": "campaign.read.v1",
           "version": 1,
           "pluginId": "amazon-ads",
           "schemaFingerprint": "434378fed309dcb0f5d0c683f9d2404ba4e78f2ff50c8ead6773f27f02efd75a",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "read"
           ]
@@ -26,7 +26,7 @@
           "version": 1,
           "pluginId": "amazon-ads",
           "schemaFingerprint": "434378fed309dcb0f5d0c683f9d2404ba4e78f2ff50c8ead6773f27f02efd75a",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "read"
           ]
@@ -36,7 +36,7 @@
           "version": 1,
           "pluginId": "amazon-ads",
           "schemaFingerprint": "434378fed309dcb0f5d0c683f9d2404ba4e78f2ff50c8ead6773f27f02efd75a",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "write"
           ]
@@ -46,7 +46,7 @@
           "version": 1,
           "pluginId": "amazon-ads",
           "schemaFingerprint": "6edcd35d983f6649c3e41dff1524d8340216f160b36ad46d35ea15aaea50f132",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "write"
           ]

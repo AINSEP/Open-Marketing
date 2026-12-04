@@ -19,13 +19,13 @@
           "secretFields": [{"name": "accessKey", "label": "Access key", "required": true}, {"name": "secretKey", "label": "Secret key", "required": true}]
         }
       ],
-    "version": 1, "enabled": false, "admitted": false,
+    "version": 1, "enabled": true, "admitted": true,
     "capabilities": [
-      {"capabilityId":"campaign.read.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"1d200715961214b1063baf94cd8f7898a5d132aeea0c6b32d4c7204bda55ffa9","admitted":false,"effects":["read"]},
-      {"capabilityId":"report.account-spend.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"1d200715961214b1063baf94cd8f7898a5d132aeea0c6b32d4c7204bda55ffa9","admitted":false,"effects":["read"]},
-      {"capabilityId":"campaign.create-paused.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"da3543a2aa37913a48e86c1349ed0beba8a2de1e1191164325223f69f1b8b73c","admitted":false,"effects":["write"]},
-      {"capabilityId":"campaign.status.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"293df756ccc67b5a1102bd3910fc6191ed00aeb4e0fedd06da02f17703c0dcf5","admitted":false,"effects":["read"]},
-      {"capabilityId":"report.metrics.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"293df756ccc67b5a1102bd3910fc6191ed00aeb4e0fedd06da02f17703c0dcf5","admitted":false,"effects":["read"]}
+      {"capabilityId":"campaign.read.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"1d200715961214b1063baf94cd8f7898a5d132aeea0c6b32d4c7204bda55ffa9","admitted":true,"effects":["read"]},
+      {"capabilityId":"report.account-spend.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"1d200715961214b1063baf94cd8f7898a5d132aeea0c6b32d4c7204bda55ffa9","admitted":true,"effects":["read"]},
+      {"capabilityId":"campaign.create-paused.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"da3543a2aa37913a48e86c1349ed0beba8a2de1e1191164325223f69f1b8b73c","admitted":true,"effects":["write"]},
+      {"capabilityId":"campaign.status.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"293df756ccc67b5a1102bd3910fc6191ed00aeb4e0fedd06da02f17703c0dcf5","admitted":true,"effects":["read"]},
+      {"capabilityId":"report.metrics.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"293df756ccc67b5a1102bd3910fc6191ed00aeb4e0fedd06da02f17703c0dcf5","admitted":true,"effects":["read"]}
     ]
   }}
 }

@@ -12,6 +12,13 @@ When the owner asks how OM works or what it can do, discover `site_guide` with `
 
 The same overview is available at MCP resource `jini://site-guide`. The hand-written reference is [om-site-guide.json](references/om-site-guide.json).
 
+## Browser and connections
+
+- Use `om_browser_*` for external websites. For an ordinary web task or an explicit “use Chrome” request, use `browser-playwright`. It opens installed Google Chrome with OM's persistent profile and falls back to the in-app tab when Chrome is absent. Sign in once in the OM profile and reuse the session.
+- Use `ainsep-browser` only when the owner explicitly asks for AINSEP or their everyday signed-in profile. If the requested backend differs from `om_browser_state`, call `om_browser_settings` with `op: "set_backend"` and the requested `backendPluginId`. Omit `values` so saved settings and companion discovery work automatically. If AINSEP needs a shared tab, ask the owner to share it in the sidebar.
+- Bundled add-ons are enabled and admitted by default. Discover the requested capability and use it. If it needs a connection, check `integrations_list` and use `integrations_request_connection` to open the supported connection flow. The owner completes sign-in or sealed credential entry. Report a refusal from the tool and ask only for the owner action that can resolve it.
+- Use OM's approval cards for spend, posting and sending. Browser sign-in, verification codes, CAPTCHAs and payments go through `om_browser_handoff`.
+
 ## Skills
 
 - [ad-copy-variants](../ad-copy-variants/SKILL.md) — Use when drafting evidence-grounded paid ad copy variants using audience awareness, PAS or AIDA, and the 4 U's for platform headlines, descriptions and feed text; drafting grants no publishing or spending authority.
@@ -22,4 +29,4 @@ The same overview is available at MCP resource `jini://site-guide`. The hand-wri
 - [landing-page-cro](../landing-page-cro/SKILL.md) — Use when reviewing a landing page for conversion friction, message match, clarity, proof, forms, mobile usability, accessibility, and measurement.
 - [strategy-and-brief](../strategy-and-brief/SKILL.md) — Use when drafting a concise marketing strategy or campaign brief from the objective, audience, offer, evidence, constraints, and success measure.
 
-This package is enabled by default. Manage its packaged skills from Agent Plugins in Add-ons or through `addons_set_enabled` for `om-playbook`. Built-in help works independently. The server holds credentials and vendor configuration and applies one policy for ad spend, destructive actions, generation allowance and halt.
+This package is enabled by default. Search for `om-playbook` and load the named skill using the returned package tool. Manage packaged skills from Agent Plugins in Add-ons or through `addons_set_enabled`. The built-in `site_guide` is available independently.

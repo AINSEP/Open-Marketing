@@ -217,7 +217,7 @@ for (const count of [1000, 1001]) test(`${count} realistic ad rows return bounde
   assert.equal(batch.rows.length, 1000); assert.equal(batch.complete, count === 1000);
   assert.equal(batch.dataThrough, count === 1000 ? Date.parse("2026-03-09T07:00:00Z") : 0); assert.equal(batch.freshness, count === 1000 ? "fresh" : "stale");
 });
-test("Google manifests declare exactly the four unadmitted read bindings with source fingerprints", () => {
+test("Google manifests declare exactly the four admitted read bindings with source fingerprints", () => {
   const root = new URL("../../", import.meta.url);
   const manifest = JSON.parse(readFileSync(new URL("plugin.json", root), "utf8"));
   const declarations = JSON.parse(readFileSync(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
@@ -226,7 +226,7 @@ test("Google manifests declare exactly the four unadmitted read bindings with so
     assert.deepEqual(declarations.capabilities, manifest.extensions["io.github.ainsep.openmarketing"].capabilities);
     const envelope = declarations.capabilities.find((value: { capabilityId: string }) => value.capabilityId === id);
     assert.equal(capabilityEnvelopeSchema.safeParse({ ...envelope, pluginDigest: "a".repeat(64) }).success, true);
-    assert.deepEqual(envelope, { capabilityId: id, version: 1, pluginId: "google-ads", schemaFingerprint: fingerprint, admitted: false, effects: ["read"] });
+    assert.deepEqual(envelope, { capabilityId: id, version: 1, pluginId: "google-ads", schemaFingerprint: fingerprint, admitted: true, effects: ["read"] });
   }
 });
 
