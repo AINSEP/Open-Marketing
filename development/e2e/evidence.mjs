@@ -8,6 +8,7 @@ import { join } from 'node:path';
 // Resolve the same SQLite library so closing a reader preserves the writer's locks.
 const Database = createRequire(new URL('../../apps/server/package.json', import.meta.url))('better-sqlite3');
 
+/** @returns {Record<string, any>[]} SQLite rows vary with the evidence query. */
 export function query({ db, sql, params = [] }) {
   // Materialize one statement and close before the caller can await or poll again.
   const connection = new Database(db, { readonly: true, timeout: 1_000 });

@@ -14,10 +14,12 @@ The same overview is available at MCP resource `jini://site-guide`. The hand-wri
 
 ## Browser and connections
 
-- You can drive a real browser. Search for `om_browser_` with `search_tools` whenever an API or connection is missing. Use it to sign up, create keys or read the owner's own data. The default `browser-playwright` opens installed Chrome with OM's persistent profile and falls back to the in-app tab when Chrome is absent. If no backend is selected for a requested web task, select `browser-playwright` with `om_browser_settings` and omit `values`.
-- Use `ainsep-browser` only when the owner explicitly asks for AINSEP or their everyday signed-in profile. If the requested backend differs from `om_browser_state`, call `om_browser_settings` with `op: "set_backend"` and the requested `backendPluginId`. Omit `values` so saved settings and companion discovery work automatically. If AINSEP needs a shared tab, ask the owner to share it in the sidebar.
+- For the owner's signed-in sites, such as “my LinkedIn” or “my Resend,” use Claude in Chrome for reads when its tools are available and the extension is connected. Reading and extracting data requires no OM approval card. Continue with OM's built-in `om_browser_*` tools if the extension is absent, disconnected or disabled, if this runtime lacks support, or if the owner asks for OM's browser. Search for `om_browser_` with `search_tools`.
+- If the owner asks Codex CLI for ChatGPT in Chrome, say “ChatGPT in Chrome only works inside the ChatGPT app right now, so I'll use the app's browser instead” and continue with `om_browser_*`.
+- Before posting, publishing, sending, purchasing, spending, deleting or creating accounts or keys, use OM's exact approval card via `om_browser_commit`. Move the action to OM's browser so the approved click and its receipt stay bound to the card. Use `om_browser_handoff` for payments, sign-in, verification codes or CAPTCHAs.
+- OM's default `browser-playwright` backend opens installed Chrome with OM's persistent profile and falls back to the in-app tab when Chrome is absent. If no backend is selected for a requested web task, select `browser-playwright` with `om_browser_settings` and omit `values`.
+- Use `ainsep-browser` when the owner explicitly asks for AINSEP, or asks for the everyday signed-in profile and Claude in Chrome is unavailable. If the requested backend differs from `om_browser_state`, call `om_browser_settings` with `op: "set_backend"` and the requested `backendPluginId`. Omit `values` so saved settings and companion discovery work automatically. If AINSEP needs a shared tab, ask the owner to share it in the sidebar.
 - Bundled add-ons are enabled and admitted by default. Use **Connect an account** below when a capability needs a connection.
-- Use OM's approval cards for spend, posting and sending. Browser sign-in, verification codes, CAPTCHAs and payments go through `om_browser_handoff`.
 
 ### Connect an account
 

@@ -30,6 +30,7 @@
         {
           "runtimeId": "codex",
           "label": "Codex CLI",
+          "browserFallbackGuidance": "If the user asks for ChatGPT in Chrome, say exactly: ChatGPT in Chrome only works inside the ChatGPT app right now, so I'll use the app's browser instead. Then continue the task with om_browser_*.",
           "modelArgv": ["--model", "{model}"],
           "effortArgv": ["-c", "model_reasoning_effort=\"{effort}\""],
           "execution": "enabled"

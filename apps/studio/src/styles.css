@@ -72,7 +72,7 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   display:flex; flex-direction:column; scrollbar-width:thin
 }
 .brand { display:flex; align-items:center; gap:10px; font-family:var(--jini-font-heading); font-weight:700; min-height:34px; white-space:nowrap }
-.brand-mark { display:grid; place-items:center; width:28px; height:28px; flex-shrink:0; border:var(--jini-border-width) solid var(--jini-accent-strong); border-radius:8px; background:var(--jini-accent); color:var(--jini-accent-ink); font-size:14px }
+.brand-mark { display:grid; place-items:center; width:28px; height:28px; flex-shrink:0; border:var(--jini-border-width) solid var(--jini-accent-strong); border-radius:8px; background:var(--jini-accent); color:#fff; font-size:14px }
 .workspace-label { margin:16px 0 8px; padding:0 10px; overflow-wrap:anywhere; font-size:13px }
 .workspace-label strong { display:block; font-weight:500 }
 .workspace-label>span { display:block; color:var(--jini-rail-muted); font-size:11px; margin-top:2px }

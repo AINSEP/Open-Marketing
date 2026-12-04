@@ -47,6 +47,7 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; 
  const discoveryPending = runtime?.discoveryPending ?? required.connecting;
  const reason = unavailableReason({ ...required, discoveryPending });
  return { id: 'cli:' + declared.declaration.runtimeId, provider: declared.id, mode: 'cli', runtimeId: declared.declaration.runtimeId,
+  nativeBrowserLabel: runtime?.supportsNativeBrowserExtension ? declared.declaration.nativeBrowserLabel : undefined,
   name: runtime?.name ?? declared.declaration.label ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
   installed: runtime?.installed ?? false, authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
   models: runtime?.models ?? [], reasoningOptions: runtime?.reasoningOptions ?? [], fullAccessOnly: runtime?.fullAccessOnly ?? declared.declaration.fullAccessOnly ?? false,
@@ -65,7 +66,7 @@ export async function readCliRuntimes(required: { context: CallContext; addons?:
  return { declarations: unique, runtimes: unique.map(item => projectedRuntime({ declared: item, connecting, runtime: detected.find(agent => agent.runtimeId === item.declaration.runtimeId) })) };
 }
 /** Validate exactly the saved identity and effort. Unavailable entries remain selectable for notices. */
-export function selectedCli(required: { settings: AssistantSettings; catalog: CliCatalog; requireReady?: boolean }): Outcome<{ runtime: Runtime; launch: CliLaunch }> {
+export function selectedCli(required: { settings: AssistantSettings; catalog: CliCatalog; requireReady?: boolean; ownerRun?: boolean }): Outcome<{ runtime: Runtime; launch: CliLaunch }> {
  const { settings, catalog } = required;
  const runtime = catalog.runtimes.find(item => item.runtimeId === settings.runtimeId && item.provider === settings.provider);
  const declared = catalog.declarations.find(item => item.declaration.runtimeId === settings.runtimeId && item.id === settings.provider);
@@ -77,5 +78,13 @@ export function selectedCli(required: { settings: AssistantSettings; catalog: Cl
  if (!runtime.discoveryPending && !validChoice) return localFailure({ code: 'invalid_input', message: 'Unknown CLI model or unsupported effort.' });
  if (required.requireReady && (!runtime.available || !model)) return { ok: false, error: { code: 'unavailable', message: runtime.diagnostic ?? 'Selected CLI is unavailable.', retryable: runtime.discoveryPending === true } };
  return { ok: true, value: { runtime, launch: cliLaunchSchema.parse({ ...restrictions, nativeCapabilities: { ...restrictions.nativeCapabilities, subagents: runtime.supportsSubagents === true },
-  runtimeId: settings.runtimeId, pluginId: declared.id, pluginRevision: declared.revision, allowedTools: declared.declaration.allowedTools, disallowedTools: declared.declaration.disallowedTools, modelArgv: declared.declaration.modelArgv, effortArgv: declared.declaration.effortArgv, settings: declared.declaration.settings }) } };
+  ...browserLaunchPolicy({ ...required, runtime, declaration: declared.declaration }),
+  runtimeId: settings.runtimeId, pluginId: declared.id, pluginRevision: declared.revision, disallowedTools: declared.declaration.disallowedTools, modelArgv: declared.declaration.modelArgv, effortArgv: declared.declaration.effortArgv, settings: declared.declaration.settings }) } };
+}
+
+/** Only an attended owner run may borrow the signed-in browser on the agent host. */
+function browserLaunchPolicy({ settings, runtime, declaration, ownerRun }: { settings: AssistantSettings; runtime: Runtime; declaration: CliDeclaration; ownerRun?: boolean }) {
+ const enabled = ownerRun === true && runtime.nativeBrowserLabel !== undefined && settings.nativeBrowserExtensions?.[declaration.runtimeId] !== false;
+ return { nativeBrowserExtension: enabled, browserFallbackGuidance: declaration.browserFallbackGuidance,
+  allowedTools: enabled ? declaration.allowedTools : declaration.allowedTools?.filter(tool => !tool.endsWith('__*')) };
 }

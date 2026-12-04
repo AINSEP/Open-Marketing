@@ -139,7 +139,12 @@ export function createConversations(required: Dependencies): Conversations {
    const choices = readChoices(input);
    const selection = validateSelection({ settings: parsed.value, ...await choices });
    if (!selection.ok) return selection;
-   const onConflict = input.ifUnset ? 'DO NOTHING' : 'DO UPDATE SET settings_json=excluded.settings_json';
+   // Runtime switches and older clients omit browser preferences. Merge explicit changes atomically.
+   const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=CASE
+    WHEN json_extract(om_assistant_settings.settings_json,'$.nativeBrowserExtensions') IS NULL THEN excluded.settings_json
+    ELSE json_set(excluded.settings_json,'$.nativeBrowserExtensions',json_patch(
+      json_extract(om_assistant_settings.settings_json,'$.nativeBrowserExtensions'),
+      coalesce(json_extract(excluded.settings_json,'$.nativeBrowserExtensions'),'{}'))) END`;
    await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify(parsed.value)] });
    return settings(input, { choices });
@@ -179,6 +184,10 @@ type AssistantChoices = Awaited<ReturnType<typeof assistantChoices>>;
 
 function validateSelection(required: Pick<AssistantChoices, 'providers' | 'cli'> & { settings: AssistantSettings }): Outcome<unknown> {
  const { settings, providers, cli } = required;
+ const browserRuntimes = cli.declarations.filter(({ declaration }) => declaration.nativeBrowserLabel).map(({ declaration }) => declaration.runtimeId);
+ if (Object.keys(settings.nativeBrowserExtensions ?? {}).some(runtimeId => !browserRuntimes.includes(runtimeId))) {
+  return localFailure({ code: 'invalid_input', message: 'Unknown runtime for the native browser preference.' });
+ }
  if (settings.mode === 'cli') return selectedCli({ settings, catalog: cli });
  if (settings.mode === 'model') return providers.ok ? selectedModel({ settings, providers: providers.value }) : providers;
  return { ok: true, value: undefined };
@@ -235,7 +244,7 @@ async function runConfiguration(required: { context: CallContext; deps: Dependen
  if (settings.mode === 'sandbox') return { ok: true, value: { settings } };
  if (settings.mode === 'model') return modelRunConfiguration({ ...required, settings });
  const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory });
- const selected = selectedCli({ settings, catalog, requireReady: true });
+ const selected = selectedCli({ settings, catalog, requireReady: true, ownerRun: context.principal.kind === 'owner' });
  return selected.ok ? { ok: true, value: { settings, cliLaunch: selected.value.launch } }
   : runtimeNotReady({ pending: selected.error.retryable });
 }
@@ -295,6 +304,6 @@ async function contextProtocol(required: { context: CallContext; settings: Assis
 async function contextCli(required: { context: CallContext; settings: AssistantSettings; addons?: Dependencies['addons']; inventory?: CliInventoryReader }): Promise<Outcome<import('@open-marketing/contracts').CliLaunch | undefined>> {
  if (required.settings.mode !== 'cli') return { ok: true, value: undefined };
  const catalog = await readCliRuntimes(required);
- const selected = selectedCli({ settings: required.settings, catalog, requireReady: true });
+ const selected = selectedCli({ settings: required.settings, catalog, requireReady: true, ownerRun: required.context.principal.kind === 'owner' });
  return selected.ok ? { ok: true, value: selected.value.launch } : selected;
 }

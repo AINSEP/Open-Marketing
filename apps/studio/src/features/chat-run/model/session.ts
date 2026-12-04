@@ -71,7 +71,9 @@ export interface ChatSession {
   cancel(): Promise<void>;
   dispose(): void;
 }
-type RuntimeSelection = { provider: AssistantProvider; model: string; effort?: string } | { provider?: never; model?: never; effort: string };
+type RuntimeSelection = { provider: AssistantProvider; model: string; effort?: string }
+  | { provider?: never; model?: never; effort: string }
+  | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } };
 interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation }
 interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
@@ -449,7 +451,9 @@ export function createChatSession(required: Dependencies): ChatSession {
     const current = previous.settings;
     const provider = input.selection.provider ?? (current.mode === 'cli' ? 'cli:' + current.runtimeId : current.provider);
     if (!provider) return true;
-    const settings = runtimeSettings({ status: previous, provider, model: input.selection.model ?? current.model, effort: input.selection.effort });
+    const settings = 'nativeBrowserExtension' in input.selection
+      ? { ...current, nativeBrowserExtensions: { [input.selection.nativeBrowserExtension.runtimeId]: input.selection.nativeBrowserExtension.enabled } }
+      : runtimeSettings({ status: previous, provider, model: input.selection.model ?? current.model, effort: input.selection.effort });
     if (!settings) return true;
     settingsRevision++;
     update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings } });

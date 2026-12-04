@@ -10,7 +10,7 @@ import { DockSettingsMenu } from '@jini-ai/admin/shell/components/AssistantDock/
 import { SelectedAgentPluginTray } from '@jini-ai/admin/shell/components/AssistantDock/SelectedAgentPluginTray';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { RemixIcon, useT } from '@jini-ai/ui';
-import { Button } from '@jini-ai/ui-kit/react';
+import { Button, Switch } from '@jini-ai/ui-kit/react';
 import { InfoTip, Select } from '@jini-ai/ui/admin-widgets';
 import { selectChange } from '../../shared/ui/select-change.js';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
@@ -67,6 +67,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
           {props.open && <ConfirmDialog {...chat.history.deleteDialog} agentMayConfirm={false} />}
           {props.open && chat.settings.open && <ChatSettingsDialog open onClose={chat.settings.close} displaySections={chat.displaySections} permissions={{ ...chatPermissions, unavailableReason: t(chatPermissions.unavailableReason ?? '') }} t={t}
             displayExtra={<div className="jini-chat-cleanup">
+              {chat.nativeBrowser && <Switch {...chat.nativeBrowser} />}
               <Button ref={chat.keys.ref} className="jini-chat-cleanup-toggle" onPress={chat.keys.show} agentHandle="chat-api-keys" attrs={{ 'aria-haspopup': 'dialog' }}><RemixIcon name="key-2-line" size={18} />{t('API keys')}</Button>
             </div>} />}
       </JiniChatProvider>}
