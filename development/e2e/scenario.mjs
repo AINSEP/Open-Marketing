@@ -15,6 +15,7 @@ const selector = z.object({ role: text.optional(), name: text.optional(), label:
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
 const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('prompt'), text, reply: text.optional(), facts: z.array(text).optional(), cards: z.array(z.json()).optional(),
+    approvalInCanvas: z.literal(true).optional(),
     midstream: z.object({ first: text, layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }),
   z.object({ do: z.literal('click'), target: selector }),
   z.object({ do: z.literal('visible'), target: selector }),

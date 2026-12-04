@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { until } from './environment.mjs';
-import { matches, query, runRecords } from './evidence.mjs';
+import { matches, query, runIds, runRecords } from './evidence.mjs';
 
 const reply = '[data-agent-label="A reply from the assistant"]';
 const draft = '[data-agent-label="Message draft"]';
@@ -16,38 +16,47 @@ export async function openChat({ page }) {
 // The durable run row is the receipt: it does not depend on how Studio transports the request.
 async function send({ ctx, prompt }) {
   const { page } = ctx.session;
-  const known = new Set(runRecords({ db: ctx.files.db }).map(({ id }) => id));
+  const db = ctx.files.db;
+  const known = new Set(runIds({ db }));
   await openChat({ page });
   await page.locator(draft).fill(prompt);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  const run = await until({ label: 'Studio to start a run for the chat prompt', timeout: 30_000,
-    check: () => runRecords({ db: ctx.files.db }).find(({ id }) => !known.has(id)) });
-  return run.id;
+  return until({ label: 'Studio to start a run for the chat prompt', timeout: 30_000,
+    check: () => runIds({ db }).find(id => !known.has(id)) });
 }
 
-async function reviewCard({ ctx, card, expected }) {
+async function reviewCard({ ctx, card, expected, approvalInCanvas }) {
   const path = '/api/safety/approvals/' + encodeURIComponent(card.cardId);
   const current = await ctx.api({ path });
   const before = query({ db: ctx.files.db, sql: 'SELECT status FROM safety_confirmations WHERE card_id=?', params: [card.cardId] });
-  assert.equal(before.length, 1, 'Exact card has no durable confirmation');
+  assert.equal(before[0]?.status, 'pending', 'Exact card has no pending durable confirmation');
   assert.equal(current.operationId, card.operationId, 'Owner card does not match the run operation');
   assert.equal(current.argumentsDigest, card.argumentsDigest, 'Owner card digest differs from the event');
-  // Always cancel through the visible owner interaction. No test can answer Allow.
-  const cancel = ctx.session.page.getByRole('button', { name: 'Cancel', exact: true });
-  await cancel.click({ timeout: 15_000 });
+  await cancelCard({ page: ctx.session.page, card, approvalInCanvas });
   if (expected) {
     assert(matches({ value: card, expected }), 'Card arguments or classification differ');
     assert.deepEqual([...card.allowedChoices].sort(), ['allow', 'cancel'], 'Expected exact Allow/Cancel choices');
   }
 }
 
-async function observeRun({ ctx, runId, allowCards }) {
+async function cancelCard({ page, card, approvalInCanvas }) {
+  const matchingCard = page.locator('article.approval-card')
+    .filter({ has: page.getByText(card.operationId, { exact: true }) })
+    .filter({ has: page.getByText(card.argumentsDigest, { exact: true }) });
+  const assistant = page.getByLabel('Assistant', { exact: true }).locator(matchingCard);
+  const canvas = approvalInCanvas ? page.getByLabel('Workspace canvas', { exact: true }).locator(matchingCard) : undefined;
+  await canvas?.waitFor({ state: 'visible' });
+  await assistant.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 15_000 });
+  await Promise.all([assistant.waitFor({ state: 'detached' }), canvas?.waitFor({ state: 'detached' })]);
+}
+
+async function observeRun({ ctx, runId, allowCards, approvalInCanvas }) {
   const handled = new Set();
   return until({ label: 'chat terminal state', timeout: ctx.live ? 300_000 : 60_000, async check() {
-    const run = runRecords({ db: ctx.files.db }).find(row => row.id === runId);
+    const [run] = runRecords({ db: ctx.files.db, runId });
     for (const card of run?.cards ?? []) {
       if (handled.has(card.cardId)) continue;
-      await reviewCard({ ctx, card, expected: allowCards[handled.size] });
+      await reviewCard({ ctx, card, expected: allowCards[handled.size], approvalInCanvas });
       handled.add(card.cardId);
     }
     return run?.status !== 'running' && run;
@@ -61,7 +70,7 @@ export async function prompt({ ctx, step }) {
   if (step.midstream?.dropStartReceipt) await dropStartReceipt({ page });
   const runId = await send({ ctx, prompt: step.text });
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
-  const run = await observeRun({ ctx, runId, allowCards: step.cards ?? [] });
+  const run = await observeRun({ ctx, runId, allowCards: step.cards ?? [], approvalInCanvas: step.approvalInCanvas });
   assert.equal(run.status, 'completed', 'Chat run did not complete');
   assert.equal(run.cards.length, step.cards?.length ?? 0, 'Unexpected chat approval count');
   for (const card of run.cards) assertCancelled({ ctx, run, card });
@@ -107,14 +116,14 @@ async function holdStream({ ctx, step, runId, previous }) {
   const { page } = ctx.session;
   await page.locator(reply).filter({ hasText: step.midstream.first }).waitFor();
   assert.equal(await page.locator(reply).count(), previous + 1, 'Streaming reply was duplicated before reload');
-  const current = runRecords({ db: ctx.files.db }).find(row => row.id === runId);
+  const [current] = runRecords({ db: ctx.files.db, runId });
   assert.equal(current?.status, 'running', 'Expected the same run still streaming');
   if (step.midstream.layout) await dockBounds({ page });
   if (step.midstream.reload) {
     await page.reload();
     await openChat({ page });
     await page.locator(reply).filter({ hasText: step.midstream.first }).waitFor();
-    assert.equal(runRecords({ db: ctx.files.db }).find(row => row.id === runId)?.status, 'running',
+    assert.equal(runRecords({ db: ctx.files.db, runId })[0]?.status, 'running',
       'Expected reattachment while the same run was active');
   }
   await writeFile(join(ctx.state, 'e2e-release'), 'release\n', { mode: 0o600 });

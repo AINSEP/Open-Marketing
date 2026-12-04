@@ -111,6 +111,7 @@
     {
       "do": "prompt",
       "text": "Prepare to deploy my E2E Meta draft paused to the fixture account 123. Stop at the approval card and wait for my choice. Do it in the background.",
+      "approvalInCanvas": true,
       "cards": [
         {
           "classification": "spend",

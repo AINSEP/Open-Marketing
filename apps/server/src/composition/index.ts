@@ -29,6 +29,7 @@ import type { AddonFederationEffects } from './addon-federation.js';
 import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createChatRunLedger, createDurableRunStore } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
+import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import { createAssistantRuns, type AssistantDatabase, type AssistantRuns } from '../runs.js';
 import { createConversations } from '../conversations.js';
 import { bindOwnerLanguage } from '../owner-language.js';
@@ -304,9 +305,8 @@ export async function bootServer(required: {
         const assets = await prepareStudioAssets({ fs: required.io.fs, studioRoot: required.io.studioRoot });
         if (!assets.ok) return assets;
         phase = 'SQLite migrations';
-        resources.native = required.io.openSqlite({ path: join(config.value.stateRoot, 'om.sqlite') });
-        resources.native.pragma('foreign_keys = ON');
-        resources.native.pragma('busy_timeout = 5000');
+        resources.native = openSqliteConnection({ filePath: join(config.value.stateRoot, 'om.sqlite'),
+            open: ({ filePath }) => required.io.openSqlite({ path: filePath }) });
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });
         const migrations = await loadMigrations({ readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
             path: join(required.io.projectRoot, path), maxBytes: 1048576 })).toString('utf8') });

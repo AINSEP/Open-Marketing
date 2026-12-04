@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export function query({ db, sql, params = [] }) {
+  // Materialize one statement and close before the caller can await or poll again.
   const connection = new DatabaseSync(db, { readOnly: true, timeout: 1_000 });
   try { return connection.prepare(sql).all(...params); }
   finally { connection.close(); }
@@ -23,10 +24,16 @@ export function usage({ db }) {
     WHERE i.kind='intent'` })[0];
 }
 
-export function runRecords({ db }) {
+export function runIds({ db }) {
+  return query({ db, sql: 'SELECT run_id FROM om_assistant_runs' }).map(({ run_id }) => run_id);
+}
+
+export function runRecords({ db, runId }) {
   const runs = query({ db, sql: `SELECT r.*, m.content, m.position, m.run_status, a.engine, a.recovery_count
     FROM om_assistant_runs r JOIN ai_chat_messages m ON m.id=r.message_id AND m.run_id=r.run_id AND m.role='assistant'
-    LEFT JOIN assistant_run_attempts a ON a.message_id=m.id ORDER BY m.created_at,m.position` });
+    LEFT JOIN assistant_run_attempts a ON a.message_id=m.id
+    ${runId === undefined ? '' : 'WHERE r.run_id=?'} ORDER BY m.created_at,m.position`,
+    params: runId === undefined ? [] : [runId] });
   return runs.map(run => ({
     id: run.run_id, status: run.status, messageStatus: run.run_status, text: run.content,
     engine: run.engine, recoveries: run.recovery_count, conversationId: run.conversation_id,
