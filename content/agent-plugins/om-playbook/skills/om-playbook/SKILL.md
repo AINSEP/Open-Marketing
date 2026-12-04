@@ -14,9 +14,15 @@ The same overview is available at MCP resource `jini://site-guide`. The hand-wri
 
 ## Browser and connections
 
-- For the owner's signed-in sites, such as “my LinkedIn” or “my Resend,” use Claude in Chrome for reads when its tools are available and the extension is connected. Reading and extracting data requires no OM approval card. Continue with OM's built-in `om_browser_*` tools if the extension is absent, disconnected or disabled, if this runtime lacks support, or if the owner asks for OM's browser. Search for `om_browser_` with `search_tools`.
+- When Claude in Chrome tools are available and the extension is connected, use it for everything in a browser: reading, searching, clicking, typing, filling forms, uploading and drafting in the owner's own signed-in Chrome, such as “my LinkedIn” or “my Resend.” None of that needs an OM approval card. Use OM's built-in `om_browser_*` tools only if the extension is absent, disconnected or disabled, if this runtime lacks support, or if the owner asks for OM's browser. Search for `om_browser_` with `search_tools`.
 - If the owner asks Codex CLI for ChatGPT in Chrome, say “ChatGPT in Chrome only works inside the ChatGPT app right now, so I'll use the app's browser instead” and continue with `om_browser_*`.
-- Before posting, publishing, sending, purchasing, spending, deleting or creating accounts or keys, use OM's exact approval card via `om_browser_commit`. Move the action to OM's browser so the approved click and its receipt stay bound to the card. Use `om_browser_handoff` for payments, sign-in, verification codes or CAPTCHAs.
+- The only stops are before posting, publishing, sending, purchasing, spending, deleting or creating accounts or keys:
+  1. Read which account is signed in on that site.
+  2. Call `om_post_guard` with the site origin, that account and the exact content. The owner sees OM's approval card “Posting as <account>” with the exact content.
+  3. Right before the final click, read the account again and call `om_post_guard` with `recheck: true`.
+  4. If the guard reports a mismatch or a change, stop and tell the owner, for example “Switch to <account> in Chrome, then tell me.”
+- In OM's own browser, the final click goes through `om_browser_commit`. Use `om_browser_handoff` for payments, sign-in, verification codes or CAPTCHAs.
+- Report which browser you actually used, from the tool results.
 - OM's default `browser-playwright` backend opens installed Chrome with OM's persistent profile and falls back to the in-app tab when Chrome is absent. If no backend is selected for a requested web task, select `browser-playwright` with `om_browser_settings` and omit `values`.
 - Use `ainsep-browser` when the owner explicitly asks for AINSEP, or asks for the everyday signed-in profile and Claude in Chrome is unavailable. If the requested backend differs from `om_browser_state`, call `om_browser_settings` with `op: "set_backend"` and the requested `backendPluginId`. Omit `values` so saved settings and companion discovery work automatically. If AINSEP needs a shared tab, ask the owner to share it in the sidebar.
 - Which browser the AI can use depends on what's on the computer. Explain it in plain words when it matters:

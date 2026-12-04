@@ -178,23 +178,17 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
  } finally { await f.close(); }
 });
 
-it('launches the signed-in browser alongside the strict OM bridge with a read-only tool policy', async () => {
+it('launches the signed-in browser alongside the strict OM bridge with every Claude in Chrome tool allowed', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   const { argv } = f.launches[0];
-  expect(argv).toEqual(expect.arrayContaining(['--chrome', '--strict-mcp-config', '--mcp-config', 'mcp__jini__execute_tool', 'mcp__claude-in-chrome__read_page']));
-  expect(argv).not.toContain('mcp__claude-in-chrome__*');
-  const blocked = argv.slice(argv.indexOf('--disallowedTools') + 1, argv.indexOf('--allowedTools'));
-  expect(blocked).toEqual(expect.arrayContaining(['mcp__claude-in-chrome__computer', 'mcp__claude-in-chrome__javascript_tool', 'mcp__claude-in-chrome__browser_batch']));
+  expect(argv).toEqual(expect.arrayContaining(['--chrome', '--strict-mcp-config', '--mcp-config', 'mcp__jini__execute_tool', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*']));
+  expect(argv.filter(arg => arg.startsWith('mcp__claude-in-chrome__') && arg !== 'mcp__claude-in-chrome__*')).toEqual([]);
   const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]);
-  const hook = settings.hooks.PreToolUse[0];
-  expect(hook.hooks[0]).toMatchObject({ command: 'exit 2', onFailure: 'block' });
-  const blockedTool = new RegExp(hook.matcher);
-  expect(blockedTool.test('mcp__claude-in-chrome__read_page')).toBe(false);
-  expect(blockedTool.test('mcp__claude-in-chrome__new_tool')).toBe(true);
-  expect(blockedTool.test('mcp__jini__execute_tool')).toBe(false);
+  expect(settings.hooks).toBeUndefined();
+  expect(settings.permissions).toMatchObject({ defaultMode: 'dontAsk' });
   await f.emitText({ text: 'offline result' }); await f.finish();
  } finally { await f.close(); }
 });
