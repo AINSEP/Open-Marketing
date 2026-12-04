@@ -7,7 +7,7 @@ Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remov
 - [IN PROGRESS: defaults-on job] No browser selected by default. "Use Chrome" must mean Playwright driving the installed Chrome, not AINSEP.
 - [IN PROGRESS: defaults-on job] ainsep-browser asked the owner to type the path to ainsep.mjs. OM must auto-detect it.
 - [IN PROGRESS: defaults-on job] "How Open Marketing works" (om-playbook) didn't come up; it was admitted:false.
-- [IN PROGRESS: jini-chat dock job] "Using: ainsep-browser ×" chip overlaps the "Cost unknown · Partial total" line. Header title box ("Can you go to tik…"). OM dock chrome replaced by Jini's dock. Verify in desktop:dev.
+- [FIXED 27b806b39, owner hasn't seen it yet] "Using: ainsep-browser ×" chip overlaps the "Cost unknown · Partial total" line. Header title box ("Can you go to tik…"). OM dock chrome replaced by Jini's dock. Verify in desktop:dev.
 - [FIXED 3b2d533de, owner hasn't seen it: stale app] Raw "Auto" watch-mode select. Now in Jini ChatSettingsDialog.
 - [FIXED 3b2d533de/708b996c5, owner hasn't seen it] Unstyled API keys dialog. Now Jini SettingsDialogShell + SecretInput, with display names.
 - [FIXED c9d4e8301, owner hasn't seen it] App icon: Dock, DMG, favicon, sidebar.
@@ -528,6 +528,7 @@ Check each `codex-runs/2026-10-24-plugin-<p>/` folder's R1/R2 status, review and
   10. Admin tray and ProviderSettingField: leaf kit injection.
   11. http-kit counter store key cap.
   12. desktop-host navigation options (deny-all popups, frame/redirect, userinfo).
+  13. AdminKit should accept a partial kit or leaf injection so hosts can bind only the members they render, without pulling in optional dependencies for unused features.
   When these land, adopt them and delete the OM workarounds (the PluginProviderSettingsDialog full binding, the plugin chips tray).
 
 - [ ] **AINSEP re-test against Phase 1.5 (main 3a4e345, still "0.6.0" but native bridge protocol 2):**
