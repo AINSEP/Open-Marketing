@@ -157,7 +157,7 @@ it('selects server effort with the keyboard and closes its listbox before the do
     await user.keyboard('{End}{Enter}');
     await waitFor(() => expect(writes).toEqual([{ ...status().settings, effort: 'max' }]));
     expect(reasoning.textContent).toBe('Max');
-    expect(reasoning.hasAttribute('data-agent-element')).toBe(false);
+    expect(reasoning.getAttribute('data-agent-element')).toBe('chat-server-effort');
     await user.keyboard('{Escape}');
     expect(closes).toBe(1);
   } finally { host.dispose(); }

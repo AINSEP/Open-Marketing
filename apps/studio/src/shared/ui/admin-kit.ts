@@ -12,17 +12,13 @@ import { useAgentPluginFileTree } from '@jini-ai/admin/agent-plugins/react';
 import { ErrorNotice, useDirtyGuard, useFocusTrap, useSettlementGeneration, UNREACHABLE_RETRY_DELAYS_MS,
   LOCAL_BACKUP_PRINCIPAL_ID, useSerialWrites, hasPermission, standingDraftRecoveryMessage, createStandingDraftLocalBackup,
   createFailureChannel, canAcceptRefresh, mergeSaveStates, SAVE_DEBOUNCE_MS, useSettingsSlice, useStandingDraftAutosave, retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
-import { useCursorPages } from '@jini-ai/ui/fetch-query';
-import { findEditorBlockOpening, isEditorSourceError } from '@jini-ai/ui/html-editor';
-import { renderMarkdownToSafeHtml } from '@jini-ai/ui/renderers';
 import { InfoTip, Lightbox, Select as WidgetSelect, useInfoTip, usePanelPosition, useSelectDropdown, openLightboxDialog,
   closeLightboxDialog, SeeMore, useDebouncedHtmlPreview, resolveSelectTriggerLabel, infoTipBubbleStyle } from '@jini-ai/ui/admin-widgets';
 import { TabBar, useTabBarKeyboard, resolveTabBarTabIndex } from '@jini-ai/ui/tab-strip';
 import { buildSandboxProxyDataUrl } from '@jini-ai/ui/mcp-ui/surfaces';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
-import { InteractiveHtmlEditor } from '@jini-ai/ui/html-editor';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
-import { useCachedLoader, useFetchMutation, useFetchQuery, useFetchQueryScope, useInvalidate } from '@jini-ai/ui/fetch-query';
+import { useCachedLoader, useCursorPages, useFetchMutation, useFetchQuery, useFetchQueryScope, useInvalidate } from '@jini-ai/ui/fetch-query';
 import { ChatPane, ChatSettingsDialog, JiniChatProvider, ConversationList as ChatConversationList, defaultConversationListHooks, ChatSettingsSegmented, McpUiSurfaceCard, A2uiSurfaceCard, createDaemonAttachmentUploader,
   useT as useChatT, createExtEventRendererRegistry, createLastConversationStore, createAssistantChatsClient, createMidRunMessagePoster, createTypedAnswerPoster, useFabPosition, resolveChatPaneSelection,
   mcpUiSurfaceSlotKey, midRunUserMessageSlotKey, MCP_UI_EXT_EVENT_NAME, MID_RUN_USER_MESSAGE_EXT_EVENT_NAME } from '@jini-ai/chat/react';
@@ -51,12 +47,24 @@ function conversationListHooks({ hooks }: { hooks: KitConversationListProps['hoo
   return defaultConversationListHooks;
 }
 
-/** Adapt AdminKit's positional Markdown argument to the renderer's object input. */
-const renderChatMarkdown: AdminKit['values']['renderMarkdownToSafeHtml'] = markdown => renderMarkdownToSafeHtml({ markdown });
+const htmlEditorUnavailable = 'Visual HTML editing is unavailable in Open Marketing.';
+
+// Remove these fallbacks when the dock can bind only the AdminKit members it uses.
+function UnavailableHtmlEditor() {
+  return createElement(Notice, { tone: 'warning', children: htmlEditorUnavailable });
+}
+
+function unavailableHtmlEditor(): never {
+  throw new Error(htmlEditorUnavailable);
+}
+
+function unavailableArtifactMarkdown(): never {
+  throw new Error('Admin artifact Markdown rendering is unavailable in Open Marketing.');
+}
 
 export const studioAdminKit = {
   components: { Button, IconButton, TextField, TextArea, Select, Switch, Dialog, ConfirmDialog, Tabs, Menu, Notice, Spinner, Badge,
-    InfoTip, Lightbox, WidgetSelect, TabBar, HtmlEditor: InteractiveHtmlEditor, ErrorNotice, Icon, SecretInput,
+    InfoTip, Lightbox, WidgetSelect, TabBar, HtmlEditor: UnavailableHtmlEditor, ErrorNotice, Icon, SecretInput,
     RemixIcon, Toast, I18nProvider, SettingsDialogShell, CodeWithLines, CodeWrapToggle, PreviewModalShell,
     SeeMore, SearchableModelSelect, FileDropzone },
   hooks: { useAdminLocale, useAgentHandle, useFocusTrap, useDirtyGuard, useSettlementGeneration, useConfirmController, useNativeDialog, useT,
@@ -73,8 +81,9 @@ export const studioAdminKit = {
     openAdminSurfaceLink, readAdminSurfaceResize, validateAdminSurfaceMessage, isProviderSettingRequired,
     readableTextColor, canAcceptRefresh, mergeSaveStates, SAVE_DEBOUNCE_MS, startVisibleInterval, nextConfigForAgentSelect, nextConfigForAgentModel,
     nextConfigForAgentReasoning, resolveSelectedPreset, createExecutionHttpAdapter, requireExecutionResponseData, retryWhileUnreachable, createBrowserViewerClipboard,
-    folderPathsFromDataTransfer, findEditorBlockOpening, isEditorSourceError, resolveAccentColor, normalizeAccentColor, resolveSelectTriggerLabel,
-    infoTipBubbleStyle, renderMarkdownToSafeHtml: renderChatMarkdown, sourceDisplayLabel },
+    folderPathsFromDataTransfer, findEditorBlockOpening: unavailableHtmlEditor, isEditorSourceError: unavailableHtmlEditor,
+    resolveAccentColor, normalizeAccentColor, resolveSelectTriggerLabel,
+    infoTipBubbleStyle, renderMarkdownToSafeHtml: unavailableArtifactMarkdown, sourceDisplayLabel },
   chat: { useT: useChatT, createMidRunMessagePoster, createTypedAnswerPoster, createA2uiActionPoster,
     useFabPosition, resolveChatPaneSelection, conversationTitleForDisplay, deriveConversationTitle, mcpUiSurfaceSlotKey, isTerminalRunStatus,
     createExtEventRendererRegistry, createLastConversationStore, createAssistantChatsClient, createAgentInventorySnapshot, createConditionalHistoryRead,

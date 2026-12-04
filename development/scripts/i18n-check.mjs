@@ -24,6 +24,9 @@ const dialogSourceKeys = [
   '{title} preview', 'Close', 'Fullscreen', 'Exit fullscreen',
 ];
 
+// The conversation delete dialog uses the published dock translator for this copy.
+const dockDeleteKeys = ['Delete conversation', 'Delete "{title}"? This cannot be undone.', 'Untitled'];
+
 // Locale-specific matches are genuine shared spellings, product terms, abbreviations,
 // or templates whose punctuation and localized variables supply the full translation.
 const commonSpellings = {
@@ -148,10 +151,13 @@ function sourceTranslationKeys({ root, files }) {
   return { required, candidates };
 }
 
-function settingsDictionaryKeys({ root }) {
+function jiniDictionaryKeys({ root }) {
   const require = createRequire(join(root, 'apps/studio/package.json'));
   const { SETTINGS_DIALOG_DICTIONARIES } = require('@jini-ai/ui');
-  return new Set(Object.keys(SETTINGS_DIALOG_DICTIONARIES.en));
+  const { createChatI18nAdapter } = require('@jini-ai/admin/shell/components/AssistantDock/assistant-dock-i18n');
+  const dockLocales = locales.map(locale => createChatI18nAdapter({ locale, hostDictionary: {}, settingsDialogKeys: [], settingsDialogDictionaries: {} }));
+  const dockKeys = dockDeleteKeys.filter(key => dockLocales.every(({ t, locale }) => !translationProblem({ text: t(key), key, locale, allow: [] })));
+  return new Set([...Object.keys(SETTINGS_DIALOG_DICTIONARIES.en), ...dockKeys]);
 }
 
 async function checkWorkspace({ root }) {
@@ -159,7 +165,7 @@ async function checkWorkspace({ root }) {
   const dictionaries = files.filter(file => file.endsWith('-i18n.ts'));
   if (!dictionaries.length) return { dictionaries, issues: ['No *-i18n.ts dictionaries found'] };
   const { required, candidates } = sourceTranslationKeys({ root, files });
-  const covered = settingsDictionaryKeys({ root });
+  const covered = jiniDictionaryKeys({ root });
   const loader = register({ namespace: 'om-i18n-check' });
   try {
     const checks = await Promise.all(dictionaries.map(file => checkModule({ root, file, sourceKeys: candidates, covered, loader, allow: identicalCopy })

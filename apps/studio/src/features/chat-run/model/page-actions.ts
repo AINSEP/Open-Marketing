@@ -52,6 +52,8 @@ export function createStudioPageDriver(required: {
     let disposed = false;
     const editedByRun = new WeakMap<HTMLElement, { runId: string; frontendSessionId?: string; text: string }>();
     function visible(input: { handle: string }, options?: { write?: true }): Element | undefined {
+        // Chat controls in a portal still use the exact, run-bound chat path.
+        if (isChatControl(input)) return;
         const elements = required.dom.root.querySelectorAll(resolveHandleSelector(input));
         const element = elements[0];
         if (elements.length !== 1 || !element.isConnected || element.closest('[data-agent-private], #om-chat, [data-a2ui-surface-id]')) return;

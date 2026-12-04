@@ -4,15 +4,23 @@ import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcp
 import { useI18n, useT } from '@jini-ai/ui';
 import { assistantUsageSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { usageEvents, sampleReplyUsage, useWatchState, type ChatState } from '../../features/chat-run/index.js';
+import { usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
-import type { OMChatPaneProps } from './OMChatPane.hooks.js';
 import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 
+interface TranscriptHost {
+  api: StudioApiPort;
+  runtime: StudioRuntime;
+  sample: boolean;
+  session: ChatSession;
+  watch?: WatchMode;
+}
+
 /** Renderers are scoped to one dock and unregister on teardown and provider changes. */
-export function useDockRegistry(required: OMChatPaneProps & { providers?: ChartProviderRegistry }) {
+export function useDockRegistry(required: TranscriptHost & { providers?: ChartProviderRegistry }) {
   const registry = useMemo(() => {
     const owned = createExtEventRendererRegistry({});
     registerRenderers({ registry: owned, host: required, providers: required.providers });
@@ -49,13 +57,13 @@ export function slotIdentity(required: { data: unknown }): string | undefined {
   if (typeof required.data !== 'object' || required.data === null || !('id' in required.data)) return undefined;
   return typeof required.data.id === 'string' ? required.data.id : undefined;
 }
-function ApprovalSlot(required: { render: ExtEventRenderProps; host: OMChatPaneProps }) {
+function ApprovalSlot(required: { render: ExtEventRenderProps; host: TranscriptHost }) {
   const state = usePortSnapshot(required.host.session);
   const card = state.cards.find(item => item.cardId === slotIdentity({ data: required.render.events.at(-1) }));
   const watched = useWatchState({ watch: required.host.watch });
   return card && watched.card?.cardId !== card.cardId ? createElement(ChatApproval, { card, api: required.host.api, runtime: required.host.runtime, sample: required.host.sample, humanOnly: ['om_brand_save_draft', 'om_media_trash'].includes(String(card.arguments.tool)) }) : null;
 }
-function SurfaceSlot(required: { render: ExtEventRenderProps; host: OMChatPaneProps; providers?: ChartProviderRegistry }) {
+function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHost; providers?: ChartProviderRegistry }) {
   const state = usePortSnapshot(required.host.session);
   const surface = state.surfaces.find(item => item.runId + ':' + item.surfaceId === slotIdentity({ data: required.render.events.at(-1) }));
   return surface ? createElement(A2uiSurface, { surface, api: required.host.api, runtime: required.host.runtime, providers: required.providers,
@@ -65,7 +73,7 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: OMChatPanePr
 /** Creation-time registration makes the first memoized MessageRow see its slots. Layout-effect
  * setup replaces these entries and owns cleanup, including React StrictMode effect replay.
  */
-function registerRenderers(required: { registry: ExtEventRendererRegistry; host: OMChatPaneProps; providers?: ChartProviderRegistry }): () => void {
+function registerRenderers(required: { registry: ExtEventRendererRegistry; host: TranscriptHost; providers?: ChartProviderRegistry }): () => void {
   const dispose = [registerMcpUiSurfaceRenderer({ registry: required.registry,
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),

@@ -8,11 +8,10 @@ import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
 import { DockSettingsMenu } from '@jini-ai/admin/shell/components/AssistantDock/DockSettingsMenu';
 import { SelectedAgentPluginTray } from '@jini-ai/admin/shell/components/AssistantDock/SelectedAgentPluginTray';
-import { SubagentsIndicator } from '@jini-ai/admin/shell/components/AssistantDock/SubagentsIndicator';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { Button, IconButton } from '@jini-ai/ui-kit/react';
-import { Select } from '@jini-ai/ui/admin-widgets';
+import { InfoTip, Select } from '@jini-ai/ui/admin-widgets';
 import { selectChange } from '../../shared/ui/select-change.js';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
@@ -23,7 +22,7 @@ import '@jini-ai/admin/themes/default/chat.css';
 import './chat.css';
 import { chatPermissions, StudioChatSession, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
-import { useDockChatI18n, useDockGearMenu, useDockSubagents } from './dock-chrome.hooks.js';
+import { useDockChatI18n, useDockGearMenu } from './dock-chrome.hooks.js';
 
 export const chatSurfaces = {
   mcpUi: { Host: McpUiHost },
@@ -77,13 +76,12 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
 /** Bind Jini's header controls to Studio history and the shared quick-settings sections. */
 function DockControls({ chat }: { chat: OMChatPaneModel }) {
   const t = useT();
-  const useSubagents = useDockSubagents({ available: chat.subagents });
   const historyLabel = t('Chat history'), settingsLabel = t('Chat settings');
   return <div className="jini-chat-pane__header">
     <div className="jini-chat-pane__heading"><h2 className="jini-chat-pane__title" title={chat.title}>{chat.state.conversationId
       ? <ConversationTitle key={chat.state.conversationId} title={chat.history.title} displayTitle={chat.title} onRename={chat.history.renameActive} disabled={chat.busy} />
       : chat.title}</h2></div>
-    <SubagentsIndicator mode={chat.pane.executionMode ?? ''} agentId={chat.pane.selection?.agentId ?? null} useSettings={useSubagents} t={t} />
+    {chat.subagents && <span className="jini-chat-pane__subagents" role="status"><InfoTip label={t('This chat can use subagents')} placement="bottom" agentHandle={false} icon={<RemixIcon name="group-line" size={16} />} /></span>}
     <DockHeaderTip label={historyLabel}><ConversationList conversations={chat.history.items} activeConversationId={chat.state.conversationId} onSelect={chat.history.select} onCreate={chat.history.create}
       onRename={chat.busy ? undefined : chat.history.rename} onDelete={chat.busy ? undefined : chat.history.remove} confirmDelete={chat.history.confirmDelete}
       onSearch={chat.history.search} createDisabled={chat.busy} emptyState={chat.history.emptyState} triggerLabel={historyLabel} nativeTitle={false} /></DockHeaderTip>
@@ -94,7 +92,7 @@ function DockControls({ chat }: { chat: OMChatPaneModel }) {
 /** API effort remains selectable while Jini owns the local/API and model menus. */
 function ServerEffort({ chat }: { chat: OMChatPaneModel }) {
   const t = useT();
-  return chat.serverEffort?.options.length ? <div className="om-chat-effort" data-agent-private="true">{t('Reasoning')}
+  return chat.serverEffort?.options.length ? <div className="om-chat-effort">{t('Reasoning')}
     <Select {...chat.serverEffort} onChange={selectChange({ change: chat.serverEffort.onChange })} aria-label={t('Server model reasoning')} agentHandle="chat-server-effort" t={t} />
   </div> : null;
 }
