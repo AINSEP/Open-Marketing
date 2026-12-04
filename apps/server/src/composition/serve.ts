@@ -8,6 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
 import { constants } from 'node:fs';
+import { createRequire } from 'node:module';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
@@ -23,22 +24,25 @@ import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
 import { processChannel } from './desktop-bridge.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
-/** Load a verified snapshot URL's default export; import errors propagate and plugin cost is unbounded. */ export async function loadAddonModule(required: { moduleUrl: string }): Promise<unknown> { return (await import(required.moduleUrl)).default as unknown; }
+async function loadPluginModule({ moduleUrl }: { moduleUrl: string }): Promise<Record<string, unknown>> { return import(moduleUrl); }
+/** Load a verified snapshot URL's default export; import errors propagate and plugin cost is unbounded. */
+export async function loadAddonModule(required: { moduleUrl: string }): Promise<unknown> { return (await loadPluginModule(required)).default; }
 
 /** Bind standard Node effects for boot and its real temporary-file integration test.
  * Paths are supplied by composition, independent of cwd; no resource is opened by this factory.
  * @example const io = createNodeBootIo({ projectRoot, studioRoot, ready });
  */
 export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string } = {}): ServerBootIo {
+    const require = createRequire(import.meta.url);
     return { ...required, fs, ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createServer, openSqlite: ({ path }) => new Database(path),
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
         mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch,
             entries: ({ path }) => fs.readdir(path), read: async ({ path }) => Buffer.from(await readLocalFile({ fs, path, maxBytes: 4096 })).toString('utf8'),
-            load: async ({ moduleUrl }) => import(moduleUrl) as Promise<unknown> }),
+            registryJson: ({ path }) => require(path) as unknown, load: loadPluginModule }),
         addonFederation: createNodeFederationEffects({ fetch, stdio: input => new StdioClientTransport(input) }),
-        agentPlugins: { fetch, loadModule: async ({ moduleUrl }) => import(moduleUrl) as Promise<object>,
+        agentPlugins: { fetch, loadModule: loadPluginModule,
             async moduleDigest({ moduleUrl }) { return createHash('sha256').update(await readLocalFile({ fs, path: fileURLToPath(moduleUrl), maxBytes: 8388608 })).digest('hex'); },
             async wait(input, options) {
             if (!Number.isInteger(input.milliseconds) || input.milliseconds < 0 || input.milliseconds > 60000)

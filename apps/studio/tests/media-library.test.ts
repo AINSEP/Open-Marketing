@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { executePageCapability } from '@jini-ai/agentic';
 import type { MediaItem, ToolCall } from '@open-marketing/contracts';
 import { MediaLibrary } from '../src/widgets/workspace-canvas/ui/MediaLibrary.js';
+import { MediaSharing } from '../src/widgets/workspace-canvas/ui/MediaSharing.js';
 import type { MediaLibraryProps } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
 import { createHttpStudioApi, createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
 import { Shell } from '../src/app/shell/Shell.js';
@@ -78,6 +79,32 @@ it('shows pictures from the server and tells the owner when there are none', asy
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(screen.getByRole('img', { name: 'B poster' })).toBeTruthy();
   }
+});
+
+it('opens Share from a gallery card and uses the current asset after lightbox navigation', async () => {
+  const { props, tool } = host({ items: [
+    item({ id: 'poster', createdAt: '2026-11-06T00:00:00.000Z' }),
+    item({ id: 'clip', filename: 'clip.mp4', contentType: 'video/mp4' }),
+  ] });
+  tool.mockResolvedValue({ ok: true, value: { status: 'completed', output: {
+    providers: [{ id: 'fixture', label: 'Fixture Drive', connected: true, expiry: false }], shares: [],
+  } } });
+  render(createElement(MediaSharing, props));
+  const card = (await screen.findByRole('heading', { name: 'poster' })).closest('article')!;
+  fireEvent.click(await within(card).findByRole('button', { name: 'Share' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Share media' });
+  await within(dialog).findByRole('button', { name: 'Create share link' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  fireEvent.click(within(card).getByRole('button', { name: 'View "poster" larger' }));
+  const preview = await screen.findByRole('dialog', { name: 'poster' });
+  fireEvent.click(within(preview).getByRole('button', { name: 'Next' }));
+  await within(preview).findByRole('heading', { name: 'clip' });
+  fireEvent.click(await within(preview).findByRole('button', { name: 'Share' }));
+  expect(await within(await screen.findByRole('dialog', { name: 'Share media' })).findByText('clip')).toBeTruthy();
+  await waitFor(() => expect(tool.mock.calls.map(([{ call }]) => [call.name, call.input])).toEqual([
+    ['media_share_status', { mediaId: 'poster' }],
+    ['media_share_status', { mediaId: 'clip' }],
+  ]));
 });
 
 it('discovers and clicks only the published preview controls and captures the displayed asset at send', async () => {

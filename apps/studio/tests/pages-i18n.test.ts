@@ -19,6 +19,7 @@ import { BrandProfile } from '../src/widgets/workspace-canvas/ui/BrandProfile.js
 import { observationText, scaledMetricText, workspaceCanvasI18n } from '../src/widgets/workspace-canvas/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+import { studioDictionaries } from '../src/app/shell/i18n/studio-dictionaries.js';
 
 afterEach(cleanup);
 
@@ -69,16 +70,35 @@ function sourceKeys({ file, source }: { file: string; source: string }): string[
   return keys;
 }
 
-it('includes every literal English lookup in the owning dictionary', () => {
+// These controls reuse the shell's existing OAuth, approval and generic UI messages.
+const sharedMediaMessages = new Set([
+  'Agent Plugins', 'Client configuration required', 'Close', 'Connect {name}',
+  'Continue to {name}', 'Expires: {date}', 'Loading…',
+]);
+
+it('includes every literal English lookup in its feature or shared dictionary', () => {
   for (const [feature, folder] of Object.entries(sourceFolders)) {
     const keys = readSources({ folder }).flatMap(sourceKeys);
-    for (const key of keys) expect(dictionaries[feature].es, folder).toHaveProperty([key]);
+    for (const key of keys) {
+      if (feature === 'workspace-canvas' && sharedMediaMessages.has(key)) continue;
+      expect(dictionaries[feature].es, folder).toHaveProperty([key]);
+    }
   }
 });
 
 function placeholders({ text }: { text: string }) {
   return (text.match(/\{\w+\}/g) ?? []).sort();
 }
+
+it('provides the shared Media controls in every locale', () => {
+  for (const locale of supportedLocales.slice(1)) {
+    for (const key of sharedMediaMessages) {
+      const text = studioDictionaries[locale]?.[key] ?? '';
+      expect(text.trim(), locale + ' / ' + key).not.toBe('');
+      expect(placeholders({ text }), key).toEqual(placeholders({ text: key }));
+    }
+  }
+});
 
 function validateLocale({ locale, english, entries }: {
   locale: string; english: readonly string[]; entries: Record<string, string>;

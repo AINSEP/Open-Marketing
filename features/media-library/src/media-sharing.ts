@@ -1,6 +1,6 @@
 import { digestSchema, epochSchema, idSchema, mediaShareLinkSchema, mediaShareInputSchema, mediaShareRevokeSchema, mediaShareStatusSchema,
     type CallContext, type ClockPort, type Outcome } from '@open-marketing/contracts';
-import type { MediaLibrary } from './ports.js';
+import type { MediaLibrary } from './types.js';
 import type { createJiniLibraryFiles } from './library-files.js';
 import { z } from 'zod';
 import { fail } from './validation.js';

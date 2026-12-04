@@ -1,8 +1,7 @@
 import { useT } from '@jini-ai/ui';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { ShareExpiryControls } from '@jini-ai/devops/react/site-share-expiry';
-import { useMediaShare, useShareRecord, shareExpiryChoices, type ShareDialogInput, type ShareProvider, type ShareRecord } from './media-share.hooks.js';
-import { recordedUrl } from './media-share.hooks.js';
+import { useMediaShare, useShareRecord, shareExpiryChoices, shareExpiryCopy, type ShareDialogInput, type ShareRecord, recordedUrl } from './media-share.hooks.js';
 import { ShareConnection } from './ShareConnection.js';
 
 export function MediaShareDialog(input: ShareDialogInput) {
@@ -10,7 +9,7 @@ export function MediaShareDialog(input: ShareDialogInput) {
     const state = useMediaShare(input);
     const modal = useNativeDialog({ open: true, title: t('Share media'), className: 'media-share-dialog', onClose: input.close });
     const { choices, destination } = state;
-    const records = { revoke: state.revoke, busy: state.busy, now: input.runtime.clock.now({}), choices };
+    const records = { revoke: state.revoke, busy: state.busy, now: input.runtime.clock.now({}), labels: state.labels };
     return <dialog {...modal.props}>
         <h2 id={modal.titleId}>{t('Share media')}</h2>
         <p>{input.item.title}</p>
@@ -36,17 +35,16 @@ function ShareCreate({ state }: { state: ReturnType<typeof useMediaShare> }) {
     const t = useT();
     return <div className="media-share-actions">
         {state.provider?.expiry && <div className="media-share-expiry"><ShareExpiryControls useShareExpiry={state.useExpiry}
-            kit={{ Button: NoExpiryAcknowledgement, Select: 'select' }} copy={{ never: t('Never expires'), days: expiryLabel.bind(null, t),
-                expired: '', showExpired: '', acknowledge: '' }} status="active" choices={shareExpiryChoices} showExpired={false} /></div>}
+            kit={{ Button: NoExpiryAcknowledgement, Select: 'select' }} copy={shareExpiryCopy({ t })}
+            status="active" choices={shareExpiryChoices} showExpired={false} /></div>}
         <button type="button" onClick={state.create} disabled={state.busy}>{t('Create share link')}</button>
     </div>;
 }
 function NoExpiryAcknowledgement() { return null; }
-function expiryLabel(t: ReturnType<typeof useT>, days: number) { return t('{count} days', { count: days }); }
 function renderProvider(provider: { id: string; label: string }) { return <option key={provider.id} value={provider.id}>{provider.label}</option>; }
 type RecordProps = Parameters<typeof MediaShareRecord>[0];
-function renderRecord(input: Omit<RecordProps, 'share' | 'label'> & { choices: ShareProvider[] }, share: ShareRecord) {
-    const label = input.choices.find(provider => provider.id === share.provider)?.label ?? share.provider;
+function renderRecord({ labels, ...input }: Omit<RecordProps, 'share' | 'label'> & { labels: ReadonlyMap<string, string> }, share: ShareRecord) {
+    const label = labels.get(share.provider) ?? share.provider;
     return <MediaShareRecord key={share.provider} {...input} share={share} label={label} />;
 }
 

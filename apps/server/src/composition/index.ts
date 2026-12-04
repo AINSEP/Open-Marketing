@@ -369,10 +369,10 @@ export async function bootServer(required: {
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
             effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }) });
-        const sharing = sharePlugins && bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
+        const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
         const catalogScope = bindCatalogScope({ database, safetyDb, clock: required.clock, ids: required.ids, observer: required.observer, timezone: config.value.timezone });
         Object.assign(services, catalogScope, {
-            media: sharing?.media ?? media, mediaLibrary: sharing?.media ?? media, mediaSharing: sharing?.sharing,
+            media: sharing.media, mediaLibrary: sharing.media, mediaSharing: sharing.sharing,
             creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids, observer: required.observer, audit }),
             campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit }),
             audit, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
@@ -480,7 +480,7 @@ export async function bootServer(required: {
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
         const origin = runtime.value;
         await syncInstalledOAuthProviders({ context, addons: resources.addons, observer: required.observer }, { providers });
-        if (sharePlugins) await provisionMediaShareClients({ context, integrations, clients: sharePlugins.clients });
+        await provisionMediaShareClients({ context, integrations, clients: sharePlugins?.clients });
         phase = 'creative recovery';
         await recoverBootCreative({ creative: services.creative, context, observer: required.observer });
         const workersStarted = resources.workers.start({});

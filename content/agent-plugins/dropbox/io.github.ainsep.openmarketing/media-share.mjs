@@ -4,6 +4,12 @@ const api = 'https://api.dropboxapi.com/2/';
 const content = 'https://content.dropboxapi.com/2/';
 const chunkBytes = 8 * 1024 * 1024;
 
+/** @typedef {{ accessToken: string, signal?: AbortSignal, trace: Record<string, string> }} ProviderCall */
+/** @typedef {ProviderCall & { operationId: string, filename: string, bytes: Uint8Array }} Upload */
+/** @typedef {ProviderCall & { remoteRef: string }} RemoteFile */
+/** @typedef {(input: ProviderCall & { route: string, metadata: object, bytes?: Uint8Array }) => Promise<Response>} DropboxRequest */
+/** @typedef {(input: { response: Response, acceptedStatus?: number }) => Promise<object>} ReadJson */
+
 export function createMediaShareProvider({ fetch, json }) {
   function request({ accessToken, signal, trace, route, metadata, bytes }) {
     const binary = bytes !== undefined;
@@ -13,6 +19,7 @@ export function createMediaShareProvider({ fetch, json }) {
       redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]) });
   }
 
+  /** @param {Upload} input */
   async function upload(input) {
     const start = await request({ ...input, route: 'files/upload_session/start', metadata: { close: false }, bytes: new Uint8Array(0) });
     const session = await json({ response: start });
@@ -30,6 +37,7 @@ export function createMediaShareProvider({ fetch, json }) {
     return file.id;
   }
 
+  /** @param {RemoteFile & { expiresAt?: number }} input */
   async function publish(input) {
     const expires = input.expiresAt === undefined ? undefined : new Date(input.expiresAt).toISOString().replace('.000Z', 'Z');
     const response = await request({ ...input, route: 'sharing/create_shared_link_with_settings', metadata: { path: input.remoteRef,
@@ -42,6 +50,7 @@ export function createMediaShareProvider({ fetch, json }) {
     return { url: linkUrl({ value: link.url }), ...(link.expires ? { expiresAt: Date.parse(link.expires) } : {}) };
   }
 
+  /** @param {RemoteFile & { url?: string }} input */
   async function revoke(input) {
     const links = input.url ? [{ url: input.url }] : await directLinks({ ...input, request, json });
     for (const link of links) await revokeUrl({ ...input, request, json, url: linkUrl({ value: link.url }) });
@@ -49,6 +58,7 @@ export function createMediaShareProvider({ fetch, json }) {
   return { id, label, priority: 1, expiry: true, upload, publish, revoke };
 }
 
+/** @param {Upload & { request: DropboxRequest, sessionId: string, offset: number }} input */
 async function append(input) {
   const response = await input.request({ ...input, route: 'files/upload_session/append_v2',
     metadata: { cursor: { session_id: input.sessionId, offset: input.offset }, close: false },
@@ -56,6 +66,7 @@ async function append(input) {
   if (!response.ok) throw new Error('Dropbox upload chunk refused');
 }
 
+/** @param {RemoteFile & { request: DropboxRequest, json: ReadJson }} input */
 async function directLinks(input) {
   const response = await input.request({ ...input, route: 'sharing/list_shared_links', metadata: { path: input.remoteRef, direct_only: true } });
   const page = await input.json({ response });
@@ -63,6 +74,7 @@ async function directLinks(input) {
   return page.links;
 }
 
+/** @param {ProviderCall & { request: DropboxRequest, json: ReadJson, url: string }} input */
 async function revokeUrl(input) {
   const response = await input.request({ ...input, route: 'sharing/revoke_shared_link', metadata: { url: input.url } });
   if (response.ok) return;
