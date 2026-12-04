@@ -28,7 +28,9 @@ function mountShellStyles() {
   const stylesheet = document.createElement("style");
   stylesheet.dataset.shellFixture = "true";
   // FileURL keeps Vite from rewriting this fixture read into a browser asset URL.
-  stylesheet.textContent = readFileSync(new FileURL("../src/styles.css", import.meta.url), "utf8")
+  stylesheet.textContent = ["../src/styles.css", "../src/widgets/om-chat/chat.css"]
+    .map(path => readFileSync(new FileURL(path, import.meta.url), "utf8"))
+    .join("\n")
     .replace(/^@import\s+[^;]+;/gm, "");
   document.head.append(stylesheet);
 }

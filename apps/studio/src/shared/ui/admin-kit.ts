@@ -62,7 +62,7 @@ function unavailableArtifactMarkdown(): never {
   throw new Error('Admin artifact Markdown rendering is unavailable in Open Marketing.');
 }
 
-export const studioAdminKit = {
+export const studioAdminKit: AdminKit = {
   components: { Button, IconButton, TextField, TextArea, Select, Switch, Dialog, ConfirmDialog, Tabs, Menu, Notice, Spinner, Badge,
     InfoTip, Lightbox, WidgetSelect, TabBar, HtmlEditor: UnavailableHtmlEditor, ErrorNotice, Icon, SecretInput,
     RemixIcon, Toast, I18nProvider, SettingsDialogShell, CodeWithLines, CodeWrapToggle, PreviewModalShell,
@@ -89,4 +89,4 @@ export const studioAdminKit = {
     createExtEventRendererRegistry, createLastConversationStore, createAssistantChatsClient, createAgentInventorySnapshot, createConditionalHistoryRead,
     createChatAttachmentValidator, ChatPane, ChatSettingsDialog, JiniChatProvider, ConversationList, ChatSettingsSegmented, McpUiSurfaceCard, A2uiSurfaceCard,
     createDaemonAttachmentUploader, midRunUserMessageSlotKey, MCP_UI_EXT_EVENT_NAME, MID_RUN_USER_MESSAGE_EXT_EVENT_NAME, SECRET_REDACTED_NOTICE, CREDENTIAL_CARD_GUIDANCE },
-} satisfies AdminKit;
+};
