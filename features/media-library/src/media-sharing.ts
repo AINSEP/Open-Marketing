@@ -1,6 +1,5 @@
 import { digestSchema, epochSchema, idSchema, mediaShareLinkSchema, mediaShareInputSchema, mediaShareRevokeSchema, mediaShareStatusSchema,
     type CallContext, type ClockPort, type Outcome } from '@open-marketing/contracts';
-import type { MediaLibrary } from './types.js';
 import type { createJiniLibraryFiles } from './library-files.js';
 import { z } from 'zod';
 import { fail } from './validation.js';
@@ -35,7 +34,7 @@ export interface MediaShareJobs {
 }
 
 type Dependencies = {
-    media: Pick<MediaLibrary, 'get'> & Pick<ReturnType<typeof createJiniLibraryFiles>, 'readLibraryFile'>;
+    media: Pick<ReturnType<typeof createJiniLibraryFiles>, 'get' | 'readLibraryFile'>;
     providers: readonly MediaShareProvider[];
     connections: MediaShareConnections;
     store: ReturnType<typeof createMediaShareStore>;
