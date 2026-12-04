@@ -1,0 +1,30 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dropbox",
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "description": "Sign in to Dropbox to share view links for files in Media.",
+  "extensions": {
+    "io.github.ainsep.openmarketing": {
+      "enabled": true,
+      "admitted": true,
+      "credentialCards": [
+        {
+          "target": "dropbox-sign-in", "title": "Connect Dropbox", "label": "Dropbox", "category": "general",
+          "intro": "Sign in to share view links for files in Media.",
+          "usedFor": ["Upload a copy to Dropbox", "Create and revoke public view links"],
+          "permissions": ["Writes files and manages sharing in the app folder"],
+          "saveKind": "oauth", "helpUrl": "https://www.dropbox.com/developers", "helpLabel": "Dropbox app access",
+          "baseUrl": "https://www.dropbox.com"
+        },
+        {
+          "target": "dropbox-oauth-client", "title": "Configure Dropbox sign-in", "label": "Dropbox", "category": "general",
+          "intro": "Set up an App Folder app with the sharing and file-write permissions.",
+          "usedFor": ["Enables Dropbox sign-in"], "saveKind": "oauth-client",
+          "helpUrl": "https://www.dropbox.com/developers/apps", "helpLabel": "Dropbox App Console",
+          "baseUrl": "https://www.dropbox.com"
+        }
+      ]
+    }
+  }
+}

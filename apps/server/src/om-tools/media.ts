@@ -40,7 +40,7 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
 const mediaPreview = z.string().max(64);
 const mediaCatalogItemSchema = z.strictObject({
     record: z.strictObject({ id: idSchema, workspaceId: idSchema, status: mediaStatusSchema, title: mediaPreview,
-        originalFilename: mediaPreview.nullable(), alt: mediaPreview, caption: mediaPreview, kind: z.enum(['image', 'video', 'audio', 'document', 'other']) }),
+        originalFilename: mediaPreview.nullable(), createdAt: z.string().max(64), alt: mediaPreview, caption: mediaPreview, kind: z.enum(['image', 'video', 'audio', 'document', 'other']) }),
     blob: z.strictObject({ sha256: digestSchema }),
 });
 const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(25), cursor: idSchema.nullable() });
@@ -85,7 +85,7 @@ function compactMediaPage({ result }: { result: Outcome<AssetPage> }): Outcome<u
     let bytes = 0;
     for (const { record, blob } of result.value.items) {
         const item = { record: { id: record.id, workspaceId: record.workspaceId, status: record.status, title: record.title.slice(0, 64),
-            originalFilename: record.originalFilename?.slice(0, 64) ?? null, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64), kind: mediaKind({ record }) },
+            originalFilename: record.originalFilename?.slice(0, 64) ?? null, createdAt: record.createdAt, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64), kind: mediaKind({ record }) },
             blob: { sha256: blob.sha256 } };
         bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
         if (bytes > 60000) return { ok: true, value: { items, cursor: items.at(-1)!.record.id } };

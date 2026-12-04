@@ -12,6 +12,7 @@ export function createToolApproval(required: {
     catalog(input: { context: CallContext; name?: string }): Promise<Outcome<readonly OmToolDefinition[]>>;
     interrupt(input: { operation: Operation; status: 'interrupted' | 'cancelled' }): Promise<Outcome<void>>;
     invoke(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<void>;
+    launch(input: { work(): Promise<void> }): void;
     owned(input: { context: CallContext; operationId: string }): Promise<Outcome<Operation>>;
     persist(input: { operation: Operation }): Promise<boolean>;
     state(input: { operation: Operation }): Promise<ToolOperation>;
@@ -23,7 +24,7 @@ export function createToolApproval(required: {
      */
     async function useRetainedGrant(input: { operation: Operation; definition: OmToolDefinition }): Promise<boolean> {
         const operation = input.operation;
-        if (input.definition.ownerOnly || operation.classification === 'spend' || operation.classification === 'destructive') return false;
+        if ((input.definition.ownerOnly || input.definition.exactApproval) || operation.classification === 'spend' || operation.classification === 'destructive') return false;
         for (const prior of operations.values()) {
             if (!retainedGrantMatches({ operation, prior })) continue;
             const verified = await required.confirmations.verify({ context: operation.context,
@@ -94,7 +95,9 @@ export function createToolApproval(required: {
         if (!verified.ok) return verified;
         operation.approvalId = input.response.cardId;
         operation.grantChoice = input.response.choice;
-        await invoke({ operation, definition, context: input.context });
+        const dispatch = { operation, definition, context: input.context };
+        if (definition.prepareReview) required.launch({ work: () => invoke(dispatch) });
+        else await invoke(dispatch);
         return { ok: true, value: undefined };
     }
     return { useRetainedGrant, present, answer };

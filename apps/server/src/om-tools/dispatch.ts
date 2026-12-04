@@ -9,6 +9,7 @@ import { toolPolicy, type StoredToolOperation as Operation, type OmTools, type O
 import type { ToolOperationStore } from '../tool-operations.js';
 import { descriptor, listOmTools } from './discovery.js';
 import { unknownState, freezeOperation, replay, resultOf, operationKey, checkedDigest, fingerprint } from './dispatch-operation.js';
+import { prepareExactReview } from './prepare-review.js';
 import { createToolInvocation } from './invocation.js';
 import { createToolApproval } from './approval.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
@@ -38,7 +39,13 @@ export function createOmTools(required: Dependencies): OmTools {
     });
     const { checkPreflight, invoke, prepareFinancial } = createToolInvocation({ admitted, beginDispatch, interrupt, operationSignal, persist });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
-        confirmations: required.confirmations, admitted, catalog, interrupt, invoke, operations, owned, persist, state });
+        confirmations: required.confirmations, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
+        launch: ({ work }) => {
+            const pending = work();
+            active.add(pending);
+            void pending.then(() => active.delete(pending), () => active.delete(pending));
+        },
+    });
     const continuations = new Map<string, Continuation>();
     let disposed = false;
     const active = new Set<Promise<unknown>>();
@@ -95,6 +102,10 @@ export function createOmTools(required: Dependencies): OmTools {
         const prior = reserve({ context: input.context, operation });
         if (prior) return replay({ ...input, prior });
         if (!await persist({ operation })) return resultOf({ operation });
+        if (definition.prepareReview) {
+            const review = await prepareExactReview({ ...input, operation, persist, signal: operationSignal({ ...input, operation }) });
+            if (!review.ok) return review;
+        }
         const prepared = await prepareFinancial({ operation, definition, signal: input.signal });
         if (!prepared.ok) return failPreparation({ operation, definition, prepared });
         if (!(await retain({ operation })).ok) { operation.state = unknownState({ operation,
@@ -114,7 +125,7 @@ export function createOmTools(required: Dependencies): OmTools {
         if (input.definition.preflight && !await checkPreflight(input)) { await persist(input); return resultOf(input); }
         const runId = input.context.runId;
         if (required.watch && input.context.principal.kind === 'agent' && runId && !browserDelivery(input)
-            && !runsWithoutApproval(input) && !input.definition.humanInteraction)
+            && !runsWithoutApproval(input) && !input.definition.humanInteraction && !input.definition.prepareReview)
             return watchPrepared({ ...input, runId });
         return dispatchDirect(input);
     }
@@ -260,8 +271,13 @@ function browserDelivery({ definition }: { definition: OmToolDefinition }): bool
 
 /** Only a server catalog entry may opt a local preference or record out of exact write review. */
 function runsWithoutApproval({ operation, definition }: Prepared): boolean {
-    return operation.policy === 'read' || (operation.policy === 'write' && definition.policy === 'write'
-        && !definition.ownerOnly && ['local-preference', 'local-record'].includes(definition.sideEffects ?? 'external'));
+    return operation.policy === 'read' || ownerConsentAtDestination({ operation, definition }) || (operation.policy === 'write' && definition.policy === 'write'
+        && !definition.ownerOnly && ['local-preference', 'local-record', 'external-stop'].includes(definition.sideEffects ?? 'external'));
+}
+
+function ownerConsentAtDestination({ operation, definition }: Pick<Prepared, 'operation' | 'definition'>): boolean {
+    return operation.policy === 'write' && operation.context.principal.kind === 'owner'
+        && definition.ownerConsentAtDestination?.({ input: operation.call.input }) === true;
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {

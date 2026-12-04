@@ -14,6 +14,7 @@ import { safetyReadDefinitions, safetyDefinitions, paidSendingDefinitions } from
 import { assistantReadDefinitions, ownerSettingsDefinition, assistantDefinitions, runDefinitions } from './assistant.js';
 import { mailProviderDefinitions, conversionSettingsDefinitions, appendAddonDefinitions } from './addons.js';
 import { mediaDefinitions } from './media.js';
+import { mediaShareDefinitions } from './media-share.js';
 import { experimentDefinitions, measureDefinitions, measurementGrantDefinitions, webEventDefinitions, trackingDefinitions } from './measure.js';
 import { brandDefinitions } from './brand.js';
 import { leadDefinitions, contactDefinitions, formDefinitions, privacyDefinitions } from './contacts.js';
@@ -47,6 +48,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...workspaceSettingsDefinitions(required),
         ...runDefinitions(required),
         ...mediaDefinitions({ media: services.media }),
+        ...mediaShareDefinitions({ sharing: services.mediaSharing }),
         ...currentWorkspaceDefinitions(),
         ...experimentDefinitions(),
         ...safetyDefinitions(required),
@@ -73,5 +75,5 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
     ];
     if (required.services.browser) definitions.push(...await browserToolDefinitions({ context: required.context, browser: required.services.browser }));
     if (!required.addons) return { ok: true, value: definitions };
-    return appendAddonDefinitions({ context: required.context, addons: required.addons, definitions });
+    return appendAddonDefinitions({ context: required.context, addons: required.addons, definitions, shareConnect: services.mediaSharing?.supports });
 }

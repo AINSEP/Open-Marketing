@@ -34,6 +34,12 @@ The same overview is available at MCP resource `jini://site-guide`. The hand-wri
 5. Call `om_browser_capture_credential` on the result tab. Pass the plugin ID, tab ID, official origin, declared field name and exact CSS selector or label. Include the other required fields of a multi-field card in `additionalFields` so all save together. Use only locator metadata from the portal or its documentation. Send no credential values in tool arguments, chat or screenshots. Use the secure connection card for owner entry only when OM cannot capture the declared fields.
 6. Verify with an available plugin read for the intended account. Report the data returned and any missing access. If approval is pending, use `om_browser_look` on a separate owner-authorized page where the platform permits automated reads. Show the page source and retrieval time and say what can finish after review. Ask the owner only for actions OM cannot perform.
 
+## Share a file from Media
+
+For “share my latest video with Sam,” find the newest active video with `om_media_list`. Use the returned creation timestamps and continue through the pages if the first page does not establish which video is newest. Check `media_share_status` for connected providers and existing links. Reuse a current link when it matches the request. Otherwise call `media_share` with the media ID and let the server choose the connected provider unless the owner requested one. If no account is connected, use **Connect an account** or guide the owner to **Media → Share**. Only offer an expiry the provider supports.
+
+Wait for the one public-link approval and the completed URL, then give the owner the link. Offer to email it to Sam separately. Resolve Sam’s email from available contacts or ask the owner if it is ambiguous, and use the normal email preview and send approval. The owner can disable public access with **Stop sharing** in Media.
+
 ## Skills
 
 - [ad-copy-variants](../ad-copy-variants/SKILL.md) — Use when drafting evidence-grounded paid ad copy variants using audience awareness, PAS or AIDA, and the 4 U's for platform headlines, descriptions and feed text; drafting grants no publishing or spending authority.

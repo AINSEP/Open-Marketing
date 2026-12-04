@@ -9,7 +9,7 @@ import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignLaunchAction, Gener
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { BrandProfile } from "./BrandProfile.js";
-import { MediaLibrary } from "./MediaLibrary.js";
+import { MediaSharing } from "./MediaSharing.js";
 import { useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 
@@ -23,7 +23,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
     {props.target === "media-library" && props.api.media
-      ? <MediaLibrary watch={props.watch} api={props.api as Parameters<typeof MediaLibrary>[0]['api']} runtime={props.runtime} />
+      ? <MediaSharing watch={props.watch} api={props.api as Parameters<typeof MediaSharing>[0]['api']} runtime={props.runtime} />
       : props.target !== "creative" && <CanvasContent props={props} canvas={canvas} />}
   </section>;
 }

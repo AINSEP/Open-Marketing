@@ -11,6 +11,11 @@ export function ApprovalCard(props: ApprovalCardProps & { inChat?: boolean; titl
   const card = useApprovalCard(props);
   const activation = useActivationSummary({ card: props.card });
   const launch = useLaunchSummary({ card: props.card });
+  if (card.plain) return <article className="approval-card" aria-label={card.title}>
+    <h3 id={props.titleId}>{card.title}</h3>
+    <fieldset data-agent-private disabled={card.disabled}><legend className="sr-only">{t('Approval choices')}</legend>{card.buttons.map(renderApprovalButton)}</fieldset>
+    <p role="status" className="card-status">{card.statusText}</p>
+  </article>;
   const handle = 'approval-card-' + agentHandleSegment({ value: props.card.cardId });
   return <article className="approval-card" aria-label={card.title} {...(!props.inChat && agentHandle({ handle }, { label: card.title, role: 'region' }))}>
     <header><span className="eyebrow">{card.classification}</span><h3 id={props.titleId}>{card.title}</h3></header>

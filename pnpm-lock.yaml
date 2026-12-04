@@ -299,6 +299,9 @@ importers:
       '@jini-ai/core':
         specifier: 0.7.5
         version: 0.7.5
+      '@jini-ai/devops':
+        specifier: 0.7.5
+        version: 0.7.5(electron@43.8.13)(parse5@7.3.0)(react@19.2.0)(typescript@5.9.3)(undici@7.30.2)
       '@jini-ai/diagnostics':
         specifier: 0.7.5
         version: 0.7.5(kysely@0.29.6)(parse5@7.3.0)
@@ -1571,6 +1574,26 @@ packages:
 
   '@jini-ai/desktop-host@0.7.5':
     resolution: {integrity: sha512-bu6MsjwF9TW643KuQ9C5epmHFJNQ+0srRim9Nx09e8m7iIgFGaPMkCzVN/ty+pmGBgctzWhcBOYALz/oQMghfw==}
+
+  '@jini-ai/devops@0.7.5':
+    resolution: {integrity: sha512-M2k0wye0y9sx0WRBEz1SLYaMbFmhkeijCs+9y1Cg8FPgH9k+6+ChVJrYYFePEmTpI5dOIjeRwfYvauVsfyVwxw==}
+    peerDependencies:
+      electron: '>=30.0.0'
+      parse5: 7.3.0
+      react: ^18.3.0 || ^19.0.0
+      typescript: ^5.6.0
+      undici: ^7.25.0
+    peerDependenciesMeta:
+      electron:
+        optional: true
+      parse5:
+        optional: true
+      react:
+        optional: true
+      typescript:
+        optional: true
+      undici:
+        optional: true
 
   '@jini-ai/diagnostics@0.7.5':
     resolution: {integrity: sha512-YGp7z/R2h3FNEzVVO5LVnG1UFkfeKwQBXIWmvSf52hWkNDimi12UwLd4lllVtXNGWW/8y9Qo0VZAFkpF+1pf3g==}
@@ -5479,6 +5502,16 @@ snapshots:
   '@jini-ai/desktop-host@0.7.5':
     dependencies:
       '@jini-ai/core': 0.7.5
+
+  '@jini-ai/devops@0.7.5(electron@43.8.13)(parse5@7.3.0)(react@19.2.0)(typescript@5.9.3)(undici@7.30.2)':
+    dependencies:
+      '@jini-ai/core': 0.7.5
+    optionalDependencies:
+      electron: 43.8.13
+      parse5: 7.3.0
+      react: 19.2.0
+      typescript: 5.9.3
+      undici: 7.30.2
 
   '@jini-ai/diagnostics@0.7.5(kysely@0.29.6)(parse5@7.3.0)':
     dependencies:

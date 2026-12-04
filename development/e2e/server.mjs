@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fakeMediaShare } from './fake-services/media-share.mjs';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync } from 'node:fs';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import { createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
 import { processChannel } from '../../apps/server/dist/composition/desktop-bridge.js';
 
 const configuration = z.object({
-  fixtureOrigin: z.url(), live: z.boolean(), key: z.string().min(1), model: setting,
+  fixtureOrigin: z.url(), scenario: z.string().optional(), live: z.boolean(), key: z.string().min(1), model: setting,
   turns: z.array(z.json()), replay: z.array(z.object({ digest: z.string(), stream: z.string() })).optional(),
   values: z.record(z.string(), z.json()), priorMicros: z.number().nonnegative(), maxMicros: z.number().positive(),
 });
@@ -85,6 +86,16 @@ async function main() {
     process.stdout.write('OM_READY ' + JSON.stringify({ studioUrl }) + '\n');
   };
   const io = createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready });
+  const loadSharePlugins = io.mediaSharePlugins;
+  io.mediaSharePlugins = async input => {
+    const plugins = await loadSharePlugins(input);
+    if (config.scenario === '17') return { ...fakeMediaShare(), oauth: plugins.oauth };
+    return { ...plugins, providers: plugins.providers.map(provider => ({ ...provider,
+      upload: async () => { throw fault({ message: 'External media sharing refused in the fixture lane' }); },
+      publish: async () => { throw fault({ message: 'External media sharing refused in the fixture lane' }); },
+      revoke: async () => { throw fault({ message: 'External media sharing refused in the fixture lane' }); },
+    })) };
+  };
   io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault });
   io.addonFederation.exchange.send = async () => { throw fault({ message: 'External MCP request refused in the fixture lane' }); };
   io.addonFederation.openStdio = async () => { throw fault({ message: 'External MCP subprocess refused in the fixture lane' }); };

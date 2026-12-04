@@ -1,3 +1,4 @@
+import { useT } from '@jini-ai/ui';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { campaignActivationName, type ApprovalResponse, type ConfirmationCard } from "@open-marketing/contracts";
 import type { StudioApiPort } from "../../../shared/api/index.js";
@@ -10,9 +11,11 @@ export interface ApprovalButton { readonly choice: ApprovalResponse["choice"]; r
 /** Keep deadline/submission effects out of markup; a synchronous ref prevents double-click writes. */
 export function useApprovalCard(required: ApprovalCardProps) {
   const t = useApprovalText();
+  const studioText = useT();
   const activation = required.card.arguments.tool === campaignActivationName;
-  const humanOnly = required.humanOnly || activation;
-  const labels = { allow: required.allowLabel ?? (activation ? t("Approve and launch") : t("Allow")), allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
+  const shareReview = mediaShareReview({ card: required.card });
+  const humanOnly = required.humanOnly || activation || Boolean(shareReview);
+  const labels = { allow: required.allowLabel ?? (shareReview ? studioText('Share') : standardAllowLabel({ activation, t })), allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
   const parsed = useMemo(() => readApprovalCard({ input: required.card }), [required.card]);
   const [status, setStatus] = useState("pending");
   const locked = useRef(false);
@@ -49,7 +52,8 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
   const expired = parsed.ok && now >= parsed.value.expiresAt;
   return {
-    valid: parsed.ok, buttons, title: parsed.ok ? approvalTitle({ classification: parsed.value.classification, t }) : t('Card cannot be displayed'),
+    valid: parsed.ok, buttons, plain: Boolean(shareReview),
+    title: resolvedTitle({ parsed, shareReview, t }),
     classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",
     disabled: expired || status !== "pending", statusText: statusText({ status, expired, sample: required.sample, t }),
@@ -86,4 +90,18 @@ function useApprovalExposure(required: ApprovalCardProps & { parsed: ReturnType<
     } catch { /* Diagnostic clocks/capture never change card authority or deadlines. */ }
   }, [required.card, required.parsed, required.now, required.locked, required.runtime]);
   return exposure;
+}
+
+export function mediaShareReview({ card }: { card: ConfirmationCard }): string | undefined {
+  const review = card.arguments.review;
+  return card.arguments.tool === 'media_share' && typeof review === 'string' ? review : undefined;
+}
+
+function standardAllowLabel({ activation, t }: { activation: boolean; t: ReturnType<typeof useApprovalText> }) {
+  return activation ? t('Approve and launch') : t('Allow');
+}
+
+function resolvedTitle({ parsed, shareReview, t }: { parsed: ReturnType<typeof readApprovalCard>; shareReview?: string; t: ReturnType<typeof useApprovalText> }) {
+  if (!parsed.ok) return t('Card cannot be displayed');
+  return shareReview ?? approvalTitle({ classification: parsed.value.classification, t });
 }

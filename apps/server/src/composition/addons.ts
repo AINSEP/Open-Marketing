@@ -70,7 +70,7 @@ export type SyncAddonOAuth = (required: { context: CallContext; pluginId: string
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
     clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort;
-    runningJobs: AddonDependencies['runningJobs']; syncOAuthProvider?: SyncAddonOAuth; choiceAudit?: Pick<AuditService, 'list'> }) {
+    runningJobs: AddonDependencies['runningJobs']; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; choiceAudit?: Pick<AuditService, 'list'> }) {
     const scopeId = scopeKey({ context: required.context });
     const root = join(required.stateRoot, 'addons', scopeId);
     const repo = createSqlAddonRepository({ db: required.db });
@@ -152,6 +152,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         readOAuthMetadata: (input: { context: CallContext; pluginId: string }): Promise<Outcome<string | null>> => addonBoundary({ ...input, dependencies: required, operation: 'addons.oauth-metadata', run: async () => {
             assertScope(input);
             const plugin = await credentialPackage(input);
+            const descriptor = required.oauthOverlay?.get(input.pluginId);
+            if (descriptor) return { ok: true, value: JSON.stringify(descriptor) };
             const path = 'io.github.ainsep.openmarketing/oauth.json';
             if (!plugin.files.includes(path)) { const overlay = await hostOverlay({ pluginId: input.pluginId }); return { ok: true, value: overlay ? JSON.stringify(overlay.oauth) : null }; }
             return { ok: true, value: Buffer.from(await credentialFile({ plugin, path, maxBytes: 16384 })).toString('utf8') };
@@ -383,7 +385,13 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         try {
             const bytes = await required.effects.skillFilesystem.readFile({ path: join(required.projectRoot, 'content/agent-plugin-overlays', input.pluginId + '.json'), maxBytes: 16384 });
             return hostOverlaySchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8')));
-        } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+            if (!required.oauthOverlay?.has(input.pluginId)) return null;
+            const path = join(required.projectRoot, 'content/agent-plugins', input.pluginId, 'host-overlay.json');
+            const bytes = await required.effects.skillFilesystem.readFile({ path, maxBytes: 16384 });
+            return hostOverlaySchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8')));
+        }
     }
     async function credentialManifest(input: { plugin: InstalledAgentPlugin }): Promise<string> {
         const raw = Buffer.from(await credentialFile({ plugin: input.plugin, path: 'plugin.json', maxBytes: 65536 })).toString('utf8');

@@ -1,0 +1,5 @@
+.media-share-dialog { width:min(calc(100% - var(--jini-space-6)), 30rem); padding:var(--jini-space-5); color:var(--jini-text); background:var(--jini-surface); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg) }
+.media-share-record { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3); overflow-wrap:anywhere }
+.media-share-actions { display:flex; gap:var(--jini-space-2); flex-wrap:wrap; align-items:center; margin-block:var(--jini-space-3) }
+.media-share-expiry label { display:none }
+.jini-media-lightbox > .media-share-trigger { position:absolute; inset-inline-start:var(--jini-space-4); inset-block-end:var(--jini-space-4); z-index:1 }

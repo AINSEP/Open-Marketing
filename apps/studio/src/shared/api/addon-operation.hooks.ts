@@ -10,7 +10,7 @@ export function useAddonOperation(required: { api: StudioApiPort; runtime: Studi
   const [waiting, setWaiting] = useState(false);
   const current = useRef<AbortController | null>(null);
   useEffect(() => { setWaiting(false); return () => { current.current?.abort(); current.current = null; }; }, [required.api, required.runtime]);
-  async function run<T>(input: { name: string; input: unknown; schema: z.ZodType<T> }) {
+  async function run<T>(input: { name: string; input: unknown; schema: z.ZodType<T>; target?: string; settleUnknown?: true }) {
     if (current.current) return { ok: false as const, error: { code: 'conflict' as const, message: 'Operation already pending.', retryable: false } };
     const controller = required.runtime.abort();
     current.current = controller;

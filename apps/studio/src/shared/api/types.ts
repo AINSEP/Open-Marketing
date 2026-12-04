@@ -43,6 +43,7 @@ export type StudioTrack = <N extends BrowserEvent['name']>(required: { name: N }
 export type RunEventDelivery = Outcome<RunEvent> & { readonly more?: boolean };
 /** The operation runner uses only the catalog call and its scoped reads. */
 export interface StudioToolOperationInput<T> {
+  readonly settleUnknown?: true;
   api: Pick<StudioApiPort, 'tool' | 'operation' | 'approvalCard'>;
   runtime: StudioRuntime;
   name: string;
