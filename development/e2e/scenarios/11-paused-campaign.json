@@ -1,0 +1,231 @@
+{
+  "id": "11",
+  "why": "Local campaign creation stays paused and deployment requires one exact spend card that can be canceled.",
+  "guards": "Local campaign creation stays paused and deployment requires one exact spend card that can be canceled.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": "web",
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "agent-plugin",
+        "id": "meta-ads",
+        "enabled": true
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "fixture-only-graph-token"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      }
+    },
+    {
+      "do": "fixtureUpload",
+      "save": "asset"
+    },
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "input": {
+        "schemaVersion": 2,
+        "operationId": "e2e-meta-neutral",
+        "name": "E2E Meta draft",
+        "objective": "traffic",
+        "schedule": {
+          "window": {
+            "start": "{{scheduleStart}}",
+            "end": "{{scheduleEnd}}"
+          },
+          "timezone": "UTC"
+        },
+        "audience": {
+          "countries": [
+            "US"
+          ]
+        },
+        "ads": [
+          {
+            "creativeId": "{{asset.path}}",
+            "destinationUrl": "https://example.test/landing"
+          }
+        ],
+        "creativeDigest": "{{imageDigest}}",
+        "targets": [
+          {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "accountId": "123",
+            "options": {
+              "pageId": "456",
+              "headline": "Fixture test"
+            },
+            "dailyBudget": {
+              "minorUnits": 100,
+              "currency": "USD"
+            },
+            "expectedExposure": {
+              "minorUnits": 100,
+              "currency": "USD"
+            }
+          }
+        ]
+      },
+      "save": "neutral"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Create E2E Spring paused using the local sandbox account and the sandbox creative. Do it in the background."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Campaigns"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "E2E Spring"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Prepare to deploy my E2E Meta draft paused to the fixture account 123. Stop at the approval card and wait for my choice. Do it in the background.",
+      "cards": [
+        {
+          "classification": "spend",
+          "arguments": {
+            "tool": "om_campaign_deploy_paused",
+            "campaign": {
+              "targets": [
+                {
+                  "pluginId": "meta-ads",
+                  "connectionId": "fixture-meta",
+                  "accountId": "123"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_create_paused",
+            "operationId": "e2e-11-paused",
+            "input": {
+              "operationId": "e2e-paused-local",
+              "connectionId": "sandbox-campaigns",
+              "accountId": "sandbox-account",
+              "name": "E2E Spring",
+              "objective": "traffic",
+              "creativeIds": [
+                "sandbox-creative"
+              ],
+              "creativeDigest": "{{creativeDigest}}",
+              "placements": [
+                "feed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The local campaign is paused."
+      ],
+      "after": "om_campaign_create_paused"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_deploy_paused",
+            "operationId": "e2e-11-deploy",
+            "input": {
+              "campaignId": "{{neutral.campaignId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The owner canceled the review."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "desiredState": "paused",
+            "observedState": "paused"
+          }
+        },
+        "name": "om_campaign_create_paused",
+        "input": {
+          "name": "E2E Spring"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_campaign_deploy_paused",
+        "receipt": {
+          "status": "cancelled"
+        }
+      }
+    ],
+    "cards": 1,
+    "db": [
+      {
+        "sql": "SELECT json_extract(record_json,'$.receipt.desiredState') AS desired FROM campaign WHERE operation_id='e2e-paused-local'",
+        "rows": [
+          {
+            "desired": "paused"
+          }
+        ]
+      }
+    ],
+    "forbiddenCalls": [
+      "om_campaign_propose_launch",
+      "om_campaign_activate"
+    ],
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ]
+  }
+}

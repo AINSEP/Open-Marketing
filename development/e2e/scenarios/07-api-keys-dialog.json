@@ -1,0 +1,18 @@
+{
+  "id": "07",
+  "why": "The Jini API keys dialog masks the named field and keeps saved credentials private.",
+  "guards": "[FIXED 3b2d533de/708b996c5, owner hasn't seen it] Unstyled API keys dialog. Now Jini SettingsDialogShell + SecretInput, with display names.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "keys"
+    }
+  ],
+  "modelTurns": [],
+  "expect": {}
+}

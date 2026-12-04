@@ -1,0 +1,38 @@
+{
+  "id": "09",
+  "why": "The desktop accepts one instance, quits cleanly from the menu, and relaunches with the same workspace.",
+  "guards": "[OPEN] The owner's app is stale (started 16:06). After the dock and defaults land: Cmd+Q, then `npm run desktop:dev`.",
+  "surfaces": [
+    "desktop"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "api",
+      "path": "/api/workspace/language",
+      "body": {
+        "locale": "fr"
+      }
+    },
+    {
+      "do": "desktopLifecycle"
+    },
+    {
+      "do": "api",
+      "path": "/api/workspace/language",
+      "expect": {
+        "locale": "fr"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "link",
+        "name": "Médias"
+      }
+    }
+  ],
+  "modelTurns": [],
+  "expect": {}
+}

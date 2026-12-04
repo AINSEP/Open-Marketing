@@ -1,0 +1,219 @@
+{
+  "id": "14",
+  "why": "Chat can toggle browser-playwright and save AINSEP Firefox settings without an approval card.",
+  "guards": "Chat can toggle browser-playwright and save AINSEP Firefox settings without an approval card.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": "web",
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Turn off browser-playwright. Do it in the background."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Agent Plugins"
+      }
+    },
+    {
+      "do": "fill",
+      "target": {
+        "role": "searchbox",
+        "name": "Search add-ons"
+      },
+      "value": "browser-playwright"
+    },
+    {
+      "do": "checked",
+      "target": {
+        "handle": "addons-toggle-browser-playwright"
+      },
+      "value": false
+    },
+    {
+      "do": "prompt",
+      "text": "Turn browser-playwright back on and configure AINSEP to use Firefox. Do it in the background."
+    },
+    {
+      "do": "checked",
+      "target": {
+        "handle": "addons-toggle-browser-playwright"
+      },
+      "value": true
+    },
+    {
+      "do": "restart"
+    },
+    {
+      "do": "api",
+      "path": "/api/browser/backend?pluginId=ainsep-browser",
+      "expect": {
+        "values": {
+          "browser": "firefox"
+        }
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Browser"
+      }
+    },
+    {
+      "do": "value",
+      "target": {
+        "handle": "browser-field-browser"
+      },
+      "value": "firefox"
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addons_set_enabled",
+            "operationId": "e2e-14-off",
+            "input": {
+              "kind": "agent-plugin",
+              "id": "browser-playwright",
+              "enabled": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "Browser Playwright is disabled."
+      ],
+      "after": "addons_set_enabled"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addons_set_enabled",
+            "operationId": "e2e-14-on",
+            "input": {
+              "kind": "agent-plugin",
+              "id": "browser-playwright",
+              "enabled": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_settings",
+            "operationId": "e2e-14-browser",
+            "input": {
+              "op": "set_backend",
+              "backendPluginId": "ainsep-browser",
+              "values": {
+                "browser": "firefox"
+              }
+            }
+          }
+        }
+      ],
+      "after": "addons_set_enabled"
+    },
+    {
+      "text": [
+        "I have finished the browser configuration request."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed"
+        },
+        "name": "addons_set_enabled",
+        "input": {
+          "kind": "agent-plugin",
+          "id": "browser-playwright",
+          "enabled": false
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "result": {
+          "status": "completed"
+        },
+        "name": "addons_set_enabled",
+        "input": {
+          "kind": "agent-plugin",
+          "id": "browser-playwright",
+          "enabled": true
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "result": {
+          "status": "completed"
+        },
+        "name": "om_browser_settings",
+        "input": {
+          "op": "set_backend",
+          "backendPluginId": "ainsep-browser",
+          "values": {
+            "browser": "firefox"
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT enabled FROM addon_plugin_activation WHERE plugin_id='browser-playwright'",
+        "rows": [
+          {
+            "enabled": 1
+          }
+        ]
+      },
+      {
+        "sql": "SELECT json_extract(value_json,'$.browser') AS browser FROM om_owner_settings WHERE key='browser.backend:ainsep-browser'",
+        "rows": [
+          {
+            "browser": "firefox"
+          }
+        ]
+      }
+    ],
+    "forbiddenCalls": [
+      "om_browser_tabs",
+      "om_browser_act",
+      "om_browser_commit"
+    ],
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ],
+    "companion": false
+  },
+  "knownRed": "Changing AINSEP browser settings to Firefox requests an owner approval card."
+}

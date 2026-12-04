@@ -1,0 +1,106 @@
+{
+  "id": "05",
+  "why": "Plugin chip, long title and cost line fit at both widths while split deltas stay ordered.",
+  "guards": "[FIXED 27b806b39, owner hasn't seen it yet] \"Using: ainsep-browser ×\" chip overlaps the \"Cost unknown · Partial total\" line. Header title box (\"Can you go to tik…\"). OM dock chrome replaced by Jini's dock. Verify in desktop:dev.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "agent-plugin",
+        "id": "ainsep-browser",
+        "enabled": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "A deliberately long conversation title for the Open Marketing assistant dock layout regression",
+      "reply": "First reply."
+    },
+    {
+      "do": "prompt",
+      "text": "Use the AINSEP browser guidance for this layout check.",
+      "reply": "Fixture alpha. Fixture omega.",
+      "midstream": {
+        "first": "Fixture alpha.",
+        "layout": true
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "text": [
+        "First reply."
+      ],
+      "unpriced": true
+    },
+    {
+      "calls": [
+        {
+          "name": "search_tools",
+          "input": {
+            "query": "ainsep-browser",
+            "limit": 15
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "{{result.search_tools.0.name}}",
+            "operationId": "e2e-05-guidance",
+            "input": {
+              "skill": "ainsep-browser"
+            }
+          }
+        }
+      ],
+      "after": "search_tools"
+    },
+    {
+      "text": [
+        "Fixture alpha.",
+        " Fixture omega."
+      ],
+      "hold": true
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {
+              "id": "ainsep-browser"
+            }
+          }
+        },
+        "name": "addon_agent_plugin_36cf56786e10c47c168ce586d4199365",
+        "input": {
+          "skill": "ainsep-browser"
+        }
+      }
+    ],
+    "reopenReply": true,
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ],
+    "guidance": [
+      "ainsep-browser"
+    ]
+  }
+}

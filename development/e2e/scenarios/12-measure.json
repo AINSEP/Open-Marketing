@@ -1,0 +1,225 @@
+{
+  "id": "12",
+  "why": "Fixture campaign 201’s stored spend, impressions and clicks agree with the Measure page.",
+  "guards": "Fixture campaign 201’s stored spend, impressions and clicks agree with the Measure page.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": "web",
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "agent-plugin",
+        "id": "meta-ads",
+        "enabled": true
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "fixture-only-graph-token"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Refresh reporting for fixture Meta account 123 and show campaign 201 for the last seven days from {{startDay}} through {{endDay}} (end exclusive). Do it in the background."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Measure"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "tab",
+        "name": "Campaign results"
+      }
+    },
+    {
+      "do": "select",
+      "target": {
+        "label": "Connection"
+      },
+      "value": "fixture-meta"
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "Account ID"
+      },
+      "value": "123"
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "Start date"
+      },
+      "value": "{{startDay}}"
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "End date (exclusive)"
+      },
+      "value": "{{endDay}}"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Load"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_refresh",
+            "operationId": "e2e-12-refresh",
+            "input": {
+              "query": {
+                "pluginId": "meta-ads",
+                "connectionId": "fixture-meta",
+                "accountId": "123",
+                "days": {
+                  "start": "{{startDay}}",
+                  "end": "{{endDay}}"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_results",
+            "operationId": "e2e-12-results",
+            "input": {
+              "query": {
+                "pluginId": "meta-ads",
+                "connectionId": "fixture-meta",
+                "accountId": "123",
+                "days": {
+                  "start": "{{startDay}}",
+                  "end": "{{endDay}}"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "after": "om_measure_refresh",
+      "waitFor": "SELECT 1 FROM measure_metrics_partition WHERE account_id='123' AND grain='campaign' LIMIT 1"
+    },
+    {
+      "text": [
+        "Campaign 201 spent $12.34 with 1,000 impressions and 23 clicks."
+      ],
+      "after": "om_measure_results"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed"
+        },
+        "name": "om_measure_refresh",
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "currency": "USD",
+            "campaigns": [
+              {
+                "campaign": {
+                  "vendorCampaignId": "201"
+                },
+                "metrics": {
+                  "spend": "12340000",
+                  "impressions": "1000",
+                  "clicks": "23"
+                }
+              }
+            ]
+          }
+        },
+        "name": "om_measure_results",
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT json_extract(r.value,'$.entity.vendorCampaignId') AS id, json_extract(r.value,'$.metrics.spend') AS spend, json_extract(r.value,'$.metrics.impressions') AS impressions, json_extract(r.value,'$.metrics.clicks') AS clicks FROM measure_metrics_partition p, json_each(p.batch_json,'$.rows') r WHERE p.account_id='123' AND p.grain='campaign'",
+        "rows": [
+          {
+            "id": "201",
+            "spend": "12340000",
+            "impressions": "1000",
+            "clicks": "23"
+          }
+        ]
+      }
+    ],
+    "ui": [
+      {
+        "role": "rowheader",
+        "name": "201"
+      },
+      {
+        "role": "cell",
+        "name": "$12.34"
+      },
+      {
+        "role": "cell",
+        "name": "1,000"
+      },
+      {
+        "role": "cell",
+        "name": "23"
+      }
+    ],
+    "traffic": [
+      "/graph/v26.0/act_123/insights"
+    ],
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ]
+  }
+}

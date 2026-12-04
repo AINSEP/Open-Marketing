@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { z } from 'zod';
+import { query } from './evidence.mjs';
+import { until } from './environment.mjs';
+
+export const setting = z.object({ provider: z.string().regex(/^[a-z0-9-]+$/), model: z.string().min(1),
+  protocol: z.enum(['openai', 'anthropic', 'google']), endpoint: z.url(), effort: z.string().optional() });
+
+function upstreamUrl({ model }) {
+  const prefixes = { openai: '/v1/chat/completions', anthropic: '/v1/messages',
+    google: '/v1beta/models/' + encodeURIComponent(model.model) + ':streamGenerateContent?alt=sse' };
+  return model.endpoint + prefixes[model.protocol];
+}
+
+function partShape({ part }) {
+  if (part.functionCall) return ['call', part.functionCall.name];
+  if (part.functionResponse) return ['result', part.functionResponse.name];
+  if (part.type === 'tool_use') return ['call', part.name];
+  return [part.type ?? 'text'];
+}
+
+function projectMessages({ body }) {
+  return (body.messages ?? body.contents).map(message => ({
+    role: message.role,
+    tools: (message.tool_calls ?? []).map(call => call.function.name),
+    parts: message.parts?.map(part => partShape({ part })) ??
+      (Array.isArray(message.content) ? message.content.map(part => partShape({ part })) : []),
+  }));
+}
+
+function requestDigest({ body }) {
+  return createHash('sha256').update(JSON.stringify(projectMessages({ body }))).digest('hex');
+}
+
+function decodeResult({ value }) {
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value); } catch { return undefined; }
+}
+
+function resultName({ name, input }) {
+  return name === 'execute_tool' ? input?.name : name;
+}
+
+function openAiResults({ messages }) {
+  const calls = new Map(messages.flatMap(message => message.tool_calls ?? [])
+    .map(call => [call.id, call.function]));
+  return messages.filter(message => message.role === 'tool').map(message => {
+    const call = calls.get(message.tool_call_id);
+    return { name: resultName({ name: call?.name, input: decodeResult({ value: call?.arguments }) }),
+      value: decodeResult({ value: message.content }) };
+  });
+}
+
+function anthropicResults({ messages }) {
+  const blocks = messages.flatMap(message => Array.isArray(message.content) ? message.content : []);
+  const calls = new Map(blocks.filter(block => block.type === 'tool_use').map(block => [block.id, block]));
+  return blocks.filter(block => block.type === 'tool_result').map(block => {
+    const call = calls.get(block.tool_use_id);
+    const content = Array.isArray(block.content) ? block.content.find(part => part.type === 'text')?.text : block.content;
+    return { name: resultName({ name: call?.name, input: call?.input }), value: decodeResult({ value: content }) };
+  });
+}
+
+function toolResults({ body }) {
+  if (body.contents) return body.contents.flatMap(message => message.parts ?? [])
+    .filter(part => part.functionResponse).map(({ functionResponse: result }) =>
+      ({ name: result.name, value: decodeResult({ value: result.response?.content }) }));
+  const messages = body.messages ?? [];
+  return messages.some(message => message.role === 'tool') ? openAiResults({ messages }) : anthropicResults({ messages });
+}
+
+function resolveReference({ reference, config, body }) {
+  const lookup = { ...config.values, fixture: config.fixtureOrigin };
+  if (Object.hasOwn(lookup, reference)) return lookup[reference];
+  const [kind, target, ...keys] = reference.split('.');
+  assert.equal(kind, 'result', 'Unknown model reference');
+  const result = toolResults({ body }).findLast(row => row.name === target)?.value;
+  const value = keys.reduce((entry, key) => entry?.[key], result);
+  assert(value !== undefined, 'Missing tool result reference ' + reference);
+  return value;
+}
+
+export function substitute({ value, lookup }) {
+  if (Array.isArray(value)) return value.map(entry => substitute({ value: entry, lookup }));
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, substitute({ value: entry, lookup })]));
+  if (typeof value !== 'string') return value;
+  const exact = /^\{\{([^{}]+)\}\}$/.exec(value);
+  if (exact) return lookup(exact[1]);
+  return value.replace(/\{\{([^{}]+)\}\}/g, (_, key) => String(lookup(key)));
+}
+
+function scriptedFrames({ turn, body, index, config }) {
+  const lookup = reference => resolveReference({ reference, config, body });
+  const exchanges = toolResults({ body });
+  if (turn.after) assert(exchanges.some(row => row.name === turn.after && row.value !== undefined), 'Expected prior tool result ' + turn.after);
+  const toolCalls = (turn.calls ?? []).map(({ name, input }, position) => ({
+    index: position, id: 'e2e_' + index + '_' + position, type: 'function',
+    function: { name: substitute({ value: name, lookup }), arguments: JSON.stringify(substitute({ value: input, lookup })) },
+  }));
+  const advertised = body.tools?.map(tool => tool.function.name) ?? [];
+  assert(toolCalls.every(call => advertised.includes(call.function.name)), 'Scripted tool absent from provider request');
+  const frame = ({ delta, finish = null }) => JSON.stringify({ id: 'e2e-' + index, model: body.model,
+    object: 'chat.completion.chunk', created: 1, choices: [{ index: 0, delta, finish_reason: finish }] });
+  const content = (turn.text ?? []).map(text => frame({ delta: { content: substitute({ value: text, lookup }) } }));
+  const usage = turn.unpriced ? [] : [JSON.stringify({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } })];
+  return [frame({ delta: { role: 'assistant' } }), ...content, ...(toolCalls.length ? [frame({ delta: { tool_calls: toolCalls } })] : []),
+    frame({ delta: {}, finish: toolCalls.length ? 'tool_calls' : 'stop' }), ...usage, '[DONE]']
+    .map((data, position) => ({ data: 'data: ' + data + '\n\n', hold: position === 2 && turn.hold === true }));
+}
+
+function streamFrames({ frames, signal, release }) {
+  const encoder = new TextEncoder();
+  const queue = frames.values();
+  return new Response(new ReadableStream({
+    async pull(controller) {
+      const { done, value } = queue.next();
+      if (done) { controller.close(); return; }
+      if (value.hold) await release({ signal });
+      signal.throwIfAborted();
+      controller.enqueue(encoder.encode(value.data));
+    },
+  }), { headers: { 'content-type': 'text/event-stream' } });
+}
+
+function secretValues({ headers, key }) {
+  return [key, ...Object.entries(headers).filter(([name]) => /authorization|api-key/i.test(name))
+    .map(([, value]) => value.replace(/^Bearer /, ''))].filter(value => value && value.length >= 8);
+}
+
+function sanitizeCapture({ text, secrets, fixtureOrigin, body }) {
+  let clean = text.replaceAll(fixtureOrigin, '{{fixture}}');
+  for (const secret of secrets) clean = clean.replaceAll(secret, '[redacted]');
+  return replaceToolIdentifiers({ text: clean, body });
+}
+
+function toolIdentifiers({ value, path = [] }) {
+  if (typeof value === 'string' && /^[\w.-]{8,256}$/.test(value) && /(?:Id|ref)$/i.test(path.at(-1) ?? ''))
+    return [{ value, path }];
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, entry]) => toolIdentifiers({ value: entry, path: [...path, key] }));
+}
+
+function replaceToolIdentifiers({ text, body }) {
+  return toolResults({ body }).reduce((stream, { value }, index) => toolIdentifiers({ value })
+    .reduce((chunk, item) => chunk.replaceAll(item.value, '{{tool:' + index + ':' + item.path.join('.') + '}}'), stream), text);
+}
+
+function replayFrame({ text, body, fixtureOrigin }) {
+  const results = toolResults({ body });
+  return text.replaceAll('{{fixture}}', fixtureOrigin).replace(/\{\{tool:(\d+):([^{}]+)\}\}/g, (_, index, path) => {
+    const value = path.split('.').reduce((entry, key) => entry?.[key], results[index]?.value);
+    assert(typeof value === 'string', 'Replay tool result reference did not resolve');
+    return value;
+  });
+}
+
+// Provider argument fragments can split a URL or an identifier between SSE frames.
+function normalizeArgumentDeltas({ stream }) {
+  const calls = new Map();
+  const frames = stream.split(/\r?\n\r?\n/).map(frame => {
+    const payload = frame.startsWith('data: ') && decodeResult({ value: frame.slice(6) });
+    const deltas = payload?.choices?.[0]?.delta?.tool_calls;
+    for (const delta of deltas ?? []) collectArguments({ calls, delta });
+    return deltas ? payload : frame;
+  });
+  return frames.map(frame => typeof frame === 'string' ? frame : 'data: ' + JSON.stringify(frame)).join('\n\n');
+}
+
+function collectArguments({ calls, delta }) {
+  if (!delta.function || typeof delta.function.arguments !== 'string') return;
+  const first = calls.get(delta.index);
+  if (!first) { calls.set(delta.index, delta.function); return; }
+  first.arguments += delta.function.arguments;
+  delete delta.function.arguments;
+}
+
+function recordResponse({ response, input, body, config, files, digest }) {
+  if (!response.ok || !response.body) return response;
+  const decoder = new TextDecoder();
+  const secrets = secretValues({ headers: input.headers, key: config.key });
+  let capture = '';
+  const stream = response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      capture += decoder.decode(chunk, { stream: true });
+      if (capture.length > 2_097_152) throw new Error('Model capture exceeds stream limit');
+      controller.enqueue(chunk);
+    },
+    flush() {
+      const raw = capture + decoder.decode();
+      const text = config.model.protocol === 'openai' ? normalizeArgumentDeltas({ stream: raw }) : raw;
+      const data = sanitizeCapture({ text, secrets, fixtureOrigin: config.fixtureOrigin, body });
+      appendFileSync(files.capture, JSON.stringify({ digest, stream: data }) + '\n', { mode: 0o600 });
+    },
+  }));
+  return new Response(stream, { status: response.status, headers: response.headers });
+}
+
+function budgetAllows({ files, config, activeRun }) {
+  const [count] = query({ db: files.db, sql: `SELECT COUNT(*) unpriced,
+    COALESCE((SELECT SUM(CAST(json_extract(evidence_json,'$.costUsdMicros') AS INTEGER)) FROM om_model_usage WHERE kind='completion'),0) micros
+    FROM om_model_usage i WHERE kind='intent' AND NOT EXISTS(SELECT 1 FROM om_model_usage c WHERE c.request_id=i.request_id AND c.kind='completion'
+      AND json_extract(c.evidence_json,'$.costUsdMicros') IS NOT NULL)
+    AND i.request_id <> (SELECT request_id FROM om_model_usage WHERE run_id=? AND kind='intent' ORDER BY rowid DESC LIMIT 1)`,
+  params: [activeRun] });
+  return count.unpriced === 0 && count.micros + config.priorMicros < config.maxMicros;
+}
+
+export function modelUpstream({ config, files, fault, release }) {
+  let index = 0;
+  let liveRunning = false;
+  const endpoint = upstreamUrl({ model: config.model });
+  async function live({ input, body, digest }) {
+    if (liveRunning || !budgetAllows({ files, config, activeRun: input.headers['x-om-run-id'] }))
+      throw fault({ message: 'Recorded usage reached the ceiling or a prior request is unpriced', budget: true, kind: 'budget' });
+    liveRunning = true;
+    try {
+      const response = await fetch(input.url, { method: 'POST', headers: input.headers, body: input.body,
+        signal: input.signal, redirect: 'error' });
+      return recordResponse({ response, input, body, config, files, digest });
+    } finally { liveRunning = false; }
+  }
+  async function scripted({ body, digest, signal }) {
+    const turn = config.turns[index];
+    const replay = config.replay?.[index];
+    assert(config.replay ? replay : turn, 'Unexpected model request');
+    index += 1;
+    appendFileSync(files.capture, JSON.stringify({ digest, turn: index }) + '\n', { mode: 0o600 });
+    if (replay) {
+      assert.equal(digest, replay.digest, 'Replay request shape differs');
+      return streamFrames({ frames: [{ data: replayFrame({ text: replay.stream, body, fixtureOrigin: config.fixtureOrigin }) }], signal });
+    }
+    if (turn.waitFor) await until({ label: 'fixture worker evidence', check: () => {
+      signal.throwIfAborted();
+      return query({ db: files.db, sql: turn.waitFor }).length;
+    } });
+    const values = JSON.parse(readFileSync(join(dirname(files.config), 'e2e-values.json'), 'utf8'));
+    const lastUser = body.messages.findLast(message => message.role === 'user');
+    const prompt = Array.isArray(lastUser?.content) ? lastUser.content[0]?.text : lastUser?.content;
+    assert(typeof prompt === 'string' && prompt.startsWith(values.prompt), 'Model request omitted the active Studio prompt');
+    return streamFrames({ frames: scriptedFrames({ turn, body, index, config: { ...config, values } }), signal, release });
+  }
+  return {
+    deadline({ timeoutMs }) { return { signal: AbortSignal.timeout(timeoutMs), dispose() {} }; },
+    async send(input) {
+      if (input.url !== endpoint) throw fault({ message: 'Model endpoint guard refused the request' });
+      const body = z.object({ messages: z.array(z.json()).optional(), contents: z.array(z.json()).optional() })
+        .passthrough().parse(JSON.parse(input.body));
+      const digest = requestDigest({ body });
+      if (config.live) return live({ input, body, digest });
+      try { return await scripted({ body, digest, signal: input.signal }); }
+      catch { throw fault({ message: 'Scripted model request, turn or result reference did not match', kind: 'script' }); }
+    },
+  };
+}
+
+export async function awaitRelease({ file, signal, exists }) {
+  const until = performance.now() + 45_000;
+  while (performance.now() < until) {
+    if (exists(file)) return;
+    await pause(50, undefined, { signal });
+  }
+  throw new Error('Fixture stream was never released');
+}

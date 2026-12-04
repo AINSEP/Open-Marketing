@@ -1,0 +1,18 @@
+{
+  "id": "08",
+  "why": "The sidebar brand mark and decoded favicon use the Open Marketing artwork.",
+  "guards": "[FIXED c9d4e8301, owner hasn't seen it] App icon: Dock, DMG, favicon, sidebar.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "branding"
+    }
+  ],
+  "modelTurns": [],
+  "expect": {}
+}

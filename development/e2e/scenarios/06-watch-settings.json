@@ -1,0 +1,18 @@
+{
+  "id": "06",
+  "why": "The Jini watch preference is selectable and survives reload.",
+  "guards": "[FIXED 3b2d533de, owner hasn't seen it: stale app] Raw \"Auto\" watch-mode select. Now in Jini ChatSettingsDialog.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "watch"
+    }
+  ],
+  "modelTurns": [],
+  "expect": {}
+}

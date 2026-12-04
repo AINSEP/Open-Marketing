@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { access, readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { prompt } from './chat.mjs';
+import { desktopLifecycle } from './desktop.mjs';
+import { until } from './environment.mjs';
+import { assertCalls, matches, query, runRecords } from './evidence.mjs';
+import { png } from './fixtures/sites.mjs';
+import { substitute } from './model.mjs';
+import { catalog, ownerHandoff, ownerTool, watch, apiKeys, branding, chromeWitness } from './journeys.mjs';
+
+const text = z.string().min(1).max(4096);
+const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
+  handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
+const action = z.discriminatedUnion('do', [
+  z.object({ do: z.literal('prompt'), text, reply: text.optional(), facts: z.array(text).optional(), cards: z.array(z.json()).optional(),
+    midstream: z.object({ first: text, layout: z.boolean().optional(), reload: z.boolean().optional() }).optional() }),
+  z.object({ do: z.literal('click'), target: selector }),
+  z.object({ do: z.literal('visible'), target: selector }),
+  z.object({ do: z.literal('decodeImage'), target: selector }),
+  z.object({ do: z.literal('checked'), target: selector, value: z.boolean() }),
+  z.object({ do: z.literal('fill'), target: selector, value: text }),
+  z.object({ do: z.literal('select'), target: selector, value: text }),
+  z.object({ do: z.literal('reload') }),
+  z.object({ do: z.literal('restart') }),
+  z.object({ do: z.literal('value'), target: selector, value: text }),
+  z.object({ do: z.literal('upload'), target: selector, name: text }),
+  z.object({ do: z.literal('fixtureUpload'), save: text }),
+  z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
+  z.object({ do: z.literal('tool'), name: text, input: z.json(), save: text.optional() }),
+  z.object({ do: z.literal('catalog') }),
+  z.object({ do: z.literal('watch') }),
+  z.object({ do: z.literal('keys') }),
+  z.object({ do: z.literal('branding') }),
+  z.object({ do: z.literal('desktopLifecycle') }),
+  z.object({ do: z.literal('handoff'), path: z.enum(['/sign-in', '/captcha']) }),
+  z.object({ do: z.literal('chrome') }),
+]);
+
+const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })).max(8).optional(),
+  text: z.array(text).max(20).optional(), hold: z.boolean().optional(), unpriced: z.boolean().optional(), after: text.optional(), waitFor: text.optional() });
+const list = z.array(text).max(40).default([]);
+const scenario = z.object({
+  id: z.string().regex(/^\d\d$/), why: text, guards: text, knownRed: text.optional(),
+  surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
+  seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
+  expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
+    cards: z.number().int().nonnegative().default(0), db: z.array(z.object({ sql: text, params: z.array(z.json()).optional(),
+      rows: z.array(z.json()) })).max(15).default([]),
+    guidance: list, companion: z.boolean().optional(), ui: z.array(selector).max(20).default([]), traffic: list, reopenReply: z.boolean().optional() }),
+}).strict();
+
+export async function loadScenarios({ directory }) {
+  const names = (await readdir(directory)).filter(name => name.endsWith('.json')).sort();
+  const loaded = await Promise.all(names.map(async name => scenario.parse(JSON.parse(await readFile(join(directory, name), 'utf8')))));
+  assert.equal(new Set(loaded.map(entry => entry.id)).size, loaded.length, 'Duplicate scenario ID');
+  return loaded;
+}
+
+function locate({ page, target }) {
+  const within = target.within ? page.locator(target.within) : page;
+  if (target.role) return within.getByRole(target.role, { name: target.name, exact: true });
+  if (target.label) return within.getByLabel(target.label, { exact: true });
+  if (target.text) return within.getByText(target.text, { exact: true });
+  if (target.handle) return within.locator('[data-agent-element=' + JSON.stringify(target.handle) + ']');
+  assert(target.css, 'Missing accessible selector or DOM attribute');
+  return within.locator(target.css);
+}
+
+function valueOf({ ctx, key }) {
+  const [first, ...tail] = key.split('.');
+  const value = tail.reduce((entry, prop) => entry?.[prop], ctx.values[first]);
+  assert(value !== undefined, 'Missing scenario value ' + key);
+  return value;
+}
+
+export async function perform({ ctx, step: raw }) {
+  const step = substitute({ value: raw, lookup: key => valueOf({ ctx, key }) });
+  const page = ctx.session.page;
+  const target = step.target && locate({ page, target: step.target });
+  switch (step.do) {
+    case 'prompt': return prompt({ ctx, step });
+    case 'click': return target.click();
+    case 'visible': return target.waitFor();
+    case 'decodeImage': return target.evaluate(async image => { await image.decode(); });
+    case 'checked': return until({ check: async () => (await target.getAttribute('aria-checked')) === String(step.value), label: 'toggle state' });
+    case 'fill': return target.fill(step.value);
+    case 'select': return target.selectOption(step.value);
+    case 'reload': return page.reload();
+    case 'restart': return restart({ ctx });
+    case 'value': return until({ check: async () => await target.inputValue() === step.value, label: 'saved form value' });
+    case 'upload': return target.setInputFiles({ name: step.name, mimeType: 'image/png', buffer: png });
+    case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=e2e-draft.png', body: png }); return;
+    case 'api': return apiStep({ ctx, step });
+    case 'tool': return ownerTool({ ctx, step });
+    case 'catalog': return catalog({ ctx });
+    case 'watch': return watch({ page });
+    case 'keys': return apiKeys({ ctx });
+    case 'branding': return branding({ page });
+    case 'desktopLifecycle': ctx.session = await desktopLifecycle({ session: ctx.session, launch: ctx.launch }); return;
+    case 'handoff': return ownerHandoff({ ctx, path: step.path });
+    case 'chrome': return chromeWitness({ ctx });
+    default: throw new Error('Unknown scenario action');
+  }
+}
+
+async function restart({ ctx }) {
+  await ctx.session.close();
+  ctx.session = undefined;
+  ctx.session = await ctx.launch();
+  await studioLandmark(ctx.session);
+}
+
+async function apiStep({ ctx, step }) {
+  const output = await ctx.api({ path: step.path, body: step.body });
+  if (step.expect !== undefined) assert(matches({ value: output, expected: step.expect }), 'Owner API state differs at ' + step.path);
+  if (step.save) ctx.values[step.save] = output;
+}
+
+export async function executeScenario({ ctx }) {
+  for (const step of ctx.scenario.seed) await perform({ ctx, step });
+  await ctx.configureModel();
+  for (const step of ctx.scenario.steps) await perform({ ctx, step });
+  await verify({ ctx });
+}
+
+async function verify({ ctx }) {
+  const { expect } = ctx.scenario;
+  const runs = runRecords({ db: ctx.files.db });
+  const calls = runs.flatMap(run => run.calls);
+  assertCalls({ calls, expected: substitute({ value: expect.calls, lookup: key => valueOf({ ctx, key }) }) });
+  await verifyGuidance({ ctx, runs, expect });
+  assert(!calls.some(call => expect.forbiddenCalls.includes(call.name)), 'Forbidden agent tool was requested');
+  assert.equal(runs.flatMap(run => run.cards).length, expect.cards, 'Unexpected scenario approval count');
+  assert(runs.every(run => run.status === 'completed' && run.engine === 'daemon' && run.recoveries === 0),
+    'Run did not complete through the real daemon on its original attempt');
+  for (const item of expect.db) await dbExpectation({ ctx, item });
+  for (const target of expect.ui) await locate({ page: ctx.session.page, target }).waitFor();
+  for (const path of expect.traffic)
+    assert(ctx.sites.contacts.some(contact => contact.path === path && !contact.refused), 'Fixture request missing for ' + path);
+}
+
+async function verifyGuidance({ ctx, runs, expect }) {
+  const guidance = new Set(runs.flatMap(run => run.guidance));
+  for (const plugin of expect.guidance) assert(guidance.has(plugin), 'Run did not select ' + plugin);
+  if (expect.companion === undefined) return;
+  const companion = await access(join(ctx.state, 'e2e-ainsep.log')).then(() => true, () => false);
+  assert.equal(companion, expect.companion, 'AINSEP companion launch differs from expectation');
+}
+
+async function dbExpectation({ ctx, item }) {
+  const params = substitute({ value: item.params ?? [], lookup: key => valueOf({ ctx, key }) });
+  await until({ label: 'read-only SQLite projection', check: () => matches({
+    value: query({ db: ctx.files.db, sql: item.sql, params }), expected: item.rows,
+  }) });
+}
+
+export async function studioLandmark({ page }) {
+  page.setDefaultTimeout(15_000);
+  await page.getByRole('navigation', { name: 'Features' }).waitFor();
+}
+

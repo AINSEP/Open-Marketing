@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { until } from './environment.mjs';
+import { matches, query, runRecords } from './evidence.mjs';
+
+const reply = '[data-agent-label="A reply from the assistant"]';
+const draft = '[data-agent-label="Message draft"]';
+
+export async function openChat({ page }) {
+  if (!(await page.locator(draft).isVisible()))
+    await page.locator('[data-agent-element="chat-dock-toggle"]').click();
+  await page.locator(draft).waitFor();
+}
+
+async function send({ page, prompt }) {
+  await openChat({ page });
+  await page.locator(draft).fill(prompt);
+  const receipt = page.waitForResponse(response => response.request().method() === 'POST' &&
+    new URL(response.url()).pathname === '/api/runs');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const response = await receipt;
+  const outcome = await response.json();
+  assert(outcome.ok && typeof outcome.value.runId === 'string', 'Studio did not accept the chat prompt');
+  return outcome.value.runId;
+}
+
+async function reviewCard({ ctx, card, expected }) {
+  const path = '/api/safety/approvals/' + encodeURIComponent(card.cardId);
+  const current = await ctx.api({ path });
+  const before = query({ db: ctx.files.db, sql: 'SELECT status FROM safety_confirmations WHERE card_id=?', params: [card.cardId] });
+  assert.equal(before.length, 1, 'Exact card has no durable confirmation');
+  assert.equal(current.operationId, card.operationId, 'Owner card does not match the run operation');
+  assert.equal(current.argumentsDigest, card.argumentsDigest, 'Owner card digest differs from the event');
+  // Always cancel through the visible owner interaction. No test can answer Allow.
+  const cancel = ctx.session.page.getByRole('button', { name: 'Cancel', exact: true });
+  await cancel.click({ timeout: 15_000 });
+  if (expected) {
+    assert(matches({ value: card, expected }), 'Card arguments or classification differ');
+    assert.deepEqual([...card.allowedChoices].sort(), ['allow', 'cancel'], 'Expected exact Allow/Cancel choices');
+  }
+}
+
+async function observeRun({ ctx, runId, allowCards }) {
+  const handled = new Set();
+  return until({ label: 'chat terminal state', timeout: ctx.live ? 300_000 : 60_000, async check() {
+    const run = runRecords({ db: ctx.files.db }).find(row => row.id === runId);
+    for (const card of run?.cards ?? []) {
+      if (handled.has(card.cardId)) continue;
+      await reviewCard({ ctx, card, expected: allowCards[handled.size] });
+      handled.add(card.cardId);
+    }
+    return run?.status !== 'running' && run;
+  } });
+}
+
+export async function prompt({ ctx, step }) {
+  const { page } = ctx.session;
+  const previous = await page.locator(reply).count();
+  await writeFile(join(ctx.state, 'e2e-values.json'), JSON.stringify({ ...ctx.values, prompt: step.text }), { mode: 0o600 });
+  const runId = await send({ page, prompt: step.text });
+  if (step.midstream) await holdStream({ ctx, step, runId, previous });
+  const run = await observeRun({ ctx, runId, allowCards: step.cards ?? [] });
+  assert.equal(run.status, 'completed', 'Chat run did not complete');
+  assert.equal(run.cards.length, step.cards?.length ?? 0, 'Unexpected chat approval count');
+  for (const card of run.cards) assertCancelled({ ctx, run, card });
+  for (const pattern of ctx.scenario.expect.forbidText) {
+    if (RegExp(pattern, 'i').test(run.text))
+      throw Object.assign(new Error('Assistant asked for discoverable information (' + pattern + ')'), { unwantedQuestion: true });
+  }
+  await verifyReplyFacts({ page, run, facts: step.facts ?? [] });
+  if (step.reply) await singleReply({ page, text: step.reply, previous, ctx });
+  return run;
+}
+
+function assertCancelled({ ctx, run, card }) {
+  assert(run.calls.some(call => call.operationId === card.operationId &&
+    call.receipt?.card_id === card.cardId && call.receipt.status === 'cancelled'),
+  'Exact card has no canceled run-scoped operation receipt');
+  assert(run.events.some(event => matches({ value: event.payload, expected: {
+    type: 'confirmation_resolved', cardId: card.cardId, operationId: card.operationId, status: 'cancelled',
+  } })), 'Run did not observe the canceled card');
+}
+
+async function verifyReplyFacts({ page, run, facts }) {
+  for (const fact of facts) {
+    assert(run.text.includes(fact), 'Persisted reply omitted fixture fact ' + fact);
+    await page.locator(reply).last().filter({ hasText: fact }).waitFor();
+  }
+}
+
+async function holdStream({ ctx, step, runId, previous }) {
+  const { page } = ctx.session;
+  await page.locator(reply).filter({ hasText: step.midstream.first }).waitFor();
+  assert.equal(await page.locator(reply).count(), previous + 1, 'Streaming reply was duplicated before reload');
+  const current = runRecords({ db: ctx.files.db }).find(row => row.id === runId);
+  assert.equal(current?.status, 'running', 'Expected the same run still streaming');
+  if (step.midstream.layout) await dockBounds({ page });
+  if (step.midstream.reload) {
+    await page.reload();
+    await openChat({ page });
+    await page.locator(reply).filter({ hasText: step.midstream.first }).waitFor();
+    assert.equal(runRecords({ db: ctx.files.db }).find(row => row.id === runId)?.status, 'running',
+      'Expected reattachment while the same run was active');
+  }
+  await writeFile(join(ctx.state, 'e2e-release'), 'release\n', { mode: 0o600 });
+}
+
+async function singleReply({ page, text, previous, ctx }) {
+  await page.locator(reply).filter({ hasText: text }).waitFor();
+  assert.equal(await page.locator(reply).count(), previous + 1, 'Prompt rendered duplicate assistant replies');
+  if (ctx.scenario.expect.reopenReply) {
+    await page.reload();
+    await openChat({ page });
+    await page.locator(reply).filter({ hasText: text }).waitFor();
+    assert.equal(await page.locator(reply).count(), previous + 1, 'Reload rendered duplicate assistant replies');
+  }
+}
+
+function overlaps({ left, right }) {
+  return left.x < right.x + right.width && right.x < left.x + left.width &&
+    left.y < right.y + right.height && right.y < left.y + left.height;
+}
+
+async function dockBounds({ page }) {
+  const dock = page.locator('#om-chat');
+  const els = [dock.getByRole('heading', { level: 2 }).first(), dock.locator('[data-chat-addons]'),
+    dock.getByText(/Cost unknown.*Partial total/)];
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: width === 1024 ? 768 : 900 });
+    const outer = await dock.boundingBox();
+    const [title, chip, cost] = await Promise.all(els.map(element => element.boundingBox()));
+    assert(outer && title && chip && cost, 'Dock title, plugin chip and cost must all be visible');
+    assert([title, chip, cost].every(box => box.x >= outer.x - 1 && box.x + box.width <= outer.x + outer.width + 1),
+      'Dock title, plugin chip or cost overflows');
+    assert(!overlaps({ left: title, right: chip }) && !overlaps({ left: title, right: cost }) &&
+      !overlaps({ left: chip, right: cost }), 'Dock title, plugin chip and cost overlap');
+  }
+}

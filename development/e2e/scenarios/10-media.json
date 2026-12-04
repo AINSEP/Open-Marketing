@@ -1,0 +1,122 @@
+{
+  "id": "10",
+  "why": "A fixture upload produces one persisted media item that Studio and chat can both find.",
+  "guards": "A fixture upload produces one persisted media item that Studio and chat can both find.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": "web",
+  "seed": [],
+  "steps": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Media"
+      }
+    },
+    {
+      "do": "upload",
+      "target": {
+        "handle": "media-upload"
+      },
+      "name": "e2e-logo.png"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "button",
+        "name": "View e2e-logo"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "button",
+        "name": "View e2e-logo"
+      }
+    },
+    {
+      "do": "decodeImage",
+      "target": {
+        "within": "[data-agent-media-preview]",
+        "css": "img"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Find my uploaded e2e-logo image in Media. Just look it up."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_list",
+            "operationId": "e2e-10-media",
+            "input": {
+              "query": "e2e-logo"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "I found the uploaded e2e-logo."
+      ],
+      "after": "om_media_list"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "record": {
+                  "originalFilename": "e2e-logo.png"
+                },
+                "blob": {
+                  "sha256": "{{imageDigest}}"
+                }
+              }
+            ]
+          }
+        },
+        "name": "om_media_list",
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS count FROM server_media_record WHERE kind='media' AND json_extract(payload,'$.originalFilename')='e2e-logo.png'",
+        "rows": [
+          {
+            "count": 1
+          }
+        ]
+      }
+    ],
+    "forbiddenCalls": [
+      "om_media_import",
+      "om_creative_generate"
+    ],
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ]
+  }
+}

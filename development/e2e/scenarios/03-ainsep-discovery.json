@@ -1,0 +1,112 @@
+{
+  "id": "03",
+  "why": "AINSEP auto-detects the installed companion and lists only its shared fixture tab.",
+  "guards": "[IN PROGRESS: defaults-on job] ainsep-browser asked the owner to type the path to ainsep.mjs. OM must auto-detect it.",
+  "surfaces": [
+    "desktop"
+  ],
+  "live": "desktop",
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Use AINSEP to list my shared tabs."
+    },
+    {
+      "do": "api",
+      "path": "/api/browser/state",
+      "expect": {
+        "settings": {
+          "backendPluginId": "ainsep-browser"
+        }
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_settings",
+            "operationId": "e2e-03-select",
+            "input": {
+              "op": "set_backend",
+              "backendPluginId": "ainsep-browser"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_tabs",
+            "operationId": "e2e-03-list",
+            "input": {
+              "op": "list"
+            }
+          }
+        }
+      ],
+      "after": "om_browser_settings"
+    },
+    {
+      "text": [
+        "fixture-shared"
+      ],
+      "after": "om_browser_tabs"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed"
+        },
+        "name": "om_browser_settings",
+        "input": {
+          "op": "set_backend",
+          "backendPluginId": "ainsep-browser"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "tabs": [
+              {
+                "tabId": "1",
+                "url": "{{fixture}}/fixture-shared"
+              }
+            ]
+          }
+        },
+        "name": "om_browser_tabs",
+        "input": {
+          "op": "list"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_browser_act",
+      "om_browser_commit"
+    ],
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ],
+    "companion": true
+  },
+  "knownRed": "[IN PROGRESS: defaults-on job] ainsep-browser asked the owner to type the path to ainsep.mjs. OM must auto-detect it."
+}
