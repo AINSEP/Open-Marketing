@@ -133,20 +133,14 @@ function runReadable(required: { deps: Dependencies; grant: RunGrantMetadata; ro
 async function prepareRun(required: { deps: Dependencies; context: CallContext; requestedConversationId?: string }): Promise<Outcome<{ conversationId: string; modelContext: AssistantContext }>> {
  const { deps, context, requestedConversationId } = required;
 
-   const settings = await deps.conversations.settings({ context });
-   if (!settings.ok) return settings;
-   if (!settings.value.ready) {
-    const selected = settings.value.settings;
-    const pending = settings.value.runtimes?.find(item => item.runtimeId === selected.runtimeId && item.provider === selected.provider)?.discoveryPending;
-    return { ok: false, error: { code: 'conflict', retryable: pending === true, message: pending
-     ? 'Checking local CLI availability and sign-in status. Try again in a moment.' : 'Selected runtime is not ready. Review its availability and sign-in status in the picker.' } };
-   }
+   const configuration = await deps.conversations.runConfiguration({ context });
+   if (!configuration.ok) return configuration;
    const conversation = requestedConversationId ? await deps.conversations.store({ context }).get({ id: requestedConversationId }) : null;
    if (requestedConversationId && !conversation) return localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
    const created = conversation ? { ok: true as const, value: { conversationId: conversation.id } } : await deps.conversations.create({ context });
    if (!created.ok) return created;
    const conversationId = created.value.conversationId;
-   const contextResult = await deps.conversations.modelContext({ context, conversationId, settings: settings.value.settings });
+   const contextResult = await deps.conversations.modelContext({ context, conversationId, settings: configuration.value.settings }, { configuration: configuration.value });
    if (!contextResult.ok) return contextResult;
    return { ok: true, value: { conversationId, modelContext: contextResult.value } };
 }

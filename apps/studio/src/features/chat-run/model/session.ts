@@ -28,6 +28,7 @@ export interface ChatState {
   readonly cancellationNotice?: string;
   /** The notice Jini already shows in the transcript, so other surfaces do not repeat it. */
   readonly transcriptNotice?: string;
+  readonly unconfirmedMessage?: ChatMessage;
   readonly secureNotice?: string;
   readonly secureNoticeVars?: Record<string, string>;
   /** The notice is a refusal: the message was not sent and the draft stays. */
@@ -79,6 +80,7 @@ function isActive(required: { status: ChatState["status"] }): boolean { return [
 /** The agent run has ended, but a tool call or queued job from it may already have reached a vendor. */
 const runStoppedNotice = 'This run stopped before it finished. Anything it already started may still have gone through, so check Activity before you send a message to try again.';
 const unconfirmedStartNotice = "We couldn't confirm your message. Check saved chat before sending again.";
+const startingNotice = 'Still starting… Checking saved chat for your message.';
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
 function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
@@ -458,14 +460,14 @@ export function createChatSession(required: Dependencies): ChatSession {
     return disposed || input.signal?.aborted === true || isActive({ status: state.status });
   }
   /** Acceptance ends at the receipt or the saved turn; the existing consumer owns the subscription. */
-  async function start(input: { text: string; watchText?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> {
+  async function start(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> {
     if (disposed) return null;
     if (!isActive({ status: state.status })) supersedeNavigation();
     clearRefusal();
     if (mayHoldToken({ text: input.text })) {
       const secured = await secureMessage({ text: input.text });
       if (!secured.ok) return null;
-      input = { ...input, text: secured.value.text };
+      input = { ...input, text: secured.value.text, watchText: secured.value.text };
     }
     // A send right after a model change waits for the save, so it runs on the chosen model.
     if (!(await settingsSettled()) || sendBlocked(input)) return null;
@@ -473,7 +475,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (settingsSave && !await settingsSettled()) return null;
     return startMessage(input);
   }
-  function startMessage(input: { text: string; watchText?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> | null {
+  function startMessage(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> | null {
     if (sendBlocked(input)) return null;
     const text = input.text || (input.attachments?.length ? 'Please review the attached files.' : '');
     const message = prepareMessage({ text: redactChatText({ text }).text, id: required.runtime.ids.next({}) });
@@ -481,35 +483,44 @@ export function createChatSession(required: Dependencies): ChatSession {
     display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
     historyController?.abort(); frontendRun = null;
     frontendCardIds.clear();
-    update({ messages: mergeMessage({ messages: state.messages, message: { ...message.value, attachments: input.attachments } }), mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…" });
+    const sent = { ...message.value, attachments: input.attachments };
+    const unconfirmedMessage = input.displayId ? { ...sent, id: input.displayId, text: redactChatText({ text: input.watchText ?? text }).text } : undefined;
+    update({ messages: mergeMessage({ messages: state.messages, message: sent }), unconfirmedMessage,
+      transcriptNotice: undefined, mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…" });
     return requestStart({ message: message.value, attachments: input.attachments }, { watchText: input.watchText ?? text });
   }
   async function requestStart(input: { message: ChatMessage; attachments?: ChatAttachmentRef[] }, options: { watchText: string }): Promise<ActiveRun | null> {
     const controller = required.runtime.abort(); pendingController = controller;
     const deadline = required.runtime.abort();
     const signal = controller.signal;
-    const timedOut = Promise.withResolvers<undefined>();
-    pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { timedOut.resolve(undefined); deadline.abort(); } });
+    const postSignal = AbortSignal.any([signal, deadline.signal]);
+    const interrupted = Promise.withResolvers<undefined>();
+    const interrupt = (): void => interrupted.resolve(undefined);
+    postSignal.addEventListener('abort', interrupt, { once: true });
+    pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => deadline.abort() });
     const frontendSessionId = required.frontendSessionId?.();
     const conversationId = state.conversationId ?? undefined;
     const known = new Set(state.conversations.map(row => row.conversationId));
-    const result = await Promise.race([timedOut.promise, required.api.start({ ...input, ...required.watchTurn?.({ text: options.watchText }), conversationId, frontendSessionId,
-      frontendBindToken: required.frontendBindToken?.(), excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: AbortSignal.any([signal, deadline.signal]) })]);
+    const result = await Promise.race([interrupted.promise, required.api.start({ ...input, ...required.watchTurn?.({ text: options.watchText }), conversationId, frontendSessionId,
+      frontendBindToken: required.frontendBindToken?.(), excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: postSignal }).catch(() => undefined)]);
+    postSignal.removeEventListener('abort', interrupt);
     if (signal.aborted) return null;
     required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
     const receipt = result && !result.acceptanceUnknown && (!result.ok || validReceipt(result.value))
       ? result : await recoverStart({ messageId: input.message.id, conversationId, known, signal });
-    return acceptStartReceipt({ result: receipt, controller, frontendSessionId });
+    const run = acceptStartReceipt({ result: receipt, controller, frontendSessionId });
+    if (run || (!signal.aborted && !receipt.ok && receipt.error.message !== unconfirmedStartNotice)) update({ unconfirmedMessage: undefined });
+    return run;
   }
   /** Re-read history for the original send. The same request is never posted twice here. */
   async function recoverStart(input: { messageId: string; conversationId?: string; known: ReadonlySet<string>; signal: AbortSignal }): Promise<Outcome<StudioRun>> {
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([input.signal, deadline.signal]);
     const timer = required.runtime.timers.schedule({ delayMs: 45000, callback: () => deadline.abort() });
-    update({ notice: 'Sending… Checking saved chat for your message.', secureNotice: 'Sending… Checking saved chat for your message.' });
+    update({ notice: startingNotice, secureNotice: startingNotice });
     try {
       while (!signal.aborted) {
-        const recovered = await findAcceptedStart({ ...input, signal });
+        const recovered = await findAcceptedStart({ ...input, signal }).catch(() => undefined);
         if (recovered && !signal.aborted) return { ok: true, value: recovered };
         await required.runtime.timers.wait({ delayMs: 3000, signal });
       }
@@ -558,7 +569,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     if (!saved) { update({ notice: 'Conversation could not be safely loaded.' }); return; }
     const cached = state.activeConversation?.conversationId === input.conversationId ? state.activeConversation : state.conversations.find(row => row.conversationId === input.conversationId);
-    update({ transcriptVersion: state.transcriptVersion + 1, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null,
+    update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null,
       notice: saved.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
   }
   /** Validate the acknowledged receipt before admitting observation or scheduling expiry. */
@@ -615,7 +626,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       const plugins = z.array(z.string().max(400)).max(100).safeParse(input.context?.pluginInstructions ?? []);
       if (!plugins.success) throw new Error('Invalid add-on selection.');
       const prefix = plugins.data.length ? 'Use these enabled add-ons when relevant: ' + plugins.data.join(', ') + '. This selection grants no authority.\n\n' : '';
-      const run = await start({ text: prefix + (message?.content ?? ''), watchText: message?.content, attachments: attachments.data, signal: input.signal });
+      const run = await start({ text: prefix + (message?.content ?? ''), watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal });
       if (!run) {
         if (state.notice === unconfirmedStartNotice) update({ transcriptNotice: state.notice });
         throw new Error(isActive({ status: state.status }) ? 'A reply is still running.' : state.notice);
@@ -664,7 +675,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (input.runId !== (active?.receipt.runId ?? frontendRun?.runId)) return;
       // Jini only shows a cancelled run's reason from this event; a failed run gets it through onError.
       if (input.status === 'cancelled') emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
-      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable', notice: runStoppedNotice });
+      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable', notice: runStoppedNotice, secureNotice: undefined });
       finishDisplay();
     },
     receiveSurface(input) {
@@ -721,14 +732,14 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (disposed || isActive({ status: state.status })) return;
       const result = await required.api.deleteConversation?.(input);
       if (!result?.ok) { update({ notice: 'Chat deletion failed. Try again.', secureNotice: 'Chat deletion failed. Try again.' }); throw new Error('Chat deletion failed. Try again.'); }
-      if (state.conversationId === input.conversationId) update({ transcriptVersion: state.transcriptVersion + 1, conversationId: null, activeConversation: null, messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', notice: 'Chat deleted.' });
+      if (state.conversationId === input.conversationId) update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', notice: 'Chat deleted.' });
       await refresh();
     },
     async newConversation() {
       if (disposed || isActive({ status: state.status })) return;
       supersedeNavigation();
       historyController?.abort();
-      update({ transcriptVersion: state.transcriptVersion + 1, conversationId: null, activeConversation: null, mcpSurfaces: [], surfaces: [], messages: [], cards: [], tools: [], status: 'idle', mode: null, notice: 'New conversation.' });
+      update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, mcpSurfaces: [], surfaces: [], messages: [], cards: [], tools: [], status: 'idle', mode: null, notice: 'New conversation.' });
     },
     /** Queue explicit choices behind the default, and effort changes behind the selected model. */
     async selectRuntime(input, { ifUnset } = {}) {
@@ -751,13 +762,13 @@ export function createChatSession(required: Dependencies): ChatSession {
       const parsed = parseStudioSnapshot(input);
       if (!parsed.ok) { update({ notice: "Studio snapshot rejected.", status: "unavailable" }); return; }
       sample = parsed.value.mode === 'sample';
-      update({ transcriptVersion: state.transcriptVersion + 1, messages: parsed.value.messages, cards: parsed.value.cards, notice: parsed.value.mode === "sample" ? "Sample conversation · agent runtime is not connected." : "Ready" });
+      update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, messages: parsed.value.messages, cards: parsed.value.cards, notice: parsed.value.mode === "sample" ? "Sample conversation · agent runtime is not connected." : "Ready" });
     },
     async send(input) { const run = await start(input); if (run) await consumeSafely({ run }); },
     async cancel() {
       const runId = selectedRunId();
       if (runId) { await requestStop({ runId }); return; }
-      if (state.status === 'starting') update({ ...clearLocalRun(), status: 'cancelled', notice: 'Local request cancelled.' });
+      if (state.status === 'starting') update({ ...clearLocalRun(), status: 'cancelled', notice: 'Local request cancelled.', secureNotice: undefined });
     },
     dispose() { lifetime.abort(); display?.release(); historyController?.abort(); historyListController?.abort(); settingsController?.abort(); clearPending(); clearRun(); frontendRun = null; frontendCardIds.clear(); disposed = true; listeners.clear(); },
   };

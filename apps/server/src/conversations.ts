@@ -8,13 +8,15 @@ import { assistantContextSchema, assistantSettingsSchema, conversationListSchema
 import type { AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
-import { readModelProviders, selectedModel } from './model-providers.js';
+import { readModelProviders, readProvider, selectedModel } from './model-providers.js';
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
+import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-discovery.js';
 import { readUsage } from './model-usage.js';
 import { readOwnerLanguage } from './owner-language.js';
 import { localFailure } from './composition/local-auth.js';
 
 type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
+type RunConfiguration = Pick<AssistantContext, 'settings' | 'protocol' | 'cliLaunch'>;
 
 /** Scoped history and assistant preferences shared by the owner routes and tool catalog. */
 export interface Conversations {
@@ -28,7 +30,8 @@ export interface Conversations {
  cliLaunches?(required: { context: CallContext }): Promise<Outcome<import('@open-marketing/contracts').CliLaunchAudit[]>>;
  settings(required: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
  setSettings(required: { context: CallContext; settings: AssistantSettings; ifUnset?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
- modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }): Promise<Outcome<AssistantContext>>;
+ runConfiguration(required: { context: CallContext }): Promise<Outcome<RunConfiguration>>;
+ modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration: RunConfiguration }): Promise<Outcome<AssistantContext>>;
 }
 interface Dependencies { cliInventory?: CliInventoryReader; stores(required: Parameters<ChatStoreFactory>[0]): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
@@ -73,14 +76,16 @@ export async function conversationBoundary<T>(required: { context: CallContext; 
 export function createConversations(required: Dependencies): Conversations {
  const store = (input: { context: CallContext }): ConversationStore => required.stores({ scope: { scopeId: input.context.scope.workspaceId, ownerKind: 'user', ownerId: input.context.scope.ownerId } });
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
- async function settings(input: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>> {
+ function settings(input: { context: CallContext; refresh?: boolean }, options?: { choices: ReturnType<typeof readChoices> }): Promise<Outcome<AssistantSettingsStatus>> {
   return boundary({ ...input, operation: 'assistant.settings.read', work: async () => {
-   const rows = await required.db.query({ text: 'SELECT settings_json FROM om_assistant_settings WHERE owner_id=$1 AND workspace_id=$2', values: [input.context.scope.ownerId, input.context.scope.workspaceId] });
-   const value = rows.rows[0]?.settings_json;
-   const parsed = parseBoundary({ schema: assistantSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
+   const [parsed, choices] = await Promise.all([readStoredSettings({ ...input, db: required.db }), options?.choices ?? readChoices(input)]);
    if (!parsed.ok) return parsed;
-   return readiness({ context: input.context, settings: parsed.value, integrations: required.integrations, addons: required.addons, cliInventory: required.cliInventory, refresh: input.refresh });
+   return readiness({ settings: parsed.value, ...choices });
   } });
+ }
+ function readChoices(input: { context: CallContext; refresh?: boolean }) {
+  const discovery = discoverAgentPlugins({ context: input.context, readers: required.addons });
+  return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory });
  }
  return { store, settings,
   async cliLaunches() {
@@ -130,28 +135,18 @@ export function createConversations(required: Dependencies): Conversations {
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
    const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
    if (!parsed.ok) return parsed;
-   if (parsed.value.mode === 'cli') {
-    const catalog = await readCliRuntimes({ context: input.context, addons: required.addons, inventory: required.cliInventory });
-    const selection = selectedCli({ settings: parsed.value, catalog });
-    if (!selection.ok) return selection;
-   }
-   if (parsed.value.mode === 'model') {
-    const providers = await readModelProviders({ context: input.context, addons: required.addons });
-    if (!providers.ok) return providers;
-    const selection = selectedModel({ settings: parsed.value, providers: providers.value });
-    if (!selection.ok) return selection;
-   }
+   const choices = readChoices(input);
+   const selection = validateSelection({ settings: parsed.value, ...await choices });
+   if (!selection.ok) return selection;
    const onConflict = input.ifUnset ? 'DO NOTHING' : 'DO UPDATE SET settings_json=excluded.settings_json';
    await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify(parsed.value)] });
-   return settings(input);
+   return settings(input, { choices });
   } }),
-  modelContext: input => boundary({ ...input, operation: 'assistant.context', work: async () => {
-   const settings = input.settings;
-   const cli = await contextCli({ ...input, addons: required.addons, inventory: required.cliInventory });
-   if (!cli.ok) return cli;
-   const protocol = await contextProtocol({ ...input, addons: required.addons });
-   if (!protocol.ok) return protocol;
+  runConfiguration: input => boundary({ ...input, operation: 'assistant.run.configuration', work: () => runConfiguration({ ...input, deps: required }) }),
+  modelContext: (input, options) => boundary({ ...input, operation: 'assistant.context', work: async () => {
+   const configuration = options ? { ok: true as const, value: options.configuration } : await contextConfiguration({ ...input, deps: required });
+   if (!configuration.ok) return configuration;
    const owned = store(input);
    if (!await owned.get({ id: input.conversationId })) return localFailure({ code: 'forbidden', message: 'Conversation unavailable' });
    // Jini's history reader returns the tail when fromPosition is omitted; omit the current queued turn.
@@ -161,18 +156,35 @@ export function createConversations(required: Dependencies): Conversations {
     .slice(-40).map(message => ({ id: message.id, role: message.role, text: message.content }));
    const locale = await readOwnerLanguage({ db: required.db, scope: input.context.scope });
    if (!locale.ok) return locale;
-   return parseBoundary({ schema: assistantContextSchema, input: { settings, ...(cli.value ? { cliLaunch: cli.value } : {}),
-    protocol: protocol.value, messages, locale: locale.value } });
+   return parseBoundary({ schema: assistantContextSchema, input: { ...configuration.value, messages, locale: locale.value } });
   } }),
  };
 }
-/** Choices come from current declarations; readiness freezes identity once without decrypting keys. */
-async function readiness(required: { context: CallContext; settings: AssistantSettings; integrations: Pick<Integrations, 'list'>; addons?: Dependencies['addons']; cliInventory?: CliInventoryReader; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>> {
+async function readStoredSettings(required: { context: CallContext; db: CampaignSqlPort }): Promise<Outcome<AssistantSettings>> {
+ const { ownerId, workspaceId } = required.context.scope;
+ const rows = await required.db.query({ text: 'SELECT settings_json FROM om_assistant_settings WHERE owner_id=$1 AND workspace_id=$2', values: [ownerId, workspaceId] });
+ const value = rows.rows[0]?.settings_json;
+ return parseBoundary({ schema: assistantSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
+}
+async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean }) {
  const [providers, listed, cli] = await Promise.all([
-  readModelProviders({ context: required.context, addons: required.addons }),
+  readModelProviders(required),
   required.integrations.list({ context: required.context, query: { limit: 100 } }),
-  readCliRuntimes({ context: required.context, addons: required.addons, inventory: required.cliInventory, refresh: required.refresh }),
+  readCliRuntimes({ ...required, inventory: required.cliInventory }),
  ]);
+ return { providers, listed, cli };
+}
+type AssistantChoices = Awaited<ReturnType<typeof assistantChoices>>;
+
+function validateSelection(required: Pick<AssistantChoices, 'providers' | 'cli'> & { settings: AssistantSettings }): Outcome<unknown> {
+ const { settings, providers, cli } = required;
+ if (settings.mode === 'cli') return selectedCli({ settings, catalog: cli });
+ if (settings.mode === 'model') return providers.ok ? selectedModel({ settings, providers: providers.value }) : providers;
+ return { ok: true, value: undefined };
+}
+/** Choices come from current declarations; readiness freezes identity once without decrypting keys. */
+function readiness(required: AssistantChoices & { settings: AssistantSettings }): Outcome<AssistantSettingsStatus> {
+ const { providers, listed, cli } = required;
  const available = providers.ok ? providers.value : [];
  const selection = selectedModel({ settings: required.settings, providers: available });
  const items = listed.ok ? listed.value.items : [];
@@ -187,7 +199,7 @@ async function readiness(required: { context: CallContext; settings: AssistantSe
  if (required.settings.mode === 'sandbox') return { ok: true, value: { ...configured, ready: true, status: 'sandbox' } };
  if (!selection.ok) return selection.error.code === 'invalid_input' ? selection : { ok: true, value: { ...configured, ready: false, status: 'unavailable' } };
  if (!listed.ok || listed.value.cursor !== null) return { ok: true, value: { ...configured, ready: false, status: 'unavailable' } };
- return { ok: true, value: connectionReadiness({ configured, provider: selection.value.provider, items }) };
+ return { ok: true, value: { ...configured, ...connectionReadiness({ settings: configured.settings, provider: selection.value.provider, items }) } };
 }
 /** CLI readiness uses declared membership and the exact saved choice, independently of API keys. */
 function cliReadiness(required: { configured: Pick<AssistantSettingsStatus, 'settings' | 'models' | 'runtimes'>; catalog: CliCatalog }): Outcome<AssistantSettingsStatus> {
@@ -201,9 +213,8 @@ function cliReadiness(required: { configured: Pick<AssistantSettingsStatus, 'set
  return { ok: true, value: { ...required.configured, models: runtime.models, ready: runtime.available, status: runtime.available ? 'ready' : 'unavailable' } };
 }
 /** Resolve connection metadata once; freezing never decrypts or chooses a different provider. */
-function connectionReadiness(required: { configured: Pick<AssistantSettingsStatus, 'settings' | 'models' | 'runtimes'>; provider: string; items: IntegrationSummary[] }): AssistantSettingsStatus {
- const { configured, provider, items } = required;
- const settings = configured.settings;
+function connectionReadiness(required: { settings: AssistantSettings; provider: string; items: IntegrationSummary[] }): Pick<AssistantSettingsStatus, 'settings' | 'ready' | 'status'> {
+ const { provider, items, settings } = required;
  const candidates = items.filter(item => item.pluginId === provider && item.status !== 'disconnected' &&
   (settings.connectionId === null || item.connectionId === settings.connectionId));
  const saved = candidates.filter(item => item.status === 'saved');
@@ -211,7 +222,60 @@ function connectionReadiness(required: { configured: Pick<AssistantSettingsStatu
  const connection = eligible.length === 1 ? eligible[0] : undefined;
  const status = connection?.status === 'saved' ? 'ready' : connection?.status === 'reconnect_required' ? 'reconnect_required' : 'disconnected';
  const frozen = status === 'ready' ? { ...settings, provider, connectionId: connection!.connectionId } : settings;
- return { ...configured, settings: frozen, ready: status === 'ready', status };
+ return { settings: frozen, ready: status === 'ready', status };
+}
+
+/** Resolve only the saved mode before durable acceptance. Choice lists belong to Settings. */
+async function runConfiguration(required: { context: CallContext; deps: Dependencies }): Promise<Outcome<RunConfiguration>> {
+ const { context, deps } = required;
+ const stored = await readStoredSettings({ context, db: deps.db });
+ if (!stored.ok) return stored;
+ const settings = stored.value;
+ if (settings.mode === 'sandbox') return { ok: true, value: { settings } };
+ if (settings.mode === 'model') return modelRunConfiguration({ ...required, settings });
+ const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory });
+ const selected = selectedCli({ settings, catalog, requireReady: true });
+ return selected.ok ? { ok: true, value: { settings, cliLaunch: selected.value.launch } }
+  : runtimeNotReady({ pending: selected.error.retryable });
+}
+
+function runtimeNotReady(required: { pending?: boolean } = {}): Outcome<never> {
+ return { ok: false, error: { code: 'conflict', retryable: required.pending === true, message: required.pending
+  ? 'Checking local CLI availability and sign-in status. Try again in a moment.' : 'Selected runtime is not ready. Review its availability and sign-in status in the picker.' } };
+}
+
+async function modelRunConfiguration(required: { context: CallContext; deps: Dependencies; settings: AssistantSettings }): Promise<Outcome<RunConfiguration>> {
+ const { context, deps, settings } = required;
+ const [providers, listed] = await Promise.all([
+  runProviders({ context, addons: deps.addons, provider: settings.provider }),
+  deps.integrations.list({ context, query: { limit: 100 } }),
+ ]);
+ const selection = selectedModel({ settings, providers });
+ if (!selection.ok) return selection.error.code === 'invalid_input' ? selection : runtimeNotReady();
+ if (!listed.ok || listed.value.cursor !== null) return runtimeNotReady();
+ const connection = connectionReadiness({ settings, provider: selection.value.provider, items: listed.value.items });
+ return connection.ready ? { ok: true, value: { settings: connection.settings, protocol: selection.value.declaration.protocol } } : runtimeNotReady();
+}
+
+async function runProviders(required: { context: CallContext; addons?: Dependencies['addons']; provider?: string }) {
+ const { context, addons, provider } = required;
+ if (provider) {
+  const match = await readProvider({ pluginId: provider, discovery: { state: async input => addons?.agentPluginState({ ...input, context }) ?? null } });
+  return match ? [match] : [];
+ }
+ const providers = await readModelProviders(required);
+ return providers.ok ? providers.value : [];
+}
+
+async function contextConfiguration(required: { context: CallContext; settings: AssistantSettings; deps: Dependencies }): Promise<Outcome<RunConfiguration>> {
+ const { settings, deps } = required;
+ const [cli, protocol] = await Promise.all([
+  contextCli({ ...required, addons: deps.addons, inventory: deps.cliInventory }),
+  contextProtocol({ ...required, addons: deps.addons }),
+ ]);
+ if (!cli.ok) return cli;
+ if (!protocol.ok) return protocol;
+ return { ok: true, value: { settings, cliLaunch: cli.value, protocol: protocol.value } };
 }
 /** One current selected-plugin read supplies protocol; disappearing plugins make context unavailable. */
 async function contextProtocol(required: { context: CallContext; settings: AssistantSettings; addons?: Dependencies['addons'] }): Promise<Outcome<ModelProtocol | undefined>> {

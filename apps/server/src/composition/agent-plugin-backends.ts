@@ -26,7 +26,8 @@ import type { Addons, AgentPluginState } from '../addons.js';
 import { pluginBackendCredentialServiceId } from '../integrations.js';
 import type { Integrations } from '../integrations.js';
 import type { AlertMailPort } from '../alerts/email.js';
-import { readAddonCatalog, readBoundedPages } from '../addon-tools.js';
+import { readBoundedPages } from '../addon-tools.js';
+import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type DiscoverAgentPlugins } from '../agent-plugin-discovery.js';
 import { toolPolicy } from '../om-tool-types.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { formRetryPolicy } from './forms.js';
@@ -45,6 +46,7 @@ export type AgentPluginEffects = { fetch: typeof fetch; loadModule(required: { m
 type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { unit: UnitOfWork }): PolicyService };
 type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHost } & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
     state(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
+    discoverAgentPlugins?: DiscoverAgentPlugins;
     integrations: Pick<Integrations, 'access'> & {
         list?(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<{ connectionId: string; pluginId: string; status: string }>>> };
     accounts: AccountBindingLookupPort; accountList?: AccountBindingListPort; publicOrigin?: string; safetyRepo: Pick<SafetyRepoPort, 'snapshot'>;
@@ -136,12 +138,13 @@ export function bindAgentPluginBackends(required: Dependencies) {
         /** Signed public callbacks only increase suppression; they are accepted in every mode. */
         ingestWebhook: (input: WebhookInvocation, options?: CallOptions) => ingestWebhook({ dependencies: required, ...input }, options),
         async definitions({ context }: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> {
-            const definitions: OmToolDefinition[] = [];
-            const installed = await installedPluginIds({ dependencies: required, context });
+            const discovery = backendDiscovery({ dependencies: required, context });
+            const installed = await mapEnabledAgentPlugins({ discovery, read: async ({ pluginId }) =>
+                (await pluginDefinitions({ dependencies: required, context, pluginId }, { discovery }))
+                    .filter(tool => tool.typedCapability !== 'report.metrics.v1'
+                        && tool.name !== capabilityToolName({ pluginId, capabilityId: 'report.metrics.v1' })) });
             if (!installed.ok) return installed;
-            for (const pluginId of installed.value) definitions.push(...(await pluginDefinitions({ dependencies: required, context, pluginId }))
-                .filter(tool => tool.typedCapability !== 'report.metrics.v1'
-                    && tool.name !== capabilityToolName({ pluginId, capabilityId: 'report.metrics.v1' })));
+            const definitions = installed.value.flat();
             if (activation) definitions.push(activation.definition);
             definitions.push(campaignReconciliation({ dependencies: required, activationReadback: activation?.readback }), messageSendDefinition({ dependencies: required }),
                 messageConnectionsDefinition({ dependencies: required }), messagePreviewDefinition({ dependencies: required }));
@@ -356,12 +359,9 @@ async function messageAuthority(required: MessageCall & { authority: MessageAuth
     return outcome;
 }
 
-/** Page the existing catalog, refusing cycles/overflow instead of truncating discovery.
- * @complexity <=10 pages of 100 packages, O(n) retained IDs; no module or credential access.
- */
-async function installedPluginIds(required: { dependencies: Dependencies; context: CallContext }): Promise<Outcome<string[]>> {
-    const rows = await readAddonCatalog({ context: required.context, addons: required.dependencies.addons, kind: 'agent-plugin' });
-    return rows.ok ? { ok: true, value: rows.value.filter(row => row.enabled && row.kind === 'agent-plugin').map(row => row.id) } : rows;
+function backendDiscovery(required: { dependencies: Dependencies; context: CallContext }): AgentPluginDiscovery {
+    const { dependencies, context } = required;
+    return discoverAgentPlugins({ context, readers: { ...dependencies, agentPluginState: input => dependencies.state(input) } });
 }
 
 /** Frozen deployment names select one plugin; its current exact definition must still exist. */
@@ -527,16 +527,14 @@ async function browserDriverModule(required: { dependencies: Dependencies; conte
 
 /** Studio's backend picker: first declaration per installed plugin. @complexity O(n) state reads, n <= installed plugins. */
 async function browserDriverList(required: { dependencies: Dependencies; context: CallContext }): Promise<Outcome<{ items: { pluginId: string; label: string }[] }>> {
-    const installed = await installedPluginIds(required);
-    if (!installed.ok) return installed;
-    const items: { pluginId: string; label: string }[] = [];
-    for (const pluginId of installed.value) {
-        const state = await required.dependencies.state({ context: required.context, pluginId });
+    const discovery = backendDiscovery(required);
+    const backends = await mapEnabledAgentPlugins({ discovery, read: async ({ pluginId }) => {
+        const state = await discovery.state({ pluginId });
         const metadata = state?.enabled && state.admitted ? browserManifestExtensionSchema.safeParse(state.metadata) : undefined;
         const descriptor = metadata?.success ? metadata.data.browserDrivers?.[0] : undefined;
-        if (descriptor) items.push({ pluginId, label: descriptor.label });
-    }
-    return { ok: true, value: { items } };
+        return descriptor && { pluginId, label: descriptor.label };
+    } });
+    return backends.ok ? { ok: true, value: { items: backends.value.filter(item => item !== undefined) } } : backends;
 }
 
 /** One-shot foreign HTTP ABI: recheck lifecycle, caller consent/cap, then lifecycle again.
@@ -1252,10 +1250,10 @@ async function conversionCurrent(required: { authority: ConversionAuthority; inp
 /** Isolate installed metadata, module evaluation and descriptor validation per plugin.
  * @complexity One module load and <=100 descriptors; failures expose no paths or raw errors.
  */
-async function pluginDefinitions(required: { dependencies: Dependencies; context: CallContext; pluginId: string; egress?: EgressAttempt }): Promise<OmToolDefinition[]> {
+async function pluginDefinitions(required: { dependencies: Dependencies; context: CallContext; pluginId: string; egress?: EgressAttempt }, options?: { discovery: AgentPluginDiscovery }): Promise<OmToolDefinition[]> {
     const { dependencies, context, pluginId } = required;
     try {
-        const loaded = await dependencies.state({ context, pluginId });
+        const loaded = await (options ? options.discovery.state({ pluginId }) : dependencies.state({ context, pluginId }));
         if (!loaded?.enabled || !loaded.entryUrl) return [];
         const state = { ...structuredClone(loaded), packageRevision: loaded.revision, revision: await executableRevision({ dependencies, pluginId, state: loaded }) };
         const moduleUrl = new URL(pluginModuleUrl({ state }));

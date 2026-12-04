@@ -1,11 +1,9 @@
 /** Merge installed Agent Plugin membership with authenticated agent facts; no vendor-name routing. */
 import { cliDeclarationSchema, cliLaunchSchema, cliInventorySchema } from '@open-marketing/contracts';
 import type { AssistantSettings, AssistantSettingsStatus, CallContext, CliDeclaration, CliInventory, CliLaunch, CliRuntime, Outcome } from '@open-marketing/contracts';
-import { readAddonCatalog } from './addon-tools.js';
-import type { readModelProviders } from './model-providers.js';
+import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type AgentPluginReaders } from './agent-plugin-discovery.js';
 import { localFailure } from './composition/local-auth.js';
 
-type Addons = NonNullable<Parameters<typeof readModelProviders>[0]['addons']>;
 export type CliInventoryReader = (required: { refresh?: boolean }) => Promise<Outcome<CliInventory>>;
 type Declared = { id: string; revision: string; declaration: CliDeclaration };
 type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
@@ -15,24 +13,18 @@ const restrictions = { permissionMode: 'restricted', nativeToolAccess: false, cl
  settingSources: [] } as const;
 
 /** Catalog paging and activation reuse the server's existing model-provider source. */
-async function declarations(required: { context: CallContext; addons?: Addons }): Promise<Declared[]> {
- if (!required.addons) return [];
- const rows = await readAddonCatalog({ context: required.context, addons: required.addons.addons, kind: 'agent-plugin' });
- if (!rows.ok) return [];
- const result: Declared[] = [];
- for (const row of rows.value.filter(row => row.enabled)) {
-  result.push(...await pluginDeclarations({ context: required.context, addons: required.addons, id: row.id }));
-  if (result.length >= 32) break;
- }
- return result.slice(0, 32);
+async function declarations(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery }): Promise<Declared[]> {
+ const discovery = required.discovery ?? discoverAgentPlugins({ context: required.context, readers: required.addons });
+ const declared = await mapEnabledAgentPlugins({ discovery, read: ({ pluginId }) => pluginDeclarations({ discovery, pluginId }) });
+ return declared.ok ? declared.value.flat().slice(0, 32) : [];
 }
 /** A corrupt/removed package cannot take down the existing server-model settings catalogue. */
-async function pluginDeclarations(required: { context: CallContext; addons: Addons; id: string }): Promise<Declared[]> {
+async function pluginDeclarations(required: { discovery: AgentPluginDiscovery; pluginId: string }): Promise<Declared[]> {
  try {
-  const state = await required.addons.agentPluginState({ context: required.context, pluginId: required.id });
+  const state = await required.discovery.state(required);
   if (!state?.enabled || !state.admitted) return [];
   const parsed = cliDeclarationSchema.array().max(8).safeParse(state.metadata.cliRuntimes ?? []);
-  return parsed.success ? parsed.data.map(declaration => ({ id: required.id, revision: state.revision, declaration })) : [];
+  return parsed.success ? parsed.data.map(declaration => ({ id: required.pluginId, revision: state.revision, declaration })) : [];
  } catch { return []; }
 }
 /** Fixed reasons describe separate facts; unknown authentication is never relabeled logged in. */
@@ -64,7 +56,7 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; 
  * @example await readCliRuntimes({ context, addons, inventory });
  * @complexity <=32 declarations and <=64 detected entries, no secret reads or inference.
  */
-export async function readCliRuntimes(required: { context: CallContext; addons?: Addons; inventory?: CliInventoryReader; refresh?: boolean }): Promise<CliCatalog> {
+export async function readCliRuntimes(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery; inventory?: CliInventoryReader; refresh?: boolean }): Promise<CliCatalog> {
  const [declared, found] = await Promise.all([declarations(required), required.inventory?.({ refresh: required.refresh }).catch(() => undefined)]);
  const parsed = found?.ok ? cliInventorySchema.safeParse(found.value) : undefined;
  const detected = parsed?.success ? parsed.data.runtimes : [];

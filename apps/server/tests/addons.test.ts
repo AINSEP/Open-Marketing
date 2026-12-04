@@ -20,6 +20,8 @@ import { addonBoundary, createMemoryPluginRepo, createPluginService } from '@ope
 import type { AddonPackageAdapter } from '@open-marketing/plugins';
 import { decodeAddonUpload } from '../src/addon-upload.js';
 import { handleAddonRequest } from '../src/inbound/addons.js';
+import { handleOwnerRequest, type OwnerServices } from '../src/inbound/owner.js';
+import { createConversations } from '../src/conversations.js';
 import type { ExternalMcpConnection } from '../src/external-mcp.js';
 import { digestArguments } from '@open-marketing/safety';
 
@@ -396,18 +398,56 @@ it.each([false, true])('upgrades the old false default and honors a recorded dis
     } finally { await f.dispose(); }
 });
 
+function bundledModelManifest(required: { admitted: boolean }) {
+    return { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'fixture-agent', version: '1.0.0', description: 'Fixture models',
+        extensions: { 'io.github.ainsep.openmarketing': { version: 1, provides: ['model'], enabled: true, admitted: required.admitted, capabilities: {},
+            modelProvider: { protocol: 'openai', endpoint: 'https://models.example.test', label: 'Fixture models',
+                models: [{ id: 'fixture-model', label: 'Fixture model', efforts: [] }] } } } };
+}
+
 it.each([true, false])('seeds enabled model-only data without capabilities.json and preserves admission %s', async admitted => {
     const f = await fixture({});
     try {
-        const manifest = { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',  name: 'fixture-agent', version: '1.0.0', description: 'Fixture models',
-            extensions: { 'io.github.ainsep.openmarketing': { version: 1, provides: ['model'], enabled: true, admitted, capabilities: {},
-                modelProvider: { protocol: 'openai', endpoint: 'https://models.example.test', label: 'Fixture models',
-                    models: [{ id: 'fixture-model', label: 'Fixture model', efforts: [] }] } } } };
+        const manifest = bundledModelManifest({ admitted });
         await writeBundledFixture({ root: f.root, files: { 'plugin.json': JSON.stringify(manifest) } });
         value({ result: await f.binding.start() });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true });
         expect(await f.binding.agentPluginState({ context, pluginId: 'fixture-agent' }))
             .toMatchObject({ enabled: true, admitted, capabilities: [], metadata: manifest.extensions['io.github.ainsep.openmarketing'] });
+    } finally { await f.dispose(); }
+});
+
+it('reads the installed catalog once for each assistant settings request and observes a later disable', async () => {
+    const f = await fixture({});
+    const pluginId = 'fixture-agent';
+    const model = 'fixture-model';
+    try {
+        const manifest = bundledModelManifest({ admitted: true });
+        await writeBundledFixture({ root: f.root, files: { 'plugin.json': JSON.stringify(manifest) } });
+        value({ result: await f.binding.start() });
+        f.native.exec(readFileSync(new URL('../migrations/0001_assistant.sql', import.meta.url), 'utf8'));
+        let reads = 0;
+        const query: typeof f.db.query = input => {
+            if (input.text.includes('FROM addon_package')) reads++;
+            return f.db.query(input);
+        };
+        const db = { query };
+        const addons = bindServerAddons({ ...f.dependencies, db });
+        const { kernel } = bindServerDatabase({ ...f.dependencies, native: f.native });
+        const conversations = createConversations({ addons, db, kernel, ids: { next: () => 'unused' }, observer: f.dependencies.observer,
+            stores() { throw new Error('Settings do not need chat storage'); },
+            integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
+        const services = { conversations } as OwnerServices;
+        const settings = (input: { method: 'GET' | 'POST'; body?: unknown }) =>
+            handleOwnerRequest({ context, services, request: { ...input, path: '/api/assistant/settings' } });
+        expect(await settings({ method: 'GET' })).toMatchObject({ status: 200, body: { value: { runtimes: [{ id: pluginId }] } } });
+        expect(reads).toBe(1);
+        expect(await settings({ method: 'POST', body: { mode: 'model', model, provider: pluginId, connectionId: null } }))
+            .toMatchObject({ status: 200, body: { value: { settings: { model } } } });
+        expect(reads).toBe(2);
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: false } }) });
+        expect(await settings({ method: 'GET' })).toMatchObject({ status: 200, body: { value: { ready: false, runtimes: [] } } });
+        expect(reads).toBe(3);
     } finally { await f.dispose(); }
 });
 

@@ -9,7 +9,7 @@ import { oauthClientSetSchema, oauthCallbackSchema, oauthStartSchema, oauthStatu
 import type { ConnectionSummary, CredentialAuditPort, CredentialBrokerPort, CredentialLockPort,
     CredentialRepoPort, CredentialService, CredentialSqlPort, SecretSealerPort } from '@open-marketing/credentials';
 import { credentialCardAction, credentialConnectionValues, credentialIcon, credentialOAuthClientFields, credentialTokenPattern, nonblankCredentialSchema } from './integration-credential-cards.js';
-import type { CredentialCardManifest } from './integration-credential-cards.js';
+import type { CredentialCardManifest, CredentialCardReader } from './integration-credential-cards.js';
 
 const reservedPurposeId = /^(oauth-client|developer-token|plugin-secret)\./;
 export const modelBrokerServiceId = 'om-model-broker';
@@ -30,7 +30,7 @@ export interface IntegrationDependencies {
     readonly db: CredentialSqlPort;
     readonly observer: ObserverPort;
     readonly oauthProviders: Pick<ReadonlyMap<string, unknown>, 'has'>;
-    readonly readCredentialCards?: (required: { context: CallContext; pluginId: string }) => Promise<Outcome<CredentialCardManifest>>;
+    readonly readCredentialCards?: CredentialCardReader;
     readonly readCredentialAsset?: (required: { context: CallContext; pluginId: string; path: string }) => Promise<Outcome<Uint8Array>>;
 }
 /** Owner management returns secret-free contracts. Credential access stays server-only. */
@@ -272,16 +272,17 @@ async function oauthPluginStatus(required: { dependencies: IntegrationDependenci
     const { context, pluginId } = required;
     if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId) return integrationFailure({ code: 'forbidden' });
     if (!required.dependencies.readCredentialCards) return { ok: true, value: { configured: false } };
-    const manifest = await required.dependencies.readCredentialCards({ context, pluginId });
+    const manifest = await required.dependencies.readCredentialCards({ context, pluginId }, { withAssets: true });
     if (!manifest.ok) return manifest;
-    const status = await configuredClientStatus({ ...required, manifest: manifest.value }, optional);
-    if (!status.ok) return status;
-    const page = await listCredentialConnections({ context, db: required.dependencies.db, query: { pluginId, limit: 100 } }, optional);
-    if (!page.ok) return page;
-    const credentialCards: CredentialCard[] = [];
     const oauthRegistered = required.dependencies.oauthProviders.has(pluginId);
-    for (const card of manifest.value.credentialCards) credentialCards.push(await cardWithIcon({ ...required, manifest: manifest.value,
-        card: { ...card, actionSupported: credentialCardAction({ card, oauthRegistered }) } }));
+    const [status, page, credentialCards] = await Promise.all([
+        configuredClientStatus({ ...required, manifest: manifest.value }, optional),
+        listCredentialConnections({ context, db: required.dependencies.db, query: { pluginId, limit: 100 } }, optional),
+        Promise.all(manifest.value.credentialCards.map(card => cardWithIcon({ ...required, manifest: manifest.value,
+            card: { ...card, actionSupported: credentialCardAction({ card, oauthRegistered }) } }))),
+    ]);
+    if (!status.ok) return status;
+    if (!page.ok) return page;
     const { credentialSetupUrl } = manifest.value;
     return parseBoundary({ schema: credentialPluginStatusSchema, input: { ...status.value, credentialCards, ...(credentialSetupUrl ? { credentialSetupUrl } : {}),
         connections: page.value.items.map(summary => summaryDto({ summary })), connectionsCursor: page.value.cursor } });
@@ -299,15 +300,21 @@ async function configuredClientStatus(required: { dependencies: IntegrationDepen
 /** Broken icons are omitted without hiding usable cards or affecting existing credential operations.
  * @complexity <=32 bounded icon reads/status; no vendor effects or retained cache.
  */
-async function cardWithIcon(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string; card: CredentialCard; manifest: CredentialCardManifest }): Promise<CredentialCard> {
+type CredentialAssets = { readAsset?(required: { path: string }): Promise<Outcome<Uint8Array>> };
+async function cardWithIcon(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string; card: CredentialCard; manifest: CredentialCardManifest & CredentialAssets }): Promise<CredentialCard> {
     const { icon, iconDigest: _iconDigest, ...card } = required.card;
-    const readAsset = required.dependencies.readCredentialAsset;
-    if (!icon || !readAsset) return card;
+    if (!icon) return card;
     const result = await integrationBoundary({ ...required, operation: 'integrations.credential-icon', run: async () => {
-        const bytes = await readAsset({ context: required.context, pluginId: required.pluginId, path: icon });
+        const bytes = await credentialAssetBytes({ ...required, path: icon });
         return bytes.ok ? credentialIcon({ path: icon, digest: required.manifest.credentialAssets[icon], bytes: bytes.value }) : bytes;
     } });
     return result.ok ? required.card : card;
+}
+
+function credentialAssetBytes(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string; manifest: CredentialAssets; path: string }): Promise<Outcome<Uint8Array>> {
+    const { dependencies, context, pluginId, manifest, path } = required;
+    return manifest.readAsset?.({ path }) ?? dependencies.readCredentialAsset?.({ context, pluginId, path })
+        ?? Promise.resolve(integrationFailure({ code: 'unavailable' }));
 }
 
 /** Owner-only contained icon lookup. Request data never selects arbitrary files; errors are redacted.
@@ -318,13 +325,13 @@ async function readCredentialIcon(required: { dependencies: IntegrationDependenc
     const input = z.strictObject({ context: callContextSchema, pluginId: idSchema, digest: digestSchema }).safeParse({ context, pluginId, digest });
     if (!input.success) return integrationFailure({ code: 'invalid_input' });
     if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId) return integrationFailure({ code: 'forbidden' });
-    if (!dependencies.readCredentialCards || !dependencies.readCredentialAsset) return integrationFailure({ code: 'unavailable' });
+    if (!dependencies.readCredentialCards) return integrationFailure({ code: 'unavailable' });
     try {
-        const manifest = await dependencies.readCredentialCards({ context, pluginId });
+        const manifest = await dependencies.readCredentialCards({ context, pluginId }, { withAssets: true });
         if (!manifest.ok) return manifest;
         const path = manifest.value.credentialCards.map(card => card.icon).find(path => path && manifest.value.credentialAssets[path] === digest);
         if (!path) return integrationFailure({ code: 'invalid_input' });
-        const bytes = await dependencies.readCredentialAsset({ context, pluginId, path });
+        const bytes = await credentialAssetBytes({ ...required, manifest: manifest.value, path });
         return bytes.ok ? credentialIcon({ path, digest, bytes: bytes.value }) : bytes;
     } catch { return integrationFailure({ code: 'unavailable' }); }
 }

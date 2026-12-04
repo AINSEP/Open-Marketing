@@ -23,7 +23,7 @@ import { sitePluginRoot, snapshotPluginModuleGraph, snapshotSitePluginPackage } 
 import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
 import type { AuditService } from '@open-marketing/audit';
-import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, capabilityEnvelopeSchema, idSchema } from '@open-marketing/contracts';
+import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, capabilityEnvelopeSchema, digestSchema, idSchema } from '@open-marketing/contracts';
 import { createSqlAddonRepository } from '../addons.js';
 import { withConversionSettings } from '../integrations.js';
 import { createPluginService, addonBoundary, addonFailure } from '@open-marketing/plugins';
@@ -38,7 +38,9 @@ import { createChartAssets, handleChartAssetRequest } from '../inbound/chart-ass
 import type { HttpRequest } from '../ports.js';
 import type { InspectableAddons } from '../inbound/addons.js';
 import type { AgentPluginState } from './agent-plugin-backends.js';
+import { memoizePluginStates, type AgentPluginDiscovery } from '../agent-plugin-discovery.js';
 import { credentialIcon, parseCredentialCardManifest } from '../integration-credential-cards.js';
+import type { CredentialCardReader } from '../integration-credential-cards.js';
 import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.js';
 import { addonOperatorPrefix, legacyDisabledAddons } from './bundled-addon-choices.js';
 
@@ -145,14 +147,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
     const builtInCharts = new Set<string>();
     const addons: InspectableAddons = { ...service, list: listWithOrigin, packageFiles: createPackageInspection({ packageDirectory, realpath, readFiles: readPluginPackageFiles }) };
-    return { addons, packageDirectory, externalMcp, registry, charts,
-        /** Installed data includes disabled/uploaded packages; no contribution admission or imports. */
-        readCredentialCards: (input: { context: CallContext; pluginId: string }) => addonBoundary({ ...input, dependencies: required, operation: 'addons.credential-cards', run: async () => {
-            assertScope(input);
-            const plugin = await credentialPackage(input);
-            const raw = await credentialManifest({ plugin });
-            return parseCredentialCardManifest({ raw, pluginId: input.pluginId });
-        } }),
+    return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
         /** Optional installed OAuth metadata, including disabled packages; bounded to 16 KiB. */
         readOAuthMetadata: (input: { context: CallContext; pluginId: string }): Promise<Outcome<string | null>> => addonBoundary({ ...input, dependencies: required, operation: 'addons.oauth-metadata', run: async () => {
             assertScope(input);
@@ -161,35 +156,24 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (!plugin.files.includes(path)) { const overlay = await hostOverlay({ pluginId: input.pluginId }); return { ok: true, value: overlay ? JSON.stringify(overlay.oauth) : null }; }
             return { ok: true, value: Buffer.from(await credentialFile({ plugin, path, maxBytes: 16384 })).toString('utf8') };
         } }),
-        /** Binary reader preserves PNG bytes. The installed file list and containment own paths. */
-        readCredentialAsset: (input: { context: CallContext; pluginId: string; path: string }) => addonBoundary({ ...input, dependencies: required, operation: 'addons.credential-asset', run: async () => {
-            assertScope(input);
-            const plugin = await credentialPackage(input);
-            const raw = await credentialManifest({ plugin });
-            const manifest = checked({ result: parseCredentialCardManifest({ raw, pluginId: input.pluginId }) });
-            if (!manifest.credentialAssets[input.path]) return addonFailure({ code: 'invalid_input' });
-            return { ok: true, value: await credentialFile({ plugin, path: input.path, maxBytes: 262144 }) };
-        } }),
+        async readCredentialAsset(input: { context: CallContext; pluginId: string; path: string }): Promise<Outcome<Uint8Array>> {
+            const manifest = await readCredentialCards(input, { withAssets: true });
+            if (!manifest.ok) return manifest;
+            return manifest.value.readAsset?.({ path: input.path }) ?? addonFailure({ code: 'unavailable' });
+        },
         /** Server-only installed backend state, shared by bundled and uploaded packages.
          * Disabled plugins are skipped before metadata reads. Admission requires both manifest and
          * capability metadata for executable packages; model-only data needs manifest admission. */
         async agentPluginState(input: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null> {
             assertScope(input);
-            const catalog = (await repo.list({ context: input.context })).find(row => row.kind === 'agent-plugin' && row.id === input.pluginId);
+            const catalog = await repo.readAgentPlugin(input);
             if (!catalog?.enabled) return null;
             const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
             const record = activation.plugins[input.pluginId];
             if (!record?.enabled) return null;
             const current = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: input.pluginId });
             if (current.verdict !== 'active') return null;
-            const plugin = await credentialPackage({ ...input, catalog });
-            const { manifest, metadata, admitted, capabilities } = await agentDeclarations({ plugin });
-            const entryPath = 'io.github.ainsep.openmarketing/dist/index.mjs';
-            const entryUrl = plugin.files.includes(entryPath) ? pathToFileURL(await lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath })).href : undefined;
-            return { enabled: true, bundled: record.origin === 'bundled', revision: plugin.archiveDigest,
-                admitted, metadata: await withConversionSettings({ ...input, db: required.db, metadata: metadata.hostedMcp === true
-                    ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata }), entryUrl, capabilities,
-                effects: addonToolEffectsSchema.parse([...new Set(await agentEffects({ plugin, manifest }))]) };
+            return readPluginState({ ...input, catalog, bundled: record.origin === 'bundled' });
         },
         // Coordinator selects this only after the existing owner cookie/origin authentication.
         async handleChartRequest(input: { request: HttpRequest; context: CallContext }) {
@@ -220,6 +204,57 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return externalMcp.dispose({ context: required.context });
         } }),
     };
+
+    /** Keep the validated declaration and its contained assets on the same revision for this read. */
+    function readCredentialCards(input: Parameters<CredentialCardReader>[0], options?: Parameters<CredentialCardReader>[1]): ReturnType<CredentialCardReader> {
+        return addonBoundary({ ...input, dependencies: required, operation: 'addons.credential-cards', run: async () => {
+            assertScope(input);
+            const plugin = await credentialPackage(input);
+            const manifest = parseCredentialCardManifest({ raw: await credentialManifest({ plugin }), pluginId: input.pluginId });
+            if (!manifest.ok || !options?.withAssets) return manifest;
+            return { ok: true, value: { ...manifest.value, readAsset: ({ path }) => addonBoundary({
+                ...input, dependencies: required, operation: 'addons.credential-asset', run: async () => {
+                    if (!Object.hasOwn(manifest.value.credentialAssets, path)) return addonFailure({ code: 'invalid_input' });
+                    return { ok: true, value: await credentialFile({ plugin, path, maxBytes: 262144 }) };
+                },
+            }) } };
+        } });
+    }
+
+    /** Discovery uses one catalog and activation snapshot. Dispatch still checks live activation. */
+    function discoverAgentPlugins(input: { context: CallContext }): AgentPluginDiscovery {
+        const catalog = addonBoundary({ ...input, dependencies: required, operation: 'addons.agent-discovery', run: async () => {
+            assertScope(input);
+            const rows = await repo.list(input);
+            return { ok: true, value: rows.filter(row => row.kind === 'agent-plugin') };
+        } });
+        let byId: ReadonlyMap<string, AddonSummary> | undefined;
+        let activations: ReturnType<typeof lifecycle.readAgentPluginActivations> | undefined;
+        return memoizePluginStates({ catalog, state: discoverState });
+        async function discoverState({ pluginId }: { pluginId: string }): Promise<AgentPluginState | null> {
+            const rows = checked({ result: await catalog });
+            const row = (byId ??= new Map(rows.map(item => [item.id, item]))).get(pluginId);
+            if (!row?.enabled) return null;
+            const { plugins } = await (activations ??= lifecycle.readAgentPluginActivations({ workspaceRoot: world.root }));
+            // The normalized snapshot drops malformed records. Only an explicit enabled entry qualifies.
+            const record = Object.hasOwn(plugins, pluginId) ? plugins[pluginId] : undefined;
+            return record?.enabled ? readPluginState({ ...input, pluginId, catalog: row, bundled: record.origin === 'bundled' }) : null;
+        }
+    }
+
+    async function readPluginState(input: { context: CallContext; pluginId: string; catalog: AddonSummary; bundled: boolean }): Promise<AgentPluginState> {
+        const plugin = await credentialPackage(input);
+        const { manifest, metadata, admitted, capabilities } = await agentDeclarations({ plugin });
+        const entryPath = 'io.github.ainsep.openmarketing/dist/index.mjs';
+        const [entry, effects, configured] = await Promise.all([
+            plugin.files.includes(entryPath) ? lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath }) : undefined,
+            agentEffects({ plugin, manifest }),
+            withConversionSettings({ ...input, db: required.db, metadata: metadata.hostedMcp === true
+                ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata }),
+        ]);
+        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, admitted, metadata: configured,
+            entryUrl: entry && pathToFileURL(entry).href, capabilities, effects: addonToolEffectsSchema.parse([...new Set(effects)]) };
+    }
 
     /** Project origin and declared admission for the current catalog revision, including disabled packages.
      * @complexity One installed inventory walk and bounded declaration reads for up to 100 rows.
@@ -304,22 +339,35 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         if (scopeKey(input) !== scopeId) throw new Error('Add-on scope mismatch');
     }
 
-    /** Resolve the catalog's current revision, including uploads. Old digest directories cannot win.
-     * @complexity One bounded catalog read when no row was supplied, <=1000 rows; no activation or module loading.
-     */
+    /** Index only the exact bundled/uploaded digest candidates in the scoped package store. */
     async function credentialPackage(input: { pluginId: string; catalog?: AddonSummary }): Promise<InstalledAgentPlugin> {
-        const row = input.catalog ?? (await repo.list({ context: required.context })).find(row => row.kind === 'agent-plugin' && row.id === input.pluginId);
-        if (!row) throw new Error('Credential package unavailable');
-        const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
+        const row = input.catalog ?? await repo.readAgentPlugin({ context: required.context, pluginId: input.pluginId });
+        if (!row || !isAgentPluginName({ value: row.id })) throw new Error('Credential package unavailable');
+        const installed = (await Promise.all(packageDigests({ row }).map(archiveDigest =>
+            indexRevision({ pluginId: row.id, archiveDigest }).catch(() => undefined)))).filter(plugin => plugin !== undefined);
         const plugin = findCredentialPackage({ row, installed });
         if (!plugin) throw new Error('Credential package unavailable');
         return plugin;
     }
 
+    async function indexRevision(input: { pluginId: string; archiveDigest: string }): Promise<InstalledAgentPlugin> {
+        const packageRoot = join(world.pluginPackagesDir(input), input.archiveDigest);
+        if (!(await required.effects.filesystem.lstat(packageRoot)).isDirectory()) throw new Error('Agent Plugin package unavailable');
+        const safe = await lifecycle.assertContainedOnDisk({ packageRoot: world.root, entryPath: relative(world.root, packageRoot) });
+        if (await required.effects.filesystem.realpath(safe) !== safe) throw new Error('Agent Plugin package link refused');
+        return lifecycle.indexInstalledRoot({ packageRoot: safe, archiveDigest: input.archiveDigest });
+    }
+
+    function packageDigests(input: { row: AddonSummary }): string[] {
+        const revision = input.row.revision;
+        const upload = createHash('sha256').update(Buffer.from(revision, 'hex')).digest('hex');
+        return [...new Set([revision, upload])].filter(digest => digestSchema.safeParse(digest).success);
+    }
+
     /** Match the raw bundled digest or Jini's digest of an uploaded catalog revision. */
     function findCredentialPackage(input: { row: AddonSummary; installed: readonly InstalledAgentPlugin[] }): InstalledAgentPlugin | undefined {
-        const uploadDigest = createHash('sha256').update(Buffer.from(input.row.revision, 'hex')).digest('hex');
-        const matches = input.installed.filter(plugin => plugin.pluginId === input.row.id && [input.row.revision, uploadDigest].includes(plugin.archiveDigest));
+        const digests = packageDigests(input);
+        const matches = input.installed.filter(plugin => plugin.pluginId === input.row.id && digests.includes(plugin.archiveDigest));
         return matches.length === 1 ? matches[0] : undefined;
     }
 

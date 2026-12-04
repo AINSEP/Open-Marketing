@@ -639,7 +639,7 @@ it('aggregates CLI reports without turning missing costs into zero or erasing kn
 it('returns a definite refusal when the selected runtime is not ready', async () => {
  const f = await fixture();
  try {
-  f.conversations.settings = async () => ({ ok: true, value: { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: false, status: 'unavailable' } });
+  value({ result: await f.conversations.setSettings({ context, settings: { mode: 'model', provider: 'openai', model: providerDeclarations.openai.models[0].id, connectionId: null } }) });
   const result = await f.runs.start({ context, prompt: 'Wait', async launch() { throw new Error('Must not launch'); } });
   expect(result).toMatchObject({ ok: false, error: { code: 'conflict', message: expect.stringContaining('not ready') } });
  } finally { f.close(); }

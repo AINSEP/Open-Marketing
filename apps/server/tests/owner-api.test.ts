@@ -445,7 +445,7 @@ async function attachmentRunFixture() {
     const asset = await uploadMedia({ deps, input: { workspaceId: f.context.scope.workspaceId, bytes: attachmentBytes, contentType: 'image/png', filename: 'canonical.png', createdByPrincipal: f.context.scope.ownerId } });
     const foreign = await uploadMedia({ deps, input: { workspaceId: f.otherContext.scope.workspaceId, bytes: attachmentBytes, contentType: 'image/png', filename: 'foreign.png', createdByPrincipal: f.context.scope.ownerId } });
     let modelContext: AssistantContext = { settings: { mode: 'model', model: 'fixture-model', provider: 'fixture-provider', connectionId: 'connection' }, protocol: 'anthropic', messages: [] };
-    conversations.settings = async () => ({ ok: true, value: { settings: modelContext.settings, ready: true, status: modelContext.settings.mode === 'model' ? 'ready' : 'sandbox' } });
+    conversations.runConfiguration = async () => ({ ok: true, value: modelContext });
     conversations.modelContext = async () => ({ ok: true, value: modelContext });
     const runs = createAssistantRuns({ kernel, conversations, media, clock: f.clock, ids: f.ids, observer: f.observer,
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }),
