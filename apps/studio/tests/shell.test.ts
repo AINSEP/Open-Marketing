@@ -4,7 +4,7 @@ import { URL as FileURL } from "node:url";
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
 import type { ReactNode } from "react";
-import { act, fireEvent, render as renderRoot, renderHook, screen, cleanup, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as renderRoot, renderHook, screen, cleanup, waitFor, within } from "@testing-library/react";
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
@@ -313,12 +313,13 @@ async function composedAppearanceFixture() {
   return { container, root: appearanceRoot, values, storage, now, responses, tool, mediaWrite, scroll,
     async startRun() {
       const user = userEvent.setup();
-      await screen.findByText("Preview workspace. All content and approvals are samples; no external call or spend will run.");
+      await screen.findByText("Sample data");
       await user.click(screen.getByRole("button", { name: "Assistant" }));
-      await user.type(screen.getByPlaceholderText("Ask the assistant to do something…"), "Fixture appearance request");
-      await user.click(screen.getByRole("button", { name: "Send" }));
+      const dock = within(screen.getByRole("complementary", { name: "Assistant" }));
+      await user.type(await dock.findByPlaceholderText("Ask the assistant to do something…"), "Fixture appearance request");
+      await user.click(dock.getByRole("button", { name: "Send" }));
       await waitFor(() => expect(events).toHaveBeenCalledWith(expect.objectContaining({ runId: "appearance-run" })));
-      await user.click(screen.getByRole("button", { name: "Close assistant" }));
+      await user.click(dock.getByRole("button", { name: "Close assistant" }));
     },
     async invoke(required: { handle: string; option?: string; capabilityId?: string; input?: object }) {
       const invocationId = "appearance-" + ++invocation;

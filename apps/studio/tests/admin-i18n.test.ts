@@ -26,7 +26,10 @@ import { ACCENTS, THEMES } from '../src/themes/registry.js';
 import { testStudio } from './support/studio.js';
 
 // Stub the assistant renderer while preserving the real locale dictionaries.
-vi.mock(import('../src/widgets/om-chat/index.js'), async importOriginal => ({ ...await importOriginal(), OMChatPane: () => null }));
+vi.mock(import('../src/widgets/om-chat/index.js'), async importOriginal => ({
+  ...await importOriginal(),
+  OMChatPane: () => createElement(Fragment),
+}));
 
 const sections = {
   shell: shellDictionaries,
