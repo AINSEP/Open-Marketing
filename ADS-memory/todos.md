@@ -502,3 +502,18 @@ Check each `codex-runs/2026-10-24-plugin-<p>/` folder's R1/R2 status, review and
 > Please let `@jini-ai/chat/react` `ChatSettingsDialog` display items and its Display tab accept optional per-part agent attributes, analogous to the published Jini `Lightbox.partAttrs`. Forward the display-item attributes to the actual input in the segmented and switch views, and the tab attributes to the actual tab button. Keep permission controls outside this opt-in. Please test checked/disabled state, keyboard behavior and DOM handle placement. OM can then remove its `displayExtra` controls and retain only the exact host allowlist and storage callbacks.
 
 - [ ] **Product tracking (on hold, owner 2026-12-03):** onboarding drop-off tracking through the existing Jini tracker plus provider-plugins (PostHog). The owner wants it ON BY DEFAULT. Before building, settle the EU/EEA handling (ePrivacy Art 5(3) covers desktop apps too): either anonymous-only for EU users or a one-time EU prompt. Elsewhere it is on by default with notice and an off switch.
+
+- [ ] **Jini upstream asks (from the Jini-first audit, 2026-12-03; tovu-22 brings them to the owner as one Jini batch):**
+  1. BYOK reasoning effort in AgentRuntimePicker, plus a RuntimeDropUp slot or append-sections on the gear.
+  2. Chat string dictionaries.
+  3. TooltipLayer [title] opt-in.
+  4. Named-theme gallery.
+  5. Prebuilt UiKit binding.
+  6. TabBar tab id / aria-controls.
+  7. SECRET_SHAPE_PATTERNS: Bearer, broad sk-, property names.
+  8. Select: per-option disabled and required.
+  9. SettingsDialogShell: native modal + single panel.
+  10. Admin tray and ProviderSettingField: leaf kit injection.
+  11. http-kit counter store key cap.
+  12. desktop-host navigation options (deny-all popups, frame/redirect, userinfo).
+  When these land, adopt them and delete the OM workarounds (the PluginProviderSettingsDialog full binding, the plugin chips tray).
