@@ -201,7 +201,7 @@ export function useBrandProfile(required: BrandProfileProps) {
   };
   const save = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    const request = { kind: 'save' as const, name: saveName, input: saveInput };
+    const request = { kind: 'save', name: saveName, input: saveInput } as const;
     if (required.watch?.watched({ name: saveName })) {
       required.watch.submit({ name: saveName, value: saveInput, work: watched => perform({ work: () => write(request, watched) }) });
       return;

@@ -17,7 +17,7 @@ const tools = {
     'POST /api/safety/halt': ['om_halt_account', { accountId: 'fixture' }],
     'POST /api/alerts/acknowledge': ['om_alerts_acknowledge', { noticeId: 'fixture' }],
     'POST /api/leads/stage': ['om_leads_set_stage', { leadId: 'fixture', to: 'qualified', expectedRevision: 1, changeId: 'fixture' }],
-    'GET /api/conversations': ['om_conversations_list', { limit: 25 }],
+    'GET /api/conversations': ['om_conversations_list', { limit: 10 }],
     'POST /api/conversations': ['om_conversations_create', {}],
     'GET /api/conversations/:id': ['om_conversations_get', { id: 'fixture', limit: 5 }],
     'DELETE /api/conversations/:id': ['om_conversations_delete', { conversationId: 'fixture' }],
