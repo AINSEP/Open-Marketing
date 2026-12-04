@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import type { RefObject } from 'react';
+import type { RefCallback, RefObject } from 'react';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState } from '../../features/chat-run/index.js';
 import { mayHoldToken } from '@open-marketing/contracts';
@@ -57,6 +57,6 @@ function safeDraft(required: { value: string }): boolean {
 }
 
 /** Native ref callback ABI. The fallback editor exists only after an Overview shortcut. */
-export function focusShortcutDraft(field: HTMLTextAreaElement | null) {
+export const focusShortcutDraft: RefCallback<HTMLTextAreaElement> = field => {
   field?.focus();
-}
+};

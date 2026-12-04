@@ -16,7 +16,7 @@ import { sectionsI18n } from '../src/pages/sections/index.js';
 import { TrackingPage, trackingI18n } from '../src/pages/tracking/index.js';
 import { MarketplacePage, marketplaceI18n } from '../src/pages/marketplace/index.js';
 import { BrandProfile } from '../src/widgets/workspace-canvas/ui/BrandProfile.js';
-import { observationText, scaledMetricText, workspaceCanvasI18n } from '../src/widgets/workspace-canvas/index.js';
+import { observationText, overviewI18n, scaledMetricText, workspaceCanvasI18n } from '../src/widgets/workspace-canvas/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 import { studioDictionaries } from '../src/app/shell/i18n/studio-dictionaries.js';
@@ -80,7 +80,8 @@ it('includes every literal English lookup in its feature or shared dictionary', 
   for (const [feature, folder] of Object.entries(sourceFolders)) {
     const keys = readSources({ folder }).flatMap(sourceKeys);
     for (const key of keys) {
-      if (feature === 'workspace-canvas' && sharedMediaMessages.has(key)) continue;
+      // Dashboard copy ships in its own English-fallback dictionary (overview-i18n.ts).
+      if (feature === 'workspace-canvas' && (sharedMediaMessages.has(key) || Object.hasOwn(overviewI18n.es ?? {}, key))) continue;
       expect(dictionaries[feature].es, folder).toHaveProperty([key]);
     }
   }

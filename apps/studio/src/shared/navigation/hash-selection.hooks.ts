@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-function subscribe(listener: () => void) {
+const subscribe: Parameters<typeof useSyncExternalStore>[0] = listener => {
   window.addEventListener('hashchange', listener);
   return () => window.removeEventListener('hashchange', listener);
-}
+};
 
 /** The navigation controller owns the page. Query parameters select content inside it. */
 export function useHashSelection({ page, key }: { page: string; key: string }): string | null {
