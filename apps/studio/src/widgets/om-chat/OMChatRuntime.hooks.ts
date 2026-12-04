@@ -61,12 +61,14 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     const list = async (input: { rescan: boolean }) => {
       await required.session.refresh(input);
       const settings = required.session.getSnapshot().settings;
+      // Jini retries an unanswered inventory read, but accepts an empty catalog as final.
+      if (!settings) throw new Error('Assistant settings unavailable.');
       const rows = runtimeInventory({ sample: false, settings }).filter(item => item.mode === 'cli');
       return pickerAgents({ runtimes: rows, selection: pickerSelection({ settings, runtimes: rows }), t });
     };
     return { listAgents: () => list({ rescan: false }), rescanAgents: () => list({ rescan: true }), daemonOnline: async () => required.available };
   }, [required.session, required.available, t]);
-  const inventory = useChatPaneRuntimeInventory({ access: required.sample ? undefined : runtimeAccess });
+  const inventory = useChatPaneRuntimeInventory({ access: required.available && !required.sample ? runtimeAccess : undefined });
   return { subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices },

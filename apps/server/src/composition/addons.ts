@@ -245,8 +245,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         } }, options);
     }
 
-    /** Seed the artifact disabled through the ordinary installer. Existing operator packages win.
-     * There is no source/trust relabeling; enabling remains subject to the published Jini loader.
+    /** Install bundled charts with an enabled catalog choice for the ordinary boot restore.
+     * Existing catalog choices win; activation still goes through the published Jini loader.
      * @complexity <=5 files/32 MiB, using the same no-follow reader and upload caps as Agent Plugins.
      */
     async function seedChartPlugin(input: { id: string }): Promise<void> {
@@ -259,8 +259,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         for (const path of ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE']) {
             await readBundledPath({ effects: required.effects, sourceDir, path, scan });
         }
-        checked({ result: await addons.install({ context: required.context, request: { kind: 'plugin', upload: { kind: 'files',
+        const addon = checked({ result: await addons.install({ context: required.context, request: { kind: 'plugin', upload: { kind: 'files',
             files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } } }) });
+        await repo.save({ context: required.context, addon: { ...addon, enabled: true } });
     }
 
     /** Resolve only retained catalog identities through the existing installer layouts.

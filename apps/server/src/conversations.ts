@@ -167,10 +167,13 @@ export function createConversations(required: Dependencies): Conversations {
 }
 /** Choices come from current declarations; readiness freezes identity once without decrypting keys. */
 async function readiness(required: { context: CallContext; settings: AssistantSettings; integrations: Pick<Integrations, 'list'>; addons?: Dependencies['addons']; cliInventory?: CliInventoryReader; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>> {
- const providers = await readModelProviders({ context: required.context, addons: required.addons });
+ const [providers, listed, cli] = await Promise.all([
+  readModelProviders({ context: required.context, addons: required.addons }),
+  required.integrations.list({ context: required.context, query: { limit: 100 } }),
+  readCliRuntimes({ context: required.context, addons: required.addons, inventory: required.cliInventory, refresh: required.refresh }),
+ ]);
  const available = providers.ok ? providers.value : [];
  const selection = selectedModel({ settings: required.settings, providers: available });
- const listed = await required.integrations.list({ context: required.context, query: { limit: 100 } });
  const items = listed.ok ? listed.value.items : [];
  const runtimes = available.map(provider => {
   const connected = items.some(item => item.pluginId === provider.id && item.status === 'saved');
@@ -178,7 +181,6 @@ async function readiness(required: { context: CallContext; settings: AssistantSe
   return { id: provider.id, name: provider.declaration.label.slice(0, 80), available: connected, authStatus: connected ? 'ok' as const : 'missing' as const, models,
    reasoningOptions: models[0].reasoning, ...(connected ? {} : { diagnostic: 'Connect in Integrations' }) };
  });
- const cli = await readCliRuntimes({ context: required.context, addons: required.addons, inventory: required.cliInventory, refresh: required.refresh });
  const configured = { settings: required.settings, models: modelChoices({ declaration: selection.ok ? selection.value.declaration : undefined }), runtimes: [...runtimes, ...cli.runtimes] };
  if (required.settings.mode === 'cli') return cliReadiness({ configured, catalog: cli });
  if (required.settings.mode === 'sandbox') return { ok: true, value: { ...configured, ready: true, status: 'sandbox' } };

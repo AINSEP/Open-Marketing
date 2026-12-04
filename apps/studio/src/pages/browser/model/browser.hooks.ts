@@ -6,16 +6,8 @@ import type { BrowserBackendForm, BrowserBackendList, BrowserDriverSettingField,
 import type { BrowserCommand, StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
 export type BrowserPageProps = { api: StudioApiPort; runtime: StudioRuntime };
-type Loaded = { state: BrowserOwnerState; backends: BrowserBackendList['items'] };
 type SiteMode = 'read' | 'block';
 type FieldEvent = ChangeEvent<HTMLInputElement | HTMLSelectElement>;
-
-/** State and the backend list in one read; null when the server has no browser routes. */
-async function readPage(required: BrowserPageProps & { signal: AbortSignal }): Promise<Loaded | null> {
-  const [state, backends] = await Promise.all([required.api.browserState?.({ signal: required.signal }), required.api.browserBackends?.({ signal: required.signal })]);
-  if (!state?.ok) return null;
-  return { state: state.value, backends: backends?.ok ? backends.value.items : [] };
-}
 
 /** Declared fields and saved values for one backend plugin; none picked means no form. */
 async function readForm(required: BrowserPageProps & { pluginId: string; signal: AbortSignal }): Promise<BrowserBackendForm | null> {
@@ -49,48 +41,59 @@ function failureText(required: { command: Command }): string {
   return required.command.kind === 'backend' ? 'Could not save. Check the settings and try again.' : 'That did not work. The page shows the latest state.';
 }
 
-function backendName(required: { loaded: Loaded | null }): string {
-  const pluginId = required.loaded?.state.settings.backendPluginId;
-  if (!pluginId) return '';
-  return required.loaded?.backends.find(item => item.pluginId === pluginId)?.label ?? pluginId;
-}
-
 /** Browser page state: one owner action at a time, except Stop all, which always runs. Every command re-reads state.
  * @example useBrowserPage({ api, runtime }) */
 export function useBrowserPage(required: BrowserPageProps) {
   const t = useT();
   const { api, runtime } = required;
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [state, setState] = useState<BrowserOwnerState | null>(null);
+  const [backends, setBackends] = useState<BrowserBackendList['items']>([]);
   const [form, setForm] = useState<BrowserBackendForm | null>(null);
+  const [formLoading, setFormLoading] = useState(false);
   const [picked, setPicked] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
   const [site, setSite] = useState<{ url: string; mode: SiteMode }>({ url: '', mode: 'read' });
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
+  const activeForm = useRef<AbortController | null>(null);
   const working = useRef(false);
   useEffect(() => {
     const controller = runtime.abort();
     active.current = controller;
+    void refreshBackends({ signal: controller.signal });
     void refresh({ signal: controller.signal, pick: true }).then(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => { controller.abort(); active.current = null; working.current = false; };
   }, [api, runtime]);
 
   async function choose(input: { pluginId: string; signal: AbortSignal }) {
+    activeForm.current?.abort();
+    const controller = runtime.abort();
+    activeForm.current = controller;
+    const signal = AbortSignal.any([input.signal, controller.signal]);
     setPicked(input.pluginId);
-    const next = await readForm({ api, runtime, ...input }).catch(() => null);
-    if (input.signal.aborted) return;
+    setForm(null);
+    setValues({});
+    setFormLoading(Boolean(input.pluginId));
+    const next = await readForm({ api, runtime, pluginId: input.pluginId, signal }).catch(() => null);
+    if (signal.aborted) return;
     setForm(next);
     setValues(next?.values ?? {});
+    setFormLoading(false);
+  }
+  /** Backend discovery can settle after the owner state and the selected form. */
+  async function refreshBackends(input: { signal: AbortSignal }) {
+    const result = await api.browserBackends?.(input).catch(() => undefined);
+    if (!input.signal.aborted && result?.ok) setBackends(result.value.items);
   }
   /** A failed read stays visible; a cancelled mount never updates state. */
   async function refresh(input: { signal: AbortSignal; pick: boolean }) {
     try {
-      const next = await readPage({ api, runtime, signal: input.signal });
+      const next = await api.browserState?.({ signal: input.signal });
       if (input.signal.aborted) return;
-      if (!next) { setError('Browser unavailable.'); return; }
-      setLoaded(next);
-      if (input.pick) await choose({ pluginId: next.state.settings.backendPluginId ?? '', signal: input.signal });
+      if (!next?.ok) { setError('Browser unavailable.'); return; }
+      setState(next.value);
+      if (input.pick) void choose({ pluginId: next.value.settings.backendPluginId ?? '', signal: input.signal });
     } catch { if (!input.signal.aborted) setError('Browser unavailable.'); }
   }
   async function invokeCommand({ command, signal }: { command: Command; signal: AbortSignal }): Promise<boolean> {
@@ -121,26 +124,32 @@ export function useBrowserPage(required: BrowserPageProps) {
   }
   function saveBackend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void command({ command: { kind: 'backend', body: { backendPluginId: picked || null, ...(picked && { values }) } } });
+    if (formLoading) return;
+    void command({ command: { kind: 'backend', body: { backendPluginId: picked || null, ...(form && { values }) } } });
   }
   function pick({ value: pluginId }: { value: string }) {
     const controller = active.current;
     if (controller && !busy) void choose({ pluginId, signal: controller.signal });
   }
-  const settings = loaded?.state.settings;
-  const tabs = (loaded?.state.tabs ?? []).map(tab => ({ tab, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
+  const settings = state?.settings;
+  const effectiveId = settings?.backendPluginId;
+  const options = backends.map(item => ({ value: item.pluginId, label: item.label }));
+  const effectiveOption = options.find(item => item.value === effectiveId);
+  const backend = effectiveId ? effectiveOption?.label ?? (form?.pluginId === effectiveId ? form.label : effectiveId) : '';
+  if (effectiveId && !effectiveOption) options.unshift({ value: effectiveId, label: backend });
+  const tabs = (state?.tabs ?? []).map(tab => ({ tab, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
   const sites = Object.entries(settings?.sites ?? {}).sort(([a], [b]) => a.localeCompare(b))
     .map(([origin, mode]) => ({ origin, mode, handle: handle({ prefix: 'browser-site-remove', value: origin }), onRemove: () => { void command({ command: { kind: 'sites', body: { url: origin, mode: 'allow' } } }); } }));
   const fields = (form?.fields ?? []).map((field: BrowserDriverSettingField) => ({ field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),
     onChange: (event: FieldEvent) => { const value = event.target.value; setValues(current => ({ ...current, [field.name]: value })); } }));
   return {
-    busy, error: error && t(error), ready: loaded !== null, stopped: settings?.stopped ?? false, backend: backendName({ loaded }), tabs, sites,
+    busy, error: error && t(error), ready: state !== null, stopped: settings?.stopped ?? false, backend, tabs, sites,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },
     siteForm: { url: site.url, mode: site.mode, onSubmit: addSite, options: [{ value: 'read', label: t('Read only') }, { value: 'block', label: t('Blocked') }],
       onUrl: (event: ChangeEvent<HTMLInputElement>) => { const url = event.target.value; setSite(current => ({ ...current, url })); },
       onMode: ({ value }: { value: string }) => { if (!busy) setSite(current => ({ ...current, mode: value === 'block' ? 'block' : 'read' })); } },
-    backendForm: { options: [{ value: '', label: t('None') }, ...(loaded?.backends ?? []).map(item => ({ value: item.pluginId, label: item.label }))],
-      picked, label: form?.label ?? '', fields, onPick: pick, onSubmit: saveBackend },
+    backendForm: { options: [{ value: '', label: t('None') }, ...options],
+      picked, formLoading, fields, onPick: pick, onSubmit: saveBackend },
   };
 }
 export type BrowserPageModel = ReturnType<typeof useBrowserPage>;

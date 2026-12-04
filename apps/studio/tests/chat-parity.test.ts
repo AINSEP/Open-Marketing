@@ -100,6 +100,19 @@ it('explains how to enable chat and disables Send in sandbox without credentials
   } finally { host.dispose(); }
 });
 
+it('allows a ready API model while a local CLI is still being discovered', async () => {
+  const host = testStudio(), config = status();
+  config.runtimes = [...sampleRuntimes, { id: 'cli:fixture', runtimeId: 'fixture', mode: 'cli', name: 'Fixture CLI',
+    available: false, discoveryPending: true, authStatus: 'unknown', models: [], reasoningOptions: [] }];
+  host.props.api.settings = async () => ({ ok: true, value: config });
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    expect(screen.queryByText('Checking your AI tools…')).toBeNull();
+    expect(screen.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…').disabled).toBe(false);
+  } finally { host.dispose(); }
+});
+
 it('renders real model and effort drop-ups in sample mode and never writes preview selections', async () => {
   const host = testStudio(), writes: unknown[] = [];
   host.props.api.setSettings = async input => { writes.push(input); return { ok: true, value: status() }; };

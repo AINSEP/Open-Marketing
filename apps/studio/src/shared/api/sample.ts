@@ -140,7 +140,8 @@ function sampleAddons(required: { runtime: StudioRuntime }) {
       const clientId = clients.get(pluginId);
       const status = clientId ? { configured: true, clientId } : { configured: false };
       const credentialCards = structuredClone(sampleCredentialCards.filter(card => card.pluginId === pluginId));
-      return { ok: true, value: credentialCards.length ? { ...status, credentialCards, connections: [], connectionsCursor: null } : { configured: false } };
+      const scopedConnections = [...connections.values()].filter(row => row.pluginId === pluginId);
+      return { ok: true, value: credentialCards.length ? { ...status, credentialCards, connections: scopedConnections, connectionsCursor: null } : { configured: false } };
     },
     async setPluginSecret(input) {
       const parsed = pluginSecretSetSchema.safeParse(input.request);

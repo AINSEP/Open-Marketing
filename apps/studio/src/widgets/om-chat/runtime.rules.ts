@@ -80,12 +80,13 @@ export function pickerSelection(required: { settings: AssistantSettingsStatus | 
 export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice>; t?: RuntimeText }) {
   const t = required.t ?? english;
   if (required.sample) return { ready: true, notice: t('Sample · no vendor calls') };
-  if (!required.status || required.status.runtimes?.some(runtime => runtime.discoveryPending)) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
+  if (!required.status) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   const configured = required.status.settings;
-  if (configured.mode === 'sandbox') return { ready: false, notice: t('Chat needs a signed-in CLI or a connected API model.') };
-  if (!required.selected?.available || !required.status?.ready) return { ready: false,
-    notice: required.selected ? t("{name} can't run in chat yet. Choose another runtime.", { name: required.selected.name }) : t('Select an available runtime before sending.') };
+  if (configured.mode === 'sandbox') return { ready: false, checking: required.status.runtimes?.some(runtime => runtime.discoveryPending), notice: t('Chat needs a signed-in CLI or a connected API model.') };
   const selectedId = configured.mode === 'cli' ? 'cli:' + configured.runtimeId : configured.provider;
+  if (required.selected?.id === selectedId && required.selected?.discoveryPending) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
+  if (!required.selected?.available || !required.status.ready) return { ready: false,
+    notice: required.selected ? t("{name} can't run in chat yet. Choose another runtime.", { name: required.selected.name }) : t('Select an available runtime before sending.') };
   const matches = required.choice?.provider === selectedId && required.choice?.model === configured.model
     && (configured.effort === undefined || required.choice?.effort === configured.effort);
   if (!matches) return { ready: false, notice: t('Select a model to start chatting.') };
