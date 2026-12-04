@@ -115,10 +115,19 @@ it('admits only exact bound chat controls and keeps the operator draft private',
     + '<div class="jini-chat-pane__body"><div class="jini-chat-pane__controls">'
     + '<textarea data-agent-element="chat-composer-draft">Operator draft</textarea>'
     + '<button data-agent-element="chat-composer-send">Send</button><button data-agent-element="chat-composer-attach">Attach files</button>'
-    + '</div></div></section></aside>');
+    + '<button data-agent-element="chat-server-effort" aria-expanded="false">Reasoning</button>'
+    + '</div></div></section></aside>'
+    + '<ul id="effort-options" role="listbox"><li role="option" data-agent-element="chat-server-effort-option-max" data-agent-role="button" data-agent-label="Max">Max</li></ul>');
   const draft = f.root.querySelector('textarea')!;
   const history = f.root.querySelector('.jini-conv-trigger')!;
+  const effort = f.root.querySelector('[data-agent-element="chat-server-effort"]')!;
+  const max = screen.getByRole('option', { name: 'Max' });
   history.addEventListener('click', () => history.setAttribute('aria-expanded', 'true'));
+  effort.addEventListener('click', () => {
+    effort.setAttribute('aria-expanded', 'true');
+    effort.setAttribute('aria-controls', 'effort-options');
+  });
+  max.addEventListener('click', () => max.setAttribute('aria-selected', 'true'));
   try {
     expect((await f.driver.findElements({})).some(control => control.handle.startsWith('chat-'))).toBe(false);
     expect(await f.driver.describeState!({ handle: 'chat-composer-draft' })).toMatchObject({ valueWithheld: true });
@@ -128,8 +137,13 @@ it('admits only exact bound chat controls and keeps the operator draft private',
     expect(draft.value).toBe('Operator draft');
     await f.driver.click({ handle: 'chat-history-toggle' });
     expect(await f.driver.describeState!({ handle: 'chat-history-toggle' })).toMatchObject({ expanded: true });
+    await expect(f.driver.click({ handle: 'chat-server-effort-option-max' })).rejects.toThrow('Chat control is unavailable');
+    await f.driver.click({ handle: 'chat-server-effort' });
+    await f.driver.click({ handle: 'chat-server-effort-option-max' });
+    expect(max.getAttribute('aria-selected')).toBe('true');
     f.bind({ next: { runId: 'headless', expiresAt: 2000 } });
     await expect(f.driver.click({ handle: 'chat-history-toggle' })).rejects.toThrow(noRun);
+    await expect(f.driver.click({ handle: 'chat-server-effort-option-max' })).rejects.toThrow(noRun);
   } finally { f.dispose(); }
 });
 

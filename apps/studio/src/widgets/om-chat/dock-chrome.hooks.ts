@@ -5,7 +5,6 @@ import { useChatSettingsDialog, useFabPosition } from '@jini-ai/chat/react';
 import { FAB_EDGE_MARGIN } from '@jini-ai/admin/shell/components/ChatFab/ChatFab.hooks';
 import { useTaxonomyRowMenu } from '@jini-ai/admin/screens/taxonomy/TaxonomyRowMenu.hooks';
 import type { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
-import type { UseSubagentsIndicatorSettings } from '@jini-ai/admin/shell/components/AssistantDock/SubagentsIndicator';
 import { createChatI18nAdapter, t as translateDock } from '@jini-ai/admin/shell/components/AssistantDock/assistant-dock-i18n';
 import { watchPreferenceSchema } from '@open-marketing/contracts';
 import type { DockSettingsMenuSection } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
@@ -82,11 +81,6 @@ export function useDockFab({ panelRef, open, storage, onToggle }: {
   };
   return { open, onToggle, ref, useFab, positionStorageKey: storageKey, avoidBottomPx: 0, avoidRightPx: clearance,
     agentHandle: 'chat-dock-toggle', label: i18n.locale === 'en' ? 'assistant' : i18n.t('Assistant'), locale: i18n.locale } satisfies Fab;
-}
-
-/** Studio's catalog already resolved whether the current local runtime offers subagents. */
-export function useDockSubagents({ available }: { available: boolean }): UseSubagentsIndicatorSettings {
-  return () => ({ tooltipKey: available ? 'This chat can use subagents' : null });
 }
 
 /** Keep Escape menu-first even when focus is on the expanded gear trigger. */

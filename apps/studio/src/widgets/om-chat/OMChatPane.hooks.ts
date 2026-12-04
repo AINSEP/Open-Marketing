@@ -81,7 +81,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
   const [opened, setOpened] = useState(required.open);
   const draft = useDockDraft({ ...required, state, panelRef });
-  const fab = useDockFab({ ...required, panelRef, onToggle: draft.toggle });
+  const fab = useDockFab({ panelRef, open: required.open, storage: required.storage, onToggle: draft.toggle });
   const tokenPaste = useTokenPaste({ session: required.session, panelRef });
   // Jini passes the same upload refs to startRun. A queue move retains those refs until acceptance.
   const quota = useMemo(() => ({ count: 0, images: 0, refs: new WeakSet<object>() }),

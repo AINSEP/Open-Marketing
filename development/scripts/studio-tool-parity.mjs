@@ -22,7 +22,7 @@ const credentialClears = new Map([
 const frontendTransports = new Map([
   ['apps/studio/src/composition/adapters/browser.ts', { caller: 'browserFrontendRequest', callee: 'required.fetch', arg: 'input.url', guard:
     String.raw`input.init.method !== 'POST' || !/^\/api\/frontend-sessions\/[A-Za-z0-9_-]{1,256}\/responses$/.test(input.url)` }],
-  ['apps/studio/src/widgets/om-chat/OMChatPane.hooks.ts', { caller: 'postMcpUiAnswer', callee: 'window.fetch', arg: 'mcpUiAnswerPath', path: '/api/frontend-sessions/mcp-ui/tool-calls',
+  ['apps/studio/src/widgets/om-chat/dock-transcript.hooks.ts', { caller: 'postMcpUiAnswer', callee: 'window.fetch', arg: 'mcpUiAnswerPath', path: '/api/frontend-sessions/mcp-ui/tool-calls',
     guard: "input !== mcpUiAnswerPath || init?.method !== 'POST'" }],
 ]);
 
