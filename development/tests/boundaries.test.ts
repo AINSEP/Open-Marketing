@@ -134,7 +134,7 @@ it('admits one exact Studio diagnostic callback and flags copies, raw fetches an
 
 it.each([
  ['apps/studio/src/composition/adapters/browser.ts', 'browserFrontendRequest', String.raw`input.init.method !== 'POST' || !/^\/api\/frontend-sessions\/[A-Za-z0-9_-]{1,256}\/responses$/.test(input.url)`, 'required.fetch(input.url'],
- ['apps/studio/src/widgets/om-chat/OMChatPane.hooks.ts', 'postMcpUiAnswer', "input !== mcpUiAnswerPath || init?.method !== 'POST'", 'window.fetch(mcpUiAnswerPath'],
+ ['apps/studio/src/widgets/om-chat/dock-transcript.hooks.ts', 'postMcpUiAnswer', "input !== mcpUiAnswerPath || init?.method !== 'POST'", 'window.fetch(mcpUiAnswerPath'],
 ])('admits only the pinned frontend answer call in %s', (file, caller, guard, call) => {
  const source = `const mcpUiAnswerPath = '/api/frontend-sessions/mcp-ui/tool-calls'; function ${caller}() {
    if (${guard}) throw new Error('Invalid route');
