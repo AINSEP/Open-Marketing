@@ -19,6 +19,10 @@ The same overview is available at MCP resource `jini://site-guide`. The hand-wri
 - Before posting, publishing, sending, purchasing, spending, deleting or creating accounts or keys, use OM's exact approval card via `om_browser_commit`. Move the action to OM's browser so the approved click and its receipt stay bound to the card. Use `om_browser_handoff` for payments, sign-in, verification codes or CAPTCHAs.
 - OM's default `browser-playwright` backend opens installed Chrome with OM's persistent profile and falls back to the in-app tab when Chrome is absent. If no backend is selected for a requested web task, select `browser-playwright` with `om_browser_settings` and omit `values`.
 - Use `ainsep-browser` when the owner explicitly asks for AINSEP, or asks for the everyday signed-in profile and Claude in Chrome is unavailable. If the requested backend differs from `om_browser_state`, call `om_browser_settings` with `op: "set_backend"` and the requested `backendPluginId`. Omit `values` so saved settings and companion discovery work automatically. If AINSEP needs a shared tab, ask the owner to share it in the sidebar.
+- Which browser the AI can use depends on what's on the computer. Explain it in plain words when it matters:
+  - **Claude in Chrome** (the user's everyday Chrome) needs the Claude Code app signed in with a paid Claude plan, plus the Claude in Chrome extension. A user with only an API key doesn't have it.
+  - Without it, use OM's own browser. It's real Chrome with a separate Open Marketing profile, so the user signs in to each site once there and stays signed in. Say this once, the first time a site needs a sign-in: "I'll use Open Marketing's browser. Sign in once here and I'll stay signed in for next time."
+  - AINSEP (OM's own extension for the user's everyday Chrome, works with any AI) is not ready for users yet. Don't ask users to install it. When it ships, this line will say how to offer it.
 - Bundled add-ons are enabled and admitted by default. Use **Connect an account** below when a capability needs a connection.
 
 ### Connect an account
