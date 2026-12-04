@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema, watchCapability } from '@open-marketing/contracts';
-import type { ApprovalResponse, CallContext, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
+import type { AddonList, ApprovalResponse, CallContext, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange, createMemorySafetyRepo, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
 import { createLeadsService, createMemoryLeadsRepo } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
@@ -842,7 +842,7 @@ it('saved results Load completes while external discovery is stalled', async () 
     }
 }, 45000);
 
-it('lists a seeded bundled agent-plugin source in the catalog after real boot restores its enabled state', async () => {
+it('restores owner-disabled and owner-enabled states for a bundled agent plugin across real boots', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-a3-'));
     const studioRoot = join(directory, 'studio'); const stateRoot = join(directory, 'state');
     await fs.mkdir(studioRoot); await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>A3 fixture</title>');
@@ -857,14 +857,28 @@ it('lists a seeded bundled agent-plugin source in the catalog after real boot re
     } };
     const args = { env: { OM_STATE_ROOT: stateRoot }, io, clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } };
     let server: Awaited<ReturnType<typeof bootServer>> | undefined;
+    const start = async () => {
+        server = await bootServer(args); const running = value({ result: server });
+        const bootstrap = await fetch(running.studioUrl, { redirect: 'manual' });
+        const cookie = bootstrap.headers.get('set-cookie')!.split(';')[0]; const origin = new URL(running.studioUrl).origin;
+        return { running, origin, headers: { cookie, origin, 'content-type': 'application/json' } };
+    };
     try {
-        server = await bootServer(args); const first = value({ result: server });
-        const bootstrap = await fetch(first.studioUrl, { redirect: 'manual' });
-        const cookie = bootstrap.headers.get('set-cookie')!.split(';')[0]; const origin = new URL(first.studioUrl).origin;
-        const headers = { cookie, origin, 'content-type': 'application/json' };
-        const packages = await (await fetch(origin + '/api/addons/v1/packages?limit=100', { headers })).json() as { value: { items: { id: string; kind: string; revision: string }[] } };
-        const seeded = packages.value.items.find(addon => addon.kind === 'agent-plugin' && addon.id === 'meta-ads');
-        expect(seeded).toBeDefined(); if (!seeded) throw new Error('Bundled meta-ads was not seeded');
+        let session = await start();
+        const findMeta = async () => {
+            const response = await fetch(session.origin + '/api/addons/v1/packages?limit=100', { headers: session.headers });
+            const packages = value({ result: await response.json() as Outcome<AddonList> });
+            return packages.items.find(addon => addon.kind === 'agent-plugin' && addon.id === 'meta-ads');
+        };
+        const seeded = await findMeta();
+        if (!seeded) throw new Error('Bundled meta-ads was not seeded');
+        expect(seeded.enabled).toBe(true);
+        const setEnabled = async ({ enabled }: { enabled: boolean }) => {
+            const response = await fetch(session.origin + '/api/addons/v1/set-enabled', { method: 'POST', headers: session.headers,
+                body: JSON.stringify({ kind: seeded.kind, id: seeded.id, enabled }) });
+            expect(response.status).toBe(200);
+        };
+        await setEnabled({ enabled: false });
         // Admission metadata must survive seeding even without a manifest binding to that file.
         const snapshots = (await fs.readdir(join(stateRoot, 'addons'), { recursive: true })).filter(path => path.endsWith('/plugin.json'));
         expect(snapshots.length).toBeGreaterThanOrEqual(6);
@@ -878,20 +892,21 @@ it('lists a seeded bundled agent-plugin source in the catalog after real boot re
             expect(await fs.readFile(seededFile, 'utf8')).toBe(await fs.readFile(sourceFile, 'utf8'));
         }
         const readCounts = reads.map(read => read.mock.calls.length);
-        expect((await fetch(origin + '/api/tools?limit=100', { headers })).status).toBe(200);
+        expect((await fetch(session.origin + '/api/tools?limit=100', { headers: session.headers })).status).toBe(200);
         const catalogReads = reads.flatMap((read, index) => read.mock.calls.slice(readCounts[index]).map(call => String(call[0])));
         // Enabled packages must load admission metadata; the disabled Meta package stays unread.
         const capabilityReads = catalogReads.filter(path => path.endsWith('/capabilities.json'));
         expect(capabilityReads.length).toBeGreaterThan(0);
         expect(capabilityReads.some(path => path.includes('/' + seeded.id + '/'))).toBe(false);
-        const enabled = await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers, body: JSON.stringify({ kind: seeded.kind, id: seeded.id, enabled: true }) });
-        expect(enabled.status).toBe(200); await first.stop({});
-        server = await bootServer(args); const restarted = value({ result: server });
-        const secondBootstrap = await fetch(restarted.studioUrl, { redirect: 'manual' });
-        const secondCookie = secondBootstrap.headers.get('set-cookie')!.split(';')[0];
+        value({ result: await session.running.stop({}) });
+        session = await start();
+        expect(await findMeta()).toMatchObject({ enabled: false });
+        await setEnabled({ enabled: true });
+        value({ result: await session.running.stop({}) });
+        session = await start();
         // The owner search caps broad matches at 100; verify any missing names with targeted searches.
         const found = async ({ name }: { name: string }): Promise<string[]> => {
-            const page = await fetch(new URL('/api/tools?limit=100&query=' + encodeURIComponent(name), restarted.studioUrl), { headers: { cookie: secondCookie } });
+            const page = await fetch(session.origin + '/api/tools?limit=100&query=' + encodeURIComponent(name), { headers: session.headers });
             expect(page.status).toBe(200);
             return ((await page.json()) as { value: { name: string }[] }).value.map(tool => tool.name);
         };
@@ -907,7 +922,7 @@ it('lists a seeded bundled agent-plugin source in the catalog after real boot re
             if (!omNames.includes(name)) expect(await found({ name })).toContain(name);
         }
     } finally { if (server?.ok) await server.value.stop({}); await removeStateRoot({ path: directory }); }
-}, 60000);
+}, 90000);
 
 
 /** Verified fixture requests exercise the existing safety service, never a forged approval.

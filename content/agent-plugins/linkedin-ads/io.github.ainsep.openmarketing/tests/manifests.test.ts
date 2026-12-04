@@ -20,12 +20,12 @@ function fingerprintSource(required: { effect: string | undefined; capabilityId:
   return required.capabilityId === "report.account-spend.v1" ? "reporting.ts" : "commands.ts";
 }
 describe("LinkedIn portable package", () => {
-  it("uses the Meta layout, OM namespace and empty MCP map, with admission off", () => {
+  it("uses the Meta layout, OM namespace and empty MCP map, with admission on", () => {
     const manifest = manifestSchema.parse(readJson({ path: "plugin.json" }));
     expect(readJson({ path: "mcp.json" })).toEqual({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: {} });
     const capabilities = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
     expect(capabilities).toHaveLength(13);
-    expect(capabilities.every(value => !value.admitted && value.pluginId === "linkedin-ads")).toBe(true);
+    expect(capabilities.every(value => value.admitted && value.pluginId === "linkedin-ads")).toBe(true);
     expect(new Set(capabilities.map(value => value.capabilityId)).size).toBe(13);
   });
   it("declares effects consistently with actual tool schemas, excluding backend stop from agent tools", () => {
@@ -73,7 +73,7 @@ describe("LinkedIn portable package", () => {
   });
 });
 
-it("declares canonical read capabilities without admitting or changing credentials", async () => {
+it("admits canonical read capabilities without changing credentials", async () => {
   const root = new URL("../../", import.meta.url);
   const manifest = JSON.parse(await readCapabilityFile(new URL("plugin.json", root), "utf8"));
   const declaration = JSON.parse(await readCapabilityFile(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
