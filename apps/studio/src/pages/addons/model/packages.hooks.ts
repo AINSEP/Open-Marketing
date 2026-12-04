@@ -10,6 +10,7 @@ import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js'
 import { addonPackageMaxBytes, addonZipExtension, addonSummarySchema, addonUninstallReceiptSchema, boundedJsonSchema, installAddonSchema } from '@open-marketing/contracts';
 import type { AddonKind, AddonSummary, AddonPackageFiles, InstallAddon, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
 
 export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
 export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionActions?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled(required: { addon: AddonSummary }): Promise<void>; uninstall(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
@@ -129,9 +130,18 @@ export function usePackages(required: PackagePageProps) {
   const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   // parseDescriptorI18n belongs at the manifest boundary once package descriptions carry locale entries.
-  const visible = items.map(addon => ({ ...addon, name: addonName(addon) }))
+  const account = useHashSelection({ page: '/addons/agent-plugins', key: 'account' });
+  const accountSetup = required.kind === 'agent-plugin' ? accountSetupView({ account, items }) : null;
+  const accountItems = accountSetup?.items ?? items;
+  const visible = accountItems.map(addon => ({ ...addon, name: addonName(addon) }))
     .filter(addon => (addon.name + ' ' + addon.description + ' ' + addon.id).toLowerCase().includes(search.trim().toLowerCase()));
-  return { inspection, operation, loading, staged, stagedLabel: stagedSummary({ files: staged, locale, t }), drop: { ...drop, dropReadError: drop.dropReadError && t(drop.dropReadError) }, install, clearStage, addSkill, search, changeSearch, items, busy: busy || loading, error: t(error), notice: t(notice), upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
+  return { inspection, operation, loading, staged, stagedLabel: stagedSummary({ files: staged, locale, t }), drop: { ...drop, dropReadError: drop.dropReadError && t(drop.dropReadError) }, install, clearStage, addSkill, search, changeSearch, items, accountSetup, accountItems, busy: busy || loading, error: t(error), notice: t(notice), upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
+}
+
+const accountLabels = { ad: 'Connect an ad account', social: 'Connect a social account', all: 'Connect an account' };
+function accountSetupView({ account, items }: { account: string | null; items: readonly AddonSummary[] }) {
+  if (account !== 'all' && account !== 'ad' && account !== 'social') return null;
+  return { label: accountLabels[account], items: items.filter(addon => account === 'all' ? addon.accountKinds?.length : addon.accountKinds?.includes(account)) };
 }
 /** Picker ZIPs go straight to binary ingress. Folders keep their validated relative paths. */
 async function stagePackage(required: PackagePageProps & { files: readonly File[] }): Promise<Outcome<unknown>> {

@@ -192,6 +192,11 @@ it('projects only saved deployment evidence onto neutral campaign rows', async (
         ]) });
         const detail = await f.get({ path: '/api/campaigns/' + partial.campaignId });
         expect(await detail.json()).toMatchObject({ ok: true, value: { id: partial.campaignId, status: 'partial', detail: expect.stringContaining('saved-partial-ref') } });
+        const snapshot = value({ result: await readStudioSnapshot({ context: f.context, services: f.services }) });
+        expect(snapshot.rows.workspaces).toEqual([
+            { id: partial.campaignId, title: campaign.name, status: 'partial', detail: 'leads', channelIds: ['fixture-plugin'] },
+            { id: draft.campaignId, title: campaign.name, status: 'draft', detail: 'leads', channelIds: ['fixture-plugin'] },
+        ]);
     } finally { await f.close(); }
 });
 

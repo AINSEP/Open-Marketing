@@ -10,7 +10,7 @@ import { DockSettingsMenu } from '@jini-ai/admin/shell/components/AssistantDock/
 import { SelectedAgentPluginTray } from '@jini-ai/admin/shell/components/AssistantDock/SelectedAgentPluginTray';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { RemixIcon, useT } from '@jini-ai/ui';
-import { Button, Switch } from '@jini-ai/ui-kit/react';
+import { Button, Switch, TextArea } from '@jini-ai/ui-kit/react';
 import { InfoTip, Select } from '@jini-ai/ui/admin-widgets';
 import { selectChange } from '../../shared/ui/select-change.js';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
@@ -24,6 +24,7 @@ import { chatPermissions, useOMChatPane, usePluginOMChatPane } from './OMChatPan
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { useDockChatI18n, useDockGearMenu } from './dock-chrome.hooks.js';
 import { StudioChatContext } from './dock-transcript.hooks.js';
+import { focusShortcutDraft } from './dock-draft.hooks.js';
 
 export const chatSurfaces = {
   mcpUi: { Host: McpUiHost },
@@ -51,7 +52,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   const { watch } = chat;
   return <>
     <ChatFab {...chat.fab} />
-    <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label={t('Assistant')} tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
+    <aside id="om-chat" className="chat-panel om-jini-chat" data-draft-editor={!!chat.draftEditor} hidden={!props.open} aria-label={t('Assistant')} tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
       {chat.mountPane && chat.pane.transport && <StudioChatContext.Provider value={chat.binding}>
         <JiniChatProvider i18n={{ t, locale }} transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
           <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
@@ -59,13 +60,13 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
             header={props.open ? <DockControls chat={chat} /> : <></>}
             composerSlots={{ ...chat.pane.composerSlots, footerLeadingAccessory: props.open && <ServerEffort chat={chat} /> }}
             leadingAccessory={chat.selectedPlugins.length > 0 && <div data-chat-addons={chat.selectedPluginHandles}><SelectedAgentPluginTray useTHook={useChatT} chips={chat.selectedPlugins} onRemove={chat.removePlugin} /></div>}
-            footer={<div className="om-chat-status" role="status">
+            footer={<>{chat.draftEditor && <div className="om-unavailable-draft"><TextArea ref={focusShortcutDraft} label={t('Message draft')} rows={3} {...chat.draftEditor} /></div>}<div className="om-chat-status" role="status">
               {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
               {watch.status === 'This action is available in background.' && <Button onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
               {watch.status === 'Watch paused' && <Button onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
               {chat.attachmentNotice && <div className="jini-chat-pane__error" role="alert">{chat.attachmentNotice}</div>}
               {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.secureText}</p> : <p>{chat.secureText}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
-            </div>} />
+            </div></>} />
           {props.open && <ConfirmDialog {...chat.history.deleteDialog} agentMayConfirm={false} />}
           {props.open && chat.settings.open && <ChatSettingsDialog open onClose={chat.settings.close} displaySections={chat.displaySections} permissions={{ ...chatPermissions, unavailableReason: t(chatPermissions.unavailableReason ?? '') }} t={t}
             displayExtra={<div className="jini-chat-cleanup">

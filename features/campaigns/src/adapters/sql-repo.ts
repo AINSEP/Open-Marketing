@@ -3,7 +3,7 @@ import type { CallContext, CallOptions, Outcome, ObserverPort } from "@open-mark
 import type { CampaignRepoPort, CampaignSqlPort } from "../ports.js";
 import type { CampaignRecord, LaunchProposal } from "../types.js";
 import { campaignId, createInputSchema, fail, parseBoundary, recordSchema, proposalBinding, proposalSchema, success, digest, observationSchema } from "../rules.js";
-import { boundRecord, checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, withObservation } from "../repo-rules.js";
+import { boundRecord, checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, withObservation } from "../repo-rules.js";
 import { neutralCampaignRecordSchema, saveNeutralCampaignSchema, type NeutralCampaignRecord } from "../neutral-launch.js";
 
 interface Dependencies { db: CampaignSqlPort; observer?: ObserverPort }
@@ -45,15 +45,19 @@ export function createSqlCampaignRepo(required: { db: CampaignSqlPort }, optiona
       const { context, query } = parsed.value;
       const result = await dependencies.db.query({ text: recordQuery.replace("c.campaign_id=$3", "c.campaign_id>$3 ORDER BY c.campaign_id LIMIT $4"),
         values: [context.scope.ownerId, context.scope.workspaceId, query.cursor ?? "", query.limit + 1] });
-      const items: (CampaignRecord | NeutralCampaignRecord)[] = [];
       const page = result.rows.slice(0, query.limit);
-      for (const row of page) {
-        const key = { context, campaignId: row.campaign_id, row };
-        const record = String(row.campaign_id).startsWith(neutralKeyPrefix) ? decodeNeutral(key) : decodeRecord(key);
-        if (!record.ok) return record;
-        items.push(record.value);
-      }
-      return success({ value: { items, cursor: result.rows.length > query.limit ? String(page.at(-1)!.campaign_id) : null } });
+      const items = decodePage({ context, rows: page });
+      if (!items.ok) return items;
+      return success({ value: { items: items.value, cursor: result.rows.length > query.limit ? String(page.at(-1)!.campaign_id) : null } });
+    } }, options); },
+    recent(input, options) { return sqlBoundary({ dependencies, context: input?.context, operation: "campaigns.repo.recent", execute: async () => {
+      const parsed = parseBoundary({ schema: recentInputSchema, input });
+      if (!parsed.ok) return parsed;
+      const { context } = parsed.value;
+      // The local SQLite table has no created_at. Inserts preserve rowid and updates do not replace rows.
+      const result = await dependencies.db.query({ text: recordQuery.replace(" AND c.campaign_id=$3", " ORDER BY c.rowid DESC LIMIT 5"),
+        values: [context.scope.ownerId, context.scope.workspaceId] });
+      return decodePage({ context, rows: result.rows });
     } }, options); },
     save(input, options) { return sqlBoundary({ dependencies, context: input?.context, operation: "campaigns.repo.save", execute: async () => {
       const parsed = parseBoundary({ schema: createInputSchema, input });
@@ -108,6 +112,16 @@ export function createSqlCampaignRepo(required: { db: CampaignSqlPort }, optiona
       return readProposal({ dependencies, ...parsed.value });
     } }, options); },
   };
+}
+function decodePage(required: { context: CallContext; rows: readonly Record<string, unknown>[] }) {
+  const items: (CampaignRecord | NeutralCampaignRecord)[] = [];
+  for (const row of required.rows) {
+    const key = { context: required.context, campaignId: row.campaign_id, row };
+    const record = String(row.campaign_id).startsWith(neutralKeyPrefix) ? decodeNeutral(key) : decodeRecord(key);
+    if (!record.ok) return record;
+    items.push(record.value);
+  }
+  return success({ value: items });
 }
 /** Reuse the campaign JSON row for local neutral data; validate scope and both stored identities.
  * @complexity One indexed query and O(b) parsing, b<=64KiB neutral input; no remote effects. */

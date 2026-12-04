@@ -8,7 +8,7 @@ import type { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { createChatI18nAdapter, t as translateDock } from '@jini-ai/admin/shell/components/AssistantDock/assistant-dock-i18n';
 import { watchPreferenceSchema } from '@open-marketing/contracts';
 import type { DockSettingsMenuSection } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
-import { useWatchState, type WatchMode } from '../../features/chat-run/index.js';
+import { useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { ChatDisplayStorage } from '../../shared/ui/chat-display.js';
 
 type Fab = ComponentProps<typeof ChatFab>;
@@ -98,12 +98,19 @@ export const useDockGearMenu: typeof useTaxonomyRowMenu = input => {
 };
 
 /** Only one modal owns focus at a time. Return from Keys to its launcher in Settings. */
-export function useDockDialogs({ open, panelRef }: { open: boolean; panelRef: RefObject<HTMLElement | null> }) {
+export function useDockDialogs({ open, panelRef, setupRequest }: { open: boolean; panelRef: RefObject<HTMLElement | null>; setupRequest?: number }) {
   const dialog = useChatSettingsDialog({});
   const [keysOpen, setKeysOpen] = useState(false);
   const restore = useRef(false);
   const restoreGear = useRef(false);
   const keyButton = useRef<HTMLButtonElement>(null);
+  const seenSetup = useRef(0);
+  useEffect(() => {
+    if (!open || !setupRequest || seenSetup.current === setupRequest) return;
+    seenSetup.current = setupRequest;
+    dialog.close();
+    setKeysOpen(true);
+  }, [open, setupRequest, dialog.close]);
   useEffect(() => {
     if (open) return;
     restore.current = false;
@@ -130,6 +137,32 @@ export function useDockDialogs({ open, panelRef }: { open: boolean; panelRef: Re
   const closeKeys = () => { restore.current = true; setKeysOpen(false); showSettings(); };
   return { settings: { ...dialog, show: showSettings, close: closeSettings },
     keys: { open: keysOpen, ref: keyButton, show: showKeys, close: closeKeys, leave: () => setKeysOpen(false) } };
+}
+
+export function useRefreshAfterKeys({ keysOpen, session, sample }: { session: ChatSession; sample: boolean; keysOpen: boolean }) {
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !keysOpen && !sample) void session.refreshRuntime();
+    wasOpen.current = keysOpen;
+  }, [keysOpen, session, sample]);
+}
+
+/** A run failure already sits on its reply in the transcript. */
+export function statusNotice(required: { state: ChatState }): string {
+  const { status, notice, transcriptNotice, cancellationNotice } = required.state;
+  if (cancellationNotice) return cancellationNotice;
+  if (notice === 'The assistant could not switch chats. Your current chat is still open.') return notice;
+  if (notice === 'Conversation could not be safely loaded.') return 'Chat history could not be loaded.';
+  return status === 'unavailable' && (notice !== transcriptNotice || required.state.unconfirmedMessage) ? notice : '';
+}
+
+export function navigationText(required: { state: ChatState; t: I18nContextValue['t'] }): string {
+  const { t } = required;
+  const result = required.state.navigation;
+  if (!result) return '';
+  if (result.status === 'completed') return t('Opened {target} in this browser.', { target: result.target });
+  if (result.status === 'failed') return t('Navigation failed: {reason}', { reason: t(result.error.message) });
+  return t('Navigation pending browser acknowledgement.');
 }
 
 export function useWatchControls({ watch }: { watch?: WatchMode }) {

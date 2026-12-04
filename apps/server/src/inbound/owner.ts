@@ -15,7 +15,7 @@ import type { AssistantRunRequest } from '@open-marketing/contracts';
 import { surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { ClockPort, IdPort } from '@open-marketing/contracts';
 import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
-import type { ApproverRef, CallContext, CallOptions, Money, Outcome, PageQuery } from '@open-marketing/contracts';
+import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
 import type { CampaignRecord, CampaignRepoPort, NeutralCampaignRecord } from '@open-marketing/campaigns';
@@ -113,12 +113,6 @@ export async function readCampaign(required: { context: CallContext; services: O
     return { ok: true, value: campaignRow({ record: neutral.value, deployment }) };
 }
 
-/** Currency precision belongs to display only; the stored balance remains integer minor units. */
-function displayMoney(required: { money: Money }): string {
-    const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: required.money.currency });
-    return format.format(required.money.minorUnits / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
-}
-
 /** One bounded repository page and a scoped lookup of saved deployment evidence. */
 async function campaigns(required: OwnerInput): Promise<HttpResponse> {
     const query = pageQuery(required);
@@ -147,11 +141,16 @@ async function approvals(required: OwnerInput): Promise<HttpResponse> {
 export async function readCampaigns(required: { context: CallContext; services: OwnerServices; query: PageQuery }, optional?: CallOptions): Promise<Outcome<z.infer<typeof routes.campaigns.schema>>> {
     const result = await required.services.campaigns.list({ context: required.context, query: required.query }, optional);
     if (!result.ok) return result;
-    const drafts = result.value.items.flatMap(record => 'campaign' in record ? [{ campaignId: record.campaignId, draftOperationId: record.campaign.operationId }] : []);
+    const rows = await projectCampaigns({ ...required, records: result.value.items }, optional);
+    return rows.ok ? { ok: true, value: { items: rows.value, cursor: result.value.cursor } } : rows;
+}
+
+async function projectCampaigns(required: { context: CallContext; services: OwnerServices; records: readonly (CampaignRecord | NeutralCampaignRecord)[] }, optional?: CallOptions): Promise<Outcome<CampaignRow[]>> {
+    const drafts = required.records.flatMap(record => 'campaign' in record ? [{ campaignId: record.campaignId, draftOperationId: record.campaign.operationId }] : []);
     const deployments = drafts.length ? await required.services.campaignDeployments?.({ context: required.context, drafts }, optional) : undefined;
     if (deployments && !deployments.ok) return deployments;
     const byId = new Map(deployments?.value.map(deployment => [deployment.campaignId, deployment]));
-    return { ok: true, value: { items: result.value.items.map(record => campaignRow({ record, deployment: 'campaign' in record ? byId.get(record.campaignId) : undefined })), cursor: result.value.cursor } };
+    return { ok: true, value: required.records.map(record => campaignRow({ record, deployment: 'campaign' in record ? byId.get(record.campaignId) : undefined })) };
 }
 
 /** One scoped approval page, rejecting the whole page on an invalid card; forwards cancellation/failures.
@@ -163,23 +162,50 @@ export async function readApprovals(required: { context: CallContext; services: 
     return cards.ok ? { ok: true, value: { items: cards.value, cursor: result.value.cursor } } : cards;
 }
 
-/** Says what this server can really do now: saved connections and the local write mode decide it.
- * @complexity One bounded connection read (<=100); a failed read makes no claim about connections.
- */
-async function serverMetric(required: { context: CallContext; services: OwnerServices }): Promise<{ label: string; value: string; detail: string }> {
-    const connections = await required.services.integrations?.list({ context: required.context, query: { limit: 100 } });
-    const connected = connections?.ok === true && connections.value.items.some(item => item.status === 'saved');
-    const writes = required.services.campaignWrites === 'paused' ? 'New campaigns are created paused, so nothing spends.' : 'Campaign changes are off on this computer.';
-    return { label: 'Server', value: 'On this computer', detail: connected ? 'Connected services can be used. ' + writes : 'No service connected yet. Ask the assistant to help you connect one.' };
+async function readRecentCampaigns(required: { context: CallContext; services: OwnerServices; rows: CampaignRow[]; channels: ReadonlyMap<string, string> }): Promise<Outcome<CampaignRow[]>> {
+    const records = await required.services.campaigns.recent?.({ context: required.context });
+    if (!records) return { ok: true, value: required.rows.slice(0, 5) };
+    if (!records.ok) return records;
+    const byId = new Map(required.rows.map(row => [row.id, row]));
+    const missing = records.value.filter(record => !byId.has(campaignRecordId({ record })));
+    if (missing.length) {
+        const rows = await projectCampaigns({ ...required, records: missing });
+        if (!rows.ok) return rows;
+        for (const row of rows.value) byId.set(row.id, row);
+    }
+    return { ok: true, value: records.value.map(record => recentCampaignRow({ record, row: byId.get(campaignRecordId({ record }))!, channels: required.channels })) };
+}
+
+function campaignRecordId({ record }: { record: CampaignRecord | NeutralCampaignRecord }): string {
+    return 'campaign' in record ? record.campaignId : record.receipt.campaignId;
+}
+
+function recentCampaignRow({ record, row, channels }: { record: CampaignRecord | NeutralCampaignRecord; row: CampaignRow; channels: ReadonlyMap<string, string> }): CampaignRow {
+    if ('campaign' in record) return { ...row, detail: record.campaign.objective,
+        channelIds: [...new Set(record.campaign.targets.map(target => target.pluginId))] };
+    const channel = channels.get(record.draft.connectionId);
+    return channel ? { ...row, channelIds: [channel] } : row;
+}
+
+/** Local hosting and campaign write mode are shown in Studio's Developer settings. */
+function serverMetric({ services, connected }: { services: OwnerServices; connected: boolean }) {
+    const writes = services.campaignWrites === 'paused' ? 'Connected services can be used. New campaigns are created paused, so nothing spends.' : 'Connected services can be used. Campaign changes are off on this computer.';
+    const detail = connected ? writes : 'No service connected yet. Ask the assistant to help you connect one.';
+    return { label: 'Server', value: 'On this computer', detail };
 }
 
 /** SQL-backed campaigns/allowance and the existing process-local pending card exchange. Reads are
  * sequential on the single kernel; this projection does not promise a multi-feature atomic snapshot.
- * @complexity <=3 bounded reads, <=100 campaigns/50 cards and <=256 KiB presentation data.
+ * @complexity Bounded reads, <=105 campaigns/50 cards and <=256 KiB presentation data.
  */
 export async function readStudioSnapshot(required: { context: CallContext; services: OwnerServices }): Promise<Outcome<z.infer<typeof routes.snapshot.schema>>> {
     const campaigns = await readCampaigns({ ...required, query: { limit: 100 } });
     if (!campaigns.ok) return campaigns;
+    const connections = await required.services.integrations?.list({ context: required.context, query: { limit: 100 } });
+    const connectionRows = connections?.ok ? connections.value.items : [];
+    const channels = new Map(connectionRows.map(row => [row.connectionId, row.pluginId]));
+    const recent = await readRecentCampaigns({ ...required, rows: campaigns.value.items, channels });
+    if (!recent.ok) return recent;
     const approvals = await readApprovals({ ...required, query: { limit: 50 } });
     if (!approvals.ok) return approvals;
     const allowance = await required.services.safety.getGenerationAllowanceView({ context: required.context });
@@ -190,10 +216,8 @@ export async function readStudioSnapshot(required: { context: CallContext; servi
     const rows = campaigns.value.items;
     const value: z.infer<typeof routes.snapshot.schema> = {
         workspace: required.context.scope.workspaceId, mode: 'connected',
-        metrics: [await serverMetric(required),
-            { label: 'Campaigns', value: String(rows.length), detail: campaigns.value.cursor ? 'First 100 records; use om campaigns list for more.' : 'Recorded campaigns in this workspace.' },
-            { label: 'AI generation limit', value: displayMoney({ money: allowance.value.remaining }) + ' left today', detail: 'Daily cap on what AI image and video generation can spend. Not a balance. Resets in ' + allowance.value.timezone + '; includes unresolved reservations.' }],
-        rows: { workspaces: rows, creative: [], 'media-library': [], campaigns: rows,
+        metrics: [serverMetric({ ...required, connected: connectionRows.some(row => row.status === 'saved') })],
+        rows: { workspaces: recent.value, creative: [], 'media-library': [], campaigns: rows,
             measure: [], connections: [], plugins: [], activity: activityRows, settings: [] },
         messages: [], cards: approvals.value.items, allowance: allowance.value,
     };

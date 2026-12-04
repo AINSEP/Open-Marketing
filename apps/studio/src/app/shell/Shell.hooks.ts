@@ -13,10 +13,11 @@ import { rememberChatHistory, restoreChatHistory } from './chat-history.js';
 import type { StudioApiPort, StudioSnapshot } from "../../shared/api/index.js";
 import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
-import { NAV_GROUPS, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget } from "../../shared/navigation/index.js";
+import { NAV_GROUPS, NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget } from "../../shared/navigation/index.js";
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
+import { useHashSelection } from '../../shared/navigation/hash-selection.hooks.js';
 
 import type { WatchMode } from "../../features/chat-run/index.js";
 export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly online?: boolean; readonly reconnectVersion?: number }
@@ -52,11 +53,14 @@ export function useShell(required: ShellProps) {
     if (originalTarget !== target && required.doc?.defaultView) required.doc.defaultView.location.hash = target;
   }, [originalTarget, target, required.doc]);
   const session: ChatState = usePortSnapshot(required.session);
-  const campaignOperationId = session.tools.findLast(({ name, status }) => status === 'completed' &&
-    ['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused'].includes(name))?.operationId;
+  const workspaceOperationId = session.tools.findLast(({ name, status }) => status === 'completed' &&
+    ['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused', 'om_allowance_set'].includes(name))?.operationId;
   const handoffOperationId = session.tools.findLast(({ name, status }) => status === 'completed' && name === 'om_browser_handoff')?.operationId;
-  const { snapshot, error } = useWorkspaceSnapshot({ ...required, campaignOperationId });
+  const [snapshotRevision, setSnapshotRevision] = useState(0);
+  const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
+  const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision });
   const [chatOpen, setChatOpen] = useState(false);
+  const chatEntry = useChatEntry({ setChatOpen, available: snapshot !== null });
   const sidebar = useSidebar({ ...required, target, chatOpen });
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -74,13 +78,31 @@ export function useShell(required: ShellProps) {
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { target, addonTarget, marketplaceTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
+  return { target, addonTarget, marketplaceTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable",
+    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot };
 
 }
 
+function useChatEntry({ available, setChatOpen }: { available: boolean; setChatOpen(open: boolean): void }) {
+  const [prefill, setPrefill] = useState<{ text: string }>();
+  const [setupRequest, setSetupRequest] = useState(0);
+  const setup = useHashSelection({ page: 'workspaces', key: 'setup' });
+  useEffect(() => {
+    if (!available || setup !== 'ai') return;
+    window.history.replaceState(window.history.state, '', '#workspaces');
+    setChatOpen(true);
+    setSetupRequest(value => value + 1);
+  }, [available, setup, setChatOpen]);
+  function openPrompt(input: { text: string }) {
+    setPrefill(input);
+    setChatOpen(true);
+  }
+  return { openPrompt, prefill, setupRequest };
+}
+
 /** Refresh workspace data after reconnects and campaign writes while keeping the open conversation intact. */
-function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "session" | "reconnectVersion" | "appearance"> & { campaignOperationId?: string }) {
-  const { api, runtime, session, reconnectVersion, campaignOperationId } = required;
+function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "session" | "reconnectVersion" | "appearance"> & { workspaceOperationId?: string; snapshotRevision: number }) {
+  const { api, runtime, session, reconnectVersion, workspaceOperationId, snapshotRevision } = required;
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [error, setError] = useState("");
   const storage = required.appearance?.storage;
@@ -104,7 +126,7 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
       if (!controller.signal.aborted) { setError(""); setSnapshot(parsed.value); }
     };
     void load(); return () => { controller.abort(); runtime.timers.cancel({ handle: deadline }); };
-  }, [api, runtime, session, reconnectVersion, storage, campaignOperationId]);
+  }, [api, runtime, session, reconnectVersion, storage, workspaceOperationId, snapshotRevision]);
   return { snapshot, error };
 }
 
@@ -136,17 +158,18 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     catch { /* Restricted storage does not disable the visible toggle. */ }
   }, [storage, rail]);
   useSidebarEmptyClickToggle({ doc: required.doc, matchMedia: required.appearance?.matchMedia, navId: "studio-sidebar", toggleRail });
+  const link = ({ route }: { route: StudioNavigationTarget }): NavLink => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target,
+    soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
+    title: effectiveRail ? t(ROUTES[route].label) : undefined,
+    onClick: navigationClick({ target: route, navigation: required.navigation }),
+  });
   const groups: readonly NavGroup[] = NAV_GROUPS.map(group => ({
     label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
-    links: group.targets.map(route => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target,
-      soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
-      title: effectiveRail ? t(ROUTES[route].label) : undefined,
-      onClick: navigationClick({ target: route, navigation: required.navigation }),
-    })),
+    links: group.targets.map(route => link({ route })),
   }));
   const group = NAV_GROUPS.find(group => group.targets.includes(required.target));
-  return { rail: effectiveRail, toggleRail, groups, groupLabel: group && t(group.label),
+  return { rail: effectiveRail, toggleRail, top: NAV_TOP.map(route => link({ route })), groups, groupLabel: group && t(group.label),
     toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
 }
 

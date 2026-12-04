@@ -43,7 +43,7 @@ it("left navigation changes the center canvas and labels every route as sample d
   try {
     const user = userEvent.setup(); render(createElement(Shell, host.props));
     await screen.findByText("Preview workspace. All content and approvals are samples; no external call or spend will run.");
-    expect(screen.getByRole("heading", { name: "Workspace overview", level: 2 })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "What do you want to do?", level: 2 })).toBeDefined();
     expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
     expect(screen.getByRole("main", { name: "Workspace canvas" })).toBeDefined();
     for (const label of ["Creative", "Media", "Campaigns", "Measure", "Agent Plugins", "Skills", "Plugins", "Activity", "Settings"]) expect(screen.getByRole("link", { name: label })).toBeDefined();
@@ -62,7 +62,7 @@ it("renders Agent Plugins and opens chat with the published Jini surfaces", asyn
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
-    expect(await screen.findByRole("heading", { name: "Workspace overview", level: 2 })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "What do you want to do?", level: 2 })).toBeDefined();
     expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
     await user.click(screen.getByRole("link", { name: "Agent Plugins" }));
     expect(await screen.findByRole("heading", { name: "Agent Plugins", level: 1 })).toBeDefined();
@@ -456,7 +456,7 @@ it.each(["click", "Enter"])("opens the assistant via %s, keeps the FAB available
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
-    await screen.findByRole("heading", { name: "Workspace overview", level: 2 });
+    await screen.findByRole("heading", { name: "What do you want to do?", level: 2 });
     const fab = screen.getByRole("button", { name: "Open assistant" });
     expect(fab.querySelector("svg")).not.toBeNull();
     expect(fab.getAttribute("aria-expanded")).toBe("false");
@@ -532,6 +532,7 @@ it("collapses each group with the keyboard and keeps Creative navigable", async 
     group.focus(); await user.keyboard("{Enter}");
     expect(group.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("link", { name: "Creative" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("#workspaces");
     await user.keyboard(" "); expect(group.getAttribute("aria-expanded")).toBe("true");
     const creative = screen.getByRole("link", { name: "Creative" });
     expect(creative.textContent).not.toContain("SOON"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");

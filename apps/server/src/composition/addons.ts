@@ -274,7 +274,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 if (row.kind !== 'agent-plugin') return summary;
                 const plugin = findCredentialPackage({ row, installed });
                 const display = plugin && await agentCatalogDisplay({ plugin }).catch(() => undefined);
-                return { ...summary, admitted: display?.admitted ?? false, hasCredentialCards: display?.hasCredentialCards ?? false };
+                return { ...summary, admitted: display?.admitted ?? false, hasCredentialCards: display?.hasCredentialCards ?? false,
+                    ...(display?.accountKinds.length ? { accountKinds: display.accountKinds } : {}) };
             }));
             return { ok: true, value: { ...page.value, items } };
         } }, options);
@@ -404,7 +405,13 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const raw = await credentialManifest(input);
         const cards = parseCredentialCardManifest({ raw, pluginId: input.plugin.pluginId });
         const declarations = await agentDeclarations({ ...input, raw }).catch(() => undefined);
-        return { admitted: declarations?.admitted ?? false, hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0 };
+        const capabilities = declarations?.capabilities.map(entry => typeof entry === 'string' ? entry : entry.capabilityId) ?? [];
+        const hosted = agentCapabilitiesSchema.pick({ capabilities: true }).safeParse(declarations?.metadata);
+        for (const entry of hosted.data?.capabilities ?? []) capabilities.push(typeof entry === 'string' ? entry : entry.capabilityId);
+        const accountKinds: NonNullable<AddonSummary['accountKinds']> = [];
+        if (capabilities.some(id => id?.startsWith('campaign.'))) accountKinds.push('ad');
+        if (capabilities.some(id => id?.startsWith('organic.') || id?.startsWith('social.'))) accountKinds.push('social');
+        return { admitted: declarations?.admitted ?? false, hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0, accountKinds };
     }
 
     /** Installed declarations are shared by catalog presentation and fresh runtime state. */

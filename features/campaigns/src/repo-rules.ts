@@ -8,6 +8,7 @@ import { digest, fail, observationSchema, parseBoundary, proposalBinding, propos
 export const getInputSchema = z.strictObject({ context: callContextSchema, campaignId: idSchema });
 /** Both repositories validate identical bounded pagination inputs. */
 export const listInputSchema = z.strictObject({ context: callContextSchema, query: pageQuerySchema });
+export const recentInputSchema = listInputSchema.pick({ context: true });
 export const observeInputSchema = z.strictObject({ context: callContextSchema, state: observationSchema });
 export const proposalInputSchema = z.strictObject({ context: callContextSchema, proposal: proposalSchema });
 export const proposalGetSchema = z.strictObject({ context: callContextSchema, operationId: idSchema });

@@ -19,6 +19,12 @@ const kitDisplaySchema = z.object({
 const revisionDisplaySchema = z.object({ revision: z.number(), status: z.enum(['draft', 'confirmed']), at: z.number(), kit: kitDisplaySchema });
 type DisplayKit = z.infer<typeof kitDisplaySchema>;
 type DisplayRevision = z.infer<typeof revisionDisplaySchema>;
+/** Use the same validated, workspace-scoped brand read in the editor and checklist. */
+export async function readBrandRevision(required: Pick<BrandProfileProps, 'api' | 'runtime'> & { name: string; signal?: AbortSignal }): Promise<DisplayRevision | null> {
+  const result = await required.api.tool?.({ call: { name: required.name, input: {}, operationId: required.runtime.ids.next({}) }, signal: required.signal });
+  if (!result?.ok || result.value.status !== 'completed') throw new Error('Brand read unavailable');
+  return revisionDisplaySchema.nullable().parse(result.value.output);
+}
 /** Dependencies come from WorkspaceCanvas; sample mode performs no requests. */
 export interface BrandProfileProps { watch?: WatchMode; api: StudioApiPort; runtime: StudioRuntime; sample: boolean; onOpenChat: () => void }
 const emptyKit: DisplayKit = { business: { name: '', facts: [] }, offers: [], audience: { pains: [], goals: [] }, voice: { use: [], avoid: [] },
@@ -94,12 +100,7 @@ export function useBrandProfile(required: BrandProfileProps) {
     },
   });
   const lock = useRef(false);
-  /** Read through the shared tool API; a non-completed or malformed read never becomes an empty kit. */
-  const read = async (input: { name: string }): Promise<DisplayRevision | null> => {
-    const result = await required.api.tool?.({ call: { name: input.name, input: {}, operationId: required.runtime.ids.next({}) }, signal: controller.current?.signal });
-    if (!result?.ok || result.value.status !== 'completed') throw new Error('Brand read unavailable');
-    return revisionDisplaySchema.nullable().parse(result.value.output);
-  };
+  const read = (input: { name: string }) => readBrandRevision({ ...required, ...input, signal: controller.current?.signal });
   /** Apply both reads together; a conflict read updates evidence without discarding the editor. */
   const load = async (input: { replaceForm: boolean }): Promise<boolean> => {
     const [next, approved] = await Promise.all([read({ name: 'om_brand_get' }), read({ name: 'om_brand_confirmed' })]);

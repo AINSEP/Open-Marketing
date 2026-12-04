@@ -1,7 +1,6 @@
 import { useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
-import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
-import type { StudioMetric, StudioRow } from "../../../shared/api/index.js";
+import type { StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
@@ -12,32 +11,36 @@ import { BrandProfile } from "./BrandProfile.js";
 import { MediaSharing } from "./MediaSharing.js";
 import { useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
+import { useCampaignSelection } from './canvas-selection.hooks.js';
 
 /** Domain inspection and grouped launch reviews through the existing server API. */
 export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
   const t = useT();
   const canvas = useWorkspaceCanvas(props);
+  const campaign = useCampaignSelection({ ...props, rows: canvas.rows });
   return <section className="workspace-canvas" data-view={props.target}>
     {props.snapshot.mode === "sample" && <div className="preview-notice"><span aria-hidden="true">◈</span><p>{t("Preview workspace. All content and approvals are samples; no external call or spend will run.")}</p></div>}
-    {props.target === "workspaces" && <div className="metrics-grid">{canvas.metrics.map(renderMetric)}</div>}
+    {campaign.selected && <article className="canvas-card" ref={campaign.ref} tabIndex={-1} data-selected-campaign="true">
+      <SnapshotRowBody row={campaign.selected} campaign={campaignActionProps(props)} />
+    </article>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
     {props.target === "media-library" && props.api.media
       ? <MediaSharing watch={props.watch} api={props.api as Parameters<typeof MediaSharing>[0]['api']} runtime={props.runtime} />
-      : props.target !== "creative" && <CanvasContent props={props} canvas={canvas} />}
+      : props.target !== "creative" && <CanvasContent props={props} canvas={canvas} rows={campaign.rows} hasSelection={!!campaign.selected} />}
   </section>;
 }
-function CanvasContent({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
+function CanvasContent({ props, canvas, rows, hasSelection }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel; rows: readonly StudioRow[]; hasSelection: boolean }) {
   const t = useT();
   const { target } = props;
-  if (target === "workspaces") return <OverviewRows rows={canvas.rows} sample={props.snapshot.mode === "sample"} />;
+  if (target === "workspaces") return null;
   if (target === "settings" && canvas.generationAllowance && !canvas.campaigns?.allowances.length)
     return <GenerationAllowanceCard allowance={canvas.generationAllowance} />;
   if (target === "measure" && props.snapshot.mode === "connected" && !canvas.operations) return null;
   if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} />;
-  const recorded = recordedLabel({ target, mode: props.snapshot.mode, hasRows: canvas.rows.length > 0 });
-  if (recorded !== null) return <SnapshotRows rows={canvas.rows} label={t(recorded)} campaign={campaignActionProps(props)} />;
-  if (target === "campaigns" && canvas.launches.length) return null;
+  const recorded = recordedLabel({ target, mode: props.snapshot.mode, hasRows: rows.length > 0 });
+  if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={campaignActionProps(props)} />;
+  if (target === "campaigns" && (hasSelection || canvas.launches.length)) return null;
   return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
 }
 function campaignActionProps(props: WorkspaceCanvasProps) {
@@ -45,18 +48,13 @@ function campaignActionProps(props: WorkspaceCanvasProps) {
 }
 function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mode: WorkspaceCanvasProps['snapshot']['mode']; hasRows: boolean }) {
   if (!hasRows) return null;
-  if (target === 'campaigns') return mode === 'connected' ? 'Recorded campaigns' : '';
+  if (target === 'campaigns') return '';
   return target === 'activity' && mode === 'connected' ? 'Recorded activity' : null;
 }
 
-function OverviewRows({ rows, sample }: { rows: readonly StudioRow[]; sample: boolean }) {
-  const t = useT();
-  return <SnapshotRows rows={rows} label={t("Workspace overview")} caption={sample ? t("SAMPLE CONTENT") : t("WORKSPACE CONTENT")} />;
-}
-
-function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly caption?: string; readonly campaign?: Pick<WorkspaceCanvasProps, "api" | "runtime"> }) {
+function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: Pick<WorkspaceCanvasProps, "api" | "runtime"> }) {
   return props.rows.length === 0 ? null : <>
-    {props.label && <div className="section-heading"><h2>{props.label}</h2>{props.caption && <span className="muted">{props.caption}</span>}</div>}<div className="canvas-grid">{renderRows(props)}</div>
+    {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}<div className="canvas-grid">{renderRows(props)}</div>
   </>;
 }
 function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
@@ -82,16 +80,19 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
     default: { const exhaustive: never = props.target; throw new Error("Unsupported domain canvas: " + exhaustive); }
   }
 }
-function renderMetric(metric: StudioMetric) { return <article key={metric.label} className="metric-card" {...agentHandle({ handle: 'overview-metric-' + agentHandleSegment({ value: metric.label }) }, { label: metric.label, role: 'region' })}><span>{metric.label}</span><strong>{metric.value}</strong><p>{metric.detail}</p></article>; }
 function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?: Pick<WorkspaceCanvasProps, "api" | "runtime"> }) {
   const cards: ReactElement[] = [];
   for (const row of rows) {
-    cards.push(<article key={row.id} className="canvas-card"><div className="canvas-card-body"><span className="row-status">{row.status}</span>
-      <h3>{row.title}</h3><p>{row.detail}</p>
-      {campaign && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} {...campaign} campaignId={row.id} deploymentOperationId={row.deploymentOperationId} />}
-    </div></article>);
+    cards.push(<article key={row.id} className="canvas-card"><SnapshotRowBody row={row} campaign={campaign} /></article>);
   }
   return cards;
+}
+
+function SnapshotRowBody({ row, campaign }: { row: StudioRow; campaign?: Pick<WorkspaceCanvasProps, 'api' | 'runtime'> }) {
+  return <div className="canvas-card-body"><span className="row-status">{row.status}</span>
+    <h3>{row.title}</h3><p>{row.detail}</p>
+    {campaign && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} {...campaign} campaignId={row.id} deploymentOperationId={row.deploymentOperationId} />}
+  </div>;
 }
 
 function renderLaunch(props: CampaignLaunchReviewProps) { return <CampaignLaunchReview key={props.operationId} {...props} />; }

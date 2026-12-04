@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { formatUsageCost, type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
 import { useI18n, useT } from '@jini-ai/ui';
@@ -14,14 +14,22 @@ import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 export interface StudioChatBinding {
   session: ChatSession;
   releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
+  updateDraftEditor?(input: DockDraftEditor): void;
 }
+export type DockDraftEditor = { value: string; onValueChange(input: { value: string }): void };
 
 export const StudioChatContext = createContext<StudioChatBinding | null>(null);
 
 /** Bind Jini's cancellation actions and pending transcript to the Studio session. */
 export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): ReturnType<typeof useChatPane> {
   const pane = useChatPane(input);
-  const { session, releaseQueuedAttachments } = useContext(StudioChatContext)!;
+  const { session, releaseQueuedAttachments, updateDraftEditor } = useContext(StudioChatContext)!;
+  const { draft, setDraft } = pane.composer;
+  const currentSetDraft = useRef(setDraft);
+  currentSetDraft.current = setDraft;
+  useLayoutEffect(() => {
+    updateDraftEditor?.({ value: draft, onValueChange: ({ value }) => currentSetDraft.current(value) });
+  }, [updateDraftEditor, draft]);
   const state = usePortSnapshot(session);
   const { messages, setMessages, isStreaming } = pane.conversation;
   const retained = isStreaming ? undefined : state.unconfirmedMessage;

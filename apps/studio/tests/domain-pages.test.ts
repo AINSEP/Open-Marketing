@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { act, screen, cleanup, within, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
-import { WorkspaceCanvas } from "../src/widgets/workspace-canvas/index.js";
+import { Overview, WorkspaceCanvas } from "../src/widgets/workspace-canvas/index.js";
 import { createSampleStudioApi, parseStudioSnapshot } from "../src/shared/api/index.js";
 import { parseLaunchOutcomes } from "../src/widgets/workspace-canvas/ui/WorkspaceCanvas.hooks.js";
 import type { StudioApiPort, StudioSnapshot } from "../src/shared/api/index.js";
@@ -320,19 +320,12 @@ it('reconciles through only the read tool and retains partial references on a la
   expect(list).not.toHaveBeenCalled();
   view.unmount();
 });
-it('shows supplied overview metrics without zero-padding and removes decorative artwork/footer copy', async () => {
-  const host = await domainHost(); const view = show({ host, target: 'workspaces' });
-  expect(view.container.querySelectorAll('.metric-card')).toHaveLength(host.snapshot.metrics.length);
-  expect(view.container.querySelector('.metric-card strong')?.textContent).toBe('3');
+it('keeps sample Overview actions visible without decorative cards or old metrics', async () => {
+  const host = await domainHost();
+  const view = render(createElement(Overview, { ...host, settings: null, onPrompt: vi.fn() }));
+  expect(screen.getByRole('heading', { name: 'What do you want to do?' })).toBeDefined();
+  expect(view.container.querySelector('.metric-card')).toBeNull();
   expect(view.container.querySelector('.brief-banner,.canvas-card-art,.canvas-footer')).toBeNull();
-  const page = screenDriver({ root: view.container, runtime: host.runtime });
-  const before = await page.driver.findElements({}, { query: 'overview-metric-' });
-  const metrics = [...host.snapshot.metrics].reverse().map(metric => ({ ...metric, value: '12345' }));
-  view.rerender(createElement(WorkspaceCanvas, { ...host, target: 'workspaces', snapshot: { ...host.snapshot, metrics } }));
-  expect(await page.driver.findElements({}, { query: 'overview-metric-' })).toEqual([...before].reverse());
-  await page.driver.scrollTo({ handle: before[0].handle });
-  expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: view.container.querySelector('.metric-card:last-child') }));
-  expect(view.container.querySelector('.metric-card:last-child strong')?.textContent).toBe('12,345');
 });
 it('shows the grouped launch review from a live shell-only snapshot without hiding account halt evidence', async () => {
   const host = await domainHost(); const { pages: data, ...shellSnapshot } = host.snapshot;

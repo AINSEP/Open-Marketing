@@ -5,7 +5,7 @@ import type { CampaignRepoPort } from "./ports.js";
 import type { CampaignRecord, CampaignReceipt, LaunchProposal, ObservedCampaignState } from "./types.js";
 import { campaignId, createInputSchema, digest, fail, observationSchema, parseBoundary, proposalSchema, scopedKey, success } from "./rules.js";
 
-import { checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, observationFreshness, withObservation } from "./repo-rules.js";
+import { checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, observationFreshness, withObservation } from "./repo-rules.js";
 import { saveNeutralCampaignSchema, type NeutralCampaignRecord } from "./neutral-launch.js";
 
 /** Bounded isolated repository double. Copies reads/writes, never grants authority.
@@ -14,6 +14,7 @@ import { saveNeutralCampaignSchema, type NeutralCampaignRecord } from "./neutral
 export function createMemoryCampaignRepo(required: { maxEntries?: number }): CampaignRepoPort {
   const records = new Map<string, CampaignRecord>();
   const neutral = new Map<string, NeutralCampaignRecord>();
+  const saveOrder: string[] = [];
   const proposals = new Map<string, LaunchProposal>();
   const observations: ObservedCampaignState[] = [];
   const maxEntries = required.maxEntries ?? 10000;
@@ -31,6 +32,7 @@ export function createMemoryCampaignRepo(required: { maxEntries?: number }): Cam
       if (!existing && neutral.size >= maxEntries) return fail({ code: "limit_exceeded", message: "Neutral campaign capacity reached" });
       const record = existing ?? { scope: context.scope, campaignId: id, campaign };
       neutral.set(key, structuredClone(record));
+      if (!existing) saveOrder.push(key);
       return success({ value: structuredClone(record) });
     },
     async getNeutral(input, options) {
@@ -68,7 +70,19 @@ export function createMemoryCampaignRepo(required: { maxEntries?: number }): Cam
       if (records.size >= maxEntries) return fail({ code: "limit_exceeded", message: "Memory campaign capacity reached" });
       const receipt: CampaignReceipt = { campaignId: id, desiredState: "paused", observedState: "unknown" };
       records.set(key, structuredClone({ scope: context.scope, draft, receipt, observation: null }));
+      saveOrder.push(key);
       return success({ value: receipt });
+    },
+    async recent(input, options) {
+      const parsed = parseBoundary({ schema: recentInputSchema, input });
+      if (!parsed.ok) return parsed;
+      const { context } = parsed.value;
+      const cancelled = checkCancelled({ options });
+      if (!cancelled.ok) return cancelled;
+      const items = saveOrder.toReversed().map(key => records.get(key) ?? neutral.get(key)!)
+        .filter(record => record.scope.ownerId === context.scope.ownerId && record.scope.workspaceId === context.scope.workspaceId)
+        .slice(0, 5);
+      return success({ value: structuredClone(items) });
     },
     async get(input, options) {
       const parsed = parseBoundary({ schema: getInputSchema, input });

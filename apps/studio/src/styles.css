@@ -89,6 +89,7 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .group-toggle[aria-expanded=false] .nav-icon { transform:rotate(-90deg) }
 .nav-links { display:flex; flex-direction:column; gap:2px }
 .nav-links[hidden] { display:none }
+.nav-top { padding-top:8px }
 .nav-link {
   position:relative; display:flex; align-items:center; gap:10px;
   padding:8px 10px; border-radius:var(--jini-radius-nav);
@@ -144,43 +145,6 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   line-height:var(--jini-line-normal)
 }
 .preview-notice>span { color:var(--jini-accent-strong) }
-.metrics-grid {
-  display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));
-  gap:var(--jini-space-4);
-  margin-bottom:var(--jini-space-5)
-}
-.metric-card {
-  min-width:0;
-  border:1px solid var(--jini-border);
-  border-radius:var(--jini-radius-lg);
-  background:var(--jini-metric-bg);
-  box-shadow:var(--jini-panel-shadow);
-  padding:18px 20px;
-  border-color:var(--jini-metric-border);
-  overflow-wrap:anywhere
-}
-.metric-card>span {
-  font-size:var(--jini-font-size-xs);
-  font-weight:var(--jini-font-weight-semibold);
-  letter-spacing:var(--jini-tracking-eyebrow);
-  text-transform:uppercase;
-  color:var(--jini-muted)
-}
-.metric-card strong {
-  display:block;
-  font-size:var(--jini-font-size-metric);
-  font-weight:var(--jini-font-weight-metric);
-  line-height:var(--jini-line-tight);
-  letter-spacing:var(--jini-tracking-heading);
-  margin:8px 0;
-  font-variant-numeric:tabular-nums
-}
-.metric-card p {
-  font-size:var(--jini-font-size-sm);
-  line-height:var(--jini-line-normal);
-  color:var(--jini-muted)
-}
 .primary-button {
   background:var(--jini-accent);
   color:var(--jini-accent-ink);
@@ -533,7 +497,8 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
   .sidebar-inner { position:relative; height:auto; padding:12px 16px }
   .workspace-label,.group-toggle,.sidebar-footer { display:none }
   .nav-groups { display:flex; overflow-x:auto; gap:12px; padding:8px 0 0; scrollbar-width:thin }
-  .nav-group { flex-shrink:0 }
+  .nav-group,.nav-top { flex-shrink:0 }
+  .nav-top { padding-top:0 }
   .nav-links,.nav-links[hidden] { display:flex; flex-direction:row }
   .nav-link { min-height:44px }
   .nav-link[aria-current=page]::before { display:none }
@@ -564,8 +529,6 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 /* Material roles allow future themes to change surfaces without changing component rules. */
 .canvas-card,.settings-card,.approval-card { color:var(--jini-panel-text); background-color:var(--jini-panel-bg); background-image:var(--jini-panel-texture); border-color:var(--jini-panel-border); box-shadow:var(--jini-panel-shadow),var(--jini-panel-shadow-inset); backdrop-filter:var(--jini-panel-backdrop) }
 .canvas-card p,.settings-card p,.approval-card>.muted { color:var(--jini-panel-muted) }
-.metric-card { color:var(--jini-metric-text); box-shadow:var(--jini-panel-shadow),var(--jini-panel-shadow-inset) }
-.metric-card p,.metric-card>span { color:var(--jini-metric-muted) }
 
 /* Compact shared forms and add-on lists retain native labels and keyboard behavior. */
 .settings-card form { display:grid; gap:12px; margin-block:16px }

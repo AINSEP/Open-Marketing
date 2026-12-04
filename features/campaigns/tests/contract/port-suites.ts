@@ -55,6 +55,18 @@ export function CampaignRepoPortSuite(required: { create: () => CampaignRepoPort
       (legacy.draft.creativeIds as string[]).push('mutated');
       expect(value({ outcome: await port.get({ context, campaignId: legacy.receipt.campaignId }) })?.draft.creativeIds).toEqual(['creative-1']);
     });
+    it('returns the latest five saves across campaign types and keeps retries in their original position', async () => {
+      const port = await required.create();
+      const saved = [];
+      for (const operationId of ['save-z', 'save-a', 'save-x', 'save-b', 'save-y']) {
+        saved.push(value({ outcome: await port.save({ context, draft: { ...draft, operationId } }) }).campaignId);
+      }
+      const last = value({ outcome: await port.saveNeutral({ context, campaign: neutral }) });
+      value({ outcome: await port.save({ context, draft: { ...draft, operationId: 'save-z' } }) });
+      value({ outcome: await port.saveNeutral({ context: otherContext, campaign: neutral }) });
+      const recent = value({ outcome: await port.recent!({ context }) });
+      expect(recent.map(recordId)).toEqual([last.campaignId, ...saved.slice(1).reverse()]);
+    });
     it("persists immutable unknown paused intent and rejects altered operation reuse", async () => {
       const port = await required.create();
       const saved = value({ outcome: await port.save({ context, draft }) });

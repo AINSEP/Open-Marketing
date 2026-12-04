@@ -93,7 +93,7 @@ export const NAV_ICONS = {
 
 /** Explicit routes; agent text and arbitrary URLs never become navigation. */
 export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; description: string; icon: string }>> = {
-  workspaces: { label: "Overview", description: "A clear view of your marketing workspace.", icon: NAV_ICONS.overview },
+  workspaces: { label: "Dashboard", description: "Start something new or pick up where you left off.", icon: NAV_ICONS.overview },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
   "media-library": { label: "Media", description: "Your images, videos and their details.", icon: NAV_ICONS.media },
   campaigns: { label: "Campaigns", description: "Draft first. Review every spend call before it runs.", icon: NAV_ICONS.campaigns },
@@ -127,9 +127,12 @@ export function isCanvasTarget(required: { target: StudioNavigationTarget }): re
   return navigationTargetSchema.safeParse(required.target).success;
 }
 
+/** Sidebar links above every group, in display order: Dashboard first. */
+export const NAV_TOP: readonly StudioNavigationTarget[] = ["workspaces"];
+
 /** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
-  { label: "WORKSPACE", targets: ["workspaces", "creative", "media-library", "campaigns", "measure", "activity", "browser"] },
+  { label: "WORKSPACE", targets: ["creative", "media-library", "campaigns", "measure", "activity", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
   { label: "ADD-ONS", targets: ["/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },
   { label: "SYSTEM", targets: ["settings", "appearance"] },

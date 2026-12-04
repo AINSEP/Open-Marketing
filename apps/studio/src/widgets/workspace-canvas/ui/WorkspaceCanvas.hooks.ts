@@ -4,7 +4,7 @@ import { z } from "zod";
 import { campaignActivationName } from "@open-marketing/contracts";
 import { isSafeUiValue } from "../../../shared/api/index.js";
 import type { ConfirmationCard, Money, NavigationTarget } from "@open-marketing/contracts";
-import type { StudioApiPort, StudioSnapshot, StudioRuntime, StudioMetric, StudioRow } from "../../../shared/api/index.js";
+import type { StudioApiPort, StudioSnapshot, StudioRuntime, StudioRow } from "../../../shared/api/index.js";
 import type { ApprovalCardProps } from "../../../features/approve/index.js";
 
 /** The shell supplies the same API/runtime used by chat; pages never construct adapters. */
@@ -37,7 +37,7 @@ export interface OperationsModel extends Omit<Pages["operations"], "reports"> { 
 /** Page copy and destinations when optional canvas evidence is absent. */
 export interface CanvasEmptyStateModel { readonly message: string; readonly linkLabel: string; readonly href: string; readonly assistantLabel: string }
 export interface WorkspaceCanvasModel {
-  readonly rows: readonly StudioRow[]; readonly metrics: readonly StudioMetric[];
+  readonly rows: readonly StudioRow[];
   readonly creative: CreativeMediaModel | null; readonly campaigns: CampaignSafetyModel | null; readonly operations: OperationsModel | null;
   readonly generationAllowance: GenerationAllowanceView | null;
   readonly emptyState: CanvasEmptyStateModel | null; readonly launches: readonly CampaignLaunchReviewProps[];
@@ -64,7 +64,6 @@ const sourceLabels: Record<Report["source"], string> = { om_ledger: "OM ledger",
  */
 export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCanvasModel {
   const { locale, t } = useI18n();
-  const numbers = new Intl.NumberFormat(locale);
   const pages = required.snapshot.pages;
   const current = required.cards ?? required.snapshot.cards;
   const cards = new Map(current.map(card => [card.cardId, card]));
@@ -80,7 +79,7 @@ export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCan
   } : canvasEmptyState({ target: required.target, pages });
   return {
     launches: deployments.filter(item => !draftCards.has(item.cardId)).map(item => ({ operationId: item.operationId, approval: approvalProps({ id: item.cardId, cards, props: required }), api: required.api, runtime: required.runtime })),
-    rows: required.snapshot.rows[required.target] ?? [], metrics: required.snapshot.metrics.map(metric => displayMetric({ metric, numbers })),
+    rows: required.snapshot.rows[required.target] ?? [],
     emptyState,
     generationAllowance: required.target === "settings" && required.snapshot.mode === "connected" ? generationAllowanceView({ allowance: required.snapshot.allowance, locale, t }) : null,
     creative: pages ? creativeView({ area: pages.creative, cards, props: required, locale, t }) : null,
@@ -124,7 +123,7 @@ function canvasEmptyState(required: { target: NavigationTarget; pages: StudioSna
   }
 }
 /** Null money carries no evidence of zero cost; Intl handles currency precision. */
-function formatMoney(required: Copy & { money: Money | null }): string {
+export function formatMoney(required: Copy & { money: Money | null }): string {
   if (required.money === null) return required.t("Unavailable · not confirmed free");
   const format = new Intl.NumberFormat(required.locale, { style: "currency", currency: required.money.currency });
   const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
@@ -243,9 +242,4 @@ export function useCampaignOutcome(required: { operationId: string | null; api: 
   const refresh = (): void => { void read({ action: 'refresh' }); };
   const reconcile = (): void => { void read({ action: 'reconcile' }); };
   return { rows, status: t(status), busy, available: required.operationId !== null, refresh, reconcile };
-}
-
-/** Format integer metrics while retaining preformatted text from the snapshot. */
-function displayMetric({ metric, numbers }: { metric: StudioMetric; numbers: Intl.NumberFormat }): StudioMetric {
-  return { ...metric, value: /^\d+$/.test(metric.value) ? numbers.format(BigInt(metric.value)) : metric.value };
 }
