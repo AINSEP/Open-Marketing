@@ -6,6 +6,7 @@ import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/in
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
+import { BrandMark } from "../../shared/ui/index.js";
 import { useOperationReview, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { Events } from "./Events.js";
@@ -51,7 +52,7 @@ export function Shell(props: ShellProps) {
 function Sidebar(props: { shell: ReturnType<typeof useShell> }) {
   const t = useT();
   return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')}><div className="sidebar-inner">
-    <a className="brand" href="#workspaces" aria-label={t('{brand} overview', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true">om</span><span className="brand-label">Open Marketing</span></a>
+    <a className="brand" href="#workspaces" aria-label={t('{brand} overview', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
     <div className="workspace-label"><strong>{props.shell.workspace}</strong><span>{t('Marketing workspace')}</span></div>
     <div className="nav-groups">{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>

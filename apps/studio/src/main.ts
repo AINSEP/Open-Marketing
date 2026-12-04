@@ -5,6 +5,7 @@ import { createStudioApp } from "./index.js";
 import { browserFrontendRequest, browserRuntime, browserRoutes, browserStorage } from "./composition/adapters/browser.js";
 import { createBrowserChartHost } from './features/chart-providers/index.js';
 import { createHttpStudioApi, createStudioToolOperations } from "./shared/api/index.js";
+import { faviconSvg } from "./shared/ui/index.js";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/dm-sans";
 import "./styles.css";
@@ -18,7 +19,7 @@ document.head.appendChild(remixiconStyle);
 // Declare a self-contained icon so the browser does not request a missing /favicon.ico.
 const icon = document.createElement('link');
 icon.rel = 'icon';
-icon.href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><text y="24" font-size="24">om</text></svg>');
+icon.href = 'data:image/svg+xml,' + encodeURIComponent(faviconSvg);
 document.head.appendChild(icon);
 
 /** Explicit browser entry; all DOM/time/ID effects are injected at the host boundary. */

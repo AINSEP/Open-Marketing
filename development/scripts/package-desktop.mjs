@@ -172,7 +172,7 @@ export function desktopBuildOptions({ desktop }) {
    files: ['dist/**/*.js', 'package.json', { from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] }],
    mac: {
     target: ['dmg', 'dir'], identity: null, hardenedRuntime: false, notarize: false,
-    electronLanguages: ['en'], artifactName: 'Open-Marketing-${arch}.${ext}',
+    electronLanguages: ['en'], artifactName: 'Open-Marketing-${arch}.${ext}', icon: 'build/icon.icns',
    },
    dmg: { sign: false },
    extraResources: [

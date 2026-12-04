@@ -1,4 +1,5 @@
 export { usePortSnapshot } from "./port-snapshot.hooks.js";
+export { BrandMark, faviconSvg } from './brand.js';
 export { PageTabs, PageTabIcon } from './PageTabs.js';
 export { pageTabWriteHandles } from './page-tab-handles.js';
 export type { PageTabsProps, PageSection } from './PageTabs.js';
