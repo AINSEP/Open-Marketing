@@ -4,7 +4,7 @@ import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
 import { useNativeDialog } from "@jini-ai/ui-kit/react/native";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MouseEvent } from "react";
+import type { Dispatch, MouseEvent, SetStateAction } from "react";
 import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget, MarketplaceNavigationTarget } from "@open-marketing/contracts";
 import type { ChatSession, ChatState } from "../../features/chat-run/index.js";
 import type { NavigationController } from "../../features/navigate/index.js";
@@ -83,7 +83,7 @@ export function useShell(required: ShellProps) {
 
 }
 
-function useChatEntry({ available, setChatOpen }: { available: boolean; setChatOpen(open: boolean): void }) {
+function useChatEntry({ available, setChatOpen }: { available: boolean; setChatOpen: Dispatch<SetStateAction<boolean>> }) {
   const [prefill, setPrefill] = useState<{ text: string }>();
   const [setupRequest, setSetupRequest] = useState(0);
   const setup = useHashSelection({ page: 'workspaces', key: 'setup' });

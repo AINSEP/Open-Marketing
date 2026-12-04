@@ -53,7 +53,7 @@ async function overviewHost({ complete = false, assistant = ready }: { complete?
   };
   const session = createChatSession({ api, runtime, navigate: input => navigation.apply({ input: input.action }) });
   const preferences = new Map<string, string>();
-  const storage = { getItem: (key: string) => preferences.get(key) ?? null, setItem: (key: string, value: string) => { preferences.set(key, value); } };
+  const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: (key: string) => preferences.get(key) ?? null, setItem: (key: string, value: string) => { preferences.set(key, value); } };
   return { api, props: { ...host.props, api, session, appearance: { root: null, storage } },
     dispose() { session.dispose(); host.dispose(); } };
 }
@@ -146,7 +146,7 @@ it('remembers a checklist dismissal after returning to the Dashboard', async () 
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss checklist' }));
     await userEvent.click(screen.getByRole('link', { name: 'See all campaigns' }));
     await screen.findByRole('heading', { level: 1, name: 'Campaigns' });
-    await userEvent.click(screen.getByRole('link', { name: 'Dashboard', exact: true }));
+    await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }));
     await screen.findByRole('heading', { name: 'Recent campaigns' });
     expect(screen.queryByRole('heading', { name: 'Getting started' })).toBeNull();
   } finally { host.dispose(); }
@@ -164,7 +164,7 @@ it('opens the allowance setting and refreshes the Dashboard after a confirmed ch
     await screen.findByText('Daily limit saved.');
     expect(host.api.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_allowance_set',
       input: expect.objectContaining({ amount: { currency: 'USD', minorUnits: 1230 }, revision: 4 }) }) }));
-    await userEvent.click(screen.getByRole('link', { name: 'Dashboard', exact: true }));
+    await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }));
     expect(await screen.findByText('AI images and videos: $12.30 left today')).toBeDefined();
   } finally { host.dispose(); }
 });

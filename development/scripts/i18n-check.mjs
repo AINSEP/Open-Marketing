@@ -34,6 +34,7 @@ const commonSpellings = {
   "Audit: {id}": ["de", "id", "it"],
   "CAC": ["de", "es", "fr", "id", "it", "pl", "pt-BR", "ru"],
   "Conversions": ["de", "fr"],
+  "Dashboard": ["de", "it"],
   "Destinations": ["fr"],
   "Dimensions": ["fr"],
   "File: {filename}": ["it"],

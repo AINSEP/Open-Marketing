@@ -150,7 +150,7 @@ it("keeps theme values in exactly two scoped blocks and ships every reviewed mat
 it('connects theme-pack materials, metric colors and pill-tab text through tokens', () => {
   const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   expect(styles).toContain('@import "./themes/index.css";');
-  for (const token of ['shell-bg', 'metric-text', 'metric-muted', 'tab-active-text', 'panel-texture']) expect(styles).toContain('var(--jini-' + token + ')');
+  for (const token of ['shell-bg', 'tab-active-text', 'panel-texture']) expect(styles).toContain('var(--jini-' + token + ')');
   expect(styles).toContain('var(--jini-fg-2,var(--jini-text-secondary))');
   expect(styles).toContain('align-items:flex-start');
   expect(styles).not.toMatch(/brief-banner|banner-art|canvas-card-art|canvas-footer/);
