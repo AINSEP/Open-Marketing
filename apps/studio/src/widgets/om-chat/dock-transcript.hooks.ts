@@ -1,10 +1,14 @@
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { formatUsageCost, type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
-import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
+import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, useT as useChatT, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
 import { useI18n, useT } from '@jini-ai/ui';
+import { AgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard';
+import { hasAgentFailureNotice, useAgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard.hooks';
+import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/shell/components/AssistantDock/agent-failure';
+import { formatUserFacingError } from '@jini-ai/core';
 import { assistantUsageSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import { ChatApproval } from './ChatApproval.js';
@@ -46,7 +50,8 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     pane.cancelQueuedMessage(request, options);
     if (queued) releaseQueuedAttachments({ attachments: queued.attachments });
   };
-  return { ...pane, cancelQueuedMessage, conversation: { ...pane.conversation, messages: visible, cancel,
+  const displayed = useMemo(() => visible.map(displayFailure), [visible]);
+  return { ...pane, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
 }
 
@@ -54,6 +59,13 @@ function retainUnconfirmedMessage(required: { messages: JiniMessage[]; retained?
   const { messages, retained } = required;
   if (!retained || messages.some(message => message.id === retained.id)) return messages;
   return [...messages, { id: retained.id, role: 'user', content: retained.text, attachments: retained.attachments, createdAt: retained.createdAt }];
+}
+
+function displayFailure(message: JiniMessage): JiniMessage {
+  if (message.runStatus !== 'failed') return message;
+  const events = message.events?.map(event => event.kind === 'status' && event.code === 'run_terminal'
+    ? { ...event, label: redactChatText({ text: event.label }).text, code: 'agent_error' } : event);
+  return projectAgentFailureMessage({ message: { ...message, events } });
 }
 
 interface TranscriptHost {
@@ -119,7 +131,9 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHo
  * setup replaces these entries and owns cleanup, including React StrictMode effect replay.
  */
 function registerRenderers(required: { registry: ExtEventRendererRegistry; host: TranscriptHost; providers?: ChartProviderRegistry }): () => void {
-  const dispose = [registerMcpUiSurfaceRenderer({ registry: required.registry,
+  const dispose = [required.registry.register({ name: AGENT_FAILURE_EVENT, renderer: render => createElement(AgentFailureCard, {
+    ...render, useTHook: useChatT, useAgentFailureCardHook: useAgentFailureCard, formatUserFacingError, redactionOptions: {},
+  }) }, { terminalNotice: hasAgentFailureNotice }), registerMcpUiSurfaceRenderer({ registry: required.registry,
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
   }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }, { slotKey: slotIdentity }),

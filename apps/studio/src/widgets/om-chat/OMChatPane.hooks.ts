@@ -1,19 +1,17 @@
 import { useT, type I18nContextValue } from '@jini-ai/ui';
-import { agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import type { ChatAttachment } from '@jini-ai/chat';
 import type { ChatPermissionsPort, ExtEventRendererRegistry } from '@jini-ai/chat/react';
-import type { DockSettingsMenuSection } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
-import type { SelectedAgentPluginTrayProps } from '@jini-ai/admin/shell/components/AssistantDock/SelectedAgentPluginTray';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
+import type { ComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import { chatAttachmentSchema, addonListSchema, parseBoundary, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
 import type { AddonSummary } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
-import { localizedChatTransport, redactChatText, type WatchMode } from '../../features/chat-run/index.js';
+import { localizedChatTransport, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { isSafeUiValue } from '../../shared/api/index.js';
 import { useStudioChartProviders } from '../../features/chart-providers/index.js';
@@ -22,40 +20,39 @@ import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
-import type { DockDraftEditor } from './dock-transcript.hooks.js';
 import type { ChatDisplay } from '../../shared/ui/chat-display.js';
-import { navigationText, statusNotice, useDockDialogs, useDockFab, useRefreshAfterKeys, useWatchControls } from './dock-chrome.hooks.js';
+import { skipUnavailableSettings, useDockDialogs, useDockFab, useWatchControls } from './dock-chrome.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
-import { savedMessages, useDockRegistry, useStudioChatPane, type StudioChatBinding } from './dock-transcript.hooks.js';
+import { savedMessages, useDockRegistry, type StudioChatBinding } from './dock-transcript.hooks.js';
 
 export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
-export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number }
+export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 
 export interface OMChatPaneModel {
   readonly mountPane: boolean;
   readonly binding: StudioChatBinding;
-  readonly tokenPaste: ReturnType<typeof useTokenPaste>;
-  readonly draftEditor?: DockDraftEditor;
-  readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
-  readonly panelRef: RefObject<HTMLElement | null>; readonly fab: ReturnType<typeof useDockFab>;
+  readonly state: ChatState;
+  readonly busy: boolean;
+  readonly pane: ChatPaneProps & Required<Pick<ChatPaneProps, 'transport' | 'composerHandle' | 'initialMessages'>>;
+  readonly composerCapabilities: ComposerCapabilityProjection;
+  readonly panelRef: RefObject<HTMLElement | null>;
+  readonly fab: ReturnType<typeof useDockFab>;
   readonly watch: ReturnType<typeof useWatchControls>;
   readonly keyDown: (event: KeyboardEvent<HTMLElement>) => void;
+  readonly keysCapture: (event: KeyboardEvent<HTMLElement>) => void;
   readonly click: (event: MouseEvent<HTMLElement>) => void;
-  readonly history: ReturnType<typeof useOMChatHistory>; readonly subagents: boolean; readonly title: string;
+  readonly history: ReturnType<typeof useOMChatHistory>;
+  readonly runtime: ReturnType<typeof useOMChatRuntime>;
   readonly registry: ExtEventRendererRegistry;
   readonly keys: ReturnType<typeof useDockDialogs>['keys'];
   readonly settings: ReturnType<typeof useDockDialogs>['settings'];
-  readonly nativeBrowser: ReturnType<typeof useOMChatRuntime>['nativeBrowser'];
-  readonly displaySections: DockSettingsMenuSection[];
-  readonly menuSections: DockSettingsMenuSection[];
-  readonly selectedPlugins: readonly { pluginRefId: string; label: string }[];
-  readonly selectedPluginHandles: string;
-  readonly removePlugin: SelectedAgentPluginTrayProps['onRemove'];
+  readonly display: ReturnType<typeof useChatDisplay>;
   readonly serverEffort: { options: ReturnType<typeof useOMChatRuntime>['effortOptions']; value: string; onChange(input: { value: string }): void; disabled: boolean } | null;
   readonly secureText: string; readonly navigationText: string; readonly modeText: string; readonly statusNotice: string; readonly attachmentNotice: string;
 }
+
 /** Jini's real + menu is its discovery menu; its plusMenuItems slot only draws buttons in the composer row. */
-const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
+export const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdown', '.json', '.zip'].join(',');
 /** Permission presentation never creates another approval policy. */
@@ -82,7 +79,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   useLayoutEffect(() => required.session.bindConversationPane({ canSwitch: () => required.open && quota.count === 0 && !draft.hasInput() }),
     [required.session, required.open, quota, draft.hasInput]);
   const [overLimit, setOverLimit] = useState<{ quota: typeof quota; message: string } | null>(null);
-  const [draftEditor, setDraftEditor] = useState<DockDraftEditor>();
   const releaseAttachments = useCallback(({ attachments }: { attachments: readonly ChatAttachment[] | undefined }) => {
     for (const attachment of attachments ?? []) {
       if (!quota.refs.delete(attachment)) continue;
@@ -92,7 +88,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   }, [quota]);
   const binding: StudioChatBinding = {
     session: required.session,
-    updateDraftEditor: required.prefill ? setDraftEditor : undefined,
     releaseQueuedAttachments(input) {
       releaseAttachments(input);
       setOverLimit(null);
@@ -121,7 +116,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       maxAttachmentBytes: addonPackageMaxBytes, maxAttachmentCount: chatMaxAttachments, maxBatchBytes: chatMaxAttachmentBytes, concurrency: 1,
     }) };
   }, [attachmentApi]);
-  const transport = useMemo<ChatPaneProps['transport']>(() => {
+  const transport = useMemo<NonNullable<ChatPaneProps['transport']>>(() => {
     const localized = localizedChatTransport({ transport: required.session.transport, t: (key, vars) => currentText.current(key, vars) });
     return {
       ...localized,
@@ -195,18 +190,12 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     tokenPaste.click(event);
   };
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
-  const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
-  const { keys, settings } = useDockDialogs({ open: required.open, panelRef, setupRequest: required.setupRequest });
-  useRefreshAfterKeys({ keysOpen: keys.open, session: required.session, sample: required.sample });
+  const { keys, settings } = useDockDialogs({ open: required.open, panelRef });
   const watch = useWatchControls(required);
-  const display = useChatDisplay({ storage: required.storage, store: required.display }, { watch: watch.section, showSettings: settings.show });
+  const display = useChatDisplay({ storage: required.storage, store: required.display });
   const registry = useDockRegistry(required);
   useEffect(() => {
-    if (required.open) {
-      setOpened(true);
-      const panel = panelRef.current;
-      if (panel && !panel.contains(panel.ownerDocument.activeElement)) panel.focus();
-    }
+    if (required.open) { setOpened(true); panelRef.current?.focus(); }
     if (wasOpen.current && !required.open) fab.ref.current?.focus();
     wasOpen.current = required.open;
   }, [required.open]);
@@ -232,41 +221,40 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     const historyTrigger = event.currentTarget.querySelector<HTMLButtonElement>('.jini-conv-trigger[aria-expanded="true"]');
     // Jini closes the history menu with its document key handler.
     if (historyTrigger) { historyTrigger.focus(); return; }
-    if (event.currentTarget.querySelector('.jini-assistant-dock-icon-button[aria-expanded="true"], .jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu, .om-chat-effort [aria-expanded="true"]')) return;
+    const settingsTrigger = event.currentTarget.querySelector<HTMLButtonElement>('.jini-assistant-dock-icon-button[aria-expanded="true"]');
+    // Jini handles Escape inside its portal. The expanded trigger only handles arrow keys.
+    if (settingsTrigger) { settingsTrigger.click(); return; }
+    if (event.currentTarget.querySelector('.jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu, .om-chat-effort [aria-expanded="true"]')) return;
     event.stopPropagation(); draft.toggle();
   };
-  const selectedPlugins = selected.map(addon => ({ pluginRefId: addon.id, label: addon.name }));
-  const selectedPluginHandles = selected.map(addon => agentHandleSegment({ value: addon.id })).join(' ');
-  const removePlugin: SelectedAgentPluginTrayProps['onRemove'] = id => setSelected(current => current.filter(item => item.id !== id));
-  const discoveryGroups = [{ id: 'addons', label: t('Enabled add-ons'), items: addons.map(addon => ({ id: addon.id, label: addon.name, insertText: '', kind: addon.kind, description: addon.description })) },
-    { id: 'connections', label: t('Connections'), items: [{ ...connectAccountItem, label: t(connectAccountItem.label) }] }];
-  const onDiscoverySelect: NonNullable<NonNullable<ChatPaneProps['composerSlots']>['onDiscoverySelect']> = ({ item, source }) => {
-    if (item.id === connectAccountItem.id) { window.location.hash = '#/addons/agent-plugins'; return source === 'slash' ? { draft: '' } : {}; }
-    const addon = addons.find(candidate => candidate.id === item.id);
-    if (addon) setSelected(current => current.some(candidate => candidate.id === addon.id) ? current : [...current, addon]);
-  };
-  const pane: ChatPaneProps = {
-    redactUserText: redactChatText, useChatPaneHook: useStudioChatPane,
+  function keysCapture(event: KeyboardEvent<HTMLElement>) {
+    skipUnavailableSettings(event);
+    if (!event.defaultPrevented) tokenPaste.keyDown(event);
+  }
+  const composerCapabilities = useMemo(() => {
+    const groupLabel = t('Enabled add-ons');
+    const items = addons.map(addon => ({ id: addon.id, label: addon.name, insertText: '', kind: addon.kind, description: addon.description }));
+    const plugins = new Map(items.map(item => [item.id, { item, groupId: 'addons', groupLabel, pluginRefId: item.id }]));
+    return { byItemId: plugins, byPluginRefId: plugins, groups: [
+      { id: 'addons', label: groupLabel, items },
+      { id: 'connections', label: t('Connections'), items: [{ ...connectAccountItem, label: t(connectAccountItem.label) }] },
+    ] };
+  }, [addons, t]);
+  const pane = {
     transport, initialMessages: savedMessages({ state, sample: required.sample }),
-    // Jini caches drafts verbatim when given an id; OM owns conversation identity and hydration.
-    conversationId: null, initialDraft: draft.text, composerHandle: draft.handle,
+    initialDraft: draft.text, composerHandle: draft.handle,
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
-    workingDirectoryControlPlacement: 'none', agentPluginsMode: 'auto',
     // Typing never waits for CLI discovery or a selection save; the server still checks each send.
     disabled: !required.available || !(runtime.ready || runtime.checking),
-    placeholder: t('Ask the assistant to do something…'), ...display.pane, agentHandle: 'chat',
-    runContext: () => ({ pluginInstructions: selected.map(addon => addon.name + ' (' + addon.id + ')') }),
-    composerSlots: { discoveryGroups, onDiscoverySelect },
+    composerSlots: { discoveryGroups: composerCapabilities.groups },
     ...(required.api.attachments && !required.sample ? {
       uploadAttachments: upload,
       attachmentAccept,
     } : {}),
-  };
-  return { mountPane: required.open || opened, binding, keys, tokenPaste, state, busy, pane, draftEditor: required.prefill && !runtime.ready ? draftEditor : undefined,
-    nativeBrowser: runtime.nativeBrowser, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, menuSections: display.menu, selectedPlugins, selectedPluginHandles, removePlugin,
-    title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || t('Open Marketing assistant'),
+  } satisfies ChatPaneProps;
+  return { mountPane: required.open || opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities,
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
 }
@@ -288,4 +276,20 @@ function validateAttachmentFiles(required: { files: File[]; t: I18nContextValue[
 export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNullable<OMChatPaneProps['charts']> }): OMChatPaneModel {
   const snapshot = useStudioChartProviders(required.charts);
   return useOMChatPane({ ...required, providers: snapshot.providers });
+}
+/** A run failure already sits on its reply in the transcript; the footer only carries the rest. */
+function statusNotice(required: { state: ChatState }): string {
+  const { status, notice, transcriptNotice, cancellationNotice } = required.state;
+  if (cancellationNotice) return cancellationNotice;
+  if (notice === 'The assistant could not switch chats. Your current chat is still open.') return notice;
+  if (notice === 'Conversation could not be safely loaded.') return 'Chat history could not be loaded.';
+  return status === 'unavailable' && (notice !== transcriptNotice || required.state.unconfirmedMessage) ? notice : '';
+}
+function navigationText(required: { state: ChatState; t: I18nContextValue['t'] }): string {
+  const { t } = required;
+  const result = required.state.navigation;
+  if (!result) return '';
+  if (result.status === 'completed') return t('Opened {target} in this browser.', { target: result.target });
+  if (result.status === 'failed') return t('Navigation failed: {reason}', { reason: t(result.error.message) });
+  return t('Navigation pending browser acknowledgement.');
 }
