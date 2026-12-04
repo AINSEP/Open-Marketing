@@ -36,7 +36,8 @@ function host(required: { items: MediaItem[] }) {
     purge: vi.fn(async (input: { id: string }) => { store.items = store.items.filter(entry => entry.id !== input.id); return { ok: true as const, value: { purged: true as const } }; }),
   };
   const upload = vi.fn<NonNullable<NonNullable<StudioApiPort['media']>['upload']>>(async ({ filename }) => {
-    const added = item({ id: filename, filename });
+    const contentType = filename.endsWith('.mp4') ? 'video/mp4' : 'image/png';
+    const added = item({ id: filename, filename, contentType });
     store.items = [...store.items, added];
     return { ok: true, value: added };
   });
@@ -198,10 +199,19 @@ it('saves edited details and uploads each chosen file, stopping at the first ref
   fireEvent.click(control({ name: 'media-edit-save' }));
   await waitFor(() => expect(fixture.media.saveDetails).toHaveBeenCalledWith({ id: 'a', details: { title: 'New name', alt: '', caption: '', credit: '' } }));
   await screen.findByRole('heading', { name: 'New name' });
-  const file = ({ name }: { name: string }) => new File(['x'], name, { type: 'image/png' });
+  const file = ({ name, type = 'image/png' }: { name: string; type?: string }) => new File(['x'], name, { type });
+  const picker = control({ name: 'media-upload-file' });
+  const submit = screen.getByRole('button', { name: 'Upload media' });
+  fireEvent.change(picker, { target: { files: [file({ name: 'image.png' }), file({ name: 'video.mp4', type: 'video/mp4' })] } });
+  fireEvent.click(submit);
+  await screen.findByRole('button', { name: 'View "image.png" larger' });
+  await screen.findByRole('button', { name: 'View "video.mp4" larger' });
+  await screen.findByText('Uploaded');
+  expect(fixture.upload.mock.calls.map(([input]) => [input.filename, input.dataBase64])).toEqual([['image.png', 'eA=='], ['video.mp4', 'eA==']]);
+  fixture.upload.mockClear();
   fixture.upload.mockResolvedValueOnce({ ok: false, error: { code: 'invalid_input', message: 'Refused', retryable: false } });
-  fireEvent.change(control({ name: 'media-upload-file' }), { target: { files: [file({ name: 'one.png' }), file({ name: 'two.png' })] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+  fireEvent.change(picker, { target: { files: [file({ name: 'one.png' }), file({ name: 'two.png' })] } });
+  fireEvent.click(submit);
   await screen.findByText('Refused');
   expect(fixture.upload).toHaveBeenCalledTimes(1);
 });

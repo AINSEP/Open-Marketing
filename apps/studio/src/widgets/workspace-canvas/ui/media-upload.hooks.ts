@@ -29,7 +29,7 @@ export function useMediaUpload({ api, available }: { api: MediaApiPort; availabl
   useEffect(() => () => active.current?.abort(), []);
 
   const { mutate } = useFetchMutation({
-    async run({ file, signal }: { file: File; signal: AbortSignal }) {
+    async run({ input: { file, signal } }: { input: { file: File; signal: AbortSignal } }) {
       signal.throwIfAborted();
       if (file.size > MEDIA_MAX_UPLOAD_BYTES) throw new AdminApiError({ status: 413, message: t('File is too large.') });
       const dataBase64 = await readFileAsBase64({ file });
@@ -55,7 +55,7 @@ export function useMediaUpload({ api, available }: { api: MediaApiPort; availabl
     let completed = 0;
     try {
       for (const file of files) {
-        await mutate({ file, signal: request.signal });
+        await mutate({ input: { file, signal: request.signal } });
         completed += 1;
       }
     } catch (e) {
