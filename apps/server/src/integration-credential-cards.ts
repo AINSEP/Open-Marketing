@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { cardSchema, conversionSettingsDeclarationSchema, credentialSetupUrlSchema, digestSchema, idSchema } from '@open-marketing/contracts';
-import type { ConversionSettingsDeclaration, CredentialCard, Outcome } from '@open-marketing/contracts';
+import type { CallContext, ConversionSettingsDeclaration, CredentialCard, Outcome } from '@open-marketing/contracts';
 
 const assetPath = cardSchema.shape.icon.unwrap();
 export const nonblankCredentialSchema = z.string().refine(value => /\S/.test(value));
@@ -19,6 +19,8 @@ export function credentialTokenPattern({ pattern }: { pattern: string }): RegExp
 }
 export type CredentialCardManifest = { pluginId: string; credentialCards: CredentialCard[]; credentialAssets: Record<string, string>;
     credentialSetupUrl?: string; conversionSettings?: ConversionSettingsDeclaration | null };
+export type CredentialCardReader = (required: { context: CallContext; pluginId: string }, options?: { withAssets?: boolean }) =>
+    Promise<Outcome<CredentialCardManifest & { readAsset?(required: { path: string }): Promise<Outcome<Uint8Array>> }>>;
 const extensionSchema = z.object({ credentialCards: z.array(cardSchema).max(32).default([]),
     credentialSetupUrl: credentialSetupUrlSchema.optional(),
     credentialAssets: z.record(assetPath, digestSchema).refine(value => Object.keys(value).length <= 96).default({}) });

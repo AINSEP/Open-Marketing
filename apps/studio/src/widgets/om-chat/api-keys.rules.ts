@@ -41,12 +41,15 @@ async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plu
   if (!result.ok) throw new Error('Credential cards unavailable.');
   if (!('credentialCards' in result.value) || !result.value.credentialCards.length) return null;
   const status = result.value;
-  const connections = await readConnections({ ...required, status, pluginId: plugin.id });
-  const cards = await Promise.all(status.credentialCards.filter(card => card.pluginId === plugin.id).map(async card => {
+  const declared = status.credentialCards.filter(card => card.pluginId === plugin.id);
+  const [connections, secretSaved] = await Promise.all([
+    readConnections({ ...required, status, pluginId: plugin.id }),
+    declared.some(card => card.saveKind === 'plugin-secret') ? readSecretStatus({ addons, pluginId: plugin.id, signal }) : null,
+  ]);
+  const cards = declared.map(card => {
     const matches = cardConnections({ card, cards: status.credentialCards, connections });
-    const saved = await credentialSaved({ addons, card, matches, signal, configured: status.configured });
-    return { card, saved, connections: matches };
-  }));
+    return { card, saved: credentialSaved({ card, matches, configured: status.configured, secretSaved }), connections: matches };
+  });
   return cards.length ? { plugin: { ...plugin, name: credentialDisplayName({ plugin, cards }) }, status, cards } : null;
 }
 
@@ -79,10 +82,14 @@ function cardConnections(required: { card: CredentialCard; cards: CredentialCard
   return required.connections.filter(row => matches(row, required.card));
 }
 
-async function credentialSaved(required: { addons: KeysApi; card: CredentialCard; matches: IntegrationSummary[]; signal: AbortSignal; configured: boolean }): Promise<boolean | null> {
+function credentialSaved(required: { card: CredentialCard; matches: IntegrationSummary[]; configured: boolean; secretSaved: boolean | null }): boolean | null {
   if (required.card.saveKind === 'oauth-client') return required.configured;
   if (required.card.saveKind !== 'plugin-secret') return required.matches.some(row => row.status === 'saved');
-  const result = await required.addons.pluginSecretStatus({ pluginId: required.card.pluginId, signal: required.signal }).catch(() => undefined);
+  return required.secretSaved;
+}
+
+async function readSecretStatus(required: { addons: KeysApi; pluginId: string; signal: AbortSignal }): Promise<boolean | null> {
+  const result = await required.addons.pluginSecretStatus({ pluginId: required.pluginId, signal: required.signal }).catch(() => undefined);
   return result?.ok ? result.value.configured : null;
 }
 
@@ -90,14 +97,14 @@ export async function refreshKeyStatus(required: { addons: KeysApi; row: KeyCard
   const { addons, row, signal } = required;
   const { card } = row;
   if (card.saveKind === 'plugin-secret') {
-    return { ...row, saved: await credentialSaved({ ...required, card, matches: [], configured: false }) };
+    return { ...row, saved: await readSecretStatus({ addons, pluginId: card.pluginId, signal }) };
   }
   const status = await addons.oauthStatus({ query: { pluginId: card.pluginId }, signal });
   if (!status.ok || !('credentialCards' in status.value)) return { ...row, saved: null };
   const { credentialCards, configured } = status.value;
   const connections = await readConnections({ ...required, status: status.value, pluginId: card.pluginId });
   const matches = cardConnections({ card, cards: credentialCards, connections });
-  return { card, connections: matches, saved: await credentialSaved({ ...required, card, matches, configured }) };
+  return { card, connections: matches, saved: credentialSaved({ card, matches, configured, secretSaved: null }) };
 }
 
 /** Route by the card declaration. A patternless credential needs an explicit plugin target. */

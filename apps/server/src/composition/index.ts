@@ -334,7 +334,7 @@ export async function bootServer(required: {
             providers,
             connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }),
             agentPluginState: async input => resources.addons?.agentPluginState(input) ?? null,
-            readCredentialCards: async input => resources.addons?.readCredentialCards(input) ?? localFailure({ message: 'Connection cards unavailable' }),
+            readCredentialCards: async (input, options) => resources.addons?.readCredentialCards(input, options) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } });
         const tracker = optional.tracker ?? createNoopTracker({});
@@ -530,8 +530,8 @@ function parseBootEnvironment(required: { env: Readonly<Record<string, string | 
 /** Add-on-backed mail settings and alert email; mail.send rechecks the selected sender inside reserve. */
 export function bootOwnerSettings(required: { addons: BootResources['addons']; unit: ProviderReaders['unit']; timezone: string; ownerEmail?: string; pluginBackends?: ReturnType<typeof bindAgentPluginBackends> }) {
     if (!required.addons) return { providerSettings: undefined, alertEmail: undefined };
-    const { addons, agentPluginState } = required.addons;
-    return { providerSettings: { unit: required.unit, addons, agentPluginState },
+    const { addons, agentPluginState, discoverAgentPlugins } = required.addons;
+    return { providerSettings: { unit: required.unit, addons, agentPluginState, discoverAgentPlugins },
         alertEmail: { agentPluginState, timezone: required.timezone, ownerEmail: required.ownerEmail,
             mail: { send: ({ context, pluginId, connectionId, idempotencyKey, message, reserve }: Parameters<AlertMailPort['send']>[0]) => required.pluginBackends
                 ? required.pluginBackends.mail({ context, pluginId, request: { connectionId, idempotencyKey, message,
@@ -752,7 +752,8 @@ function bindBootPluginBackends(required: { env: Readonly<Record<string, string 
     const egressLane = createEgressLane({ clock: required.clock, wait: required.io.agentPlugins.wait });
     return bindAgentPluginBackends({ egressLane, ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
         unit: required.unit, policyForTransaction: required.policyForTransaction, subjectLane: required.subjectLane, publicOrigin: required.publicOrigin, accountList: required.accountList,
-        addons: required.addons.addons, state: required.addons.agentPluginState, integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,
+        addons: required.addons.addons, state: required.addons.agentPluginState, discoverAgentPlugins: required.addons.discoverAgentPlugins,
+        integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,
         jobs: bindAgentPluginJobs(required), media: required.services.media, mode: required.env.OM_CAMPAIGN_WRITES === 'paused' ? 'paused_campaigns' : 'read_only',
         messaging: required.services.contacts && required.services.paidSending ? { contacts: required.services.contacts,
             policy: required.policyForTransaction({ unit: required.unit }), paidSending: required.services.paidSending } : undefined, accountLocks: required.accountLocks, confirmations: required.confirmations });

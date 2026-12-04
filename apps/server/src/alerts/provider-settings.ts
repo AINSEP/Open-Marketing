@@ -4,8 +4,8 @@ import { MAIL_PROVIDER_SETTING_KEY } from '@jini-ai/platform/mail';
 import { idSchema, mailManifestExtensionSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, Outcome, UnitOfWork, MailProviderSelection, MailProviderSettings } from '@open-marketing/contracts';
 import { listCredentialConnections } from '@open-marketing/credentials';
-import type { Addons, AgentPluginState } from '../addons.js';
-import { readAddonCatalog } from '../addon-tools.js';
+import type { AgentPluginState } from '../addons.js';
+import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginReaders } from '../agent-plugin-discovery.js';
 import { alertFailure } from './rules.js';
 
 const alertSenderSchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, alertFrom: z.unknown() });
@@ -15,10 +15,7 @@ const upsertSettingSql = `INSERT INTO om_owner_settings(owner_id,workspace_id,ke
     ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=excluded.value_json`;
 export type AlertSender = z.infer<typeof alertSenderSchema>;
 /** Existing installed-state and catalog readers, injected by the host. */
-export type ProviderReaders = {
-    unit: UnitOfWork; addons: Pick<Addons, 'list'>;
-    agentPluginState(input: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
-};
+export type ProviderReaders = AgentPluginReaders & { unit: UnitOfWork };
 type SenderReaders = Pick<ProviderReaders, 'unit' | 'agentPluginState'> & { context: CallContext };
 
 function isScopedOwner(required: { context: CallContext }): boolean {
@@ -76,16 +73,20 @@ export async function getMailProviderSettings(required: ProviderReaders & { cont
 /** Scoped and secret-free read for the already-admitted catalog caller. */
 export async function readMailProviderSummary(required: ProviderReaders & { context: CallContext }): Promise<Outcome<MailProviderSettings>> {
     try {
-        const catalog = await readAddonCatalog({ ...required, kind: 'agent-plugin' });
-        if (!catalog.ok) return catalog;
-        const { selected, alertFrom } = await readSelection(required);
+        const discovery = discoverAgentPlugins({ context: required.context, readers: required });
+        const [{ selected, alertFrom }, listed] = await Promise.all([
+            readSelection(required),
+            mapEnabledAgentPlugins({ discovery, read: async ({ pluginId, addon }): Promise<Outcome<MailProviderSettings['candidates'][number] | null>> => {
+                if (!mailCandidate({ state: await discovery.state({ pluginId }) })) return { ok: true, value: null };
+                const connection = await singleConnection({ ...required, pluginId });
+                return connection.ok ? { ok: true, value: { pluginId, label: addon.name, status: connection.value === null ? 'not_connected' : 'connected' } } : connection;
+            } }),
+        ]);
+        if (!listed.ok) return listed;
         const candidates: MailProviderSettings['candidates'] = [];
-        for (const addon of catalog.value.filter(row => row.kind === 'agent-plugin').filter(row => row.enabled)) {
-            const current = { state: await required.agentPluginState({ context: required.context, pluginId: addon.id }) };
-            if (!mailCandidate(current)) continue;
-            const connection = await singleConnection({ ...required, pluginId: addon.id });
-            if (!connection.ok) return connection;
-            candidates.push({ pluginId: addon.id, label: addon.name, status: connection.value === null ? 'not_connected' : 'connected' });
+        for (const candidate of listed.value) {
+            if (!candidate.ok) return candidate;
+            if (candidate.value) candidates.push(candidate.value);
         }
         return parseBoundary({ schema: mailProviderSettingsSchema, input: { selected, alertFrom, candidates } });
     } catch { return alertFailure({ code: 'unavailable', message: 'Mail provider settings unavailable' }); }

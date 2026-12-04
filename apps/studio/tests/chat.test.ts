@@ -110,13 +110,15 @@ it('distinguishes the UTF-8 prompt cap from the JSON body cap in Studio', async 
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
-it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted'] as const)(
-  'reconciles a 503 run start by original message ID before any resubmission (%s)', async outcome => {
+it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted', 'timeout'] as const)(
+  'reconciles a lost run receipt by original message ID before any resubmission (%s)', async outcome => {
     const host = testStudio(), user = userEvent.setup();
     const chat = { conversationId: 'saved', title: 'Recovered chat', createdAt: 1000, updatedAt: 1000 };
     const draft = 'Please review this campaign.';
     const requests: string[] = [];
     let correlationId: string | null = null;
+    let historyReads = 0;
+    let postAborted = false;
     const api = createHttpStudioApi({ baseUrl: 'https://fixture.test', runtime: host.props.runtime, observer: { observe() {} },
       async fetch(url, init) {
         const path = new URL(String(url)).pathname;
@@ -124,6 +126,12 @@ it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted'] as const)
         switch (path) {
           case '/api/runs':
             correlationId = new Headers(init?.headers).get('x-correlation-id');
+            if (outcome === 'timeout') return new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener('abort', () => {
+                postAborted = true;
+                reject(new DOMException('Request aborted', 'AbortError'));
+              }, { once: true });
+            });
             if (outcome === 'refused') return Response.json({ ok: false, error: { code: 'limit_exceeded', message: 'Request body exceeds route limit', retryable: false } }, { status: 413 });
             if (outcome === 'malformed') return Response.json({ ok: true, value: { status: 'pending' } });
             if (outcome === 'interrupted') return new Response(new ReadableStream({ start(controller) { controller.error(new Error('Lost acknowledgement')); } }), { status: 202 });
@@ -132,7 +140,9 @@ it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted'] as const)
             return Response.json({ ok: true, value: { items: [chat], cursor: null } });
           case '/api/conversations/saved': {
             const decoy = { id: 'om-chat-send-other:other-run', role: 'user', text: draft };
-            const messages = outcome === 'missing' ? [decoy] : [decoy, { ...decoy, id: correlationId + ':original-run' }];
+            historyReads++;
+            const messages = outcome === 'missing' || (outcome === 'timeout' && historyReads === 1)
+              ? [decoy] : [decoy, { ...decoy, id: correlationId + ':original-run' }];
             return Response.json({ ok: true, value: { conversation: chat, messages, cursor: null } });
           }
           case '/api/runs/original-run/events':
@@ -149,6 +159,15 @@ it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted'] as const)
       render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
       await user.type(screen.getByRole('textbox'), draft);
       await user.click(screen.getByRole('button', { name: 'Send' }));
+      if (outcome === 'timeout') {
+        await waitFor(() => expect(requests).toEqual(['POST /api/runs']));
+        await act(async () => { host.timer.advance({ ms: 15000 }); });
+        expect(postAborted).toBe(true);
+        expect(await screen.findByText(/Still starting/)).toBeDefined();
+        expect(screen.getByText(draft, { selector: '.jini-message-content' })).toBeDefined();
+        expect(screen.queryByText(/Hello! Ask me/)).toBeNull();
+        await act(async () => { host.timer.advance({ ms: 3000 }); });
+      }
       if (outcome === 'refused') {
         expect(await screen.findByRole('button', { name: 'Retry' })).toBeDefined();
         expect(screen.getByText(/Not sent: Request body exceeds route limit/)).toBeDefined();
@@ -158,12 +177,14 @@ it.each(['accepted', 'missing', 'refused', 'malformed', 'interrupted'] as const)
         expect(correlationId).toMatch(/^om-chat-send-test-\d+$/);
         if (outcome === 'missing') {
           await act(async () => { host.timer.advance({ ms: 45000 }); });
-          expect(await screen.findByDisplayValue(draft)).toBeDefined();
+          expect(await screen.findByText(draft, { selector: '.jini-message-content' })).toBeDefined();
+          expect(screen.queryByText(/Hello! Ask me/)).toBeNull();
+          expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
           expect(await screen.findByText(/We couldn't confirm your message\. Check saved chat before sending again\./)).toBeDefined();
           expect(requests).toHaveLength(3);
         } else {
           expect(await screen.findByText('Reply from the original run.')).toBeDefined();
-          expect(requests[3]).toBe('GET /api/runs/original-run/events');
+          expect(requests).toContain('GET /api/runs/original-run/events');
           expect(host.props.session.getSnapshot().conversationId).toBe('saved');
         }
       }

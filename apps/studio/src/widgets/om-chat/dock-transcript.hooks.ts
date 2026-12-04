@@ -1,6 +1,6 @@
-import { createElement, useLayoutEffect, useMemo } from 'react';
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
 import { formatUsageCost, type AgentEvent, type ChatMessage as JiniMessage } from '@jini-ai/chat';
-import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
+import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
 import { useI18n, useT } from '@jini-ai/ui';
 import { assistantUsageSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
@@ -10,6 +10,33 @@ import type { ChartProviderRegistry } from '../../features/chart-providers/index
 import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
+
+export const StudioChatSession = createContext<ChatSession | null>(null);
+
+/** Keep the pending turn in Jini's transcript when its start receipt is lost. */
+export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): ReturnType<typeof useChatPane> {
+  const pane = useChatPane(input);
+  const session = useContext(StudioChatSession)!;
+  const state = usePortSnapshot(session);
+  const { messages, setMessages, isStreaming } = pane.conversation;
+  const retained = isStreaming ? undefined : state.unconfirmedMessage;
+  const visible = retainUnconfirmedMessage({ messages, retained });
+  useEffect(() => {
+    if (retained && visible !== messages) setMessages(current => retainUnconfirmedMessage({ messages: current, retained }));
+  }, [messages, retained, setMessages, visible]);
+  function cancel(): void {
+    if (session.currentRun()) void session.cancel();
+    else pane.conversation.cancel();
+  }
+  return { ...pane, conversation: { ...pane.conversation, messages: visible, cancel,
+    sendError: retained ? null : pane.conversation.sendError } };
+}
+
+function retainUnconfirmedMessage(required: { messages: JiniMessage[]; retained?: ChatState['unconfirmedMessage'] }): JiniMessage[] {
+  const { messages, retained } = required;
+  if (!retained || messages.some(message => message.id === retained.id)) return messages;
+  return [...messages, { id: retained.id, role: 'user', content: retained.text, attachments: retained.attachments, createdAt: retained.createdAt }];
+}
 
 interface TranscriptHost {
   api: StudioApiPort;

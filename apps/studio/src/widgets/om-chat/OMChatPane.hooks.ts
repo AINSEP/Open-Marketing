@@ -1,9 +1,9 @@
 import { useT, type I18nContextValue } from '@jini-ai/ui';
 import { agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
-import { useChatPane, type ChatPermissionsPort, type ExtEventRendererRegistry } from '@jini-ai/chat/react';
+import type { ChatPermissionsPort, ExtEventRendererRegistry } from '@jini-ai/chat/react';
 import type { DockSettingsMenuSection } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import type { SelectedAgentPluginTrayProps } from '@jini-ai/admin/shell/components/AssistantDock/SelectedAgentPluginTray';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
@@ -24,23 +24,11 @@ import { queuedMessageSelector, useDockDraft } from './dock-draft.hooks.js';
 import type { ChatDisplay } from '../../shared/ui/chat-display.js';
 import { useDockDialogs, useDockFab, useWatchControls } from './dock-chrome.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
-import { savedMessages, useDockRegistry } from './dock-transcript.hooks.js';
+import { savedMessages, useDockRegistry, useStudioChatPane } from './dock-transcript.hooks.js';
 
-export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
+export { savedMessages, slotIdentity, StudioChatSession } from './dock-transcript.hooks.js';
 export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 
-export const StudioChatSession = createContext<ChatSession | null>(null);
-
-/** Keep Jini's observer attached until the server settles the selected run. */
-export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): ReturnType<typeof useChatPane> {
-  const pane = useChatPane(input);
-  const session = useContext(StudioChatSession);
-  function cancel(): void {
-    if (session?.currentRun()) void session.cancel();
-    else pane.conversation.cancel();
-  }
-  return { ...pane, conversation: { ...pane.conversation, cancel } };
-}
 export interface OMChatPaneModel {
   readonly mountPane: boolean;
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
@@ -291,7 +279,7 @@ function statusNotice(required: { state: ChatState }): string {
   if (cancellationNotice) return cancellationNotice;
   if (notice === 'The assistant could not switch chats. Your current chat is still open.') return notice;
   if (notice === 'Conversation could not be safely loaded.') return 'Chat history could not be loaded.';
-  return status === 'unavailable' && notice !== transcriptNotice ? notice : '';
+  return status === 'unavailable' && (notice !== transcriptNotice || required.state.unconfirmedMessage) ? notice : '';
 }
 function navigationText(required: { state: ChatState; t: I18nContextValue['t'] }): string {
   const { t } = required;
