@@ -279,42 +279,6 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   line-height:var(--jini-line-normal);
   margin-top:var(--jini-space-3)
 }
-.chat-fab {
-  position:fixed;
-  right:var(--jini-space-5);
-  bottom:var(--jini-space-5);
-  z-index:3;
-  display:grid;
-  place-items:center;
-  width:calc(var(--jini-space-6) * 2);
-  height:calc(var(--jini-space-6) * 2);
-  border-radius:var(--jini-radius-circle);
-  background:var(--jini-accent);
-  border:1px solid var(--jini-accent-strong);
-  color:var(--jini-accent-ink);
-  box-shadow:var(--jini-shadow-lg);
-  padding:0
-}
-.chat-fab svg { width:28px; height:28px }
-.chat-fab:hover:enabled { background:var(--jini-accent-hover) }
-.shell[data-chat-open=true] .chat-fab { display:none }
-/* Existing assistant occupies the reserved third column; AR1 owns its next redesign. */
-.chat-panel {
-  grid-column:3;
-  grid-row:1;
-  position:sticky;
-  top:0;
-  height:100dvh;
-  display:flex;
-  flex-direction:column;
-  border-left:1px solid var(--jini-border);
-  background:var(--jini-panel-bg);
-  backdrop-filter:var(--jini-panel-backdrop);
-  box-shadow:var(--jini-shadow-lg);
-  min-width:0;
-  outline-offset:-4px!important
-}
-.chat-panel[hidden] { display:none }
 .approval-card {
   min-width:0;
   padding:var(--jini-space-4);
@@ -554,8 +518,6 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
   [data-rail=true] .rail-toggle .nav-icon { transform:rotate(180deg) }
 }
 @media(max-width:1100px) {
-  .shell[data-chat-open=true] { --jini-dock-width:0px }
-  .chat-panel { grid-column:2; grid-row:2; position:relative; height:82dvh; min-height:500px; border-block:var(--jini-border-width) solid var(--jini-border) }
   .canvas-content { padding-inline:24px }
   .page-heading { flex-wrap:wrap }
 }
@@ -579,7 +541,6 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
   .page-heading { gap:12px }
   .canvas-grid { grid-template-columns:1fr; gap:16px }
   .canvas-card-body,.settings-card { padding:16px }
-  .chat-panel { height:85dvh; min-height:500px; border-left:0 }
   button,select { min-height:44px }
 }
 @media(prefers-reduced-motion:reduce) {

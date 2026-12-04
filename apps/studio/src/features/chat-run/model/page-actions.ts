@@ -14,6 +14,7 @@ import type { StudioRuntime } from '../../../shared/api/index.js';
 import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 import type { ChatDisplay } from '../../../shared/ui/chat-display.js';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
+import { chatControl, chatControlField, chatControlState, fillChatControl, isChatControl } from './chat-page-controls.js';
 
 type WatchPreference = z.infer<typeof watchPreferenceSchema>;
 
@@ -49,6 +50,7 @@ export function createStudioPageDriver(required: {
     const driver = createDomPageDriver(required.dom);
     const actions = createPageEffects(required.browser);
     let disposed = false;
+    const editedByRun = new WeakMap<HTMLElement, { runId: string; frontendSessionId?: string; text: string }>();
     function visible(input: { handle: string }, options?: { write?: true }): Element | undefined {
         const elements = required.dom.root.querySelectorAll(resolveHandleSelector(input));
         const element = elements[0];
@@ -92,6 +94,36 @@ export function createStudioPageDriver(required: {
         if (!watch) throw new Error('Assistant work mode is unavailable');
         return watch;
     }
+    function chatTarget(input: { handle: string }) {
+        return chatControl({ ...input, root: required.dom.root });
+    }
+    function requireChatTarget(input: { handle: string }) {
+        const run = admitted({ bound: true });
+        const target = chatTarget(input);
+        if (!target || target.matches(':disabled, [aria-disabled="true"]')) throw new Error('Chat control is unavailable');
+        return { run, target };
+    }
+    function editedValue({ target, run }: { target: HTMLElement; run: NonNullable<ReturnType<typeof required.currentRun>> }): string | undefined {
+        const owned = editedByRun.get(target);
+        if (!owned || owned.runId !== run.runId || owned.frontendSessionId !== run.frontendSessionId) return;
+        if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.value === owned.text) return owned.text;
+    }
+    function clickChat(input: { handle: string }) {
+        const { run, target } = requireChatTarget(input);
+        if (input.handle === 'chat-composer-send') {
+            const draft = chatTarget({ handle: 'chat-composer-draft' });
+            if (!draft || !editedValue({ target: draft, run })
+                || draft.closest('#om-chat')?.querySelector('[data-testid="composer-attachment-tray"] [data-attachment-kind]'))
+                throw new Error('The current draft or its attachments require human activation');
+        }
+        if (input.handle === 'chat-title-commit' || input.handle.startsWith('chat-history-rename-commit-')) {
+            if (!(target instanceof HTMLInputElement) || !editedValue({ target, run })) throw new Error('The current title edit requires human activation');
+            target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+            return;
+        }
+        if (target.matches('input, textarea')) throw new Error('Chat control is unavailable');
+        target.click();
+    }
     /** Confirm live visibility, then recheck the run and target identity before applying a DOM effect. */
     async function point(input: { handle: string; effect: (target: { element: Element }) => void }): Promise<void> {
         const { runId } = admitted({});
@@ -106,6 +138,7 @@ export function createStudioPageDriver(required: {
         ...driver,
         /** Resolve only the clicked control for Jini's post-click scroll, using its live visibility checks. */
         async findExactElement(input) {
+            if (isChatControl(input)) return [];
             const run = admitted({});
             const element = visible(input);
             const state = element && await driver.describeState?.(input);
@@ -124,20 +157,38 @@ export function createStudioPageDriver(required: {
         async describeField(input) {
             if (input.handle === chatDisplayActionHandle) { displayStore(); return displayField; }
             if (input.handle === chatWatchPreferenceHandle) { watchMode(); return watchField; }
+            if (isChatControl(input)) { admitted({ bound: true }); return chatControlField({ ...input, target: chatTarget(input) }); }
             admitted(input); return driver.describeField(input);
         },
         async describeState(input) {
             if (input.handle === chatDisplayActionHandle) return { text: '', field: displayField, value: JSON.stringify(displayStore().getSnapshot()) };
             if (input.handle === chatWatchPreferenceHandle) return { text: '', field: watchField, value: watchMode().getSnapshot().preference };
+            if (isChatControl(input)) {
+                const run = required.currentRun();
+                if (disposed || !run?.frontendSessionId || run.expiresAt <= required.runtime.clock.now({})) return null;
+                const target = chatTarget(input);
+                return target ? chatControlState({ ...input, target, value: editedValue({ target, run }) }) : null;
+            }
             admitted(input); return driver.describeState?.(input) ?? null;
         },
         highlight(input) { return point({ handle: input.handle, effect: actions.applyHighlight }); },
         scrollTo(input) { return point({ handle: input.handle, effect: actions.scrollToElement }); },
         async navigate(input) { admitted({}); await driver.navigate(input); },
-        async click(input) { write({ ...input, click: true }); await driver.click(input); },
+        async click(input) {
+            if (isChatControl(input)) { clickChat(input); return; }
+            write({ ...input, click: true }); await driver.click(input);
+        },
         async fill(input) {
             if (input.handle === chatWatchPreferenceHandle) {
                 watchMode().preference({ value: watchPreferenceSchema.parse(input.text) });
+                return;
+            }
+            if (isChatControl(input)) {
+                const { target, run } = requireChatTarget(input);
+                if (target instanceof HTMLTextAreaElement && target.value && editedValue({ target, run }) === undefined)
+                    throw new Error('The current draft belongs to the operator');
+                fillChatControl({ target, text: input.text });
+                editedByRun.set(target, { ...run, text: input.text });
                 return;
             }
             if (input.handle !== chatDisplayActionHandle) { write(input); await driver.fill(input); return; }

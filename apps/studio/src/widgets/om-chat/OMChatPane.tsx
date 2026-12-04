@@ -1,9 +1,17 @@
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
-import { ChatSettingsDialog, ChatSurfacesProvider, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
+import { ChatSettingsDialog, ChatSettingsSegmented, ChatSurfacesProvider, JiniChatProvider, ConversationTitle, useT as useChatT } from '@jini-ai/chat/react';
 import type { ChatSurfaces } from '@jini-ai/chat/react';
+import { ConfirmDialog } from '@jini-ai/admin/react';
+import { ConversationList } from '@jini-ai/admin/react/kit';
+import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
+import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
+import { DockSettingsMenu } from '@jini-ai/admin/shell/components/AssistantDock/DockSettingsMenu';
+import { SelectedAgentPluginTray } from '@jini-ai/admin/shell/components/AssistantDock/SelectedAgentPluginTray';
+import { SubagentsIndicator } from '@jini-ai/admin/shell/components/AssistantDock/SubagentsIndicator';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
-import { InfoTip, RemixIcon, useI18n, useT } from '@jini-ai/ui';
+import { RemixIcon, useT } from '@jini-ai/ui';
+import { Button, IconButton } from '@jini-ai/ui-kit/react';
 import { Select } from '@jini-ai/ui/admin-widgets';
 import { selectChange } from '../../shared/ui/select-change.js';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
@@ -11,10 +19,11 @@ import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
 import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import '@jini-ai/ui/settings-dialog.css';
 import '@jini-ai/chat/react/styles/chat-settings.css';
+import '@jini-ai/admin/themes/default/chat.css';
 import './chat.css';
 import { chatPermissions, StudioChatSession, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
-import { ChatFab } from './ChatFab.js';
+import { useDockChatI18n, useDockGearMenu, useDockSubagents } from './dock-chrome.hooks.js';
 
 export const chatSurfaces = {
   mcpUi: { Host: McpUiHost },
@@ -38,55 +47,54 @@ function FallbackChatPane(props: OMChatPaneProps) {
   return <ChatPaneView props={props} chat={chat} />;
 }
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
-  const { t, locale } = useI18n();
+  const { t, locale } = useDockChatI18n();
   const { watch } = chat;
   return <>
-    <ChatFab {...chat.fab} open={props.open} />
+    <ChatFab {...chat.fab} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label={t('Assistant')} tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
       {chat.mountPane && <JiniChatProvider i18n={{ t, locale }} transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
           <ChatPane key={chat.state.transcriptVersion} {...chat.pane}
-            emptyState={<div className="om-chat-empty-state" role="status"><p>{t('Hello! Ask me to help with your marketing.')}</p></div>}
-            header={<ChatHeader chat={chat} />}
-            leadingAccessory={<>{props.open && <ServerEffort chat={chat} />}<SelectedPlugins chat={chat} /></>}
+            emptyState={<div className="jini-assistant-empty-state" role="status"><p>{t('Hello! Ask me to help with your marketing.')}</p></div>}
+            header={props.open ? <DockControls chat={chat} /> : <></>}
+            composerSlots={{ ...chat.pane.composerSlots, footerLeadingAccessory: props.open && <ServerEffort chat={chat} /> }}
+            leadingAccessory={chat.selectedPlugins.length > 0 && <div data-chat-addons={chat.selectedPluginHandles}><SelectedAgentPluginTray useTHook={useChatT} chips={chat.selectedPlugins} onRemove={chat.removePlugin} /></div>}
             footer={<div className="om-chat-status" role="status">
               {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
-              {watch.status === 'This action is available in background.' && <button type="button" onClick={watch.background}>{t('Run in background')}</button>}
-              {watch.status === 'Watch paused' && <button type="button" data-watch-resume onClick={watch.resume}>{t('Resume watch')}</button>}
+              {watch.status === 'This action is available in background.' && <Button onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
+              {watch.status === 'Watch paused' && <Button onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
               {chat.attachmentNotice && <div className="jini-chat-pane__error" role="alert">{chat.attachmentNotice}</div>}
               {chat.state.secureNotice && (chat.state.secureRefused ? <p role="alert" className="om-chat-refusal">{chat.secureText}</p> : <p>{chat.secureText}</p>)}{chat.modeText && <span>{chat.modeText}</span>}{chat.navigationText && <p>{chat.navigationText}</p>}{chat.statusNotice && <p>{chat.statusNotice}</p>}
             </div>} />
-          {chat.settings.open && <ChatSettingsDialog open onClose={chat.settings.close} displaySections={chat.displaySections} permissions={{ ...chatPermissions, unavailableReason: t(chatPermissions.unavailableReason ?? '') }} t={t} />}
+          {props.open && <ConfirmDialog {...chat.history.deleteDialog} agentMayConfirm={false} />}
+          {props.open && chat.settings.open && <ChatSettingsDialog open onClose={chat.settings.close} displaySections={chat.displaySections} permissions={{ ...chatPermissions, unavailableReason: t(chatPermissions.unavailableReason ?? '') }} t={t}
+            displayExtra={<IconButton ref={chat.keys.ref} label={t('API keys')} onPress={chat.keys.show} agentHandle="chat-api-keys" attrs={{ 'aria-haspopup': 'dialog' }}><RemixIcon name="key-2-line" size={18} /></IconButton>} />}
       </JiniChatProvider>}
     </aside>
-    {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} />}
+    {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} leave={chat.keys.leave} />}
   </>;
 }
 
-function ChatHeader({ chat }: { chat: OMChatPaneModel }) {
+/** Bind Jini's header controls to Studio history and the shared quick-settings sections. */
+function DockControls({ chat }: { chat: OMChatPaneModel }) {
   const t = useT();
-  return <header className="jini-chat-pane__header om-chat-header">
+  const useSubagents = useDockSubagents({ available: chat.subagents });
+  const historyLabel = t('Chat history'), settingsLabel = t('Chat settings');
+  return <div className="jini-chat-pane__header">
     <div className="jini-chat-pane__heading"><h2 className="jini-chat-pane__title" title={chat.title}>{chat.state.conversationId
       ? <ConversationTitle key={chat.state.conversationId} title={chat.history.title} displayTitle={chat.title} onRename={chat.history.renameActive} disabled={chat.busy} />
       : chat.title}</h2></div>
-    {chat.subagents && <InfoTip label={t('This chat can use subagents')} icon={<RemixIcon name="group-line" size={18} />} placement="bottom" agentHandle={false} />}
-    <button className="om-chat-icon" type="button" onClick={chat.keys.show} aria-label={t('API keys')} aria-haspopup="dialog"><RemixIcon name="key-2-line" size={18} /></button>
-    <div className="om-chat-history"><ConversationList hooks={defaultConversationListHooks} conversations={chat.history.items} activeConversationId={chat.state.conversationId} onSelect={chat.history.select} onCreate={chat.history.create} onRename={chat.history.rename} onDelete={chat.history.remove} onSearch={chat.history.search} createDisabled={chat.busy} emptyState={chat.history.emptyState} triggerLabel={t('Chat history')} /></div>
-    <button className="om-chat-icon" type="button" onClick={chat.settings.show} aria-label={t('Chat settings')} title={t('Chat settings')}><RemixIcon name="settings-3-line" size={18} /></button>
-    <button className="om-chat-icon" type="button" onClick={chat.toggle} aria-label={t('Close assistant')} title={t('Close assistant')}><RemixIcon name="close-line" size={18} /></button>
-  </header>;
-}
-function SelectedPlugins({ chat }: { chat: OMChatPaneModel }) {
-  const t = useT();
-  return chat.selectedPlugins.length ? <div className="om-chat-plugins" aria-label={t('Selected add-ons')}><span>{t('Using:')}</span>{chat.selectedPlugins.map(renderPlugin)}</div> : null;
-}
-function renderPlugin(plugin: OMChatPaneModel['selectedPlugins'][number]) {
-  return <button type="button" key={plugin.id} onClick={plugin.remove} aria-label={plugin.removeLabel}>{plugin.label} ×</button>;
+    <SubagentsIndicator mode={chat.pane.executionMode ?? ''} agentId={chat.pane.selection?.agentId ?? null} useSettings={useSubagents} t={t} />
+    <DockHeaderTip label={historyLabel}><ConversationList conversations={chat.history.items} activeConversationId={chat.state.conversationId} onSelect={chat.history.select} onCreate={chat.history.create}
+      onRename={chat.busy ? undefined : chat.history.rename} onDelete={chat.busy ? undefined : chat.history.remove} confirmDelete={chat.history.confirmDelete}
+      onSearch={chat.history.search} createDisabled={chat.busy} emptyState={chat.history.emptyState} triggerLabel={historyLabel} nativeTitle={false} /></DockHeaderTip>
+    <DockHeaderTip label={settingsLabel}><DockSettingsMenu label={settingsLabel} sections={chat.menuSections} useTaxonomyRowMenuHook={useDockGearMenu} ChatSettingsSegmented={ChatSettingsSegmented} /></DockHeaderTip>
+  </div>;
 }
 
 /** API effort remains selectable while Jini owns the local/API and model menus. */
 function ServerEffort({ chat }: { chat: OMChatPaneModel }) {
   const t = useT();
   return chat.serverEffort?.options.length ? <div className="om-chat-effort" data-agent-private="true">{t('Reasoning')}
-    <Select {...chat.serverEffort} onChange={selectChange({ change: chat.serverEffort.onChange })} aria-label={t('Server model reasoning')} agentHandle={false} t={t} />
+    <Select {...chat.serverEffort} onChange={selectChange({ change: chat.serverEffort.onChange })} aria-label={t('Server model reasoning')} agentHandle="chat-server-effort" t={t} />
   </div> : null;
 }

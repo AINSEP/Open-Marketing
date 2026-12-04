@@ -9,6 +9,7 @@ import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { createChatDisplay } from '../src/shared/ui/chat-display.js';
 import { createStudioPageDriver } from '../src/features/chat-run/index.js';
 import { testStudio, TestChatProviders } from './support/studio.js';
+import { openChatSettings } from './support/render.js';
 
 const key = 'om.chat-display.v1';
 const defaults = { tools: 'collapsed', done: true, thinking: false } as const;
@@ -25,7 +26,7 @@ it('D01 restores the saved controls', () => {
   localStorage.setItem(key, JSON.stringify(saved));
   const { result } = renderHook(() => useChatDisplay({ storage: localStorage }));
   expect(result.current.sections.map(section => section.items.filter(item => item.checked).map(item => item.key)))
-    .toEqual([['show'], ['thinking']]);
+    .toEqual([['tool-calls-show'], ['thinking']]);
 });
 
 it('D02 supplies defaults when storage is absent or empty', () => {
@@ -64,7 +65,7 @@ it('D05 recovers from malformed JSON and throwing reads', () => {
 it('D06 persists a tool mode across remount without changing message preferences', () => {
   localStorage.setItem(key, JSON.stringify(saved));
   const first = renderHook(() => useChatDisplay({ storage: localStorage }));
-  act(() => activate({ sections: first.result.current.sections, key: 'hidden' }));
+  act(() => activate({ sections: first.result.current.sections, key: 'tool-calls-hidden' }));
   first.unmount();
   const restored = renderHook(() => useChatDisplay({ storage: localStorage }));
   expect(restored.result.current.display).toEqual({ ...saved, tools: 'hidden' });
@@ -74,7 +75,7 @@ it('D07 toggles both checkboxes from their latest state during batched updates',
   const { result } = renderHook(() => useChatDisplay({ storage: null }));
   const { sections } = result.current;
   act(() => {
-    for (const key of ['done', 'done', 'thinking', 'thinking']) activate({ sections, key });
+    for (const key of ['done-line', 'done-line', 'thinking', 'thinking']) activate({ sections, key });
   });
   expect(result.current.display).toEqual(defaults);
 });
@@ -89,13 +90,13 @@ it('D08 keeps local edits on write failure and persists them when storage recove
   expect(view.result.current.display).toEqual({ ...defaults, thinking: true });
   expect(localStorage.getItem(key)).toBeNull();
   view.rerender({ storage: localStorage });
-  act(() => activate({ sections: view.result.current.sections, key: 'done' }));
+  act(() => activate({ sections: view.result.current.sections, key: 'done-line' }));
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...defaults, thinking: true, done: false });
 });
 
 it('D09 saves the current display when the storage changes', () => {
   const view = renderHook(useChatDisplay, { initialProps: { storage: null as Storage | null } });
-  act(() => activate({ sections: view.result.current.sections, key: 'done' }));
+  act(() => activate({ sections: view.result.current.sections, key: 'done-line' }));
   view.rerender({ storage: localStorage });
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...defaults, done: false });
 });
@@ -117,15 +118,14 @@ it('applies the local action to the mounted dock and restores those choices in t
     }
     view.unmount();
     render(createElement(OMChatPane, props), { wrapper: TestChatProviders });
-    const open = screen.getByRole('button', { name: 'Chat settings' });
-    fireEvent.click(open);
-    expect(screen.getByRole('radio', { name: 'show' })).toHaveProperty('checked', true);
+    openChatSettings();
+    expect(screen.getByRole('radio', { name: 'Show' })).toHaveProperty('checked', true);
     expect(screen.getByRole('switch', { name: 'Done line' })).toHaveProperty('checked', false);
     expect(screen.getByRole('switch', { name: 'Thinking' })).toHaveProperty('checked', true);
     expect(screen.queryByRole('group', { name: 'Assistant work mode' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    fireEvent.click(open);
+    openChatSettings();
     expect(screen.getByRole('tab', { name: 'Display' }).getAttribute('aria-selected')).toBe('true');
   } finally { page.dispose(); host.dispose(); }
 });

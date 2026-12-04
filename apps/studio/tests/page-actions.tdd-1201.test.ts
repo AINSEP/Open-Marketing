@@ -108,6 +108,31 @@ it('saves only the three Watch preferences through page.fill in a live bound doc
   } finally { watch.dispose(); f.dispose(); }
 });
 
+it('admits only exact bound chat controls and keeps the operator draft private', async () => {
+  const f = page();
+  f.root.insertAdjacentHTML('beforeend', '<aside id="om-chat"><section class="jini-chat-pane">'
+    + '<div class="jini-chat-pane__header"><button class="jini-conv-trigger" aria-expanded="false">Chat history</button></div>'
+    + '<div class="jini-chat-pane__body"><div class="jini-chat-pane__controls">'
+    + '<textarea data-agent-element="chat-composer-draft">Operator draft</textarea>'
+    + '<button data-agent-element="chat-composer-send">Send</button><button data-agent-element="chat-composer-attach">Attach files</button>'
+    + '</div></div></section></aside>');
+  const draft = f.root.querySelector('textarea')!;
+  const history = f.root.querySelector('.jini-conv-trigger')!;
+  history.addEventListener('click', () => history.setAttribute('aria-expanded', 'true'));
+  try {
+    expect((await f.driver.findElements({})).some(control => control.handle.startsWith('chat-'))).toBe(false);
+    expect(await f.driver.describeState!({ handle: 'chat-composer-draft' })).toMatchObject({ valueWithheld: true });
+    await expect(f.driver.fill({ handle: 'chat-composer-draft', text: 'Replace this' })).rejects.toThrow('belongs to the operator');
+    await expect(f.driver.click({ handle: 'chat-composer-send' })).rejects.toThrow('require human activation');
+    await expect(f.driver.click({ handle: 'chat-composer-attach' })).rejects.toThrow(unavailable);
+    expect(draft.value).toBe('Operator draft');
+    await f.driver.click({ handle: 'chat-history-toggle' });
+    expect(await f.driver.describeState!({ handle: 'chat-history-toggle' })).toMatchObject({ expanded: true });
+    f.bind({ next: { runId: 'headless', expiresAt: 2000 } });
+    await expect(f.driver.click({ handle: 'chat-history-toggle' })).rejects.toThrow(noRun);
+  } finally { f.dispose(); }
+});
+
 it('describes the exact accessible label and state of a public draft field', async () => {
   const f = page();
   try {

@@ -27,7 +27,7 @@ async function browserJourney({ run }: { run(page: Page): Promise<void> }): Prom
 }
 
 async function send({ page, text }: { page: Page; text: string }): Promise<void> {
-  await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+  await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
   await page.getByPlaceholder('Ask the assistant to do something…').fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await page.waitForFunction(() => window.watchFixture.started());
@@ -75,7 +75,10 @@ it.skipIf(!existsSync(binary))('keeps one Trash card and accepts exactly one tru
 
 it.skipIf(!existsSync(binary))('restores the checked work mode and applies a background override only to the current turn', async () => {
   await browserJourney({ run: async page => {
-    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
+    const gear = page.getByRole('button', { name: 'Chat settings', exact: true });
+    await gear.click();
+    await page.getByRole('menuitem', { name: 'More settings…' }).click();
     const keys = page.getByRole('button', { name: 'API keys', exact: true });
     await keys.click();
     const credentialDialog = page.getByRole('dialog', { name: 'API keys', exact: true });
@@ -84,27 +87,43 @@ it.skipIf(!existsSync(binary))('restores the checked work mode and applies a bac
     await page.keyboard.press('Escape');
     await credentialDialog.waitFor({ state: 'hidden' });
     expect(await keys.evaluate(button => button.ownerDocument.activeElement === button)).toBe(true);
-    await page.getByRole('button', { name: 'Chat settings' }).click();
-    expect(await page.getByRole('radio', { name: 'Auto' }).isChecked()).toBe(true);
-    await page.getByRole('radio', { name: 'Prefer watch' }).check();
-    expect(await page.getByRole('radio', { name: 'Prefer watch' }).isChecked()).toBe(true);
+    await page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Close', exact: true }).click();
+    await gear.click();
+    expect(await page.getByRole('menuitemradio', { name: 'Auto' }).isChecked()).toBe(true);
+    await page.getByRole('menuitemradio', { name: 'Prefer watch' }).check();
+    expect(await page.getByRole('menuitemradio', { name: 'Prefer watch' }).isChecked()).toBe(true);
     await page.reload();
-    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
-    await page.getByRole('button', { name: 'Chat settings' }).click();
-    expect(await page.getByRole('radio', { name: 'Prefer watch' }).isChecked()).toBe(true);
-    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
+    await gear.click();
+    expect(await page.getByRole('menuitemradio', { name: 'Prefer watch' }).isChecked()).toBe(true);
+    await page.keyboard.press('Escape');
     await page.getByPlaceholder('Ask the assistant to do something…').fill('Save the draft. Do this in the background.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.waitForFunction(() => window.watchFixture.started());
     expect(await page.evaluate(() => window.watchFixture.requestedWatch())).toBe(false);
     await page.getByText('Working in background', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Chat settings' }).click();
-    expect(await page.getByRole('radio', { name: 'Prefer watch' }).isChecked()).toBe(true);
-    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await gear.click();
+    expect(await page.getByRole('menuitemradio', { name: 'Prefer watch' }).isChecked()).toBe(true);
+    await page.keyboard.press('Escape');
     await expect(page.evaluate(() => window.watchFixture.setWorkMode({ text: 'background' })))
       .resolves.toMatchObject({ filled: 'chat-watch-preference', after: { value: 'background' } });
-    await page.getByRole('button', { name: 'Chat settings' }).click();
-    expect(await page.getByRole('radio', { name: 'Prefer background' }).isChecked()).toBe(true);
+    await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-settings-toggle' })))
+      .resolves.toMatchObject({ clicked: 'chat-settings-toggle', after: { expanded: true } });
+    expect(await page.getByRole('menuitemradio', { name: 'Prefer background' }).isChecked()).toBe(true);
+    await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-settings-more' })))
+      .resolves.toMatchObject({ clicked: 'chat-settings-more' });
+    await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-api-keys' })))
+      .resolves.toMatchObject({ clicked: 'chat-api-keys' });
+    await credentialDialog.waitFor();
+    await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-dock-toggle' })))
+      .resolves.toContain('Chat control is unavailable');
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-history-toggle' })))
+      .resolves.toMatchObject({ clicked: 'chat-history-toggle', after: { expanded: true } });
+    await page.keyboard.press('Escape');
+    await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-dock-toggle' })))
+      .resolves.toMatchObject({ clicked: 'chat-dock-toggle', after: { expanded: false } });
   } });
 }, 30000);
 

@@ -105,5 +105,8 @@ export const watchFixture = {
   setWorkMode({ text }: { text: string }) {
     return invoke({ capabilityId: 'page.fill', input: { handle: chatWatchPreferenceHandle, text } });
   },
+  clickChat({ handle, frontendSessionId }: { handle: string; frontendSessionId?: string }) {
+    return invoke({ capabilityId: 'page.click', input: { handle }, frontendSessionId });
+  },
 };
 Object.assign(window, { watchFixture });

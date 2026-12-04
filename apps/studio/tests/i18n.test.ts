@@ -14,6 +14,7 @@ import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { testRuntime } from './support/runtime.js';
 import { isValidElementHandle } from '@jini-ai/core/agent-handles';
 import { screenDriver } from './support/page-driver.js';
+import { openChatSettings } from './support/render.js';
 
 afterEach(() => {
   cleanup();
@@ -50,8 +51,8 @@ function mountWorkspace({ locale }: { locale: Locale }) {
 }
 
 it.each([
-  { locale: 'en', assistant: 'Assistant', language: 'Language', chat: 'Chat settings', display: 'Display' },
-  { locale: 'es', assistant: 'Asistente', language: 'Idioma', chat: 'Ajustes del chat', display: 'Visualización' },
+  { locale: 'en', assistant: /open assistant/i, language: 'Language', chat: 'Chat settings', display: 'Display' },
+  { locale: 'es', assistant: /abrir .*asistente/i, language: 'Idioma', chat: 'Ajustes del chat', display: 'Visualización' },
 ] as const)('uses saved $locale for Language settings and chat settings on the first mount', async ({ locale, assistant, language, chat, display }) => {
   const studio = mountWorkspace({ locale });
   try {
@@ -69,7 +70,7 @@ it.each([
     expect(document.documentElement.lang).toBe(locale);
     expect(document.documentElement.dir).toBe('ltr');
     fireEvent.click(screen.getByRole('button', { name: assistant }));
-    fireEvent.click(screen.getByRole('button', { name: chat }));
+    openChatSettings({ label: chat });
     expect(screen.getByRole('heading', { name: chat })).toBeDefined();
     expect(screen.getByRole('tab', { name: display })).toBeDefined();
     expect(studio.write).not.toHaveBeenCalled();

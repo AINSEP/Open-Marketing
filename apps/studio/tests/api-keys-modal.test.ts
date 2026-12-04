@@ -6,7 +6,7 @@ import type { AddonSummary, CredentialCard, IntegrationSummary } from '@open-mar
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { testStudio } from './support/studio.js';
-import { renderWithStudioUi as render } from './support/render.js';
+import { openChatSettings, renderWithStudioUi as render } from './support/render.js';
 
 afterEach(() => {
   cleanup();
@@ -66,12 +66,15 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
   const api: StudioApiPort = { ...host.props.api, tokenPaste, addons: { ...addons, list, integrations, oauthStatus } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    expect(screen.queryByRole('button', { name: 'API keys' })).toBeNull();
+    openChatSettings();
     const trigger = screen.getByRole('button', { name: 'API keys' });
-    const settings = screen.getByRole('button', { name: 'Chat settings' });
-    expect(trigger.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const settings = screen.getByRole('dialog', { name: 'Chat settings' });
+    expect(settings.contains(trigger)).toBe(true);
     trigger.focus();
     fireEvent.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'API keys' });
+    expect(screen.queryByRole('dialog', { name: 'Chat settings' })).toBeNull();
     const modal = within(dialog);
     await modal.findByRole('heading', { name: 'Zulu account' });
     expect(modal.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Zulu account', 'Alpha account']);
@@ -123,7 +126,7 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     expect(document.activeElement).toBe(pluginsLink);
     fireEvent(dialog, new Event('cancel', { cancelable: true }));
     expect(screen.queryByRole('dialog', { name: 'API keys' })).toBeNull();
-    expect(document.activeElement).toBe(trigger);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'API keys' }));
   } finally { host.dispose(); }
 });
 
@@ -154,6 +157,7 @@ it('saves declared plugin fields and uses the existing browser sign-in flow', { 
     list: async () => ({ ok: true, value: { items: plugins, cursor: null } }) } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const modal = within(screen.getByRole('dialog', { name: 'API keys' }));
     const input = await modal.findByLabelText<HTMLInputElement>('Partner access key');
@@ -195,6 +199,7 @@ it('loads later plugin and connection pages before showing which credentials are
   const api = { ...host.props.api, addons: { ...addons, list, integrations, oauthStatus } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const modal = within(screen.getByRole('dialog', { name: 'API keys' }));
     expect(await modal.findByRole('heading', { name: 'Later account' })).toBeTruthy();
@@ -227,6 +232,7 @@ it('saves a replacement for a disconnected patternless key under a fresh connect
   } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const modal = within(screen.getByRole('dialog', { name: 'API keys' }));
     const input = await modal.findByLabelText<HTMLInputElement>('Access key');
@@ -260,6 +266,7 @@ it('treats a paste receipt for another credential target as unconfirmed', { time
   } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const dialog = screen.getByRole('dialog', { name: 'API keys' });
     const modal = within(dialog);

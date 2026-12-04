@@ -1,5 +1,5 @@
 import { ChatSurfacesProvider } from "@jini-ai/chat/react";
-import { UiKitProvider } from "@jini-ai/ui/react-kit";
+import { UiKitProvider, type UiKit } from "@jini-ai/ui/react-kit";
 import { KitProvider } from "@jini-ai/ui-kit/react";
 import { createElement } from "react";
 import type { PropsWithChildren } from "react";
@@ -11,6 +11,8 @@ import { createNavigationController } from "../../src/features/navigate/index.js
 import type { BrowserRoutePort } from "../../src/features/navigate/index.js";
 import { browserRoutes } from "../../src/composition/adapters/browser.js";
 import { studioUiKit } from "../../src/composition/index.js";
+import { AdminKitProvider } from '@jini-ai/admin/react/kit';
+import { studioAdminKit } from '../../src/shared/ui/admin-kit.js';
 import { testRuntime } from "./runtime.js";
 
 /** Mirrors the production composition while retaining host effects for assertions. */
@@ -39,9 +41,10 @@ export function TestChatProviders({ children }: PropsWithChildren) {
     children: createElement(ChatSurfacesProvider, { surfaces: chatSurfaces, children }) });
 }
 
-export function TestStudioUi({ children }: PropsWithChildren) {
+export function TestStudioUi({ children, kit = studioUiKit }: PropsWithChildren<{ kit?: UiKit }>) {
   return createElement(KitProvider, { overlayContainer: document.body,
-    children: createElement(UiKitProvider, { kit: studioUiKit, children }) });
+    children: createElement(UiKitProvider, { kit,
+      children: createElement(AdminKitProvider, { kit: studioAdminKit, children }) }) });
 }
 
 /** Model the native focus stack in jsdom for nested modal assertions. */

@@ -13,7 +13,7 @@ import type { KeyCard, KeysRow } from './api-keys.rules.js';
 type RowProps = KeysHost & { row: KeysRow; update: UpdateKey };
 type FormProps = Omit<RowProps, 'row'> & { row: KeyCard };
 
-export function ApiKeysDialog(props: KeysHost & { close(): void }) {
+export function ApiKeysDialog(props: KeysHost & { close(): void; leave(): void }) {
   const t = useT();
   const dialog = useApiKeysDialog(props);
   return <dialog {...dialog.props} data-agent-private="true" onKeyDown={dialog.keyDown}>
@@ -24,7 +24,7 @@ export function ApiKeysDialog(props: KeysHost & { close(): void }) {
         {dialog.message && <p role="status">{t(dialog.message)}</p>}
         <ul>{dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}</ul>
       </div> }]} />
-    <footer><a href="#/addons/agent-plugins" onClick={props.close}>{t('Open Plugins')}</a></footer>
+    <footer><a href="#/addons/agent-plugins" onClick={props.leave}>{t('Open Plugins')}</a></footer>
   </dialog>;
 }
 

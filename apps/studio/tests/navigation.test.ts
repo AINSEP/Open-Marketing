@@ -1,7 +1,7 @@
 import { it, expect, vi } from "vitest";
-import { createElement, createRef } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ChatFab } from "../src/widgets/om-chat/ChatFab.js";
+import { ChatFab } from "@jini-ai/admin/shell/components/ChatFab/ChatFab";
 import { createNavigationController } from "../src/features/navigate/index.js";
 import type { BrowserRoutePort } from "../src/features/navigate/index.js";
 import { testRuntime } from "./support/runtime.js";
@@ -61,15 +61,15 @@ it("keeps literal grouped destinations and distinct icons", async () => {
   }
 });
 
-it('renders the pinned Lucide robot in the assistant FAB', async () => {
-  const { NAV_ICONS } = await import('../src/shared/navigation/index.js');
+it('publishes the Jini FAB as the assistant dock toggle', () => {
   const html = renderToStaticMarkup(createElement(ChatFab, {
-    open: false, buttonRef: createRef<HTMLButtonElement>(), position: null,
-    onClick() {}, onPointerDown() {}, onPointerMove() {}, onPointerUp() {}, onPointerCancel() {},
+    open: false, avoidBottomPx: 0, avoidRightPx: 0, positionStorageKey: 'fixture-fab', agentHandle: 'chat-dock-toggle',
+    onToggle() {},
+    useFab: () => ({ style: { right: 20, bottom: 20 }, onPointerDown() {}, consumeDragFlag: () => false, isDragging: false }),
   }));
-  expect(html).toContain('aria-label="Assistant"');
-  expect(html).toContain(NAV_ICONS.assistant);
-  expect(html).not.toContain(NAV_ICONS.agentPlugins);
+  expect(html).toContain('aria-label="Open assistant"');
+  expect(html).toContain('data-agent-element="chat-dock-toggle"');
+  expect(html).toContain('aria-expanded="false"');
 });
 
 it('captures initial and committed screen views, ignoring stale/duplicate acknowledgements and diagnostic failures', async () => {

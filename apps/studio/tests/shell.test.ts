@@ -64,7 +64,7 @@ it("renders Agent Plugins and opens chat with the published Jini surfaces", asyn
     expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
     await user.click(screen.getByRole("link", { name: "Agent Plugins" }));
     expect(await screen.findByRole("heading", { name: "Agent Plugins", level: 1 })).toBeDefined();
-    await user.click(screen.getByRole("button", { name: "Assistant" }));
+    await user.click(screen.getByRole("button", { name: "Open assistant" }));
     expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
   } finally { host.dispose(); window.location.hash = ''; }
 });
@@ -314,12 +314,12 @@ async function composedAppearanceFixture() {
     async startRun() {
       const user = userEvent.setup();
       await screen.findByText("Sample data");
-      await user.click(screen.getByRole("button", { name: "Assistant" }));
+      await user.click(screen.getByRole("button", { name: "Open assistant" }));
       const dock = within(screen.getByRole("complementary", { name: "Assistant" }));
       await user.type(await dock.findByPlaceholderText("Ask the assistant to do something…"), "Fixture appearance request");
       await user.click(dock.getByRole("button", { name: "Send" }));
       await waitFor(() => expect(events).toHaveBeenCalledWith(expect.objectContaining({ runId: "appearance-run" })));
-      await user.click(dock.getByRole("button", { name: "Close assistant" }));
+      await user.click(screen.getByRole("button", { name: "Close assistant" }));
     },
     async invoke(required: { handle: string; option?: string; capabilityId?: string; input?: object }) {
       const invocationId = "appearance-" + ++invocation;
@@ -448,14 +448,14 @@ it("denies composed theme/accent page actions without a live run and preserves t
   } finally { await f.dispose(); }
 });
 
-it.each(["click", "Enter"])("opens the assistant via %s, hides the FAB and returns focus on Escape", async (activation) => {
+it.each(["click", "Enter"])("opens the assistant via %s, keeps the FAB available to close and returns focus on Escape", async (activation) => {
   mountShellStyles();
   const host = testStudio();
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
     await screen.findByRole("heading", { name: "Workspace overview", level: 2 });
-    const fab = screen.getByRole("button", { name: "Assistant" });
+    const fab = screen.getByRole("button", { name: "Open assistant" });
     expect(fab.querySelector("svg")).not.toBeNull();
     expect(fab.getAttribute("aria-expanded")).toBe("false");
     expect(getComputedStyle(fab).display).not.toBe("none");
@@ -470,13 +470,13 @@ it.each(["click", "Enter"])("opens the assistant via %s, hides the FAB and retur
     expect(document.activeElement).toBe(panel);
     expect(fab.getAttribute("aria-expanded")).toBe("true");
     expect(getComputedStyle(panel).display).not.toBe("none");
-    expect(getComputedStyle(fab).display).toBe("none");
+    expect(getComputedStyle(fab).display).not.toBe("none");
     expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
     await user.keyboard("{Escape}");
     expect(document.activeElement).toBe(fab);
     expect(fab.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByRole("button", { name: "Assistant" })).toBe(fab);
+    expect(screen.getByRole("button", { name: "Open assistant" })).toBe(fab);
     expect(getComputedStyle(fab).display).not.toBe("none");
     expect(screen.queryByRole("complementary", { name: "Assistant" })).toBeNull();
     expect(getComputedStyle(panel).display).toBe("none");
@@ -491,7 +491,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     const shell = view.container.firstElementChild!;
     const sidebar = screen.getByRole("navigation", { name: "Features" });
     const canvas = screen.getByRole("main", { name: "Workspace canvas" }).firstElementChild!;
-    const fab = screen.getByRole("button", { name: "Assistant" });
+    const fab = screen.getByRole("button", { name: "Open assistant" });
     expect(getComputedStyle(shell).display).toBe("grid");
     expect(getComputedStyle(shell).gridTemplateColumns).toContain("var(--jini-dock-width,0px)");
     // The document stays still: the page scrolls inside its own bounded area, separately from the dock.
@@ -502,8 +502,8 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(sidebar).gridRow).toBe("1 / 3");
     expect(getComputedStyle(sidebar.firstElementChild!).position).toBe("sticky");
     expect(getComputedStyle(fab).position).toBe("fixed");
-    expect(getComputedStyle(fab).right).toBe("var(--jini-space-5)");
-    expect(getComputedStyle(fab).bottom).toBe("var(--jini-space-5)");
+    expect(getComputedStyle(fab).right).toBe("20px");
+    expect(getComputedStyle(fab).bottom).toBe("20px");
     // jsdom leaves the shorthand's custom properties unresolved.
     const stylesheet = document.querySelector<HTMLStyleElement>("style[data-shell-fixture]")!.sheet!;
     const canvasRule = Array.from(stylesheet.cssRules).find(rule => 'selectorText' in rule && rule.selectorText === ".canvas-content") as CSSStyleRule | undefined;
@@ -518,7 +518,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(screen.getByRole("complementary", { name: "Assistant" })).gridColumn).toBe("3");
     await user.click(screen.getByRole("button", { name: "Close assistant" }));
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("");
-    expect(screen.getByRole("button", { name: "Assistant" })).toBe(fab);
+    expect(screen.getByRole("button", { name: "Open assistant" })).toBe(fab);
   } finally { host.dispose(); }
 });
 
@@ -556,14 +556,14 @@ it("remembers the icon rail and retains assistant draft while navigating", async
     view.unmount(); render(createElement(Shell, props));
     expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeDefined();
     await screen.findByText("Sample data");
-    const fab = screen.getByRole("button", { name: "Assistant" });
+    const fab = screen.getByRole("button", { name: "Open assistant" });
     await user.click(fab);
     fireEvent.change(screen.getByPlaceholderText("Ask the assistant to do something…"), { target: { value: "Keep this draft" } });
     await user.click(screen.getByRole("link", { name: "Activity" }));
     expect((screen.getByPlaceholderText("Ask the assistant to do something…") as HTMLTextAreaElement).value).toBe("Keep this draft");
     expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
-    expect(fab).toHaveProperty('hidden', true);
+    expect(fab).toHaveProperty('hidden', false);
   } finally { host.dispose(); }
 });
 
