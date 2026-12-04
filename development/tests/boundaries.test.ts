@@ -103,7 +103,7 @@ it('configured alias and type-only relative feature access fail the real checker
 
 it('ratchets direct Studio writes and rejects unknown routes even when the total stays fixed', () => {
  const file = 'apps/studio/src/shared/api/http.ts';
- const source = "request({ method: 'POST', path: '/api/business' }); request({ method: 'GET', path: '/api/read' }); request({ method: 'POST', path: '/api/tools/call' });";
+ const source = "request({ method: 'POST', path: '/api/business' }); request({ method: 'GET', path: '/api/read' });";
  const occurrences = studioWriteOccurrences({ file, source });
  const baseline = { 'POST /api/business': 1 };
  expect(checkStudioWriteBaseline({ occurrences, baseline })).toEqual([]);
@@ -116,9 +116,37 @@ it('ratchets direct Studio writes and rejects unknown routes even when the total
 
 it('keeps credential clears visible and reports direct Studio fetch calls', () => {
  const file = 'apps/studio/src/shared/api/http.ts';
- const source = "addonWrite({ path: '/api/addons/v1/integrations/plugin-secret' }); request({ method: 'READ_POST', path: '/api/tools/call' });";
+ const source = "addonWrite({ path: '/api/addons/v1/integrations/plugin-secret' });";
  expect(studioWriteOccurrences({ file, source })).toEqual([{ key: 'POST /api/addons/v1/integrations/plugin-secret [values=null]', location: file + ':1' }]);
  expect(studioWriteOccurrences({ file: 'apps/studio/src/example.ts', source: "window.fetch('/new')" })).toHaveLength(1);
+});
+
+it('rejects business READ_POST, raw tool ingress and indirect fetch', () => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const source = `request({ method: 'READ_POST', path: '/api/business' });
+   request({ method: 'POST', path: '/api/tools/call' });`;
+ expect(studioWriteOccurrences({ file, source }).map(row => row.key)).toEqual(['POST /api/business', 'POST /api/tools/call']);
+ const indirect = `const method = 'fe' + 'tch'; const send = window[method];
+   send('/api/business', { method: 'POST' });
+   window['fetch']('/api/tools/call', { method: 'POST' });`;
+ expect(studioWriteOccurrences({ file: 'apps/studio/src/example.ts', source: indirect })).toHaveLength(2);
+});
+
+it('allows exact tool transport once and rejects increases over the PR base', () => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const source = `function createHttpStudioApi() { const api = { async tool(input) {
+   return request({ method: 'READ_POST', path: '/api/tools/call', body: call.value });
+ } }; return api; }`;
+ expect(studioWriteOccurrences({ file, source })).toEqual([]);
+ expect(studioWriteOccurrences({ file, source: source.repeat(2) })).toHaveLength(1);
+ const misplacedIngress = `function createHttpStudioApi() { const api = { send() {
+   return request({ method: 'POST', path: '/api/runs' });
+ } }; return api; }`;
+ expect(studioWriteOccurrences({ file, source: misplacedIngress })).toEqual([expect.objectContaining({ key: 'POST /api/runs' })]);
+ const occurrences = [{ key: 'POST /api/business', location: file + ':1' }];
+ const baseline = { 'POST /api/business': 1 };
+ expect(checkStudioWriteBaseline({ occurrences, baseline, base: {} })).toEqual([expect.stringContaining('PR base')]);
+ expect(checkStudioWriteBaseline({ occurrences, baseline, base: { 'POST /api/business': 2 } })).toEqual([]);
 });
 
 it('admits one exact Studio diagnostic callback and flags copies, raw fetches and stale baseline entries', () => {
@@ -153,7 +181,10 @@ it.each([
  const route = '/api/addons/v1/integrations/' + path;
  const source = `import { ${schema} } from '${module}'; addonWrite({ ...input, path: '${route}', inputSchema: ${schema} });`;
  expect(studioWriteOccurrences({ file, source })).toEqual([]);
- for (const unsafe of [source.replace('...input, ', '').replace(' });', ', ...input });'), source.replace('inputSchema: ' + schema, 'inputSchema: nullable'), `request({ method: 'POST', path: '${route}', body: { ${field}: null } });`]) {
+ expect(studioWriteOccurrences({ file, source: source.replace('...input, ', '').replace(' });', ', ...input });') })).toEqual([
+  expect.objectContaining({ key: 'unresolved Studio request path' }),
+ ]);
+ for (const unsafe of [source.replace('inputSchema: ' + schema, 'inputSchema: nullable'), `request({ method: 'POST', path: '${route}', body: { ${field}: null } });`]) {
   expect(studioWriteOccurrences({ file, source: unsafe })).toEqual([expect.objectContaining({ key: 'POST ' + route + ' [' + field + '=null]' })]);
  }
 });

@@ -66,7 +66,7 @@ async function savePluginSecret(required: Pick<Parameters<typeof saveConnection>
 /** Server-owned exact human card; dispatcher must detach this wait from the agent HTTP request. */
 const cardKinds: readonly string[] = ['api-key', 'app-credentials', 'oauth-client', 'plugin-secret'];
 export function createIntegrationConnectionCard(required: Dependencies): OmToolDefinition {
-    return { name: 'integrations_request_connection', revision: 'connection-card-v2', policy: 'write', effects: ['write'],
+    return { name: 'integrations_request_connection', revision: 'connection-card-v2', policy: 'write', effects: ['write'], sideEffects: 'local',
         capability: 'Human-only sealed connection', humanInteraction: true,
         description: 'Ask the owner for a connection using a secure card. Supply only pluginId and declared target. Pass the plugin ID as target if unsure; the refusal names the valid targets; never ask for or pass secrets in chat. Connection submission enables the plugin. A plugin-secret card only saves the declared secret fields. Saved is unverified: follow with a plugin read before claiming connected.',
         inputSchema: toolInputSchema({ schema: inputSchema }), parse: input => parseBoundary({ schema: inputSchema, input: input.input }),

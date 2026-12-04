@@ -1,3 +1,4 @@
+import { matchesRoute } from './route-match.js';
 import { z } from 'zod';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -39,7 +40,7 @@ function toolContext(required: { grant: RunGrantMetadata; request: HttpRequest }
 }
 async function toolRequest(required: { request: HttpRequest; tools: OmTools; grant: RunGrantMetadata; callbacks?: SandboxCallbacks; ids?: IdPort }): Promise<HttpResponse> {
  const context = toolContext(required);
- if (required.request.path === '/api/agent/v1/mcp' && required.request.method === 'POST') return mcpRequest({ ...required, context });
+ if (matchesRoute({ request: required.request, route: 'POST /api/agent/v1/mcp' })) return mcpRequest({ ...required, context });
  const prefix = '/api/agent/v1/runs/' + encodeURIComponent(required.grant.runId) + '/operations/';
  if (required.request.method === 'GET' && required.request.path.startsWith(prefix)) return operationRequest({ ...required, context, prefix });
  if (required.callbacks) return sandboxRequest({ ...required, callbacks: required.callbacks });
@@ -52,7 +53,13 @@ async function operationRequest(required: { request: HttpRequest; tools: OmTools
  const parsed = operationId({ segment: match[1] });
  if (!parsed.ok) return { status: 400, body: parsed };
  const input = { context: required.context, operationId: parsed.value };
- const result = match[2] ? await required.tools.card(input) : await required.tools.operation(input);
+ switch (required.request.method + ' /api/agent/v1/runs/:id/operations/:operationId' + (match[2] ?? '')) {
+  case 'GET /api/agent/v1/runs/:id/operations/:operationId/card': return operationResponse({ result: await required.tools.card(input) });
+  case 'GET /api/agent/v1/runs/:id/operations/:operationId': return operationResponse({ result: await required.tools.operation(input) });
+  default: return { status: 400, body: notImplemented({ operation: 'server.om.operation' }) };
+ }
+}
+function operationResponse({ result }: { result: Outcome<unknown> }): HttpResponse {
  return { status: result.ok ? 200 : 403, body: result };
 }
 /** Decode exactly once; separators, control bytes and dot segments are never operation IDs. */
@@ -129,14 +136,14 @@ async function mcpRequest(required: { request: HttpRequest; tools: OmTools; cont
  */
 async function sandboxRequest(required: { request: HttpRequest; callbacks: SandboxCallbacks; grant: RunGrantMetadata }): Promise<HttpResponse> {
  const prefix = '/api/agent/v1/runs/' + encodeURIComponent(required.grant.runId);
- if (required.request.method === 'GET' && required.request.path === prefix + '/context' && required.grant.capabilities.includes('context')) {
+ if (matchesRoute({ request: required.request, route: 'GET /api/agent/v1/runs/:id/context' }, { path: prefix + '/context' }) && required.grant.capabilities.includes('context')) {
   const result = await required.callbacks.context({ grant: required.grant });
   return { status: result.ok ? 200 : 403, body: result };
  }
- if (required.request.method === 'GET' && required.request.path.startsWith(prefix + '/context/documents/') && required.grant.capabilities.includes('context')) {
+ if (matchesRoute({ request: required.request, route: 'GET /api/agent/v1/runs/:id/context/documents/:assetId' }, { path: prefix + '/context/documents/', prefix: true }) && required.grant.capabilities.includes('context')) {
   return contextDocument({ ...required, segment: required.request.path.slice((prefix + '/context/documents/').length) });
  }
- if (required.request.method === 'POST' && required.request.path === prefix + '/events' && required.grant.capabilities.includes('events')) {
+ if (matchesRoute({ request: required.request, route: 'POST /api/agent/v1/runs/:id/events' }, { path: prefix + '/events' }) && required.grant.capabilities.includes('events')) {
   return sandboxEvents(required);
  }
  return { status: 403, body: { ok: false, error: { code: 'forbidden', message: 'Sandbox run capability unavailable', retryable: false } } };

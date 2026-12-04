@@ -6,10 +6,11 @@ import ts from 'typescript';
 
 const adapter = 'apps/studio/src/shared/api/http.ts';
 const writes = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const ingress = new Set([
-  'POST /api/tools/call', 'POST /api/attachments', 'DELETE /api/attachments', 'POST /api/runs',
-  'POST /api/runs/:id/surfaces', 'POST /api/safety/approvals/:id/answer',
-  'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
+const ingress = new Map([
+  ['POST /api/attachments', ['upload', 'uploadFolder']], ['DELETE /api/attachments', ['rollback']],
+  ['POST /api/runs', ['start']], ['POST /api/runs/:id/surfaces', ['acknowledgeSurface']],
+  ['POST /api/safety/approvals/:id/answer', ['approve']],
+  ['POST /api/addons/v1/integrations/token', ['connect']], ['POST /api/addons/v1/integrations/token-paste', ['tokenPaste']],
 ]);
 const credentialSaves = new Map([
   ['POST /api/addons/v1/integrations/plugin-secret', { schema: 'pluginSecretSaveSchema', source: '@open-marketing/contracts' }],
@@ -31,10 +32,19 @@ function values({ node, constants }) {
   if (!node) return [];
   if (ts.isStringLiteralLike(node)) return [node.text];
   if (ts.isIdentifier(node)) return constants.get(node.text) ?? [];
-  if (ts.isParenthesizedExpression(node)) return values({ node: node.expression, constants });
-  if (ts.isTemplateExpression(node)) return [node.head.text + node.templateSpans.map(span => ':id' + span.literal.text).join('')];
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)) return values({ node: node.expression, constants });
+  if (ts.isTemplateExpression(node)) return templateValues({ node, constants });
   if (ts.isCallExpression(node) && node.expression.getText() === 'encodeURIComponent') return [':id'];
   return compoundValues({ node, constants });
+}
+
+function templateValues({ node, constants }) {
+  let parts = [node.head.text];
+  for (const span of node.templateSpans) {
+    const substitutions = values({ node: span.expression, constants });
+    parts = parts.flatMap(prefix => substitutions.map(value => prefix + value + span.literal.text));
+  }
+  return parts;
 }
 
 /** @param {{ node: ts.Node, constants: Map<string, string[]> }} input @returns {string[]} */
@@ -49,24 +59,57 @@ function compoundValues({ node, constants }) {
   return values({ node: node.left, constants }).flatMap(left => right.map(suffix => left + suffix));
 }
 
-/** @param {{ node: ts.CallExpression, constants: Map<string, string[]> }} input @returns {string[]} */
-function routeKeys({ node, constants }) {
-  const call = node.expression.getText();
+/** @param {{ node: ts.CallExpression, constants: Map<string, string[]>, call: string }} input @returns {string[]} */
+function routeKeys({ node, constants, call }) {
   const arg = node.arguments[0];
   if (call !== 'addonWrite' && call !== 'request') return [];
   if (!arg || !ts.isObjectLiteralExpression(arg)) return ['unresolved Studio request'];
-  const props = new Map(arg.properties.filter(prop => ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop))
-    .map(prop => [prop.name.getText(), prop.initializer ?? prop.name]));
-  if (call === 'request' && node.parent?.parent?.parent?.name?.text === 'addonWrite'
-    && !props.has('path') && arg.properties.some(prop => ts.isSpreadAssignment(prop) && prop.expression.getText() === 'required')) return [];
-  const methods = call === 'addonWrite' ? ['POST'] : values({ node: props.get('method'), constants });
-  if (!methods.length || methods.some(method => !writes.has(method) && method !== 'GET' && method !== 'READ_POST'))
-    return ['unresolved Studio request method'];
-  if (!methods.some(method => writes.has(method))) return [];
-  const paths = values({ node: props.get('path'), constants });
-  if (!paths.length || paths.some(path => !path.startsWith('/'))) return ['unresolved Studio request path'];
-  const keys = methods.filter(method => writes.has(method)).flatMap(method => paths.map(path => method + ' ' + path.split('?')[0]));
-  return keys.filter(key => !verifiedSecretSave({ key, node, arg, call }));
+  const method = finalProperty({ node: arg, name: 'method', constants });
+  const methods = writeMethods({ method, constants, call });
+  if (!methods) return ['unresolved Studio request method'];
+  if (!methods.length) return [];
+  const path = finalProperty({ node: arg, name: 'path', constants });
+  const paths = values({ node: path, constants });
+  if (!paths.length || paths.some(value => !value.startsWith('/') || value.startsWith('//'))) return ['unresolved Studio request path'];
+  const keys = methods.flatMap(verb => paths.map(value => verb + ' ' + value.split('?')[0]));
+  return [...new Set(keys)].filter(key => !verifiedSecretSave({ key, node, arg, call }));
+}
+
+function writeMethods({ method, constants, call }) {
+  if (call === 'addonWrite') return ['POST'];
+  const methods = values({ node: method, constants }).map(verb => verb === 'READ_POST' ? 'POST' : verb);
+  if (!methods.length || methods.some(verb => !writes.has(verb) && verb !== 'GET'))
+    return undefined;
+  return methods.filter(verb => writes.has(verb));
+}
+
+function finalProperty({ node, name, constants }) {
+  const prop = [...node.properties].reverse().find(property => possiblySets({ property, name, constants }));
+  if (!prop?.name) return undefined;
+  const names = propertyNames({ node: prop.name, constants });
+  if (names.length !== 1 || names[0] !== name) return undefined;
+  return ts.isShorthandPropertyAssignment(prop) ? prop.name : prop.initializer;
+}
+
+function possiblySets({ property, name, constants }) {
+  if (ts.isSpreadAssignment(property) || !property.name) return true;
+  const names = propertyNames({ node: property.name, constants });
+  return names.length === 0 || names.includes(name);
+}
+
+function propertyNames({ node, constants }) {
+  return ts.isComputedPropertyName(node) ? values({ node: node.expression, constants }) : [node.text];
+}
+
+function verifiedWriteForwarder({ node }) {
+  if (node.expression.getText() !== 'request' || !withinDeclaration({ node, name: 'addonWrite' })) return false;
+  const arg = node.arguments[0];
+  if (!arg || !ts.isObjectLiteralExpression(arg) || arg.properties.some(prop => !ts.isPropertyAssignment(prop))) return false;
+  const props = Object.fromEntries(arg.properties.map(prop => [prop.name.getText(), prop.initializer.getText()]));
+  const pinned = { dependencies: 'required.dependencies', origin: 'required.origin', path: 'required.path',
+    method: "'POST'", body: 'body.value', signal: 'required.signal', trace: 'required.trace' };
+  return arg.properties.length === Object.keys(pinned).length + 1 && Boolean(props.parse)
+    && Object.entries(pinned).every(([key, value]) => props[key] === value);
 }
 
 /** The write wrapper validates the final schema against the final path before sending any bytes. */
@@ -104,14 +147,18 @@ export function studioWriteOccurrences({ file, source }) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']]]);
   const occurrences = [];
+  const fetchAliases = new Set();
+  const requestAliases = new Map();
   const exempted = new Set();
   /** @param {{ node: ts.Node }} input */
   function visit({ node }) {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) constants.set(node.name.text, values({ node: node.initializer, constants }));
+    recordBindings({ node, constants, fetchAliases, requestAliases });
     if (ts.isCallExpression(node)) {
-      const exception = callbackKind({ node, file, constants });
+      const call = requestAliases.get(node.expression.getText()) ?? node.expression.getText();
+      const routes = file === adapter ? routeKeys({ node, constants, call }) : [];
+      const exception = callbackKind({ node, file, constants }) ?? toolTransport({ node, file, routes }) ?? ingressKind({ node, file, routes });
       if (exception && !exempted.has(exception)) exempted.add(exception);
-      else recordWrites({ ast, node, file, constants, occurrences });
+      else recordWrites({ ast, node, file, constants, occurrences, fetchAliases, routes });
     }
     ts.forEachChild(node, child => visit({ node: child }));
   }
@@ -119,15 +166,57 @@ export function studioWriteOccurrences({ file, source }) {
   return occurrences;
 }
 
-function recordWrites({ ast, node, file, constants, occurrences }) {
+function recordBindings({ node, constants, fetchAliases, requestAliases }) {
+  if (ts.isVariableDeclaration(node)) recordAliases({ node, constants, fetchAliases, requestAliases });
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+    recordAlias({ name: node.left.getText(), initializer: node.right, constants, fetchAliases, requestAliases });
+}
+
+function recordAliases({ node, constants, fetchAliases, requestAliases }) {
+  const { name, initializer } = node;
+  if (ts.isObjectBindingPattern(name)) {
+    for (const element of name.elements) {
+      const key = element.propertyName ?? element.name;
+      const property = ts.isComputedPropertyName(key) ? values({ node: key.expression, constants }) : [key.getText()];
+      if (property.includes('fetch')) fetchAliases.add(element.name.getText());
+    }
+  }
+  if (!ts.isIdentifier(name)) return;
+  recordAlias({ name: name.text, initializer, constants, fetchAliases, requestAliases });
+}
+
+function recordAlias({ name, initializer, constants, fetchAliases, requestAliases }) {
+  const resolved = values({ node: initializer, constants });
+  // Keep possible values across assignments so a branch cannot erase a recognized transport.
+  if (resolved.length) constants.set(name, [...new Set([...(constants.get(name) ?? []), ...resolved])]);
+  if (fetchReference({ node: initializer, constants, fetchAliases })) fetchAliases.add(name);
+  const alias = initializer?.getText();
+  if (alias === 'request' || alias === 'addonWrite' || requestAliases.has(alias)) requestAliases.set(name, requestAliases.get(alias) ?? alias);
+}
+
+function recordWrites({ ast, node, file, constants, occurrences, fetchAliases, routes }) {
   const line = ast.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-  const keys = directFetch({ node, file });
-  if (file === adapter) keys.push(...routeKeys({ node, constants }));
-  for (const key of keys.filter(key => !ingress.has(key))) occurrences.push({ key: studioWriteKey({ key }), location: file + ':' + line });
+  const keys = [...directFetch({ node, file, constants, fetchAliases }), ...routes];
+  for (const key of keys) occurrences.push({ key: studioWriteKey({ key }), location: file + ':' + line });
+}
+
+function ingressKind({ node, file, routes }) {
+  if (file !== adapter || routes.length !== 1 || !withinDeclaration({ node, name: 'createHttpStudioApi' })) return;
+  const caller = ts.findAncestor(node, parent => ts.isMethodDeclaration(parent) || ts.isPropertyAssignment(parent));
+  if (caller && ingress.get(routes[0])?.includes(caller.name.getText())) return routes[0] + ' in ' + caller.name.getText();
+}
+
+function toolTransport({ node, file, routes }) {
+  if (file !== adapter || routes.length !== 1 || routes[0] !== 'POST /api/tools/call') return;
+  if (node.expression.getText() !== 'request' || !withinDeclaration({ node, name: 'createHttpStudioApi' })) return;
+  const method = ts.findAncestor(node, ts.isMethodDeclaration);
+  if (method?.name.getText() === 'tool' && ts.isObjectLiteralExpression(method.parent)
+      && ts.isVariableDeclaration(method.parent.parent) && method.parent.parent.name.getText() === 'api') return 'catalog-transport';
 }
 
 function callbackKind({ node, file, constants }) {
   if (file === adapter && diagnosticCallback({ node })) return 'inbound-callback';
+  if (file === adapter && verifiedWriteForwarder({ node })) return 'addon-write-forwarder';
   if (file === adapter && node.expression.getText() === 'required.dependencies.fetch' && node.arguments[0]?.getText() === 'url'
       && withinDeclaration({ node, name: 'request' })) return 'http-adapter';
   if (verifiedFrontend({ node, file, constants })) return 'streaming-transport';
@@ -182,30 +271,66 @@ function studioWriteKey({ key }) {
   return clear ? key + ' [' + clear + ']' : key;
 }
 
-/** @param {{ node: ts.CallExpression, file: string }} input @returns {string[]} */
-function directFetch({ node, file }) {
-  if (!/(^|\.)fetch$/.test(node.expression.getText())) return [];
+function fetchReference({ node, constants, fetchAliases }) {
+  if (!node) return false;
+  if (fetchAliases.has(node.getText())) return true;
+  if (ts.isIdentifier(node)) return node.text === 'fetch';
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node))
+    return fetchReference({ node: node.expression, constants, fetchAliases });
+  if (ts.isElementAccessExpression(node)) {
+    const names = values({ node: node.argumentExpression, constants });
+    return names.includes('fetch') || (!names.length && ['window', 'self', 'globalThis'].includes(node.expression.getText()));
+  }
+  return fetchMember({ node, constants, fetchAliases });
+}
+
+function fetchMember({ node, constants, fetchAliases }) {
+  if (ts.isPropertyAccessExpression(node)) {
+    if (node.name.text === 'fetch') return true;
+    if (['call', 'apply', 'bind'].includes(node.name.text)) return fetchReference({ node: node.expression, constants, fetchAliases });
+  }
+  return ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'bind'
+    && fetchReference({ node: node.expression.expression, constants, fetchAliases });
+}
+
+function directFetch({ node, file, constants, fetchAliases }) {
+  if (file === 'apps/studio/src/main.ts' && node.getText() === 'window.fetch.bind(window)') return [];
+  if (!fetchReference({ node: node.expression, constants, fetchAliases })) return [];
   const arg = node.arguments[0];
   const path = arg && ts.isStringLiteralLike(arg) ? arg.text : arg?.getText();
   return ['fetch ' + file + ' ' + (path ?? '<missing>')];
 }
 
-export function checkStudioWriteBaseline({ occurrences, baseline }) {
+export function checkStudioWriteBaseline({ occurrences, baseline, base }) {
   const counts = new Map();
   const failures = [];
   for (const { key, location } of occurrences) {
     const count = (counts.get(key) ?? 0) + 1;
     counts.set(key, count);
-    if (count > (baseline[key] ?? 0) || key.startsWith('unresolved')) failures.push(location + ': ' + key);
+    if (count > (Object.hasOwn(baseline, key) ? baseline[key] : 0) || key.startsWith('unresolved')) failures.push(location + ': ' + key);
   }
   for (const [key, count] of Object.entries(baseline))
-    if ((counts.get(key) ?? 0) < count) failures.push('Stale Studio tool parity baseline: ' + key);
-  return failures;
+    if (!Number.isSafeInteger(count) || count < 1 || (counts.get(key) ?? 0) < count) failures.push('Stale Studio tool parity baseline: ' + key);
+  return base ? [...failures, ...baselineGrowth({ baseline, base, file: 'studio-tool-parity-baseline.json' })] : failures;
 }
 
-export function checkStudioToolParity({ root, print = false }) {
+function baselineGrowth({ baseline, base, file }) {
+  return Object.entries(baseline).flatMap(([key, count]) =>
+    Object.hasOwn(base, key) && Number.isSafeInteger(base[key]) && count <= base[key] ? [] : [file + ' grew against the PR base: ' + key]);
+}
+
+function compareParityBaselines({ root, baseDirectory }) {
+  if (!baseDirectory) return [];
+  return ['parity-baseline.json', 'studio-tool-parity-baseline.json'].flatMap(file => {
+    const baseline = JSON.parse(readFileSync(resolve(root, 'development', file), 'utf8'));
+    const base = JSON.parse(readFileSync(resolve(baseDirectory, file), 'utf8'));
+    return baselineGrowth({ baseline, base, file });
+  });
+}
+
+export function checkStudioToolParity({ root, print = false, baseDirectory }) {
   const files = fg.sync('apps/studio/src/**/*.{ts,tsx}', { cwd: root });
-  if (!files.length) return [];
+  if (!files.length) return compareParityBaselines({ root, baseDirectory });
   const occurrences = files.flatMap(file => studioWriteOccurrences({ file, source: readFileSync(resolve(root, file), 'utf8') }));
   if (print) {
     const keys = occurrences.map(row => row.key).sort();
@@ -213,7 +338,7 @@ export function checkStudioToolParity({ root, print = false }) {
     return [];
   }
   const baseline = JSON.parse(readFileSync(resolve(root, 'development/studio-tool-parity-baseline.json'), 'utf8'));
-  return checkStudioWriteBaseline({ occurrences, baseline });
+  return [...checkStudioWriteBaseline({ occurrences, baseline }), ...compareParityBaselines({ root, baseDirectory })];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

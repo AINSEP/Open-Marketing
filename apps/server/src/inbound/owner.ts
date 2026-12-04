@@ -1,3 +1,4 @@
+import { matchesRoute } from './route-match.js';
 import { handleAddonRequest } from './addons.js';
 import { handleIntegrationRequest } from './integrations.js';
 import type { MediaLibrary } from '@open-marketing/media-library';
@@ -342,8 +343,8 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
 async function ownerToolRequest(required: OwnerInput): Promise<HttpResponse> {
     const tools = required.services.tools;
     if (!tools) return { status: 503, body: localFailure({ message: 'OM tool catalog unavailable' }) };
-    if (required.request.method === 'GET' && required.request.path === '/api/tools') return ownerToolList({ ...required, tools });
-    if (required.request.method === 'POST' && required.request.path === '/api/tools/call') return ownerToolCall({ ...required, tools });
+    if (matchesRoute({ request: required.request, route: 'GET /api/tools' })) return ownerToolList({ ...required, tools });
+    if (matchesRoute({ request: required.request, route: 'POST /api/tools/call' })) return ownerToolCall({ ...required, tools });
     return ownerToolResource({ ...required, tools });
 }
 /** Direct catalog calls and surface-button calls share one dispatcher. */
@@ -376,8 +377,11 @@ async function ownerToolResource(required: OwnerInput & { tools: OmTools }): Pro
     if (!match || required.request.method !== 'GET') return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Tool route unavailable' }) };
     const id = resourceId({ segment: match[2] });
     if (!id.ok) return { status: 400, body: id };
-    if (match[1] === 'describe') return respond({ outcome: await required.tools.describe({ context: required.context, name: id.value }), schema: toolDescriptorSchema });
-    return respond({ outcome: await required.tools.operation({ context: required.context, operationId: id.value }), schema: toolOperationSchema });
+    switch (required.request.method + ' /api/tools/' + match[1] + '/:id') {
+        case 'GET /api/tools/describe/:id': return respond({ outcome: await required.tools.describe({ context: required.context, name: id.value }), schema: toolDescriptorSchema });
+        case 'GET /api/tools/operations/:id': return respond({ outcome: await required.tools.operation({ context: required.context, operationId: id.value }), schema: toolOperationSchema });
+        default: return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Tool route unavailable' }) };
+    }
 }
 
 /** Keep resource matching separate from the fixed route dispatcher to bound branch complexity. */
@@ -391,10 +395,10 @@ async function resourceRequest(required: OwnerInput): Promise<HttpResponse> {
     if (!match) return { status: 503, body: localFailure({ message: 'Owner operation unavailable in local sandbox' }) };
     const id = resourceId({ segment: match[2] });
     if (!id.ok) return { status: 400, body: id };
-    switch (required.request.method + ' ' + match[1] + (match[3] ?? '')) {
-        case 'GET campaigns': return campaign({ ...required, id: id.value });
-        case 'GET safety/approvals': return approval({ ...required, id: id.value });
-        case 'POST safety/approvals/answer': return answerResponse({ ...required, id: id.value });
+    switch (required.request.method + ' /api/' + match[1] + '/:id' + (match[3] ?? '')) {
+        case 'GET /api/campaigns/:id': return campaign({ ...required, id: id.value });
+        case 'GET /api/safety/approvals/:id': return approval({ ...required, id: id.value });
+        case 'POST /api/safety/approvals/:id/answer': return answerResponse({ ...required, id: id.value });
         default: return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable for owner resource' }) };
     }
 }
@@ -473,13 +477,11 @@ async function runRequest(required: OwnerInput): Promise<HttpResponse> {
     const id = resourceId({ segment: match[1] });
     if (!id.ok) return { status: 400, body: id };
     const input = { context: required.context, runId: id.value };
-    if (required.request.method === 'GET' && match[2] === 'events') {
-        return pollRun({ ...required, runs: required.services.runs, ...input });
+    switch (required.request.method + ' /api/runs/:id/' + match[2]) {
+        case 'GET /api/runs/:id/events': return pollRun({ ...required, runs: required.services.runs, ...input });
+        case 'POST /api/runs/:id/cancel': return cancelRun({ ...required, runs: required.services.runs, ...input });
+        default: return { status: 403, body: localFailure({ code: 'forbidden', message: 'Sandbox runtime requests no navigation' }) };
     }
-    if (required.request.method === 'POST' && match[2] === 'cancel') {
-        return cancelRun({ ...required, runs: required.services.runs, ...input });
-    }
-    return { status: 403, body: localFailure({ code: 'forbidden', message: 'Sandbox runtime requests no navigation' }) };
 }
 
 async function pollRun(required: OwnerInput & { runs: OwnerRunPort; runId: string }): Promise<HttpResponse> {
@@ -513,9 +515,9 @@ async function conversationCreate(required: OwnerInput): Promise<HttpResponse> {
  return respond({ outcome, schema: routes.createConversation.schema });
 }
 async function conversationRead(required: OwnerInput): Promise<HttpResponse> {
- if (required.request.method === 'POST' && /^\/api\/conversations\/[^/]+\/rename$/.test(required.request.path)) return conversationRename(required);
- if (required.request.method === 'DELETE') return conversationDelete(required);
- if (required.request.method !== 'GET') return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable' }) };
+ if (matchesRoute({ request: required.request, route: 'POST /api/conversations/:id/rename' }, { path: /^\/api\/conversations\/[^/]+\/rename$/ })) return conversationRename(required);
+ if (matchesRoute({ request: required.request, route: 'DELETE /api/conversations/:id' }, { path: /^\/api\/conversations\// })) return conversationDelete(required);
+ if (!matchesRoute({ request: required.request, route: 'GET /api/conversations/:id' }, { path: /^\/api\/conversations\// })) return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable' }) };
  const match = /^\/api\/conversations\/([^/]+)$/.exec(required.request.path);
  if (!match) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Conversation unavailable' }) };
  const id = resourceId({ segment: match[1] }); const query = pageQuery(required);
@@ -565,7 +567,7 @@ async function addonOwnerRequest(required: OwnerInput): Promise<HttpResponse> {
  * No acknowledgement route dispatches a business effect or grants authority.
  */
 async function surfaceAcknowledgement(required: OwnerInput): Promise<HttpResponse> {
-    if (required.request.method !== 'POST' || !required.services.ui?.frontend)
+    if (!matchesRoute({ request: required.request, route: 'POST /api/runs/:id/surfaces' }, { path: /^\/api\/runs\/[^/]+\/surfaces$/ }) || !required.services.ui?.frontend)
         return { status: 503, body: localFailure({ message: 'Frontend surface transport unavailable' }) };
     const body = await requestBody(required);
     const parsed = body.ok ? parseBoundary({ schema: surfaceAcknowledgementSchema, input: body.value }) : body;

@@ -1,3 +1,4 @@
+import { browserHandoffBodySchema, browserHandoffInput } from '../browser-tools.js';
 import type { ToolCall } from '@open-marketing/contracts';
 import type { OmTools } from '../om-tools.js';
 /** Browser driver composition: om_owner_settings adapters, backend loading, audit/media adapters and owner routes.
@@ -9,7 +10,7 @@ import { z } from 'zod';
 import { defaultFederationMessages } from '@jini-ai/mcp/federation';
 import type { McpStdioChannel } from '@jini-ai/mcp/federation';
 import { spawnMcpStdioChannel, stdioLaunchResolverFromEnv } from '@jini-ai/mcp/federation/stdio';
-import { browserCapabilitiesSchema, browserTabIdSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { browserCapabilitiesSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { BrowserCapabilities, BrowserDriver, BrowserDriverDescriptor, CallContext, CallOptions, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
 import { browserSettingsSchema, createBrowserService, defaultBrowserSettings } from '@open-marketing/browser';
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings, BrowserSettingsPort } from '@open-marketing/browser';
@@ -167,7 +168,6 @@ function digest(required: { value: unknown }): string {
 
 const siteBodySchema = z.strictObject({ url: z.string().min(1).max(2048), mode: z.enum(['read', 'block', 'allow']) });
 const backendBodySchema = z.strictObject({ backendPluginId: idSchema.nullable(), values: z.record(z.string(), z.string().max(1024)).optional() });
-const handoffBodySchema = z.strictObject({ tabId: browserTabIdSchema, op: z.enum(['take_over', 'resume']) });
 const statusByCode: Record<string, number> = { invalid_input: 400, forbidden: 403, conflict: 409, limit_exceeded: 400, cancelled: 409 };
 function reply(required: { outcome: Outcome<unknown> }): HttpResponse {
     return { status: required.outcome.ok ? 200 : statusByCode[required.outcome.error.code] ?? 503, body: required.outcome };
@@ -255,10 +255,9 @@ export function bindBrowser(required: { db: Db; audit: Pick<AuditService, 'recor
         },
         /** Owner take-over (manual handoff) and resume; the service records the tab's controller. */
         [browserRoutes.handoff]: async input => {
-            const asked = await body({ request: input.request, schema: handoffBodySchema });
+            const asked = await body({ request: input.request, schema: browserHandoffBodySchema });
             if (!asked.ok) return asked;
-            const request: ToolCall['input'] = asked.value.op === 'resume' ? { op: 'resume' as const, tabId: asked.value.tabId } : { op: 'request' as const, tabId: asked.value.tabId, reason: 'manual' as const };
-            return dispatchControl({ ...input, name: 'om_browser_handoff', args: request });
+            return dispatchControl({ ...input, name: 'om_browser_handoff', args: browserHandoffInput(asked.value) });
         },
     };
     function route(input: Omit<RouteInput, 'options'>): Promise<Outcome<unknown>> {

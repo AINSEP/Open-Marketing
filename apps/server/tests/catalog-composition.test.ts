@@ -1,3 +1,4 @@
+import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createMemoryBrowserDriver } from '@open-marketing/browser';
 import { removeStateRoot } from './state-root.js';
 import { createSqlContactRepo } from '@open-marketing/contacts';
@@ -13,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { CallContext, ClockPort, IdPort, NeutralCampaignLaunch, ObserverEvent, Outcome, ToolCall, ToolResult, UnitOfWork } from '@open-marketing/contracts';
-import { createMemoryConfirmationExchange, createSqlSafetyRepo, digestArguments } from '@open-marketing/safety';
+import { createMemoryAccountDispatchLock, createMemorySafetyAudit, createMemorySpendPolicy, createMemoryConfirmationExchange, createSqlSafetyRepo, digestArguments } from '@open-marketing/safety';
 import { createSqlCampaignRepo, createMemoryCampaignJob } from '@open-marketing/campaigns';
 import { createSqlMeasureRepo, createSqlTrackedLink } from '@open-marketing/measure';
 import type { MeasureSqlDatabase } from '@open-marketing/measure';
@@ -24,35 +25,93 @@ import { bindIdentity, createVisitTokens } from '../src/composition/identity.js'
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
 import { bindCatalogAudit, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from '../src/composition/catalog.js';
-import { bindSandboxCampaigns, bindCampaignJobs } from '../src/composition/campaigns.js';
+import { bindSandboxCampaigns, bindCampaignJobs, bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
 import { bindSandboxCreative } from '../src/composition/creative.js';
 import * as creativeComposition from '../src/composition/creative.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { createFormWorkers } from '../src/composition/workers.js';
-import { buildOmToolDefinitions, createOmTools } from '../src/om-tools.js';
+import { buildOmToolDefinitions, createOmTools, runCancelDefinition } from '../src/om-tools.js';
 import type { OmFeatureServices } from '../src/om-tools.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
 import type { OwnerServices } from '../src/inbound/owner.js';
-import { bindAgentPluginBackends } from '../src/composition/agent-plugin-backends.js';
-import { toolSideEffects } from '../src/om-tool-types.js';
-import type { OmToolDefinition } from '../src/om-tool-types.js';
+import { bindAgentPluginBackends, bindAgentPluginJobs } from '../src/composition/agent-plugin-backends.js';
+import { toolSideEffects, type OmToolDefinition } from '../src/om-tool-types.js';
+import { browserToolDefinitions } from '../src/browser-tools.js';
+import { bindAccountTool } from '../src/composition/account-binding.js';
+import { bindCampaignActivation } from '../src/composition/campaign-activation.js';
+import { createIntegrationConnectionCard } from '../src/integration-connection-card.js';
+import { siteGuideDefinition } from '../src/site-guide.js';
 import { routeDispositions } from '../src/inbound/route-parity.js';
 import { mountedRouteVariants, parityFailures, studioToolReferences } from './route-parity.js';
 
+// Catalog additions must identify the operation's effects independently of approval.
 const expectedEffects = {
-    om_status: 'none', om_approvals_list: 'none', integrations_plugin_secret_status: 'none',
-    om_browser_stop: 'local', om_browser_settings: 'local', om_browser_handoff: 'local',
-    om_browser_tabs: 'local', om_runs_cancel: 'local', 'page.click': 'local',
-    om_message_send: 'external', integrations_disconnect: 'external',
+    none: [
+        'addons_list', 'addons_package_files', 'describe_component',
+        'integrations_conversion_settings_get', 'integrations_list', 'integrations_oauth_status',
+        'integrations_plugin_secret_status', 'om_account_binding_get', 'om_alerts_list',
+        'om_allowance_get', 'om_allowance_view', 'om_approvals_get',
+        'om_approvals_list', 'om_assistant_cli_launches', 'om_assistant_settings_get',
+        'om_audit_list', 'om_brand_confirmed', 'om_brand_get',
+        'om_browser_backend_get', 'om_browser_backends_list', 'om_browser_state',
+        'om_campaign_get_local', 'om_campaigns_get', 'om_campaigns_list',
+        'om_chart_providers_list', 'om_contacts_resolve', 'om_conversations_get',
+        'om_conversations_list', 'om_creative_status', 'om_dev_events_list',
+        'om_forms_preview', 'om_forms_submissions', 'om_jobs_get',
+        'om_jobs_list', 'om_leads_get', 'om_leads_history',
+        'om_leads_list', 'om_mail_provider_get', 'om_measure_creative_fatigue',
+        'om_measure_experiment_readout', 'om_measure_experiment_sample_size', 'om_measure_grants_list',
+        'om_measure_report_cac', 'om_measure_results', 'om_media_list',
+        'om_message_connections', 'om_message_preview', 'om_paid_sending_allowance_get',
+        'om_privacy_status', 'om_runs_events', 'om_safety_status',
+        'om_status', 'om_studio_snapshot', 'om_tracking_readiness',
+        'om_web_events_snippet', 'om_web_events_touches', 'om_workspace_current',
+        'om_workspace_language_get', 'om_workspaces_list', 'page.find_elements',
+        'search_components', 'site_guide',
+    ],
+    local: [
+        'addons_install', 'addons_set_enabled', 'addons_uninstall',
+        'agent_plugin_connect', 'integrations_request_connection', 'integrations_conversion_settings_set', 'integrations_oauth_client_clear',
+        'integrations_oauth_start', 'integrations_plugin_secret_clear', 'om_alerts_acknowledge',
+        'om_allowance_set', 'om_assistant_settings_set', 'om_brand_confirm',
+        'om_brand_save_draft', 'om_browser_handoff', 'om_browser_look',
+        'om_browser_settings', 'om_browser_stop', 'om_browser_tabs',
+        'om_campaign_create_paused', 'om_campaign_propose_launch', 'om_campaign_reconcile',
+        'om_campaign_save_local', 'om_contacts_merge', 'om_contacts_upsert',
+        'om_conversation_rename', 'om_conversations_create', 'om_conversations_delete',
+        'om_conversations_open', 'om_creative_cancel', 'om_forms_publish',
+        'om_halt_account', 'om_jobs_cancel', 'om_leads_set_stage',
+        'om_mail_provider_set', 'om_measure_create_link', 'om_measure_grant',
+        'om_measure_revoke_grant', 'om_media_crop', 'om_media_purge',
+        'om_media_record_provenance', 'om_media_restore', 'om_media_trash',
+        'om_media_update_details', 'om_paid_sending_allowance_set', 'om_privacy_request_erasure',
+        'om_runs_cancel', 'om_web_events_bind_visitor', 'om_workspace_language_set',
+        'page.click', 'page.fill', 'page.highlight',
+        'page.navigate', 'page.scroll_to', 'page.select_option',
+        'render',
+    ],
+    external: [
+        'integrations_disconnect', 'media_import_from_url', 'om_browser_act',
+        'om_browser_commit', 'om_campaign_reconcile_deployment', 'om_creative_generate',
+        'om_measure_refresh', 'om_media_import', 'om_message_send',
+        'om_account_bind', 'om_campaign_activate', 'om_campaign_deploy_paused',
+    ],
 } as const;
 
-function effectFailures({ definitions }: { definitions: readonly OmToolDefinition[] }): string[] {
-    return Object.entries(expectedEffects).flatMap(([name, expected]) => {
-        const definition = definitions.find(tool => tool.name === name);
-        const actual = definition ? toolSideEffects({ definition }) : 'missing';
-        return actual === expected ? [] : [name + ': expected ' + expected + ', actual ' + actual];
+function effectFailures({ definitions, complete = true }: { definitions: readonly OmToolDefinition[]; complete?: boolean }): string[] {
+    const expected = new Map<string, string>();
+    for (const [effect, names] of Object.entries(expectedEffects)) {
+        for (const name of names) expected.set(name, effect);
+    }
+    const failures = definitions.flatMap(definition => {
+        const effect = expected.get(definition.name);
+        expected.delete(definition.name);
+        if (!effect) return ['Unreviewed first-party tool: ' + definition.name];
+        const actual = definition.sideEffects === undefined ? 'missing' : toolSideEffects({ definition });
+        return actual === effect ? [] : [definition.name + ': expected ' + effect + ', actual ' + actual];
     });
+    return complete ? [...failures, ...[...expected.keys()].map(name => 'Missing first-party tool: ' + name)] : failures;
 }
 
 /** Captured approval evidence; each fixture owns its audit records. */
@@ -123,7 +182,7 @@ async function fixture(required: { decodeWithSharp?: boolean } = {}) {
         if (result.status !== 'completed') throw new Error('Catalog call failed: ' + JSON.stringify(result));
         return { status: 'completed', output: result.output };
     }
-    return { native, database, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched,
+    return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched,
         failImport(input: { reject: boolean }) { rejectImport = input.reject; },
         reopenMedia: () => bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects }),
         readMediaBlob: (input: { storageKey: string }) => createCatalogMediaEffects({ stateRoot, clock }).blobStore.get(input),
@@ -310,6 +369,14 @@ function assertCatalogParity({ definitions }: { definitions: readonly OmToolDefi
     expect(effectFailures({ definitions })).toEqual([]);
     expect(effectFailures({ definitions: definitions.map(tool => tool.name === 'om_browser_stop' ? { ...tool, sideEffects: 'none' } : tool) }))
         .toEqual(['om_browser_stop: expected local, actual none']);
+    expect(effectFailures({ definitions: definitions.map(tool => tool.name === 'om_status' ? { ...tool, sideEffects: undefined } : tool) }))
+        .toEqual(['om_status: expected none, actual missing']);
+    const rejectsResume = definitions.map(tool => tool.name === 'om_browser_handoff' ? { ...tool,
+        parse: ({ input }: { input: unknown }) => (input as { op?: string }).op === 'resume'
+            ? { ok: false as const, error: { code: 'invalid_input' as const, message: 'Needs take-over', retryable: false } }
+            : tool.parse({ input }),
+    } : tool);
+    expect(parityFailures({ mounted, definitions: rejectsResume })).toEqual([expect.stringContaining('handoff [resume]')]);
     const references = studioToolReferences();
     const unknown = references.filter(ref => !definitions.some(tool => tool.name === ref.name));
     expect(unknown).toEqual([]);
@@ -335,6 +402,101 @@ it('reports new and stale mounted routes, and refuses typed exemptions for sensi
     expect(refused).toContain('Sensitive route exempted: ' + clear);
     expect(refused).toContain('Sensitive route exempted: ' + purge);
 });
+
+it('discovers entries added directly to browser dispatch and boot ingress', () => {
+    const browserSource = readFileSync(new URL('../src/composition/browser.ts', import.meta.url), 'utf8')
+        .replace('[browserRoutes.state]:', "'POST /api/browser/test-only': input => service.state(input, input.options),\n        [browserRoutes.state]:");
+    const bootSource = readFileSync(new URL('../src/composition/index.ts', import.meta.url), 'utf8')
+        .replace('if (isSandboxProxyRequest', "if (required.request.method === 'POST' && required.request.path === '/test-only') return sandboxProxyResponse({ origin });\n    if (isSandboxProxyRequest");
+    const mounted = mountedRouteVariants({ browserSource, bootSource });
+    expect(parityFailures({ mounted, definitions: [] })).toEqual(expect.arrayContaining([
+        'Unclassified: POST /api/browser/test-only', 'Unclassified: POST /test-only',
+    ]));
+});
+
+it('ratchets route variant counts and rejects stale baseline entries', () => {
+    const route = 'POST /api/sandbox-fixture';
+    const required = { definitions: [], dispositions: new Map(), gaps: { [route]: 1 } };
+    expect(parityFailures({ ...required, mounted: [route] })).toEqual([]);
+    expect(parityFailures({ ...required, mounted: [route, route] })).toEqual(['Unclassified: ' + route]);
+    expect(parityFailures({ ...required, mounted: [] })).toEqual(['Stale parity evidence: ' + route]);
+});
+
+it('rejects unknown Studio tool IDs through constants, wrappers, spreads and data-action', () => {
+    const source = `const id = 'fixture_unknown_constant';
+        api.tool({ call: { name: id, input: {} } });
+        function invoke(required: { name: 'fixture_unknown_wrapper' }) { api.tool({ call: { name: required.name, input: {} } }); }
+        invoke({ name: 'fixture_unknown_wrapper' });
+        const call = { name: 'fixture_unknown_spread', input: {} };
+        api.tool({ call: { ...call, operationId: 'operation' } });
+        const action = 'fixture_unknown_action';
+        const element = <button data-action={action} />;
+        api.tool({ call: external });`;
+    expect(studioToolReferences({ sources: [{ file: 'fixture.tsx', source }] }).map(ref => ref.name)).toEqual([
+        'fixture_unknown_constant', 'fixture_unknown_wrapper', 'fixture_unknown_spread', 'fixture_unknown_action', '<unresolved>',
+    ]);
+});
+
+const unavailable = async (): Promise<Outcome<never>> => ({
+    ok: false, error: { code: 'unavailable', message: 'Catalog fixture has no external bindings', retryable: false },
+});
+
+function catalogAddonFixture(): NonNullable<Parameters<typeof buildOmToolDefinitions>[0]['addons']> {
+    return {
+        addons: { list: async () => ({ ok: true, value: { items: [], cursor: null } }),
+            install: unavailable, setEnabled: unavailable, uninstall: unavailable, describe: unavailable },
+        integrations: { list: unavailable, disconnect: unavailable, oauthStatus: unavailable, startOAuth: unavailable,
+            pluginSecretStatus: unavailable, conversionSettings: unavailable, setConversionSettings: unavailable },
+        observer: { observe() {} },
+    };
+}
+
+function bootOnlyDefinitions({ fixture: f }: { fixture: Awaited<ReturnType<typeof fixture>> }): OmToolDefinition[] {
+    // These definitions are constructed for inspection without calling any vendor or frontend.
+    const common = { ...f, unit: f.database.unit, confirmations: f.services.confirmations! };
+    const activation = bindCampaignActivation({ ...common, jobs: bindAgentPluginJobs(common), open: unavailable, deployment: unavailable,
+        accountLocks: createMemoryAccountDispatchLock({ ids: f.ids }),
+        host: { mode: 'desktop', drafts: f.services.campaigns, repo: f.safety, ids: f.ids,
+            audit: createMemorySafetyAudit({}), policy: createMemorySpendPolicy({}), billingProof: unavailable } });
+    const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: () => () => {} },
+        clock: { nowMs: f.clock.now }, idGenerator: { newId: f.ids.next }, defaultChannel: 'mcp-ui' });
+    const connection = createIntegrationConnectionCard({ ids: f.ids, readCredentialCards: unavailable,
+        integrations: { connect: unavailable, list: unavailable, setOAuthClient: unavailable, setPluginSecret: unavailable },
+        addons: { setEnabled: unavailable }, frontend: { async surface() { throw new Error('Unexpected fixture surface'); } }, surfaceExchanges });
+    return [activation.definition, connection, bindAccountTool({ ...f, context: f.owner, repo: f.services.accountBindings! as Parameters<typeof bindAccountTool>[0]['repo'] })];
+}
+
+async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeof fixture>> }): Promise<{
+    services: typeof f.services; definitions: readonly OmToolDefinition[];
+}> {
+    const campaignDeployment = bindPausedCampaignDeployment({ unit: f.database.unit, repo: f.services.campaigns,
+        clock: f.clock, ids: f.ids, observer: f.observer, safety: f.services.creative!.safety, confirmations: f.services.confirmations!,
+        prepare: unavailable, definitions: unavailable, execute: unavailable, read: unavailable });
+    const driver = createMemoryBrowserDriver({ pages: {} });
+    const browser = { service: {} as never, capabilities: async () => ({ ok: true as const, value: driver.capabilities({}) }) };
+    const reporting = { results: unavailable, enqueue: unavailable };
+    const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting,
+        alerts: { list: unavailable, acknowledge: unavailable }, browser, campaignDeployment };
+    const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
+    const addons = catalogAddonFixture();
+    const backends = bindAgentPluginBackends({ addons: addons.addons, mode: 'read_only' } as unknown as Parameters<typeof bindAgentPluginBackends>[0]);
+    const base = value({ result: await buildOmToolDefinitions({ context: f.owner, services, providerSettings, addons,
+        siteGuide: siteGuideDefinition({ invoke: unavailable }) }) });
+    expect(base.some(tool => tool.name === 'om_account_bind')).toBe(false);
+    const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...bootOnlyDefinitions({ fixture: f })];
+    return { services, definitions };
+}
+
+async function assertNamedToolEffects({ context, services }: { context: CallContext; services: OwnerServices & OmFeatureServices }): Promise<void> {
+    const capabilities = vi.fn(services.browser!.capabilities);
+    const browser = { ...services.browser!, capabilities };
+    const stop = await browserToolDefinitions({ context, browser, name: 'om_browser_stop' });
+    const saved = value({ result: await buildOmToolDefinitions({ context, services, name: 'om_measure_results' }) });
+    const named = [...stop, ...saved, runCancelDefinition({ context, services })];
+    expect(named.map(tool => tool.name)).toEqual(['om_browser_stop', 'om_measure_results', 'om_runs_cancel']);
+    expect(capabilities).not.toHaveBeenCalled();
+    expect(effectFailures({ definitions: named, complete: false })).toEqual([]);
+}
 
 describe('real feature catalog composition', () => {
     it('uploads an owner PNG and persists the original rendition digest', async () => {
@@ -429,24 +591,8 @@ describe('real feature catalog composition', () => {
     it('checks mounted route variants, Studio references and side effects against actual catalog bindings', async () => {
         const f = await fixture();
         try {
-            // Inert stand-ins for the feature seams real composition injects (definitions are only built, never invoked here).
-            const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture stand-in', retryable: false } });
-            const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting: { results: unavailable, enqueue: unavailable },
-                alerts: { list: unavailable, acknowledge: unavailable } } as unknown as typeof f.services;
-            const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
-            const addons = {
-                addons: { list: async () => ({ ok: true as const, value: { items: [], cursor: null } }),
-                    install: unavailable, setEnabled: unavailable, uninstall: unavailable, describe: unavailable },
-                integrations: { list: unavailable, disconnect: unavailable, oauthStatus: unavailable, startOAuth: unavailable,
-                    pluginSecretStatus: unavailable, conversionSettings: unavailable, setConversionSettings: unavailable },
-                observer: { observe() {} },
-            };
-            const driver = createMemoryBrowserDriver({ pages: {} });
-            services.browser = { service: {} as never, capabilities: async () => ({ ok: true, value: driver.capabilities({}) }) };
-            const backends = bindAgentPluginBackends({ addons: addons.addons, mode: 'read_only' } as unknown as Parameters<typeof bindAgentPluginBackends>[0]);
-            const definitions = [...value({ result: await buildOmToolDefinitions({ context: f.owner, services, providerSettings,
-                addons }) }),
-                ...value({ result: await backends.definitions({ context: f.owner }) })];
+            const { services, definitions } = await parityCatalog({ fixture: f });
+            await assertNamedToolEffects({ context: f.agent, services });
             assertCatalogParity({ definitions });
             const tools = createOmTools({ clock: f.clock, observer: { observe() {} }, confirmations: f.services.confirmations!,
                 authorize: ({ context }) => context.scope.workspaceId === f.owner.scope.workspaceId ? { ok: true, value: undefined }
@@ -458,10 +604,14 @@ describe('real feature catalog composition', () => {
                     expect(reply).toMatchObject({ status: 200, body: { ok: true, value: { name } } });
                     expect(await tools.describe({ context: f.agent, name })).toMatchObject({ ok: true, value: { name } });
                 }
+                const status = await tools.dispatch({ context: f.agent, call: { name: 'om_status', operationId: 'agent-status', input: {} } });
+                expect(status).toMatchObject({ ok: true, value: { status: 'completed', output: { ready: true } } });
+                const unavailableFrontend = await tools.dispatch({ context: f.agent, call: {
+                    name: 'page.find_elements', operationId: 'agent-frontend', input: {} } });
+                expect(unavailableFrontend).toMatchObject({ ok: false, error: { code: 'not_implemented', retryable: false } });
             } finally { await tools.dispose({}); }
             const missing = await handleOwnerRequest({ request: { method: 'POST', path: '/api/browser/stop' }, context: f.owner, services: f.services });
             expect(missing.status).toBe(503);
-            expect(definitions.some(tool => tool.name === 'om_account_bind')).toBe(false);
             for (const name of ['om_contacts_resolve', 'om_forms_publish', 'om_jobs_get', 'om_jobs_list', 'om_jobs_cancel', 'om_workspaces_list', 'om_audit_list', 'om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_measure_report_cac', 'om_paid_sending_allowance_set']) {
                 expect(definitions.some(tool => tool.name === name)).toBe(true);
             }

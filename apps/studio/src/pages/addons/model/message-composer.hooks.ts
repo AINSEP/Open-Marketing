@@ -23,7 +23,7 @@ function unavailable(required: { message: string }): Outcome<never> {
 }
 
 /** One bounded completed-read call; a 25s runtime deadline aborts it. No retries or polling. */
-async function readTool(required: ToolProps & { name: string; input: ToolCall['input']; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+async function readTool(required: ToolProps & { name: 'om_message_connections' | 'om_contacts_resolve' | 'om_message_preview'; input: ToolCall['input']; signal?: AbortSignal }): Promise<Outcome<unknown>> {
   const controller = required.runtime.abort();
   const forward = () => controller.abort();
   required.signal?.addEventListener('abort', forward, { once: true });

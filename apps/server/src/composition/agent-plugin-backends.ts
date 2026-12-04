@@ -173,7 +173,7 @@ function messageSendDefinition(required: { dependencies: Dependencies }): OmTool
     const unavailableReason = (required.dependencies.mode === 'read_only' || required.dependencies.mode === 'paused_campaigns') ? 'Local vendor account mode is read-only'
         : !required.dependencies.messaging ? 'Messaging services unavailable' : undefined;
     return { name: 'om_message_send', capability: 'Send one message', description: 'Send the exact message to an OM contact after owner Allow/Cancel approval. maxCost is the maximum approved USD cost in cents; a fresh plugin quote must fit. Unknown outcomes require reconciliation.',
-        effects: ['write'], policy: 'write', ownerOnly: true, revision: '1', unavailableReason,
+        effects: ['write'], policy: 'write', sideEffects: 'external', ownerOnly: true, revision: '1', unavailableReason,
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messageSendSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messageSendSchema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
@@ -243,7 +243,7 @@ type ConnectionRow = { connectionId: string; pluginId: string; status: string };
 function messageConnectionsDefinition(required: { dependencies: Dependencies }): OmToolDefinition {
     const schema = z.strictObject({});
     return { name: 'om_message_connections', capability: 'Messaging connections', description: 'List bound messaging connections (max 100) with channel and inbound webhook URL to paste into the vendor console; null URL means set OM_PUBLIC_ORIGIN or use URL-safe connection/account IDs.',
-        effects: ['read'], policy: 'read', ownerOnly: true, revision: '1',
+        effects: ['read'], policy: 'read', sideEffects: 'none', ownerOnly: true, revision: '1',
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(schema, { io: 'input' })),
         parse: input => parseBoundary({ schema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: () => messageConnections({ ...required, context: input.context, signal: input.signal }) }) };
@@ -253,7 +253,7 @@ function messageConnectionsDefinition(required: { dependencies: Dependencies }):
  */
 function messagePreviewDefinition(required: { dependencies: Dependencies }): OmToolDefinition {
     return { name: 'om_message_preview', capability: 'Message segment preview', description: 'Count message segments for one bound messaging connection without credentials or vendor requests. segments is null when the channel has no segment counter.',
-        effects: ['read'], policy: 'read', ownerOnly: true, revision: '1',
+        effects: ['read'], policy: 'read', sideEffects: 'none', ownerOnly: true, revision: '1',
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messagePreviewSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messagePreviewSchema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
@@ -982,7 +982,7 @@ function campaignReconciliation(required: { dependencies: Dependencies; activati
     const hint = 'Pass the operation ID returned by paused deployment or activation.';
     const schema = z.strictObject({ operationId: idSchema });
     return { name: 'om_campaign_reconcile_deployment', capability: 'Campaign deployment read-only reconciliation', description: 'Read the saved campaign hierarchy and append observations. ' + hint,
-        effects: ['read'], policy: 'read', revision: '1', inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(schema)), parse: input => parseBoundary({ schema, input: input.input }),
+        effects: ['read'], policy: 'read', sideEffects: 'external', revision: '1', inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(schema)), parse: input => parseBoundary({ schema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
             const key = schema.parse(input.input);
             const read = required.activationReadback ?? required.dependencies.activationReadback;

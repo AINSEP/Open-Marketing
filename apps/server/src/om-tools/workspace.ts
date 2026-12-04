@@ -10,7 +10,7 @@ import { routes } from '../cli/http.js';
 export function currentWorkspaceDefinitions() {
     const empty = z.strictObject({});
     return [
-        serviceDefinition({ name: 'om_workspace_current', capability: 'Workspace current', schema: empty, policy: 'read',
+        serviceDefinition({ name: 'om_workspace_current', sideEffects: 'none', capability: 'Workspace current', schema: empty, policy: 'read',
             invoke: async ({ context }) => ({ ok: true, value: context.scope }) }),
     ];
 }
@@ -18,15 +18,15 @@ export function currentWorkspaceDefinitions() {
 /** The owner routes and tools share the same scoped language binding and boot-local buffer. */
 export function workspaceSettingsDefinitions({ services }: { services: OwnerServices }) {
     return [
-        serviceDefinition({ name: 'om_workspace_language_get', capability: 'Workspace language', policy: 'read', schema: z.strictObject({}),
+        serviceDefinition({ name: 'om_workspace_language_get', sideEffects: 'none', capability: 'Workspace language', policy: 'read', schema: z.strictObject({}),
             outputSchema: workspaceLanguageSchema, invoke: async ({ context }) => languageReceipt({
                 result: await services.ownerLanguage?.read({ scope: context.scope }),
             }) }),
-        serviceDefinition({ name: 'om_workspace_language_set', capability: 'Set workspace language', policy: 'write', ownerOnly: true,
+        serviceDefinition({ name: 'om_workspace_language_set', sideEffects: 'local', capability: 'Set workspace language', policy: 'write', ownerOnly: true,
             schema: workspaceLanguageSchema, outputSchema: workspaceLanguageSchema, invoke: async ({ context, value }) => languageReceipt({
                 result: await services.ownerLanguage?.write({ scope: context.scope, locale: value.locale }),
             }) }),
-        serviceDefinition({ name: 'om_dev_events_list', capability: 'Recent local Developer events (newest 25, oldest first)', policy: 'read', schema: z.strictObject({}),
+        serviceDefinition({ name: 'om_dev_events_list', sideEffects: 'none', capability: 'Recent local Developer events (newest 25, oldest first)', policy: 'read', schema: z.strictObject({}),
             outputSchema: recentEventsSchema, invoke: async () => {
                 if (!services.recentEvents) return localFailure({ message: 'Local events unavailable' });
                 const parsed = parseBoundary({ schema: recentEventsSchema, input: services.recentEvents.recent({}) });
@@ -43,7 +43,7 @@ function languageReceipt({ result }: { result?: Outcome<Locale> }): Outcome<{ lo
 export function accountBindingDefinitions({ services }: { services: Pick<OmFeatureServices, 'accountBindings'> }) {
     if (!services.accountBindings) return [];
     return [
-        serviceDefinition({ name: 'om_account_binding_get', capability: 'Account binding lookup', policy: 'read', schema: z.strictObject({ externalAccountId: idSchema, pluginId: idSchema.optional() }),
+        serviceDefinition({ name: 'om_account_binding_get', sideEffects: 'none', capability: 'Account binding lookup', policy: 'read', schema: z.strictObject({ externalAccountId: idSchema, pluginId: idSchema.optional() }),
             invoke: ({ context, value, signal }) => services.accountBindings!.find({ context, ...value }, { signal }) }),
     ];
 }
@@ -51,7 +51,7 @@ export function accountBindingDefinitions({ services }: { services: Pick<OmFeatu
 export function workspaceListDefinitions({ services }: { services: Pick<OmFeatureServices, 'workspaces'> }) {
     if (!services.workspaces) return [];
     return [
-        serviceDefinition({ name: "om_workspaces_list", capability: "Workspace list", policy: "read", schema: pageQuerySchema,
+        serviceDefinition({ name: "om_workspaces_list", sideEffects: 'none', capability: "Workspace list", policy: "read", schema: pageQuerySchema,
             invoke: ({ context, value: query, signal }) => services.workspaces!.list({ context, query }, { signal }) }),
     ];
 }
@@ -62,9 +62,9 @@ export function workspaceListDefinitions({ services }: { services: Pick<OmFeatur
 export function ownerReadDefinitions({ services }: { services: OwnerServices }) {
     const empty = z.strictObject({});
     return [
-        serviceDefinition({ name: 'om_status', capability: 'Server status', schema: empty, policy: 'read', ownerRoute: 'status', outputSchema: routes.status.schema,
+        serviceDefinition({ name: 'om_status', sideEffects: 'none', capability: 'Server status', schema: empty, policy: 'read', ownerRoute: 'status', outputSchema: routes.status.schema,
             invoke: async () => ({ ok: true, value: { ready: true, mode: 'local' } }) }),
-        serviceDefinition({ name: 'om_studio_snapshot', capability: 'Studio snapshot', schema: empty, policy: 'read', ownerRoute: 'snapshot', outputSchema: routes.snapshot.schema,
+        serviceDefinition({ name: 'om_studio_snapshot', sideEffects: 'none', capability: 'Studio snapshot', schema: empty, policy: 'read', ownerRoute: 'snapshot', outputSchema: routes.snapshot.schema,
             invoke: ({ context }) => readStudioSnapshot({ services, context }) }),
     ];
 }
@@ -72,7 +72,7 @@ export function ownerReadDefinitions({ services }: { services: OwnerServices }) 
 export function chartProviderDefinitions(required: { chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }) {
     const query = z.strictObject({ page: z.strictObject({ cursor: chartProviderCursorSchema.optional() }).optional() });
     return [
-        serviceDefinition({ name: 'om_chart_providers_list', capability: 'Chart provider inventory. Pass page: {} for bounded pages and reuse nextCursor to continue.',
+        serviceDefinition({ name: 'om_chart_providers_list', sideEffects: 'none', capability: 'Chart provider inventory. Pass page: {} for bounded pages and reuse nextCursor to continue.',
             schema: query, policy: 'read', ownerRoute: 'chartProviders', async invoke({ context, value }) {
                 const result = await required.chartProviders?.({ context }) ?? localFailure({ message: 'Chart providers unavailable' });
                 if (!result.ok) return result;

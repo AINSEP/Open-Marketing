@@ -43,7 +43,7 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
         return result;
     }
     return { name: 'om_account_bind', capability: 'Account binding', description: 'Bind a plugin account returned by its account discovery to this workspace.',
-        effects: ['write'], policy: 'write', ownerOnly: true, revision: '1', inputSchema: toolInputSchema({ schema: inputSchema }),
+        effects: ['write'], policy: 'write', sideEffects: 'external', ownerOnly: true, revision: '1', inputSchema: toolInputSchema({ schema: inputSchema }),
         parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
         async preflight(input) {
             const tool = await discovery(input);

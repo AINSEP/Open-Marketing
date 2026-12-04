@@ -14,7 +14,7 @@ export const savedResultsToolName = 'om_measure_results';
 const reportingQuerySchema = z.strictObject({ query: campaignResultsQuerySchema });
 
 export function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
-    return serviceDefinition({ name: savedResultsToolName, capability: 'Per-campaign results', policy: 'read',
+    return serviceDefinition({ name: savedResultsToolName, sideEffects: 'none', capability: 'Per-campaign results', policy: 'read',
         schema: reportingQuerySchema, outputSchema: campaignResultsSchema,
         invoke: ({ context, value, signal }) => required.reporting.results({ context, query: value.query }, { signal }) });
 }
@@ -24,7 +24,7 @@ export function reportingDefinitions(required: { reporting?: OmFeatureServices['
     if (!service) return [];
     return [
         savedResultsDefinition({ reporting: service }),
-        { ...serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results', policy: 'write', schema: reportingQuerySchema,
+        { ...serviceDefinition({ name: 'om_measure_refresh', sideEffects: 'external', capability: 'Refresh campaign results', policy: 'write', schema: reportingQuerySchema,
             invoke: ({ context, value: { query }, signal }) => service.enqueue({ context, request: {
                 pluginId: query.pluginId, connectionId: query.connectionId, accountId: query.accountId,
                 input: { grain: 'campaign', days: query.days } } }, { signal }) }),

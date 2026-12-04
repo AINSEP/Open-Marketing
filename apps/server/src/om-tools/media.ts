@@ -14,7 +14,7 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
     if (!media) return [];
     return [
         ...mediaCatalogDefinitions({ media }),
-        serviceDefinition({ name: 'media_import_from_url', capability: 'Import image CDN URL with operationId and rights provenance; never invent rights; returns media.id after guarded import', policy: 'write',
+        serviceDefinition({ name: 'media_import_from_url', sideEffects: 'external', capability: 'Import image CDN URL with operationId and rights provenance; never invent rights; returns media.id after guarded import', policy: 'write',
             schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, operationId: idSchema, provenance: assetImportRequestSchema.shape.provenance,
                 filename: z.string().max(256).optional(), alt: z.string().max(2000).optional(), caption: z.string().max(2000).optional(), credit: z.string().max(2000).optional() }),
             invoke: async ({ context, value, signal }) => {
@@ -25,11 +25,11 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
                 const updated = await media.updateDetails({ context, assetId: imported.value.record.id, details }, { signal });
                 return updated.ok ? { ok: true, value: { media: { ...updated.value.record, sha256: updated.value.blob.sha256 }, asset: updated.value } } : updated;
             } }),
-        serviceDefinition({ name: 'om_media_import', capability: 'Import media with rights and expected digest', policy: 'write', schema: z.strictObject({ request: assetImportRequestSchema }),
+        serviceDefinition({ name: 'om_media_import', sideEffects: 'external', capability: 'Import media with rights and expected digest', policy: 'write', schema: z.strictObject({ request: assetImportRequestSchema }),
             invoke: ({ context, value, signal }) => media.importAsset({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_media_crop', capability: 'Non-destructive media placement crop', policy: 'write', schema: z.strictObject({ request: placementCropRequestSchema }),
+        serviceDefinition({ name: 'om_media_crop', sideEffects: 'local', capability: 'Non-destructive media placement crop', policy: 'write', schema: z.strictObject({ request: placementCropRequestSchema }),
             invoke: ({ context, value, signal }) => media.createCrop({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_media_record_provenance', capability: 'Append media provenance', policy: 'write', schema: z.strictObject({ link: provenanceLinkSchema }),
+        serviceDefinition({ name: 'om_media_record_provenance', sideEffects: 'local', capability: 'Append media provenance', policy: 'write', schema: z.strictObject({ link: provenanceLinkSchema }),
             invoke: async ({ context, value, signal }) => {
                 const result = await media.recordProvenance({ context, ...value }, { signal });
                 return result.ok ? { ok: true, value: { recorded: true, operationId: value.link.provenance.operationId } } : result;
@@ -50,17 +50,17 @@ function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefi
     const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional(),
         status: z.enum(['active', 'trash']).optional(), query: z.string().trim().max(200).optional() });
     return [
-        serviceDefinition({ name: 'om_media_list', capability: 'Search Library or Trash; continue with the same filters and cursor', policy: 'read',
+        serviceDefinition({ name: 'om_media_list', sideEffects: 'none', capability: 'Search Library or Trash; continue with the same filters and cursor', policy: 'read',
             schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 25, status, ...query }, signal }) =>
                 compactMediaPage({ result: await media.list({ context, query: { ...query, limit, status: status === 'trash' ? 'trashed' : 'active' } }, { signal }) }) }),
-        serviceDefinition({ name: 'om_media_update_details', capability: 'Save the title, alt text, caption and credit', policy: 'write',
+        serviceDefinition({ name: 'om_media_update_details', sideEffects: 'local', capability: 'Save the title, alt text, caption and credit', policy: 'write',
             schema: assetId.extend({ details: mediaDetailsSchema }), outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.updateDetails({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_media_trash', capability: 'Move a media asset to Trash', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
+        serviceDefinition({ name: 'om_media_trash', sideEffects: 'local', capability: 'Move a media asset to Trash', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_media_restore', capability: 'Restore a media asset to Library', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
+        serviceDefinition({ name: 'om_media_restore', sideEffects: 'local', capability: 'Restore a media asset to Library', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.restore({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_media_purge', capability: 'Delete a trashed media asset forever', policy: 'destructive', schema: assetId,
+        serviceDefinition({ name: 'om_media_purge', sideEffects: 'local', capability: 'Delete a trashed media asset forever', policy: 'destructive', schema: assetId,
             outputSchema: z.strictObject({ purged: z.literal(true) }), invoke: async ({ context, value, signal }) => {
                 const result = await media.purge({ context, ...value }, { signal });
                 return result.ok ? { ok: true, value: { purged: true } } : result;

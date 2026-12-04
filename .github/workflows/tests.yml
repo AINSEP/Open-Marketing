@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24.2.0
@@ -32,7 +34,17 @@ jobs:
         run: pnpm om:lint 2>&1 | tee lint.log
       - name: Boundaries
         if: ${{ !cancelled() }}
-        run: pnpm om:boundaries 2>&1 | tee boundaries.log
+        env:
+          OM_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$OM_PR_BASE_SHA" ]; then
+            export OM_PARITY_BASE_DIRECTORY="$RUNNER_TEMP/om-parity-base"
+            mkdir -p "$OM_PARITY_BASE_DIRECTORY"
+            for baseline in parity-baseline.json studio-tool-parity-baseline.json; do
+              git show "$OM_PR_BASE_SHA:development/$baseline" > "$OM_PARITY_BASE_DIRECTORY/$baseline"
+            done
+          fi
+          pnpm om:boundaries 2>&1 | tee boundaries.log
       - name: Typecheck
         if: ${{ !cancelled() }}
         run: pnpm om:typecheck 2>&1 | tee typecheck.log

@@ -40,7 +40,7 @@ type RefreshOperation = { kind: 'operation'; operationId: string; cardId?: strin
 type RefreshFollowUp = RefreshOperation | { kind: 'job'; jobId: string; operationId: string };
 
 /** All reporting actions share the bounded owner tool transport. */
-async function reportingCall(required: { api: StudioApiPort; call: ToolCall; signal: AbortSignal }) {
+async function reportingCall(required: { api: StudioApiPort; call: ToolCall & { name: 'om_measure_results' | 'om_measure_refresh' | 'om_jobs_get' }; signal: AbortSignal }) {
   const response = await required.api.tool?.({ call: required.call, signal: required.signal });
   if (!response) throw new Error('Reporting request unavailable');
   return response;
