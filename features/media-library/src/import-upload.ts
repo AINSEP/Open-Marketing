@@ -1,6 +1,7 @@
-import { documentContentType, rollbackUploadedMedia, tombstoneBlobIfUnreferenced, uploadMedia } from '@jini-ai/cms/media';
+import { documentContentType, rollbackUploadedMedia, tombstoneBlobIfUnreferenced, uploadMedia, uploadStagedVideo, MEDIA_MAX_UPLOAD_BYTES } from '@jini-ai/cms/media';
 import { chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssetBlobRecord, AssetBlobRepoPort, BlobStorePort as JiniBlobStorePort, MediaProvenance, MediaRecord, MediaRepoPort as JiniMediaRepoPort } from '@jini-ai/cms/media';
+import type { StagedMediaFile } from '@jini-ai/cms/media';
 import type { CallContext, CallOptions, Outcome, ObserverPort } from '@open-marketing/contracts';
 import type { Asset } from './types.js';
 import type { JiniMediaDependencies } from './ports.js';
@@ -9,8 +10,10 @@ import { createJiniBlobStore } from './blob-adapter.js';
 import { createJiniMediaAdapter } from './jini-media.js';
 import { blobSchema, checkContext, fail, recordSchema, success } from './validation.js';
 
-type Upload = { context: CallContext; deps: JiniMediaDependencies; bytes: Uint8Array; filename: string; options?: CallOptions; origin?: MediaProvenance }
-  & ({ kind: 'document'; contentType?: never } | { kind?: 'media'; contentType: string });
+type Upload = { context: CallContext; deps: JiniMediaDependencies; filename: string; options?: CallOptions;
+  origin?: MediaProvenance; alt?: string }
+  & ({ kind: 'document'; bytes: Uint8Array; contentType?: never; staged?: never }
+    | { kind?: 'media'; contentType: string } & ({ bytes: Uint8Array; staged?: never } | { staged: StagedMediaFile; bytes?: never }));
 type Attempt = { media?: MediaRecord; blob?: AssetBlobRecord };
 
 /** Delegate canonical records to Jini. Track only this attempt's new media row for upstream rollback.
@@ -25,9 +28,13 @@ export async function uploadCanonical(required: Upload, optional?: { observer?: 
   const filename = required.kind === 'document' ? required.filename.replace(/\.markdown$/i, '.md') : required.filename;
   const contentType = required.contentType ?? documentContentType({ filename });
   try {
-    const uploaded = await uploadMedia({ deps, input: { workspaceId: required.context.scope.workspaceId,
-      bytes: required.bytes.slice(), contentType, filename, kind: required.kind,
-      createdByPrincipal: principalReference(required), provenance: required.origin } }, { maxUploadBytes: chatImageMaxBytes, allowedMimeTypes: new Set([contentType]) });
+    const input = { workspaceId: required.context.scope.workspaceId, contentType, filename, alt: required.alt,
+      createdByPrincipal: principalReference(required), provenance: required.origin };
+    const limits = { maxUploadBytes: chatImageMaxBytes, maxVideoUploadBytes: MEDIA_MAX_UPLOAD_BYTES,
+      allowedMimeTypes: new Set([contentType]), signal: required.options?.signal };
+    const uploaded = required.staged
+      ? await uploadStagedVideo({ deps, input: { ...input, staged: required.staged } }, limits)
+      : await uploadMedia({ deps, input: { ...input, bytes: required.bytes, kind: required.kind } }, limits);
     const media = createJiniMediaAdapter({ scope: required.context.scope, dependencies: required.deps });
     const asset = await media.get({ context: required.context, assetId: uploaded.media.id }, required.options);
     if (!asset.ok) throw new MediaBoundaryFailure({ error: asset.error });
@@ -90,6 +97,7 @@ function createOnlyStore(required: Upload, optional?: { observer?: ObserverPort 
   return {
     get: input => store.get(input), exists: input => store.exists(input), remove: input => store.remove(input),
     putIfAbsent: input => store.putIfAbsent(input),
+    resolveStagedWriter: (input, options) => store.resolveStagedWriter?.(input, options) ?? Promise.resolve(undefined),
     async put(input) {
       const stored = await port.put({ context: required.context, input }, required.options);
       if (!stored.ok) throw new MediaBoundaryFailure({ error: stored.error });

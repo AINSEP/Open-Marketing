@@ -1,0 +1,65 @@
+import { AdminApiError } from '@jini-ai/core/admin-runtime';
+import type { MediaApiPort, MediaAsset, MediaMetadataPatch } from '@jini-ai/admin/media';
+import type { MediaDetails, MediaItem, Outcome } from '@open-marketing/contracts';
+import type { StudioApiPort } from '../../../shared/api/index.js';
+
+export type OwnerMediaApi = NonNullable<StudioApiPort['media']>;
+type ListInput = { api: OwnerMediaApi; status: MediaItem['status']; signal?: AbortSignal };
+
+function value<T>(required: { result: Outcome<T> }): T {
+  if (!required.result.ok) {
+    const { code, message, retryable } = required.result.error;
+    throw new AdminApiError({ status: retryable ? 503 : 400, message }, { code });
+  }
+  return required.result.value;
+}
+
+function adminAsset({ item }: { item: MediaItem }): MediaAsset {
+  return { ...item, publicUrl: null, sha256: '', version: 1 };
+}
+
+async function listStatus(required: ListInput): Promise<MediaItem[]> {
+  const items: MediaItem[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = value({ result: await required.api.list({ status: required.status, cursor, signal: required.signal }) });
+    items.push(...page.items);
+    cursor = page.cursor ?? undefined;
+  } while (cursor && items.length < 1001);
+  return items;
+}
+
+function metadata(required: { item: MediaItem; patch: MediaMetadataPatch }): MediaDetails {
+  const { item, patch } = required;
+  return { title: patch.title ?? item.title, alt: patch.alt ?? item.alt, caption: patch.caption ?? item.caption, credit: patch.credit ?? item.credit };
+}
+
+/** Project the current owner-scoped records for the Admin controller, including both status tabs. */
+export function createMediaAdminPort(required: { api: OwnerMediaApi; rows: Map<string, MediaItem>; trash: MediaApiPort['trash'] }): MediaApiPort {
+  const { api, rows } = required;
+  return {
+    async list(_query, options) {
+      const [active, trashed] = await Promise.all([
+        listStatus({ api, status: 'active', signal: options?.signal }),
+        listStatus({ api, status: 'trashed', signal: options?.signal }),
+      ]);
+      const items = [...active, ...trashed];
+      rows.clear();
+      for (const item of items) rows.set(item.id, item);
+      return items.map(item => adminAsset({ item }));
+    },
+    async upload({ filename, dataBase64 }, options) {
+      if (!api.upload) throw new Error('Media upload unavailable');
+      return adminAsset({ item: value({ result: await api.upload({ filename, dataBase64, alt: options?.alt, signal: options?.signal }) }) });
+    },
+    async update({ id, patch }) {
+      const item = rows.get(id);
+      if (!item) throw new Error('Media unavailable');
+      return adminAsset({ item: value({ result: await api.saveDetails({ id, details: metadata({ item, patch }) }) }) });
+    },
+    trash: required.trash,
+    async restore({ id }) { return adminAsset({ item: value({ result: await api.restore({ id }) }) }); },
+    async delete({ id }) { return value({ result: await api.purge({ id }) }); },
+    originalUrl: api.contentUrl,
+  };
+}

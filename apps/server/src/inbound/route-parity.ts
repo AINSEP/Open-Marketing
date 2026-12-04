@@ -45,9 +45,10 @@ const exempt = [
         'POST /api/runs', 'POST /api/runs/:id/surfaces', 'GET /api/frontend-sessions/stream', 'POST /api/frontend-sessions/:id/responses',
         'POST /api/frontend-sessions/mcp-ui/tool-calls', 'GET /api/agent/v1/runs/:id/context', 'POST /api/agent/v1/runs/:id/events',
         ...Object.values(modelProtocols).map(protocol => 'POST /api/agent/v1/model/:providerId' + protocol.inboundSuffix.replace('{model}', ':model'))]],
+    ['binary-ingress', 'Owner media bytes through the same canonical library', ['POST /api/media/upload']],
     ['binary-ingress', 'Scoped staging reference or cleanup of an uncommitted attachment batch', ['POST /api/attachments', 'DELETE /api/attachments']],
     ['bytes-download', 'Byte response scoped to media, chart, credential-card asset or run document', [
-        'GET /api/media/:id/content', 'GET /api/addons/v1/chart-assets/:digest/:file', 'GET /api/addons/v1/integrations/credential-asset',
+        'GET /api/media/:id/content', 'GET /api/media/:id/poster', 'GET /api/addons/v1/chart-assets/:digest/:file', 'GET /api/addons/v1/integrations/credential-asset',
         'GET /api/agent/v1/runs/:id/context/documents/:assetId', 'GET /:studioAsset']],
     ['secret-once', 'Owner enters sealed credential values; clear has its own disposition', [
         'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',

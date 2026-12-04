@@ -1,18 +1,20 @@
 /** Owner media browser routes. Authentication and origin checks run before this module. */
 import { z } from 'zod';
-import { chatImageMaxBytes, mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary, toolResultSchema } from '@open-marketing/contracts';
+import { MEDIA_MAX_UPLOAD_BYTES, decideMediaOriginalReply, inlineOriginalType } from '@jini-ai/cms/media';
+import { parseRangeHeader } from '@jini-ai/http-kit/range';
+import { addonAttachmentNameSchema, chatImageMaxBytes, mediaDetailsSchema, mediaItemSchema, mediaPageSchema, mediaStatusSchema, pageQuerySchema, idSchema, parseBoundary, toolResultSchema } from '@open-marketing/contracts';
 import type { CallContext, IdPort, MediaItem, Outcome } from '@open-marketing/contracts';
-import type { Asset, MediaLibrary } from '@open-marketing/media-library';
+import type { Asset, MediaLibrary, createJiniLibraryFiles } from '@open-marketing/media-library';
 import { localFailure } from '../composition/local-auth.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
 import type { ChatMedia } from '../composition/catalog.js';
 
-export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'restore' | 'purge'> & Partial<Pick<ChatMedia, 'readPublishedAttachment'>>;
+export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'restore' | 'purge'> & Partial<Pick<ChatMedia, 'readPublishedAttachment'> & ReturnType<typeof createJiniLibraryFiles>>;
 type MediaInput = { request: HttpRequest; context: CallContext; media: OwnerMedia; tools?: OmTools; ids?: IdPort };
 
 const listQuerySchema = z.strictObject({ limit: z.coerce.number().pipe(pageQuerySchema.shape.limit).optional(), cursor: idSchema.optional(), status: mediaStatusSchema.optional() });
-const resourcePath = /^\/api\/media\/([^/]+)\/(content|details|trash|restore|purge)$/;
+const resourcePath = /^\/api\/media\/([^/]+)\/(content|poster|details|trash|restore|purge)$/;
 
 /** Project the canonical record; storage keys and digests stay on the server. */
 export function mediaItem(required: { asset: Asset }): MediaItem {
@@ -37,8 +39,40 @@ export async function listOwnerMedia(required: MediaInput): Promise<HttpResponse
     if (!page.ok) return reply({ outcome: page });
     return reply({ outcome: { ok: true, value: mediaPageSchema.parse({ items: page.value.items.map(asset => mediaItem({ asset })), cursor: page.value.cursor }) } });
 }
+const base64Limit = 4 * Math.ceil(MEDIA_MAX_UPLOAD_BYTES / 3);
+export const libraryUploadBodyLimit = base64Limit + 32768;
+const uploadSchema = z.strictObject({ filename: addonAttachmentNameSchema,
+    alt: mediaDetailsSchema.shape.alt.optional(), dataBase64: z.string().min(4).max(base64Limit)
+        .refine(value => value.length % 4 === 0 && !/[^A-Za-z0-9+/=]/.test(value)) });
+
+/** Admin supplies base64. Admit only bounded uploads and resolve their MIME in the media port. */
+export async function uploadOwnerMedia(required: MediaInput): Promise<HttpResponse> {
+    const upload = required.media.uploadLibraryFile;
+    if (!upload) return reply({ outcome: localFailure({ message: 'Media upload unavailable' }) });
+    const body = await required.request.readBody?.({});
+    if (body && !body.ok) return reply({ outcome: body });
+    const input = parseBoundary({ schema: uploadSchema, input: body ? body.value : required.request.body });
+    if (!input.ok) return reply({ outcome: input });
+    const bytes = Buffer.from(input.value.dataBase64, 'base64');
+    if (bytes.toString('base64') !== input.value.dataBase64) {
+        return reply({ outcome: localFailure({ code: 'invalid_input', message: 'Invalid media encoding' }) });
+    }
+    return replyItem({ outcome: await upload({ context: required.context, filename: input.value.filename, alt: input.value.alt, bytes },
+        { signal: required.request.signal }) });
+}
+
+function originalReply(required: { bytes: Uint8Array; contentType: string; rangeHeader?: string }): HttpResponse {
+    const type = inlineOriginalType({ sniffed: required.contentType });
+    const result = decideMediaOriginalReply({ deps: { parseRangeHeader }, bytes: required.bytes, rangeHeader: required.rangeHeader, type });
+    return { status: result.status, headers: Object.fromEntries(result.headers.map(([name, value]) => [name.toLowerCase(), value])), contentType: type.safe, body: result.body ?? undefined };
+}
+
 /** Owner-only content. Documents are forced downloads with the immutable original name. */
-async function content(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
+async function content(required: MediaInput & { assetId: string; poster?: boolean }): Promise<HttpResponse> {
+    const { context, assetId, poster, request } = required;
+    const file = await required.media.readLibraryFile?.({ context, assetId, poster }, { signal: request.signal });
+    if (file?.ok) return originalReply({ ...file.value, rangeHeader: request.headers?.range });
+    if (poster) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Poster unavailable' }) };
     const read = required.media.readPublishedAttachment ?? required.media.readImage;
     const loaded = await read({ context: required.context, assetId: required.assetId, maxBytes: chatImageMaxBytes, includeTrashed: true }, { signal: required.request.signal });
     if (!loaded.ok) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Attachment unavailable' }) };
@@ -81,6 +115,7 @@ export async function ownerMediaResource(required: MediaInput): Promise<HttpResp
     const options = { signal: required.request.signal };
     switch (required.request.method + ' ' + match[2]) {
         case mediaActions.content: return content({ ...required, assetId: id.value });
+        case mediaActions.poster: return content({ ...required, assetId: id.value, poster: true });
         case mediaActions.details: return saveDetails({ ...required, assetId: id.value });
         case mediaActions.trash: return trash({ ...required, assetId: id.value });
         case mediaActions.restore: return replyItem({ outcome: await required.media.restore(input, options) });
@@ -94,6 +129,7 @@ function decodeSegment(required: { segment: string }): string {
 
 export const mediaActions = {
     content: 'GET content',
+    poster: 'GET poster',
     details: 'POST details',
     trash: 'POST trash',
     restore: 'POST restore',

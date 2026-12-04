@@ -164,21 +164,38 @@ export function createWatchMode(required: {
     input.surface?.prepare?.();
     await fill(input);
     const asset = assetSchema.safeParse(input.call.input);
-    if (asset.success && live(input) && onView(input)) await point({ handle: 'media-open-' + agentHandleSegment({ value: asset.data.assetId }) });
+    const preview = asset.success && mediaCard({ id: asset.data.assetId })?.querySelector('[data-jini-part="media.preview"]');
+    const handle = preview ? preview.getAttribute('data-agent-element') : undefined;
+    if (handle && live(input) && onView(input)) await point({ handle });
     return await until(input, { ready: () => matches(input), attempts: 5 }) ? 'ready' : 'unsent';
+  }
+  function mediaCard({ id }: { id: string }): HTMLElement | undefined {
+    return [...root.querySelectorAll<HTMLElement>('[data-jini-part="media.card"][data-media-id]')]
+      .find(card => card.dataset.mediaId === id && !card.closest('[hidden]'));
+  }
+  async function submitControl(input: Sequence): Promise<HTMLButtonElement | undefined> {
+    if (input.call.name === 'om_brand_save_draft') {
+      const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-watch-submit="brand"]:not(:disabled)')].filter(button => !button.closest('[hidden]'));
+      return buttons.length === 1 ? buttons[0] : undefined;
+    }
+    const card = mediaCard({ id: assetSchema.parse(input.call.input).assetId });
+    const trigger = card?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+    const menuId = trigger?.getAttribute('aria-controls');
+    if (!trigger || !menuId || trigger.disabled) return;
+    const item = () => doc.getElementById(menuId)?.querySelector<HTMLButtonElement>('[data-om-media-action="trash"]:not(:disabled)');
+    if (!item()) trigger.click();
+    if (await until(input, { ready: () => Boolean(item()) })) return item() ?? undefined;
   }
   async function submit(input: Sequence): Promise<string> {
     const run = required.currentRun();
     const watchToken = required.bindToken();
     if (!run?.frontendSessionId || !watchToken || !await until(input, { ready: () => matches(input) })) return 'unsent';
-    const elements = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-watch-submit]'));
-    const target = input.call.name === 'om_brand_save_draft' ? 'brand' : assetSchema.parse(input.call.input).assetId;
-    const buttons = elements.filter(element => element.dataset.watchSubmit === target && !element.closest('[hidden]') && !element.matches(':disabled'));
-    if (buttons.length !== 1) return 'unsent';
+    const button = await submitControl(input);
+    if (!button || button.closest('[hidden]') || !matches(input)) return 'unsent';
     const permit: NonNullable<Sequence['permit']> = { continuation: { runId: run.runId, frontendSessionId: run.frontendSessionId, watchToken } };
     input.permit = permit;
-    buttons[0].click();
-    if (!permit.task) return 'unsent';
+    button.click();
+    if (!await until(input, { ready: () => Boolean(permit.task) })) return 'unsent';
     await permit.task;
     return 'submitted';
   }
@@ -256,11 +273,12 @@ export function createWatchMode(required: {
     execute, stop, end, background() { offer?.({ accepted: true }); },
     resume() { if (snapshot.status === 'Watch paused') update({ status: 'Working on screen' }); },
     watched({ name }: { name: string }) { return sequence?.call.name === name; },
-    submit(input: { name: string; value: ToolCall['input']; work(required: { operationId: string; continuation: Continuation }): Promise<void> }): void {
+    submit(input: { name: string; value: ToolCall['input']; work(required: { operationId: string; continuation: Continuation }): Promise<void> }): boolean {
       const { permit, call } = sequence ?? {};
-      if (!sequence || !call || !permit || permit.task || !live(sequence)) return;
-      if (call.name !== input.name || !sameWatchInput({ left: input.value, right: call.input })) return;
+      if (!sequence || !call || !permit || permit.task || !live(sequence)) return false;
+      if (call.name !== input.name || !sameWatchInput({ left: input.value, right: call.input })) return false;
       permit.task = input.work({ operationId: call.operationId, continuation: permit.continuation });
+      return true;
     },
     decided({ operationId, status }: { operationId: string; status: Status }) {
       if (sequence?.call.operationId === operationId) stop({ status });

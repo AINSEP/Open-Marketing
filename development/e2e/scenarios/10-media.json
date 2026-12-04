@@ -1,7 +1,7 @@
 {
   "id": "10",
-  "why": "A fixture upload produces one persisted media item that Studio and chat can both find.",
-  "guards": "A fixture upload produces one persisted media item that Studio and chat can both find.",
+  "why": "Owner uploads an image and an MP4, plays the video in the Media lightbox, and finds both persisted assets from chat.",
+  "guards": "Owner uploads an image and an MP4, plays the video in the Media lightbox, and finds both persisted assets from chat.",
   "surfaces": [
     "web",
     "desktop"
@@ -19,15 +19,50 @@
     {
       "do": "upload",
       "target": {
-        "handle": "media-upload"
+        "handle": "media-upload-file"
       },
       "name": "e2e-logo.png"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Upload media"
+      }
     },
     {
       "do": "visible",
       "target": {
         "role": "button",
-        "name": "View e2e-logo"
+        "name": "View \"e2e-logo\" larger"
+      }
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "Search media"
+      },
+      "value": "no matching fixture"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "No media found",
+        "within": "[role=\"tabpanel\"]:not([hidden])"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Clear search"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "button",
+        "name": "View \"e2e-logo\" larger"
       }
     },
     {
@@ -37,19 +72,64 @@
       "do": "visible",
       "target": {
         "role": "button",
-        "name": "View e2e-logo"
+        "name": "View \"e2e-logo\" larger"
       }
     },
     {
       "do": "decodeImage",
       "target": {
-        "within": "[data-agent-media-preview]",
+        "within": "[role=\"tabpanel\"]:not([hidden]) [data-jini-part=\"media.preview\"]",
         "css": "img"
       }
     },
     {
+      "do": "upload",
+      "target": {
+        "handle": "media-upload-file"
+      },
+      "name": "e2e-video.mp4",
+      "fixture": "e2e-video.mp4"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Upload media"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "e2e-video"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "View \"e2e-video\" larger"
+      }
+    },
+    {
+      "do": "playVideo",
+      "target": {
+        "within": "[data-jini-part=\"media.lightbox\"][open]",
+        "css": "video"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "handle": "media-lightbox-close"
+      }
+    },
+    {
       "do": "prompt",
-      "text": "Find my uploaded e2e-logo image in Media. Just look it up."
+      "text": "Find my uploaded e2e-logo image and e2e-video MP4 in Media. Just look them up."
     }
   ],
   "modelTurns": [
@@ -68,8 +148,23 @@
       ]
     },
     {
+      "after": "om_media_list",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_list",
+            "operationId": "e2e-10-video",
+            "input": {
+              "query": "e2e-video"
+            }
+          }
+        }
+      ]
+    },
+    {
       "text": [
-        "I found the uploaded e2e-logo."
+        "I found the uploaded e2e-logo image and e2e-video MP4."
       ],
       "after": "om_media_list"
     }
@@ -83,10 +178,30 @@
             "items": [
               {
                 "record": {
+                  "kind": "image",
                   "originalFilename": "e2e-logo.png"
                 },
                 "blob": {
                   "sha256": "{{imageDigest}}"
+                }
+              }
+            ]
+          }
+        },
+        "name": "om_media_list",
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "record": {
+                  "kind": "video",
+                  "originalFilename": "e2e-video.mp4"
                 }
               }
             ]
@@ -101,6 +216,14 @@
     "db": [
       {
         "sql": "SELECT COUNT(*) AS count FROM server_media_record WHERE kind='media' AND json_extract(payload,'$.originalFilename')='e2e-logo.png'",
+        "rows": [
+          {
+            "count": 1
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS count FROM server_media_record WHERE kind='media' AND json_extract(payload,'$.originalFilename')='e2e-video.mp4' AND json_extract(payload,'$.source.contentType')='video/mp4'",
         "rows": [
           {
             "count": 1

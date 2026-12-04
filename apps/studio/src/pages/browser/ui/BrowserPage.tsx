@@ -68,7 +68,7 @@ function SitesCard(props: { page: BrowserPageModel }) {
     <p>{t("Sites not listed here are allowed.")}</p>
     <form className="om-browser-row" onSubmit={siteForm.onSubmit}>
       <label>{t("Site address")}<input type="url" required placeholder="https://example.com" data-agent-element="browser-site-url" value={siteForm.url} onChange={siteForm.onUrl} /></label>
-      <label>{t("Rule")}<Select aria-label={t("Rule")} agentHandle="browser-site-mode" value={siteForm.mode} onChange={selectChange({ change: siteForm.onMode })} options={siteForm.options} disabled={busy} t={t} /></label>
+      <label>{t("Rule")}<Select aria-label={t("Rule")} agentHandle="browser-site-mode" value={siteForm.mode} onChange={selectChange({ change: siteForm.onMode })} options={siteForm.options} disabled={busy} translate={t} /></label>
       <button type="submit" className="primary-button" data-agent-element="browser-site-add" disabled={busy}>{t("Add rule")}</button>
     </form>
     {sites.length === 0 ? <p>{t("No site rules yet.")}</p> : <ul className="om-browser-list">{sites.map(renderSite)}</ul>}
@@ -91,7 +91,7 @@ function BackendCard(props: { page: BrowserPageModel }) {
   return <section className="settings-card" aria-label={t("Browser backend")}>
     <h2>{t("Browser backend")}</h2>
     <form className="om-browser-form" onSubmit={backendForm.onSubmit}>
-      <label>{t("Backend")}<Select aria-label={t("Backend")} agentHandle="browser-backend" value={backendForm.picked} onChange={selectChange({ change: backendForm.onPick })} options={backendForm.options} disabled={busy} t={t} /></label>
+      <label>{t("Backend")}<Select aria-label={t("Backend")} agentHandle="browser-backend" value={backendForm.picked} onChange={selectChange({ change: backendForm.onPick })} options={backendForm.options} disabled={busy} translate={t} /></label>
       {backendForm.fields.map(renderField)}
       <button type="submit" className="primary-button" data-agent-element="browser-backend-save" disabled={busy || backendForm.formLoading}>{t("Save browser settings")}</button>
     </form>

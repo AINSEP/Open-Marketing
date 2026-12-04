@@ -1,5 +1,5 @@
 import type { AppError, CallContext, Outcome, ObserverPort } from '@open-marketing/contracts';
-import { MediaConflictError, MediaNotFoundError, MediaValidationError, TransformValidationError } from '@jini-ai/cms/media';
+import { MediaConflictError, MediaNotFoundError, MediaValidationError, MediaUploadSizeError, TransformValidationError } from '@jini-ai/cms/media';
 import { MediaImportValidationError } from '@jini-ai/cms/media/import';
 import { fail } from './validation.js';
 
@@ -23,6 +23,7 @@ function dependencyFailure<T>(required: { error: unknown }): Outcome<T> {
   if (required.error instanceof MediaBoundaryFailure) return { ok: false, error: required.error.error };
   if (required.error instanceof MediaNotFoundError) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
   if (required.error instanceof MediaConflictError) return fail({ code: 'conflict', message: 'Canonical media conflict' });
+  if (required.error instanceof MediaUploadSizeError) return fail({ code: 'limit_exceeded', message: required.error.message });
   if (isValidationFailure(required)) return fail({ code: 'invalid_input', message: 'Invalid media operation' });
   return fail({ code: 'unavailable', message: 'Media dependency failed; reconcile before retrying' });
 }

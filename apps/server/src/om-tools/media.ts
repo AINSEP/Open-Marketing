@@ -40,7 +40,7 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
 const mediaPreview = z.string().max(64);
 const mediaCatalogItemSchema = z.strictObject({
     record: z.strictObject({ id: idSchema, workspaceId: idSchema, status: mediaStatusSchema, title: mediaPreview,
-        originalFilename: mediaPreview.nullable(), alt: mediaPreview, caption: mediaPreview }),
+        originalFilename: mediaPreview.nullable(), alt: mediaPreview, caption: mediaPreview, kind: z.enum(['image', 'video', 'audio', 'document', 'other']) }),
     blob: z.strictObject({ sha256: digestSchema }),
 });
 const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(25), cursor: idSchema.nullable() });
@@ -50,7 +50,7 @@ function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefi
     const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional(),
         status: z.enum(['active', 'trash']).optional(), query: z.string().trim().max(200).optional() });
     return [
-        serviceDefinition({ name: 'om_media_list', capability: 'Search Library or Trash; continue with the same filters and cursor', policy: 'read',
+        serviceDefinition({ name: 'om_media_list', capability: 'Find images and videos in Library or Trash by query; continue with the same filters and cursor', policy: 'read',
             schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 25, status, ...query }, signal }) =>
                 compactMediaPage({ result: await media.list({ context, query: { ...query, limit, status: status === 'trash' ? 'trashed' : 'active' } }, { signal }) }) }),
         serviceDefinition({ name: 'om_media_update_details', capability: 'Save the title, alt text, caption and credit', policy: 'write',
@@ -72,6 +72,12 @@ function mediaReceipt({ result }: { result: Outcome<Asset> }): Outcome<unknown> 
     return result.ok ? { ok: true, value: mediaItem({ asset: result.value }) } : result;
 }
 
+function mediaKind({ record }: Pick<Asset, 'record'>): z.infer<typeof mediaCatalogItemSchema>['record']['kind'] {
+    if (record.kind === 'document') return 'document';
+    const [type] = (record.source.contentType ?? '').split('/', 1);
+    return type === 'image' || type === 'video' || type === 'audio' ? type : 'other';
+}
+
 /** Keep IDs and digests exact. A short page still continues after the last emitted ID. */
 function compactMediaPage({ result }: { result: Outcome<AssetPage> }): Outcome<unknown> {
     if (!result.ok) return result;
@@ -79,7 +85,7 @@ function compactMediaPage({ result }: { result: Outcome<AssetPage> }): Outcome<u
     let bytes = 0;
     for (const { record, blob } of result.value.items) {
         const item = { record: { id: record.id, workspaceId: record.workspaceId, status: record.status, title: record.title.slice(0, 64),
-            originalFilename: record.originalFilename?.slice(0, 64) ?? null, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64) },
+            originalFilename: record.originalFilename?.slice(0, 64) ?? null, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64), kind: mediaKind({ record }) },
             blob: { sha256: blob.sha256 } };
         bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
         if (bytes > 60000) return { ok: true, value: { items, cursor: items.at(-1)!.record.id } };
