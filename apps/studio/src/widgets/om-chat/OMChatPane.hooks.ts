@@ -1,8 +1,9 @@
 import { useT, type I18nContextValue } from '@jini-ai/ui';
 import { agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
+import type { ChatAttachment } from '@jini-ai/chat';
 import type { ChatPermissionsPort, ExtEventRendererRegistry } from '@jini-ai/chat/react';
 import type { DockSettingsMenuSection } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import type { SelectedAgentPluginTrayProps } from '@jini-ai/admin/shell/components/AssistantDock/SelectedAgentPluginTray';
@@ -20,17 +21,18 @@ import type { StudioChartHost, ChartProviderRegistry } from '../../features/char
 import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
-import { queuedMessageSelector, useDockDraft } from './dock-draft.hooks.js';
+import { useDockDraft } from './dock-draft.hooks.js';
 import type { ChatDisplay } from '../../shared/ui/chat-display.js';
 import { useDockDialogs, useDockFab, useWatchControls } from './dock-chrome.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
-import { savedMessages, useDockRegistry, useStudioChatPane } from './dock-transcript.hooks.js';
+import { savedMessages, useDockRegistry, useStudioChatPane, type StudioChatBinding } from './dock-transcript.hooks.js';
 
-export { savedMessages, slotIdentity, StudioChatSession } from './dock-transcript.hooks.js';
+export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
 export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 
 export interface OMChatPaneModel {
   readonly mountPane: boolean;
+  readonly binding: StudioChatBinding;
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
   readonly panelRef: RefObject<HTMLElement | null>; readonly fab: ReturnType<typeof useDockFab>;
@@ -73,11 +75,25 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const fab = useDockFab({ panelRef, open: required.open, storage: required.storage, onToggle: draft.toggle });
   const tokenPaste = useTokenPaste({ session: required.session, panelRef });
   // Jini passes the same upload refs to startRun. A queue move retains those refs until acceptance.
-  const quota = useMemo(() => ({ count: 0, images: 0, refs: new WeakSet<object>() }),
+  const quota = useMemo(() => ({ count: 0, images: 0, refs: new WeakSet<ChatAttachment>() }),
     [required.session, state.transcriptVersion]);
   useLayoutEffect(() => required.session.bindConversationPane({ canSwitch: () => required.open && quota.count === 0 && !draft.hasInput() }),
     [required.session, required.open, quota, draft.hasInput]);
   const [overLimit, setOverLimit] = useState<{ quota: typeof quota; message: string } | null>(null);
+  const releaseAttachments = useCallback(({ attachments }: { attachments: readonly ChatAttachment[] | undefined }) => {
+    for (const attachment of attachments ?? []) {
+      if (!quota.refs.delete(attachment)) continue;
+      quota.count--;
+      quota.images -= Number(attachment.kind === 'image');
+    }
+  }, [quota]);
+  const binding: StudioChatBinding = {
+    session: required.session,
+    releaseQueuedAttachments(input) {
+      releaseAttachments(input);
+      setOverLimit(null);
+    },
+  };
   const attachmentApi = required.api.attachments;
   const uploader = useMemo(() => {
     if (!attachmentApi) return null;
@@ -107,15 +123,11 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       ...localized,
       async startRun(input, handlers) {
         const receipt = await localized.startRun(input, handlers);
-        for (const attachment of input.attachments ?? []) {
-          if (!quota.refs.delete(attachment)) continue;
-          quota.count--;
-          quota.images -= Number(attachment.kind === 'image');
-        }
+        releaseAttachments({ attachments: input.attachments });
         return receipt;
       },
     };
-  }, [required.session, quota]);
+  }, [required.session, releaseAttachments]);
   const upload: NonNullable<ChatPaneProps['uploadAttachments']> = async (files, options) => {
     if (!uploader) return [];
     setOverLimit(null);
@@ -156,20 +168,13 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       uploader.cleanupAttempted.delete(batchId);
     }
   };
-  // Jini 0.6.23 has no host removal callback. Retire these selectors when the quota seam ships.
+  // Jini's composer has no host removal callback. Queued messages use the pane's cancellation action.
   const click = (event: MouseEvent<HTMLElement>): void => {
     const target = event.target as Element;
     const chip = target.closest('[data-testid="composer-attachment-tray"] .jini-attachment-remove')?.closest<HTMLElement>('[data-attachment-kind]');
-    const queued = target.closest('.jini-chat-pane__queued-cancel')?.closest(queuedMessageSelector);
     if (chip) {
       quota.count--;
       quota.images -= Number(chip.dataset.attachmentKind === 'image');
-      setOverLimit(null);
-    }
-    if (queued) {
-      const chips = Array.from(queued.querySelectorAll('.jini-message-attachment-chip'));
-      quota.count -= chips.length;
-      quota.images -= chips.filter(item => chatUploadKind({ name: item.textContent ?? '' }) === 'media').length;
       setOverLimit(null);
     }
     // A restored Jini chip has no in-memory File. Use the saved message's scoped document ID.
@@ -250,7 +255,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   };
-  return { mountPane: required.open || opened, keys, tokenPaste, state, busy, pane, nativeBrowser: runtime.nativeBrowser, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, menuSections: display.menu, selectedPlugins, selectedPluginHandles, removePlugin,
+  return { mountPane: required.open || opened, binding, keys, tokenPaste, state, busy, pane, nativeBrowser: runtime.nativeBrowser, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, menuSections: display.menu, selectedPlugins, selectedPluginHandles, removePlugin,
     title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || t('Open Marketing assistant'),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
