@@ -1,23 +1,27 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps, RefObject } from 'react';
-import { SETTINGS_DIALOG_DICTIONARIES, useI18n, useT, type I18nContextValue } from '@jini-ai/ui';
+import type { ComponentProps, KeyboardEvent, RefObject } from 'react';
+import { SETTINGS_DIALOG_DICTIONARIES, useI18n, type I18nContextValue } from '@jini-ai/ui';
 import { useChatSettingsDialog, useFabPosition } from '@jini-ai/chat/react';
 import { FAB_EDGE_MARGIN } from '@jini-ai/admin/shell/components/ChatFab/ChatFab.hooks';
-import { useTaxonomyRowMenu } from '@jini-ai/admin/screens/taxonomy/TaxonomyRowMenu.hooks';
 import type { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { createChatI18nAdapter, t as translateDock } from '@jini-ai/admin/shell/components/AssistantDock/assistant-dock-i18n';
 import { watchPreferenceSchema } from '@open-marketing/contracts';
 import type { DockSettingsMenuSection } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { ChatDisplayStorage } from '../../shared/ui/chat-display.js';
+import { omChatDictionaries } from './om-chat-i18n.js';
 
 type Fab = ComponentProps<typeof ChatFab>;
 const storageKey = 'om.chat-fab.v1';
 const sizePx = 56;
 
-export function dockText({ key, t, locale }: I18nContextValue & { key: string }) {
+export function dockText({ key, t, locale }: Pick<I18nContextValue, 'locale' | 't'> & { key: string }) {
   const localized = t(key);
   return localized === key ? translateDock({ key, locale, hostDictionary: {} }) : localized;
+}
+
+export function translateAssistantLabel({ key, locale }: { key: string; locale: string }) {
+  return translateDock({ key, locale, hostDictionary: omChatDictionaries });
 }
 
 /** Keep Studio's product copy and use Jini's dictionaries for package-owned chat controls. */
@@ -82,20 +86,6 @@ export function useDockFab({ panelRef, open, storage, onToggle }: {
   return { open, onToggle, ref, useFab, positionStorageKey: storageKey, avoidBottomPx: 0, avoidRightPx: clearance,
     agentHandle: 'chat-dock-toggle', label: i18n.locale === 'en' ? 'assistant' : i18n.t('Assistant'), locale: i18n.locale } satisfies Fab;
 }
-
-/** Keep Escape menu-first even when focus is on the expanded gear trigger. */
-export const useDockGearMenu: typeof useTaxonomyRowMenu = input => {
-  const menu = useTaxonomyRowMenu(input);
-  const onTriggerKeyDown: typeof menu.onTriggerKeyDown = event => {
-    if (menu.open && event.key === 'Escape') {
-      event.preventDefault();
-      menu.onTriggerClick();
-      return;
-    }
-    menu.onTriggerKeyDown(event);
-  };
-  return { ...menu, onTriggerKeyDown };
-};
 
 /** Only one modal owns focus at a time. Return from Keys to its launcher in Settings. */
 export function useDockDialogs({ open, panelRef, setupRequest }: { open: boolean; panelRef: RefObject<HTMLElement | null>; setupRequest?: number }) {
@@ -166,9 +156,10 @@ export function navigationText(required: { state: ChatState; t: I18nContextValue
 }
 
 export function useWatchControls({ watch }: { watch?: WatchMode }) {
-  const t = useT();
+  const i18n = useI18n();
+  const { t } = i18n;
   const snapshot = useWatchState({ watch });
-  const labels = { auto: t('Auto'), watch: t('Prefer watch'), background: t('Prefer background') };
+  const labels = { auto: dockText({ ...i18n, key: 'Auto' }), watch: t('Prefer watch'), background: t('Prefer background') };
   const section: DockSettingsMenuSection | undefined = watch && {
     key: 'work-mode', label: t('Assistant work mode'),
     items: watchPreferenceSchema.options.map(value => ({
@@ -177,4 +168,17 @@ export function useWatchControls({ watch }: { watch?: WatchMode }) {
     })),
   };
   return { status: snapshot.status, destination: snapshot.destination, section, resume: watch?.resume, background: watch?.background };
+}
+
+/** Keep Jini's arrow navigation continuous past its unavailable agent-plugin section. */
+export function skipUnavailableSettings(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  const menu = (event.target as Element).closest('.jini-dock-settings-menu');
+  const rows = Array.from(menu?.querySelectorAll<HTMLElement>('button[role=menuitem], button[role=menuitemcheckbox], input[role=menuitemradio]:checked') ?? []);
+  const step = event.key === 'ArrowDown' ? 1 : -1;
+  const index = rows.indexOf(event.target as HTMLElement);
+  if (index < 0 || !rows[index + step]?.closest('[aria-labelledby="dock-settings-agent-plugins"]')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  rows[index + 2 * step]?.focus();
 }
