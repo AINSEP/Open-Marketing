@@ -3,7 +3,7 @@ name: amazon-ses
 description: Check SES account/domain status and use the host-integrated Jini provider for approved recipient delivery.
 ---
 
-Use OM server tools account_status and domain_identity_status after connection/admission. R2 adds a Jini mail provider for server composition; it does not add an assistant send tool. Never bypass missing server wiring with raw AWS calls.
+Use OM server tools account_status and domain_identity_status with a saved connection. R2 adds a Jini mail provider for server composition; it does not add an assistant send tool. Never bypass missing server wiring with raw AWS calls.
 IAM user access keys and region go into the server credential card, never chat/tool arguments; no root/SMTP keys. Sending additionally requires ses:SendEmail on the configured domain identity. Account setup, DNS and regional production access are manual.
 Quota, sandbox, plan and DKIM status are observations, never spend authority or consent. Keep tracking off.
 For an integrated send, freeze approved recipients/content and use the ONE policy/outbox. The required authority callback must recheck current marketing consent, suppression/erasure, grant/caps and paid-send authority at dispatch while holding the subject lane. Never impersonate the owner for service-worker accounting.

@@ -282,7 +282,8 @@ async function oauthPluginStatus(required: { dependencies: IntegrationDependenci
     const oauthRegistered = required.dependencies.oauthProviders.has(pluginId);
     for (const card of manifest.value.credentialCards) credentialCards.push(await cardWithIcon({ ...required, manifest: manifest.value,
         card: { ...card, actionSupported: credentialCardAction({ card, oauthRegistered }) } }));
-    return parseBoundary({ schema: credentialPluginStatusSchema, input: { ...status.value, credentialCards,
+    const { credentialSetupUrl } = manifest.value;
+    return parseBoundary({ schema: credentialPluginStatusSchema, input: { ...status.value, credentialCards, ...(credentialSetupUrl ? { credentialSetupUrl } : {}),
         connections: page.value.items.map(summary => summaryDto({ summary })), connectionsCursor: page.value.cursor } });
 }
 

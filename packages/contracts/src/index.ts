@@ -19,7 +19,7 @@ export { addonKindSchema, addonSummarySchema, addonListRequestSchema, addonListS
 export { chartProviderCursorSchema, chartProviderPageSchema } from './addons/index.js';
 export type { AddonKind, AddonSummary, AddonListRequest, AddonList, SetAddonEnabled, UninstallAddon, AddonUninstallReceipt, AddonUpload, InstallAddon, AddonToolSource, IntegrationSummary, IntegrationList, ConnectIntegrationToken, DisconnectIntegration, ChartProviderDescriptor, ChartProviderList } from "./addons/index.js";
 export { oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema } from "./addons/index.js";
-export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema } from "./addons/index.js";
+export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema, credentialSetupUrlSchema } from "./addons/index.js";
 export type { PluginSecretQuery, PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard } from "./addons/index.js";
 export { pluginToolSchema, definePluginTools } from "./addons/index.js";
 export type { PluginTool, PluginToolInvocation, PluginToolsFactory } from "./addons/index.js";
@@ -84,4 +84,5 @@ export { addonPackageFilesSchema, addonPackageFilesQuerySchema } from "./addons/
 export type { AddonPackageFiles } from "./addons/index.js";
 
 export { browserRefSchema, browserTabIdSchema, browserMandatorySchema, browserCapabilitiesSchema, browserTabSchema, browserTabsRequestSchema, browserConditionSchema, browserLookRequestSchema, browserElementSchema, browserSnapshotSchema, browserActionSchema, browserCommitSchema, browserActReceiptSchema, browserHandoffRequestSchema, browserRefusalSchema, browserRefusal, browserDriverSettingFieldSchema, browserDriverDescriptorSchema, browserManifestExtensionSchema, browserSiteModeWireSchema, browserOwnerStateSchema, browserBackendListSchema, browserBackendFormSchema } from "./browser/index.js";
+export type { BrowserCredentialElement } from "./browser/index.js";
 export type { BrowserCapabilities, BrowserTab, BrowserTabsRequest, BrowserTabsResult, BrowserCondition, BrowserLookRequest, BrowserElement, BrowserSnapshot, BrowserLookResult, BrowserAction, BrowserCommit, BrowserActReceipt, BrowserHandoffRequest, BrowserHandoffState, BrowserDriver, BrowserRefusal, BrowserDriverSettingField, BrowserDriverDescriptor, BrowserManifestExtension, BrowserOwnerState, BrowserBackendList, BrowserBackendForm } from "./browser/index.js";

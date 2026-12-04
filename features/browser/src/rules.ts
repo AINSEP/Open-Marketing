@@ -1,5 +1,5 @@
 import { findFieldReadRefusal, normalizeAgentLabel } from "@jini-ai/agentic/core";
-import { redactSecretsWithCounts } from "@jini-ai/core/redaction";
+import { redactSecrets, redactSecretsWithCounts } from "@jini-ai/core/redaction";
 import type { BrowserAction, BrowserCapabilities, BrowserElement, CallContext } from "@open-marketing/contracts";
 import type { BrowserSettings } from "./schemas.js";
 
@@ -8,7 +8,7 @@ export type CommitClass = "none" | "commit" | "pay";
 export type BrowserTool = "tabs" | "look" | "act" | "commit" | "handoff";
 
 /** English commit verbs; over-matching only costs a card. Locale lists are a Jini ask (classifyTerminalAction). */
-const commitWords = /\b(post|publish|share|send|submit|upload|schedule|go live|delete|remove|subscribe|confirm|tweet|reply)\b/i;
+const commitWords = /\b(post|publish|share|send|submit|upload|schedule|go live|delete|remove|subscribe|confirm|tweet|reply|create|generate (?:a |new )?(?:key|token|secret|credential))\b/i;
 const payWords = /\b(pay|buy|purchase|checkout|check out|place order|order now)\b/i;
 
 /** http(s) origin of a URL, or null for anything else (about:blank, data:, junk). */
@@ -121,7 +121,8 @@ export function maskOutline(required: { outline: string; fields: readonly Browse
 
 /** Page-authored label bounded for the model (control/bidi stripped, whitespace collapsed). */
 export function pageLabel(required: { raw: string }): string {
-  return maskCards({ text: normalizeAgentLabel({ raw: required.raw }, { maxLength: 512 }).text }).text;
+  const redacted = redactSecrets({ input: required.raw }, { redactPii: false });
+  return maskCards({ text: normalizeAgentLabel({ raw: redacted }, { maxLength: 512 }).text }).text;
 }
 
 /** The commit card shows `label`; it must name what will actually be activated: the element's accessible name,

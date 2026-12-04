@@ -199,10 +199,13 @@ export const cardSchema = z.strictObject({
 /** Host-bound public card metadata; icon digests verify corruption only. */
 export const credentialCardSchema = cardSchema.safeExtend({ pluginId: idSchema, actionSupported: z.boolean(), iconDigest: digestSchema.optional() });
 export type CredentialCard = z.infer<typeof credentialCardSchema>;
+/** An optional official portal or setup guide. Credential names and labels stay on the cards. */
+export const credentialSetupUrlSchema = httpsUrl;
 /** Secret-free integration status and host-bound cards. */
 export const credentialPluginStatusSchema = z.strictObject({
  configured: z.boolean(), clientId: z.string().min(1).max(2048).optional(), guidance: text.optional(),
- credentialCards: z.array(credentialCardSchema).max(32), connections: z.array(integrationSummarySchema).max(100),
+ credentialCards: z.array(credentialCardSchema).max(32), credentialSetupUrl: credentialSetupUrlSchema.optional(),
+ connections: z.array(integrationSummarySchema).max(100),
  connectionsCursor: idSchema.nullable(),
 });
 

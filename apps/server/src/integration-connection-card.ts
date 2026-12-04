@@ -1,4 +1,4 @@
-/** Human-only connection ingress; model input is public metadata, never credential values. */
+/** Secure connection card and shared sealed save. Model inputs contain public metadata only. */
 import { z } from 'zod';
 import { defineSecretCardTool } from '@jini-ai/ui/mcp-ui/secret-card';
 import type { SecretCardField, SecretCardForm } from '@jini-ai/ui/mcp-ui/secret-card';
@@ -38,7 +38,7 @@ export function connectionCardForm(required: { card: CredentialCard }): SecretCa
 }
 
 /** Existing sealed-store use cases own validation, audit and persistence; no provider call here. */
-async function saveConnection(required: { dependencies: Pick<Dependencies, 'addons' | 'ids'> & { integrations: Omit<Dependencies['integrations'], 'setPluginSecret'> & Partial<Pick<Integrations, 'setPluginSecret'>> }; context: CallContext; card: CredentialCard; values: Readonly<Record<string, unknown>>; signal: AbortSignal }): Promise<Saved> {
+export async function saveConnection(required: { dependencies: Pick<Dependencies, 'addons' | 'ids'> & { integrations: Omit<Dependencies['integrations'], 'setPluginSecret'> & Partial<Pick<Integrations, 'setPluginSecret'>> }; context: CallContext; card: CredentialCard; values: Readonly<Record<string, unknown>>; signal: AbortSignal }): Promise<Saved> {
     const { dependencies, context, card, signal } = required;
     const answered = Object.fromEntries(Object.entries(required.values).filter(([, value]) => value !== undefined && value !== ''));
     const values = credentialConnectionValues({ card, values: answered });

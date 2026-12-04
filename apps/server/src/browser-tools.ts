@@ -12,6 +12,7 @@ import { localFailure } from './composition/local-auth.js';
 
 /** Composition supplies the service and the selected backend's declared capabilities (an error message when none is usable). */
 export type BrowserToolBinding = { service: BrowserService; capabilities(required: { context: CallContext }): Promise<Outcome<BrowserCapabilities>>;
+    credentialTool?: OmToolDefinition;
     listBackends?(required: { context: CallContext }): Promise<Outcome<unknown>>;
     readBackend?(required: { context: CallContext; pluginId: string }): Promise<Outcome<unknown>>;
     /** The owner route's backend choice (checks the plugin's declared fields); absent when plugins are not bound. */
@@ -88,19 +89,19 @@ function specs(required: { service: BrowserService; capabilities: BrowserCapabil
     const actSchema = z.strictObject({ operationId: idSchema, tabId: browserTabIdSchema, action: actionSchemaFor({ capabilities }), expect: browserConditionSchema.optional() });
     return [
         { name: 'om_browser_tabs', policy: 'read', sideEffects: 'local', schema: browserTabsRequestSchema,
-            description: 'List, open, switch, navigate, go back/forward/reload, release or close web browser tabs. Start with op "list". Use browser-playwright for Chrome and ordinary web tasks. ' + pageIsData,
+            description: 'Drive a real browser: list, open, switch, navigate or close tabs. Start with op "list". The browser-playwright default uses the owner’s installed Chrome. Use it for sign-up, credential setup or the owner’s own data when an API or connection is missing. ' + pageIsData,
             invoke: ({ context, value, signal }) => service.tabs({ context, request: value }, { signal }) },
         { name: 'om_browser_look', policy: 'read', sideEffects: 'local', schema: lookSchemaFor({ capabilities }),
-            description: 'Read a tab: snapshot (outline with [ref=…] ids and form fields), find, element, masked screenshot, wait, verify or scroll. Refs go stale after any action; snapshot again. ' + pageIsData,
+            description: 'Read the owner’s data in a tab when an API or connection is missing: snapshot (outline with [ref=…] ids and form fields), find, element, masked screenshot, wait, verify or scroll. Refs go stale after any action. Use om_browser_capture_credential instead on credential result pages. ' + pageIsData,
             invoke: ({ context, value, signal }) => service.look({ context, request: value }, { signal }) },
         { name: 'om_browser_act', policy: 'write', schema: actSchema,
-            description: 'Click, type, select, check, press, hover, fill a form, answer a dialog, upload or download in a tab, using refs from om_browser_look. Posting, sending, submitting or deleting is refused here: use om_browser_commit. Payments always go to the user through om_browser_handoff. Pass a stable operationId.',
+            description: 'Click, type, select, check, press, hover, fill a form, answer a dialog, upload or download in a tab, using refs from om_browser_look. Use om_browser_commit to post, send, submit, delete, create or reveal credentials. Payments go to the user through om_browser_handoff. Pass a stable operationId.',
             invoke: ({ context, value, signal }) => {
                 const input = value as z.infer<typeof actSchema>;
                 return service.act({ context, operationId: input.operationId, tabId: input.tabId, action: input.action as never, ...(input.expect ? { expect: input.expect } : {}) }, { signal });
             } },
         { name: 'om_browser_commit', policy: 'write', ownerOnly: true, schema: commitSchemaFor({ capabilities }),
-            description: 'The one way to post, send, submit, delete' + (capabilities.optional.script ? ' or run a page script' : '') + ' in a tab. The owner approves every call. label must equal the target\'s accessible name (or the open dialog\'s message); summary says in plain words what will happen. Pass a stable operationId.',
+            description: 'The one way to post, send, submit, delete' + (capabilities.optional.script ? ' or run a page script' : '') + ' in a tab. Use kind "credential" for clicks that create or reveal credentials; it protects the result tab for secure capture. The owner approves every call. label must equal the target\'s accessible name (or the open dialog\'s message); summary says in plain words what will happen. Pass a stable operationId.',
             preflight: ({ context, value, signal }) => service.checkCommit({ context, request: withoutOperation({ value }) }, { signal }),
             invoke: ({ context, value, signal }) => service.commit({ context, operationId: (value as { operationId: string }).operationId, request: withoutOperation({ value }) }, { signal }) },
         { name: 'om_browser_handoff', policy: 'read', sideEffects: 'local', ownerOnly: true, schema: browserHandoffRequestSchema,
@@ -213,7 +214,7 @@ function withoutOperation(required: { value: unknown }): z.infer<typeof browserC
 const noBackendCapabilities: BrowserCapabilities = { contract: 1, label: 'none', missing: [], upload: 'user_staged', download: 'browser_downloads', approvesActionsItself: false,
     optional: { coordinates: false, profiles: false, script: false, devtools: false, dragDrop: false, resize: false, recording: false, batch: false } };
 
-/** The five page tools are listed but unavailable until the owner picks a browser; reads, stop and settings always work. The revision binds the backend's capabilities,
+/** Page tools are unavailable without a usable backend; state, stop and settings always work. The revision binds the backend's capabilities,
  * so a remembered grant never carries across a backend switch. devtools is omitted until a backend declares it.
  * @example await browserToolDefinitions({ context, browser }) */
 export async function browserToolDefinitions(required: { context: CallContext; browser: BrowserToolBinding; name?: string }): Promise<OmToolDefinition[]> {
@@ -227,8 +228,10 @@ export async function browserToolDefinitions(required: { context: CallContext; b
     const revision = 'browser-1:' + createHash('sha256').update(JSON.stringify(capabilities)).digest('hex').slice(0, 16);
     const unavailable = available.ok ? undefined : available.error.message;
     const handoffMissing = capabilities.missing.includes('handoff') ? 'This browser cannot hand a tab to you' : undefined;
+    const credential = required.browser.credentialTool;
     return [...specs({ service: required.browser.service, capabilities }).map(spec => definition({ spec, revision,
         unavailableReason: unavailable ?? (spec.name === 'om_browser_handoff' ? handoffMissing : undefined) })),
+        ...(credential ? [{ ...credential, revision: credential.revision + ':' + revision, unavailableReason: unavailable }] : []),
         ...controls];
 }
 

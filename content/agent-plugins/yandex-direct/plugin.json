@@ -1,8 +1,9 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "yandex-direct", "version": "0.1.0", "license": "Apache-2.0",
-  "description": "Yandex Direct reads, reports and grouped DRAFT deployment backend; disabled until host integration and admission.",
+  "description": "Yandex Direct reads, reports and grouped DRAFT deployment backend.",
   "extensions": { "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://yandex.com/dev/id/doc/en/concepts/ya-oauth-intro",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "92e5fa5876935d12ccfce482b8fb40472d9f9199268caa974015429aeb319883"},
       "credentialCards": [
         {

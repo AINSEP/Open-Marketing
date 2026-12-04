@@ -2,9 +2,10 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "apple-search-ads",
   "version": "0.1.0",
-  "description": "Apple Ads ad-account and campaign reads and PAUSED install deployment; disabled fixture implementation.",
+  "description": "Apple Ads ad-account and campaign reads and PAUSED install deployment; production readiness requires verification.",
   "license": "Apache-2.0",
   "extensions": { "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://developer.apple.com/documentation/apple-ads-platform-api/access-overview",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "64cdba77cba9365f60b93acd1109042465333ec9aceddda4e390d1c1307b4452"},
       "credentialCards": [
         {

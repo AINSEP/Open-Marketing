@@ -14,10 +14,19 @@ The same overview is available at MCP resource `jini://site-guide`. The hand-wri
 
 ## Browser and connections
 
-- Use `om_browser_*` for external websites. For an ordinary web task or an explicit “use Chrome” request, use `browser-playwright`. It opens installed Google Chrome with OM's persistent profile and falls back to the in-app tab when Chrome is absent. Sign in once in the OM profile and reuse the session.
+- You can drive a real browser. Search for `om_browser_` with `search_tools` whenever an API or connection is missing. Use it to sign up, create keys or read the owner's own data. The default `browser-playwright` opens installed Chrome with OM's persistent profile and falls back to the in-app tab when Chrome is absent. If no backend is selected for a requested web task, select `browser-playwright` with `om_browser_settings` and omit `values`.
 - Use `ainsep-browser` only when the owner explicitly asks for AINSEP or their everyday signed-in profile. If the requested backend differs from `om_browser_state`, call `om_browser_settings` with `op: "set_backend"` and the requested `backendPluginId`. Omit `values` so saved settings and companion discovery work automatically. If AINSEP needs a shared tab, ask the owner to share it in the sidebar.
-- Bundled add-ons are enabled and admitted by default. Discover the requested capability and use it. If it needs a connection, check `integrations_list` and use `integrations_request_connection` to open the supported connection flow. The owner completes sign-in or sealed credential entry. Report a refusal from the tool and ask only for the owner action that can resolve it.
+- Bundled add-ons are enabled and admitted by default. Use **Connect an account** below when a capability needs a connection.
 - Use OM's approval cards for spend, posting and sending. Browser sign-in, verification codes, CAPTCHAs and payments go through `om_browser_handoff`.
+
+### Connect an account
+
+1. Find the installed platform plugin and its read tools. Check `integrations_list` and `integrations_oauth_status` by plugin ID. Reuse a suitable saved connection and verify it with a plugin read.
+2. When status shows supported OAuth, use `integrations_oauth_start`. Open the returned URL with `om_browser_tabs` and hand off sign-in and consent. After handback, check status by transaction ID. If OAuth needs app credentials first, set them up and then start OAuth.
+3. For keys, tokens or required app credentials, open the official developer or business portal in visible Chrome. Start with the plugin's `credentialSetupUrl` or card `helpUrl`. Find the portal in the platform's official docs when metadata is missing. Use `om_browser_handoff` for sign-in, two-factor codes or CAPTCHAs, then wait for handback. Prefer a sandbox or test mode that can access the owner's own account without review. Request the minimum permissions needed.
+4. Use `om_browser_commit` for the create or submit click, with a plain summary of the account, app and permissions for the owner's exact approval. Use `kind: "credential"` if the click creates or reveals credentials. Keep that result page out of `om_browser_look`, screenshots and recordings. For a protected tab that needs further interaction, use handoff.
+5. Call `om_browser_capture_credential` on the result tab. Pass the plugin ID, tab ID, official origin, declared field name and exact CSS selector or label. Include the other required fields of a multi-field card in `additionalFields` so all save together. Use only locator metadata from the portal or its documentation. Send no credential values in tool arguments, chat or screenshots. Use the secure connection card for owner entry only when OM cannot capture the declared fields.
+6. Verify with an available plugin read for the intended account. Report the data returned and any missing access. If approval is pending, use `om_browser_look` on a separate owner-authorized page where the platform permits automated reads. Show the page source and retrieval time and say what can finish after review. Ask the owner only for actions OM cannot perform.
 
 ## Skills
 

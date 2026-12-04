@@ -6,7 +6,7 @@ import type { OpenCdpRelay } from "./relay.js";
 
 /** One agent-visible tab: refs from the latest snapshot are `<generation>.<playwright ref>`; any action bumps the generation. */
 export type TabState = { tabId: string; page: Page; generation: number; refs: Map<string, { role: string; name: string }>;
-  dialog?: Dialog; controller: "agent" | "user"; released: boolean };
+  dialog?: Dialog; controller: "agent" | "user"; released: boolean; protected?: true };
 type Download = { name: string; bytes: number; state: string };
 type BrowserSession = { context: BrowserContext; close: () => Promise<void>; cancel: () => void | Promise<void>; resume: () => void };
 export type Live = BrowserSession & { tabs: Map<string, TabState>; downloads: { count: number; last?: Download }; windowsOpened: { count: number }; active?: string };
@@ -24,6 +24,14 @@ export function createConnection(required: { openCdpRelay: OpenCdpRelay; profile
     if (existing) return existing;
     const tab: TabState = { tabId: "t" + nextTab++, page: input.page, generation: 1, refs: new Map(), controller: "agent", released: false };
     input.live.tabs.set(tab.tabId, tab);
+    input.page.on("popup", page => {
+      if (tab.protected) register({ live: input.live, page }).protected = true;
+    });
+    input.page.on("framenavigated", frame => {
+      if (frame !== input.page.mainFrame()) return;
+      tab.generation += 1;
+      tab.refs.clear();
+    });
     // beforeunload is decided by the desktop (it always leaves the page); anything else waits for the agent or the user.
     input.page.on("dialog", dialog => { if (dialog.type() === "beforeunload") void dialog.accept().catch(() => undefined); else tab.dialog = dialog; });
     input.page.on("close", () => { input.live.tabs.delete(tab.tabId); });

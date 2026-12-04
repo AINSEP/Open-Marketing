@@ -1,8 +1,9 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "snapchat-ads", "version": "0.1.0", "license": "Apache-2.0",
-  "description": "Snapchat reads, PAUSED traffic hierarchy with readback, and server-only offline SIGN_UP conversions; wiring pending, disabled until admission.",
+  "description": "Snapchat reads, PAUSED traffic hierarchy with readback, and server-only offline SIGN_UP conversions.",
   "extensions": { "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://developers.snap.com/marketing-api/Ads-API/quick-start",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "1e00c68629bf6137c28be0e19c939865e62853a3c3c3cdb3324a97b71fb3f632"},
       "credentialCards": [
         {

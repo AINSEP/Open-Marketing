@@ -20,7 +20,8 @@ export type BrowserState = { readonly settings: BrowserSettings; readonly tabs: 
 type TabState = { backendId: string; origin: string | null; sensitive: ReadonlySet<string>; controller: "agent" | "user"; dialog?: { message: string; fromCommit: boolean } };
 type Session = { settings: BrowserSettings; driver: BrowserDriver; backendId: string };
 type Target = Session & { tabId: string; tab: TabState };
-type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition };
+type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true };
+type CaptureInput = Parameters<NonNullable<BrowserDriver["captureCredential"]>>[0] & { context: CallContext };
 
 function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
 const noBackend: Outcome<never> = { ok: false, error: { code: "unavailable", message: "browser.no_backend: pick a browser in Settings → Browser", retryable: false } };
@@ -104,7 +105,11 @@ export function createBrowserService(required: BrowserServiceDeps) {
   }
 
   function elementView(input: { element: BrowserElement }): BrowserElementView {
-    return { ...input.element, name: pageLabel({ raw: input.element.name }), secret: isSecretField({ element: input.element }) };
+    const { fieldId, fieldName, name, ...element } = input.element;
+    return { ...element, name: pageLabel({ raw: name }),
+      ...(fieldId === undefined ? {} : { fieldId: pageLabel({ raw: fieldId }) }),
+      ...(fieldName === undefined ? {} : { fieldName: pageLabel({ raw: fieldName }) }),
+      secret: isSecretField({ element: input.element }) };
   }
 
   function snapshotView(input: { target: Target; result: Extract<BrowserLookResult, { op: "snapshot" }> }): Outcome<BrowserLookView> {
@@ -115,8 +120,9 @@ export function createBrowserService(required: BrowserServiceDeps) {
     input.target.tab.origin = origin;
     input.target.tab.sensitive = new Set(sensitiveRefs({ fields: snapshot.fields }));
     const masked = maskOutline({ outline: snapshot.outline, fields: snapshot.fields });
-    return ok({ value: { op: "snapshot", snapshotId: snapshot.snapshotId, url: snapshot.url, title: untrusted({ origin: from, text: snapshot.title }, { maxLength: 512 }),
-      outline: untrusted({ origin: from, text: masked.outline }, { maxLength: 40960 }), text: snapshot.text === undefined ? undefined : untrusted({ origin: from, text: snapshot.text }),
+    return ok({ value: { op: "snapshot", snapshotId: snapshot.snapshotId, url: untrusted({ origin: from, text: snapshot.url }, { maxLength: 2048 }).text, title: untrusted({ origin: from, text: snapshot.title }, { maxLength: 512 }),
+      outline: untrusted({ origin: from, text: masked.outline }, { maxLength: 40960 }),
+      ...(snapshot.text === undefined ? {} : { text: untrusted({ origin: from, text: snapshot.text }) }),
       fields: snapshot.fields.map(element => elementView({ element })), frames: snapshot.frames, truncated: snapshot.truncated } });
   }
 
@@ -145,6 +151,31 @@ export function createBrowserService(required: BrowserServiceDeps) {
       const request = input.request.op === "screenshot" ? { ...input.request, mask: [...new Set([...input.request.mask, ...opened.value.tab.sensitive])].slice(0, 64) } : input.request;
       const result = await opened.value.driver.look(request, call);
       return result.ok ? lookView({ context: input.context, target: opened.value, result: result.value }, call) : result;
+    } }, options);
+  }
+
+  async function captureTarget(input: Pick<CaptureInput, "context" | "tabId" | "origin">, options: CallOptions): Promise<Outcome<Target>> {
+    if (input.context.principal.kind === "service") return browserRefusal({ reason: "attended_only" });
+    const opened = await openTarget({ ...input, write: true }, options);
+    if (!opened.ok) return opened;
+    if (!opened.value.driver.captureCredential) return browserRefusal({ reason: "unsupported" });
+    if (!siteAllows({ access: siteAccess({ settings: opened.value.settings, origin: input.origin }), write: true })) return browserRefusal({ reason: "site_blocked" });
+    return opened;
+  }
+
+  /** Check browser authority without reading any page element before approval. */
+  function checkCredentialCapture(input: Pick<CaptureInput, "context" | "tabId" | "origin">, options?: CallOptions): Promise<Outcome<void>> {
+    return guarded({ work: async call => {
+      const opened = await captureTarget(input, call);
+      return opened.ok ? ok({ value: undefined }) : opened;
+    } }, options);
+  }
+
+  /** Host-only capture under the same Stop, site, and tab ownership checks as browser writes. */
+  function captureCredential({ context, ...request }: CaptureInput, options?: CallOptions): Promise<Outcome<void>> {
+    return guarded({ work: async call => {
+      const opened = await captureTarget({ context, ...request }, call);
+      return opened.ok ? opened.value.driver.captureCredential!(request, call) : opened;
     } }, options);
   }
 
@@ -230,7 +261,7 @@ export function createBrowserService(required: BrowserServiceDeps) {
     const references = ["site:" + (input.target.tab.origin ?? "unknown"), "browser:" + (input.fromCommit ? "commit" : "act"), "action:" + input.action.kind];
     const intent = await required.audit.record({ context: input.context, operationId: input.operationId, phase: "intent", digest, references }, options);
     if (!intent.ok) return intent;
-    const sent = await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value }, options);
+    const sent = await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value, protectResult: input.protectResult }, options);
     const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
     await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
       references: [...references, "receipt:" + (receipt.ok ? receipt.value.status : receipt.error.code)] }, options);
@@ -277,6 +308,9 @@ export function createBrowserService(required: BrowserServiceDeps) {
     if (input.context.principal.kind === "service") return browserRefusal({ reason: "attended_only" });
     const opened = await openTarget({ context: input.context, tabId: input.request.tabId, write: true }, options);
     if (!opened.ok) return opened;
+    const protectedResult = input.request.kind === "credential";
+    if (protectedResult && !opened.value.driver.captureCredential) return browserRefusal({ reason: "unsupported" });
+    if (protectedResult && (input.request.action.kind !== "click" || input.request.expect)) return browserRefusal({ reason: "commit_required", detail: "credential creation needs a click without a page read" });
     const checked = await verifyCommit({ target: opened.value, request: input.request }, options);
     if (!checked.ok) return checked;
     return checked.value === "pay" ? browserRefusal({ reason: "needs_user", detail: "payments are completed by the user" }) : ok({ value: { target: opened.value, commitClass: checked.value } });
@@ -296,7 +330,8 @@ export function createBrowserService(required: BrowserServiceDeps) {
       const checked = await openCommit(input, call);
       if (!checked.ok) return checked;
       const { request } = input;
-      return dispatch({ context: input.context, operationId: input.operationId, tabId: request.tabId, action: request.action, expect: request.expect, target: checked.value.target, fromCommit: true }, call);
+      return dispatch({ context: input.context, operationId: input.operationId, tabId: request.tabId, action: request.action, expect: request.expect,
+        target: checked.value.target, fromCommit: true, ...(request.kind === "credential" ? { protectResult: true } : {}) }, call);
     } }, options);
   }
 
@@ -369,7 +404,7 @@ export function createBrowserService(required: BrowserServiceDeps) {
     tabs.clear();
   }
 
-  return { tabs: tabsOp, look, act, checkCommit, commit, handoff, stopAll, resume, setSite, state, dispose };
+  return { tabs: tabsOp, look, act, checkCommit, commit, checkCredentialCapture, captureCredential, handoff, stopAll, resume, setSite, state, dispose };
 }
 
 export type BrowserService = ReturnType<typeof createBrowserService>;

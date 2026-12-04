@@ -103,7 +103,7 @@ export type BrowserAction = z.infer<typeof browserActionSchema>;
  * label must equal the target's accessible name, or the open dialog's message for a dialog action (preflight). */
 export const browserCommitSchema = z.strictObject({ tabId,
   action: z.discriminatedUnion("kind", [browserActionSchema.options[0], browserActionSchema.options[4], browserActionSchema.options[7], browserActionSchema.options[13]]),
-  kind: z.enum(["post", "send", "submit", "delete", "script"]), label: z.string().min(1).max(160), summary: z.string().min(1).max(500),
+  kind: z.enum(["post", "send", "submit", "delete", "script", "credential"]), label: z.string().min(1).max(160), summary: z.string().min(1).max(500),
   expect: browserConditionSchema.optional() });
 export type BrowserCommit = z.infer<typeof browserCommitSchema>;
 
@@ -126,13 +126,18 @@ export const browserHandoffRequestSchema = z.discriminatedUnion("op", [
 export type BrowserHandoffRequest = z.infer<typeof browserHandoffRequestSchema>;
 export type BrowserHandoffState = { readonly tabId: string; readonly state: "agent" | "waiting_for_user" | "resumed" };
 
+export type BrowserCredentialElement = { selector: string; label?: never } | { label: string; selector?: never };
+
 /** Mechanical driver; all policy lives in features/browser. Never throws: failures are Outcome errors. Construction is inert. */
 export interface BrowserDriver {
   capabilities(required: Record<string, never>): BrowserCapabilities;
   tabs(required: BrowserTabsRequest, optional?: CallOptions): Promise<Outcome<BrowserTabsResult>>;
   look(required: BrowserLookRequest, optional?: CallOptions): Promise<Outcome<BrowserLookResult>>;
   /** localFiles: resolved by the core for host_files backends (one path per upload file, same order). */
-  act(required: { tabId: string; action: BrowserAction; localFiles?: readonly string[] }, optional?: CallOptions): Promise<Outcome<BrowserActReceipt>>;
+  act(required: { tabId: string; action: BrowserAction; localFiles?: readonly string[]; protectResult?: true }, optional?: CallOptions): Promise<Outcome<BrowserActReceipt>>;
+  /** Optional host-only read. The sink runs only after all elements resolve on the expected main document. */
+  captureCredential?(required: { tabId: string; origin: string; elements: readonly BrowserCredentialElement[];
+    seal(required: { values: readonly string[] }, optional?: CallOptions): Promise<Outcome<void>> }, optional?: CallOptions): Promise<Outcome<void>>;
   handoff(required: BrowserHandoffRequest, optional?: CallOptions): Promise<Outcome<BrowserHandoffState>>;
   /** Abort in-flight calls and drop all refs; tabs stay open. */
   stop(required: Record<string, never>): Promise<Outcome<void>>;

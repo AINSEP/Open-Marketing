@@ -1,5 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { parseAgentPluginManifest } from '@jini-ai/agent-plugins/lifecycle';
 import { expect, it } from 'vitest';
+import { hostOverlaySchema, projectHostManifest } from '../src/composition/agent-plugin-overlay.js';
+import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
 
 const bundledRoot = new URL('../../../content/agent-plugins/', import.meta.url);
 const topicPlugins = ['seo', 'email-lifecycle'];
@@ -14,8 +18,28 @@ it('describes the Playbook enabled default in its main skill', () => {
   expect(read({ path: 'om-playbook/skills/om-playbook/SKILL.md' })).toContain('This package is enabled by default.');
 });
 
-const localPlugins = readdirSync(bundledRoot, { withFileTypes: true }).filter(entry => entry.isDirectory())
-  .map(entry => entry.name).filter(name => existsSync(new URL(name + '/plugin.json', bundledRoot)));
+const bundledDirectories = readdirSync(bundledRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+const localPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/plugin.json', bundledRoot)));
+const registryPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/package-source.json', bundledRoot)));
+const resolveRegistry = createRequire(import.meta.url).resolve;
+
+function readBundledManifest({ name }: { name: string }): string {
+  if (localPlugins.includes(name)) return read({ path: name + '/plugin.json' });
+  const { registryPackage } = JSON.parse(read({ path: name + '/package-source.json' }));
+  return readFileSync(resolveRegistry(registryPackage), 'utf8');
+}
+
+it.each([...localPlugins, ...registryPlugins])('validates the bundled %s manifest and credential declarations', name => {
+  const raw = readBundledManifest({ name });
+  const manifest = JSON.parse(raw);
+  const portable = parseAgentPluginManifest({ value: manifest }, { identityNamespace: 'io.github.ainsep.openmarketing' });
+  expect(portable.ok).toBe(true);
+  const overlay = new URL('../../../content/agent-plugin-overlays/' + name + '.json', import.meta.url);
+  const projected = existsSync(overlay)
+    ? JSON.stringify(projectHostManifest({ manifest, overlay: hostOverlaySchema.parse(JSON.parse(readFileSync(overlay, 'utf8'))) }))
+    : raw;
+  expect(parseCredentialCardManifest({ raw: projected, pluginId: name }).ok).toBe(true);
+});
 
 function expectAdmitted(required: { name: string; declaration: { admitted: boolean; capabilities?: Record<string, unknown> } }) {
   expect(required.declaration.admitted).toBe(true);

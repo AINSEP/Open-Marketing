@@ -41,7 +41,7 @@ const topicTools: Record<z.infer<typeof topicId>, readonly string[]> = {
     safety: ['om_safety_status', 'om_halt_account', 'om_allowance_get', 'om_approvals_list', 'om_approvals_get'],
     settings: ['om_assistant_settings_get', 'om_assistant_settings_set', 'om_allowance_get', 'om_allowance_set', 'om_workspace_language_get', 'om_workspace_language_set', 'om_dev_events_list', 'page.navigate', 'page.find_elements', 'page.select_option', 'page.click', 'page.fill'],
     'build-agent-plugin': ['addons_install', 'addons_set_enabled'],
-    browser: ['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings'],
+    browser: ['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_capture_credential', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings'],
     marketplace: ['addons_list', 'addons_install'],
     activity: ['om_leads_list', 'om_leads_get', 'om_leads_history', 'om_leads_set_stage', 'om_alerts_list', 'om_alerts_acknowledge'],
     conversations: ['om_conversations_list', 'om_conversations_get', 'om_conversations_create', 'om_conversations_open', 'om_conversation_rename', 'om_conversations_delete'],
