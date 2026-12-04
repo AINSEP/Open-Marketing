@@ -1,5 +1,4 @@
 import { UiKitProvider } from "@jini-ai/ui/react-kit";
-import type { KitSecretInputProps, UiKit } from "@jini-ai/ui/react-kit";
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
@@ -8,7 +7,8 @@ import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/in
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
-import { useOperationReview, useShell, useStudioSecretInput, useStudioSecretReveal } from "./Shell.hooks.js";
+import { useOperationReview, useShell } from "./Shell.hooks.js";
+import { createStudioUiKit } from "../../shared/ui/studio-ui-kit.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { Events } from "./Events.js";
 import { AppearancePicker } from "./AppearancePicker.js";
@@ -19,26 +19,13 @@ import { ApprovalCard } from '../../features/approve/index.js';
 import { MeasurePage } from "../../pages/measure/index.js";
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from "../../pages/sections/index.js";
 
-const studioUiKit = {
-  components: { SecretInput: StudioSecretInput },
-  hooks: { useOverlayContainer: () => null, useSecretReveal: useStudioSecretReveal },
-} satisfies UiKit;
-
-function StudioSecretInput(props: KitSecretInputProps) {
-  const { input, label, reveal, toggleAttrs } = useStudioSecretInput(props);
-  return <span>
-    <input aria-label={label} autoComplete="new-password" {...input} type={reveal.inputType} />
-    <button {...toggleAttrs} type="button" disabled={input.disabled} aria-label={reveal.toggleLabel} aria-pressed={reveal.revealed} onClick={reveal.toggle}>{reveal.toggleLabel}</button>
-  </span>;
-}
-
 /** One operator application: feature rail, central canvas, global docked assistant. */
 export function Shell(props: ShellProps) {
   const t = useT();
   const shell = useShell(props);
   const review = useOperationReview(props);
   useStudioTooltips();
-  return <UiKitProvider kit={studioUiKit}><div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
+  return <UiKitProvider kit={createStudioUiKit({ doc: props.doc })}><div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
     <TooltipLayer />
     <a className="skip-link" href="#workspace-canvas">{t('Skip to workspace canvas')}</a>
     <Sidebar shell={shell} />

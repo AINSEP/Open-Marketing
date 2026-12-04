@@ -4,8 +4,9 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { buildFormSurface } from '@jini-ai/ui/mcp-ui/surfaces';
 import { executePageCapability } from '@jini-ai/agentic';
-import { chatDisplayActionHandle } from '@open-marketing/contracts';
-import { bindPageActions, checkedFrontendFrame, createStudioPageDriver } from '../src/features/chat-run/index.js';
+import { chatDisplayActionHandle, chatWatchPreferenceHandle } from '@open-marketing/contracts';
+import { bindPageActions, checkedFrontendFrame, createStudioPageDriver, createWatchMode } from '../src/features/chat-run/index.js';
+import type { WatchMode } from '../src/features/chat-run/index.js';
 import { createChatDisplay } from '../src/shared/ui/chat-display.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -22,11 +23,11 @@ const publicPage = '<section data-agent-page="preferences">'
   + '<button data-agent-element="counter" data-agent-role="button">Preview</button><output aria-label="Preview state">0</output>'
   + '</section>';
 
-function page() {
+function page(optional: { watchMode?(): WatchMode | undefined } = {}) {
   const host = testRuntime();
   const moved: string[] = [];
   const scrolled: { id: string; options: ScrollIntoViewOptions }[] = [];
-  let run: { runId: string; frontendSessionId: string; expiresAt: number } | null = { runId: 'run-1', frontendSessionId: 'frontend-1', expiresAt: 2000 };
+  let run: { runId: string; frontendSessionId?: string; expiresAt: number } | null = { runId: 'run-1', frontendSessionId: 'frontend-1', expiresAt: 2000 };
   const { container } = render(createElement('main', { dangerouslySetInnerHTML: { __html: publicPage } }));
   const root = container.querySelector('main')!;
   const output = screen.getByLabelText('Preview state');
@@ -36,7 +37,8 @@ function page() {
     dom: { root, pages: { preferences: { label: 'Preferences', navigate: () => { moved.push('preferences'); } } } },
     browser: { reducedMotion: () => true, scroll: ({ element, options }) => { scrolled.push({ id: element.id, options }); },
       timers: host.runtime.timers, highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 120 },
-    runtime: host.runtime, currentRun: () => run, chatDisplay, localWriteHandles: new Set(['draft', 'filter', 'counter', 'secret', 'shared', 'approval-card-one', 'approve', 'chat', 'surface']),
+    runtime: host.runtime, currentRun: () => run, chatDisplay, watchMode: optional.watchMode,
+    localWriteHandles: new Set(['draft', 'filter', 'counter', 'secret', 'shared', 'approval-card-one', 'approve', 'chat', 'surface']),
   });
   return { ...binding, host, root, output, moved, scrolled, current: () => run,
     bind({ next }: { next: typeof run }) { run = next; }, draft: screen.getByRole<HTMLInputElement>('textbox', { name: 'Local draft' }) };
@@ -71,6 +73,39 @@ it('admits the exact typed display action only while a live dock is available', 
     await expect(setDisplay({ text })).rejects.toThrow('Chat display is unavailable');
     f.bind({ next: null }); await expect(setDisplay({ text })).rejects.toThrow(noRun);
   } finally { f.dispose(); }
+});
+
+it('saves only the three Watch preferences through page.fill in a live bound dock', async () => {
+  let watch: WatchMode | undefined;
+  const f = page({ watchMode: () => watch });
+  const storage = new Map<string, string>();
+  const dock = document.createElement('aside');
+  dock.id = 'om-chat';
+  f.root.append(dock);
+  watch = createWatchMode({ root: f.root, runtime: f.host.runtime, page: f, currentRun: f.current, bindToken: () => 'fixture',
+    storage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => { storage.set(key, value); } } });
+  const setWatch = ({ text }: { text: string }) => executePageCapability({
+    driver: f.driver, capabilityId: 'page.fill', input: { handle: chatWatchPreferenceHandle, text },
+  });
+  try {
+    for (const text of ['watch', 'background', 'auto', 'background']) {
+      await expect(setWatch({ text })).resolves.toMatchObject({ filled: chatWatchPreferenceHandle, after: { value: text } });
+      expect(watch.getSnapshot().preference).toBe(text);
+      expect(storage.get('om.watch.preference')).toBe(text);
+    }
+    await expect(setWatch({ text: 'always' })).rejects.toThrow();
+    dock.hidden = true;
+    await expect(setWatch({ text: 'watch' })).rejects.toThrow('Assistant work mode is unavailable');
+    dock.hidden = false;
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true');
+    f.root.append(modal);
+    await expect(setWatch({ text: 'watch' })).rejects.toThrow('Assistant work mode is unavailable');
+    modal.remove();
+    f.bind({ next: { runId: 'headless', expiresAt: 2000 } });
+    await expect(setWatch({ text: 'watch' })).rejects.toThrow(noRun);
+    expect(storage.get('om.watch.preference')).toBe('background');
+  } finally { watch.dispose(); f.dispose(); }
 });
 
 it('describes the exact accessible label and state of a public draft field', async () => {

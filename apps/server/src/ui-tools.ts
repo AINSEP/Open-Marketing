@@ -6,7 +6,7 @@ import { createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jin
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, idSchema, parseBoundary, surfaceAcknowledgementSchema, toolDescriptorSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, idSchema, parseBoundary, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { localFailure } from './composition/local-auth.js';
@@ -123,7 +123,7 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 return checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId ?? '' });
             } }),
         ...PAGE_CAPABILITIES.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
-            description: capability.description + (capability.id === 'page.fill' ? ` In an open Studio chat, handle ${chatDisplayActionHandle} sets device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean).` : ''),
+            description: capability.description + (capability.id === 'page.fill' ? ` In an open Studio chat, handle ${chatDisplayActionHandle} sets device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean). Handle ${chatWatchPreferenceHandle} saves the device-local assistant work mode for subsequent turns. Pass text as one of ${watchPreferenceSchema.options.join(', ')}. The returned field value confirms the saved preference.` : ''),
             revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || capability.id === 'page.highlight' || capability.id === 'page.scroll_to' ? 'local' : 'none',
             inputSchema: toolDescriptorSchema.shape.inputSchema.parse(capability.inputSchema),
             unavailableReason: !required.frontend ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
@@ -141,5 +141,8 @@ function checkedPageInput(required: { capability: (typeof PAGE_CAPABILITIES)[num
     const parsed = parseBoundary({ schema: z.record(z.string(), boundedJsonSchema), input: required.input });
     if (!parsed.ok) return parsed;
     const error = findCapabilityInputError({ capability: required.capability, input: parsed.value });
-    return error ? localFailure({ code: 'invalid_input', message: error }) : parsed;
+    if (error) return localFailure({ code: 'invalid_input', message: error });
+    if (required.capability.id === 'page.fill' && parsed.value.handle === chatWatchPreferenceHandle && !watchPreferenceSchema.safeParse(parsed.value.text).success)
+        return localFailure({ code: 'invalid_input', message: 'Invalid assistant work mode' });
+    return parsed;
 }

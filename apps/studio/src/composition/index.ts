@@ -57,7 +57,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
       const session = createChatSession({ api, runtime, observer: required.observer, navigate: input => navigation.apply({ input: input.action }),
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
-      const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay }) : undefined;
+      const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay, watchMode: () => watch }) : undefined;
       if (page && required.frontend) watch = createWatchMode({ root: required.frontend.root, runtime, page,
         currentRun: session.currentRun, bindToken: () => bridge?.bindToken(), storage: required.appearance?.storage ?? undefined });
       const unsubscribeWatch = session.subscribe({ listener: () => {
@@ -94,13 +94,14 @@ export function createStudioApp(required: StudioAppDependencies) {
  * routes are published explicitly and every business mutation uses the catalog.
  */
 function studioPageBinding(required: { frontend: NonNullable<StudioAppDependencies['frontend']>; runtime: StudioRuntime; chatDisplay: ChatDisplay;
+  watchMode: NonNullable<Parameters<typeof createStudioPageDriver>[0]['watchMode']>;
   currentRun: Parameters<typeof createStudioPageDriver>[0]['currentRun'] }): ReturnType<typeof createStudioPageDriver> {
   const frontend = required.frontend;
   return createStudioPageDriver({ dom: { root: frontend.root, pages: Object.fromEntries(Object.entries(ROUTES).map(([page, route]) =>
     [page, { label: route.label, navigate: () => frontend.navigate({ page: page as StudioNavigationTarget }) }])) },
     browser: { reducedMotion: frontend.reducedMotion, scroll: frontend.scroll, timers: required.runtime.timers,
       highlightClass: 'agent-highlight', fadeAnimationName: 'agent-highlight-fade', cleanupFallbackMs: 3000 },
-    runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE,
+    runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, watchMode: required.watchMode, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE,
       ...navGroupToggleHandles, ...pageTabWriteHandles,
       ...THEMES.map(theme => 'appearance-theme-' + theme.id), ...Object.keys(ACCENTS).map(accent => 'appearance-accent-' + accent)]) });
 }

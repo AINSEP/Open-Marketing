@@ -1,4 +1,5 @@
 @import "@jini-ai/ui/styles/variables.css";
+@import "@jini-ai/ui/admin-widgets.css";
 @import "./themes/index.css";
 
 :root {
@@ -124,7 +125,7 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .page-heading p { font-size:15px; color:var(--jini-muted); line-height:var(--jini-line-normal); max-width:60ch }
 .settings-card.appearance-card h2 { margin-top:var(--jini-space-2); font-size:var(--jini-font-size-lg); font-weight:var(--jini-font-weight-heading) }
 .appearance-control { display:flex; align-items:center; flex-wrap:wrap; gap:var(--jini-space-4); margin-top:var(--jini-space-5); font-size:var(--jini-font-size-sm) }
-.settings-card .appearance-control select { width:auto; min-width:160px; background:var(--jini-control-bg) }
+.settings-card .appearance-control select { width:auto; min-width:160px }
 .settings-card.appearance-card p { font-size:var(--jini-font-size-sm); margin-top:var(--jini-space-3); line-height:var(--jini-line-normal) }
 /* Shared page surfaces consume the theme; grid sizes remain layout decisions. */
 .preview-notice {
@@ -607,7 +608,15 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 .settings-card form { display:grid; gap:12px; margin-block:16px }
 .settings-card form p { margin:0 }
 .settings-card label { display:grid; gap:6px; font-size:var(--jini-font-size-sm); color:var(--jini-panel-muted) }
-.settings-card input:not([type=radio]):not([type=checkbox]),.settings-card textarea,.settings-card select { width:100%; min-width:0; min-height:var(--jini-space-8); padding:var(--jini-space-2) var(--jini-space-3); border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-text) }
+.settings-card input:not([type=radio]):not([type=checkbox]),.settings-card textarea { width:100%; min-width:0; min-height:var(--jini-space-8); padding:var(--jini-space-2) var(--jini-space-3); border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-text) }
+.credential-field { display:grid; gap:var(--jini-space-1) }
+.jini-secret { position:relative; display:block; min-width:0 }
+:is(.settings-card,.om-keys-dialog) .credential-field .jini-secret > input { width:100%; padding-inline-end:calc(var(--jini-space-8) + var(--jini-space-3)) }
+.jini-secret > .jini-secret-toggle {
+  position:absolute; inset-block:0; inset-inline-end:var(--jini-space-1); margin-block:auto;
+  display:grid; place-items:center; inline-size:var(--jini-space-8); block-size:var(--jini-space-8);
+  min-height:0; padding:0; border:0; background:transparent; box-shadow:none;
+}
 .settings-card input[type=file] { max-width:100%; font-size:var(--jini-font-size-sm) }
 .settings-card form button { justify-self:start }
 .settings-card ul { list-style:none; margin:16px 0; padding:0 }
@@ -675,7 +684,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 }
 .measure-panel .measure-filters { margin-top:var(--jini-space-5) }
 .measure-panel label { gap:var(--jini-space-2); color:var(--jini-panel-text) }
-.measure-panel input,.measure-panel textarea,.measure-panel select {
+.measure-panel input,.measure-panel textarea {
   width:100%;
   min-width:0;
   min-height:calc(var(--jini-space-5) * 2);
@@ -683,7 +692,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
   font-size:var(--jini-font-size-sm)
 }
 .measure-panel input::placeholder { color:var(--jini-panel-muted); opacity:1 }
-.measure-panel input:disabled,.measure-panel select:disabled {
+.measure-panel input:disabled {
   color:var(--jini-panel-muted);
   background:var(--jini-surface);
   cursor:not-allowed
@@ -853,7 +862,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 @media(max-width:650px) {
   .measure-panel { padding:var(--jini-space-4) }
   .measure-panel .measure-form-grid { grid-template-columns:1fr }
-  .measure-panel button,.measure-panel input,.measure-panel select { min-height:var(--jini-space-gutter) }
+  .measure-panel button,.measure-panel input { min-height:var(--jini-space-gutter) }
   .measure-panel .measure-checkbox { min-height:var(--jini-space-gutter) }
   .measure-panel .measure-checkbox input { min-height:0 }
 }
@@ -916,7 +925,6 @@ input[type=date] { background:var(--jini-control-bg); color:var(--jini-text); bo
 /* Match the quieter hierarchy of settings and instruction pages. */
 .workspace-main[data-agent-page="settings"],.workspace-main[data-agent-page="/addons/skills"] { --jini-font-size-xl:1.625rem; --jini-font-weight-heading:600 }
 .workspace-main[data-agent-page="settings"] .page-heading p,.workspace-main[data-agent-page="/addons/skills"] .page-heading p { font-size:var(--jini-font-size-sm) }
-.canvas-content select,.settings-card select { font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-normal); min-height:37px; height:37px }
 .settings-card .package-expand { display:block; text-align:left; padding:0; border:0; box-shadow:none; background:transparent; height:auto; margin:0 }
 .package-name { display:block; font-size:var(--jini-font-size-base); font-weight:var(--jini-font-weight-semibold) }
 .package-name small { margin-left:var(--jini-space-2); font:var(--jini-font-size-xs) var(--jini-font-mono); color:var(--jini-muted) }

@@ -31,7 +31,7 @@ function LeadRow(props: LeadRowProps) {
     <p><strong>{label}</strong></p>
     <p>{campaign ? <>{campaign.pluginId} / {campaign.accountId} / {campaign.vendorCampaignId}</> : t('Unattributed')}</p>
     <label>{t('Stage for {reference}', { reference: props.lead.source.ref })}
-      <select data-agent-element={"lead-stage-" + props.lead.leadId} value={props.lead.stage} onChange={props.onChange} disabled={props.disabled}>
+      <select className="jini-input" data-agent-element={"lead-stage-" + props.lead.leadId} value={props.lead.stage} onChange={props.onChange} disabled={props.disabled}>
         <option value="new">{t("New")}</option><option value="qualified">{t("Qualified")}</option><option value="won">{t("Won")}</option>
         <option value="disqualified">{t("Disqualified")}</option><option value="spam">{t("Spam")}</option>
       </select>

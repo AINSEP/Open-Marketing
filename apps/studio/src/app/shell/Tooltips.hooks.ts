@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 /** The chat composer's controls keep their own aria-labels. Chat history rows name themselves, and a bubble would hide the row above. */
 const noTooltipArea = ':is(.jini-chat-pane__controls,.jini-conv-list)';
 /** The default above-the-icon bubble has no room in the chat header and lands on the neighbouring icons. */
-const opensBelow = '.om-chat-header :is(.om-chat-icon,.om-chat-subagents,.jini-conv-trigger,.jini-chat-pane__title)';
+const opensBelow = '.om-chat-header :is(.om-chat-icon,.jini-conv-trigger,.jini-chat-pane__title)';
 
 /** Jini 0.6 requires explicit tooltip hooks; adapt titled controls, including lazy portals.
  * Mutation work visits only added subtrees or changed tooltip attributes.

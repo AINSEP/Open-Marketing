@@ -1,7 +1,7 @@
 import { useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui/admin-widgets';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import { useMeasure } from '../model/measure.hooks.js';
-import type { IntegrationSummary } from '@open-marketing/contracts';
 import type { MeasureDisplay, MeasureProps } from '../model/measure.hooks.js';
 import { ApprovalCard } from '../../../features/approve/index.js';
 
@@ -15,9 +15,7 @@ export function MeasurePage(props: MeasureProps) {
     <fieldset className="measure-fields measure-filters" disabled={measure.busy}>
       <legend className="sr-only">{t("Results filters")}</legend>
       <div className="measure-form-grid">
-        <label>{t("Connection")}<select data-agent-element="measure-on-connection" value={measure.form.connectionId} onChange={measure.onConnection}>
-          <option value="">{t("Choose a connection")}</option>{measure.connections.map(renderConnection)}
-        </select></label>
+        <label>{t("Connection")}<Select aria-label={t("Connection")} agentHandle="measure-on-connection" value={measure.form.connectionId} onChange={measure.onConnection} options={measure.connectionOptions} disabled={measure.busy} t={t} /></label>
         <label>{t("Account ID")}<input data-agent-element="measure-on-account" value={measure.form.accountId} onChange={measure.onAccount} maxLength={256} /></label>
         <label>{t("Start date")}<input data-agent-element="measure-on-start" type="date" value={measure.form.start} onChange={measure.onStart} aria-describedby="measure-range-help" /></label>
         <label>{t("End date (exclusive)")}<input data-agent-element="measure-on-end" type="date" value={measure.form.end} onChange={measure.onEnd} aria-describedby="measure-range-help" /></label>
@@ -37,10 +35,6 @@ export function MeasurePage(props: MeasureProps) {
 function AgentPluginsLink() {
   const t = useT();
   return <a href="#/addons/agent-plugins">{t("Open Agent Plugins")}</a>;
-}
-/** React map ABI, connection identity is obtained only from the existing integrations API. */
-function renderConnection(connection: IntegrationSummary) {
-  return <option key={connection.connectionId} value={connection.connectionId}>{connection.pluginId} / {connection.connectionId}</option>;
 }
 function Results(props: { display: MeasureDisplay }) {
   const t = useT();

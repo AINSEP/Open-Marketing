@@ -123,9 +123,9 @@ export function useBrowserPage(required: BrowserPageProps) {
     event.preventDefault();
     void command({ command: { kind: 'backend', body: { backendPluginId: picked || null, ...(picked && { values }) } } });
   }
-  function pick(event: ChangeEvent<HTMLSelectElement>) {
+  function pick(pluginId: string) {
     const controller = active.current;
-    if (controller) void choose({ pluginId: event.target.value, signal: controller.signal });
+    if (controller && !busy) void choose({ pluginId, signal: controller.signal });
   }
   const settings = loaded?.state.settings;
   const tabs = (loaded?.state.tabs ?? []).map(tab => ({ tab, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
@@ -136,10 +136,11 @@ export function useBrowserPage(required: BrowserPageProps) {
   return {
     busy, error: error && t(error), ready: loaded !== null, stopped: settings?.stopped ?? false, backend: backendName({ loaded }), tabs, sites,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },
-    siteForm: { url: site.url, mode: site.mode, onSubmit: addSite,
+    siteForm: { url: site.url, mode: site.mode, onSubmit: addSite, options: [{ value: 'read', label: t('Read only') }, { value: 'block', label: t('Blocked') }],
       onUrl: (event: ChangeEvent<HTMLInputElement>) => { const url = event.target.value; setSite(current => ({ ...current, url })); },
-      onMode: (event: ChangeEvent<HTMLSelectElement>) => { const mode = event.target.value === 'block' ? 'block' : 'read'; setSite(current => ({ ...current, mode })); } },
-    backendForm: { options: loaded?.backends ?? [], picked, label: form?.label ?? '', fields, onPick: pick, onSubmit: saveBackend },
+      onMode: (value: string) => { if (!busy) setSite(current => ({ ...current, mode: value === 'block' ? 'block' : 'read' })); } },
+    backendForm: { options: [{ value: '', label: t('None') }, ...(loaded?.backends ?? []).map(item => ({ value: item.pluginId, label: item.label }))],
+      picked, label: form?.label ?? '', fields, onPick: pick, onSubmit: saveBackend },
   };
 }
 export type BrowserPageModel = ReturnType<typeof useBrowserPage>;

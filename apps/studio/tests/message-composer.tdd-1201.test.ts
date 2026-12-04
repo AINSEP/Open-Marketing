@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { renderWithStudioUi as render } from './support/render.js';
 import { boundedJsonSchema } from '@open-marketing/contracts';
 import type { ToolResult } from '@open-marketing/contracts';
 import { afterEach, expect, it } from 'vitest';
@@ -56,7 +57,8 @@ async function draft() {
   expect((await screen.findByText('OM contact fixture-subject')).textContent).toBe('OM contact fixture-subject');
   change({ label: 'Message', value: content });
   change({ label: 'Consent purpose', value: ` ${purpose} ` });
-  change({ label: 'Intent', value: 'transactional' });
+  fireEvent.click(screen.getByRole('combobox', { name: 'Intent' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Transactional' }));
   change({ label: 'Maximum cost (USD cents)', value: '25' });
 }
 function commonReads(call: Parameters<Tool>[0]['call']): ToolOutcome | null {
@@ -152,7 +154,8 @@ it('C6 clears stale segments when the selected connection changes and previews f
   fireEvent.blur(screen.getByLabelText('Message'));
   expect((await screen.findByText('1 segment')).textContent).toBe('1 segment');
   selected = second;
-  change({ label: 'Connection', value: 'fixture-messaging/second/account-2' });
+  fireEvent.click(screen.getByRole('combobox', { name: 'Connection' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'sms · fixture-messaging · second' }));
   expect(screen.queryByText('1 segment')).toBeNull();
   fireEvent.blur(screen.getByLabelText('Message'));
   expect((await screen.findByText('3 segments')).textContent).toBe('3 segments');

@@ -139,12 +139,13 @@ export function useMessageComposer(required: MessageComposerProps) {
     await applyResult({ id: operationId, value: result.value, signal });
   } }); };
   const changeText = (event: ChangeEvent<HTMLTextAreaElement>): void => { setContent(event.currentTarget.value); setSegments(null); };
+  const locked = busy || operationId !== null;
   return { phone, contact, connection, content, segments, purpose, intent, maxCost, busy, status: statusText, card, operationId,
-    locked: busy || operationId !== null, options: required.connections.map(row => ({ key: connectionKey({ connection: row }), label: row.channel + ' · ' + row.pluginId + ' · ' + row.connectionId })),
+    locked, options: required.connections.map(row => ({ value: connectionKey({ connection: row }), label: row.channel + ' · ' + row.pluginId + ' · ' + row.connectionId })),
     changePhone: (event: ChangeEvent<HTMLInputElement>): void => { setPhone(event.currentTarget.value); setContact(null); },
-    changeConnection: (event: ChangeEvent<HTMLSelectElement>): void => { setConnection(event.currentTarget.value); setSegments(null); },
+    changeConnection: (value: string): void => { if (!locked) { setConnection(value); setSegments(null); } },
     changeText, changePurpose: (event: ChangeEvent<HTMLInputElement>): void => { setPurpose(event.currentTarget.value); },
-    changeIntent: (event: ChangeEvent<HTMLSelectElement>): void => { setIntent(event.currentTarget.value === 'transactional' ? 'transactional' : 'marketing'); },
+    changeIntent: (value: string): void => { if (!locked) setIntent(value === 'transactional' ? 'transactional' : 'marketing'); },
     changeMaxCost: (event: ChangeEvent<HTMLInputElement>): void => { setMaxCost(event.currentTarget.value); },
     lookup, preview, submit, checkStatus };
 }

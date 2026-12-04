@@ -122,6 +122,7 @@ it('applies the local action to the mounted dock and restores those choices in t
     expect(screen.getByRole('radio', { name: 'show' })).toHaveProperty('checked', true);
     expect(screen.getByRole('switch', { name: 'Done line' })).toHaveProperty('checked', false);
     expect(screen.getByRole('switch', { name: 'Thinking' })).toHaveProperty('checked', true);
+    expect(screen.queryByRole('group', { name: 'Assistant work mode' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(open);

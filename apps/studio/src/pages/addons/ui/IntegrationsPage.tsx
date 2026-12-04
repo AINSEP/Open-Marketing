@@ -6,6 +6,7 @@ import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, Plugi
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { ConversionGrants } from './ConversionGrants.js';
 import { MessageComposer } from './MessageComposer.js';
+import { CredentialField } from '../../../shared/integrations/CredentialField.js';
 
 /** Advanced tools and saved mail selection are composed into Agent Plugins. */
 export function AdvancedIntegrations(props: IntegrationsPageProps & { page: ReturnType<typeof useIntegrations>; mail: ReturnType<typeof useMailProvider> }) {
@@ -31,7 +32,7 @@ function MailProviderCard({ mail }: { mail: ReturnType<typeof useMailProvider> }
   const t = useT();
   if (!mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
   return <section className="settings-card" aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}><h2>{t('Mail provider')}</h2>
-    <label>{t('Mail provider')}<select value={mail.selected} onChange={mail.change} disabled={mail.busy || !mail.settings}>
+    <label>{t('Mail provider')}<select className="jini-input" value={mail.selected} onChange={mail.change} disabled={mail.busy || !mail.settings}>
       <option value="">{t('None')}</option>
       {mail.stale && <option value={mail.settings?.selected ?? ''} disabled>{t('{name} ({status})', { name: mail.settings?.selected ?? '', status: t('Unavailable') })}</option>}
       {mail.settings?.candidates.map(renderMailCandidate)}
@@ -115,7 +116,7 @@ function CardAction({ row }: { row: PluginCardRow }) {
 }
 /** Hooks prepare uncontrolled inputs; credential fields stay private, declared settings are public. */
 function renderField(field: PluginCardRow['fields'][number] & { defaultValue?: string; nonSecret?: boolean }) {
-  return <label key={field.id + (field.defaultValue ?? '')} htmlFor={field.id}>{field.label}<input id={field.id} name={field.name} type={field.inputType} maxLength={field.maxLength} autoComplete="off" defaultValue={field.defaultValue} required={field.required} disabled={field.busy} aria-describedby={field.hint ? field.id + '-hint' : undefined} data-private={field.nonSecret ? undefined : true} data-agent-private={field.nonSecret ? undefined : true} />{field.hint && <span id={field.id + '-hint'} className="muted">{field.hint}</span>}</label>;
+  return <CredentialField key={field.id + (field.defaultValue ?? '')} field={field} />;
 }
 /** Only declared plugin-secret cards mount a secret status reader. */
 function PluginSecretForm(props: PluginCardRow) {

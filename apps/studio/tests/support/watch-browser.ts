@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { watchCapability, type ConfirmationCard, type MediaItem, type RunEvent, type WatchMessage } from '@open-marketing/contracts';
+import { chatWatchPreferenceHandle, watchCapability, type ConfirmationCard, type MediaItem, type RunEvent, type WatchMessage } from '@open-marketing/contracts';
 import { createStudioApp } from '../../src/composition/index.js';
 import { browserRuntime, browserRoutes } from '../../src/composition/adapters/browser.js';
 import { createSampleStudioApi, type StudioApiPort, type StudioRun } from '../../src/shared/api/index.js';
@@ -76,6 +76,14 @@ createStudioApp({ root: createRoot(node), runtime, api, doc: document, browser: 
   },
 }).start();
 
+function invoke({ capabilityId, input, frontendSessionId = binding.frontendSessionId }: { capabilityId: string; input: unknown; frontendSessionId?: string }) {
+  const invocationId = crypto.randomUUID();
+  return new Promise(resolve => {
+    responses.set(invocationId, ({ output }) => { responses.delete(invocationId); resolve(output); });
+    events({ input: { type: 'invocation', capabilityId, ...binding, frontendSessionId, invocationId, input } });
+  });
+}
+
 export const watchFixture = {
   started: () => !!starts,
   requestedWatch: () => starts?.watch,
@@ -91,12 +99,11 @@ export const watchFixture = {
     deliveries.resolve({ protocolVersion: 1, eventId: 'card-event', kind: 'tool_requested', sequence: 1, runId: binding.runId,
       correlationId: 'correlation', traceId: 'trace', payload: { type: 'confirmation', card: value } });
   },
-  relay({ message, frontendSessionId = binding.frontendSessionId }: { message: WatchMessage; frontendSessionId?: string }): Promise<unknown> {
-    const invocationId = crypto.randomUUID();
-    return new Promise(resolve => {
-      responses.set(invocationId, ({ output }) => { responses.delete(invocationId); resolve(output); });
-      events({ input: { type: 'invocation', capabilityId: watchCapability, ...binding, frontendSessionId, invocationId, input: message } });
-    });
+  relay({ message, frontendSessionId }: { message: WatchMessage; frontendSessionId?: string }) {
+    return invoke({ capabilityId: watchCapability, input: message, frontendSessionId });
+  },
+  setWorkMode({ text }: { text: string }) {
+    return invoke({ capabilityId: 'page.fill', input: { handle: chatWatchPreferenceHandle, text } });
   },
 };
 Object.assign(window, { watchFixture });

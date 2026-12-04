@@ -2,14 +2,13 @@ import { useI18n, useT, type I18nContextValue } from '@jini-ai/ui';
 /** OM supplies server state and effects; Jini owns composer, transcript, pickers and display. */
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
-import type { SecretReveal, SecretRevealOptional, SecretRevealRequired } from '@jini-ai/ui/react-kit';
 import { formatUsageCost } from '@jini-ai/chat';
 import type { AgentEvent, ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { clampChatFabToViewport, createExtEventRendererRegistry, useChatFabDrag, useChatSettingsDialog } from '@jini-ai/chat/react';
 import type { ConversationListProps, ConversationTitleProps, ChatPermissionsPort, ExtEventRendererRegistry, ExtEventRenderProps, ChatSettingsSection } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
-import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
+import { assistantUsageSchema, chatAttachmentSchema, addonListSchema, parseBoundary, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { AddonSummary } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
@@ -27,8 +26,9 @@ import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { queuedMessageSelector, useDockDraft } from './dock-draft.hooks.js';
 import type { ChatDisplay } from '../../shared/ui/chat-display.js';
+import { createStudioUiKit } from '../../shared/ui/studio-ui-kit.js';
 
-import { useWatchState, watchPreferences, type WatchMode } from '../../features/chat-run/index.js';
+import { useWatchState, type WatchMode } from '../../features/chat-run/index.js';
 export interface OMChatPaneProps { readonly watch?: WatchMode; readonly doc?: Document; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 
 export const StudioChatSession = createContext<ChatSession | null>(null);
@@ -49,7 +49,8 @@ export interface OMChatPaneModel {
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
   readonly panelRef: RefObject<HTMLElement | null>; readonly fab: ReturnType<typeof useChatFabDrag> & { onClick: (event: MouseEvent<HTMLButtonElement>) => void };
-  readonly overlayContainer: () => HTMLElement | null;
+  readonly uiKit: ReturnType<typeof createStudioUiKit>;
+  readonly watch: ReturnType<typeof useWatchControls>;
   readonly keyDown: (event: KeyboardEvent<HTMLElement>) => void;
   readonly click: (event: MouseEvent<HTMLElement>) => void;
   readonly history: ReturnType<typeof useOMChatHistory>; readonly subagents: boolean; readonly title: string;
@@ -58,7 +59,7 @@ export interface OMChatPaneModel {
   readonly settings: Omit<ReturnType<typeof useChatSettingsDialog>, 'show'> & { show: () => void };
   readonly displaySections: readonly ChatSettingsSection[];
   readonly selectedPlugins: readonly { id: string; label: string; removeLabel: string; remove: () => void }[];
-  readonly serverEffort: { options: readonly { id: string; label: string }[]; value: string; change: import('react').ChangeEventHandler<HTMLSelectElement>; disabled: boolean } | null;
+  readonly serverEffort: { options: ReturnType<typeof useOMChatRuntime>['effortOptions']; value: string; onChange(value: string): void; disabled: boolean } | null;
   readonly secureText: string; readonly navigationText: string; readonly modeText: string; readonly statusNotice: string; readonly attachmentNotice: string;
 }
 /** Jini's real + menu is its discovery menu; its plusMenuItems slot only draws buttons in the composer row. */
@@ -69,19 +70,6 @@ const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdo
 /** Permission presentation never creates another approval policy. */
 export const chatPermissions: ChatPermissionsPort = { enabled: false, canEdit: false, capabilities: [],
   unavailableReason: 'Open Marketing manages tool permissions. Local CLI runs use a read-only sandbox. Each action that increases ad spend requires approval.', onChange() {} };
-
-/** Jini's UiKit delegates local secret visibility to the host. Clearing a saved value remasks it. */
-export function useStudioSecretReveal(required: SecretRevealRequired, optional?: SecretRevealOptional): SecretReveal {
-  const [localReveal, setLocalReveal] = useState(false);
-  const empty = required.value === '';
-  useEffect(() => { if (empty) setLocalReveal(false); }, [empty]);
-  const revealed = optional?.revealed ?? localReveal;
-  function toggle() {
-    if (optional?.revealed === undefined) setLocalReveal(!revealed);
-    optional?.onRevealedChange?.(!revealed);
-  }
-  return { revealed, inputType: revealed ? 'text' : 'password', toggleLabel: revealed ? required.labels.hide : required.labels.show, toggle };
-}
 
 /** Keep the composer mounted after first use so closing the dock preserves draft and queue state.
  * Effects use the existing owner API and cancel stale reads on unmount.
@@ -94,7 +82,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const state = usePortSnapshot(required.session);
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
   const [opened, setOpened] = useState(required.open);
-  const overlayContainer = () => panelRef.current?.ownerDocument.body ?? null;
+  const uiKit = createStudioUiKit({ overlayContainer: () => panelRef.current?.ownerDocument.body ?? null });
   const draft = useDockDraft({ ...required, state, panelRef });
   // Jini owns the drag gesture. Only validated viewport coordinates are persisted.
   const tap = useRef(false);
@@ -250,6 +238,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [selected, setSelected] = useState<readonly AddonSummary[]>([]);
   const display = useChatDisplay({ storage: required.storage, store: required.display });
+  const watch = useWatchControls(required);
   const [keysOpen, setKeysOpen] = useState(false);
   const keys = { open: keysOpen, show: () => setKeysOpen(true), close: () => setKeysOpen(false) };
   useEffect(() => { if (!required.open) setKeysOpen(false); }, [required.open]);
@@ -289,7 +278,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     const historyTrigger = event.currentTarget.querySelector<HTMLButtonElement>('.om-chat-history .jini-conv-trigger[aria-expanded="true"]');
     // Jini closes the history menu with its document key handler.
     if (historyTrigger) { historyTrigger.focus(); return; }
-    if (event.currentTarget.querySelector('.jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu')) return;
+    if (event.currentTarget.querySelector('.jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu, .om-chat-effort [aria-expanded="true"]')) return;
     event.stopPropagation(); draft.toggle();
   };
   const selectedPlugins = selected.map(addon => ({ id: addon.id, label: addon.name, removeLabel: t('Remove {name}', { name: addon.name }), remove: () => setSelected(current => current.filter(item => item.id !== addon.id)) }));
@@ -319,7 +308,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   };
-  return { toggle: draft.toggle, mountPane: required.open || opened, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, change: runtime.changeEffort, disabled: running } : null, panelRef, overlayContainer, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, selectedPlugins,
+  return { toggle: draft.toggle, mountPane: required.open || opened, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, uiKit, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: watch.section ? [...display.sections, watch.section] : display.sections, selectedPlugins,
     title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || t('Open Marketing assistant'),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
@@ -463,10 +452,16 @@ function usageCost(required: { locale: string; micros: string }): string {
  return new Intl.NumberFormat(required.locale, { style: 'currency', currency: 'USD', roundingMode: 'ceil' }).format(amount);
 }
 
-export function useWatchControls({ watch }: { watch?: WatchMode }) {
+function useWatchControls({ watch }: { watch?: WatchMode }) {
+  const t = useT();
   const snapshot = useWatchState({ watch });
-  return { ...snapshot, change(event: React.ChangeEvent<HTMLSelectElement>) {
-    const value = watchPreferences.find(preference => preference === event.currentTarget.value);
-    if (value) watch?.preference({ value });
-  }, resume: watch?.resume, background: watch?.background };
+  const labels = { auto: t('Auto'), watch: t('Prefer watch'), background: t('Prefer background') };
+  const section: ChatSettingsSection | undefined = watch && {
+    key: 'work-mode', label: t('Assistant work mode'),
+    items: watchPreferenceSchema.options.map(value => ({
+      key: value, label: labels[value], role: 'menuitemradio', checked: snapshot.preference === value,
+      onSelect: () => watch.preference({ value }),
+    })),
+  };
+  return { status: snapshot.status, destination: snapshot.destination, section, resume: watch?.resume, background: watch?.background };
 }

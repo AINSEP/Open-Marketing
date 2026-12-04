@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui/admin-widgets';
 import { useBrowserPage } from '../model/browser.hooks.js';
 import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
 import './browser.css';
@@ -67,9 +68,7 @@ function SitesCard(props: { page: BrowserPageModel }) {
     <p>{t("Sites not listed here are allowed.")}</p>
     <form className="om-browser-row" onSubmit={siteForm.onSubmit}>
       <label>{t("Site address")}<input type="url" required placeholder="https://example.com" data-agent-element="browser-site-url" value={siteForm.url} onChange={siteForm.onUrl} /></label>
-      <label>{t("Rule")}<select data-agent-element="browser-site-mode" value={siteForm.mode} onChange={siteForm.onMode}>
-        <option value="read">{t("Read only")}</option><option value="block">{t("Blocked")}</option>
-      </select></label>
+      <label>{t("Rule")}<Select aria-label={t("Rule")} agentHandle="browser-site-mode" value={siteForm.mode} onChange={siteForm.onMode} options={siteForm.options} disabled={busy} t={t} /></label>
       <button type="submit" className="primary-button" data-agent-element="browser-site-add" disabled={busy}>{t("Add rule")}</button>
     </form>
     {sites.length === 0 ? <p>{t("No site rules yet.")}</p> : <ul className="om-browser-list">{sites.map(renderSite)}</ul>}
@@ -92,16 +91,13 @@ function BackendCard(props: { page: BrowserPageModel }) {
   return <section className="settings-card" aria-label={t("Browser backend")}>
     <h2>{t("Browser backend")}</h2>
     <form className="om-browser-form" onSubmit={backendForm.onSubmit}>
-      <label>{t("Backend")}<select data-agent-element="browser-backend" value={backendForm.picked} onChange={backendForm.onPick}>
-        <option value="">{t("None")}</option>{backendForm.options.map(renderOption)}
-      </select></label>
+      <label>{t("Backend")}<Select aria-label={t("Backend")} agentHandle="browser-backend" value={backendForm.picked} onChange={backendForm.onPick} options={backendForm.options} disabled={busy} t={t} /></label>
       {backendForm.fields.map(renderField)}
       <button type="submit" className="primary-button" data-agent-element="browser-backend-save" disabled={busy}>{t("Save browser settings")}</button>
     </form>
   </section>;
 }
 
-const renderOption = ((item: BrowserPageModel['backendForm']['options'][number]) => <option key={item.pluginId} value={item.pluginId}>{item.label}</option>) satisfies Parameters<BrowserPageModel['backendForm']['options'][number][]['map']>[0];
 const renderField = ((row: BrowserFieldRow) => <FieldRow key={row.field.name} {...row} />) satisfies Parameters<BrowserFieldRow[]['map']>[0];
 
 /** Plugin-declared fields: labels and hints are the plugin's own text. */
@@ -109,7 +105,7 @@ function FieldRow(props: BrowserFieldRow) {
   const { field } = props;
   return <label>{field.label}
     {field.values
-      ? <select data-agent-element={props.handle} value={props.value || field.default || ''} onChange={props.onChange} required={field.required}>{field.values.map(renderValue)}</select>
+      ? <select className="jini-input" data-agent-element={props.handle} value={props.value || field.default || ''} onChange={props.onChange} required={field.required}>{field.values.map(renderValue)}</select>
       : <input data-agent-element={props.handle} value={props.value} placeholder={field.default} onChange={props.onChange} required={field.required} />}
     {field.hint && <small className="om-browser-muted">{field.hint}</small>}
   </label>;

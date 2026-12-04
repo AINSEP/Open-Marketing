@@ -1,5 +1,4 @@
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
-import type { KitSecretInputProps, UiKit } from "@jini-ai/ui/react-kit";
 import { useAppearance, useModalDialog, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
@@ -16,25 +15,6 @@ import { NAV_GROUPS, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMark
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
-
-/** Local input state for Jini's host-supplied UI kit. */
-export const useStudioSecretReveal: UiKit["hooks"]["useSecretReveal"] = (required, optional) => {
-  const [shown, setShown] = useState(false);
-  const revealed = optional?.revealed ?? shown;
-  useEffect(() => { if (required.value === "") setShown(false); }, [required.value]);
-  const toggle = () => {
-    const next = !revealed;
-    if (optional?.revealed === undefined) setShown(next);
-    optional?.onRevealedChange?.(next);
-  };
-  return { revealed, inputType: revealed ? "text" : "password", toggleLabel: revealed ? required.labels.hide : required.labels.show, toggle };
-};
-
-export function useStudioSecretInput({ label, toggleLabels, toggleAttrs, revealed, onRevealedChange, ...input }: KitSecretInputProps) {
-  const labels = toggleLabels ?? { show: "Show " + label, hide: "Hide " + label };
-  const reveal = useStudioSecretReveal({ value: input.value, labels }, { revealed, onRevealedChange });
-  return { input, label, reveal, toggleAttrs };
-}
 
 import type { WatchMode } from "../../features/chat-run/index.js";
 export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly online?: boolean; readonly reconnectVersion?: number }

@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 import { addonCall } from './support/addon-calls.js';
 import { createElement } from 'react';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AgentPluginsPage } from '../src/pages/addons/index.js';
@@ -104,7 +105,8 @@ it('I3 keeps unconnected mail providers unavailable and saves the plugin default
 it('keeps the token form private without advertising a stale catalog action', async () => {
   const { api, host } = await fixture();
   const { container } = render(createElement(AgentPluginsPage, { api, runtime: host.runtime }));
-  const row = await openConnection(userEvent.setup());
+  const user = userEvent.setup();
+  const row = await openConnection(user);
   const save = await row.findByRole('button', { name: 'Save token' });
   save.setAttribute('data-agent-element', 'fixture-save');
   const { driver } = screenDriver({ root: container, runtime: host.runtime });
@@ -113,6 +115,21 @@ it('keeps the token form private without advertising a stale catalog action', as
   expect(save.hasAttribute('data-action')).toBe(false);
   expect(save.closest('form')?.getAttribute('data-agent-private')).toBe('true');
   expect(save.closest('form')?.hasAttribute('data-action')).toBe(false);
+  const token = row.getByLabelText<HTMLInputElement>('Access token');
+  expect(token.value).toBe('');
+  await user.type(token, 'new-fixture-token');
+  const reveal = row.getByRole('button', { name: 'Show Access token' });
+  expect(reveal.parentElement).toBe(token.parentElement);
+  await user.click(reveal);
+  expect(token.type).toBe('text');
+  expect(token.closest('[data-agent-private="true"]')).toBeTruthy();
+  expect(JSON.stringify(await driver.findElements({}))).not.toContain('new-fixture-token');
+  await user.click(save);
+  const outcome = await row.findByText('Credentials saved on the server. Vendor access is unverified.');
+  expect(outcome.getAttribute('role')).toBe('status');
+  expect(token.value).toBe('');
+  expect(token.type).toBe('password');
+  expect(container.textContent).not.toContain('new-fixture-token');
 });
 
 it('I4 makes the conversion assistant action available only when the owner can open chat', async () => {

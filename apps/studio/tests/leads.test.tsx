@@ -53,9 +53,12 @@ it('shows an empty inbox, disables erased rows, and rejects malformed tool outpu
   const mounted = render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
   await screen.findByText('No leads yet.');
   mounted.unmount();
-  const erased = fixture({ items: [{ ...unattributed, erased: true }] });
+  const erased = fixture({ items: [{ ...unattributed, leadId: 'Lead:1', erased: true }] });
   const row = render(<LeadsPage api={erased.api} runtime={erased.host.runtime} />);
-  expect((await screen.findByLabelText('Stage for submission-1') as HTMLSelectElement).disabled).toBe(true);
+  const stage = await screen.findByLabelText<HTMLSelectElement>('Stage for submission-1');
+  expect(stage.disabled).toBe(true);
+  expect(stage.classList.contains('jini-input')).toBe(true);
+  expect(stage.getAttribute('data-agent-element')).toBe('lead-stage-Lead:1');
   row.unmount();
   render(<LeadsPage api={{ ...f.api, tool: malformedTool }} runtime={f.host.runtime} />);
   await screen.findByText('Lead inbox unavailable.');

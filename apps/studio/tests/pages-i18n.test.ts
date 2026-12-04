@@ -14,12 +14,21 @@ import { browserI18n } from '../src/pages/browser/index.js';
 import { measureI18n } from '../src/pages/measure/index.js';
 import { sectionsI18n } from '../src/pages/sections/index.js';
 import { TrackingPage, trackingI18n } from '../src/pages/tracking/index.js';
+import { MarketplacePage, marketplaceI18n } from '../src/pages/marketplace/index.js';
 import { BrandProfile } from '../src/widgets/workspace-canvas/ui/BrandProfile.js';
 import { observationText, scaledMetricText, workspaceCanvasI18n } from '../src/widgets/workspace-canvas/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
 afterEach(cleanup);
+
+it('renders a localized Marketplace status and keeps the plugin description accessible', () => {
+  render(createElement(I18nProvider, { initialLocale: 'es', dictionaries: marketplaceI18n,
+    children: createElement(MarketplacePage, { target: '/marketplace/plugins' }) }));
+  const status = screen.getByRole('note');
+  expect(status.textContent).toBe('Pronto Esta parte del mercado aún no está abierta.');
+  expect(screen.getByText('Plugins que añaden páginas, gráficos y conexiones a Open Marketing.').closest('[inert]')).toBeNull();
+});
 
 const dictionaries: Record<string, Record<string, Record<string, string>>> = {
   browser: browserI18n, leads: leadsI18n, measure: measureI18n, sections: sectionsI18n, tracking: trackingI18n, 'workspace-canvas': workspaceCanvasI18n,

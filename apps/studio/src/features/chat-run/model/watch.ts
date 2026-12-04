@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { z } from 'zod';
-import { canonicalizeArguments, watchMessageSchema, type ConfirmationCard, type StudioScreen, type ToolCall, type WatchMessage } from '@open-marketing/contracts';
+import { canonicalizeArguments, watchMessageSchema, watchPreferenceSchema, type ConfirmationCard, type StudioScreen, type ToolCall, type WatchMessage } from '@open-marketing/contracts';
 import { agentHandleSegment, resolveHandleSelector } from '@jini-ai/core/agent-handles';
 import { usePortSnapshot } from '../../../shared/ui/index.js';
 import { pageTabHandle } from '../../../shared/ui/page-tab-handles.js';
@@ -8,8 +8,7 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 import type { createStudioPageDriver } from './page-actions.js';
 import { createScreenContext } from './screen-context.js';
 
-export const watchPreferences = ['auto', 'watch', 'background'] as const;
-type Preference = typeof watchPreferences[number];
+type Preference = typeof watchPreferenceSchema.options[number];
 type Status = '' | 'Working on screen' | 'Working in background' | 'Watch paused' | 'Unsent' | 'Pending' | 'Applied' | 'Outcome unknown' | 'This action is available in background.';
 type Surface = {
   name: string;
@@ -32,7 +31,7 @@ const bindings = {
 } as const;
 
 function preferenceFrom({ storage }: { storage?: Pick<Storage, 'getItem'> }): Preference {
-  try { return z.enum(watchPreferences).parse(storage?.getItem(preferenceKey)); }
+  try { return watchPreferenceSchema.parse(storage?.getItem(preferenceKey)); }
   catch { return 'auto'; }
 }
 function bindingFor({ name }: { name: string }) { return bindings[name as keyof typeof bindings]; }

@@ -53,8 +53,9 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     if (target) change(pickerSelection({ settings: null, runtimes: [target] }));
   };
   const effortOptions = selected?.models.find(model => model.id === choice?.model)?.reasoning ?? selected?.reasoningOptions ?? [];
-  const changeEffort = (event: import('react').ChangeEvent<HTMLSelectElement>): void => {
-    void required.session.selectRuntime({ effort: event.target.value });
+  const changeEffort = (value: string): void => {
+    if (['starting', 'running', 'cancelling'].includes(required.session.getSnapshot().status)) return;
+    void required.session.selectRuntime({ effort: value });
   };
   const runtimeAccess = useMemo(() => {
     const list = async (input: { rescan: boolean }) => {
@@ -69,6 +70,6 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   return { subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices },
-    effortOptions: effortOptions.map(option => ({ ...option, label: t(option.label) })), effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents || runtimes.some(runtime => runtime.discoveryPending), daemonOnline: required.available,
+    effortOptions: effortOptions.map(option => ({ value: option.id, label: t(option.label) })), effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents || runtimes.some(runtime => runtime.discoveryPending), daemonOnline: required.available,
     ...runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice, t }) };
 }

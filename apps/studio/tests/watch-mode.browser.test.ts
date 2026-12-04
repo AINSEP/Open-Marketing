@@ -73,12 +73,30 @@ it.skipIf(!existsSync(binary))('keeps one Trash card and accepts exactly one tru
   } });
 }, 30000);
 
-it.skipIf(!existsSync(binary))('uses a typed background override for the current turn without changing the preference', async () => {
+it.skipIf(!existsSync(binary))('restores the checked work mode and applies a background override only to the current turn', async () => {
   await browserJourney({ run: async page => {
-    await send({ page, text: 'Save the draft. Do this in the background.' });
+    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    await page.getByRole('button', { name: 'Chat settings' }).click();
+    expect(await page.getByRole('radio', { name: 'Auto' }).isChecked()).toBe(true);
+    await page.getByRole('radio', { name: 'Prefer watch' }).check();
+    expect(await page.getByRole('radio', { name: 'Prefer watch' }).isChecked()).toBe(true);
+    await page.reload();
+    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    await page.getByRole('button', { name: 'Chat settings' }).click();
+    expect(await page.getByRole('radio', { name: 'Prefer watch' }).isChecked()).toBe(true);
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByPlaceholder('Ask the assistant to do something…').fill('Save the draft. Do this in the background.');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.waitForFunction(() => window.watchFixture.started());
     expect(await page.evaluate(() => window.watchFixture.requestedWatch())).toBe(false);
-    expect(await page.getByRole('combobox', { name: 'Assistant work mode' }).inputValue()).toBe('auto');
     await page.getByText('Working in background', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Chat settings' }).click();
+    expect(await page.getByRole('radio', { name: 'Prefer watch' }).isChecked()).toBe(true);
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page.evaluate(() => window.watchFixture.setWorkMode({ text: 'background' })))
+      .resolves.toMatchObject({ filled: 'chat-watch-preference', after: { value: 'background' } });
+    await page.getByRole('button', { name: 'Chat settings' }).click();
+    expect(await page.getByRole('radio', { name: 'Prefer background' }).isChecked()).toBe(true);
   } });
 }, 30000);
 
@@ -102,6 +120,10 @@ it.skipIf(!existsSync(binary))('falls back before navigating when the attached S
       return window.watchFixture.relay({ message: { phase: 'stage', runId: 'watch-run',
         call: { name: 'om_brand_save_draft', operationId: 'background-op', input: window.watchFixture.intended } } });
     });
+    expect(result).toBe('background');
+    expect(await page.locator('[data-agent-page]').getAttribute('data-agent-page')).toBe(route);
+  } });
+}, 30000);
 
 it.skipIf(!existsSync(binary))('captures visible canvas context at send even when watching is off', async () => {
   const row = '<button id="fixture-focus" data-agent-selection="row" data-agent-selection-id="row-1">Private row contents</button>';
@@ -133,7 +155,3 @@ it.skipIf(!existsSync(binary))('captures visible canvas context at send even whe
     }
   } });
 }, 45000);
-    expect(result).toBe('background');
-    expect(await page.locator('[data-agent-page]').getAttribute('data-agent-page')).toBe(route);
-  } });
-}, 30000);
