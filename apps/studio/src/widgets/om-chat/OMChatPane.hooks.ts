@@ -57,7 +57,7 @@ export interface OMChatPaneModel {
   readonly settings: Omit<ReturnType<typeof useChatSettingsDialog>, 'show'> & { show: () => void };
   readonly displaySections: readonly ChatSettingsSection[];
   readonly selectedPlugins: readonly { id: string; label: string; removeLabel: string; remove: () => void }[];
-  readonly serverEffort: { options: ReturnType<typeof useOMChatRuntime>['effortOptions']; value: string; onChange(value: string): void; disabled: boolean } | null;
+  readonly serverEffort: { options: ReturnType<typeof useOMChatRuntime>['effortOptions']; value: string; onChange(input: { value: string }): void; disabled: boolean } | null;
   readonly secureText: string; readonly navigationText: string; readonly modeText: string; readonly statusNotice: string; readonly attachmentNotice: string;
 }
 /** Jini's real + menu is its discovery menu; its plusMenuItems slot only draws buttons in the composer row. */

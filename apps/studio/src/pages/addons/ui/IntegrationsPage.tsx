@@ -67,26 +67,26 @@ function renderWebhook(webhook: ReturnType<typeof useConnectionRow>['webhooks'][
 function Webhook({ webhook }: { webhook: ReturnType<typeof useConnectionRow>['webhooks'][number] }) {
   const t = useT();
   if (!webhook.url) return <p className="muted">{t('Webhook URL unavailable: set OM_PUBLIC_ORIGIN / bind the account')}</p>;
-  return <p>{t('Inbound webhook URL')} <code>{webhook.url}</code> <button type="button" onClick={webhook.copy}>{t('Copy webhook URL')}</button></p>;
+  return <p data-agent-private="true">{t('Inbound webhook URL')} <code>{webhook.url}</code> <button type="button" onClick={webhook.copy}>{t('Copy webhook URL')}</button></p>;
 }
 /** Existing credential cards and connection actions, now inside their Agent Plugin row. */
 export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[] }) {
   const t = useT();
-  return <div className="package-connection-details" data-agent-private="true">
+  return <div className="package-connection-details">
     {props.plugin.cardRows.map(renderCard)}
     {!props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
     <ul>{props.rows.map(renderConnection)}</ul>
     {props.plugin.notice && <p role="status">{props.plugin.notice}</p>}{props.plugin.error && <p role="alert" className="error-notice">{props.plugin.error}</p>}
   </div>;
 }
-/** Render only approved public guidance; unsupported declarations have no form or action. */
+/** Keep credential setup on the owner surface; unsupported declarations only show guidance. */
 function renderCard(row: PluginCardRow) {
   return <PluginCard key={row.credential.target} row={row} />;
 }
 function PluginCard({ row }: { row: PluginCardRow }) {
   const t = useT();
   // Resolve credential descriptor copy with parseDescriptorI18n at the manifest boundary when locales are declared.
-  return <article aria-label={row.credential.label}>
+  return <article aria-label={row.credential.label} data-agent-private="true">
     <h3>{row.credential.title}</h3><p>{row.credential.label}</p><p>{row.credential.intro}</p>
     {row.credential.keyHint && <p className="muted">{row.credential.keyHint}</p>}
     <a href={row.credential.helpUrl} target="_blank" rel="noopener noreferrer">{row.credential.helpLabel}</a>

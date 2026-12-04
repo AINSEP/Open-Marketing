@@ -143,9 +143,9 @@ export function useMessageComposer(required: MessageComposerProps) {
   return { phone, contact, connection, content, segments, purpose, intent, maxCost, busy, status: statusText, card, operationId,
     locked, options: required.connections.map(row => ({ value: connectionKey({ connection: row }), label: row.channel + ' · ' + row.pluginId + ' · ' + row.connectionId })),
     changePhone: (event: ChangeEvent<HTMLInputElement>): void => { setPhone(event.currentTarget.value); setContact(null); },
-    changeConnection: (value: string): void => { if (!locked) { setConnection(value); setSegments(null); } },
+    changeConnection: ({ value }: { value: string }): void => { if (!locked) { setConnection(value); setSegments(null); } },
     changeText, changePurpose: (event: ChangeEvent<HTMLInputElement>): void => { setPurpose(event.currentTarget.value); },
-    changeIntent: (value: string): void => { if (!locked) setIntent(value === 'transactional' ? 'transactional' : 'marketing'); },
+    changeIntent: ({ value }: { value: string }): void => { if (!locked) setIntent(value === 'transactional' ? 'transactional' : 'marketing'); },
     changeMaxCost: (event: ChangeEvent<HTMLInputElement>): void => { setMaxCost(event.currentTarget.value); },
     lookup, preview, submit, checkStatus };
 }

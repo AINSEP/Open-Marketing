@@ -1,5 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
+import { selectChange } from '../../../shared/ui/select-change.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import { useMeasure } from '../model/measure.hooks.js';
 import type { MeasureDisplay, MeasureProps } from '../model/measure.hooks.js';
@@ -15,7 +16,7 @@ export function MeasurePage(props: MeasureProps) {
     <fieldset className="measure-fields measure-filters" disabled={measure.busy}>
       <legend className="sr-only">{t("Results filters")}</legend>
       <div className="measure-form-grid">
-        <label>{t("Connection")}<Select aria-label={t("Connection")} agentHandle="measure-on-connection" value={measure.form.connectionId} onChange={measure.onConnection} options={measure.connectionOptions} disabled={measure.busy} t={t} /></label>
+        <label>{t("Connection")}<Select aria-label={t("Connection")} agentHandle="measure-on-connection" value={measure.form.connectionId} onChange={selectChange({ change: measure.onConnection })} options={measure.connectionOptions} disabled={measure.busy} t={t} /></label>
         <label>{t("Account ID")}<input data-agent-element="measure-on-account" value={measure.form.accountId} onChange={measure.onAccount} maxLength={256} /></label>
         <label>{t("Start date")}<input data-agent-element="measure-on-start" type="date" value={measure.form.start} onChange={measure.onStart} aria-describedby="measure-range-help" /></label>
         <label>{t("End date (exclusive)")}<input data-agent-element="measure-on-end" type="date" value={measure.form.end} onChange={measure.onEnd} aria-describedby="measure-range-help" /></label>

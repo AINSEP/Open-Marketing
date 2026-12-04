@@ -25,8 +25,8 @@ import { sharedUiDictionaries } from '../src/shared/ui/index.js';
 import { ACCENTS, THEMES } from '../src/themes/registry.js';
 import { testStudio } from './support/studio.js';
 
-// The assistant and its presentation provider have their own suite and integration task.
-vi.mock('../src/widgets/om-chat/index.js', () => ({ OMChatPane: () => null }));
+// Stub the assistant renderer while preserving the real locale dictionaries.
+vi.mock(import('../src/widgets/om-chat/index.js'), async importOriginal => ({ ...await importOriginal(), OMChatPane: () => null }));
 
 const sections = {
   shell: shellDictionaries,

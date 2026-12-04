@@ -14,7 +14,8 @@ import type { StudioRuntime } from '../../../shared/api/index.js';
 import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 import type { ChatDisplay } from '../../../shared/ui/chat-display.js';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
-import type { WatchMode } from './watch.js';
+
+type WatchPreference = z.infer<typeof watchPreferenceSchema>;
 
 type StudioPageDriver = PageDriver & {
     findExactElement(input: { handle: string }): ReturnType<PageDriver['findElements']>;
@@ -40,7 +41,10 @@ export function createStudioPageDriver(required: {
     currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
     localWriteHandles: ReadonlySet<string>;
     chatDisplay?: ChatDisplay;
-    watchMode?(): Pick<WatchMode, 'getSnapshot' | 'preference'> | undefined;
+    watchMode?(): {
+        getSnapshot(): { preference: WatchPreference };
+        preference(input: { value: WatchPreference }): void;
+    } | undefined;
 }): { driver: StudioPageDriver; fill: PageDriver['fill']; clearHighlight(): void; dispose(): void } {
     const driver = createDomPageDriver(required.dom);
     const actions = createPageEffects(required.browser);

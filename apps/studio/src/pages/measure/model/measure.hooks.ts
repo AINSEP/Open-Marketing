@@ -175,7 +175,7 @@ export function useMeasure(required: MeasureProps) {
     setForm(current => ({ ...current, ...input })); setReport(null); setStatus(''); setError(''); setFollowUp(null); setCard(null);
   }
   // React change/click callback ABIs; all derived state and handlers stay outside TSX.
-  const onConnection = (value: string) => { if (!busy) update({ connectionId: value }); };
+  const onConnection = ({ value }: { value: string }) => { if (!busy) update({ connectionId: value }); };
   const onAccount = (event: ChangeEvent<HTMLInputElement>) => update({ accountId: event.target.value });
   const onStart = (event: ChangeEvent<HTMLInputElement>) => update({ start: event.target.value });
   const onEnd = (event: ChangeEvent<HTMLInputElement>) => update({ end: event.target.value });
