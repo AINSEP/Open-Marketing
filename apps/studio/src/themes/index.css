@@ -6,5 +6,5 @@
 @import "./om-ink.css";
 @import "./accents.css";
 
-/* The brand mark stays white on every accent tile, matching the app icon (owner 2026-12-04). */
-:root { --om-brand-mark-ink: #fff; }
+/* White icons on accent fills (logo mark, chat button), no dark trim (owner 2026-12-04). */
+:root { --om-accent-icon-ink: #fff; }
