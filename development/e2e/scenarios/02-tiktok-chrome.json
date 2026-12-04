@@ -171,6 +171,5 @@
       "om-playbook"
     ],
     "companion": false
-  },
-  "knownRed": "[IN PROGRESS: defaults-on job] No browser selected by default. \"Use Chrome\" must mean Playwright driving the installed Chrome, not AINSEP."
+  }
 }

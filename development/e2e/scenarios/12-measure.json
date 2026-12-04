@@ -63,21 +63,24 @@
     {
       "do": "fill",
       "target": {
-        "label": "Account ID"
+        "label": "Account ID",
+        "within": "section[aria-label='Campaign results']"
       },
       "value": "123"
     },
     {
       "do": "fill",
       "target": {
-        "label": "Start date"
+        "label": "Start date",
+        "within": "section[aria-label='Campaign results']"
       },
       "value": "{{startDay}}"
     },
     {
       "do": "fill",
       "target": {
-        "label": "End date (exclusive)"
+        "label": "End date (exclusive)",
+        "within": "section[aria-label='Campaign results']"
       },
       "value": "{{endDay}}"
     },

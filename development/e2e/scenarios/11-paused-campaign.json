@@ -86,6 +86,16 @@
       "text": "Create E2E Spring paused using the local sandbox account and the sandbox creative. Do it in the background."
     },
     {
+      "do": "api",
+      "path": "/api/campaigns",
+      "expect": {
+        "items": [
+          { "title": "E2E Spring", "status": "paused" },
+          { "title": "E2E Meta draft", "status": "draft" }
+        ]
+      }
+    },
+    {
       "do": "click",
       "target": {
         "role": "link",

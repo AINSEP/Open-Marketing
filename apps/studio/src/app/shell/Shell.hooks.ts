@@ -52,7 +52,10 @@ export function useShell(required: ShellProps) {
     if (originalTarget !== target && required.doc?.defaultView) required.doc.defaultView.location.hash = target;
   }, [originalTarget, target, required.doc]);
   const session: ChatState = usePortSnapshot(required.session);
-  const { snapshot, error } = useWorkspaceSnapshot(required);
+  const campaignOperationId = session.tools.findLast(({ name, status }) => status === 'completed' &&
+    ['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused'].includes(name))?.operationId;
+  const handoffOperationId = session.tools.findLast(({ name, status }) => status === 'completed' && name === 'om_browser_handoff')?.operationId;
+  const { snapshot, error } = useWorkspaceSnapshot({ ...required, campaignOperationId });
   const [chatOpen, setChatOpen] = useState(false);
   const sidebar = useSidebar({ ...required, target, chatOpen });
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -71,13 +74,13 @@ export function useShell(required: ShellProps) {
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { target, addonTarget, marketplaceTarget, canvasTarget, snapshot, session, error: t(error), chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
+  return { target, addonTarget, marketplaceTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable" };
 
 }
 
-/** Refresh workspace data after a new stream attachment while keeping the open conversation intact. */
-function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "session" | "reconnectVersion" | "appearance">) {
-  const { api, runtime, session, reconnectVersion } = required;
+/** Refresh workspace data after reconnects and campaign writes while keeping the open conversation intact. */
+function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "session" | "reconnectVersion" | "appearance"> & { campaignOperationId?: string }) {
+  const { api, runtime, session, reconnectVersion, campaignOperationId } = required;
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [error, setError] = useState("");
   const storage = required.appearance?.storage;
@@ -101,7 +104,7 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
       if (!controller.signal.aborted) { setError(""); setSnapshot(parsed.value); }
     };
     void load(); return () => { controller.abort(); runtime.timers.cancel({ handle: deadline }); };
-  }, [api, runtime, session, reconnectVersion, storage]);
+  }, [api, runtime, session, reconnectVersion, storage, campaignOperationId]);
   return { snapshot, error };
 }
 

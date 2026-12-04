@@ -190,7 +190,7 @@
     ],
     "db": [
       {
-        "sql": "SELECT enabled FROM addon_plugin_activation WHERE plugin_id='browser-playwright'",
+        "sql": "SELECT json_extract(summary,'$.enabled') AS enabled FROM addon_package WHERE kind='agent-plugin' AND addon_id='browser-playwright'",
         "rows": [
           {
             "enabled": 1

@@ -26,6 +26,8 @@ export async function catalog({ ctx }) {
 }
 
 async function gear({ page }) {
+  // The connected snapshot hydrates the transcript and can remount the menu.
+  await page.getByText('Connected', { exact: true }).waitFor();
   await openChat({ page });
   await page.getByRole('button', { name: 'Chat settings' }).click();
 }
@@ -139,8 +141,10 @@ export async function ownerHandoff({ ctx, path }) {
   assert(tab, 'Browser did not hand the fixture tab to the owner');
   ctx.values.handoffTab = tab.tabId;
   await page.getByRole('link', { name: 'Browser', exact: true }).click();
-  const row = page.getByRole('region', { name: 'Open tabs' }).getByRole('listitem').filter({ hasText: 'You are in control' });
-  await row.waitFor();
+  const handBack = page.getByRole('region', { name: 'Open tabs' })
+    .getByRole('listitem').filter({ hasText: 'You are in control' })
+    .getByRole('button', { name: 'Hand back ' + ctx.sites.origin, exact: true });
+  await handBack.waitFor();
   const target = ctx.sites.origin + path;
   const window = app?.windows().find(win => win.url() === target);
   if (window) await window.getByRole('link', { name: 'Complete fixture handoff' }).click();
@@ -150,7 +154,7 @@ export async function ownerHandoff({ ctx, path }) {
     const response = await fetch(target + '?owner=done', { redirect: 'error', signal: AbortSignal.timeout(5_000) });
     assert(response.ok, 'Fixture owner action failed');
   }
-  await row.getByRole('button', { name: /^Hand back / }).click();
+  await handBack.click();
   await until({ label: 'owner handback', check: async () => {
     const state = await ctx.api({ path: '/api/browser/state' });
     return state.tabs.some(({ tabId, controller }) => tabId === tab.tabId && controller === 'agent');

@@ -107,6 +107,5 @@
       "paste (?:an?|your|the) (?:api key|token|path)"
     ],
     "companion": true
-  },
-  "knownRed": "[IN PROGRESS: defaults-on job] ainsep-browser asked the owner to type the path to ainsep.mjs. OM must auto-detect it."
+  }
 }
