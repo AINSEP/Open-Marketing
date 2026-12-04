@@ -98,8 +98,8 @@ export async function branding({ page }) {
   const mark = page.getByRole('link', { name: 'Open Marketing overview' }).locator('svg');
   const expected = [['262,762 412,452 527,622 714,297', '642,422 792,762'],
     ['M782,263 L780,446 L610,325 Z', 'M624,684 Q634.2,724.8 675,735 Q634.2,745.2 624,786 Q613.8,745.2 573,735 Q613.8,724.8 624,684 Z']];
-  const shapes = root => [[...root.querySelectorAll('polyline')].map(e => e.getAttribute('points')), [...root.querySelectorAll('path')].map(e => e.getAttribute('d'))];
-  assert.deepEqual(await mark.evaluate(shapes), expected);
+  assert.deepEqual(await mark.evaluate(root => [[...root.querySelectorAll('polyline')].map(e => e.getAttribute('points')),
+    [...root.querySelectorAll('path')].map(e => e.getAttribute('d'))]), expected);
   const icon = await page.evaluate(async () => {
     const href = document.querySelector('link[rel="icon"]')?.href;
     if (!href?.startsWith('data:image/svg+xml,')) return null;
