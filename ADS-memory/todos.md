@@ -3,15 +3,16 @@
 
 ## OWNER-REPORTED BUGS (check this list first; owner 2026-12-03: "are you just forgetting things and then fucking me over")
 Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remove a line until the owner has seen it fixed.
-- [IN PROGRESS: defaults-on job] 24/26 bundled plugins ship "admitted": false and 19 ship "enabled": false. This violates DEFAULTS ON (11-14). The AI told the owner TikTok is "disabled pending host admission".
-- [IN PROGRESS: defaults-on job] No browser selected by default. "Use Chrome" must mean Playwright driving the installed Chrome, not AINSEP.
-- [IN PROGRESS: defaults-on job] ainsep-browser asked the owner to type the path to ainsep.mjs. OM must auto-detect it.
-- [IN PROGRESS: defaults-on job] "How Open Marketing works" (om-playbook) didn't come up; it was admitted:false.
+- [FIXED on main 302e3b891 (CI green), owner hasn't seen it; visual check by ui-verifier pending] 24/26 bundled plugins ship "admitted": false and 19 ship "enabled": false. This violates DEFAULTS ON (11-14). The AI told the owner TikTok is "disabled pending host admission".
+- [FIXED on main 302e3b891 (CI green), owner hasn't seen it; visual check by ui-verifier pending] No browser selected by default. "Use Chrome" must mean Playwright driving the installed Chrome, not AINSEP.
+- [FIXED on main 302e3b891 (CI green), owner hasn't seen it; visual check by ui-verifier pending] ainsep-browser asked the owner to type the path to ainsep.mjs. OM must auto-detect it.
+- [FIXED on main 302e3b891 (CI green), owner hasn't seen it; visual check by ui-verifier pending] "How Open Marketing works" (om-playbook) didn't come up; it was admitted:false.
 - [FIXED 27b806b39, owner hasn't seen it yet] "Using: ainsep-browser ×" chip overlaps the "Cost unknown · Partial total" line. Header title box ("Can you go to tik…"). OM dock chrome replaced by Jini's dock. Verify in desktop:dev.
 - [FIXED 3b2d533de, owner hasn't seen it: stale app] Raw "Auto" watch-mode select. Now in Jini ChatSettingsDialog.
 - [FIXED 3b2d533de/708b996c5, owner hasn't seen it] Unstyled API keys dialog. Now Jini SettingsDialogShell + SecretInput, with display names.
 - [FIXED c9d4e8301, owner hasn't seen it] App icon: Dock, DMG, favicon, sidebar.
-- [OPEN] The owner's app is stale (started 16:06). After the dock and defaults land: Cmd+Q, then `npm run desktop:dev`.
+- [OPEN] The owner's app is stale (started 16:06). Dock and defaults are on main (302e3b891): Cmd+Q, then `npm run desktop` (full rebuild; the server changed). ui-verifier screenshots first.
+- [OPEN, found 12-03 by ui-verifier] OM hand-assembles the Jini dock (own header + 175-line chat.css) instead of Tovu's bound dock (bindAssistantDock/bindDockChatPane). Owner wants it to match Tovu: Codex job after the screenshots.
 
 ## Iron-rule follow-ups from Tovu's structure debate (2026-12-03)
 - [ ] **Dispatcher bug (found during O6, 2026-12-03):** a failed save of the dispatching marker leaves the in-memory operation `unknown` with `executing` still set. `beginDispatch` returns before invocation cleanup, and retention skips executing records, so it is never freed. The fix is in apps/server/src/om-tools/{dispatch-operation,operation-lifecycle}.ts.

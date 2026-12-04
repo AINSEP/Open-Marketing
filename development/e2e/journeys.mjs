@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { until } from './environment.mjs';
+import { openChat } from './chat.mjs';
+import { matches } from './evidence.mjs';
+
+export async function catalog({ ctx }) {
+  const { page } = ctx.session;
+  const packages = await ctx.api({ path: '/api/addons/v1/packages?kind=agent-plugin&limit=100' });
+  assert.deepEqual(packages.items.map(entry => entry.id).sort(), ctx.manifests.map(entry => entry.id).sort(),
+    'Public inventory differs from bundled manifests');
+  assert.equal(packages.cursor, null, 'Fixture inventory exceeded its bound');
+  await page.getByRole('link', { name: 'Agent Plugins', exact: true }).click();
+  for (const id of ['tiktok-ads', 'browser-playwright', 'ainsep-browser', 'om-playbook']) {
+    const search = page.getByRole('region', { name: 'Installed add-ons list' }).getByRole('searchbox');
+    await search.fill(id);
+    const toggle = page.getByRole('switch').and(page.locator('[data-addon-id=' + JSON.stringify(id) + ']'));
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true', id + ' is not enabled in Studio');
+  }
+  const off = packages.items.filter(entry => !entry.enabled || entry.admitted !== true).map(entry => entry.id);
+  assert.equal(off.length, 0, 'Bundled packages are disabled or unadmitted (' + off.join(', ') + ')');
+}
+
+async function gear({ page }) {
+  await openChat({ page });
+  await page.getByRole('button', { name: 'Chat settings' }).click();
+}
+
+async function showSettings({ page }) {
+  await gear({ page });
+  await page.getByRole('menuitem', { name: 'More settings…', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Chat settings' });
+}
+
+async function watchChoice({ page, name, select }) {
+  const option = page.getByRole('menuitemradio', { name, exact: true })
+    .or(page.getByRole('radio', { name, exact: true }));
+  if (select) await option.click();
+  else assert(await option.isChecked(), 'Incorrect assistant work mode: ' + name);
+}
+
+export async function watch({ page }) {
+  await openChat({ page });
+  assert.equal(await page.locator('#om-chat header select').count(), 0, 'Raw watch select returned to the dock');
+  for (const [before, after] of [['Auto', 'Prefer background'], ['Prefer background', 'Auto']]) {
+    const settings = await showSettings({ page });
+    await settings.waitFor();
+    await watchChoice({ page, name: before });
+    await watchChoice({ page, name: after, select: true });
+    await page.reload();
+  }
+  const settings = await showSettings({ page });
+  await settings.waitFor();
+  await watchChoice({ page, name: 'Auto' });
+}
+
+async function keysDialog({ page }) {
+  const settings = await showSettings({ page });
+  await settings.getByRole('button', { name: 'API keys' }).click();
+  const modal = page.getByRole('dialog', { name: 'API keys' });
+  await modal.getByRole('heading', { name: 'OpenAI', exact: true }).waitFor();
+  return modal;
+}
+
+export async function apiKeys({ ctx }) {
+  const { page } = ctx.session;
+  const secret = 'sk-e2e_' + 'fixture'.repeat(9);
+  const modal = await keysDialog({ page });
+  const form = modal.getByRole('region', { name: 'OpenAI API key', exact: true });
+  const input = form.getByLabel('API key', { exact: true });
+  assert.equal(await input.getAttribute('type'), 'password', 'Provider secret field is not masked');
+  await input.fill(secret);
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await form.getByText('Saved', { exact: true }).waitFor();
+  await page.keyboard.press('Tab');
+  assert(await modal.evaluate(element => element.contains(document.activeElement)), 'API keys dialog leaked keyboard focus');
+  await modal.getByRole('button', { name: 'Close API keys' }).click();
+  await page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'API keys' }).click();
+  await form.getByText('Saved', { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), '', 'Saved key populated the dialog');
+  await input.fill('sk-e2e-unsaved-fixture');
+  await modal.getByRole('button', { name: 'Close API keys' }).click();
+  await page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'API keys' }).click();
+  await form.getByText('Saved', { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), '', 'Closing the dialog retained an unsaved secret');
+  assert(!(await page.content()).includes(secret), 'Saved secret leaked into the page');
+  assert(!(await readFile(ctx.files.db)).includes(secret), 'Saved secret leaked into plaintext SQLite');
+}
+
+export async function branding({ page }) {
+  const mark = page.getByRole('link', { name: 'Open Marketing overview' }).locator('svg');
+  const expected = ['262,762 412,452 527,622 706,370 707,369', 'M782,263 L780,446 L610,325 Z'];
+  assert.deepEqual([await mark.locator('polyline').getAttribute('points'), await mark.locator('path').getAttribute('d')], expected);
+  const icon = await page.evaluate(async () => {
+    const href = document.querySelector('link[rel="icon"]')?.href;
+    if (!href?.startsWith('data:image/svg+xml,')) return null;
+    const image = new Image();
+    image.src = href;
+    await image.decode();
+    const svg = new DOMParser().parseFromString(decodeURIComponent(href.split(',').slice(1).join(',')), 'image/svg+xml');
+    return [svg.querySelector('polyline')?.getAttribute('points'), svg.querySelector('path')?.getAttribute('d')];
+  });
+  assert.deepEqual(icon, expected, 'Decoded favicon did not contain the Open Marketing mark');
+}
+
+export async function ownerTool({ ctx, step }) {
+  const operationId = randomUUID();
+  const receipt = await ctx.api({ path: '/api/tools/call', body: { name: step.name, operationId, input: step.input } });
+  if (receipt.cardId) await approveFixtureSetup({ ctx, step, operationId, cardId: receipt.cardId });
+  const output = receipt.status === 'completed' ? receipt : await until({ label: 'owner setup receipt', check: async () => {
+    const operation = await ctx.api({ path: '/api/tools/operations/' + operationId });
+    return operation.status !== 'pending' && operation;
+  } });
+  assert.equal(output.status, 'completed', 'Owner fixture setup did not complete');
+  if (step.save) ctx.values[step.save] = output.output;
+}
+
+async function approveFixtureSetup({ ctx, step, operationId, cardId }) {
+  // Only these local fixture seeds can receive the one-time owner choice.
+  assert(['om_account_bind', 'om_campaign_save_local'].includes(step.name), 'Unexpected fixture setup approval');
+  const path = '/api/safety/approvals/' + encodeURIComponent(cardId);
+  const card = await ctx.api({ path });
+  assert(matches({ value: card, expected: { cardId, operationId, classification: 'write',
+    arguments: { tool: step.name, input: step.input } } }), 'Fixture setup card does not match the local seed');
+  await ctx.api({ path: path + '/answer', body: { cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
+}
+
+export async function ownerHandoff({ ctx, path }) {
+  const { page, app } = ctx.session;
+  const { tabs } = await ctx.api({ path: '/api/browser/state' });
+  const tab = tabs.find(entry => entry.controller === 'user' && entry.origin === ctx.sites.origin);
+  assert(tab, 'Browser did not hand the fixture tab to the owner');
+  ctx.values.handoffTab = tab.tabId;
+  await page.getByRole('link', { name: 'Browser', exact: true }).click();
+  const row = page.getByRole('region', { name: 'Open tabs' }).getByRole('listitem').filter({ hasText: 'You are in control' });
+  await row.waitFor();
+  const target = ctx.sites.origin + path;
+  const window = app.windows().find(win => win.url() === target);
+  if (window) await window.getByRole('link', { name: 'Complete fixture handoff' }).click();
+  else {
+    // Chrome exposes a private CDP pipe. Releasing the loopback gate here still
+    // requires the owner to hand back the tab and OM to refresh it.
+    const response = await fetch(target + '?owner=done', { redirect: 'error', signal: AbortSignal.timeout(5_000) });
+    assert(response.ok, 'Fixture owner action failed');
+  }
+  await row.getByRole('button', { name: /^Hand back / }).click();
+  await until({ label: 'owner handback', check: async () => {
+    const state = await ctx.api({ path: '/api/browser/state' });
+    return state.tabs.some(entry => entry.tabId === tab.tabId && entry.controller === 'agent');
+  } });
+}
+
+export async function chromeWitness({ ctx }) {
+  assert.equal(process.platform, 'linux', 'Installed Chrome process witness requires Linux CI');
+  const profileRoot = join(ctx.state, 'browser-profiles');
+  const profiles = await readdir(profileRoot);
+  const processList = execFileSync('ps', ['-eo', 'pid,args'], { encoding: 'utf8', maxBuffer: 2_097_152 });
+  assert(profiles.some(profile => processList.split('\n').some(line =>
+    /\/google\/chrome\/chrome\s/.test(line) && line.includes('--user-data-dir=' + join(profileRoot, profile, 'chrome')))),
+  'Installed Google Chrome was not running with the test-owned OM profile');
+}

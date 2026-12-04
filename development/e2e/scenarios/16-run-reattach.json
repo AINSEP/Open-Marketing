@@ -1,0 +1,49 @@
+{
+  "id": "16",
+  "why": "Reloading Studio mid-stream reattaches to the same run and renders its finished reply once.",
+  "guards": "Reloading Studio mid-stream reattaches to the same run and renders its finished reply once.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Stream the two fixture markers in order.",
+      "reply": "Reattach alpha. Reattach omega.",
+      "midstream": {
+        "first": "Reattach alpha.",
+        "reload": true
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "text": [
+        "Reattach alpha.",
+        " Reattach omega."
+      ],
+      "hold": true
+    }
+  ],
+  "expect": {
+    "reopenReply": true,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS count FROM ai_chat_messages WHERE role='assistant' AND content='Reattach alpha. Reattach omega.'",
+        "rows": [
+          {
+            "count": 1
+          }
+        ]
+      }
+    ],
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ]
+  }
+}

@@ -1,0 +1,165 @@
+name: e2e
+on:
+  push:
+    branches: [main, 'om/**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Optional live scenario ID, for example 02
+        type: string
+      max_usd:
+        description: Stop live calls at this recorded usage estimate in USD
+        type: number
+        default: 15
+
+permissions:
+  contents: read
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
+      - run: pnpm om:build-plugins
+      - name: Package build
+        run: find apps features packages content -type d -name dist -not -path '*/node_modules/*' -prune -print0 | tar --null -czf e2e-dist.tgz -T -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-build
+          path: e2e-dist.tgz
+          retention-days: 1
+          compression-level: 0
+
+  web:
+    if: github.event_name != 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - run: tar -xzf e2e-dist.tgz
+      - run: pnpm exec playwright-core install --with-deps chromium
+      - run: node development/e2e/run.mjs --surface web
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-web
+          path: test-results/e2e/ci/
+          retention-days: 7
+
+  desktop:
+    needs: [build, web]
+    if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - run: tar -xzf e2e-dist.tgz
+      - run: pnpm --filter @open-marketing/desktop exec install-electron
+      - name: Record Google Chrome
+        run: |
+          if [[ ! -x /opt/google/chrome/chrome ]]; then
+            pnpm exec playwright-core install --with-deps chrome
+          fi
+          echo "OM_E2E_CHROME_VERSION=$(/opt/google/chrome/chrome --version)" >> "$GITHUB_ENV"
+      - run: xvfb-run -a -s '-screen 0 1600x1000x24' node development/e2e/run.mjs --surface desktop
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-desktop
+          path: test-results/e2e/ci/
+          retention-days: 7
+
+  live:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    environment: e2e-live
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check for the model key
+        id: key
+        env:
+          OM_E2E_MODEL_KEY: ${{ secrets.OM_E2E_MODEL_KEY }}
+        run: |
+          if [[ -n "$OM_E2E_MODEL_KEY" ]]; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          else
+            mkdir -p test-results/e2e/ci
+            echo 'Live lane skipped because OM_E2E_MODEL_KEY is absent.' | tee test-results/e2e/ci/report.md
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+        if: steps.key.outputs.present == 'true'
+      - run: pnpm install --frozen-lockfile
+        if: steps.key.outputs.present == 'true'
+      - uses: actions/download-artifact@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          name: e2e-build
+      - run: tar -xzf e2e-dist.tgz
+        if: steps.key.outputs.present == 'true'
+      - run: pnpm exec playwright-core install --with-deps chromium
+        if: steps.key.outputs.present == 'true'
+      - run: pnpm --filter @open-marketing/desktop exec install-electron
+        if: steps.key.outputs.present == 'true'
+      - name: Record Google Chrome
+        if: steps.key.outputs.present == 'true'
+        run: |
+          if [[ ! -x /opt/google/chrome/chrome ]]; then
+            pnpm exec playwright-core install --with-deps chrome
+          fi
+          echo "OM_E2E_CHROME_VERSION=$(/opt/google/chrome/chrome --version)" >> "$GITHUB_ENV"
+      - name: Run live AI tasks
+        if: steps.key.outputs.present == 'true'
+        env:
+          OM_E2E_MODEL_KEY: ${{ secrets.OM_E2E_MODEL_KEY }}
+          OM_E2E_MODEL_PROVIDER: ${{ vars.OM_E2E_MODEL_PROVIDER }}
+          OM_E2E_MODEL: ${{ vars.OM_E2E_MODEL }}
+          OM_E2E_MAX_USD: ${{ inputs.max_usd }}
+          OM_E2E_SCENARIO: ${{ inputs.scenario }}
+        run: |
+          args=(--live)
+          if [[ -n "$OM_E2E_SCENARIO" ]]; then args+=(--scenario "$OM_E2E_SCENARIO"); fi
+          xvfb-run -a -s '-screen 0 1600x1000x24' node development/e2e/run.mjs "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-live
+          path: test-results/e2e/ci/
+          retention-days: 7

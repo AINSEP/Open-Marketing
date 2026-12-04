@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export function query({ db, sql, params = [] }) {
+  const connection = new DatabaseSync(db, { readOnly: true, timeout: 1_000 });
+  try { return connection.prepare(sql).all(...params); }
+  finally { connection.close(); }
+}
+
+export function rows({ file }) {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+}
+
+export function usage({ db }) {
+  if (!existsSync(db)) return { micros: 0, unpriced: 0 };
+  return query({ db, sql: `SELECT COALESCE(SUM(CAST(json_extract(c.evidence_json,'$.costUsdMicros') AS INTEGER)),0) micros,
+    COUNT(*)-COUNT(json_extract(c.evidence_json,'$.costUsdMicros')) unpriced
+    FROM om_model_usage i LEFT JOIN om_model_usage c ON c.request_id=i.request_id AND c.kind='completion'
+    WHERE i.kind='intent'` })[0];
+}
+
+export function runRecords({ db }) {
+  const runs = query({ db, sql: `SELECT r.*, m.content, m.position, m.run_status, a.engine, a.recovery_count
+    FROM om_assistant_runs r JOIN ai_chat_messages m ON m.id=r.message_id AND m.run_id=r.run_id AND m.role='assistant'
+    LEFT JOIN assistant_run_attempts a ON a.message_id=m.id ORDER BY m.created_at,m.position` });
+  return runs.map(run => ({
+    id: run.run_id, status: run.status, messageStatus: run.run_status, text: run.content,
+    engine: run.engine, recoveries: run.recovery_count, conversationId: run.conversation_id,
+    ...runEvents({ db, run }),
+  }));
+}
+
+function runEvents({ db, run }) {
+  const events = query({ db, sql: 'SELECT event_json FROM om_assistant_events WHERE run_id=? ORDER BY sequence',
+    params: [run.run_id] }).map(row => JSON.parse(row.event_json));
+  const results = new Map(events.filter(event => event.payload?.type === 'tool_result')
+    .map(event => [event.payload.operationId, event.payload.result]));
+  const calls = events.filter(event => event.payload?.type === 'tool_requested').map(({ payload: { call } }) => ({
+    ...call, result: results.get(call.operationId), receipt: operation({ db, run, operationId: call.operationId }),
+  }));
+  const cards = events.filter(event => event.payload?.type === 'confirmation').map(event => event.payload.card);
+  const guidance = [...new Set(events.flatMap(event => event.payload?.type === 'agent_plugins' ? event.payload.plugins.map(plugin => plugin.id) : []))];
+  return { calls, cards, events, guidance };
+}
+
+function operation({ db, run, operationId }) {
+  const [row] = query({ db, sql: `SELECT json_extract(payload,'$.state.status') AS status, card_id FROM server_tool_operations
+    WHERE owner_id=? AND workspace_id=? AND operation_id=? AND json_extract(payload,'$.context.runId')=?`,
+  params: [run.owner_id, run.workspace_id, operationId, run.run_id] });
+  return row;
+}
+
+export function matches({ value, expected }) {
+  if (Array.isArray(expected)) return Array.isArray(value) && expected.length === value.length &&
+    expected.every((entry, index) => matches({ value: value[index], expected: entry }));
+  if (expected && typeof expected === 'object') return !!value &&
+    Object.entries(expected).every(([key, entry]) => matches({ value: value[key], expected: entry }));
+  return Object.is(value, expected);
+}
+
+export function assertCalls({ calls, expected }) {
+  let cursor = 0;
+  for (const wanted of expected) {
+    const index = calls.findIndex((call, index) => index >= cursor && matches({ value: call, expected: wanted }));
+    assert(index >= 0, 'Missing ordered tool evidence for ' + (wanted.name ?? 'plugin guidance'));
+    cursor = index + 1;
+  }
+}
+
+function runSummary({ id, status, messageStatus, engine, recoveries, calls, cards, events, guidance }) {
+  return { id, status, messageStatus, engine, recoveries, guidance,
+    calls: calls.map(({ name, operationId, result, receipt }) => ({ name, operationId, result: result?.status, receipt: receipt?.status })),
+    cards: cards.map(({ cardId, operationId, classification, allowedChoices }) => ({ cardId, operationId, classification, allowedChoices })),
+    eventKinds: events.map(event => event.kind) };
+}
+
+export async function saveEvidence({ directory, runs, contacts, faults, spend, capture }) {
+  const evidence = { runs: runs.map(runSummary), contacts, faults, usage: spend };
+  await writeFile(join(directory, 'evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
+  if (capture?.turns.length) await writeFile(join(directory, 'replay.json'), JSON.stringify(capture, null, 2) + '\n');
+}

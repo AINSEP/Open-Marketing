@@ -1,0 +1,179 @@
+{
+  "id": "13",
+  "why": "Chat can change the workspace language with the same persisted result as the owner control.",
+  "guards": "Chat can change the workspace language with the same persisted result as the owner control.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": "web",
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Set the workspace language to French. Do it in the background."
+    },
+    {
+      "do": "api",
+      "path": "/api/workspace/language",
+      "expect": {
+        "locale": "fr"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "link",
+        "name": "Médias"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Paramètres"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "tab",
+        "name": "Langue"
+      }
+    },
+    {
+      "do": "checked",
+      "target": {
+        "role": "radio",
+        "name": "Français"
+      },
+      "value": true
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "radio",
+        "name": "English"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "link",
+        "name": "Media"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/workspace/language",
+      "expect": {
+        "locale": "en"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "tab",
+        "name": "Language"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "radio",
+        "name": "Français"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "link",
+        "name": "Médias"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_workspace_language_set",
+            "operationId": "e2e-13-set",
+            "input": {
+              "locale": "fr"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_workspace_language_get",
+            "operationId": "e2e-13-get",
+            "input": {}
+          }
+        }
+      ],
+      "after": "om_workspace_language_set"
+    },
+    {
+      "text": [
+        "La langue est le français."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "locale": "fr"
+          }
+        },
+        "name": "om_workspace_language_set",
+        "input": {
+          "locale": "fr"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "locale": "fr"
+          }
+        },
+        "name": "om_workspace_language_get",
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT json_extract(value_json,'$') AS locale FROM om_owner_settings WHERE key='core.language.locale'",
+        "rows": [
+          {
+            "locale": "fr"
+          }
+        ]
+      }
+    ],
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ]
+  }
+}

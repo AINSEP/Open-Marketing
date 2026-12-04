@@ -1,0 +1,91 @@
+{
+  "id": "04",
+  "why": "The assistant discovers and loads How Open Marketing works and Media is in Studio navigation.",
+  "guards": "[IN PROGRESS: defaults-on job] \"How Open Marketing works\" (om-playbook) didn't come up; it was admitted:false.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": "web",
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Load How Open Marketing works and show me where my media lives."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "link",
+        "name": "Media"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "search_tools",
+          "input": {
+            "query": "om-playbook",
+            "limit": 15
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "{{result.search_tools.0.name}}",
+            "operationId": "e2e-04-guidance",
+            "input": {
+              "skill": "om-playbook"
+            }
+          }
+        }
+      ],
+      "after": "search_tools"
+    },
+    {
+      "text": [
+        "Your images are in Media."
+      ],
+      "after": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {
+              "id": "om-playbook"
+            }
+          }
+        },
+        "name": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
+        "input": {
+          "skill": "om-playbook"
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_browser_act",
+      "om_media_update_details",
+      "om_browser_commit"
+    ],
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ],
+    "guidance": [
+      "om-playbook"
+    ]
+  },
+  "knownRed": "[IN PROGRESS: defaults-on job] \"How Open Marketing works\" (om-playbook) didn't come up; it was admitted:false."
+}

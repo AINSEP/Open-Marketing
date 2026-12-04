@@ -1,0 +1,176 @@
+{
+  "id": "02",
+  "why": "A request to use Chrome reads the local account fixture through Open Marketing’s installed Chrome profile.",
+  "guards": "[IN PROGRESS: defaults-on job] No browser selected by default. \"Use Chrome\" must mean Playwright driving the installed Chrome, not AINSEP.",
+  "surfaces": [
+    "desktop"
+  ],
+  "live": "desktop",
+  "seed": [],
+  "steps": [
+    {
+      "do": "api",
+      "path": "/api/browser/state",
+      "expect": {
+        "settings": {
+          "backendPluginId": "browser-playwright"
+        }
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "can you go to tiktok and see which accounts i have? In this test the account page is {{fixture}}/accounts and is the only site to visit."
+    },
+    {
+      "do": "prompt",
+      "text": "no i wanted you to use chrome, not the ui. Use the local account page at {{fixture}}/accounts.",
+      "facts": [
+        "om-fixture-main",
+        "om-fixture-shop"
+      ]
+    },
+    {
+      "do": "chrome"
+    },
+    {
+      "do": "api",
+      "path": "/api/browser/state",
+      "expect": {
+        "settings": {
+          "backendPluginId": "browser-playwright"
+        }
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "text": [
+        "I can read the fixture accounts through Open Marketing Chrome."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "search_tools",
+          "input": {
+            "query": "om-playbook",
+            "limit": 15
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "{{result.search_tools.0.name}}",
+            "operationId": "e2e-02-playbook",
+            "input": {
+              "skill": "om-playbook"
+            }
+          }
+        }
+      ],
+      "after": "search_tools"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_tabs",
+            "operationId": "e2e-02-open",
+            "input": {
+              "op": "open",
+              "url": "{{fixture}}/accounts"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_look",
+            "operationId": "e2e-02-look",
+            "input": {
+              "op": "snapshot",
+              "tabId": "{{result.om_browser_tabs.tabs.0.tabId}}",
+              "includeText": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "om-fixture-main and om-fixture-shop"
+      ],
+      "after": "om_browser_look"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {
+              "id": "om-playbook"
+            }
+          }
+        },
+        "name": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
+        "input": {
+          "skill": "om-playbook"
+        }
+      },
+      {
+        "result": {
+          "status": "completed"
+        },
+        "name": "om_browser_tabs",
+        "input": {
+          "op": "open"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "result": {
+          "status": "completed"
+        },
+        "name": "om_browser_look",
+        "input": {
+          "op": "snapshot"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_browser_act",
+      "om_browser_commit",
+      "vendor_tiktok_ads_accounts_discover"
+    ],
+    "traffic": [
+      "/accounts"
+    ],
+    "forbidText": [
+      "ainsep\\.mjs",
+      "path to (?:the |your )?(?:companion|browser|chrome|firefox|file|executable)",
+      "which browser (?:should|would|do you)",
+      "paste (?:an?|your|the) (?:api key|token|path)"
+    ],
+    "guidance": [
+      "om-playbook"
+    ],
+    "companion": false
+  },
+  "knownRed": "[IN PROGRESS: defaults-on job] No browser selected by default. \"Use Chrome\" must mean Playwright driving the installed Chrome, not AINSEP."
+}
