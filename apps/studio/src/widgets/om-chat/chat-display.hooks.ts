@@ -1,23 +1,27 @@
-import { useT } from '@jini-ai/ui';
+import { useI18n } from '@jini-ai/ui';
 import { useEffect, useState } from 'react';
-import type { ChatSettingsSection } from '@jini-ai/chat/react';
-import { chatDisplaySchema } from '@open-marketing/contracts';
+import { CHAT_TOOL_CALL_OPTIONS, chatPaneDisplayProps } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
+import { dockSettingsMenuSections, type DockChatDisplay, type DockSettingsMenuSection } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { createChatDisplay, type ChatDisplay, type ChatDisplayStorage } from '../../shared/ui/chat-display.js';
 import { usePortSnapshot } from '../../shared/ui/index.js';
+import { dockText } from './dock-chrome.hooks.js';
 /** Jini owns the settings controls; the host persists only their validated display values. */
-export function useChatDisplay(required: { storage: ChatDisplayStorage; store?: ChatDisplay }) {
-  const t = useT();
+export function useChatDisplay(required: { storage: ChatDisplayStorage; store?: ChatDisplay }, optional: { watch?: DockSettingsMenuSection; showSettings?: () => void } = {}) {
+  const i18n = useI18n();
   const [local] = useState(() => required.store ?? createChatDisplay(required));
   const store = required.store ?? local;
   const display = usePortSnapshot(store);
   useEffect(() => store.persist(required), [required.storage, display, store]);
-  const sections: ChatSettingsSection[] = [
-    { key: 'tools', label: t('Tool calls'), items: chatDisplaySchema.shape.tools.options.map(choice => ({ key: choice, label: t(choice),
-      role: 'menuitemradio', checked: display.tools === choice, onSelect: () => store.set({ tools: choice }) })) },
-    { key: 'messages', label: t('Messages'), items: [
-      { key: 'done', label: t('Done line'), role: 'menuitemcheckbox', checked: display.done, onSelect: () => store.set({ done: !store.getSnapshot().done }) },
-      { key: 'thinking', label: t('Thinking'), role: 'menuitemcheckbox', checked: display.thinking, onSelect: () => store.set({ thinking: !store.getSnapshot().thinking }) },
-    ] },
-  ];
-  return { display, sections };
+  const preferences = { toolCalls: display.tools, showUsageLine: display.done, showThinking: display.thinking };
+  const update: DockChatDisplay['update'] = ({ toolCalls, showUsageLine, showThinking }) => {
+    const current = store.getSnapshot();
+    // Jini's checkbox rows signal a toggle. Read the live value so batched clicks still toggle twice.
+    store.set({ tools: toolCalls ?? current.tools, done: showUsageLine === undefined ? current.done : !current.done,
+      thinking: showThinking === undefined ? current.thinking : !current.thinking });
+  };
+  const menu = dockSettingsMenuSections({ t: key => dockText({ ...i18n, key }), toolCallOptions: CHAT_TOOL_CALL_OPTIONS, replyLengthOptions: [] },
+    { display: { preferences, update }, onMoreSettings: optional.showSettings });
+  const more = optional.showSettings ? menu.pop() : undefined;
+  const sections = optional.watch ? [...menu, optional.watch] : menu;
+  return { display, sections, menu: more ? [...sections, more] : sections, pane: chatPaneDisplayProps({ preferences }) };
 }

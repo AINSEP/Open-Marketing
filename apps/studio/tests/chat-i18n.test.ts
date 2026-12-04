@@ -10,7 +10,7 @@ import { chatRunDictionaries } from '../src/features/chat-run/index.js';
 import { omChatDictionaries, OMChatPane } from '../src/widgets/om-chat/index.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { testStudio } from './support/studio.js';
-import { renderWithStudioUi as render } from './support/render.js';
+import { openChatSettings, renderWithStudioUi as render } from './support/render.js';
 
 afterEach(() => {
   cleanup();
@@ -47,13 +47,13 @@ it.each(dictionaries)('$feature covers the same source keys and placeholders in 
 });
 
 it.each([
-  { locale: 'en', dir: 'ltr', assistant: 'Assistant', keys: 'API keys', send: 'Send', allow: 'Allow', argumentsLabel: 'Exact arguments',
+  { locale: 'en', dir: 'ltr', assistant: 'Assistant', gear: 'Chat settings', keys: 'API keys', send: 'Send', allow: 'Allow', argumentsLabel: 'Exact arguments',
     refusal: 'This looks like a key or token, so it was not sent.' },
-  { locale: 'es', dir: 'ltr', assistant: 'Asistente', keys: 'Claves de API', send: 'Enviar', allow: 'Permitir', argumentsLabel: 'Argumentos exactos',
+  { locale: 'es', dir: 'ltr', assistant: 'Asistente', gear: 'Ajustes del chat', keys: 'Claves de API', send: 'Enviar', allow: 'Permitir', argumentsLabel: 'Argumentos exactos',
     refusal: 'Parece una clave o un token, así que no se envió.' },
-  { locale: 'ar', dir: 'rtl', assistant: 'المساعد', keys: 'مفاتيح API', send: 'إرسال', allow: 'السماح', argumentsLabel: 'المعاملات الدقيقة',
+  { locale: 'ar', dir: 'rtl', assistant: 'المساعد', gear: 'إعدادات المحادثة', keys: 'مفاتيح API', send: 'إرسال', allow: 'السماح', argumentsLabel: 'المعاملات الدقيقة',
     refusal: 'يبدو أن النص يتضمن مفتاحًا أو رمز وصول، لذا لم يُرسَل.' },
-] as const)('renders chat controls, dialog, refusal, and approval in $locale', async ({ locale, dir, assistant, keys, send, allow, argumentsLabel, refusal }) => {
+] as const)('renders chat controls, dialog, refusal, and approval in $locale', async ({ locale, dir, assistant, gear, keys, send, allow, argumentsLabel, refusal }) => {
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
     close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
@@ -73,6 +73,7 @@ it.each([
     expect(screen.getByLabelText(argumentsLabel).textContent).toContain('"count": 2');
     await act(async () => host.props.session.refuseSend({ message: 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.' }));
     expect(screen.getByRole('alert').textContent).toContain(refusal);
+    openChatSettings({ label: gear });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: keys })));
     expect(screen.getByRole('heading', { name: keys })).toBeDefined();
   } finally { host.dispose(); }

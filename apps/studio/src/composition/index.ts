@@ -18,6 +18,8 @@ import { applyAppearance, pageTabWriteHandles } from "../shared/ui/index.js";
 import type { AppearanceHost } from "../shared/ui/index.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
 import { createChatDisplay, type ChatDisplay } from '../shared/ui/chat-display.js';
+import { AdminKitProvider } from '@jini-ai/admin/react/kit';
+import { studioAdminKit } from '../shared/ui/admin-kit.js';
 
 export const studioUiKit = { components: { SecretInput }, hooks: { useOverlayContainer, useSecretReveal } } satisfies UiKit;
 
@@ -76,7 +78,8 @@ export function createStudioApp(required: StudioAppDependencies) {
         const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion,
           charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
-          children: createElement(UiKitProvider, { kit: studioUiKit, children: shell }) });
+          children: createElement(UiKitProvider, { kit: studioUiKit,
+            children: createElement(AdminKitProvider, { kit: studioAdminKit, children: shell }) }) });
         required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, content));
       }
       async function loadLanguage() {

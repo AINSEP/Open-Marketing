@@ -905,16 +905,16 @@ it('closes a titled tooltip when the pointer leaves and shows it again on the ne
   } finally { button.remove(); view.unmount(); }
 });
 
-it('opens chat header tooltips below their icons and leaves other tooltips alone', async () => {
+it('opens the chat title tooltip below the header and leaves other tooltips alone', async () => {
   function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
   const view = render(createElement(Tooltips));
   const area = document.createElement('div');
   try {
-    area.innerHTML = '<header class="om-chat-header"><button class="om-chat-icon" title="Chat settings"></button><button class="jini-conv-trigger" title="Chat history"></button><div class="jini-conv-menu"><button title="New chat"></button></div></header><button title="Elsewhere"></button>';
+    area.innerHTML = '<aside id="om-chat"><div class="jini-chat-pane__header"><h2 class="jini-chat-pane__title" title="Campaign review"></h2><div class="jini-conv-menu"><button title="New chat"></button></div></div></aside><button title="Elsewhere"></button>';
     document.body.append(area);
     const tooltip = ({ title }: { title: string }) => area.querySelector<HTMLElement>('[data-tooltip="' + title + '"]');
     await waitFor(() => expect(tooltip({ title: 'Elsewhere' })).not.toBeNull());
-    for (const title of ['Chat settings', 'Chat history']) expect(tooltip({ title })?.dataset.tooltipPlacement).toBe('bottom');
+    expect(tooltip({ title: 'Campaign review' })?.dataset.tooltipPlacement).toBe('bottom');
     for (const title of ['New chat', 'Elsewhere']) expect(tooltip({ title })?.dataset.tooltipPlacement).toBeUndefined();
   } finally { area.remove(); view.unmount(); }
 });

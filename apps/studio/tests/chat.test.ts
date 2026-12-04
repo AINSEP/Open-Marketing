@@ -25,7 +25,7 @@ it('mounts the connected Studio shell with the assistant closed', async () => {
     expect(screen.getByRole('navigation', { name: 'Features' })).toBeDefined();
     expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
     expect(screen.queryByPlaceholderText('Ask the assistant to do something…')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
     expect(screen.getByRole('complementary', { name: 'Assistant' })).toBeDefined();
   } finally { host.dispose(); }
 });
@@ -35,7 +35,7 @@ it("a sample chat requests native navigation and acknowledges only the rendered 
   try {
     const user = userEvent.setup(); render(createElement(Shell, host.props));
     await screen.findByRole("heading", { name: "Workspace overview", level: 2 });
-    await user.click(screen.getByRole("button", { name: "Assistant" }));
+    await user.click(screen.getByRole("button", { name: "Open assistant" }));
     await user.type(screen.getByPlaceholderText("Ask the assistant to do something…"), "open campaigns");
     await user.click(screen.getByRole("button", { name: "Send" }));
     for (let index = 0; index < 4; index += 1) await act(async () => { host.timer.advance({ ms: 450 }); });
@@ -50,7 +50,7 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
   try {
     render(createElement(Shell, host.props));
     await screen.findByRole('heading', { name: 'Workspace overview', level: 2 });
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
     const dock = within(screen.getByRole('complementary', { name: 'Assistant' }));
     fireEvent.click(dock.getByRole('button', { name: 'Choose AI runtime' }));
     fireEvent.click(screen.getByRole('radio', { name: /Sample provider A/ }));
@@ -59,8 +59,8 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     expect(composer.disabled).toBe(false);
     fireEvent.change(composer, { target: { value: 'Keep this draft' } });
     expect(composer.value).toBe('Keep this draft');
-    fireEvent.click(dock.getByRole('button', { name: 'Close assistant' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
     expect(dock.getByDisplayValue('Keep this draft')).toBe(composer);
     fireEvent.click(dock.getByRole('button', { name: 'Chat history' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New' })); });
@@ -76,7 +76,7 @@ it('Escape closes history and keeps the assistant open', async () => {
   const host = testStudio();
   try {
     const user = userEvent.setup(); render(createElement(Shell, host.props));
-    await user.click(await screen.findByRole('button', { name: 'Assistant' }));
+    await user.click(await screen.findByRole('button', { name: 'Open assistant' }));
     const trigger = screen.getByRole('button', { name: 'Chat history' });
     await user.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
@@ -87,7 +87,7 @@ it('Escape closes history and keeps the assistant open', async () => {
     expect(document.activeElement).toBe(trigger);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Assistant' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open assistant' }));
   } finally { host.dispose(); }
 });
 
@@ -185,7 +185,7 @@ it('loads the chosen server conversation into Jini and uses server model choices
     render(createElement(Shell, host.props));
     await screen.findByRole('heading', { name: 'Workspace overview', level: 2 });
     await act(() => host.props.session.refresh());
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
     const dock = within(screen.getByRole('complementary', { name: 'Assistant' }));
     for (const [id, answer, previous] of [
       ['saved', 'Saved answer from the server', 'Second answer from the server'],
@@ -246,7 +246,7 @@ it('offers Connect an account in the + menu, not the composer row, regardless of
  try {
   host.props.api.attachments = undefined;
   const user = userEvent.setup(); render(createElement(Shell, host.props));
-  await user.click(screen.getByRole('button', { name: 'Assistant' }));
+  await user.click(screen.getByRole('button', { name: 'Open assistant' }));
   await user.click(await screen.findByRole('button', { name: 'Add context' }));
   expect(screen.queryByRole('button', { name: 'Connect an account' })).toBeNull();
   await user.click(screen.getByRole('menuitem', { name: 'Connect an account' }));

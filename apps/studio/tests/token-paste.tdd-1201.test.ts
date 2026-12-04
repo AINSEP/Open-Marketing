@@ -3,14 +3,13 @@ import { createElement, useRef, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { UiKitProvider } from '@jini-ai/ui';
 import type { UiKit } from '@jini-ai/ui';
 import { afterEach, expect, it } from 'vitest';
 import type { Outcome, TokenPasteResult } from '@open-marketing/contracts';
 import type { ChatSession } from '../src/features/chat-run/index.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { useTokenPaste } from '../src/widgets/om-chat/token-paste.hooks.js';
-import { testStudio } from './support/studio.js';
+import { testStudio, TestStudioUi } from './support/studio.js';
 
 const token = 'aB3xQ9mZ'.repeat(6);
 const pasted = token + ' Check the account';
@@ -46,7 +45,7 @@ function chat({ responses, allowed = [replacement] }: { responses: Array<Promise
     yield { ok: true, value: { protocolVersion: 1, eventId: 'done-' + runId, runId, sequence: 1, correlationId: 'correlation', traceId: 'trace',
       kind: 'ended', payload: { type: 'status', text: 'Verified' } } };
   };
-  const view = render(createElement(UiKitProvider, { kit: kits, children: createElement(OMChatPane, {
+  const view = render(createElement(TestStudioUi, { kit: kits, children: createElement(OMChatPane, {
     ...host.props, sample: true, available: true, open: true, toggle() {},
   }) }));
   const draft = screen.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…');

@@ -3,7 +3,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { renderWithStudioUi as render } from './support/render.js';
+import { openChatSettings, renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
 import { addonZipExtension, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef, RunEvent } from '@open-marketing/contracts';
@@ -16,7 +16,7 @@ import { usageEvents } from '../src/features/chat-run/index.js';
 import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import { getAgentDef } from '@jini-ai/agent-runtime';
 import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
-import { testStudio, TestChatProviders } from './support/studio.js';
+import { stubStudioDialogs, testStudio, TestChatProviders } from './support/studio.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 
@@ -189,10 +189,9 @@ it('shows the private subagent tip for a capable CLI and dismisses it on Escape'
 it('Escape inside chat settings leaves the dock open', async () => {
   const host = testStudio(); let closes = 0;
   try {
-    const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
-    await user.click(screen.getByRole('button', { name: 'Chat settings' }));
-    fireEvent.keyDown(document.querySelector('dialog')!, { key: 'Escape' });
+    openChatSettings();
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Chat settings' }), { key: 'Escape' });
     expect(closes).toBe(0);
   } finally { host.dispose(); }
 });
@@ -203,7 +202,7 @@ it.skip('shows fixed OM permissions without edit instructions or a master switch
   const host = testStudio(), user = userEvent.setup();
   try {
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    await user.click(screen.getByRole('button', { name: 'Chat settings' }));
+    openChatSettings();
     await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     const permissions = within(screen.getByRole('tabpanel', { name: 'Agent permissions' }));
     expect(permissions.getByText(fixedPermissionsCopy)).toBeDefined();
@@ -316,7 +315,9 @@ it('renames the active conversation through Jini’s title callback despite stal
     host.props.api.conversations = async () => ({ ok: true, value: { items: [saved, other], cursor: null } });
     return { ok: true as const, value: renamed };
   });
-  host.props.api.deleteConversation = async () => ({ ok: true, value: { deleted: true } });
+  const remove = vi.fn(async () => ({ ok: true as const, value: { deleted: true as const } }));
+  host.props.api.deleteConversation = remove;
+  const restoreDialogs = stubStudioDialogs();
   try {
     await host.props.session.refresh();
     const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
@@ -336,12 +337,16 @@ it('renames the active conversation through Jini’s title callback despite stal
     expect(await screen.findByText(renamed.title)).toBeDefined();
     expect(host.props.api.renameConversation).toHaveBeenCalledExactlyOnceWith({ conversationId: saved.conversationId, title: 'My requested title' });
     expect(host.props.session.getSnapshot().conversations.find(row => row.conversationId === saved.conversationId)?.title).toBe(renamed.title);
-    await act(async () => { await host.props.session.deleteConversation({ conversationId: saved.conversationId }); });
-    expect(host.props.session.getSnapshot().activeConversation).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await user.click(screen.getByTestId('conversation-delete-found'));
+    expect(remove).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: 'Delete conversation' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete conversation' }));
+    await waitFor(() => expect(host.props.session.getSnapshot().activeConversation).toBeNull());
     await act(async () => { await host.props.session.selectConversation({ conversationId: saved.conversationId }); });
     await act(async () => { await host.props.session.newConversation(); });
     expect(host.props.session.getSnapshot().activeConversation).toBeNull();
-  } finally { host.dispose(); }
+  } finally { cleanup(); restoreDialogs(); host.dispose(); }
 });
 
 it.each(['ready', 'failed'] as const)('shows history loading then %s while CLI inventory is pending', async result => {
@@ -379,20 +384,21 @@ it('keeps unconnected vendors browsable with a connection explanation while send
   } finally { host.dispose(); }
 });
 
-it('deduplicates enabled plugin context and removes it without granting any tool authority', async () => {
-  const host = testStudio();
+it('deduplicates selected plugins without writing into the draft and removes them from the tray', async () => {
+  const host = testStudio(), user = userEvent.setup();
   const addon = { id: 'fixture-plugin', kind: 'agent-plugin' as const, name: 'Fixture plugin', description: 'Fixture context', version: '1', revision: '1', enabled: true };
   host.props.api.addons!.list = async () => ({ ok: true, value: { items: [addon], cursor: null } });
   try {
-    const view = renderHook(() => useOMChatPane({ ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    await act(async () => {});
-    const item = view.result.current.pane.composerSlots!.discoveryGroups![0].items[0];
-    expect(item.insertText).toBe('');
-    await act(async () => { await view.result.current.pane.composerSlots!.onDiscoverySelect!({ item, source: 'slash' }); });
-    await act(async () => { await view.result.current.pane.composerSlots!.onDiscoverySelect!({ item, source: 'plus' }); });
-    expect(view.result.current.selectedPlugins).toHaveLength(1);
-    await act(async () => { view.result.current.selectedPlugins[0].remove(); });
-    expect(view.result.current.selectedPlugins).toEqual([]); view.unmount();
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }));
+    const plus = screen.getByRole('button', { name: 'Add context' });
+    for (let index = 0; index < 2; index++) {
+      await user.click(plus);
+      await user.click(await screen.findByRole('menuitem', { name: /Fixture plugin/ }));
+      expect(screen.getAllByRole('button', { name: 'Remove Fixture plugin' })).toHaveLength(1);
+      expect(screen.getByPlaceholderText('Ask the assistant to do something…')).toHaveProperty('value', '');
+    }
+    await user.click(screen.getByRole('button', { name: 'Remove Fixture plugin' }));
+    expect(screen.queryByRole('button', { name: 'Remove Fixture plugin' })).toBeNull();
   } finally { host.dispose(); }
 });
 
@@ -620,7 +626,7 @@ it('shows restricted CLI full access off and read-only while preserving scanning
   try {
     await host.props.session.refresh();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    await user.click(screen.getByRole('button', { name: 'Chat settings' }));
+    openChatSettings();
     await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     const master = screen.getByRole<HTMLInputElement>('switch', { name: 'Full CLI access' });
     expect(master.checked).toBe(false);
@@ -968,9 +974,10 @@ it('clamps a saved FAB position and keeps keyboard activation', async () => {
   localStorage.setItem('om.chat-fab.v1', JSON.stringify({ x: -500, y: 1_000_000 }));
   try {
     render(createElement(OMChatPane, { ...host.props, storage: localStorage, sample: true, available: true, open: false, toggle }), { wrapper: TestChatProviders });
-    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Assistant' });
-    expect(parseFloat(button.style.left)).toBeGreaterThanOrEqual(0);
-    expect(parseFloat(button.style.top)).toBeLessThan(window.innerHeight);
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Open assistant' });
+    expect(parseFloat(button.style.right)).toBe(window.innerWidth - 56 - 20);
+    expect(parseFloat(button.style.bottom)).toBe(20);
+    expect(JSON.parse(localStorage.getItem('om.chat-fab.v1')!)).toEqual({ rightFraction: 1, bottomFraction: 0 });
     button.focus();
     await user.keyboard('{Enter}');
     expect(toggle).toHaveBeenCalledTimes(1);
