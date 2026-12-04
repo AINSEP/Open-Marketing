@@ -144,6 +144,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(url.hostname).toBe('127.0.0.1');
         expect(Number(url.port)).toBeGreaterThan(0);
         const native = fixture.handles[0];
+        expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
         expect(migrationManifest.slice(-7)).toEqual([
