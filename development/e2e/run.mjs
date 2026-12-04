@@ -95,7 +95,7 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
   await mkdir(companion, { recursive: true, mode: 0o700 });
   await copyFile(join(directory, 'fake-services/ainsep.mjs'), join(companion, 'ainsep.mjs'));
   await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin,
-    turns: pair.scenario.modelTurns, replay: options.replay, live: ctx.live }), { mode: 0o600 });
+    scenario: pair.scenario.id, turns: pair.scenario.modelTurns, replay: options.replay, live: ctx.live }), { mode: 0o600 });
   ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb(isolated);
   ctx.api = ownerApi({ ctx });
   ctx.configureModel = () => configureModel({ ctx, config, options });

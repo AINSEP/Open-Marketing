@@ -27,7 +27,7 @@ export const oauthMetadataSchema = z.union([z.strictObject({
     resource: z.url().max(2048), registrationEndpoint: z.url().max(2048),
 }), z.strictObject({
     provider: standardProviderSchema,
-    extraAuthorizationParams: z.strictObject({ access_type: z.literal('offline'), prompt: z.literal('consent') }).optional(),
+    extraAuthorizationParams: z.strictObject({ access_type: z.literal('offline').optional(), prompt: z.literal('consent').optional(), token_access_type: z.literal('offline').optional() }).optional(),
 }), z.strictObject({
     provider: standardProviderSchema.extend({ usesPkce: z.literal(false), clientAuth: z.literal('none') }),
     exchange: z.strictObject({ authorizationScopes: z.array(scope).max(64),

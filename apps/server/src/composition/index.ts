@@ -10,6 +10,7 @@ import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy } from './campaigns.js';
+import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
 import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from './catalog.js';
 import type { OmFeatureServices } from '../om-tools.js';
 import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addons.js';
@@ -111,6 +112,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly addonFederation?: AddonFederationEffects;
     readonly agentPlugins?: AgentPluginEffects;
     readonly modelUpstream?: ModelUpstream;
+    readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
     /** Development only (desktop:dev): serve Studio from Vite instead of studioRoot, behind the same owner auth. */
@@ -346,7 +348,8 @@ export async function bootServer(required: {
             confirmations: resources.confirmations, integrations, approver: localApprover({ credentials: credentials.value }),
             campaignWrites: required.env.OM_CAMPAIGN_WRITES === 'paused' ? 'paused' : 'off',
         };
-        resources.addons = bindBootAddons({ ...required, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider });
+        const sharePlugins = await required.io.mediaSharePlugins?.({ env: required.env });
+        resources.addons = bindBootAddons({ ...required, oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider });
         services.addons = resources.addons?.addons;
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const visits = createVisitTokens({ key: localKey({ ownerToken: credentials.value.token, domain: 'visits' }), clock: required.clock, ids: required.ids });
@@ -366,9 +369,10 @@ export async function bootServer(required: {
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
             effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }) });
+        const sharing = sharePlugins && bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
         const catalogScope = bindCatalogScope({ database, safetyDb, clock: required.clock, ids: required.ids, observer: required.observer, timezone: config.value.timezone });
         Object.assign(services, catalogScope, {
-            media, mediaLibrary: media,
+            media: sharing?.media ?? media, mediaLibrary: sharing?.media ?? media, mediaSharing: sharing?.sharing,
             creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids, observer: required.observer, audit }),
             campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit }),
             audit, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
@@ -476,6 +480,7 @@ export async function bootServer(required: {
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
         const origin = runtime.value;
         await syncInstalledOAuthProviders({ context, addons: resources.addons, observer: required.observer }, { providers });
+        if (sharePlugins) await provisionMediaShareClients({ context, integrations, clients: sharePlugins.clients });
         phase = 'creative recovery';
         await recoverBootCreative({ creative: services.creative, context, observer: required.observer });
         const workersStarted = resources.workers.start({});
@@ -786,7 +791,7 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  * @complexity O(1) construction; start/dispose remain owned by bootResources.
  */
 function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; integrations: Integrations; syncOAuthProvider: SyncAddonOAuth }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
+    observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
     const federation = required.io.addonFederation

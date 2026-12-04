@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseDocument } from 'yaml';
+import { loadMediaSharePlugins } from './media-sharing.js';
 import { createNodeAddonEffects } from './addons.js';
 import { createNodeFederationEffects } from './addon-federation-node.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -33,6 +34,9 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
+        mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch,
+            entries: ({ path }) => fs.readdir(path), read: async ({ path }) => Buffer.from(await readLocalFile({ fs, path, maxBytes: 4096 })).toString('utf8'),
+            load: async ({ moduleUrl }) => import(moduleUrl) as Promise<unknown> }),
         addonFederation: createNodeFederationEffects({ fetch, stdio: input => new StdioClientTransport(input) }),
         agentPlugins: { fetch, loadModule: async ({ moduleUrl }) => import(moduleUrl) as Promise<object>,
             async moduleDigest({ moduleUrl }) { return createHash('sha256').update(await readLocalFile({ fs, path: fileURLToPath(moduleUrl), maxBytes: 8388608 })).digest('hex'); },

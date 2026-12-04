@@ -9,6 +9,7 @@ export const toolArgumentConstraintsSchema = z.record(argumentKey, z.strictObjec
 export const hostOverlaySchema = z.object({ hostedMcp: z.literal(true), admitted: z.boolean(), capabilities: z.array(z.unknown()).max(100),
   oauth: boundedJsonSchema, toolEffects: z.record(z.string(), addonToolEffectsSchema), cardDefaults: z.record(z.string(), boundedJsonSchema),
   toolArgumentConstraints: toolArgumentConstraintsSchema.optional(),
+  oauthClientCard: z.string().optional(),
   toolUnavailable: z.record(z.string(), z.string().max(512)), guidance: z.string().max(8192) });
 export type HostOverlay = z.infer<typeof hostOverlaySchema>;
 const toolsSchema = z.object({ allow: z.array(z.string()).max(100), read: z.array(z.string()).max(100), write: z.array(z.string()).max(100) });
@@ -23,7 +24,7 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
       z.object({ authMode: z.enum(['oauth', 'none']), defaultTools: toolsSchema }),
       z.object({ tovuAuthMode: z.enum(['oauth', 'none']), tovuDefaultTools: toolsSchema })
         .transform(server => ({ authMode: server.tovuAuthMode, defaultTools: server.tovuDefaultTools })),
-    ])) }).parse(extensions.jini ?? extensions.tovu);
+    ])).default({}) }).parse(extensions.jini ?? extensions.tovu);
   const servers = Object.fromEntries(Object.entries(source.mcpServers).map(([id, server]) => [id, {
     authMode: server.authMode, unavailableTools: required.overlay.toolUnavailable, defaultTools: server.defaultTools,
     argumentConstraints: required.overlay.toolArgumentConstraints,
@@ -32,6 +33,18 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
   }]));
   return { ...required.manifest, extensions: { ...extensions, 'io.github.ainsep.openmarketing': {
     hostedMcp: true, admitted: required.overlay.admitted, capabilities: required.overlay.capabilities, servers,
-    credentialCards: source.credentialCards.map(card => ({ ...card, ...required.overlay.cardDefaults })),
+    credentialCards: source.credentialCards.map(card => projectCredentialCard({ card, overlay: required.overlay })),
   } } };
+}
+
+function projectCredentialCard({ card, overlay }: { card: Record<string, unknown>; overlay: HostOverlay }) {
+  const projected = { ...card, ...overlay.cardDefaults };
+  if (!overlay.oauthClientCard) return projected;
+  if (projected.target === overlay.oauthClientCard) {
+    delete projected.fields;
+    delete projected.ownedApiLabel;
+    projected.saveKind = 'oauth-client';
+  }
+  if (typeof projected.permissions === 'string') projected.permissions = [projected.permissions.slice(0, 120)];
+  return projected;
 }

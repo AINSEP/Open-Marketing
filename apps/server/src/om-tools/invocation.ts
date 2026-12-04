@@ -62,7 +62,7 @@ export function createToolInvocation(required: {
         const operationId = operation.call.operationId;
         if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
         const mediaImport = operation.call.name === 'om_media_import' || operation.call.name === 'media_import_from_url';
-        const refused = input.activationRefusal || parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
+        const refused = input.definition.sideEffects === 'external-stop' || input.activationRefusal || parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
             || (mediaImport && mediaIngressRefusals.has(parsed.error.code + ':' + parsed.error.message));
         operation.state = refused || (operation.policy === 'read' && !result.ok)
             ? { status: 'failed', operationId, error: parsed.error } : unknownState({ operation, error: parsed.error });
@@ -105,7 +105,7 @@ export function createToolInvocation(required: {
     async function invokeDefinition(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<Outcome<unknown>> {
         const { operation, definition } = input;
         const signal = operationSignal({ operation, signal: input.signal });
-        if (operation.policy !== 'spend' && operation.policy !== 'generation') return definition.invoke({ context: input.context, input: structuredClone(operation.call.input), signal });
+        if (operation.policy !== 'spend' && operation.policy !== 'generation') return invokeOrdinary({ ...input, signal });
         if (!definition.safety || !operation.approvalId) return localFailure({ code: 'forbidden', message: 'Financial authority is unavailable' });
         const request = { ...operation.request, approvalId: operation.approvalId, policyRevision: 0 };
         if (request.pausedCampaignCalls && operation.call.name === 'om_campaign_deploy_paused')
@@ -121,4 +121,12 @@ export function createToolInvocation(required: {
         return definition.activationDispatch?.({ context: input.context, request, signal, dispatch }) ?? dispatch({});
     }
     return { checkPreflight, invoke, prepareFinancial };
+}
+
+function invokeOrdinary(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal: AbortSignal }) {
+    const { definition, operation, signal } = input;
+    return definition.invoke({
+        context: input.context, input: structuredClone(operation.call.input), operationId: operation.call.operationId, signal,
+        ...(definition.prepareReview && operation.approvalId ? { reviewed: structuredClone(operation.request) } : {}),
+    });
 }

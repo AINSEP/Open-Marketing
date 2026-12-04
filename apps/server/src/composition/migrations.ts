@@ -35,6 +35,7 @@ export const migrationManifest = [
     { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
     { version: 31, feature: 'server', local: 8, path: 'apps/server/migrations/0008_chat_store_compatibility.sql' },
     { version: 32, feature: 'server', local: 9, path: 'apps/server/migrations/0009_assistant_run_retention.sql' },
+    { version: 33, feature: 'media-library', local: 2, path: 'features/media-library/migrations/0002_media_shares.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.

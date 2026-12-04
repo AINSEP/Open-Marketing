@@ -16,7 +16,7 @@ import type { AccountBindingLookupPort, WorkspaceListing } from '@open-marketing
 import type { ScopedJobs } from '@open-marketing/jobs';
 import type { AuditService } from '@open-marketing/audit';
 import type { BrandRepoPort } from '@open-marketing/brand';
-import type { MediaLibrary } from '@open-marketing/media-library';
+import type { MediaLibrary, createMediaSharing } from '@open-marketing/media-library';
 import type { CreativeToolBinding, OmToolDefinition } from '../om-tool-types.js';
 
 /** Composition supplies public feature services. The catalog lists tools for the supplied services. */
@@ -24,6 +24,7 @@ export interface OmFeatureServices {
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
     brand?: { repo: BrandRepoPort; clock: ClockPort };
     media?: MediaLibrary;
+    mediaSharing?: ReturnType<typeof createMediaSharing>;
     creative?: CreativeToolBinding;
     contacts?: ContactService;
     forms?: FormsService;

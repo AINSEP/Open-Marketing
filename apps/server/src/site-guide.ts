@@ -31,7 +31,7 @@ const resultSchema = boundedJsonSchema.pipe(z.discriminatedUnion('operation', [
 const topicTools: Record<z.infer<typeof topicId>, readonly string[]> = {
     workspaces: ['om_workspace_current', 'om_workspaces_list', 'om_account_binding_get'],
     creative: ['om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_allowance_get', 'om_brand_get', 'om_brand_confirmed', 'om_brand_save_draft', 'om_brand_confirm'],
-    media: ['om_media_list', 'om_media_import', 'om_media_crop', 'om_media_record_provenance', 'om_media_update_details', 'om_media_trash', 'om_media_restore', 'om_media_purge'],
+    media: ['om_media_list', 'media_share_status', 'media_share', 'media_share_revoke', 'om_media_import', 'om_media_crop', 'om_media_record_provenance', 'om_media_update_details', 'om_media_trash', 'om_media_restore', 'om_media_purge'],
     campaigns: ['om_campaign_save_local', 'om_campaign_get_local', 'om_campaign_propose_launch', 'om_campaign_deploy_paused', 'om_campaign_reconcile_deployment'],
     measurement: ['om_measure_create_link', 'om_measure_report_cac', 'om_measure_experiment_sample_size', 'om_measure_experiment_readout', 'om_measure_creative_fatigue', 'om_measure_grants_list', 'om_measure_grant', 'om_measure_revoke_grant'],
     contacts: ['om_contacts_resolve', 'om_contacts_upsert', 'om_contacts_merge', 'om_privacy_request_erasure', 'om_privacy_status'],

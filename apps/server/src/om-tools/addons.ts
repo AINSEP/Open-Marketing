@@ -4,9 +4,10 @@ import { preflightPackage, addonManagementTools, addonToolSchemas, integrationOA
 import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import { redactAddonOutcome } from './addon-errors.js';
 import { readMailProviderSummary, putMailProviderSettings, type ProviderReaders } from '../alerts/provider-settings.js';
+import { oauthStartSchema } from '../integration-oauth-contracts.js';
 import { serviceDefinition } from './service-definition.js';
 
-export async function appendAddonDefinitions(required: { context: CallContext; addons: AddonToolDependencies; definitions: OmToolDefinition[] }): Promise<Outcome<readonly OmToolDefinition[]>> {
+export async function appendAddonDefinitions(required: { context: CallContext; addons: AddonToolDependencies; definitions: OmToolDefinition[]; shareConnect?: (input: { provider: string }) => boolean }): Promise<Outcome<readonly OmToolDefinition[]>> {
     const { definitions } = required;
     const unavailableSources = new Set<string>();
     const dependencies = { ...required.addons, addons: { ...required.addons.addons, async describe(input: Parameters<AddonToolDependencies['addons']['describe']>[0]) {
@@ -17,7 +18,7 @@ export async function appendAddonDefinitions(required: { context: CallContext; a
     } } };
     const loaded = await loadAddonToolSources({ context: required.context, dependencies });
     if (!loaded.ok) return redactAddonOutcome({ outcome: loaded });
-    definitions.push(...addonDefinitions({ dependencies: required.addons }));
+    definitions.push(...addonDefinitions({ dependencies: required.addons, shareConnect: required.shareConnect }));
     for (const source of loaded.value) definitions.push({ ...source, capability: 'Installed ' + source.kind + ': ' + source.addonId,
         policy: 'read',
         unavailableReason: unavailableSources.has(source.kind + ':' + source.addonId) ? 'Installed add-on unavailable; check its package metadata'
@@ -35,16 +36,21 @@ const addonRoutes = { addons_list: 'addons', addons_install: 'addonInstall', add
  * After dispatcher admission, only secret-free integration listing uses trusted service identity;
  * the verified scope and trace IDs survive, while mutations retain the caller's identity.
  */
-function addonDefinitions(required: { dependencies: AddonToolDependencies }): OmToolDefinition[] {
+function addonDefinitions(required: { dependencies: AddonToolDependencies; shareConnect?: (input: { provider: string }) => boolean }): OmToolDefinition[] {
     return [...addonManagementTools, ...integrationOAuthTools].map(tool => bindAddonDefinition({ ...required, tool }));
 }
 
-function bindAddonDefinition(required: { dependencies: AddonToolDependencies; tool: typeof addonManagementTools[number] }): OmToolDefinition {
+function bindAddonDefinition(required: { dependencies: AddonToolDependencies; tool: typeof addonManagementTools[number]; shareConnect?: (input: { provider: string }) => boolean }): OmToolDefinition {
     const { tool, dependencies } = required;
     const name = tool.name as keyof typeof addonToolSchemas;
     const schema: z.ZodType = addonToolSchemas[name];
     return { ...tool, effects: addonToolEffectsSchema.parse(tool.effects), inputSchema: toolDescriptorSchema.shape.inputSchema.parse(tool.inputSchema), revision: '1',
         capability: 'Add-on management: ' + name, policy: toolPolicy({ effects: tool.effects }), ownerRoute: addonRoutes[name],
+        ownerConsentAtDestination: name === 'integrations_oauth_start' && required.shareConnect
+            ? ({ input }) => {
+                const parsed = oauthStartSchema.safeParse(input);
+                return parsed.success && required.shareConnect!({ provider: parsed.data.pluginId });
+            } : undefined,
         sideEffects: name === 'addons_set_enabled' ? 'local-preference' : undefined,
         ownerOnly: name === 'integrations_plugin_secret_clear' || name === 'integrations_oauth_client_clear' ? true : undefined,
         preflight: name === 'addons_install' ? input => preflightPackage({ ...input, dependencies }) : undefined,

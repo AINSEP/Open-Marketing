@@ -180,10 +180,12 @@ async function beginConnection(required: { dependencies: ServiceDependencies; pe
 
 /** Only known authorization fields reach public challenge DTOs; reject duplicates and secret fields. @complexity O(query fields), bounded URL length. */
 function validAuthorizationParameters(required: { url: URL; rules?: OAuthChallengeRules }): boolean {
-  const allowed = new Set(["client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method", "resource", "prompt", "access_type"]);
+  const allowed = new Set(["client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method", "resource", "prompt", "access_type", "token_access_type"]);
   for (const field of required.rules?.additionalParameters ?? []) {
     if (field === "app_id" || field === "config_id") allowed.add(field);
   }
+  const accessType = required.url.searchParams.get("token_access_type");
+  if (accessType !== null && accessType !== "offline") return false;
   const keys = Array.from(required.url.searchParams.keys());
   const responseType = required.rules?.responseType === "omitted" ? null : "code";
   return keys.length === new Set(keys).size && keys.every(key => allowed.has(key)) && required.url.searchParams.get("response_type") === responseType;

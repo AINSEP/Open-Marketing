@@ -12,7 +12,7 @@ export interface JiniOAuthProvider {
   readonly provider: OAuthProviderDescriptor;
   readonly client?: OAuthClient;
   readonly resource?: string;
-  readonly extraAuthorizationParams?: { readonly access_type?: "offline"; readonly prompt?: "consent" };
+  readonly extraAuthorizationParams?: { readonly access_type?: "offline"; readonly prompt?: "consent"; readonly token_access_type?: "offline" };
 }
 
 /** Published HTTP/URL ports must enforce DNS/egress policy; native global fetch is insufficient. */
@@ -34,7 +34,7 @@ const providerSchema = z.strictObject({
   provider: z.strictObject({ providerId: z.string().min(1).max(128), label: z.string().min(1).max(256), supportedGrants: z.array(z.enum(["authorization_code", "device_code"])).max(2), authorizationEndpoint: z.string().url().max(2048).optional(), tokenEndpoint: z.string().url().max(2048), deviceAuthorizationEndpoint: z.string().url().max(2048).optional(), defaultScopes: scopesSchema, usesPkce: z.literal(true), clientAuth: authSchema }),
   client: z.strictObject({ clientId: z.string().min(1).max(2048), clientSecret: z.string().min(1).max(8192).optional(), authMethod: authSchema }),
   resource: z.string().url().max(2048).optional(),
-  extraAuthorizationParams: z.strictObject({ access_type: z.literal("offline").optional(), prompt: z.literal("consent").optional() }).optional(),
+  extraAuthorizationParams: z.strictObject({ access_type: z.literal("offline").optional(), prompt: z.literal("consent").optional(), token_access_type: z.literal("offline").optional() }).optional(),
 });
 const tokenSchema = z.strictObject({ accessToken: z.string().min(1).max(32768), refreshToken: z.string().min(1).max(32768).nullable(), tokenType: z.string().regex(/^Bearer$/i), scopes: scopesSchema, expiresAt: z.iso.datetime().nullable(), refreshExpiresAt: z.iso.datetime().optional() });
 const upstreamTokenSchema = tokenSchema.extend({ idToken: z.string().min(1).max(32768).optional() });

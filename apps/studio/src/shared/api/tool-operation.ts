@@ -5,7 +5,7 @@ import type { StudioToolOperationInput, StudioToolOperations, StudioTrace } from
 
 type Dependencies = Pick<StudioToolOperationInput<unknown>, 'api' | 'runtime'>;
 type Attempt = { call: ToolCall; controller: AbortController; trace: StudioTrace; expiresAt: number; busy: boolean; report?: boolean; cardId?: string };
-type Poll = Dependencies & { attempt: Attempt; trace: StudioTrace; show(card: { value: ConfirmationCard | null }): void };
+type Poll = Dependencies & { settleUnknown?: true; attempt: Attempt; trace: StudioTrace; show(card: { value: ConfirmationCard | null }): void };
 type Settlement = { settled: boolean; result: Outcome<unknown> };
 export const emptyOperationReview: ReturnType<StudioToolOperations['getSnapshot']> = { card: null, unconfirmedId: null };
 const operationLifetimeMs = 3_600_000;
@@ -104,7 +104,7 @@ async function poll(input: Poll): Promise<Settlement> {
   while (!signal.aborted) {
     const receipt = await scopedReceipt({ api, operationId, signal, trace });
     if (!receipt) break;
-    const result = terminal({ receipt });
+    const result = terminal({ receipt, settleUnknown: input.settleUnknown });
     if (result) return result;
     const review = await pendingCard({ ...input, receipt, shown });
     if (!review.ok || signal.aborted) break;
@@ -132,9 +132,10 @@ async function pendingCard(input: Poll & { receipt: ToolOperation; shown: Confir
   return card ? { ok: true, value: card } : failure({ code: 'unavailable', message: 'Approval card unavailable.' });
 }
 
-function terminal({ receipt }: { receipt: ToolOperation }): Settlement | undefined {
+function terminal({ receipt, settleUnknown }: { receipt: ToolOperation; settleUnknown?: true }): Settlement | undefined {
   switch (receipt.status) {
     case 'completed': return { settled: true, result: { ok: true, value: receipt.output } };
+    case 'unknown': return settleUnknown ? { settled: false, result: { ok: false, error: receipt.error } } : undefined;
     case 'failed': return { settled: true, result: { ok: false, error: receipt.error } };
     case 'cancelled': case 'interrupted': return { settled: true, result: failure({ code: 'cancelled', message: 'Operation cancelled.' }) };
     default: return undefined;

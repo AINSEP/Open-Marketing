@@ -1,0 +1,96 @@
+const id = 'google-workspace';
+const label = 'Google Drive';
+const origin = 'https://www.googleapis.com';
+const files = origin + '/drive/v3/files';
+const chunkBytes = 8 * 1024 * 1024;
+const safeId = /^[a-zA-Z0-9_-]{1,192}$/;
+
+/** Map Jini's published connection and its least-privilege base scope into OM's OAuth host. */
+export function oauth({ registryJson }) {
+  const { connections: [connection] } = registryJson({ path: '@jini-ai/agent-plugins/google-workspace/jini-connections.json' });
+  const { baseScopes } = registryJson({ path: '@jini-ai/agent-plugins/google-workspace/products.json' });
+  return { provider: { providerId: id, label, supportedGrants: ['authorization_code'],
+    authorizationEndpoint: connection.authorizationEndpoint, tokenEndpoint: connection.tokenEndpoint,
+    defaultScopes: baseScopes, usesPkce: true, clientAuth: 'client_secret_post' },
+    extraAuthorizationParams: { ...connection.authorizationParams.public } };
+}
+
+export function createMediaShareProvider({ fetch, json }) {
+  const request = ({ url, accessToken, signal, trace, init }) => fetch(url, {
+    ...init, headers: { ...trace, authorization: 'Bearer ' + accessToken, ...init?.headers },
+    redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
+  });
+
+  async function upload(input) {
+    const response = await request({ ...input, url: origin + '/upload/drive/v3/files?uploadType=resumable&fields=id',
+      init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-upload-content-type': input.contentType,
+        'x-upload-content-length': String(input.bytes.byteLength) }, body: JSON.stringify({ name: input.filename }) } });
+    const session = resumableSession({ response });
+    const total = input.bytes.byteLength;
+    let offset = 0;
+    const maxChunks = Math.ceil(total / chunkBytes) + 4;
+    for (let attempt = 0; attempt < maxChunks && offset < total; attempt++) {
+      const end = Math.min(offset + chunkBytes, total);
+      const sent = await sendChunk({ ...input, request, session, offset, end, total, recover: attempt + 1 < maxChunks });
+      if (sent.ok) return fileId({ value: await json({ response: sent }) });
+      const next = nextOffset({ response: sent, total, offset, end });
+      offset = next;
+    }
+    throw new Error('Drive upload did not finish');
+  }
+
+  async function publish(input) {
+    const url = files + '/' + input.remoteRef + '/permissions?fields=id,type,role,allowFileDiscovery';
+    const response = await request({ ...input, url, init: { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'anyone', role: 'reader', allowFileDiscovery: false }) } });
+    const permission = await json({ response });
+    if (permission?.type !== 'anyone' || permission.role !== 'reader' || permission.allowFileDiscovery !== false)
+      throw new Error('Drive did not confirm an unlisted viewer link');
+    return { url: 'https://drive.google.com/file/d/' + input.remoteRef + '/view' };
+  }
+
+  async function revoke(input) {
+    const url = files + '/' + input.remoteRef + '/permissions';
+    const response = await request({ ...input, url: url + '?fields=permissions(id,type),nextPageToken' });
+    if (response.status === 404) return;
+    const page = await json({ response });
+    if (page?.nextPageToken || !Array.isArray(page?.permissions) || page.permissions.length > 100) throw new Error('Drive permissions unavailable');
+    for (const permission of page.permissions) {
+      if (permission?.type !== 'anyone') continue;
+      const removed = await request({ ...input, url: url + '/' + fileId({ value: permission }), init: { method: 'DELETE' } });
+      if (!removed.ok && removed.status !== 404) throw new Error('Drive did not confirm revocation');
+    }
+  }
+  return { id, label, priority: 0, expiry: false, upload, publish, revoke };
+}
+
+function resumableSession({ response }) {
+  const value = response.headers.get('location');
+  const url = value && new URL(value);
+  if (!response.ok || !url || url.origin !== origin || url.username || url.password ||
+      url.pathname !== '/upload/drive/v3/files' || !url.searchParams.has('upload_id')) throw new Error('Invalid Drive upload session');
+  return url.href;
+}
+
+async function sendChunk({ request, session, accessToken, signal, trace, bytes, offset, end, total, recover }) {
+  const call = { url: session, accessToken, signal, trace };
+  const reply = await request({ ...call, init: { method: 'PUT', headers: { 'content-range': 'bytes ' + offset + '-' + (end - 1) + '/' + total },
+    body: bytes.subarray(offset, end) } }).catch(() => null);
+  if (reply && (reply.status < 500 || !recover)) return reply;
+  if (!recover || signal?.aborted) throw new Error('Drive upload interrupted');
+  return request({ ...call, init: { method: 'PUT', headers: { 'content-range': 'bytes */' + total } } });
+}
+
+function nextOffset({ response, total, offset, end }) {
+  if (response.status !== 308) throw new Error('Drive upload refused');
+  const range = response.headers.get('range');
+  const match = range && /^bytes=0-(\d{1,10})$/.exec(range);
+  const next = match ? Number(match[1]) + 1 : 0;
+  if (next < offset || next > end || next >= total) throw new Error('Invalid Drive upload offset');
+  return next;
+}
+
+function fileId({ value }) {
+  if (typeof value?.id !== 'string' || !safeId.test(value.id)) throw new Error('Invalid Drive identifier');
+  return value.id;
+}

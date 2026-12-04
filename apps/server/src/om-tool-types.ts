@@ -68,9 +68,12 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly sourcePackage?: { readonly id: string; readonly name: string };
     /** Host-owned text included in the exact card and its argument digest. */
     readonly review?: string;
+    readonly exactApproval?: true;
+    ownerConsentAtDestination?(input: { input: unknown }): boolean;
+    prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<EffectRequest['arguments']>>;
     readonly revision: string;
     readonly policy: OmToolPolicy;
-    readonly sideEffects?: 'none' | 'local' | 'local-preference' | 'local-record' | 'external';
+    readonly sideEffects?: 'none' | 'local' | 'local-preference' | 'local-record' | 'external-stop' | 'external';
     readonly capability: string;
     readonly ownerRoute?: keyof typeof routes;
     /** Only server bindings provide verified financial requests; plugin metadata cannot do so. */
@@ -88,7 +91,7 @@ export interface OmToolDefinition extends ToolDescriptor {
     parse(required: { input: unknown }): Outcome<unknown>;
     /** Read current metadata without calling credentials, vendor endpoints or the outbox. */
     preflight?(required: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<void>>;
-    invoke(required: { context: CallContext; input: unknown; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit;
+    invoke(required: { context: CallContext; input: unknown; operationId?: string; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit; reviewed?: EffectRequest;
         activationGuard?<T>(input: ActivationMutation<T>): Promise<Outcome<T>> }): Promise<Outcome<unknown>>;
 }
 

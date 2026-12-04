@@ -1,0 +1,11 @@
+{
+  "hostedMcp": true,
+  "admitted": true,
+  "capabilities": [],
+  "oauth": null,
+  "toolEffects": {},
+  "cardDefaults": {},
+  "oauthClientCard": "google-workspace-oauth-client",
+  "toolUnavailable": {},
+  "guidance": "Use the Google Workspace sign-in to make view links for files created by Open Marketing."
+}
