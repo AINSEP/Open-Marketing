@@ -54,13 +54,15 @@ export interface ChatSession {
   subscribe(required: { listener: () => void }): () => void;
   hydrate(required: { input: unknown }): void;
   refresh(required?: { rescan?: boolean }): Promise<void>;
+  refreshHistory(): Promise<void>;
+  refreshRuntime(required?: { rescan?: boolean }): Promise<AssistantSettingsStatus | null>;
   selectConversation(required: { conversationId: string }): Promise<void>;
   bindConversationPane(required: { canSwitch(): boolean }): () => void;
   newConversation(): Promise<void>;
   searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
   renameConversation(required: { conversationId: string; title: string }): Promise<void>;
   deleteConversation(required: { conversationId: string }): Promise<void>;
-  selectRuntime(required: RuntimeSelection): Promise<void>;
+  selectRuntime(required: RuntimeSelection, optional?: { ifUnset?: boolean }): Promise<void>;
   secureMessage(required: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>>;
   /** Tell the owner a send did not happen. The message must be non-secret text. */
   refuseSend(required: { message: string }): void;
@@ -93,7 +95,8 @@ function mergeMessage(required: { messages: readonly ChatMessage[]; message: Cha
 export function createChatSession(required: Dependencies): ChatSession {
   let state: ChatState = { transcriptVersion: 0, mcpSurfaces: [], surfaces: [], messages: [], cards: [], status: "idle", notice: "Agent runtime is not connected.", navigation: null, conversationId: null, activeConversation: null, conversations: [], historyStatus: 'loading', settings: null, settingsPending: false, mode: null, tools: [] };
   let active: ActiveRun | null = null;
-  let settingsSave: Promise<boolean> | null = null;
+  let settingsSave: { pending: Promise<boolean>; ifUnset?: boolean } | null = null;
+  let runtimeSelectionAttempted = false;
   let settingsRevision = 0;
   const lifetime = required.runtime.abort();
   const cancelling = new Map<string, AbortController>();
@@ -332,12 +335,17 @@ export function createChatSession(required: Dependencies): ChatSession {
   /** History and inventory settle independently. Each refresh supersedes its own earlier read. */
   async function refresh(input: { rescan?: boolean } = {}): Promise<void> {
     if (disposed) return;
-    const history = refreshHistory();
-    if (state.settingsPending || !required.api.settings) { await history; return; }
+    await Promise.all([refreshHistory(), refreshRuntime(input)]);
+  }
+  async function refreshRuntime(input: { rescan?: boolean } = {}): Promise<AssistantSettingsStatus | null> {
+    if (settingsSave) await settingsSettled();
+    if (disposed || !required.api.settings) return null;
     settingsController?.abort(); const controller = required.runtime.abort(); settingsController = controller;
-    await Promise.all([history, readRuntimeSettings({ signal: controller.signal, refresh: input.rescan })]);
+    const read = await readRuntimeSettings({ signal: controller.signal, refresh: input.rescan });
+    return read ? state.settings : null;
   }
   async function refreshHistory(): Promise<void> {
+    if (disposed) return;
     if (!required.api.conversations) { update({ historyStatus: 'ready' }); return; }
     historyListController?.abort(); const controller = required.runtime.abort(); historyListController = controller;
     const result = await required.api.conversations({ signal: controller.signal });
@@ -383,7 +391,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   /** True unless the save in progress failed; the failure sets the notice the sender sees. */
   async function settingsSettled(): Promise<boolean> {
     let saved = true;
-    while (settingsSave) saved = await settingsSave;
+    while (settingsSave) saved = await settingsSave.pending;
     return saved;
   }
   /** Discovery is a read-only wait before accepting a message; never retry run POSTs. */
@@ -425,8 +433,15 @@ export function createChatSession(required: Dependencies): ChatSession {
     secureFailure({ message: 'AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.' });
     return false;
   }
-  async function saveRuntimeSettings(input: { save: NonNullable<StudioApiPort['setSettings']>; selection: RuntimeSelection; after: Promise<boolean> | null }): Promise<boolean> {
-    if (input.after && !await input.after) return false;
+  function finishRuntimeSave(input: { previous: AssistantSettingsStatus; result: Outcome<AssistantSettingsStatus> }): boolean {
+    if (disposed) return false;
+    const parsed = input.result.ok && assistantSettingsStatusSchema.safeParse(input.result.value);
+    if (!parsed || !parsed.success) { update({ settings: input.previous, notice: 'Assistant selection could not be saved.' }); return false; }
+    update({ settings: parsed.data, notice: parsed.data.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
+    return true;
+  }
+  async function saveRuntimeSettings(input: { save: NonNullable<StudioApiPort['setSettings']>; selection: RuntimeSelection; after: Promise<boolean> | null; ifUnset?: boolean }): Promise<boolean> {
+    if (input.after && !await input.after && !input.selection.provider) return false;
     const previous = state.settings;
     if (disposed || !previous) return false;
     const current = previous.settings;
@@ -435,13 +450,9 @@ export function createChatSession(required: Dependencies): ChatSession {
     const settings = runtimeSettings({ status: previous, provider, model: input.selection.model ?? current.model, effort: input.selection.effort });
     if (!settings) return true;
     settingsRevision++;
-    update({ settingsPending: true, settings: { ...previous, settings } });
-    const result = await input.save({ settings });
-    if (disposed) return false;
-    const parsed = result.ok && assistantSettingsStatusSchema.safeParse(result.value);
-    if (!parsed || !parsed.success) { update({ settings: previous, notice: 'Assistant selection could not be saved.' }); return false; }
-    update({ settings: parsed.data, notice: parsed.data.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
-    return true;
+    update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings } });
+    const result = await input.save({ settings, ifUnset: input.ifUnset });
+    return finishRuntimeSave({ previous, result });
   }
   function sendBlocked(input: { signal?: AbortSignal }): boolean {
     return disposed || input.signal?.aborted === true || isActive({ status: state.status });
@@ -678,7 +689,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       update({ cards: [...state.cards.filter(card => card.cardId !== parsed.data.cardId), parsed.data].slice(-50) });
     },
     getSnapshot() { return state; },
-    refresh,
+    refresh, refreshHistory, refreshRuntime,
     bindConversationPane({ canSwitch }) {
       paneCanSwitch = canSwitch;
       return () => { if (paneCanSwitch === canSwitch) paneCanSwitch = undefined; };
@@ -719,15 +730,17 @@ export function createChatSession(required: Dependencies): ChatSession {
       historyController?.abort();
       update({ transcriptVersion: state.transcriptVersion + 1, conversationId: null, activeConversation: null, mcpSurfaces: [], surfaces: [], messages: [], cards: [], tools: [], status: 'idle', mode: null, notice: 'New conversation.' });
     },
-    /** Serialize effort changes behind the model receipt; sends wait for the latest admitted write. */
-    async selectRuntime(input) {
+    /** Queue explicit choices behind the default, and effort changes behind the selected model. */
+    async selectRuntime(input, { ifUnset } = {}) {
       if (disposed || isActive({ status: state.status }) || !required.api.setSettings || !state.settings) return;
-      if (settingsSave && input.provider !== undefined) return;
-      const pending = saveRuntimeSettings({ save: required.api.setSettings, selection: input, after: settingsSave });
-      settingsSave = pending;
+      if (ifUnset && (runtimeSelectionAttempted || state.settings.settings.mode !== 'sandbox')) return;
+      if (settingsSave && input.provider && !settingsSave.ifUnset) return;
+      runtimeSelectionAttempted = true;
+      const pending = saveRuntimeSettings({ save: required.api.setSettings, selection: input, after: settingsSave?.pending ?? null, ifUnset });
+      settingsSave = { pending, ifUnset };
       try { await pending; }
       finally {
-        if (settingsSave === pending) {
+        if (settingsSave?.pending === pending) {
           settingsSave = null;
           if (state.settingsPending) update({ settingsPending: false });
         }

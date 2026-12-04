@@ -22,6 +22,13 @@ it("the card shows exact JSON and only server-offered policy buttons", () => {
   expect(within(generation[1]).queryByRole("button", { name: "Always allow" })).toBeNull();
   expect(within(screen.getByRole("article", { name: "Exact spend approval" })).queryByRole("button", { name: "Allow for this chat" })).toBeNull();
 });
+it('summarizes a legacy chat runtime card in plain text', () => {
+  const { runtime } = testRuntime(); const [sample] = sampleCards({ clock: runtime.clock });
+  const card: ConfirmationCard = { ...sample, classification: 'write', allowedChoices: ['allow', 'cancel'],
+    arguments: { tool: 'om_assistant_settings_set', input: { mode: 'cli', runtimeId: 'claude', provider: 'anthropic', model: 'sonnet', effort: 'high', connectionId: null } } };
+  render(createElement(ApprovalCard, { card, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getByLabelText('Exact arguments').textContent).toBe('Chat settings · claude · sonnet · high');
+});
 it("choices record honestly and expire at the injected clock deadline", async () => {
   const timer = testRuntime(); const [card] = sampleCards({ clock: timer.runtime.clock }); const api = createSampleStudioApi({ runtime: timer.runtime });
   const user = userEvent.setup(); render(createElement(ApprovalCard, { card, api, runtime: timer.runtime, sample: true }));

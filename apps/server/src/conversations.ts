@@ -16,7 +16,7 @@ import { localFailure } from './composition/local-auth.js';
 
 type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
 
-/** History/settings are owner HTTP capabilities, not recursive agent tools. */
+/** Scoped history and assistant preferences shared by the owner routes and tool catalog. */
 export interface Conversations {
  usage(required: { context: CallContext; runId: string }): Promise<Outcome<AssistantUsage>>;
  store(required: { context: CallContext }): ConversationStore;
@@ -27,7 +27,7 @@ export interface Conversations {
  read(required: { context: CallContext; conversationId: string; query: PageQuery }): Promise<Outcome<Conversation>>;
  cliLaunches?(required: { context: CallContext }): Promise<Outcome<import('@open-marketing/contracts').CliLaunchAudit[]>>;
  settings(required: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
- setSettings(required: { context: CallContext; settings: AssistantSettings }): Promise<Outcome<AssistantSettingsStatus>>;
+ setSettings(required: { context: CallContext; settings: AssistantSettings; ifUnset?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }): Promise<Outcome<AssistantContext>>;
 }
 interface Dependencies { cliInventory?: CliInventoryReader; stores(required: Parameters<ChatStoreFactory>[0]): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
@@ -141,7 +141,8 @@ export function createConversations(required: Dependencies): Conversations {
     const selection = selectedModel({ settings: parsed.value, providers: providers.value });
     if (!selection.ok) return selection;
    }
-   await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) DO UPDATE SET settings_json=excluded.settings_json',
+   const onConflict = input.ifUnset ? 'DO NOTHING' : 'DO UPDATE SET settings_json=excluded.settings_json';
+   await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify(parsed.value)] });
    return settings(input);
   } }),

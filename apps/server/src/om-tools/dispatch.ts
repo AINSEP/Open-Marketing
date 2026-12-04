@@ -114,7 +114,7 @@ export function createOmTools(required: Dependencies): OmTools {
         if (input.definition.preflight && !await checkPreflight(input)) { await persist(input); return resultOf(input); }
         const runId = input.context.runId;
         if (required.watch && input.context.principal.kind === 'agent' && runId && !browserDelivery(input)
-            && input.operation.policy !== 'read' && !input.definition.humanInteraction)
+            && !runsWithoutApproval(input) && !input.definition.humanInteraction)
             return watchPrepared({ ...input, runId });
         return dispatchDirect(input);
     }
@@ -127,7 +127,7 @@ export function createOmTools(required: Dependencies): OmTools {
             active.add(task);
             void task.finally(() => active.delete(task));
         }
-        else if (input.operation.policy === 'read') await invoke(input);
+        else if (runsWithoutApproval(input)) await invoke(input);
         else if (await useRetainedGrant(input)) await invoke(input);
         else await present(input);
         return resultOf(input);
@@ -256,6 +256,12 @@ export function createOmTools(required: Dependencies): OmTools {
 /** Native browser tools own their visible window. OAuth start prepares the URL for that window. */
 function browserDelivery({ definition }: { definition: OmToolDefinition }): boolean {
     return definition.name.startsWith('om_browser_') || definition.name === 'integrations_oauth_start';
+}
+
+/** Only a server catalog entry may opt a local preference out of exact write review. */
+function runsWithoutApproval({ operation, definition }: Prepared): boolean {
+    return operation.policy === 'read' || (operation.policy === 'write' && definition.policy === 'write'
+        && definition.sideEffects === 'local-preference' && !definition.ownerOnly);
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {

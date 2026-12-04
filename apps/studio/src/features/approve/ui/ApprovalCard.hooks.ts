@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { campaignActivationName, type ApprovalResponse, type ConfirmationCard } from "@open-marketing/contracts";
 import type { StudioApiPort } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
-import { approvalTitle, useApprovalText } from '../model/approval-text.js';
+import { approvalArgumentsText, approvalTitle, useApprovalText } from '../model/approval-text.js';
 import { prepareApproval, readApprovalCard } from "../model/rules.js";
 
 export interface ApprovalCardProps { readonly card: ConfirmationCard; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly humanOnly?: boolean; readonly allowLabel?: string; onDecision?(required: { recorded: boolean }): void }
@@ -50,7 +50,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const expired = parsed.ok && now >= parsed.value.expiresAt;
   return {
     valid: parsed.ok, buttons, title: parsed.ok ? approvalTitle({ classification: parsed.value.classification, t }) : t('Card cannot be displayed'),
-    classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: parsed.ok ? JSON.stringify(parsed.value.arguments, null, 2) : t('Unsafe or invalid server card rejected.'),
+    classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",
     disabled: expired || status !== "pending", statusText: statusText({ status, expired, sample: required.sample, t }),
   };

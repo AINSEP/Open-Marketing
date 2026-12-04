@@ -42,7 +42,7 @@ function launchEvidence({ outcome, runId, owner }: { outcome: Outcome<z.infer<ty
 
 export function ownerSettingsDefinition(required: { services: OwnerServices }): OmToolDefinition {
     return serviceDefinition({ name: 'om_assistant_settings_set', capability: 'Assistant selection change', schema: assistantSettingsSchema,
-        policy: 'write', ownerOnly: true, ownerRoute: 'setAssistantSettings', outputSchema: routes.setAssistantSettings.schema,
+        policy: 'write', sideEffects: 'local-preference', ownerRoute: 'setAssistantSettings', outputSchema: routes.setAssistantSettings.schema,
         invoke: async ({ context, value: settings }) => required.services.conversations?.setSettings({ context, settings }) ?? localFailure({ message: 'Assistant settings unavailable' }) });
 }
 

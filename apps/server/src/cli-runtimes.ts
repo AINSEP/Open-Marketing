@@ -36,12 +36,12 @@ async function pluginDeclarations(required: { context: CallContext; addons: Addo
  } catch { return []; }
 }
 /** Fixed reasons describe separate facts; unknown authentication is never relabeled logged in. */
-function unavailableReason(required: { declared: Declared; runtime?: CliRuntime }): string | undefined {
+function unavailableReason(required: { declared: Declared; runtime?: CliRuntime; discoveryPending: boolean }): string | undefined {
  const { declared, runtime } = required;
  if (declared.declaration.execution === 'deferred') return declared.declaration.reason ?? 'Execution deferred to a follow-up build.';
+ if (required.discoveryPending) return 'Checking local CLI availability and sign-in status…';
  if (!runtime) return 'Local CLI discovery is unavailable; executable and sign-in status are unknown.';
- if (runtime?.discoveryPending) return 'Checking local CLI availability and sign-in status…';
- if (!runtime?.installed) return 'Executable not found on this machine.';
+ if (!runtime.installed) return 'Executable not found on this machine.';
  if (runtime.authStatus === 'missing') return 'Sign in using this CLI in your terminal.';
  if (runtime.fullAccessOnly) return 'Full-access runtime execution is deferred.';
  if (!runtime.supportsNativeToolAccess) return 'This runtime cannot enforce the required native tool limits.';
@@ -50,11 +50,12 @@ function unavailableReason(required: { declared: Declared; runtime?: CliRuntime 
  return undefined;
 }
 /** CLI ids occupy their own picker namespace; the saved provider remains the owning plugin id. */
-function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime }): Runtime {
+function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; connecting: boolean }): Runtime {
  const { declared, runtime } = required;
- const reason = unavailableReason(required);
+ const discoveryPending = runtime?.discoveryPending ?? required.connecting;
+ const reason = unavailableReason({ ...required, discoveryPending });
  return { id: 'cli:' + declared.declaration.runtimeId, provider: declared.id, mode: 'cli', runtimeId: declared.declaration.runtimeId,
-  name: runtime?.name ?? declared.declaration.label ?? declared.declaration.runtimeId, discoveryPending: runtime?.discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
+  name: runtime?.name ?? declared.declaration.label ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
   installed: runtime?.installed ?? false, authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
   models: runtime?.models ?? [], reasoningOptions: runtime?.reasoningOptions ?? [], fullAccessOnly: runtime?.fullAccessOnly ?? declared.declaration.fullAccessOnly ?? false,
   ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(reason ? { diagnostic: reason } : {}) };
@@ -68,7 +69,8 @@ export async function readCliRuntimes(required: { context: CallContext; addons?:
  const parsed = found?.ok ? cliInventorySchema.safeParse(found.value) : undefined;
  const detected = parsed?.success ? parsed.data.runtimes : [];
  const unique = declared.filter(item => declared.filter(other => other.declaration.runtimeId === item.declaration.runtimeId).length === 1);
- return { declarations: unique, runtimes: unique.map(item => projectedRuntime({ declared: item, runtime: detected.find(agent => agent.runtimeId === item.declaration.runtimeId) })) };
+ const connecting = found?.ok === false && found.error.retryable;
+ return { declarations: unique, runtimes: unique.map(item => projectedRuntime({ declared: item, connecting, runtime: detected.find(agent => agent.runtimeId === item.declaration.runtimeId) })) };
 }
 /** Validate exactly the saved identity and effort. Unavailable entries remain selectable for notices. */
 export function selectedCli(required: { settings: AssistantSettings; catalog: CliCatalog; requireReady?: boolean }): Outcome<{ runtime: Runtime; launch: CliLaunch }> {

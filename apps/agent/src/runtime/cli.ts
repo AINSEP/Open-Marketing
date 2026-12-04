@@ -107,7 +107,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   return detecting;
  }
  function snapshot(): Outcome<CliInventory> {
-  if (discoveryFailed) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: false } };
+  if (discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: false } };
   const rows = detected ?? AGENT_DEFS.map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
   const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ detected: agent, native: required.native }), discoveryPending: detecting !== undefined }));
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };

@@ -5,7 +5,7 @@ import type { routes } from '../cli/http.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 
 /** A small schema-bound call to an existing service. The owner identity is projected for named
- * reads only; writes receive the authenticated continuation identity without substitution.
+ * reads only; writes receive the authenticated principal without substitution.
  * @complexity O(input bytes) validation; one injected service call, no dependency construction.
  */
 export function serviceDefinition<T>(required: { name: string; capability: string; schema: z.ZodType<T>; policy: 'read' | 'write' | 'destructive';
