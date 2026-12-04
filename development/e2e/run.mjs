@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, copyFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -10,7 +9,7 @@ import { z } from 'zod';
 import { openDesktop } from './desktop.mjs';
 import { infra, logTail, loopback, paths, root, scratch } from './environment.mjs';
 import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
-import { png, startSites } from './fake-services/sites.mjs';
+import { fixtureValues, startSites } from './fake-services/sites.mjs';
 import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
 import { openWeb } from './web.mjs';
 
@@ -86,13 +85,6 @@ function ownerApi({ ctx }) {
       JSON.stringify(outcome.error ?? outcome).slice(0, 400) + ')');
     return outcome.value;
   };
-}
-
-function fixtureValues({ origin }) {
-  const today = new Date().setUTCHours(0, 0, 0, 0);
-  const day = ({ delta }) => new Date(today + delta * 86_400_000).toISOString().slice(0, 10);
-  return { fixture: origin, startDay: day({ delta: -7 }), endDay: day({ delta: 0 }), day: day({ delta: -1 }), scheduleStart: today + 86_400_000,
-    scheduleEnd: today + 172_800_000, imageDigest: createHash('sha256').update(png).digest('hex'), creativeDigest: createHash('sha256').update('["sandbox-creative"]').digest('hex') };
 }
 
 async function setup({ pair, options, config, plugins, isolated, sites, dates }) {
@@ -186,7 +178,7 @@ async function attempt({ pair, options, config, plugins, destination }) {
   const isolated = await scratch();
   let sites;
   try {
-    const dates = fixtureValues({ origin: '' });
+    const dates = fixtureValues({ now: Date.now() });
     sites = await startSites({ day: dates.day });
     const ctx = await setup({ pair, options, config, plugins, isolated, sites, dates });
     let failure;

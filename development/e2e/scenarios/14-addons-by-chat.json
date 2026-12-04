@@ -40,6 +40,10 @@
       "text": "Turn browser-playwright back on and configure AINSEP to use Firefox. Do it in the background."
     },
     {
+      "do": "click",
+      "target": { "role": "button", "name": "Refresh", "within": "[data-page=addons-packages]" }
+    },
+    {
       "do": "checked",
       "target": {
         "handle": "addons-toggle-browser-playwright"
@@ -214,6 +218,5 @@
       "paste (?:an?|your|the) (?:api key|token|path)"
     ],
     "companion": false
-  },
-  "knownRed": "Changing AINSEP browser settings to Firefox requests an owner approval card."
+  }
 }

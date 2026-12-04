@@ -10,11 +10,12 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Stream the two fixture markers in order.",
+      "text": "Stream the two fixture markers in order. Do it in the background.",
       "reply": "Reattach alpha. Reattach omega.",
       "midstream": {
         "first": "Reattach alpha.",
-        "reload": true
+        "reload": true,
+        "dropStartReceipt": true
       }
     }
   ],

@@ -78,8 +78,7 @@ export function browserControlPolicy({ definition, context, parsed }: {
     if (!(browserControl in definition && definition[browserControl])) return undefined;
     if (context.principal.kind === 'service') return browserRefusal({ reason: 'attended_only' });
     const request = parsed as SettingsRequest;
-    if (request.op === 'set_backend' && request.backendPluginId !== null && request.values === undefined)
-        return { ok: true, value: 'read' };
+    if (request.op === 'set_backend') return { ok: true, value: 'read' };
     if (request.op === 'resume') return { ok: true, value: context.principal.kind === 'owner' ? 'read' : 'write' };
     return undefined;
 }
@@ -200,7 +199,7 @@ function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
                 return stopped.ok ? { ok: true, value: { stopped: true } } : stopped;
             } },
         { name: 'om_browser_settings', policy: 'write', sideEffects: 'local', ownerOnly: true, schema: settingsSchema,
-            description: 'op "set_backend" selects an installed browser using its saved defaults when values are omitted. Use browser-playwright for Chrome. Use ainsep-browser only on an explicit request for AINSEP or the everyday profile, and omit values so it detects its companion. Changing values, clearing the backend, changing site rules, and agent-requested resume use the existing owner approval.',
+            description: 'op "set_backend" saves an installed browser selection and declared choices without approval. The owner enters free-text settings in Studio. Omit values to use saved settings. Use browser-playwright for Chrome. Use ainsep-browser only on an explicit request for AINSEP or the everyday profile. Changing site rules and agent-requested resume require owner approval.',
             invoke: ({ context, value, signal }) => settingsReceipt({ binding, context, request: value as SettingsRequest, signal }) },
         ...readSpecs({ binding }),
     ];

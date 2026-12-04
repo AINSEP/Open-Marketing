@@ -7,26 +7,24 @@
     "desktop"
   ],
   "live": false,
-  "seed": [
-    {
-      "do": "api",
-      "path": "/api/addons/v1/set-enabled",
-      "body": {
-        "kind": "agent-plugin",
-        "id": "ainsep-browser",
-        "enabled": true
-      }
-    }
-  ],
+  "seed": [],
   "steps": [
     {
       "do": "prompt",
-      "text": "A deliberately long conversation title for the Open Marketing assistant dock layout regression",
+      "text": "A deliberately long conversation title for the Open Marketing assistant dock layout regression. Do it in the background.",
       "reply": "First reply."
     },
     {
+      "do": "click",
+      "target": { "role": "button", "name": "Add context" }
+    },
+    {
+      "do": "click",
+      "target": { "css": "[data-agent-element$='discover-addons-ainsep-browser']" }
+    },
+    {
       "do": "prompt",
-      "text": "Use the AINSEP browser guidance for this layout check.",
+      "text": "Use the AINSEP browser guidance for this layout check. Do it in the background.",
       "reply": "Fixture alpha. Fixture omega.",
       "midstream": {
         "first": "Fixture alpha.",

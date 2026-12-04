@@ -70,7 +70,7 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly review?: string;
     readonly revision: string;
     readonly policy: OmToolPolicy;
-    readonly sideEffects?: 'none' | 'local' | 'local-preference' | 'external';
+    readonly sideEffects?: 'none' | 'local' | 'local-preference' | 'local-record' | 'external';
     readonly capability: string;
     readonly ownerRoute?: keyof typeof routes;
     /** Only server bindings provide verified financial requests; plugin metadata cannot do so. */

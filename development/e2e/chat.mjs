@@ -58,6 +58,7 @@ export async function prompt({ ctx, step }) {
   const { page } = ctx.session;
   const previous = await page.locator(reply).count();
   await writeFile(join(ctx.state, 'e2e-values.json'), JSON.stringify({ ...ctx.values, prompt: step.text }), { mode: 0o600 });
+  if (step.midstream?.dropStartReceipt) await dropStartReceipt({ page });
   const runId = await send({ ctx, prompt: step.text });
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
   const run = await observeRun({ ctx, runId, allowCards: step.cards ?? [] });
@@ -69,8 +70,17 @@ export async function prompt({ ctx, step }) {
       throw Object.assign(new Error('Assistant asked for discoverable information (' + pattern + ')'), { unwantedQuestion: true });
   }
   await verifyReplyFacts({ page, run, facts: step.facts ?? [] });
-  if (step.reply) await singleReply({ page, text: step.reply, previous, ctx });
+  if (step.reply) await singleReply({ page, text: step.reply, previous, reopen: !!step.midstream && ctx.scenario.expect.reopenReply });
   return run;
+}
+
+/** Let the real server accept the message and lose only Studio's start response. */
+async function dropStartReceipt({ page }) {
+  await page.route('**/api/runs', async route => {
+    const response = await route.fetch({ maxRetries: 0 });
+    if (!response.ok()) return route.fulfill({ response });
+    await route.abort();
+  }, { times: 1 });
 }
 
 function assertCancelled({ ctx, run, card }) {
@@ -106,10 +116,10 @@ async function holdStream({ ctx, step, runId, previous }) {
   await writeFile(join(ctx.state, 'e2e-release'), 'release\n', { mode: 0o600 });
 }
 
-async function singleReply({ page, text, previous, ctx }) {
+async function singleReply({ page, text, previous, reopen }) {
   await page.locator(reply).filter({ hasText: text }).waitFor();
   assert.equal(await page.locator(reply).count(), previous + 1, 'Prompt rendered duplicate assistant replies');
-  if (ctx.scenario.expect.reopenReply) {
+  if (reopen) {
     await page.reload();
     await openChat({ page });
     await page.locator(reply).filter({ hasText: text }).waitFor();
