@@ -5,6 +5,3 @@
 @import "./mono.css";
 @import "./om-ink.css";
 @import "./accents.css";
-
-/* White icons on accent fills (logo mark, chat button), no dark trim (owner 2026-12-04). */
-:root { --om-accent-icon-ink: #fff; }

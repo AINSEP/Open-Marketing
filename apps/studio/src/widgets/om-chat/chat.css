@@ -21,7 +21,7 @@
   border-radius:var(--jini-radius-circle);
   background:var(--jini-accent);
   border:0;
-  color:var(--om-accent-icon-ink);
+  color:var(--jini-accent-contrast, var(--jini-surface));
   box-shadow:var(--jini-shadow-lg);
   padding:0
 }
