@@ -21,6 +21,7 @@ import type { AddonPackageAdapter } from '@open-marketing/plugins';
 import { decodeAddonUpload } from '../src/addon-upload.js';
 import { handleAddonRequest } from '../src/inbound/addons.js';
 import type { ExternalMcpConnection } from '../src/external-mcp.js';
+import { digestArguments } from '@open-marketing/safety';
 
 export const context: CallContext = { scope: { ownerId: 'fixture-owner', workspaceId: 'fixture-workspace' },
     principal: { kind: 'owner', ownerId: 'fixture-owner' }, correlationId: 'fixture-correlation', traceId: 'fixture-trace' };
@@ -291,17 +292,15 @@ it('restores executable contributions and retains standalone activation across b
     } finally { await f.dispose(); }
 });
 
-it('seeds bundled agent plugins disabled and preserves an operator disable across restart', async () => {
+it('seeds a bundled default-on plugin and preserves an operator disable across restart', async () => {
     const f = await fixture({});
     try {
-        const source = join(f.root, 'content/agent-plugins/fixture-agent');
-        for (const [path, content] of Object.entries(agentFiles({}))) {
-            await fs.mkdir(join(source, path, '..'), { recursive: true });
-            await fs.writeFile(join(source, path), content);
-        }
+        const files = agentFiles({});
+        const manifest = JSON.parse(files['plugin.json']);
+        manifest.extensions['io.github.ainsep.openmarketing'].enabled = true;
+        await writeBundledFixture({ root: f.root, files: { ...files, 'plugin.json': JSON.stringify(manifest) } });
         value({ result: await f.binding.start() });
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: false, builtIn: true, hasCredentialCards: false });
-        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: true } }) });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true, builtIn: true, hasCredentialCards: false });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: false } }) });
         value({ result: await bindServerAddons(f.dependencies).start() });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0].enabled).toBe(false);
@@ -318,6 +317,43 @@ async function writeBundledFixture(required: { root: string; files: Record<strin
     }
     return source;
 }
+
+it.each([false, true])('upgrades the old false default and honors a recorded disable (%s)', async explicitlyDisabled => {
+    const f = await fixture({});
+    const pluginId = 'fixture-agent';
+    const metadata = 'io.github.ainsep.openmarketing';
+    try {
+        const files = agentFiles({});
+        const manifest = JSON.parse(files['plugin.json']);
+        const declarations = { admitted: false, capabilities: [] };
+        const write = () => writeBundledFixture({ root: f.root, files: { ...files,
+            'plugin.json': JSON.stringify(manifest), [metadata + '/capabilities.json']: JSON.stringify(declarations) } });
+        Object.assign(manifest.extensions[metadata], { enabled: false, admitted: false });
+        await write();
+        value({ result: await f.binding.start() });
+
+        const root = join(f.root, 'addons');
+        const relative = (await fs.readdir(root, { recursive: true })).find(name => name.endsWith('/activations.json'))!;
+        const path = join(root, relative);
+        const activations = JSON.parse(await fs.readFile(path, 'utf8'));
+        activations.plugins[pluginId].updatedBy = context.scope.ownerId;
+        await fs.writeFile(path, JSON.stringify(activations));
+        const argumentsDigest = value({ result: digestArguments({ arguments: { operation: 'disable.requested', pluginId } }) });
+        const restarted = bindServerAddons({ ...f.dependencies, choiceAudit: { async list() {
+            const items = explicitlyDisabled ? [{ kind: 'intent' as const, operationId: 'owner-choice', argumentsDigest, references: [pluginId] }] : [];
+            return { ok: true, value: { items, cursor: null } };
+        } } });
+        Object.assign(manifest.extensions[metadata], { enabled: true, admitted: true });
+        declarations.admitted = true;
+        await write();
+        value({ result: await restarted.start() });
+        expect(value({ result: await restarted.addons.list({ context, query: { limit: 100 } }) }).items[0])
+            .toMatchObject({ enabled: !explicitlyDisabled, admitted: true });
+        const state = await restarted.agentPluginState({ context, pluginId });
+        if (explicitlyDisabled) expect(state).toBeNull();
+        else expect(state).toMatchObject({ enabled: true, admitted: true, bundled: true });
+    } finally { await f.dispose(); }
+});
 
 it.each([true, false])('seeds enabled model-only data without capabilities.json and preserves admission %s', async admitted => {
     const f = await fixture({});
@@ -1022,11 +1058,10 @@ it('seeds a declared registry package unchanged and retains activation on restar
         const row = value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items.find(item => item.id === 'higgsfield-media')!;
         const upstream = new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/', import.meta.url);
         const manifest = JSON.parse(await fs.readFile(new URL('plugin.json', upstream), 'utf8'));
-        expect(row).toMatchObject({ name: row.id, enabled: false, builtIn: true, version: manifest.version, hasCredentialCards: true });
+        expect(row).toMatchObject({ name: row.id, enabled: true, builtIn: true, version: manifest.version, hasCredentialCards: true });
         const cards = value({ result: await binding.readCredentialCards({ context, pluginId: row.id }) });
         expect(cards.credentialCards[0]).toMatchObject({ title: 'Connect Higgsfield', saveKind: 'oauth', pluginId: row.id });
         expect(JSON.parse(value({ result: await binding.readOAuthMetadata({ context, pluginId: row.id }) })!)).toMatchObject({ provider: { clientAuth: 'none', usesPkce: true } });
-        value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: row.id, enabled: true } }) });
         const state = await binding.agentPluginState({ context, pluginId: row.id });
         expect(state).toMatchObject({ admitted: true, capabilities: [], metadata: { servers: { higgsfield: { riskHints: {
             generate_image: ['write', 'generation'], jobs_wait: ['read'], reveal_generation: ['write'], generate_video: ['write', 'generation'] } } } } });

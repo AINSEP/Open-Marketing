@@ -13,7 +13,7 @@ import { createIntegrations } from '../src/integrations.js';
 import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
-import { loadAddonModule } from '../src/composition/serve.js';
+import { loadAddonModule, readAddonYaml } from '../src/composition/serve.js';
 import { addonManagementTools, addonToolSchemas, integrationConnectHelp, invokeAddonManagementTool, invokeAddonTool, loadAddonToolSources, readAddonCatalog } from '../src/addon-tools.js';
 import { listOmTools } from '../src/om-tools.js';
 import { createExternalMcpStore } from '../src/external-mcp.js';
@@ -229,6 +229,25 @@ it('finds an enabled package by embedded skill metadata and refuses disabled or 
         expect(await invokeAddonTool({ context, dependencies, sourceId: source.id, revision: source.revision, input: { skill: 'fixture-skill' } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
         expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toEqual([]);
     } finally { await f.dispose(); }
+});
+
+it('offers the bundled playbook to a fresh agent run without enabling anything by hand', async () => {
+    const f = await fixture({});
+    const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
+    try {
+        await fs.cp(new URL('../../../content/agent-plugins/om-playbook/', import.meta.url),
+            join(f.root, 'content/agent-plugins/om-playbook'), { recursive: true });
+        value({ result: await binding.start() });
+        expect(await binding.agentPluginState({ context, pluginId: 'om-playbook' })).toMatchObject({ bundled: true, enabled: true, admitted: true });
+        const agent: CallContext = { ...context, runId: 'playbook-run', principal: { kind: 'agent', runId: 'playbook-run', agentInstanceId: 'agent' } };
+        const dependencies = tools({ addons: binding.addons });
+        const [source] = value({ result: await loadAddonToolSources({ context: agent, dependencies }) });
+        expect(source.sourcePackage.id).toBe('om-playbook');
+        expect(source.description).toContain('How Open Marketing works');
+        const instructions = value({ result: await invokeAddonTool({ context: agent, dependencies, sourceId: source.id, revision: source.revision,
+            input: { skill: 'om-playbook' } }) });
+        expect(instructions).toMatchObject({ instructions: expect.stringContaining('browser-playwright'), source: { id: 'om-playbook' } });
+    } finally { await binding.dispose(); await f.dispose(); }
 });
 
 it('enabled package lookup matches installed name and ID', async () => {

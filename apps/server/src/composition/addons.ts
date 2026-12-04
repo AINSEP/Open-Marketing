@@ -22,6 +22,7 @@ import type { DefinedPlugin } from '@jini-ai/core/contracts/plugin-sdk';
 import { sitePluginRoot, snapshotPluginModuleGraph, snapshotSitePluginPackage } from '@jini-ai/plugins/host/node';
 import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
+import type { AuditService } from '@open-marketing/audit';
 import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, capabilityEnvelopeSchema, idSchema } from '@open-marketing/contracts';
 import { createSqlAddonRepository } from '../addons.js';
 import { withConversionSettings } from '../integrations.js';
@@ -39,6 +40,7 @@ import type { InspectableAddons } from '../inbound/addons.js';
 import type { AgentPluginState } from './agent-plugin-backends.js';
 import { credentialIcon, parseCredentialCardManifest } from '../integration-credential-cards.js';
 import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.js';
+import { addonOperatorPrefix, legacyDisabledAddons } from './bundled-addon-choices.js';
 
 /** Native effects are created ONLY here; tests inject temporary roots/readers/clock/ids.
  * YAML and executable module loading are supplied by composition; no new dependency is installed.
@@ -66,7 +68,7 @@ export type SyncAddonOAuth = (required: { context: CallContext; pluginId: string
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
     clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort;
-    runningJobs: AddonDependencies['runningJobs']; syncOAuthProvider?: SyncAddonOAuth }) {
+    runningJobs: AddonDependencies['runningJobs']; syncOAuthProvider?: SyncAddonOAuth; choiceAudit?: Pick<AuditService, 'list'> }) {
     const scopeId = scopeKey({ context: required.context });
     const root = join(required.stateRoot, 'addons', scopeId);
     const repo = createSqlAddonRepository({ db: required.db });
@@ -494,7 +496,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 if (!input.enabled) checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId, enabled: false }) });
                 const connections = input.enabled ? await installedRoster({ plugin: await credentialPackage({ pluginId, catalog: input.addon }) }) : [];
                 if (input.enabled) await publishAgent({ ...input, addon: { ...input.addon, enabled: false }, connections });
-                await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: input.addon.id, enabled: input.enabled, actor: actorId({ context: input.context }) });
+                await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: input.addon.id, enabled: input.enabled,
+                    actor: addonOperatorPrefix + actorId({ context: input.context }) });
                 if (input.enabled) {
                     checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId, enabled: true }) });
                 }
@@ -560,19 +563,20 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         };
     }
 
-    async function restoreAgentPlugins(input: { bundled: ReadonlyMap<string, string> }): Promise<void> {
+    async function restoreAgentPlugins(input: { bundled: ReadonlyMap<string, BundledDefault> }): Promise<void> {
         const { context, effects } = required;
         const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
         const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
         const rows = (await repo.list({ context })).filter(row => row.kind === 'agent-plugin');
         const catalog = new Map(rows.map(row => [row.id, row]));
-        for (const plugin of installed) {
-            const record = activation.plugins[plugin.pluginId];
-            if (record?.origin !== 'bundled' || input.bundled.get(plugin.pluginId) !== plugin.archiveDigest) continue;
-            const previous = catalog.get(plugin.pluginId);
-            if (previous?.revision === plugin.archiveDigest) continue;
-            catalog.set(plugin.pluginId, agentSummary({ plugin, enabled: previous?.enabled ?? record.enabled, revision: plugin.archiveDigest }));
-        }
+        const legacy = [...input.bundled].flatMap(([pluginId, bundled]) => {
+            const record = activation.plugins[pluginId];
+            return bundled.enabled && record?.enabled === false && !record.updatedBy.startsWith(addonOperatorPrefix)
+                && !record.updatedBy.startsWith('system:') ? [pluginId] : [];
+        });
+        const legacyDisabled = await legacyDisabledAddons({ context, pluginIds: legacy, audit: required.choiceAudit });
+        for (const plugin of installed) await restoreBundledSummary({ plugin, bundled: input.bundled.get(plugin.pluginId),
+            record: activation.plugins[plugin.pluginId], catalog, legacyDisabled });
         for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }) });
         const directories = await bundledSourceEntries({ effects, path: world.root });
         const unlisted = directories.filter(entry => entry.isDirectory() && isAgentPluginName({ value: entry.name }) && !catalog.has(entry.name));
@@ -582,6 +586,22 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             checked({ result: await externalMcp.setPluginEnabled({ context, pluginId, enabled: false }) });
             reportAgentRestore({ outcome: 'uncataloged_package' });
         }
+    }
+
+    /** Advance only the digest shipped by this host and retain documented owner disables. */
+    async function restoreBundledSummary(input: { plugin: InstalledAgentPlugin; bundled: BundledDefault | undefined;
+        record: Awaited<ReturnType<AgentPluginLifecycle['readAgentPluginActivations']>>['plugins'][string] | undefined;
+        catalog: Map<string, AddonSummary>; legacyDisabled: ReadonlySet<string> }): Promise<void> {
+        const { plugin, bundled, record, catalog } = input;
+        if (record?.origin !== 'bundled' || bundled?.archiveDigest !== plugin.archiveDigest) return;
+        const pluginId = plugin.pluginId;
+        const previous = catalog.get(pluginId);
+        const recoveredDisable = !record.enabled && input.legacyDisabled.has(pluginId);
+        if (recoveredDisable) await lifecycle.setAgentPluginActivation({ workspaceRoot: world.root, pluginId, enabled: false,
+            actor: addonOperatorPrefix + 'legacy' });
+        const operatorDisabled = !record.enabled && (record.updatedBy.startsWith(addonOperatorPrefix) || recoveredDisable);
+        const enabled = bundled.enabled ? !operatorDisabled : previous?.enabled ?? record.enabled;
+        catalog.set(pluginId, agentSummary({ plugin, enabled, revision: plugin.archiveDigest }));
     }
 
     /** Isolate a package declaration or session failure. SQL and workspace activation errors propagate. */
@@ -597,7 +617,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         checked({ result: await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: false }) });
         await publishAgent({ context, addon, connections });
         try {
-            await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: addon.id, enabled: addon.enabled, actor: actorId({ context }) });
+            if (addon.enabled || activation.verdict === 'active')
+                await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: addon.id, enabled: addon.enabled, actor: 'system:restore' });
         } catch (error) {
             if (!(error instanceof AgentPluginHostIncompatibleError)) throw error;
             await quarantineAgent({ addon });
@@ -618,7 +639,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         await lifecycle.assertAgentPluginActivationsWritable({ workspaceRoot });
         const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot, pluginId: addon.id });
         if (activation.verdict === 'active')
-            await lifecycle.setAgentPluginActivation({ workspaceRoot, pluginId: addon.id, enabled: false, actor: actorId({ context }) });
+            await lifecycle.setAgentPluginActivation({ workspaceRoot, pluginId: addon.id, enabled: false, actor: 'system:restore' });
         reportAgentRestore({ outcome: 'package_disabled' });
     }
 
@@ -678,6 +699,7 @@ function refuseAgentInstall(required: { error: unknown }): never {
     throw required.error;
 }
 type BundledScan = { files: Map<string, Uint8Array>; bytes: number; entries: number };
+type BundledDefault = { archiveDigest: string; enabled: boolean };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
     z.array(z.unknown()), z.record(z.string(), z.object({ binding: z.string().optional() }).passthrough()),
 ]).optional() }).passthrough();
@@ -691,7 +713,7 @@ const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cac
  * @complexity O(selected source bytes + files log files), <=1000 packages, <=32 MiB/package.
  */
 async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout;
-    workspaceId: string; sourceRoot: string; effects: AddonEffects }): Promise<ReadonlyMap<string, string>> {
+    workspaceId: string; sourceRoot: string; effects: AddonEffects }): Promise<ReadonlyMap<string, BundledDefault>> {
     const world = required.layout.forWorkspace({ workspaceId: required.workspaceId });
     const migration = await required.lifecycle.migratePluginLayout({ workspaceId: required.workspaceId });
     if (!migration.complete) throw new Error('Bundled plugin layout migration incomplete');
@@ -699,7 +721,7 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
     const entries = await bundledSourceEntries({ effects: required.effects, path: required.sourceRoot });
     if (entries.length > 1000) throw new RangeError('Bundled plugin catalog cap');
     const sources = entries.filter(entry => entry.isDirectory() && !isBundledArtifact({ name: entry.name })).map(entry => join(required.sourceRoot, entry.name));
-    const seeded: { pluginId: string; archiveDigest: string }[] = [];
+    const seeded: ({ pluginId: string } & BundledDefault)[] = [];
     for (const sourceDir of sources) {
         const source = await readBundledPackage({ effects: required.effects, sourceDir });
         if (!source) continue;
@@ -715,10 +737,10 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
                 archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId }, { pruneSupersededRevisions: false });
         }
         await required.lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: world.root, pluginId: source.pluginId }, { enabled: source.enabled });
-        seeded.push({ pluginId: source.pluginId, archiveDigest });
+        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled });
     }
     await required.lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: world.root, seeded });
-    return new Map(seeded.map(plugin => [plugin.pluginId, plugin.archiveDigest]));
+    return new Map(seeded.map(plugin => [plugin.pluginId, plugin]));
 }
 
 /** Find even an unindexable orphan. An unsafe package path is occupied and cannot be adopted. */
@@ -775,7 +797,7 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
     const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload: { kind: 'files',
         files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } }) });
     const extension = manifest.manifest.extensions?.['io.github.ainsep.openmarketing'];
-    const enabled = z.object({ enabled: z.unknown().optional() }).parse(extension ?? {}).enabled === true;
+    const enabled = declaration !== undefined || z.object({ enabled: z.unknown().optional() }).parse(extension ?? {}).enabled === true;
     return { ...decoded, pluginId: manifest.manifest.name, enabled };
 }
 

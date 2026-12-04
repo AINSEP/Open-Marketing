@@ -10,7 +10,7 @@ const declarations = JSON.parse(readFileSync(new URL('io.github.ainsep.openmarke
 
 describe('Meta first-token connection card', () => {
   it('offers a server-saved API key card for a pasted user token and keeps the OAuth cards', () => {
-    expect(extension.enabled).toBe(false);
+    expect(extension.enabled).toBe(true);
     expect(extension.admitted).toBe(true);
     expect(extension.credentialCards.map((card: { saveKind: string }) => card.saveKind)).toEqual(['oauth', 'oauth-client', 'api-key']);
     expect(extension.credentialCards[2]).toMatchObject({ target: 'meta-ads-token', saveTarget: 'meta-ads', saveKind: 'api-key',

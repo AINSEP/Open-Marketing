@@ -163,7 +163,7 @@ describe("Snapchat portable metadata", () => {
     const root = new URL("../../", import.meta.url);
     const manifest = JSON.parse(readFileSync(new URL("plugin.json", root), "utf8"));
     const caps = JSON.parse(readFileSync(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
-    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toMatchObject({ enabled: false, admitted: false, capabilities: caps.capabilities });
+    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toMatchObject({ enabled: true, admitted: true, capabilities: caps.capabilities });
     expect(caps.tools.map((value: { name: string; effects: string[] }) => [value.name, value.effects])).toEqual(snapchatAdsTools.map(value => [value.name, [value.effect]]));
     const source: Record<string, string> = { "report.account-spend.v1": "reporting.ts", "campaign.create-paused.v1": "campaign-translation.ts", "conversion.deliver.v1": "capi.ts", "report.metrics.v1": "metrics-status.ts", "campaign.status.v1": "metrics-status.ts" };
     for (const cap of caps.capabilities) {

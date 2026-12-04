@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "admitted": false,
+  "admitted": true,
   "capabilities": [
-    {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "vk-ads", "schemaFingerprint": "0a7c948d7e3fec3fc4abcbf165d964075628ec35bf5acc35ddad6087b2e8393d", "admitted": false, "effects": ["read"]}
+    {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "vk-ads", "schemaFingerprint": "0a7c948d7e3fec3fc4abcbf165d964075628ec35bf5acc35ddad6087b2e8393d", "admitted": true, "effects": ["read"]}
   ],
   "tools": [
     {"name": "list_accounts", "effects": ["read"], "capabilityId": "campaign.read.v1"},

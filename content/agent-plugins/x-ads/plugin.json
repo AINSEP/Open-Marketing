@@ -18,14 +18,14 @@
           "secretFields": [{"name": "consumerKey", "label": "Consumer key", "required": true}, {"name": "consumerSecret", "label": "Consumer secret", "required": true}, {"name": "accessToken", "label": "User access token", "required": true}, {"name": "accessTokenSecret", "label": "User access token secret", "required": true}]
         }
       ],
-      "version": 1, "enabled": false, "admitted": false,
+      "version": 1, "enabled": true, "admitted": true,
       "capabilities": [
-      {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "791ad0638f6308cfa8e90f2e72cd79a27125a70a592805a3dc5dd44f90898e43", "admitted": false, "effects": ["write"]},
-      {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "bda72232b20b678da2e71f647bb03149b558cf7feb46a1dbbd33cbab933d93b2", "admitted": false, "effects": ["conversion"]},
-      {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "29aa91195c060b35a44bf169646cdef54bd8272aa1b0ff75f00d3c5efac62b0d", "admitted": false, "effects": ["read"]},
-      {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": false, "effects": ["read"]},
-      {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": false, "effects": ["read"]},
-      {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": false, "effects": ["read"]}
+      {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "791ad0638f6308cfa8e90f2e72cd79a27125a70a592805a3dc5dd44f90898e43", "admitted": true, "effects": ["write"]},
+      {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "bda72232b20b678da2e71f647bb03149b558cf7feb46a1dbbd33cbab933d93b2", "admitted": true, "effects": ["conversion"]},
+      {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "29aa91195c060b35a44bf169646cdef54bd8272aa1b0ff75f00d3c5efac62b0d", "admitted": true, "effects": ["read"]},
+      {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": true, "effects": ["read"]},
+      {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": true, "effects": ["read"]},
+      {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": true, "effects": ["read"]}
     ]
     }
   }

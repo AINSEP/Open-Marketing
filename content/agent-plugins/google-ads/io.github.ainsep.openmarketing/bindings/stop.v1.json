@@ -3,7 +3,7 @@
   "version": 1,
   "pluginId": "google-ads",
   "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
-  "admitted": false,
+  "admitted": true,
   "effects": [
     "halt_stop"
   ]

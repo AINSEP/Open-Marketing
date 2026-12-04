@@ -57,7 +57,7 @@
       "version": 1,
       "pluginId": "meta-ads",
       "schemaFingerprint": "701b41444c81cefa2fe56155344c1fc71ff0446360d99b6067ce071b3a0f9471",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "conversion"
       ]
@@ -67,7 +67,7 @@
       "version": 1,
       "pluginId": "meta-ads",
       "schemaFingerprint": "0a2488beac4ca5ea1b4371274f64f605481a03f92b2895f04509dc894437b1eb",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -96,7 +96,7 @@
       "capabilityId": "instagram.accounts.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "5cbad85b2c2f49369fd9a18b186a2e0d41848655f101c099edfeac671204c0eb",
+      "schemaFingerprint": "c696e8dcbec66f5aef24f0f0094fae8f0db333c02646a2b23e9ae1c0f3689be6",
       "admitted": true,
       "effects": [
         "read"
@@ -106,8 +106,8 @@
       "capabilityId": "instagram.publish-post.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "5cbad85b2c2f49369fd9a18b186a2e0d41848655f101c099edfeac671204c0eb",
-      "admitted": false,
+      "schemaFingerprint": "c696e8dcbec66f5aef24f0f0094fae8f0db333c02646a2b23e9ae1c0f3689be6",
+      "admitted": true,
       "effects": [
         "write"
       ]
@@ -116,8 +116,8 @@
       "capabilityId": "instagram.post-status.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "5cbad85b2c2f49369fd9a18b186a2e0d41848655f101c099edfeac671204c0eb",
-      "admitted": false,
+      "schemaFingerprint": "c696e8dcbec66f5aef24f0f0094fae8f0db333c02646a2b23e9ae1c0f3689be6",
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -126,8 +126,8 @@
       "capabilityId": "instagram.media-insights.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "5cbad85b2c2f49369fd9a18b186a2e0d41848655f101c099edfeac671204c0eb",
-      "admitted": false,
+      "schemaFingerprint": "c696e8dcbec66f5aef24f0f0094fae8f0db333c02646a2b23e9ae1c0f3689be6",
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -157,7 +157,7 @@
       "version": 1,
       "pluginId": "meta-ads",
       "schemaFingerprint": "a7dbc645b38c6ff148021c5085563393a23215c65dab24b2a466d971bb595011",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -167,7 +167,7 @@
       "version": 1,
       "pluginId": "meta-ads",
       "schemaFingerprint": "de792910d4f0918655c42313779010260665312b6835b946754d167c7630ebb5",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "write"
       ]

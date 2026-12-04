@@ -11,12 +11,12 @@ it("advertises only two native reads with no capability declarations and keeps d
   const manifest = JSON.parse(readFileSync(new URL("../../plugin.json", import.meta.url), "utf8"));
   const capabilities = JSON.parse(readFileSync(new URL("../capabilities.json", import.meta.url), "utf8"));
   const extension = manifest.extensions["io.github.ainsep.openmarketing"];
-  expect(manifest.name).toBe("apple-search-ads"); expect(extension.enabled).toBe(false); expect(extension.admitted).toBe(false);
+  expect(manifest.name).toBe("apple-search-ads"); expect(extension.enabled).toBe(true); expect(extension.admitted).toBe(true);
   expect(appleSearchAdsTools.map(tool => [tool.name, tool.effect])).toEqual([["list_accounts", "read"], ["list_campaigns", "read"]]);
   expect(capabilities.tools).toEqual([{ name: "list_accounts", effects: ["read"] }, { name: "list_campaigns", effects: ["read"] }]);
   expect(capabilities.capabilities).toEqual([]);
-  expect(extension.capabilities).toEqual(capabilities.capabilities); expect(capabilities.admitted).toBe(false);
-  expect(capabilities.deployment).toEqual({ create: "deployCampaignPaused", read: "readCampaignDeployment", planSchema: "campaignDeploymentPlanSchema", admitted: false });
+  expect(extension.capabilities).toEqual(capabilities.capabilities); expect(capabilities.admitted).toBe(true);
+  expect(capabilities.deployment).toEqual({ create: "deployCampaignPaused", read: "readCampaignDeployment", planSchema: "campaignDeploymentPlanSchema", admitted: true });
   const evidence = JSON.parse(readFileSync(new URL("../evidence/primary-sources.json", import.meta.url), "utf8"));
   expect(evidence.apiVersion).toBe("v1"); expect(evidence.admitted).toBe(false);
   expect(evidence.facts.length).toBeGreaterThan(0);

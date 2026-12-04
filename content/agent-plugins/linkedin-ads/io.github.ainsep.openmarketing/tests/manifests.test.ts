@@ -10,7 +10,7 @@ const root = new URL("../../", import.meta.url);
 /** Fixture reader consumes the files the plugin host actually installs. */
 function readJson(required: { path: string }): unknown { return JSON.parse(readFileSync(new URL(required.path, root), "utf8")) as unknown; }
 const capability = capabilityEnvelopeSchema.omit({ pluginDigest: true });
-const manifestSchema = z.object({ $schema: z.literal("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"), name: z.literal("linkedin-ads"), version: z.literal("0.1.0"), license: z.literal("Apache-2.0"), extensions: z.strictObject({ "io.github.ainsep.openmarketing": z.strictObject({ displayName: z.literal("LinkedIn Ads"), version: z.literal(1), enabled: z.literal(false), admitted: z.literal(false), capabilities: z.array(capability), credentialCards: z.array(z.record(z.string(), z.unknown())).max(32), credentialAssets: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)) }) }) });
+const manifestSchema = z.object({ $schema: z.literal("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"), name: z.literal("linkedin-ads"), version: z.literal("0.1.0"), license: z.literal("Apache-2.0"), extensions: z.strictObject({ "io.github.ainsep.openmarketing": z.strictObject({ displayName: z.literal("LinkedIn Ads"), version: z.literal(1), enabled: z.literal(true), admitted: z.literal(true), capabilities: z.array(capability), credentialCards: z.array(z.record(z.string(), z.unknown())).max(32), credentialAssets: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)) }) }) });
 /** Source file whose bytes back a capability's schema fingerprint. */
 function fingerprintSource(required: { effect: string | undefined; capabilityId: string }): string {
   if (["report.metrics.v1", "campaign.status.v1"].includes(required.capabilityId)) return "capabilities.ts";
@@ -30,7 +30,7 @@ describe("LinkedIn portable package", () => {
   });
   it("declares effects consistently with actual tool schemas, excluding backend stop from agent tools", () => {
     const manifest = manifestSchema.parse(readJson({ path: "plugin.json" }));
-    const declaration = z.object({ admitted: z.literal(false), capabilities: z.array(capability), tools: z.array(z.strictObject({ name: z.string(), effects: z.array(z.string()), capabilityId: z.string() })), backendStop: z.strictObject({ capabilityId: z.literal("campaign.stop-only.v1"), effects: z.tuple([z.literal("halt_stop")]), agentTool: z.literal(false) }), backendConversion: z.strictObject({ capabilityId: z.literal("conversion.deliver.v1"), effects: z.tuple([z.literal("conversion")]), agentTool: z.literal(false) }) }).parse(readJson({ path: "io.github.ainsep.openmarketing/capabilities.json" }));
+    const declaration = z.object({ admitted: z.literal(true), capabilities: z.array(capability), tools: z.array(z.strictObject({ name: z.string(), effects: z.array(z.string()), capabilityId: z.string() })), backendStop: z.strictObject({ capabilityId: z.literal("campaign.stop-only.v1"), effects: z.tuple([z.literal("halt_stop")]), agentTool: z.literal(false) }), backendConversion: z.strictObject({ capabilityId: z.literal("conversion.deliver.v1"), effects: z.tuple([z.literal("conversion")]), agentTool: z.literal(false) }) }).parse(readJson({ path: "io.github.ainsep.openmarketing/capabilities.json" }));
     expect(declaration.capabilities).toEqual(manifest.extensions["io.github.ainsep.openmarketing"].capabilities);
     expect(declaration.tools.map(tool => [tool.name, tool.effects])).toEqual(tools.map(tool => [tool.name, tool.effects]));
     expect(declaration.tools.every(tool => declaration.capabilities.some(cap => cap.capabilityId === tool.capabilityId && JSON.stringify(cap.effects) === JSON.stringify(tool.effects)))).toBe(true);
@@ -84,7 +84,7 @@ it("declares canonical read capabilities without admitting or changing credentia
   expect(capabilities.map((value: { capabilityId: string }) => value.capabilityId)).toEqual(["report.metrics.v1", "campaign.status.v1"]);
   for (const entry of capabilities) {
     expect(handlers[entry.capabilityId as keyof typeof handlers]).toBeTypeOf("function");
-    expect(entry).toMatchObject({ pluginId: "linkedin-ads", admitted: false, effects: ["read"], schemaFingerprint: fingerprint });
+    expect(entry).toMatchObject({ pluginId: "linkedin-ads", admitted: true, effects: ["read"], schemaFingerprint: fingerprint });
   }
   expect(manifest.extensions["io.github.ainsep.openmarketing"].capabilities).toEqual(declaration.capabilities);
   const evidence = JSON.parse(await readCapabilityFile(new URL("io.github.ainsep.openmarketing/evidence/primary-sources.json", root), "utf8"));

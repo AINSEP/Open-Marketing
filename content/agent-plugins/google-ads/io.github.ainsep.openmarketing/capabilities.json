@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "admitted": false,
+  "admitted": true,
   "capabilities": [
     {
       "capabilityId": "google-ads.search.v1",
       "version": 1,
       "pluginId": "google-ads",
       "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "write",
         "ad_spend"
@@ -18,7 +18,7 @@
       "version": 1,
       "pluginId": "google-ads",
       "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -28,7 +28,7 @@
       "version": 1,
       "pluginId": "google-ads",
       "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "halt_stop"
       ]
@@ -38,7 +38,7 @@
       "version": 1,
       "pluginId": "google-ads",
       "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "conversion"
       ]
@@ -48,7 +48,7 @@
       "version": 1,
       "pluginId": "google-ads",
       "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -58,7 +58,7 @@
       "version": 1,
       "pluginId": "google-ads",
       "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -68,7 +68,7 @@
       "version": 1,
       "pluginId": "google-ads",
       "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -78,7 +78,7 @@
       "version": 1,
       "pluginId": "google-ads",
       "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -88,6 +88,6 @@
     "capabilityId": "google-ads.search.v1",
     "create": "create_paused",
     "read": "reconcile",
-    "admitted": false
+    "admitted": true
   }
 }

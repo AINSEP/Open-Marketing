@@ -68,9 +68,10 @@ export const addonToolEffectsSchema = z.array(z.union([effectCategorySchema, z.s
 export const addonToolSourceSchema = z.strictObject({ id: idSchema, kind: addonKindSchema, addonId: idSchema, name: idSchema, description: z.string().max(4096), inputSchema: boundedJsonSchema.pipe(z.record(z.string(), z.json())), revision: idSchema, effects: addonToolEffectsSchema });
 export type AddonToolSource = z.infer<typeof addonToolSourceSchema>;
 
-/** Plugin discovery metadata follows the tool descriptor; connection-only tools must be read-only. */
+/** Plugin discovery metadata. A tool can require fresh owner approval; connection-only tools are read-only. */
 export const pluginToolSchema = toolDescriptorSchema.extend({
- description: z.string().min(1).max(4096), connectionOnly: z.literal(true).optional(), unavailableReason: z.string().max(200).optional(), capabilityId: idSchema.optional(),
+ description: z.string().min(1).max(4096), connectionOnly: z.literal(true).optional(), ownerOnly: z.literal(true).optional(),
+ unavailableReason: z.string().max(200).optional(), capabilityId: idSchema.optional(),
 }).refine(tool => !tool.connectionOnly || (tool.effects.length === 1 && tool.effects[0] === "read"));
 export type PluginTool = z.infer<typeof pluginToolSchema>;
 /** Per-call host identity and effect evidence; the declaration itself grants no authority. */

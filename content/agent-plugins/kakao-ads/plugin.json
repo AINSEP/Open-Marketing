@@ -16,7 +16,7 @@
           "saveKind": "api-key", "saveTarget": "kakao-ads", "icon": "io.github.ainsep.openmarketing/assets/icon.svg",
           "secretFields": [{"name": "token", "label": "Business token", "required": true}]
         }
-      ],"version": 1, "enabled": false, "admitted": false, "capabilities": [{"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "kakao-ads", "schemaFingerprint": "817b837db350889ff630b3ba969780046f856e73f4129d4cae96e992d104089c", "admitted": false, "effects": ["read"]}, {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "kakao-ads", "schemaFingerprint": "da7b91995dbdb18c3648d086b49ab391d51fe7d7b0d0eb36482b50c49a78de58", "admitted": false, "effects": ["read"]},
-    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "kakao-ads", "schemaFingerprint": "010cb29034f3870869ee6afda067c557abb9d067d3613a661c9c41432fc1d45c", "admitted": false, "effects": ["read"]}
+      ],"version": 1, "enabled": true, "admitted": true, "capabilities": [{"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "kakao-ads", "schemaFingerprint": "817b837db350889ff630b3ba969780046f856e73f4129d4cae96e992d104089c", "admitted": true, "effects": ["read"]}, {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "kakao-ads", "schemaFingerprint": "da7b91995dbdb18c3648d086b49ab391d51fe7d7b0d0eb36482b50c49a78de58", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "kakao-ads", "schemaFingerprint": "010cb29034f3870869ee6afda067c557abb9d067d3613a661c9c41432fc1d45c", "admitted": true, "effects": ["read"]}
   ]}}
 }

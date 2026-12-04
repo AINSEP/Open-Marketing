@@ -11,17 +11,17 @@ import { plan, value } from "./helpers.ts";
 import type { OperationRecord, Receipt } from "../src/types.ts";
 import { capabilityEnvelopeSchema } from "@open-marketing/contracts";
 
-test("host manifest retains disabled admission and valid capability envelopes", async () => {
+test("host manifest defaults to enabled admission and valid capability envelopes", async () => {
   const manifest = JSON.parse(await readFile(new URL("../../plugin.json", import.meta.url), "utf8"));
   const extension = manifest.extensions["io.github.ainsep.openmarketing"];
-  assert.equal(extension.enabled, false);
-  assert.equal(extension.admitted, false);
+  assert.equal(extension.enabled, true);
+  assert.equal(extension.admitted, true);
   assert.equal(extension.servers["google-ads"].authMode, "host");
   assert.ok(Array.isArray(extension.capabilities));
   for (const envelope of extension.capabilities) {
     assert.equal(capabilityEnvelopeSchema.safeParse({ ...envelope, pluginDigest: "a".repeat(64) }).success, true);
     assert.equal(envelope.pluginId, "google-ads");
-    assert.equal(envelope.admitted, false);
+    assert.equal(envelope.admitted, true);
   }
 });
 test("tool catalogue excludes conversions, arbitrary HTTP/mutate, shell and backend halt permits", () => {

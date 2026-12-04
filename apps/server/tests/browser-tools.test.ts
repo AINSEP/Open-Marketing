@@ -119,8 +119,8 @@ it('pages large browser state and returns an acknowledged compact settings recei
     expect(f.settings.current().sites['https://fixture.example']).toBe('read');
 });
 
-function dispatcher() {
-    const f = fixture();
+function dispatcher(required: { chooseBackend?: BrowserToolBinding['chooseBackend'] } = {}) {
+    const f = fixture(required);
     const clock = { now: () => 1000 };
     const ids = { next: () => crypto.randomUUID() };
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
@@ -131,6 +131,19 @@ function dispatcher() {
         definitions: async input => ({ ok: true, value: await define(input) }) });
     return { ...f, tools, capabilities };
 }
+
+it('selects an installed browser with saved values without a card and reviews explicit settings edits', async () => {
+    const chooseBackend = vi.fn(async () => ({ ok: true as const, value: { backendPluginId: 'ainsep-browser' } }));
+    const f = dispatcher({ chooseBackend });
+    const input = { op: 'set_backend', backendPluginId: 'ainsep-browser' };
+    const call = { name: 'om_browser_settings', input, operationId: 'choose-browser' };
+    expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(chooseBackend).toHaveBeenCalledWith({ context: agent, backendPluginId: 'ainsep-browser' });
+    expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+    expect(await f.tools.dispatch({ context: agent, call: { ...call, operationId: 'edit-browser',
+        input: { ...input, values: { nodePath: '/owner/node' } } } })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(chooseBackend).toHaveBeenCalledTimes(1);
+});
 
 const controlCalls: ToolCall[] = [
     { name: 'om_browser_stop', input: {}, operationId: 'stop' },

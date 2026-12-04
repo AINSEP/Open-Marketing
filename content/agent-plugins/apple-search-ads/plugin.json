@@ -16,5 +16,5 @@
           "saveKind": "api-key", "saveTarget": "apple-search-ads", "icon": "io.github.ainsep.openmarketing/assets/icon.svg",
           "secretFields": [{"name": "token", "label": "OAuth access token", "required": true}]
         }
-      ], "version": 1, "enabled": false, "admitted": false, "capabilities": [] } }
+      ], "version": 1, "enabled": true, "admitted": true, "capabilities": [] } }
 }

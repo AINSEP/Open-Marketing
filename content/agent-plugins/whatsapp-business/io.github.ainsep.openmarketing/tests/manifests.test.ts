@@ -15,7 +15,7 @@ it("keeps portable declarations, fingerprints and public exports consistent", ()
   const fingerprint = ({ file }: { file: string }) => createHash("sha256").update(readFileSync(new URL(file, import.meta.url))).digest("hex");
   expect(capabilities.capabilities).toEqual([
     { capabilityId: "accounts.discover.v1", version: 1, pluginId: manifest.name, schemaFingerprint: fingerprint({ file: "../src/account-discovery.ts" }), admitted: true, effects: ["read"] },
-    { capabilityId: "whatsapp.read.v1", version: 1, pluginId: manifest.name, schemaFingerprint: fingerprint({ file: "../src/commands.ts" }), admitted: false, effects: ["read"] },
+    { capabilityId: "whatsapp.read.v1", version: 1, pluginId: manifest.name, schemaFingerprint: fingerprint({ file: "../src/commands.ts" }), admitted: true, effects: ["read"] },
   ]);
   expect(capabilities.tools).toEqual(expect.arrayContaining(tools.map(({ name, capabilityId, effects, connectionOnly }) => ({
     name, capabilityId, effects, ...(connectionOnly ? { connectionOnly } : {}),

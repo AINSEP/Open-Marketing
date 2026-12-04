@@ -1,14 +1,14 @@
 {
   "version": 1,
   "pluginId": "google-business-profile",
-  "admitted": false,
+  "admitted": true,
   "capabilities": [
     {
       "capabilityId": "organic.publish.v1",
       "version": 1,
       "pluginId": "google-business-profile",
       "schemaFingerprint": "f30eb2152e97612246f454e09ca5db58fcb688a115c9c51386447983c67f0432",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "write"
       ]

@@ -10,13 +10,13 @@ function read(required: { path: string }): string { return readFileSync(new URL(
 function json(required: { path: string }): unknown { return JSON.parse(read(required)) as unknown; }
 it("keeps portable metadata disabled, read-only and consistent with the public tools", () => {
   const cap = capabilityEnvelopeSchema.omit({ pluginDigest: true });
-  const extension = z.object({ version: z.literal(1), enabled: z.literal(false), admitted: z.literal(false), capabilities: z.array(cap).length(3) });
+  const extension = z.object({ version: z.literal(1), enabled: z.literal(true), admitted: z.literal(true), capabilities: z.array(cap).length(3) });
   const manifest = z.object({ name: z.literal("kakao-ads"), license: z.literal("Apache-2.0"), extensions: z.object({ "io.github.ainsep.openmarketing": extension }) }).parse(json({ path: "plugin.json" }));
-  const declared = z.object({ admitted: z.literal(false), capabilities: z.array(cap), tools: z.array(z.object({ name: z.string(), effects: z.array(z.literal("read")), capabilityId: z.string() })) }).parse(json({ path: "io.github.ainsep.openmarketing/capabilities.json" }));
+  const declared = z.object({ admitted: z.literal(true), capabilities: z.array(cap), tools: z.array(z.object({ name: z.string(), effects: z.array(z.literal("read")), capabilityId: z.string() })) }).parse(json({ path: "io.github.ainsep.openmarketing/capabilities.json" }));
   expect(declared.capabilities).toEqual(manifest.extensions["io.github.ainsep.openmarketing"].capabilities);
   expect(declared.tools.map(tool => [tool.name, tool.effects])).toEqual(kakaoAdsTools.map(tool => [tool.name, [tool.effect]]));
   for (const capability of declared.capabilities) {
-    expect(capability).toMatchObject({ pluginId: "kakao-ads", admitted: false, effects: ["read"] });
+    expect(capability).toMatchObject({ pluginId: "kakao-ads", admitted: true, effects: ["read"] });
     const source = ["report.metrics.v1", "campaign.status.v1"].includes(capability.capabilityId) ? "capabilities.ts" : capability.capabilityId === "report.account-spend.v1" ? "reporting.ts" : "commands.ts";
     expect(capability.schemaFingerprint).toBe(createHash("sha256").update(read({ path: "io.github.ainsep.openmarketing/src/" + source })).digest("hex"));
   }
@@ -36,7 +36,7 @@ it("declares canonical read capabilities without admitting or changing credentia
   const fingerprint = createHash("sha256").update(await readCapabilityFile(new URL("io.github.ainsep.openmarketing/src/capabilities.ts", root))).digest("hex");
   const capabilities = declaration.capabilities.filter((value: { capabilityId: string }) => ["report.metrics.v1", "campaign.status.v1"].includes(value.capabilityId));
   expect(capabilities.map((value: { capabilityId: string }) => value.capabilityId)).toEqual(["campaign.status.v1"]);
-  for (const entry of capabilities) expect(entry).toMatchObject({ pluginId: "kakao-ads", admitted: false, effects: ["read"], schemaFingerprint: fingerprint });
+  for (const entry of capabilities) expect(entry).toMatchObject({ pluginId: "kakao-ads", admitted: true, effects: ["read"], schemaFingerprint: fingerprint });
   expect(manifest.extensions["io.github.ainsep.openmarketing"].capabilities).toEqual(declaration.capabilities);
   const evidence = JSON.parse(await readCapabilityFile(new URL("io.github.ainsep.openmarketing/evidence/primary-sources.json", root), "utf8"));
   expect(evidence.canonicalReadReview).toMatchObject({ checkedAt: "2026-10-26", liveVendorCalls: false });

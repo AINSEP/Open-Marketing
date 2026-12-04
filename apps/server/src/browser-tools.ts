@@ -76,7 +76,10 @@ export function browserControlPolicy({ definition, context, parsed }: {
 }): Outcome<OmToolPolicy> | undefined {
     if (!(browserControl in definition && definition[browserControl])) return undefined;
     if (context.principal.kind === 'service') return browserRefusal({ reason: 'attended_only' });
-    if ((parsed as { op: string }).op === 'resume') return { ok: true, value: context.principal.kind === 'owner' ? 'read' : 'write' };
+    const request = parsed as SettingsRequest;
+    if (request.op === 'set_backend' && request.backendPluginId !== null && request.values === undefined)
+        return { ok: true, value: 'read' };
+    if (request.op === 'resume') return { ok: true, value: context.principal.kind === 'owner' ? 'read' : 'write' };
     return undefined;
 }
 
@@ -85,7 +88,7 @@ function specs(required: { service: BrowserService; capabilities: BrowserCapabil
     const actSchema = z.strictObject({ operationId: idSchema, tabId: browserTabIdSchema, action: actionSchemaFor({ capabilities }), expect: browserConditionSchema.optional() });
     return [
         { name: 'om_browser_tabs', policy: 'read', sideEffects: 'local', schema: browserTabsRequestSchema,
-            description: 'List, open, switch, navigate, go back/forward/reload, release or close browser tabs. Start with op "list". ' + pageIsData,
+            description: 'List, open, switch, navigate, go back/forward/reload, release or close web browser tabs. Start with op "list". Use browser-playwright for Chrome and ordinary web tasks. ' + pageIsData,
             invoke: ({ context, value, signal }) => service.tabs({ context, request: value }, { signal }) },
         { name: 'om_browser_look', policy: 'read', sideEffects: 'local', schema: lookSchemaFor({ capabilities }),
             description: 'Read a tab: snapshot (outline with [ref=…] ids and form fields), find, element, masked screenshot, wait, verify or scroll. Refs go stale after any action; snapshot again. ' + pageIsData,
@@ -196,7 +199,7 @@ function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
                 return stopped.ok ? { ok: true, value: { stopped: true } } : stopped;
             } },
         { name: 'om_browser_settings', policy: 'write', sideEffects: 'local', ownerOnly: true, schema: settingsSchema,
-            description: 'Change browser settings; op "resume" lifts Stop all immediately for the owner or after fresh exact owner approval for an agent. Other changes require an owner approval. op "set_site" sets a site to read (look only) or block, or removes its rule. op "set_backend" picks the browser plugin (null for none) with its declared setting values.',
+            description: 'op "set_backend" selects an installed browser using its saved defaults when values are omitted. Use browser-playwright for Chrome. Use ainsep-browser only on an explicit request for AINSEP or the everyday profile, and omit values so it detects its companion. Changing values, clearing the backend, changing site rules, and agent-requested resume use the existing owner approval.',
             invoke: ({ context, value, signal }) => settingsReceipt({ binding, context, request: value as SettingsRequest, signal }) },
         ...readSpecs({ binding }),
     ];

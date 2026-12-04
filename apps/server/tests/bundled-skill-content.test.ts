@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 const bundledRoot = new URL('../../../content/agent-plugins/', import.meta.url);
@@ -14,15 +14,27 @@ it('describes the Playbook enabled default in its main skill', () => {
   expect(read({ path: 'om-playbook/skills/om-playbook/SKILL.md' })).toContain('This package is enabled by default.');
 });
 
-it('describes Google Ads guidance separately from parked vendor actions', () => {
-  const manifest = JSON.parse(read({ path: 'google-ads/plugin.json' }));
-  const capabilities = JSON.parse(read({ path: 'google-ads/io.github.ainsep.openmarketing/capabilities.json' }));
-  expect(manifest.extensions['io.github.ainsep.openmarketing'].admitted).toBe(false);
-  expect(capabilities.admitted).toBe(false);
-  expect(manifest.description).toContain('Vendor actions require separate host admission.');
-  expect(read({ path: 'google-ads/skills/google-ads/SKILL.md' })).toContain(
-    'An enabled plugin provides planning and review guidance. Vendor actions require separate host admission',
-  );
+const localPlugins = readdirSync(bundledRoot, { withFileTypes: true }).filter(entry => entry.isDirectory())
+  .map(entry => entry.name).filter(name => existsSync(new URL(name + '/plugin.json', bundledRoot)));
+
+function expectAdmitted(required: { name: string; declaration: { admitted: boolean; capabilities?: Record<string, unknown> } }) {
+  expect(required.declaration.admitted).toBe(true);
+  for (const capability of Object.values(required.declaration.capabilities ?? {})) {
+    if (typeof capability !== 'object' || !capability) continue;
+    if ('admitted' in capability) expect(capability.admitted).toBe(true);
+    if ('binding' in capability && typeof capability.binding === 'string') {
+      expect(JSON.parse(read({ path: required.name + '/' + capability.binding })).admitted, capability.binding).toBe(true);
+    }
+  }
+}
+
+it.each(localPlugins)('ships %s enabled with its declared capabilities admitted', name => {
+  const namespace = 'io.github.ainsep.openmarketing';
+  const manifest = JSON.parse(read({ path: name + '/plugin.json' })).extensions[namespace];
+  expect(manifest.enabled).toBe(true);
+  expectAdmitted({ name, declaration: manifest });
+  const path = name + '/' + namespace + '/capabilities.json';
+  if (existsSync(new URL(path, bundledRoot))) expectAdmitted({ name, declaration: JSON.parse(read({ path })) });
 });
 
 it('guides Meta account selection through saved connection IDs', () => {
@@ -42,7 +54,7 @@ it.each(topicPlugins)('keeps %s provenance reachable inside the installed skills
   const provenance = readFileSync(target, 'utf8');
   expect(provenance).toContain('## Immutable upstream sources');
   expect(provenance).toContain('bundled Add-ons catalog');
-  expect(provenance).toContain('disabled by default');
+  expect(provenance).toContain('admitted by default');
   expect(provenance).not.toContain('Catalog inclusion and activation are not');
   expect(existsSync(new URL(`${name}/PROVENANCE.md`, bundledRoot))).toBe(false);
 });

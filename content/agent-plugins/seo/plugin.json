@@ -9,7 +9,7 @@
       "displayName": "SEO",
       "version": 1,
       "enabled": true,
-      "admitted": false,
+      "admitted": true,
       "capabilities": []
     }
   }

@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "google-ads",
   "version": "0.1.0",
-  "description": "Google Search planning and review guidance. Vendor actions require separate host admission.",
+  "description": "Google Search planning, reporting, campaign tools and review guidance through Open Marketing.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
@@ -96,8 +96,8 @@
         "io.github.ainsep.openmarketing/assets/evidence.json": "d01e48cf8525d7d7ed3bd6d9bb45b2d0caa2f4bec07b760b2ebc6039d56e4216"
       },
       "version": 1,
-      "enabled": false,
-      "admitted": false,
+      "enabled": true,
+      "admitted": true,
       "servers": {
         "google-ads": {
           "authMode": "host",
@@ -133,7 +133,7 @@
           "version": 1,
           "pluginId": "google-ads",
           "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "write",
             "ad_spend"
@@ -144,7 +144,7 @@
           "version": 1,
           "pluginId": "google-ads",
           "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "read"
           ]
@@ -154,7 +154,7 @@
           "version": 1,
           "pluginId": "google-ads",
           "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "halt_stop"
           ]
@@ -164,7 +164,7 @@
           "version": 1,
           "pluginId": "google-ads",
           "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "conversion"
           ]
@@ -174,7 +174,7 @@
           "version": 1,
           "pluginId": "google-ads",
           "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "read"
           ]
@@ -184,7 +184,7 @@
           "version": 1,
           "pluginId": "google-ads",
           "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "read"
           ]
@@ -194,7 +194,7 @@
           "version": 1,
           "pluginId": "google-ads",
           "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "read"
           ]
@@ -204,7 +204,7 @@
           "version": 1,
           "pluginId": "google-ads",
           "schemaFingerprint": "6e1f778a2bb3d8b68e6c97f8b56f0bd397daa034005fab67dadba0c19782862f",
-          "admitted": false,
+          "admitted": true,
           "effects": [
             "read"
           ]

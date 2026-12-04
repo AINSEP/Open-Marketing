@@ -10,7 +10,7 @@
       "version": 1, "enabled": true, "admitted": true,
       "capabilities": [
         {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "whatsapp-business", "schemaFingerprint": "221477ff70add6205a5234fb6bff9b47d400a862797dd867403aeccc445b1e9b", "admitted": true, "effects": ["read"]},
-        {"capabilityId": "whatsapp.read.v1", "version": 1, "pluginId": "whatsapp-business", "schemaFingerprint": "e2c04b3a9d8b4cfd5d0c870ff6db7f0e720fb1af69d7c97b4c43b7d47e8f5101", "admitted": false, "effects": ["read"]}
+        {"capabilityId": "whatsapp.read.v1", "version": 1, "pluginId": "whatsapp-business", "schemaFingerprint": "e2c04b3a9d8b4cfd5d0c870ff6db7f0e720fb1af69d7c97b4c43b7d47e8f5101", "admitted": true, "effects": ["read"]}
       ],
       "credentialCards": [
         {

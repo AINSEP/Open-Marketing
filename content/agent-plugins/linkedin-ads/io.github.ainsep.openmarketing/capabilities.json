@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "admitted": false,
+  "admitted": true,
   "capabilities": [
     {
       "capabilityId": "campaign.read.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -17,7 +17,7 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "a1ea6bbb1e980a9d6cc62693b4da19b59c57ec301b8dd8d3370d4414c7e7161e",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "write"
       ]
@@ -27,7 +27,7 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "write"
       ]
@@ -37,7 +37,7 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "ad_spend"
       ]
@@ -47,7 +47,7 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "write"
       ]
@@ -57,7 +57,7 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "cfd474c004968eef3d76a84b2df5bbdf5c2dd1d7f4658dd131e6acd59fd27102",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "halt_stop"
       ]
@@ -67,7 +67,7 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "06c6101156c2a7d862a0c7032176a5daae546aef4c3693fd106a4fe6068402ac",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -77,7 +77,7 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
@@ -87,7 +87,7 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "write"
       ]
@@ -97,7 +97,7 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "0153b8631c5beb43635f70ec3a6158349618d9cf81fee3b3ee2256ae44dc9dbe",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "conversion"
       ]
@@ -107,13 +107,13 @@
       "version": 1,
       "pluginId": "linkedin-ads",
       "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
-      "admitted": false,
+      "admitted": true,
       "effects": [
         "read"
       ]
     },
-    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "53b2d6e5f5298c23cee93324e1512277629dd4ad9cd8f284fe096390d9576116", "admitted": false, "effects": ["read"]},
-    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "53b2d6e5f5298c23cee93324e1512277629dd4ad9cd8f284fe096390d9576116", "admitted": false, "effects": ["read"]}
+    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "53b2d6e5f5298c23cee93324e1512277629dd4ad9cd8f284fe096390d9576116", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "53b2d6e5f5298c23cee93324e1512277629dd4ad9cd8f284fe096390d9576116", "admitted": true, "effects": ["read"]}
   ],
   "tools": [
     {
@@ -249,6 +249,6 @@
     "create": "deployCampaignPaused",
     "read": "readCampaignDeployment",
     "planSchema": "campaignDeploymentPlanSchema",
-    "admitted": false
+    "admitted": true
   }
 }

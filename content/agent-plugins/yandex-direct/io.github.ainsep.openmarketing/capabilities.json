@@ -1,17 +1,17 @@
 {
-  "version": 1, "admitted": false,
+  "version": 1, "admitted": true,
   "capabilities": [
-    {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "b4e95813bd7f60db28b017ebf63ae0c4369b610d9a0c0f92a15632758e2e00c0", "admitted": false, "effects": ["read"]},
-    {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "e8a62340d238a18bc1e1a3f82ae053ac89f41d377994b7edbc3cd0014d69077e", "admitted": false, "effects": ["read"]},
-    {"capabilityId": "campaign.create-draft.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "daaec52cbf434b63cdcb39ec4daa99a9cff958797a9a56d8a14f68cf7eba9b81", "admitted": false, "effects": ["write"]},
-    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "7a4d9ebb4ba3806c172a2cac3970e07afcd0b7c76d89eb5bba71522ad782a125", "admitted": false, "effects": ["read"]},
-    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "7a4d9ebb4ba3806c172a2cac3970e07afcd0b7c76d89eb5bba71522ad782a125", "admitted": false, "effects": ["read"]}
+    {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "b4e95813bd7f60db28b017ebf63ae0c4369b610d9a0c0f92a15632758e2e00c0", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "e8a62340d238a18bc1e1a3f82ae053ac89f41d377994b7edbc3cd0014d69077e", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.create-draft.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "daaec52cbf434b63cdcb39ec4daa99a9cff958797a9a56d8a14f68cf7eba9b81", "admitted": true, "effects": ["write"]},
+    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "7a4d9ebb4ba3806c172a2cac3970e07afcd0b7c76d89eb5bba71522ad782a125", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "7a4d9ebb4ba3806c172a2cac3970e07afcd0b7c76d89eb5bba71522ad782a125", "admitted": true, "effects": ["read"]}
   ],
   "tools": [
     {"name": "list_accounts", "effects": ["read"], "capabilityId": "campaign.read.v1"},
     {"name": "list_campaigns", "effects": ["read"], "capabilityId": "campaign.read.v1"},
     {"name": "report", "effects": ["read"], "capabilityId": "report.account-spend.v1"}
   ],
-  "deployment": {"capabilityId": "campaign.create-draft.v1", "create": "deployCampaignPaused", "read": "readCampaignDeployment", "planSchema": "campaignDeploymentPlanSchema", "admitted": false},
+  "deployment": {"capabilityId": "campaign.create-draft.v1", "create": "deployCampaignPaused", "read": "readCampaignDeployment", "planSchema": "campaignDeploymentPlanSchema", "admitted": true},
   "fingerprintBasis": "SHA-256 of concatenated UTF-8 source bytes: campaign.read = commands.ts + transport.ts; report = commands.ts + reporting.ts + transport.ts. Compatibility metadata only, not plugin trust or an allowlist. Draft = commands.ts + campaign-translation.ts + campaign-deployment.ts. Canonical report.metrics.v1 and campaign.status.v1 = SHA-256 of capabilities.ts UTF-8 bytes."
 }

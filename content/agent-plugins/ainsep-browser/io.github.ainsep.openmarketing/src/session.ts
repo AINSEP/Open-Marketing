@@ -52,16 +52,17 @@ function toReply(required: { result: RemoteToolResult }): AinsepReply {
 /** One long-lived private MCP session to the AINSEP companion (never federated, so raw browser_* tools never reach the model).
  * Connects lazily; a closed channel reconnects on the next call as a new generation. Construction is inert.
  * @example createAinsepSession({ openChannel, launch, clientInfo: { name: "open-marketing", version: "1" }, timeoutMs: 110000 }) */
-export function createAinsepSession(required: { openChannel: AinsepChannelPort; launch: { command: string; args: readonly string[] } | undefined;
+export function createAinsepSession(required: { openChannel: AinsepChannelPort; launch: () => Promise<{ command: string; args: readonly string[] } | undefined>;
   clientInfo: McpClientInfo; timeoutMs: number }): AinsepSession {
   let current: Promise<Live | string> | undefined;
   let connects = 0;
 
   async function connect(): Promise<Live | string> {
-    if (!required.launch) return "Set the AINSEP companion path in the plugin settings.";
     const sent: { id?: unknown } = {};
     try {
-      const channel = await required.openChannel({ command: required.launch.command, args: required.launch.args });
+      const launch = await required.launch();
+      if (!launch) return "The AINSEP companion is unavailable. Install it to share your everyday profile, or use Open Marketing Chrome.";
+      const channel = await required.openChannel(launch);
       const epoch = connects + 1;
       const watched = watchChannel({ channel, sent, onClosed: () => { if (connects === epoch) current = undefined; } });
       const session = await connectMcpStdioSession({ channel: watched, requestTimeoutMs: required.timeoutMs, clientInfo: required.clientInfo, messages: defaultFederationMessages });
@@ -69,15 +70,17 @@ export function createAinsepSession(required: { openChannel: AinsepChannelPort; 
       const cancel = (input: { id: unknown }) => channel.send({ message: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: input.id } }) });
       return { session, sent, cancel };
     } catch {
-      current = undefined;
       return "Open the AINSEP sidebar and connect the companion.";
     }
   }
 
   async function call(input: { name: string; args: Record<string, unknown> }, options?: CallOptions): Promise<AinsepReply> {
-    current ??= connect();
-    const live = await current;
-    if (typeof live === "string") return { ok: false, kind: "unavailable", message: live };
+    const pending = current ??= connect();
+    const live = await pending;
+    if (typeof live === "string") {
+      if (current === pending) current = undefined;
+      return { ok: false, kind: "unavailable", message: live };
+    }
     live.sent.id = undefined;
     const pending = live.session.callTool({ name: input.name, arguments: input.args }, { signal: options?.signal });
     const id = live.sent.id;

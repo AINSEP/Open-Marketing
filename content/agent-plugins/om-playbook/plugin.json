@@ -6,11 +6,11 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
-      "displayName": "Open Marketing guide",
+      "displayName": "How Open Marketing works",
       "version": 1,
       "provides": ["site-guide"],
       "enabled": true,
-      "admitted": false,
+      "admitted": true,
       "capabilities": {}
     }
   }

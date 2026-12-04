@@ -113,23 +113,23 @@ describe("LINE read boundaries", () => {
     expect(await readCampaignDeployment({ ...input, references: { campaign: "456" } })).toMatchObject({ ok: false, error: { code: "unavailable", retryable: false } });
     expect(f.credentialCalls).toEqual([]); expect(f.calls).toEqual([]); expect(checkpoint).not.toHaveBeenCalled();
   });
-  it("packages unadmitted reads and a private grouped deployment with matching fingerprints", async () => {
+  it("packages admitted reads and a private grouped deployment with matching fingerprints", async () => {
     const root = new URL("../../", import.meta.url);
     const manifest = JSON.parse(await readFile(new URL("plugin.json", root), "utf8"));
     const capabilities = JSON.parse(await readFile(new URL("io.github.ainsep.openmarketing/capabilities.json", root), "utf8"));
     const fingerprint = createHash("sha256").update(await readFile(new URL("../src/commands.ts", import.meta.url))).digest("hex");
-    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toMatchObject({ enabled: false, admitted: false, capabilities: capabilities.capabilities });
+    expect(manifest.extensions["io.github.ainsep.openmarketing"]).toMatchObject({ enabled: true, admitted: true, capabilities: capabilities.capabilities });
     expect(lineAdsTools.map(tool => tool.name)).toEqual(["list_accounts", "list_campaigns", "report"]);
     expect(capabilities.capabilities).toHaveLength(5);
-    for (const capability of capabilities.capabilities.slice(0, 2)) expect(capability).toMatchObject({ admitted: false, effects: ["read"], schemaFingerprint: fingerprint });
+    for (const capability of capabilities.capabilities.slice(0, 2)) expect(capability).toMatchObject({ admitted: true, effects: ["read"], schemaFingerprint: fingerprint });
     const deploymentSource = await Promise.all(["campaign-deployment", "campaign-translation", "commands", "transport"].map(name => readFile(new URL("../src/" + name + ".ts", import.meta.url))));
-    expect(capabilities.capabilities[2]).toMatchObject({ capabilityId: "campaign.create-paused.v1", admitted: false, effects: ["write"], schemaFingerprint: createHash("sha256").update(Buffer.concat(deploymentSource)).digest("hex") });
+    expect(capabilities.capabilities[2]).toMatchObject({ capabilityId: "campaign.create-paused.v1", admitted: true, effects: ["write"], schemaFingerprint: createHash("sha256").update(Buffer.concat(deploymentSource)).digest("hex") });
     const canonicalSource = await Promise.all(["transport", "reporting"].map(name => readFile(new URL("../src/" + name + ".ts", import.meta.url))));
     const canonicalFingerprint = createHash("sha256").update(Buffer.concat(canonicalSource)).digest("hex");
     expect(capabilities.capabilities.slice(3).map((item: { capabilityId: string }) => item.capabilityId)).toEqual(["campaign.status.v1", "report.metrics.v1"]);
-    for (const capability of capabilities.capabilities.slice(3)) expect(capability).toMatchObject({ admitted: false, effects: ["read"], schemaFingerprint: canonicalFingerprint });
+    for (const capability of capabilities.capabilities.slice(3)) expect(capability).toMatchObject({ admitted: true, effects: ["read"], schemaFingerprint: canonicalFingerprint });
     expect(capabilities.tools.map((tool: { name: string }) => tool.name)).toEqual(["list_accounts", "list_campaigns", "report"]);
-    expect(capabilities.deployment).toMatchObject({ create: "deployCampaignPaused", read: "readCampaignDeployment", planSchema: "campaignDeploymentPlanSchema", admitted: false });
+    expect(capabilities.deployment).toMatchObject({ create: "deployCampaignPaused", read: "readCampaignDeployment", planSchema: "campaignDeploymentPlanSchema", admitted: true });
     expect(JSON.parse(await readFile(new URL("mcp.json", root), "utf8")).mcpServers).toEqual({});
   });
 });

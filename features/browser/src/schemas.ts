@@ -14,4 +14,4 @@ export const browserSettingsSchema = z.strictObject({
 });
 export type BrowserSettings = z.infer<typeof browserSettingsSchema>;
 
-export const defaultBrowserSettings: BrowserSettings = { backendPluginId: null, sites: {}, stopped: false };
+export const defaultBrowserSettings: BrowserSettings = { backendPluginId: "browser-playwright", sites: {}, stopped: false };

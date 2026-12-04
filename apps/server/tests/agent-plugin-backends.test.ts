@@ -388,12 +388,12 @@ function selection(required: { pluginId: string; operationId?: string }) {
 }
 
 it('exposes vendor-owned schemas/policies but unadmitted plugins make zero credential and fetch calls', async () => {
-    const f = await fixture();
+    const f = await fixture({ admitted: false });
     try {
         const definitions = value({ result: await f.binding.definitions({ context }) });
         for (const name of Object.values(readNames)) expect(definitions.find(tool => tool.name === name)?.policy).toBe('read');
         for (const name of ['vendor_google_ads_activate', 'vendor_linkedin_ads_activate', 'vendor_tiktok_ads_tiktok_ads_activate_entity']) expect(definitions.find(tool => tool.name === name)?.policy).toBe('spend');
-        expect(definitions.find(tool => tool.name === 'vendor_meta_ads_instagram_publish_post')?.policy).toBe('write');
+        expect(definitions.find(tool => tool.name === 'vendor_meta_ads_instagram_publish_post')).toMatchObject({ policy: 'write', ownerOnly: true });
         expect(toolPolicy({ effects: ['read', 'future-effect'] })).toBe('write');
         for (const pluginId of pluginIds) {
             const tool = definitions.find(tool => tool.name === readNames[pluginId])!;
@@ -1547,7 +1547,7 @@ it('accepts server-built configuration through the real TikTok source factory an
     f.states.delete('fixture-sixth');
     const state = f.states.get('tiktok-ads')!;
     state.enabled = true;
-    state.capabilities = manifest.capabilities;
+    state.capabilities = manifest.capabilities.map((row: { capabilityId: string }) => ({ ...row, admitted: false }));
     const calls: { url: URL; options?: RequestInit }[] = [];
     const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return tikTokSource; },
         async fetch(url, options) {
@@ -1563,7 +1563,7 @@ it('accepts server-built configuration through the real TikTok source factory an
         expect(await binding.invokeCapability({ ...f.request, pluginId: 'tiktok-ads', input: { vendorCampaignIds: ['456'] } })).toMatchObject({ ok: false });
         expect(f.accesses).toEqual([]);
         expect(calls).toEqual([]);
-        state.capabilities = manifest.capabilities.map((row: { capabilityId: string }) => ({ ...row, admitted: true }));
+        state.capabilities = manifest.capabilities;
         const result = value({ result: await binding.invokeCapability({ ...f.request, pluginId: 'tiktok-ads', input: { vendorCampaignIds: ['456'] } }) });
         expect(capabilityCatalog['campaign.status.v1'].output.parse(result)).toEqual({ observedAt: 1000, complete: true,
             campaigns: [{ vendorCampaignId: '456', status: 'paused', disapprovalDescriptions: [] }] });
@@ -2124,28 +2124,50 @@ it('refuses production conversion delivery for an admitted plugin with an unadmi
     } finally { f.close(); }
 });
 
-it('opens declared Meta discovery, status and paused deployment while refusing unadmitted capabilities', async () => {
+it('opens declared Meta discovery, status and paused deployment while honoring withheld admission', async () => {
     const f = await fixture({ admitted: true, only: 'meta-ads' });
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
-    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const admitted = new Set(['campaign.create-paused.v1', 'campaign.activate-exact.v1', 'campaign.cut.v1', 'campaign.stop-only.v1',
+        'campaign.activation-evidence.v1', 'accounts.discover.v1', 'token.access.v1', 'instagram.accounts.v1', 'report.metrics.v1', 'campaign.status.v1', 'setup.check.v1']);
+    const declarations = manifest.extensions['io.github.ainsep.openmarketing'].capabilities
+        .map((row: { capabilityId: string; admitted: boolean }) => ({ ...row, admitted: admitted.has(row.capabilityId) }));
+    f.states.get('meta-ads')!.capabilities = declarations;
     const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
     try {
         const definitions = value({ result: await binding.definitions({ context }) });
         const vendor = definitions.filter(tool => tool.name.startsWith('vendor_meta_ads_'));
         const available = ['vendor_meta_ads_accounts_discover', 'vendor_meta_ads_token_access', 'vendor_meta_ads_instagram_accounts', 'vendor_meta_ads_campaign_status_v1', 'vendor_meta_ads_campaign_deploy_paused', 'vendor_meta_ads_setup_check'];
         expect(vendor.filter(tool => !tool.unavailableReason).map(tool => tool.name).sort()).toEqual(available.sort());
-        expect(manifest.extensions['io.github.ainsep.openmarketing'].capabilities.filter((row: { admitted: boolean }) => row.admitted).map((row: { capabilityId: string }) => row.capabilityId)).toEqual(['campaign.create-paused.v1', 'campaign.activate-exact.v1', 'campaign.cut.v1', 'campaign.stop-only.v1', 'campaign.activation-evidence.v1', 'accounts.discover.v1', 'token.access.v1', 'instagram.accounts.v1', 'report.metrics.v1', 'campaign.status.v1', 'setup.check.v1']);
+        expect(definitions.some(tool => tool.name === 'om_campaign_activate')).toBe(false);
         for (const tool of vendor.filter(tool => !available.includes(tool.name))) {
             expect(tool.unavailableReason).toBeTruthy();
             expect(await tool.invoke({ context, input: { operationId: 'refused', connectionId: 'connection', accountId: '123', arguments: {} } })).toMatchObject({ ok: false });
         }
-        for (const row of manifest.extensions['io.github.ainsep.openmarketing'].capabilities) {
+        for (const row of declarations) {
             if (row.admitted) continue;
             expect(row.admitted).toBe(false);
             expect(await binding.invokeCapability({ context, pluginId: 'meta-ads', capabilityId: row.capabilityId, connection: { connectionId: 'connection', accountId: '123' }, input: {} })).toMatchObject({ ok: false });
         }
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
     } finally { f.close(); }
+});
+
+it('requires an exact owner card for native Instagram publishing with bundled admission', async () => {
+    const f = await fixture({ only: 'meta-ads' });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
+    const tools = createOmTools({ definitions: binding.definitions, confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+    const operationId = 'instagram-post';
+    try {
+        const call = { name: 'vendor_meta_ads_instagram_publish_post', operationId, input: { operationId, connectionId: 'connection',
+            accountId: '123', arguments: { kind: 'image', igUserId: '456', caption: 'Fixture post', imageUrl: 'https://example.com/image.jpg' } } };
+        expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(await tools.card({ context, operationId })).toMatchObject({ ok: true, value: { allowedChoices: ['allow', 'cancel'] } });
+        expect(f.accesses).toEqual([]);
+        expect(f.calls).toEqual([]);
+    } finally { await tools.dispose({}); f.close(); }
 });
 
 it('returns HTTP 429 and the same retry deadline for Meta throttling and its local cooldown', async () => {
