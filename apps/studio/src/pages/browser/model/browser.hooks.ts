@@ -123,7 +123,7 @@ export function useBrowserPage(required: BrowserPageProps) {
     event.preventDefault();
     void command({ command: { kind: 'backend', body: { backendPluginId: picked || null, ...(picked && { values }) } } });
   }
-  function pick(pluginId: string) {
+  function pick({ value: pluginId }: { value: string }) {
     const controller = active.current;
     if (controller && !busy) void choose({ pluginId, signal: controller.signal });
   }
@@ -138,7 +138,7 @@ export function useBrowserPage(required: BrowserPageProps) {
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },
     siteForm: { url: site.url, mode: site.mode, onSubmit: addSite, options: [{ value: 'read', label: t('Read only') }, { value: 'block', label: t('Blocked') }],
       onUrl: (event: ChangeEvent<HTMLInputElement>) => { const url = event.target.value; setSite(current => ({ ...current, url })); },
-      onMode: (value: string) => { if (!busy) setSite(current => ({ ...current, mode: value === 'block' ? 'block' : 'read' })); } },
+      onMode: ({ value }: { value: string }) => { if (!busy) setSite(current => ({ ...current, mode: value === 'block' ? 'block' : 'read' })); } },
     backendForm: { options: [{ value: '', label: t('None') }, ...(loaded?.backends ?? []).map(item => ({ value: item.pluginId, label: item.label }))],
       picked, label: form?.label ?? '', fields, onPick: pick, onSubmit: saveBackend },
   };

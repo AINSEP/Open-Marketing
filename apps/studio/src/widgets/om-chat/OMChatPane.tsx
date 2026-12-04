@@ -5,6 +5,7 @@ import type { ChatSurfaces } from '@jini-ai/chat/react';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { InfoTip, RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
+import { selectChange } from '../../shared/ui/select-change.js';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
 import { McpUiHost } from '@jini-ai/ui/mcp-ui';
@@ -86,6 +87,6 @@ function renderPlugin(plugin: OMChatPaneModel['selectedPlugins'][number]) {
 function ServerEffort({ chat }: { chat: OMChatPaneModel }) {
   const t = useT();
   return chat.serverEffort?.options.length ? <div className="om-chat-effort" data-agent-private="true">{t('Reasoning')}
-    <Select {...chat.serverEffort} aria-label={t('Server model reasoning')} agentHandle={false} t={t} />
+    <Select {...chat.serverEffort} onChange={selectChange({ change: chat.serverEffort.onChange })} aria-label={t('Server model reasoning')} agentHandle={false} t={t} />
   </div> : null;
 }

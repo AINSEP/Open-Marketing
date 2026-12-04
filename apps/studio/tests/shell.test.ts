@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { URL as FileURL } from "node:url";
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { act, fireEvent, render as renderRoot, renderHook, screen, cleanup, waitFor } from "@testing-library/react";
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
@@ -289,20 +289,19 @@ async function composedAppearanceFixture() {
   const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: vi.fn<Storage['setItem']>((key: string, value: string) => { values.set(key, value); }) } satisfies Pick<Storage, 'getItem' | 'setItem'>;
   const source = Object.assign(new EventTarget(), { close: vi.fn() }); const scroll = vi.fn();
   const responses: { invocationId: string; ok: boolean; message?: string; output?: unknown }[] = [];
-  let session!: ComponentProps<typeof Shell>["session"]; let view: { unmount(): void } | undefined;
-  let sending: Promise<void> | undefined; let invocation = 0;
+  let view: { unmount(): void } | undefined;
+  let invocation = 0;
   const sample = createSampleStudioApi({ runtime }); const tool = vi.fn(sample.tool!); const mediaWrite = vi.fn(async () => { throw new Error('Unexpected media write'); });
+  const events = vi.fn<StudioApiPort['events']>(async function* ({ signal }) {
+    if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+  });
   const api: StudioApiPort = { ...sample, tool, media: { list: async () => ({ ok: true, value: { items: [], cursor: null } }), contentUrl: () => '',
     restore: mediaWrite, purge: mediaWrite, saveDetails: mediaWrite },
     async start() { return { ok: true, value: { runId: "appearance-run", status: "pending", expiresAt: 301000 } }; },
-    async *events({ signal }) { await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true })); },
+    events,
   };
   const app = createStudioApp({ runtime, api, appearance: { root: appearanceRoot, storage },
-    root: { render(children: ReactNode) {
-      const boundary = children as ReactElement<{ children: ReactElement<{ children: ReactElement<ComponentProps<typeof Shell>> }> }>;
-      session = boundary.props.children.props.children.props.session;
-      view = renderRoot(children, { container });
-    }, unmount() { view?.unmount(); } },
+    root: { render(children: ReactNode) { view = renderRoot(children, { container }); }, unmount() { view?.unmount(); } },
     browser: browserRoutes({ host: window }),
     frontend: { root: container, navigate: vi.fn(), reducedMotion: () => true, scroll,
       transport: { baseUrl: "", openStream: () => source as unknown as EventSource,
@@ -312,7 +311,15 @@ async function composedAppearanceFixture() {
   window.history.replaceState(null, '', '#appearance');
   await act(async () => { app.start(); frame({ input: { type: "attached", sessionId: "appearance-frontend", bindToken: "fixture-token" } }); });
   return { container, root: appearanceRoot, values, storage, now, responses, tool, mediaWrite, scroll,
-    async startRun() { await act(async () => { sending = session.send({ text: "Fixture appearance request" }); }); },
+    async startRun() {
+      const user = userEvent.setup();
+      await screen.findByText("Preview workspace. All content and approvals are samples; no external call or spend will run.");
+      await user.click(screen.getByRole("button", { name: "Assistant" }));
+      await user.type(screen.getByPlaceholderText("Ask the assistant to do something…"), "Fixture appearance request");
+      await user.click(screen.getByRole("button", { name: "Send" }));
+      await waitFor(() => expect(events).toHaveBeenCalledWith(expect.objectContaining({ runId: "appearance-run" })));
+      await user.click(screen.getByRole("button", { name: "Close assistant" }));
+    },
     async invoke(required: { handle: string; option?: string; capabilityId?: string; input?: object }) {
       const invocationId = "appearance-" + ++invocation;
       await act(async () => { frame({ input: { type: "invocation", invocationId, runId: "appearance-run", frontendSessionId: "appearance-frontend",
@@ -323,7 +330,7 @@ async function composedAppearanceFixture() {
       await waitFor(() => expect(responses.find(response => response.invocationId === required.invocationId)).toBeDefined());
       return responses.find(response => response.invocationId === required.invocationId)!;
     },
-    async dispose() { await act(async () => { app.stop(); await sending; }); container.remove(); window.history.replaceState(null, '', '/'); expect(source.close).toHaveBeenCalledOnce(); },
+    async dispose() { await act(async () => { app.stop(); }); container.remove(); window.history.replaceState(null, '', '/'); expect(source.close).toHaveBeenCalledOnce(); },
   };
 }
 

@@ -65,6 +65,7 @@ it('I2 preserves the saved connection on refusal and disables disconnect after t
   const row = await openConnection(user);
   const action = row.getByRole('button', { name: 'Disconnect' });
   const page = screenDriver({ root: container, runtime: host.runtime });
+  expect(await page.driver.describeState?.({ handle: 'connection-row-' + connectionId })).toMatchObject({ text: expect.stringContaining('Saved') });
   await page.driver.scrollTo({ handle: 'connection-row-' + connectionId }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: action.closest('li') }));
   await expect(page.driver.click({ handle: 'connection-row-' + connectionId })).rejects.toThrow('OM catalog'); expect(row.getByText('Saved')).toBeDefined();
   await user.click(action);
@@ -183,13 +184,15 @@ it('I6 announces clipboard failure and leaves the exact inbound webhook visible 
     throw new DOMException('Clipboard permission denied', 'NotAllowedError');
   });
   try {
-    render(createElement(AgentPluginsPage, { api: { ...api, tool }, runtime: host.runtime }));
+    const { container } = render(createElement(AgentPluginsPage, { api: { ...api, tool }, runtime: host.runtime }));
     const row = await openConnection(user);
     await user.click(await row.findByRole('button', { name: 'Copy webhook URL' }));
     const feedback = 'Copy failed. Select the URL manually.';
     expect((await row.findByText(feedback)).getAttribute('role')).toBe('status');
     expect(row.getByText(url).textContent).toBe(url);
     expect(copied).toBe(url);
+    const { driver } = screenDriver({ root: container, runtime: host.runtime });
+    expect(await driver.describeState?.({ handle: 'connection-row-' + connectionId })).toMatchObject({ text: expect.not.stringContaining(url) });
   } finally { clipboard.mockRestore(); }
 });
 

@@ -53,7 +53,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     if (target) change(pickerSelection({ settings: null, runtimes: [target] }));
   };
   const effortOptions = selected?.models.find(model => model.id === choice?.model)?.reasoning ?? selected?.reasoningOptions ?? [];
-  const changeEffort = (value: string): void => {
+  const changeEffort = ({ value }: { value: string }): void => {
     if (['starting', 'running', 'cancelling'].includes(required.session.getSnapshot().status)) return;
     void required.session.selectRuntime({ effort: value });
   };
