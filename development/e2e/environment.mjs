@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { openSync, closeSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -14,8 +15,14 @@ export const desktopPort = 43120;
 export async function scratch({ host = process.env } = {}) {
   const base = await mkdtemp(join(await realpath(tmpdir()), 'om-e2e-'));
   try {
-    const env = Object.fromEntries(['PATH', 'USER', 'LANG', 'LC_ALL', 'LC_CTYPE', 'DISPLAY', 'XAUTHORITY']
+    const env = Object.fromEntries(['USER', 'LANG', 'LC_ALL', 'LC_CTYPE', 'DISPLAY', 'XAUTHORITY']
       .filter(key => host[key]).map(key => [key, host[key]]));
+    // System tools and this Node only, as on a fresh CI runner: the owner's own CLIs (claude, codex,
+    // hermes...) are not discovered, so none of them bootstraps detached helpers into the scratch home.
+    const bin = join(base, 'bin');
+    await mkdir(bin, { mode: 0o700 });
+    await symlink(process.execPath, join(bin, 'node'));
+    env.PATH = [bin, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter);
     const dirs = {
       HOME: 'home', XDG_CONFIG_HOME: 'config', XDG_DATA_HOME: 'data', XDG_CACHE_HOME: 'cache',
       XDG_RUNTIME_DIR: 'runtime', CLAUDE_CONFIG_DIR: 'claude', CODEX_HOME: 'codex',
@@ -31,9 +38,9 @@ export async function scratch({ host = process.env } = {}) {
       OM_PORT: '0', OM_CAMPAIGN_WRITES: 'paused', OM_NODE_EXECUTABLE: process.execPath,
       OM_SERVER_ENTRY: join(root, 'development/e2e/server.mjs'),
     });
-    return { base, env, state: env.OM_STATE_ROOT, remove: () => rm(base, { recursive: true, force: true }) };
+    return { base, env, state: env.OM_STATE_ROOT, log: join(base, 'server.log'), remove: () => removeTree({ path: base }) };
   } catch (error) {
-    await rm(base, { recursive: true, force: true });
+    await removeTree({ path: base });
     throw error;
   }
 }
@@ -55,13 +62,22 @@ export async function until({ check, label, timeout = 15_000 }) {
   throw new Error('Timed out waiting for ' + label);
 }
 
-export function ownedChild({ executable, args, cwd, env, stdio = 'ignore' }) {
-  const child = spawn(executable, args, { cwd, env, stdio, detached: true });
+// stdout may be piped for readiness; stderr always appends to the scratch log when one is given.
+export function ownedChild({ executable, args, cwd, env, stdout = 'ignore', log }) {
+  const stderr = log ? openSync(log, 'a', 0o600) : 'ignore';
+  const child = spawn(executable, args, { cwd, env, stdio: ['ignore', stdout, stderr], detached: true });
+  if (typeof stderr === 'number') closeSync(stderr);
   const exited = new Promise(resolveExit => {
     child.once('error', () => resolveExit({ code: null }));
-    child.once('exit', (code, signal) => resolveExit({ code, signal }));
+    child.once('exit', () => resolveExit({ code: child.exitCode, signal: child.signalCode }));
   });
   return { child, exited, stop: () => stopGroup({ child, exited }) };
+}
+
+/** The last lines a child wrote to its scratch log, for failure messages. */
+export async function logTail({ path, lines = 12 }) {
+  const text = await readFile(path, 'utf8').catch(() => '');
+  return text.trim().split('\n').slice(-lines).join('\n');
 }
 
 function signalGroup({ child, signal }) {
@@ -94,6 +110,15 @@ export function paths({ state }) {
     witness: join(state, 'e2e-server.json'), capture: join(state, 'e2e-model.jsonl'), faults: join(state, 'e2e-faults.jsonl') };
 }
 
-export function infra({ message }) {
-  return Object.assign(new Error(message), { infrastructure: true });
+// Infrastructure failures keep their cause: the report redacts secrets, never the reason.
+export function infra({ message, cause }) {
+  const reason = cause === undefined ? '' : ': ' + String(cause?.message ?? cause);
+  return Object.assign(new Error(message + reason, { cause }), { infrastructure: true });
+}
+
+// OM installs add-on packages read-only; make the scratch tree writable before deleting it.
+async function removeTree({ path }) {
+  const entries = await readdir(path, { recursive: true }).catch(() => []);
+  await Promise.all([path, ...entries.map(entry => join(path, entry))].map(item => chmod(item, 0o700).catch(() => undefined)));
+  await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

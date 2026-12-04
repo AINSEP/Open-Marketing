@@ -5,8 +5,8 @@ import { z } from 'zod';
 import { prompt } from './chat.mjs';
 import { desktopLifecycle } from './desktop.mjs';
 import { until } from './environment.mjs';
-import { assertCalls, matches, query, runRecords } from './evidence.mjs';
-import { png } from './fixtures/sites.mjs';
+import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
+import { png } from './fake-services/sites.mjs';
 import { substitute } from './model.mjs';
 import { catalog, ownerHandoff, ownerTool, watch, apiKeys, branding, chromeWitness } from './journeys.mjs';
 
@@ -58,6 +58,7 @@ export async function loadScenarios({ directory }) {
   return loaded;
 }
 
+/** @param {{ page: import('playwright-core').Page, target: Record<string, string> }} required @returns {import('playwright-core').Locator} */
 function locate({ page, target }) {
   const within = target.within ? page.locator(target.within) : page;
   if (target.role) return within.getByRole(target.role, { name: target.name, exact: true });
@@ -70,20 +71,21 @@ function locate({ page, target }) {
 
 function valueOf({ ctx, key }) {
   const [first, ...tail] = key.split('.');
-  const value = tail.reduce((entry, prop) => entry?.[prop], ctx.values[first]);
+  const value = dig({ value: ctx.values[first], keys: tail });
   assert(value !== undefined, 'Missing scenario value ' + key);
   return value;
 }
 
 export async function perform({ ctx, step: raw }) {
-  const step = substitute({ value: raw, lookup: key => valueOf({ ctx, key }) });
+  const step = substitute({ value: raw, lookup: ({ key }) => valueOf({ ctx, key }) });
+  /** @type {import('playwright-core').Page} */
   const page = ctx.session.page;
   const target = step.target && locate({ page, target: step.target });
   switch (step.do) {
     case 'prompt': return prompt({ ctx, step });
     case 'click': return target.click();
     case 'visible': return target.waitFor();
-    case 'decodeImage': return target.evaluate(async image => { await image.decode(); });
+    case 'decodeImage': return locate({ page, target: step.target }).evaluate(async image => { await image.decode(); });
     case 'checked': return until({ check: async () => (await target.getAttribute('aria-checked')) === String(step.value), label: 'toggle state' });
     case 'fill': return target.fill(step.value);
     case 'select': return target.selectOption(step.value);
@@ -119,17 +121,26 @@ async function apiStep({ ctx, step }) {
 }
 
 export async function executeScenario({ ctx }) {
-  for (const step of ctx.scenario.seed) await perform({ ctx, step });
-  await ctx.configureModel();
-  for (const step of ctx.scenario.steps) await perform({ ctx, step });
-  await verify({ ctx });
+  for (const [index, step] of ctx.scenario.seed.entries()) await labelled({ label: 'seed ' + (index + 1) + ' (' + step.do + ')', work: () => perform({ ctx, step }) });
+  await labelled({ label: 'model setup', work: () => ctx.configureModel() });
+  for (const [index, step] of ctx.scenario.steps.entries()) await labelled({ label: 'step ' + (index + 1) + ' (' + step.do + ')', work: () => perform({ ctx, step }) });
+  await labelled({ label: 'expectations', work: () => verify({ ctx }) });
+}
+
+// Name the failing step in the report while keeping the error's own flags (infrastructure, unwantedQuestion).
+async function labelled({ label, work }) {
+  try { return await work(); }
+  catch (error) {
+    if (error instanceof Error) error.message = label + ': ' + error.message;
+    throw error;
+  }
 }
 
 async function verify({ ctx }) {
   const { expect } = ctx.scenario;
   const runs = runRecords({ db: ctx.files.db });
   const calls = runs.flatMap(run => run.calls);
-  assertCalls({ calls, expected: substitute({ value: expect.calls, lookup: key => valueOf({ ctx, key }) }) });
+  assertCalls({ calls, expected: substitute({ value: expect.calls, lookup: ({ key }) => valueOf({ ctx, key }) }) });
   await verifyGuidance({ ctx, runs, expect });
   assert(!calls.some(call => expect.forbiddenCalls.includes(call.name)), 'Forbidden agent tool was requested');
   assert.equal(runs.flatMap(run => run.cards).length, expect.cards, 'Unexpected scenario approval count');
@@ -138,11 +149,11 @@ async function verify({ ctx }) {
   for (const item of expect.db) await dbExpectation({ ctx, item });
   for (const target of expect.ui) await locate({ page: ctx.session.page, target }).waitFor();
   for (const path of expect.traffic)
-    assert(ctx.sites.contacts.some(contact => contact.path === path && !contact.refused), 'Fixture request missing for ' + path);
+    assert(ctx.sites.contacts.some(({ path: seen, refused }) => seen === path && !refused), 'Fixture request missing for ' + path);
 }
 
 async function verifyGuidance({ ctx, runs, expect }) {
-  const guidance = new Set(runs.flatMap(run => run.guidance));
+  const guidance = new Set(runs.flatMap(({ guidance: ids }) => ids));
   for (const plugin of expect.guidance) assert(guidance.has(plugin), 'Run did not select ' + plugin);
   if (expect.companion === undefined) return;
   const companion = await access(join(ctx.state, 'e2e-ainsep.log')).then(() => true, () => false);
@@ -150,14 +161,14 @@ async function verifyGuidance({ ctx, runs, expect }) {
 }
 
 async function dbExpectation({ ctx, item }) {
-  const params = substitute({ value: item.params ?? [], lookup: key => valueOf({ ctx, key }) });
+  const params = substitute({ value: item.params ?? [], lookup: ({ key }) => valueOf({ ctx, key }) });
   await until({ label: 'read-only SQLite projection', check: () => matches({
     value: query({ db: ctx.files.db, sql: item.sql, params }), expected: item.rows,
   }) });
 }
 
 export async function studioLandmark({ page }) {
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(30_000);
   await page.getByRole('navigation', { name: 'Features' }).waitFor();
 }
 

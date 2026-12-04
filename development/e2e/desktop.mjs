@@ -46,16 +46,17 @@ function stubDialogs({ app }) {
   });
 }
 
+/** @param {{ app: import('playwright-core').ElectronApplication }} required */
 function quitMenu({ app }) {
   return app.evaluate(({ Menu }) => {
-    function find(menu) {
+    function find({ menu }) {
       for (const item of menu?.items ?? []) {
         if (item.role === 'quit') return item;
-        const child = find(item.submenu);
+        const child = find({ menu: item.submenu });
         if (child) return child;
       }
     }
-    const item = find(Menu.getApplicationMenu());
+    const item = find({ menu: Menu.getApplicationMenu() });
     if (!item) return false;
     // Let Playwright receive the result before the menu action destroys its transport.
     setImmediate(() => item.click());
@@ -97,7 +98,7 @@ export async function desktopLifecycle({ session, launch }) {
   try {
     await until({ check: () => contender.child.exitCode !== null, label: 'duplicate desktop to exit' });
     assert.equal(contender.child.exitCode, 0, 'Duplicate app did not exit cleanly');
-    await until({ check: () => instance.evaluate(witness => witness.received), label: 'real second-instance event' });
+    await until({ check: () => instance.evaluate(({ received }) => received), label: 'real second-instance event' });
     assert(await app.evaluate(({ BrowserWindow }) => !BrowserWindow.getAllWindows()[0].isMinimized()),
       'Duplicate launch did not restore the primary window');
     assert.equal(app.windows().length, 1, 'Duplicate launch created a second window');

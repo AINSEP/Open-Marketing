@@ -1,12 +1,12 @@
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
-import { infra, loopback, ownedChild, root } from './environment.mjs';
+import { infra, logTail, loopback, ownedChild, root } from './environment.mjs';
 
-function studioReady({ child, exited }) {
+function studioReady({ child, exited, log }) {
   const output = createInterface({ input: child.stdout });
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => finish({ error: infra({ message: 'Fixture server readiness timed out' }) }), 45_000);
+    const timeout = setTimeout(() => void fail({ message: 'Fixture server readiness timed out' }), 120_000);
     function finish({ url, error }) {
       clearTimeout(timeout);
       output.close();
@@ -14,21 +14,24 @@ function studioReady({ child, exited }) {
       if (error) reject(error);
       else resolve(url);
     }
+    async function fail({ message, cause }) {
+      const tail = await logTail({ path: log });
+      finish({ error: infra({ message, cause: cause ?? (tail || undefined) }) });
+    }
     output.on('line', line => {
       if (!line.startsWith('OM_READY ')) return;
       try { finish({ url: loopback({ address: JSON.parse(line.slice(9)).studioUrl }) }); }
-      catch { finish({ error: infra({ message: 'Invalid OM_READY message' }) }); }
+      catch (error) { void fail({ message: 'Invalid OM_READY message', cause: error }); }
     });
-    void exited.then(() => finish({ error: infra({ message: 'Fixture server exited before readiness' }) }));
+    void exited.then(() => fail({ message: 'Fixture server exited before readiness' }));
   });
 }
 
-export async function openWeb({ env, base }) {
-  const owned = ownedChild({ executable: env.OM_NODE_EXECUTABLE, args: [env.OM_SERVER_ENTRY],
-    cwd: root, env, stdio: ['ignore', 'pipe', 'ignore'] });
+export async function openWeb({ env, base, log }) {
+  const owned = ownedChild({ executable: env.OM_NODE_EXECUTABLE, args: [env.OM_SERVER_ENTRY], cwd: root, env, stdout: 'pipe', log });
   let context;
   try {
-    const url = await studioReady(owned);
+    const url = await studioReady({ ...owned, log });
     context = await chromium.launchPersistentContext(join(base, 'chromium'), { env, timeout: 30_000, viewport: { width: 1440, height: 900 } });
     const page = context.pages()[0];
     await restrictPages({ context, origin: url.origin });
@@ -36,12 +39,13 @@ export async function openWeb({ env, base }) {
     return { page, origin: url.origin, async close() {
       try { await context.close(); } finally { await owned.stop(); }
     } };
-  } catch {
+  } catch (error) {
     try { await context?.close(); } finally { await owned.stop(); }
-    throw infra({ message: 'Web launch or Studio bootstrap failed' });
+    throw error.infrastructure ? error : infra({ message: 'Web launch or Studio bootstrap failed', cause: error });
   }
 }
 
+/** @param {{ context: import('playwright-core').BrowserContext, origin: string }} required */
 export async function restrictPages({ context, origin }) {
   await context.route('**/*', route => {
     const url = new URL(route.request().url());

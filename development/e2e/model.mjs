@@ -4,7 +4,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
-import { query } from './evidence.mjs';
+import { dig, query } from './evidence.mjs';
 import { until } from './environment.mjs';
 
 export const setting = z.object({ provider: z.string().regex(/^[a-z0-9-]+$/), model: z.string().min(1),
@@ -24,11 +24,10 @@ function partShape({ part }) {
 }
 
 function projectMessages({ body }) {
-  return (body.messages ?? body.contents).map(message => ({
-    role: message.role,
-    tools: (message.tool_calls ?? []).map(call => call.function.name),
-    parts: message.parts?.map(part => partShape({ part })) ??
-      (Array.isArray(message.content) ? message.content.map(part => partShape({ part })) : []),
+  return (body.messages ?? body.contents).map(({ role, tool_calls: calls, parts, content }) => ({
+    role,
+    tools: (calls ?? []).map(({ function: called }) => called.name),
+    parts: (parts ?? (Array.isArray(content) ? content : [])).map(({ ...part }) => partShape({ part })),
   }));
 }
 
@@ -46,31 +45,30 @@ function resultName({ name, input }) {
 }
 
 function openAiResults({ messages }) {
-  const calls = new Map(messages.flatMap(message => message.tool_calls ?? [])
-    .map(call => [call.id, call.function]));
-  return messages.filter(message => message.role === 'tool').map(message => {
-    const call = calls.get(message.tool_call_id);
+  const calls = new Map(messages.flatMap(({ tool_calls: list }) => list ?? []).map(({ id, function: called }) => [id, called]));
+  return messages.filter(({ role }) => role === 'tool').map(({ tool_call_id: callId, content }) => {
+    const call = calls.get(callId);
     return { name: resultName({ name: call?.name, input: decodeResult({ value: call?.arguments }) }),
-      value: decodeResult({ value: message.content }) };
+      value: decodeResult({ value: content }) };
   });
 }
 
 function anthropicResults({ messages }) {
-  const blocks = messages.flatMap(message => Array.isArray(message.content) ? message.content : []);
-  const calls = new Map(blocks.filter(block => block.type === 'tool_use').map(block => [block.id, block]));
-  return blocks.filter(block => block.type === 'tool_result').map(block => {
-    const call = calls.get(block.tool_use_id);
-    const content = Array.isArray(block.content) ? block.content.find(part => part.type === 'text')?.text : block.content;
+  const blocks = messages.flatMap(({ content }) => Array.isArray(content) ? content : []);
+  const calls = new Map(blocks.filter(({ type }) => type === 'tool_use').map(({ ...block }) => [block.id, block]));
+  return blocks.filter(({ type }) => type === 'tool_result').map(({ tool_use_id: callId, content: raw }) => {
+    const call = calls.get(callId);
+    const content = Array.isArray(raw) ? raw.find(({ type }) => type === 'text')?.text : raw;
     return { name: resultName({ name: call?.name, input: call?.input }), value: decodeResult({ value: content }) };
   });
 }
 
 function toolResults({ body }) {
-  if (body.contents) return body.contents.flatMap(message => message.parts ?? [])
-    .filter(part => part.functionResponse).map(({ functionResponse: result }) =>
+  if (body.contents) return body.contents.flatMap(({ parts }) => parts ?? [])
+    .filter(({ functionResponse }) => functionResponse).map(({ functionResponse: result }) =>
       ({ name: result.name, value: decodeResult({ value: result.response?.content }) }));
   const messages = body.messages ?? [];
-  return messages.some(message => message.role === 'tool') ? openAiResults({ messages }) : anthropicResults({ messages });
+  return messages.some(({ role }) => role === 'tool') ? openAiResults({ messages }) : anthropicResults({ messages });
 }
 
 function resolveReference({ reference, config, body }) {
@@ -78,8 +76,8 @@ function resolveReference({ reference, config, body }) {
   if (Object.hasOwn(lookup, reference)) return lookup[reference];
   const [kind, target, ...keys] = reference.split('.');
   assert.equal(kind, 'result', 'Unknown model reference');
-  const result = toolResults({ body }).findLast(row => row.name === target)?.value;
-  const value = keys.reduce((entry, key) => entry?.[key], result);
+  const result = toolResults({ body }).findLast(({ name }) => name === target)?.value;
+  const value = dig({ value: result, keys });
   assert(value !== undefined, 'Missing tool result reference ' + reference);
   return value;
 }
@@ -90,23 +88,27 @@ export function substitute({ value, lookup }) {
     return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, substitute({ value: entry, lookup })]));
   if (typeof value !== 'string') return value;
   const exact = /^\{\{([^{}]+)\}\}$/.exec(value);
-  if (exact) return lookup(exact[1]);
-  return value.replace(/\{\{([^{}]+)\}\}/g, (_, key) => String(lookup(key)));
+  if (exact) return lookup({ key: exact[1] });
+  return value.replace(/\{\{([^{}]+)\}\}/g, (_, key) => String(lookup({ key })));
 }
 
 function scriptedFrames({ turn, body, index, config }) {
-  const lookup = reference => resolveReference({ reference, config, body });
+  const lookup = ({ key }) => resolveReference({ reference: key, config, body });
   const exchanges = toolResults({ body });
-  if (turn.after) assert(exchanges.some(row => row.name === turn.after && row.value !== undefined), 'Expected prior tool result ' + turn.after);
-  const toolCalls = (turn.calls ?? []).map(({ name, input }, position) => ({
+  if (turn.after) assert(exchanges.some(({ name, value }) => name === turn.after && value !== undefined), 'Expected prior tool result ' + turn.after);
+  /** @type {Array<{ name: string, input: unknown }>} */
+  const calls = turn.calls ?? [];
+  const toolCalls = calls.map(({ name, input }, position) => ({
     index: position, id: 'e2e_' + index + '_' + position, type: 'function',
     function: { name: substitute({ value: name, lookup }), arguments: JSON.stringify(substitute({ value: input, lookup })) },
   }));
-  const advertised = body.tools?.map(tool => tool.function.name) ?? [];
-  assert(toolCalls.every(call => advertised.includes(call.function.name)), 'Scripted tool absent from provider request');
+  const advertised = body.tools?.map(({ function: declared }) => declared.name) ?? [];
+  assert(toolCalls.every(({ function: called }) => advertised.includes(called.name)), 'Scripted tool absent from provider request');
   const frame = ({ delta, finish = null }) => JSON.stringify({ id: 'e2e-' + index, model: body.model,
     object: 'chat.completion.chunk', created: 1, choices: [{ index: 0, delta, finish_reason: finish }] });
-  const content = (turn.text ?? []).map(text => frame({ delta: { content: substitute({ value: text, lookup }) } }));
+  /** @type {string[]} */
+  const texts = turn.text ?? [];
+  const content = texts.map(text => frame({ delta: { content: substitute({ value: text, lookup }) } }));
   const usage = turn.unpriced ? [] : [JSON.stringify({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } })];
   return [frame({ delta: { role: 'assistant' } }), ...content, ...(toolCalls.length ? [frame({ delta: { tool_calls: toolCalls } })] : []),
     frame({ delta: {}, finish: toolCalls.length ? 'tool_calls' : 'stop' }), ...usage, '[DONE]']
@@ -146,20 +148,25 @@ function toolIdentifiers({ value, path = [] }) {
 }
 
 function replaceToolIdentifiers({ text, body }) {
-  return toolResults({ body }).reduce((stream, { value }, index) => toolIdentifiers({ value })
-    .reduce((chunk, item) => chunk.replaceAll(item.value, '{{tool:' + index + ':' + item.path.join('.') + '}}'), stream), text);
+  let stream = text;
+  for (const [index, { value }] of toolResults({ body }).entries()) {
+    for (const item of toolIdentifiers({ value })) stream = stream.replaceAll(item.value, '{{tool:' + index + ':' + item.path.join('.') + '}}');
+  }
+  return stream;
 }
 
+/** @param {{ text: string, body: object, fixtureOrigin: string }} required */
 function replayFrame({ text, body, fixtureOrigin }) {
   const results = toolResults({ body });
   return text.replaceAll('{{fixture}}', fixtureOrigin).replace(/\{\{tool:(\d+):([^{}]+)\}\}/g, (_, index, path) => {
-    const value = path.split('.').reduce((entry, key) => entry?.[key], results[index]?.value);
+    const value = dig({ value: results[index]?.value, keys: path.split('.') });
     assert(typeof value === 'string', 'Replay tool result reference did not resolve');
     return value;
   });
 }
 
 // Provider argument fragments can split a URL or an identifier between SSE frames.
+/** @param {{ stream: string }} required */
 function normalizeArgumentDeltas({ stream }) {
   const calls = new Map();
   const frames = stream.split(/\r?\n\r?\n/).map(frame => {
@@ -184,7 +191,8 @@ function recordResponse({ response, input, body, config, files, digest }) {
   const decoder = new TextDecoder();
   const secrets = secretValues({ headers: input.headers, key: config.key });
   let capture = '';
-  const stream = response.body.pipeThrough(new TransformStream({
+  /** @type {Transformer<Uint8Array, Uint8Array>} */
+  const recorder = {
     transform(chunk, controller) {
       capture += decoder.decode(chunk, { stream: true });
       if (capture.length > 2_097_152) throw new Error('Model capture exceeds stream limit');
@@ -196,7 +204,8 @@ function recordResponse({ response, input, body, config, files, digest }) {
       const data = sanitizeCapture({ text, secrets, fixtureOrigin: config.fixtureOrigin, body });
       appendFileSync(files.capture, JSON.stringify({ digest, stream: data }) + '\n', { mode: 0o600 });
     },
-  }));
+  };
+  const stream = response.body.pipeThrough(new TransformStream(recorder));
   return new Response(stream, { status: response.status, headers: response.headers });
 }
 
@@ -239,13 +248,14 @@ export function modelUpstream({ config, files, fault, release }) {
       return query({ db: files.db, sql: turn.waitFor }).length;
     } });
     const values = JSON.parse(readFileSync(join(dirname(files.config), 'e2e-values.json'), 'utf8'));
-    const lastUser = body.messages.findLast(message => message.role === 'user');
+    const lastUser = body.messages.findLast(({ role }) => role === 'user');
     const prompt = Array.isArray(lastUser?.content) ? lastUser.content[0]?.text : lastUser?.content;
     assert(typeof prompt === 'string' && prompt.startsWith(values.prompt), 'Model request omitted the active Studio prompt');
     return streamFrames({ frames: scriptedFrames({ turn, body, index, config: { ...config, values } }), signal, release });
   }
   return {
     deadline({ timeoutMs }) { return { signal: AbortSignal.timeout(timeoutMs), dispose() {} }; },
+    /** @param {{ url: string, body: string, headers: Record<string, string>, signal: AbortSignal }} input */
     async send(input) {
       if (input.url !== endpoint) throw fault({ message: 'Model endpoint guard refused the request' });
       const body = z.object({ messages: z.array(z.json()).optional(), contents: z.array(z.json()).optional() })
