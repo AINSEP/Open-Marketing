@@ -26,6 +26,7 @@ export function createJiniLibraryFiles(required: { scope: Scope; dependencies: J
   const { dependencies: deps, scope, effects } = required;
   const media = createJiniMediaAdapter({ scope, dependencies: deps }, optional);
   return {
+    get: media.get,
     async uploadLibraryFile(input: { context: CallContext; bytes: Uint8Array; filename: string; alt?: string }, options?: CallOptions): Promise<Outcome<Asset>> {
       const context = checkContext({ context: input.context, scope, options });
       if (!context.ok) return context;
