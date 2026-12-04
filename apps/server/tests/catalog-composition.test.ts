@@ -459,7 +459,7 @@ function bootOnlyDefinitions({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         host: { mode: 'desktop', drafts: f.services.campaigns, repo: f.safety, ids: f.ids,
             audit: createMemorySafetyAudit({}), policy: createMemorySpendPolicy({}), billingProof: unavailable } });
     const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: () => () => {} },
-        clock: { nowMs: f.clock.now }, idGenerator: { newId: f.ids.next }, defaultChannel: 'mcp-ui' });
+        clock: { nowMs: () => f.clock.now({}) }, idGenerator: { newId: () => f.ids.next({}) }, defaultChannel: 'mcp-ui' });
     const connection = createIntegrationConnectionCard({ ids: f.ids, readCredentialCards: unavailable,
         integrations: { connect: unavailable, list: unavailable, setOAuthClient: unavailable, setPluginSecret: unavailable },
         addons: { setEnabled: unavailable }, frontend: { async surface() { throw new Error('Unexpected fixture surface'); } }, surfaceExchanges });
