@@ -1,6 +1,6 @@
 /** Pure add-on wire contracts. Hosts, credential resolution and dispatch live on the server. */
 import { z } from "zod";
-import { addonAttachmentNameSchema, addonPackageMaxBytes, boundedJsonSchema, modelProtocolSchema, toolDescriptorSchema } from "../api/index.js";
+import { addonAttachmentNameSchema, addonPackageMaxBytes, boundedJsonSchema, cliAllowedToolsSchema, cliBrowserGuidanceSchema, cliDisallowedToolsSchema, modelProtocolSchema, toolDescriptorSchema } from "../api/index.js";
 import { decimalToMicros } from "../metrics/index.js";
 import { effectCategorySchema } from "../capabilities/index.js";
 import type { DailyLimitRequirement, MoneyExposure, PluginCapabilityDependencies } from "../capabilities/index.js";
@@ -247,8 +247,8 @@ export const chartProviderPageSchema = chartProviderListSchema.extend({ revision
 
 /** Agent Plugins declare CLI membership and data-only launch settings; Jini owns native flags. */
 export const cliDeclarationSchema = z.strictObject({ runtimeId: idSchema.max(128), label: z.string().min(1).max(80).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), execution: z.enum(['enabled', 'deferred']),
- allowedTools: z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent)$/)).max(100).optional(),
- disallowedTools: z.array(z.string().max(256).regex(/^[A-Za-z][A-Za-z0-9_]*$/)).max(100).optional(),
+ nativeBrowserLabel: z.string().min(1).max(80).optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
+ allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
  modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(),
  reason: z.string().max(200).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
 export type CliDeclaration = z.infer<typeof cliDeclarationSchema>;

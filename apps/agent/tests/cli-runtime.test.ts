@@ -166,6 +166,8 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
   if (runtimeId === 'claude') {
    expect(launched.env.CLAUDE_CONFIG_DIR).toBeUndefined();
    expect(launched.argv).toContain('--strict-mcp-config');
+   expect(launched.argv).toContain('--no-chrome');
+   expect(launched.argv).not.toContain('mcp__claude-in-chrome__navigate');
   } else {
    expect(launched.argv).toContain('sandbox_mode="read-only"');
    expect(launched.env.CODEX_HOME).toEqual(expect.any(String));
@@ -173,6 +175,27 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
   }
   await f.emitText({ text: 'offline result' }); await f.finish();
   await vi.waitFor(async () => expect((await f.cli.inventory({}))).toMatchObject({ ok: true, value: { launches: [{ runtimeId }] } }));
+ } finally { await f.close(); }
+});
+
+it('launches the signed-in browser alongside the strict OM bridge with a read-only tool policy', async () => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
+ Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  const { argv } = f.launches[0];
+  expect(argv).toEqual(expect.arrayContaining(['--chrome', '--strict-mcp-config', '--mcp-config', 'mcp__jini__execute_tool', 'mcp__claude-in-chrome__read_page']));
+  expect(argv).not.toContain('mcp__claude-in-chrome__*');
+  const blocked = argv.slice(argv.indexOf('--disallowedTools') + 1, argv.indexOf('--allowedTools'));
+  expect(blocked).toEqual(expect.arrayContaining(['mcp__claude-in-chrome__computer', 'mcp__claude-in-chrome__javascript_tool', 'mcp__claude-in-chrome__browser_batch']));
+  const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]);
+  const hook = settings.hooks.PreToolUse[0];
+  expect(hook.hooks[0]).toMatchObject({ command: 'exit 2', onFailure: 'block' });
+  const blockedTool = new RegExp(hook.matcher);
+  expect(blockedTool.test('mcp__claude-in-chrome__read_page')).toBe(false);
+  expect(blockedTool.test('mcp__claude-in-chrome__new_tool')).toBe(true);
+  expect(blockedTool.test('mcp__jini__execute_tool')).toBe(false);
+  await f.emitText({ text: 'offline result' }); await f.finish();
  } finally { await f.close(); }
 });
 

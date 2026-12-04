@@ -36,6 +36,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   };
   const choice = runtimeChoice({ selection, runtimes });
   const selected = runtimes.find(runtime => runtime.id === choice?.provider);
+  const nativeBrowser = browserSwitch({ selected, ...required });
   const executionMode = !required.sample && required.state.settings?.settings.mode === 'model' ? 'api' as const : 'local' as const;
   const choices = serverModelChoices({ runtimes });
   const byok = choices.find(item => item.provider === choice?.provider && item.model === choice?.model) ?? choices[0];
@@ -70,9 +71,18 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     return { listAgents: () => list({ rescan: false }), rescanAgents: () => list({ rescan: true }), daemonOnline: async () => required.available };
   }, [required.session, required.available, t]);
   const inventory = useChatPaneRuntimeInventory({ access: required.available && !required.sample ? runtimeAccess : undefined });
-  return { subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
+  return { nativeBrowser, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices },
     effortOptions: effortOptions.map(option => ({ value: option.id, label: t(option.label) })), effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents, daemonOnline: required.available,
     ...runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice, t }) };
+}
+
+/** Only the currently selected, supported local runtime has a browser preference. */
+function browserSwitch({ selected, state, session, busy }: { selected?: ReturnType<typeof runtimeInventory>[number]; state: ChatState; session: ChatSession; busy: boolean }) {
+  const { nativeBrowserLabel: label, runtimeId } = selected ?? {};
+  if (!label || !runtimeId || state.settings?.settings.runtimeId !== runtimeId) return undefined;
+  return { label, checked: state.settings.settings.nativeBrowserExtensions?.[runtimeId] !== false,
+    disabled: busy || state.settingsPending,
+    onCheckedChange: ({ checked }: { checked: boolean }) => { void session.selectRuntime({ nativeBrowserExtension: { runtimeId, enabled: checked } }); } };
 }

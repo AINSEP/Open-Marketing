@@ -38,7 +38,7 @@ export const modelProtocolSchema = z.enum(['anthropic', 'openai', 'google', 'azu
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
 export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
-const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
+const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), nativeBrowserLabel: z.string().min(1).max(80).optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
 export const addonPackageMaxBytes = 32 * 1024 * 1024;
 export const addonZipExtension = /\.zip$/i;
 export const addonAttachmentNameSchema = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
@@ -95,7 +95,7 @@ export const boundedJsonSchema = z.unknown()
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 65536, "JSON exceeds 64 KiB");
 
 /** Agent inventory is facts, not authority: installation, login and model source stay separate. */
-export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), runtimeId: idSchema, name: z.string().min(1).max(80), installed: z.boolean(),
+export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), supportsNativeBrowserExtension: z.boolean().optional(), runtimeId: idSchema, name: z.string().min(1).max(80), installed: z.boolean(),
  authStatus: z.enum(['ok', 'missing', 'unknown']), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']),
  models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8),
  supportsNativeToolAccess: z.boolean(), fullAccessOnly: z.boolean(), notice: z.string().max(500).optional(),
@@ -107,16 +107,21 @@ export const cliLaunchAuditSchema = z.strictObject({ runId: idSchema, runtimeId:
 export type CliLaunchAudit = z.infer<typeof cliLaunchAuditSchema>;
 export const cliInventorySchema = z.strictObject({ runtimes: z.array(cliRuntimeSchema).max(64), launches: z.array(cliLaunchAuditSchema).max(32) });
 export type CliInventory = z.infer<typeof cliInventorySchema>;
+export const cliAllowedToolsSchema = z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent|mcp__[A-Za-z0-9-]+__\*)$/)).max(100);
+export const cliDisallowedToolsSchema = z.array(z.string().max(256).regex(/^[A-Za-z][A-Za-z0-9_]*$/)).max(100);
+export const cliBrowserGuidanceSchema = z.string().min(1).max(500);
 /** Frozen restrictions are host policy; model input and saved settings cannot widen them. */
 export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: idSchema, pluginRevision: idSchema,
  permissionMode: z.literal('restricted'), nativeToolAccess: z.literal(false), cliParity: z.literal(false),
+ nativeBrowserExtension: z.boolean().optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  nativeCapabilities: z.strictObject({ shell: z.literal(false), fileWrite: z.literal(false), userMcp: z.literal(false),
   subagents: z.boolean(), userSettings: z.literal(false), web: z.literal(false), workflows: z.literal(false), loginEnvironment: z.literal(false) }),
- settingSources: z.array(z.string()).max(0), allowedTools: z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent)$/)).max(100).optional(), disallowedTools: z.array(z.string().max(256).regex(/^[A-Za-z][A-Za-z0-9_]*$/)).max(100).optional(),
+ settingSources: z.array(z.string()).max(0), allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
  modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
 export type CliLaunch = z.infer<typeof cliLaunchSchema>;
 /** Saved assistant selection. Keys are held by the server; this contains only a connection ID. */
-export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox", "model", "cli"]), runtimeId: idSchema.optional(), model: idSchema, connectionId: idSchema.nullable(), provider: assistantProviderSchema.optional(), effort: idSchema.optional() }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
+export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox", "model", "cli"]), runtimeId: idSchema.optional(), model: idSchema, connectionId: idSchema.nullable(), provider: assistantProviderSchema.optional(), effort: idSchema.optional(),
+ nativeBrowserExtensions: boundedJsonSchema.pipe(z.record(idSchema, z.boolean())).optional() }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
 export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
 /** Server-configured model choices; optional for compatibility with existing settings responses. */
 export const assistantSettingsStatusSchema = z.strictObject({ settings: assistantSettingsSchema, ready: z.boolean(), status: z.enum(["sandbox", "ready", "reconnect_required", "disconnected", "unavailable"]), models: z.array(assistantModelSchema).max(64).optional(), runtimes: z.array(assistantRuntimeSchema).max(32).optional() });

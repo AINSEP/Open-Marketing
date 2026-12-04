@@ -41,6 +41,7 @@ export interface OMChatPaneModel {
   readonly registry: ExtEventRendererRegistry;
   readonly keys: ReturnType<typeof useDockDialogs>['keys'];
   readonly settings: ReturnType<typeof useDockDialogs>['settings'];
+  readonly nativeBrowser: ReturnType<typeof useOMChatRuntime>['nativeBrowser'];
   readonly displaySections: DockSettingsMenuSection[];
   readonly menuSections: DockSettingsMenuSection[];
   readonly selectedPlugins: readonly { pluginRefId: string; label: string }[];
@@ -249,7 +250,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   };
-  return { mountPane: required.open || opened, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, menuSections: display.menu, selectedPlugins, selectedPluginHandles, removePlugin,
+  return { mountPane: required.open || opened, keys, tokenPaste, state, busy, pane, nativeBrowser: runtime.nativeBrowser, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: display.sections, menuSections: display.menu, selectedPlugins, selectedPluginHandles, removePlugin,
     title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || t('Open Marketing assistant'),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };

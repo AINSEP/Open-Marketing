@@ -561,6 +561,30 @@ it('durable CLI acceptance stores the exact selection and restrictions in settin
  } finally { f.close(); }
 });
 
+it('defaults the owner’s browser on, freezes it at acceptance and keeps an opt-out across runtime switches', async () => {
+ const inventory = cliInventoryFixture();
+ const claude = { ...inventory.runtimes[0], runtimeId: 'claude', name: 'Claude Code', transport: 'claude-mcp-json' as const, supportsNativeBrowserExtension: true };
+ inventory.runtimes.push(claude);
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => ({ ok: true, value: inventory }) });
+ const selection: AssistantSettings = { mode: 'cli', provider: 'anthropic', runtimeId: 'claude', model: claude.models[0].id, connectionId: null };
+ try {
+  value({ result: await f.conversations.setSettings({ context, settings: selection }) });
+  const receipt = value({ result: await f.runs.start({ context, prompt: 'offline browser acceptance', async launch(input) {
+   await f.conversations.setSettings({ context, settings: { ...selection, nativeBrowserExtensions: { claude: false } } });
+   return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending', mode: input.mode } };
+  } }) });
+  const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id=?').get(receipt.runId) as { settings_json: string };
+  expect(JSON.parse(row.settings_json).cliLaunch).toMatchObject({ nativeBrowserExtension: true, allowedTools: expect.arrayContaining(['mcp__claude-in-chrome__*']) });
+  value({ result: await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } }) });
+  value({ result: await f.conversations.setSettings({ context, settings: selection }) });
+  const next = value({ result: await f.conversations.runConfiguration({ context }) });
+  expect(next.cliLaunch?.nativeBrowserExtension).toBe(false);
+  expect(next.cliLaunch?.allowedTools).not.toContain('mcp__claude-in-chrome__*');
+  value({ result: await f.conversations.setSettings({ context, settings: { ...selection, nativeBrowserExtensions: { claude: true } } }) });
+  expect(value({ result: await f.conversations.runConfiguration({ context }) }).cliLaunch?.nativeBrowserExtension).toBe(true);
+ } finally { f.close(); }
+});
+
 it.each([true, false])('preserves full-access notices and projects pending discovery when inventory retryable is %s', async retryable => {
  const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: false, error: { code: 'unavailable', message: 'offline', retryable } }) });
  expect(catalog.runtimes.find(row => row.runtimeId === 'antigravity')).toMatchObject({ available: false, installed: false, fullAccessOnly: true, notice: cliInventoryFixture().runtimes[2].notice });
