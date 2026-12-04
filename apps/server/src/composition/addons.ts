@@ -212,7 +212,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             const plugin = await credentialPackage(input);
             const manifest = parseCredentialCardManifest({ raw: await credentialManifest({ plugin }), pluginId: input.pluginId });
             if (!manifest.ok || !options?.withAssets) return manifest;
-            return { ok: true, value: { ...manifest.value, readAsset: ({ path }) => addonBoundary({
+            return { ok: true, value: { ...manifest.value, readAsset: ({ path }: { path: string }) => addonBoundary({
                 ...input, dependencies: required, operation: 'addons.credential-asset', run: async () => {
                     if (!Object.hasOwn(manifest.value.credentialAssets, path)) return addonFailure({ code: 'invalid_input' });
                     return { ok: true, value: await credentialFile({ plugin, path, maxBytes: 262144 }) };
