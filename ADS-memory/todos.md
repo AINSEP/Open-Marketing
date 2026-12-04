@@ -517,3 +517,14 @@ Check each `codex-runs/2026-10-24-plugin-<p>/` folder's R1/R2 status, review and
   11. http-kit counter store key cap.
   12. desktop-host navigation options (deny-all popups, frame/redirect, userinfo).
   When these land, adopt them and delete the OM workarounds (the PluginProviderSettingsDialog full binding, the plugin chips tray).
+
+- [ ] **AINSEP re-test against Phase 1.5 (main 3a4e345, still "0.6.0" but native bridge protocol 2):**
+  - Our frozen copy (~/.open-marketing/vendor/ainsep-in-browsers-0.6.0, protocol 1) keeps working until we switch. The extension and companion must come from the same build.
+  - To switch: build a fresh copy from their main in the cloud (never point at their live repo).
+  - OM adapter changes to check:
+    - browser_batch / fill_form deadline = 110 s × prompting steps (max 660 s);
+    - a deadline returns structuredContent {complete:false, status:'inspect_before_continuing'}, not isError; treat the in-flight step as unknown;
+    - new dialog messages and abort reasons;
+    - the manual-action guard matches visible captions (more handoffs on payment-like buttons).
+  - Docs: their docs/companion.md "Tool deadlines".
+  - The test itself is attended and the owner signs in.
