@@ -1,8 +1,9 @@
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
-import { useAppearance, useModalDialog, usePortSnapshot } from "../../shared/ui/index.js";
+import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useNativeDialog } from "@jini-ai/ui-kit/react/native";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget, MarketplaceNavigationTarget } from "@open-marketing/contracts";
 import type { ChatSession, ChatState } from "../../features/chat-run/index.js";
@@ -23,10 +24,10 @@ export interface NavGroup { readonly label: string; readonly id: string; readonl
 const emptyReview = { getSnapshot: () => emptyOperationReview, subscribe: () => () => undefined };
 
 /** The shared review stays above open editors and keeps emergency Stop available. */
-export function useOperationReview(required: Pick<ShellProps, 'api' | 'runtime'>) {
+export function useOperationReview(required: Pick<ShellProps, 'api' | 'runtime' | 'doc'>) {
   const { card, unconfirmedId } = usePortSnapshot(required.api.toolOperations ?? emptyReview);
-  const dialog = useModalDialog({ open: card !== null });
-  const titleId = useId();
+  const dialog = useNativeDialog({ open: card !== null, title: '', className: 'operation-review',
+    onClose() { /* Only the server-owned card can dismiss the review. */ } }, { document: required.doc });
   const [stopping, setStopping] = useState(false);
   async function stop() {
     setStopping(true);
@@ -36,9 +37,9 @@ export function useOperationReview(required: Pick<ShellProps, 'api' | 'runtime'>
   }
   useEffect(() => setStopping(false), [card?.cardId]);
   useLayoutEffect(() => {
-    if (card?.cardId) dialog.ref.current?.querySelector<HTMLButtonElement>('button[data-choice="cancel"]')?.focus();
-  }, [card?.cardId, dialog.ref]);
-  return { card, dialog, titleId, unconfirmedId, browser: card?.arguments.tool === 'om_browser_settings', stopping, stop };
+    if (card?.cardId) dialog.props.ref.current?.querySelector<HTMLButtonElement>('button[data-choice="cancel"]')?.focus();
+  }, [card?.cardId, dialog.props.ref]);
+  return { card, dialog, unconfirmedId, browser: card?.arguments.tool === 'om_browser_settings', stopping, stop };
 }
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {

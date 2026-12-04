@@ -3,7 +3,7 @@ import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { ChatSettingsDialog, ChatSurfacesProvider, JiniChatProvider, ConversationList, ConversationTitle, defaultConversationListHooks } from '@jini-ai/chat/react';
 import type { ChatSurfaces } from '@jini-ai/chat/react';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
-import { InfoTip, RemixIcon, UiKitProvider, useI18n, useT } from '@jini-ai/ui';
+import { InfoTip, RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
@@ -39,7 +39,7 @@ function FallbackChatPane(props: OMChatPaneProps) {
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
   const { t, locale } = useI18n();
   const { watch } = chat;
-  return <UiKitProvider kit={chat.uiKit}>
+  return <>
     <ChatFab {...chat.fab} open={props.open} />
     <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label={t('Assistant')} tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.tokenPaste.keyDown} onClickCapture={chat.click}>
       {chat.mountPane && <JiniChatProvider i18n={{ t, locale }} transport={chat.pane.transport} extEventRendererRegistry={chat.registry}>
@@ -58,7 +58,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
       </JiniChatProvider>}
     </aside>
     {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} />}
-  </UiKitProvider>;
+  </>;
 }
 
 function ChatHeader({ chat }: { chat: OMChatPaneModel }) {

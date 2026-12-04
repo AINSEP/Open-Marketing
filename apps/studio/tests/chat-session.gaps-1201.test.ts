@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { RunHandlers } from '@jini-ai/chat';
@@ -8,6 +8,7 @@ import type { ChatAttachmentRef, ConversationSummary, RunEvent } from '@open-mar
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { testStudio } from './support/studio.js';
+import { renderWithStudioUi as render } from './support/render.js';
 
 afterEach(cleanup);
 

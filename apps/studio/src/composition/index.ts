@@ -1,5 +1,5 @@
-import { UiKitProvider } from "@jini-ai/ui";
-import { createStudioUiKit } from "../shared/ui/studio-ui-kit.js";
+import { UiKitProvider, type UiKit } from "@jini-ai/ui/react-kit";
+import { KitProvider, SecretInput, useOverlayContainer, useSecretReveal } from "@jini-ai/ui-kit/react";
 import { createNoopObservabilityPort } from "@jini-ai/core/contracts/observability";
 import { StudioErrorBoundary } from "../app/shell/StudioErrorBoundary.js";
 import { createElement } from "react";
@@ -19,6 +19,8 @@ import type { AppearanceHost } from "../shared/ui/index.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
 import { createChatDisplay, type ChatDisplay } from '../shared/ui/chat-display.js';
 
+export const studioUiKit = { components: { SecretInput }, hooks: { useOverlayContainer, useSecretReveal } } satisfies UiKit;
+
 export interface StudioAppDependencies { readonly root: Root; readonly runtime: StudioRuntime; readonly browser: BrowserRoutePort | null; readonly api?: StudioApiPort; readonly appearance?: AppearanceHost;
   readonly doc?: Document;
   readonly observer?: ObserverPort;
@@ -37,7 +39,7 @@ export function createStudioApp(required: StudioAppDependencies) {
     start() {
       if (stopCurrent) return;
       if (required.appearance) applyAppearance(required.appearance);
-      const uiKit = createStudioUiKit({ doc: required.doc ?? required.frontend?.root.ownerDocument });
+      const doc = required.doc ?? required.frontend?.root.ownerDocument;
       let mounted = true;
       let chartRevision = 0;
       let online: boolean | undefined;
@@ -71,9 +73,10 @@ export function createStudioApp(required: StudioAppDependencies) {
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc: required.doc, watch, chatDisplay, ...language, online, reconnectVersion,
+        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion,
           charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined });
-        const content = createElement(UiKitProvider, { kit: uiKit, children: shell });
+        const content = createElement(KitProvider, { overlayContainer: doc?.body,
+          children: createElement(UiKitProvider, { kit: studioUiKit, children: shell }) });
         required.root.render(createElement(StudioErrorBoundary, { track: runtime.track, screen: navigation.getSnapshot }, content));
       }
       async function loadLanguage() {

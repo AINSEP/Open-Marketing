@@ -26,10 +26,9 @@ import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { queuedMessageSelector, useDockDraft } from './dock-draft.hooks.js';
 import type { ChatDisplay } from '../../shared/ui/chat-display.js';
-import { createStudioUiKit } from '../../shared/ui/studio-ui-kit.js';
 
 import { useWatchState, type WatchMode } from '../../features/chat-run/index.js';
-export interface OMChatPaneProps { readonly watch?: WatchMode; readonly doc?: Document; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
+export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void }
 
 export const StudioChatSession = createContext<ChatSession | null>(null);
 
@@ -49,7 +48,6 @@ export interface OMChatPaneModel {
   readonly tokenPaste: ReturnType<typeof useTokenPaste>;
   readonly state: ChatState; readonly busy: boolean; readonly pane: ChatPaneProps;
   readonly panelRef: RefObject<HTMLElement | null>; readonly fab: ReturnType<typeof useChatFabDrag> & { onClick: (event: MouseEvent<HTMLButtonElement>) => void };
-  readonly uiKit: ReturnType<typeof createStudioUiKit>;
   readonly watch: ReturnType<typeof useWatchControls>;
   readonly keyDown: (event: KeyboardEvent<HTMLElement>) => void;
   readonly click: (event: MouseEvent<HTMLElement>) => void;
@@ -82,7 +80,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const state = usePortSnapshot(required.session);
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
   const [opened, setOpened] = useState(required.open);
-  const uiKit = createStudioUiKit({ overlayContainer: () => panelRef.current?.ownerDocument.body ?? null });
   const draft = useDockDraft({ ...required, state, panelRef });
   // Jini owns the drag gesture. Only validated viewport coordinates are persisted.
   const tap = useRef(false);
@@ -308,7 +305,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   };
-  return { toggle: draft.toggle, mountPane: required.open || opened, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, uiKit, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: watch.section ? [...display.sections, watch.section] : display.sections, selectedPlugins,
+  return { toggle: draft.toggle, mountPane: required.open || opened, keys, tokenPaste, state, busy, pane, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, subagents: runtime.subagents, registry, settings, displaySections: watch.section ? [...display.sections, watch.section] : display.sections, selectedPlugins,
     title: history.title || state.messages.find(item => item.role === 'user')?.text.slice(0, 80) || t('Open Marketing assistant'),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };

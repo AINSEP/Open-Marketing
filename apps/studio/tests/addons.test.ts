@@ -207,8 +207,9 @@ it('keeps None available and clears a stale mail choice after the last provider 
   fireEvent.click(refreshed.getByRole('button', { name: 'Save mail provider' }));
   await waitFor(() => expect(requests).toEqual([{ selected: null, alertFrom: null }]));
 });
-it('blocks every-field-blank optional credential forms and keeps installed services with no cards visible', async () => {
-  const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime }); let secrets = 0; let connections = 0;
+it('validates optional credential forms, preserving integer values in structured saves', async () => {
+  const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime }); let secrets = 0;
+  const connect = vi.fn(sample.addons!.connect);
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!,
     async list(input) {
       const result = await sample.addons!.list(input);
@@ -217,13 +218,13 @@ it('blocks every-field-blank optional credential forms and keeps installed servi
     },
     async oauthStatus(input) {
       if ('pluginId' in input.query && input.query.pluginId === 'sample-key-service') return { ok: true, value: { configured: false, connections: [], connectionsCursor: null, credentialCards: [
-        { ...sampleCredentialCards[2], saveKind: 'app-credentials', fields: [{ name: 'applicationId', label: 'Application ID', type: 'string' }], secretFields: [{ name: 'applicationSecret', label: 'Application secret' }] },
+        { ...sampleCredentialCards[2], saveKind: 'app-credentials', fields: [{ name: 'applicationId', label: 'Application ID', type: 'integer' }], secretFields: [{ name: 'applicationSecret', label: 'Application secret' }] },
         { ...sampleCredentialCards[3], secretFields: [{ name: 'serviceKey', label: 'Service key' }] },
       ] } };
       return sample.addons!.oauthStatus(input);
     },
     setPluginSecret(input) { secrets++; return sample.addons!.setPluginSecret(input); },
-    connect(input) { connections++; return sample.addons!.connect(input); },
+    connect,
   } };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
@@ -233,9 +234,22 @@ it('blocks every-field-blank optional credential forms and keeps installed servi
   expect(screen.queryByRole('button', { name: 'Connect Empty service' })).toBeNull();
   expect(within(screen.getByRole('listitem', { name: 'Empty service' })).queryByText('No connection saved')).toBeNull();
   fireEvent.submit((screen.getByLabelText('Service key') as HTMLInputElement).form!);
-  fireEvent.submit((screen.getByLabelText('Application ID') as HTMLInputElement).form!);
+  const application = screen.getByLabelText<HTMLInputElement>('Application ID');
+  fireEvent.submit(application.form!);
   await screen.findByText('Enter valid secret fields.'); await screen.findByText('Enter valid credentials and whole-number integer fields.');
-  expect(secrets).toBe(0); expect(connections).toBe(0);
+  expect(secrets).toBe(0); expect(connect).not.toHaveBeenCalled();
+  expect(application.type).toBe('number');
+  fireEvent.change(application, { target: { value: '32.5' } });
+  fireEvent.submit(application.form!);
+  expect(connect).not.toHaveBeenCalled();
+  fireEvent.change(application, { target: { value: '32' } });
+  fireEvent.change(screen.getByLabelText('Application secret'), { target: { value: 'fixture-app-secret' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save token' }));
+  await screen.findByText('Credentials saved on the server. Vendor access is unverified.');
+  expect(connect).toHaveBeenCalledExactlyOnceWith({ request: {
+    pluginId: 'sample-key-service', connectionId: expect.any(String),
+    plaintext: JSON.stringify({ applicationId: 32, applicationSecret: 'fixture-app-secret' }),
+  } });
   view.unmount(); expect(host.pending()).toBe(0);
 });
 it('reads credential status only for the requested connection panel after list, search and toggles', async () => {
@@ -402,9 +416,13 @@ it('clears the token before a failed response and redacts tainted errors from th
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
   await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.change(screen.getByLabelText('Access token'), { target: { value: 'fixture-secret-never-in-chat' } });
+  const token = screen.getByLabelText<HTMLInputElement>('Access token');
+  fireEvent.change(token, { target: { value: 'fixture-secret-never-in-chat' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Show Access token' }));
+  expect(token.type).toBe('text');
   fireEvent.click(screen.getByRole('button', { name: 'Save token' }));
-  await waitFor(() => expect((screen.getByLabelText('Access token') as HTMLInputElement).value).toBe(''));
+  expect(token.value).toBe('');
+  expect(token.type).toBe('password');
   expect(requests).toHaveLength(1);
   await act(async () => { pending.resolve({ ok: false, error: { code: 'unavailable', message: 'fixture-secret-never-in-chat', retryable: false } }); });
   const alerts = screen.getAllByRole('alert'); expect(alerts.length).toBeGreaterThan(0);
@@ -692,7 +710,7 @@ it('shows boolean plugin-secret status and clears private inputs before the save
   await service.findByText('Secret not configured');
   const secret = service.getByLabelText('Service key') as HTMLInputElement;
   fireEvent.change(secret, { target: { value: 'fixture-plugin-secret-sentinel' } });
-  expect(secret.type).toBe('password'); expect(secret.dataset.private).toBe('true'); expect(secret.dataset.agentPrivate).toBe('true');
+  expect(secret.type).toBe('password'); expect(secret.dataset.private).toBe('true'); expect(secret.hasAttribute('data-agent-private')).toBe(true);
   expect(secret.form?.dataset.private).toBe('true'); expect(secret.form?.dataset.agentPrivate).toBe('true');
   fireEvent.click(service.getByRole('button', { name: 'Save secret' }));
   expect(secret.value).toBe('');
@@ -707,7 +725,11 @@ it('shows boolean plugin-secret status and clears private inputs before the save
   fireEvent.click(service.getByRole('button', { name: 'Save secret' }));
   expect(secret.value).toBe('');
   await service.findByText('Save unconfirmed. Refresh before resubmitting.');
+  fireEvent.change(secret, { target: { value: 'fixture-unsaved-secret' } });
+  fireEvent.click(service.getByRole('button', { name: 'Show Service key' }));
   fireEvent.click(service.getByRole('button', { name: 'Clear secret' }));
+  expect(secret.value).toBe('');
+  expect(secret.type).toBe('password');
   await service.findByText('Secret not configured');
 });
 it('rejects malformed owner configuration before HTTP and rejects tainted status replies', async () => {

@@ -76,6 +76,14 @@ it.skipIf(!existsSync(binary))('keeps one Trash card and accepts exactly one tru
 it.skipIf(!existsSync(binary))('restores the checked work mode and applies a background override only to the current turn', async () => {
   await browserJourney({ run: async page => {
     await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    const keys = page.getByRole('button', { name: 'API keys', exact: true });
+    await keys.click();
+    const credentialDialog = page.getByRole('dialog', { name: 'API keys', exact: true });
+    await credentialDialog.getByRole('button', { name: 'Close API keys' }).waitFor();
+    expect(await credentialDialog.getAttribute('data-agent-private')).toBe('true');
+    await page.keyboard.press('Escape');
+    await credentialDialog.waitFor({ state: 'hidden' });
+    expect(await keys.evaluate(button => button.ownerDocument.activeElement === button)).toBe(true);
     await page.getByRole('button', { name: 'Chat settings' }).click();
     expect(await page.getByRole('radio', { name: 'Auto' }).isChecked()).toBe(true);
     await page.getByRole('radio', { name: 'Prefer watch' }).check();

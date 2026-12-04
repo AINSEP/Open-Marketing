@@ -92,7 +92,9 @@ it('preserves exact structured credential JSON and integer expiry through existi
         const accessed = unwrap({ result: await f.integrations.access({ context: host, pluginId, connectionId: pluginId }) });
         expect(accessed.accessToken).toBe(plaintext); expect(JSON.parse(accessed.accessToken)).toEqual(bundle);
         expect(await f.integrations.access({ context: host, pluginId: 'foreign', connectionId: pluginId })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-        expect(JSON.stringify([saved, f.events])).not.toContain(bundle.accessToken);
+        const status = await f.http({ method: 'GET', path: '/api/addons/v1/integrations/oauth/status', query: { pluginId } });
+        expect(status).toMatchObject({ status: 200, body: { value: { connections: [{ pluginId, status: 'saved' }] } } });
+        expect(JSON.stringify([saved, status, f.events])).not.toContain(bundle.accessToken);
     } finally { f.dispose(); }
 });
 

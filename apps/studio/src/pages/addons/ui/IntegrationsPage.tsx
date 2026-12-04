@@ -6,7 +6,7 @@ import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, Plugi
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { ConversionGrants } from './ConversionGrants.js';
 import { MessageComposer } from './MessageComposer.js';
-import { CredentialField } from '../../../shared/integrations/CredentialField.js';
+import { CredentialFields } from '../../../shared/integrations/CredentialFields.js';
 
 /** Advanced tools and saved mail selection are composed into Agent Plugins. */
 export function AdvancedIntegrations(props: IntegrationsPageProps & { page: ReturnType<typeof useIntegrations>; mail: ReturnType<typeof useMailProvider> }) {
@@ -72,7 +72,7 @@ function Webhook({ webhook }: { webhook: ReturnType<typeof useConnectionRow>['we
 /** Existing credential cards and connection actions, now inside their Agent Plugin row. */
 export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[] }) {
   const t = useT();
-  return <div className="package-connection-details">
+  return <div className="package-connection-details" data-agent-private="true">
     {props.plugin.cardRows.map(renderCard)}
     {!props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
     <ul>{props.rows.map(renderConnection)}</ul>
@@ -105,25 +105,21 @@ function CardAction({ row }: { row: PluginCardRow }) {
       {row.card && <ApprovalCard key={row.card.cardId} card={row.card} api={row.api} runtime={row.runtime} sample={false} />}
     </div>;
     case 'oauth-client': return <><form onSubmit={row.saveClient} data-private="true" data-agent-private="true">
-      {row.fields.map(renderField)}<div className="integration-actions"><button type="submit" disabled={row.busy}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy} data-action="integrations_oauth_client_clear">{t('Clear client configuration')}</button></div>
+      <CredentialFields fields={row.fields} /><div className="integration-actions"><button type="submit" disabled={row.busy}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy} data-action="integrations_oauth_client_clear">{t('Clear client configuration')}</button></div>
     </form><AddonApproval operation={row.clear} /></>;
     case 'api-key': case 'app-credentials': return <form onSubmit={row.submitConnection} data-private="true" data-agent-private="true">
-      {row.fields.map(renderField)}<button type="submit" className="primary-button" disabled={row.busy}>{t('Save token')}</button>
+      <CredentialFields fields={row.fields} /><button type="submit" className="primary-button" disabled={row.busy}>{t('Save token')}</button>
     </form>;
     case 'plugin-secret': return <PluginSecretForm {...row} />;
     default: return <p>{t('Setup unavailable on this server.')}</p>;
   }
-}
-/** Hooks prepare uncontrolled inputs; credential fields stay private, declared settings are public. */
-function renderField(field: PluginCardRow['fields'][number] & { defaultValue?: string; nonSecret?: boolean }) {
-  return <CredentialField key={field.id + (field.defaultValue ?? '')} field={field} />;
 }
 /** Only declared plugin-secret cards mount a secret status reader. */
 function PluginSecretForm(props: PluginCardRow) {
   const t = useT();
   const field = usePluginSecret({ ...props, card: props.credential });
   return <div><p role="status">{field.status}</p>
-    <form onSubmit={field.submit} data-private="true" data-agent-private="true">{field.fields.map(renderField)}
+    <form onSubmit={field.submit} data-private="true" data-agent-private="true"><CredentialFields fields={field.fields} />
       <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy}>{t('Save secret')}</button><button type="button" onClick={field.clear} disabled={field.busy} data-action="integrations_plugin_secret_clear">{t('Clear secret')}</button><button type="button" onClick={field.refresh} disabled={field.busy}>{t('Refresh secret status')}</button></div>
     </form>
     <AddonApproval operation={field.operation} />

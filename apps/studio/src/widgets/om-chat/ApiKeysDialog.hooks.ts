@@ -1,19 +1,18 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FocusEvent, FormEvent, KeyboardEvent } from 'react';
 import { MIN_PLAUSIBLE_API_KEY_LENGTH } from '@jini-ai/ui';
+import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import type { CredentialCard } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { cardFields, readCardForm } from '../../shared/integrations/credential-form.js';
-import { useModalDialog } from '../../shared/ui/index.js';
-import { compareRows, matchesKeyPattern, readKeysCatalog, refreshKeyStatus, saveKey } from './api-keys.rules.js';
+import { compareRows, readKeysCatalog, refreshKeyStatus, saveKey } from './api-keys.rules.js';
 import type { KeyCard, KeysApi, KeysRow } from './api-keys.rules.js';
 
 export type UpdateKey = (row: KeyCard) => void;
 export type KeysHost = { api: StudioApiPort; runtime: StudioRuntime };
 
 export function useApiKeysDialog(required: KeysHost & { close(): void }) {
-  const modal = useModalDialog({ open: true, close: required.close });
-  const titleId = useId();
+  const modal = useNativeDialog({ open: true, title: '', onClose: required.close, className: 'om-keys-dialog', agentHandle: false });
   const [catalog, setCatalog] = useState<{ rows: KeysRow[]; message: string }>({ rows: [], message: 'Loading API keys…' });
   useEffect(() => {
     const active = required.runtime.abort();
@@ -38,7 +37,7 @@ export function useApiKeysDialog(required: KeysHost & { close(): void }) {
     ...current, rows: current.rows.map(row => row.plugin.id === updated.card.pluginId
       ? { ...row, cards: row.cards.map(item => item.card.target === updated.card.target ? updated : item) } : row).sort(compareRows),
   }));
-  return { ...modal, titleId, keyDown, update, ...catalog };
+  return { ...modal, keyDown, update, ...catalog };
 }
 
 export function useKeyForm(required: KeysHost & { addons: KeysApi; row: KeyCard; update: UpdateKey }) {
@@ -51,9 +50,9 @@ export function useKeyForm(required: KeysHost & { addons: KeysApi; row: KeyCard;
     event.preventDefault();
     if (active.current) return;
     const { card } = required.row;
-    const { values } = readCardForm({ event, card });
+    const { values, valid } = readCardForm({ event, card });
     setWarning(false);
-    if (!matchesKeyPattern({ pattern: card.tokenPattern, token: values.token })) {
+    if (!valid) {
       setOutcome({ ok: false, message: 'The key does not match the required format.' }); return;
     }
     const controller = required.runtime.abort();
@@ -74,16 +73,6 @@ export function useKeyForm(required: KeysHost & { addons: KeysApi; row: KeyCard;
     const length = event.currentTarget.value.trim().length;
     setWarning(length > 0 && length < MIN_PLAUSIBLE_API_KEY_LENGTH);
   };
-  return { ...keyFields({ card: required.row.card, busy }), submit, busy, outcome, warning, checkFormat };
+  return { fields: cardFields({ card: required.row.card, busy, prefix: 'api-keys-' }), submit, busy, outcome, warning, checkFormat };
 }
 
-function keyFields(required: { card: CredentialCard; busy: boolean }) {
-  return { fields: cardFields(required).map(field => ({ ...field, id: 'api-keys-' + field.id })) };
-}
-
-export function useOAuthClientForm(required: { card: CredentialCard; busy: boolean; saveClient(input: { client: unknown }): void }) {
-  const submit = (event: FormEvent<HTMLFormElement>): void => {
-    required.saveClient({ client: readCardForm({ event, card: required.card }).values });
-  };
-  return { submit, ...keyFields(required) };
-}

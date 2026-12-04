@@ -146,7 +146,7 @@ it('selects server effort with the keyboard and closes its listbox before the do
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
     const reasoning = screen.getByRole('combobox', { name: 'Server model reasoning' });
     await user.click(reasoning);
-    await screen.findByRole('listbox');
+    expect((await screen.findByRole('listbox')).closest('#om-chat')).toBeNull();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(document.activeElement).toBe(reasoning);

@@ -1,6 +1,8 @@
 /** Secure Electron adapter; the real Electron module is loaded only by main.ts. */
 import type { BrowserWindow, BrowserWindowConstructorOptions, Rectangle, Screen, Session } from "electron";
 import { z } from "zod";
+import { isSameOrigin } from "@jini-ai/desktop-host/electron/navigation-policy";
+import { boundsOnScreen } from "@jini-ai/desktop-host/electron/usability";
 import type { Outcome } from "@open-marketing/contracts";
 import type { ElectronHostPort } from "./ports.js";
 
@@ -47,19 +49,6 @@ export function initialWindowBounds(required: { workArea: Rectangle }): Rectangl
  return centeredWindowBounds({ workArea: required.workArea, bounds: { width: 1360, height: 900 } });
 }
 
-/** Preserve visible windows, including negative coordinates and partial overlap.
- * Both window bounds and work areas must use Electron DIP coordinates.
- * @returns Whether at least one display has positive-area overlap; edge contact is off-screen.
- * @example intersectsWorkArea({ bounds: windowBounds, workAreas: displays.map(display => display.workArea) });
- * @complexity O(d) time for d displays, O(1) extra space; no effects.
- */
-export function intersectsWorkArea(required: { bounds: Rectangle; workAreas: readonly Rectangle[] }): boolean {
- const bounds = required.bounds;
- return required.workAreas.some(area =>
-  Math.max(bounds.x, area.x) < Math.min(bounds.x + bounds.width, area.x + area.width) &&
-  Math.max(bounds.y, area.y) < Math.min(bounds.y + bounds.height, area.y + area.height));
-}
-
 /** Center existing DIP dimensions, capped to the destination work area. No effects.
  * @returns Complete centered bounds in DIP coordinates.
  * @example centeredWindowBounds({ bounds: { width: 800, height: 600 }, workArea });
@@ -77,17 +66,17 @@ export function centeredWindowBounds(required: { workArea: Rectangle; bounds: Pi
  */
 function ensureWindowVisible(required: { window: BrowserWindow; screen: ElectronEffects["screen"] }): void {
  const bounds = required.window.getBounds();
- const workAreas = required.screen.getAllDisplays().map(display => display.workArea);
- if (intersectsWorkArea({ bounds, workAreas })) return;
+ const displays = required.screen.getAllDisplays().map(display => ({ bounds: display.workArea }));
+ if (boundsOnScreen({ bounds, displays }, { minOnscreenPx: 1 })) return;
  const workArea = required.screen.getDisplayNearestPoint(required.screen.getCursorScreenPoint()).workArea;
  required.window.setBounds(centeredWindowBounds({ bounds, workArea }));
 }
 
 /** Reject malformed URLs, credentials, and lookalike hosts before Electron uses them. */
 function sameOrigin(required: { url: string; origin: string }): boolean {
- if (!URL.canParse(required.url)) return false;
+ if (!isSameOrigin({ candidate: required.url, reference: required.origin })) return false;
  const url = new URL(required.url);
- return url.origin === required.origin && !url.username && !url.password;
+ return !url.username && !url.password;
 }
 
 /** Session policy precedes any network traffic. Foreign callback ABIs stay in this adapter.
@@ -115,12 +104,11 @@ function secureSession(required: { session: Session; origin: string; devServer?:
 function secureWindow(required: { window: BrowserWindow; origin: string }): void {
  const contents = required.window.webContents;
  contents.setWindowOpenHandler(() => ({ action: "deny" }));
- // Electron's will-navigate/will-redirect ABI uses (event, url).
- const guard = ({ event, url }: { event: { preventDefault(): void }; url: string }) => {
-  if (!sameOrigin({ url, origin: required.origin })) event.preventDefault();
+ const guard = (event: { url: string; preventDefault(): void }) => {
+  if (!sameOrigin({ url: event.url, origin: required.origin })) event.preventDefault();
  };
- contents.on("will-navigate", (event, url) => guard({ event, url }));
- contents.on("will-redirect", (event, url) => guard({ event, url }));
+ contents.on("will-navigate", guard);
+ contents.on("will-redirect", guard);
  contents.on("will-frame-navigate", event => {
   if (!allowedUrl({ url: event.url, origin: required.origin })) event.preventDefault();
  });

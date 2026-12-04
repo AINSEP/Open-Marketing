@@ -1,4 +1,3 @@
-import { UiKitProvider } from "@jini-ai/ui/react-kit";
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
@@ -8,7 +7,6 @@ import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { useOperationReview, useShell } from "./Shell.hooks.js";
-import { createStudioUiKit } from "../../shared/ui/studio-ui-kit.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { Events } from "./Events.js";
 import { AppearancePicker } from "./AppearancePicker.js";
@@ -25,7 +23,7 @@ export function Shell(props: ShellProps) {
   const shell = useShell(props);
   const review = useOperationReview(props);
   useStudioTooltips();
-  return <UiKitProvider kit={createStudioUiKit({ doc: props.doc })}><div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
+  return <div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
     <TooltipLayer />
     <a className="skip-link" href="#workspace-canvas">{t('Skip to workspace canvas')}</a>
     <Sidebar shell={shell} />
@@ -42,12 +40,12 @@ export function Shell(props: ShellProps) {
         {shell.addonTarget ? <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={props.api} runtime={props.runtime} reconnectVersion={props.reconnectVersion} /> : shell.marketplaceTarget || ["measure", "settings", "activity", "appearance", "browser"].includes(shell.target) ? null : shell.snapshot && shell.canvasTarget ? <WorkspaceCanvas target={shell.canvasTarget} watch={props.watch} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} /> : !shell.error && <p role="status">{t('Opening your workspace…')}</p>}
       </div>
     </main>
-    <OMChatPane watch={props.watch} doc={props.doc} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
-    <dialog className="operation-review" ref={review.dialog.ref} onCancel={review.dialog.cancel} aria-labelledby={review.titleId}>
-      {review.card && <ApprovalCard key={review.card.cardId} titleId={review.titleId} card={review.card} api={props.api} runtime={props.runtime} sample={false} />}
+    <OMChatPane watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} />
+    <dialog {...review.dialog.props}>
+      {review.card && <ApprovalCard key={review.card.cardId} titleId={review.dialog.titleId} card={review.card} api={props.api} runtime={props.runtime} sample={false} />}
       {review.browser && <BrowserStopButton stop={review.stop} disabled={review.stopping} />}
     </dialog>
-  </div></UiKitProvider>;
+  </div>;
 }
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
 function Sidebar(props: { shell: ReturnType<typeof useShell> }) {

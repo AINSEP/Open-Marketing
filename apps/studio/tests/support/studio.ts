@@ -1,6 +1,6 @@
 import { ChatSurfacesProvider } from "@jini-ai/chat/react";
 import { UiKitProvider } from "@jini-ai/ui/react-kit";
-import { fakeUiKit } from "@jini-ai/ui/react/testing";
+import { KitProvider } from "@jini-ai/ui-kit/react";
 import { createElement } from "react";
 import type { PropsWithChildren } from "react";
 import { chatSurfaces } from "../../src/widgets/om-chat/OMChatPane.js";
@@ -10,6 +10,7 @@ import { createChatSession } from "../../src/features/chat-run/index.js";
 import { createNavigationController } from "../../src/features/navigate/index.js";
 import type { BrowserRoutePort } from "../../src/features/navigate/index.js";
 import { browserRoutes } from "../../src/composition/adapters/browser.js";
+import { studioUiKit } from "../../src/composition/index.js";
 import { testRuntime } from "./runtime.js";
 
 /** Mirrors the production composition while retaining host effects for assertions. */
@@ -34,8 +35,13 @@ function startAtWorkspace(): () => void {
 
 /** Isolated widget and hook tests have their own React root. */
 export function TestChatProviders({ children }: PropsWithChildren) {
-  return createElement(UiKitProvider, { kit: fakeUiKit,
+  return createElement(TestStudioUi, {
     children: createElement(ChatSurfacesProvider, { surfaces: chatSurfaces, children }) });
+}
+
+export function TestStudioUi({ children }: PropsWithChildren) {
+  return createElement(KitProvider, { overlayContainer: document.body,
+    children: createElement(UiKitProvider, { kit: studioUiKit, children }) });
 }
 
 /** Model the native focus stack in jsdom for nested modal assertions. */

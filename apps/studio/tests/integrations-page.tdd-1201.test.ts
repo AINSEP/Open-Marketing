@@ -122,7 +122,8 @@ it('keeps the token form private without advertising a stale catalog action', as
   expect(reveal.parentElement).toBe(token.parentElement);
   await user.click(reveal);
   expect(token.type).toBe('text');
-  expect(token.getAttribute('data-agent-private')).toBe('true');
+  expect(token.hasAttribute('data-agent-private')).toBe(true);
+  expect(reveal.hasAttribute('data-agent-private')).toBe(true);
   expect(JSON.stringify(await driver.findElements({}))).not.toContain('new-fixture-token');
   await user.click(save);
   const outcome = await screen.findByText('Credentials saved on the server. Vendor access is unverified.');

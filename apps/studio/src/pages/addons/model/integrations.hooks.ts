@@ -5,7 +5,7 @@ import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js'
 import { setConversionSettingsSchema, conversionSettingsStatusSchema, connectIntegrationTokenSchema, pluginSecretSaveSchema, pluginSecretStatusSchema,
   mailProviderSelectionSchema, integrationSummarySchema } from '@open-marketing/contracts';
 import { usePluginOAuth } from '../../../shared/api/plugin-oauth.hooks.js';
-import { cardFields, connectionPlaintext, readCardForm } from '../../../shared/integrations/credential-form.js';
+import { cardFields, connectionPlaintext, readCardForm, resetCredentialForm, submitOAuthClient } from '../../../shared/integrations/credential-form.js';
 import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, IntegrationSummary, MailProviderSettings, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { addonName } from './presentation.rules.js';
@@ -137,7 +137,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
     const plaintext = connectionPlaintext({ card: input.card, values: form.values });
     const request = connectIntegrationTokenSchema.safeParse({ pluginId: input.pluginId, connectionId: form.connectionId || required.runtime.ids.next({}), plaintext });
     setError(''); setNotice('');
-    if (!request.success) { setError('Enter valid credentials and whole-number integer fields.'); return; }
+    if (!form.valid || !request.success) { setError('Enter valid credentials and whole-number integer fields.'); return; }
     if (!required.api.addons) { setError('Integrations are unavailable on this server.'); return; }
     lock.current = true; setBusy(true);
     try {
@@ -190,8 +190,10 @@ export interface OAuthVendorProps extends IntegrationsPageProps {
 export function useOAuthVendor(required: OAuthVendorProps) {
   const t = useT();
   const flow = usePluginOAuth({ ...required, deferStatus: required.hasCredentialCards !== undefined });
-  const saveClientFor = (input: { card: CredentialCard }) => (event: FormEvent<HTMLFormElement>): void => { flow.saveClient({ client: readCardForm({ event, card: input.card }).values }); };
-  const clearClient = (event: MouseEvent<HTMLButtonElement>): void => { event.currentTarget.form?.reset(); flow.clearClient(); };
+  const clearClient = (event: MouseEvent<HTMLButtonElement>): void => {
+    resetCredentialForm({ form: event.currentTarget.form });
+    flow.clearClient();
+  };
   const [expanded, setExpanded] = useState(false);
   const connect = (): void => {
     if (!expanded && required.hasCredentialCards !== undefined) flow.refresh();
@@ -199,7 +201,7 @@ export function useOAuthVendor(required: OAuthVendorProps) {
   };
   return { busy: flow.busy, expanded, connect, offersConnection: (required.hasCredentialCards ?? flow.cards.length > 0) || flow.error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice: t(flow.notice), error: t(flow.error), connectionStatus: t(vendorStatus({ connections: required.connections, pluginId: required.pluginId })),
     cardRows: flow.cards.map(credential => ({ ...required, ...flow, credential, busy: flow.busy || required.busy,
-      saveClient: saveClientFor({ card: credential }), clearClient,
+      saveClient: submitOAuthClient({ card: credential, saveClient: flow.saveClient }), clearClient,
       submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: flow.busy || required.busy }),
     })),
   };
@@ -236,11 +238,13 @@ export function usePluginSecret(required: IntegrationsPageProps & { pluginId: st
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({}); return () => active.abort(); }, [required.api, required.runtime, required.pluginId]);
   const submit = (event: FormEvent<HTMLFormElement>): void => {
-    const request = pluginSecretSaveSchema.safeParse({ pluginId: required.pluginId, values: readCardForm({ event, card: required.card }).values });
-    if (!request.success || !Object.keys(request.data.values).length) { setStatus('Enter valid secret fields.'); return; }
+    const { valid, values } = readCardForm({ event, card: required.card });
+    const request = pluginSecretSaveSchema.safeParse({ pluginId: required.pluginId, values });
+    if (!valid || !request.success || !Object.keys(request.data.values).length) { setStatus('Enter valid secret fields.'); return; }
     void perform({ request: request.data });
   };
-  const clear = async (): Promise<void> => {
+  const clear = async (event: MouseEvent<HTMLButtonElement>): Promise<void> => {
+    resetCredentialForm({ form: event.currentTarget.form });
     const result = await operation.run({ name: 'integrations_plugin_secret_clear', input: { pluginId: required.pluginId }, schema: pluginSecretStatusSchema });
     if (result.ok) await perform({});
     else if (!controller.current?.signal.aborted) setStatus('Save unconfirmed. Refresh before resubmitting.');
