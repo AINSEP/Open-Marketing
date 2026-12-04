@@ -20,8 +20,8 @@
   height:56px;
   border-radius:var(--jini-radius-circle);
   background:var(--jini-accent);
-  border:1px solid var(--jini-accent-strong);
-  color:var(--jini-accent-ink);
+  border:0;
+  color:var(--om-accent-icon-ink);
   box-shadow:var(--jini-shadow-lg);
   padding:0
 }
