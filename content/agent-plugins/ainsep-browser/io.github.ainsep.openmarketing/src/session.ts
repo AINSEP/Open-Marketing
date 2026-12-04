@@ -75,10 +75,10 @@ export function createAinsepSession(required: { openChannel: AinsepChannelPort; 
   }
 
   async function call(input: { name: string; args: Record<string, unknown> }, options?: CallOptions): Promise<AinsepReply> {
-    const pending = current ??= connect();
-    const live = await pending;
+    const connecting = current ??= connect();
+    const live = await connecting;
     if (typeof live === "string") {
-      if (current === pending) current = undefined;
+      if (current === connecting) current = undefined;
       return { ok: false, kind: "unavailable", message: live };
     }
     live.sent.id = undefined;
