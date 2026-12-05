@@ -1,4 +1,4 @@
-import { OM_LOCALES, type Locale } from '@open-marketing/contracts';
+import type { Locale } from '@open-marketing/contracts';
 
 const copy = {
   en: ['Playground', 'Explore your marketing data with charts and tables.', 'Playground canvas', 'Ask the assistant to draw a chart or table. It will appear here.', 'Remove from canvas'],
@@ -25,5 +25,5 @@ const copy = {
   bn: ['পরীক্ষার ক্ষেত্র', 'চার্ট ও টেবিলে আপনার মার্কেটিং ডেটা দেখুন।', 'পরীক্ষার ক্ষেত্রের ক্যানভাস', 'সহকারীকে একটি চার্ট বা টেবিল আঁকতে বলুন। ফলাফল এখানে দেখা যাবে।', 'ক্যানভাস থেকে সরান'],
 } satisfies Record<Locale, readonly [string, string, string, string, string]>;
 
-export const playgroundI18n = Object.fromEntries(OM_LOCALES.map(({ code }) =>
-  [code, Object.fromEntries(copy.en.map((key, index) => [key, copy[code][index]]))]));
+export const playgroundI18n = Object.fromEntries(Object.entries(copy).map(([code, labels]) =>
+  [code, Object.fromEntries(copy.en.map((key, index) => [key, labels[index]]))]));

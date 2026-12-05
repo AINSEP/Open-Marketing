@@ -27,6 +27,11 @@ const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min
 const renderUiToolName = 'assistant_render_ui';
 export const assistantUiToolNames = [searchComponentsTool.name, describeComponentTool.name, renderUiToolName];
 
+/** The built-in drawing tools never require plugin or vendor discovery. */
+export function targetsAssistantUi({ name, names }: { name?: string; names?: readonly string[] }): boolean {
+    return name ? assistantUiToolNames.includes(name) : names?.every(item => assistantUiToolNames.includes(item)) === true;
+}
+
 /** Headless catalog shares the published wire/props schemas with A2uiSurfaceCard, no React import.
  * @complexity O(c), fixed published catalog size; no global registry is created or modified.
  */

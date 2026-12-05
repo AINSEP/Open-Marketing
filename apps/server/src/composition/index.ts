@@ -1,4 +1,5 @@
 import { browserToolDefinitions, isBrowserControl } from '../browser-tools.js';
+import { buildUiToolDefinitions, targetsAssistantUi } from '../ui-tools.js';
 import { browserCredentialTool } from '../browser-credential-tool.js';
 import { createEgressLane } from './egress-lane.js';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
@@ -442,6 +443,8 @@ export async function bootServer(required: {
             invoke: input => runOmSiteGuide({ ...input, catalog: siteGuideCatalog, tools: resources.tools!, ids: required.ids, definitions, authorize }, { signal: input.signal }),
         };
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
+                if (targetsAssistantUi(input))
+                    return { ok: true, value: buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }) };
                 // Saved results require only persisted reporting data, even while discovery is in flight.
                 if (input.name === savedResultsToolName) return { ok: true, value: [savedResultsDefinition({ reporting })] };
                 // Stop stays available while plugin and federation discovery are in flight.

@@ -1,11 +1,12 @@
 import { useT } from '@jini-ai/ui';
+import type { RefCallback } from 'react';
 import { setPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
 import './playground.css';
 
 /** The callback ref mirrors Tovu's attach/detach lifecycle. Only the dock draws into this node. */
-function registerCanvas(node: HTMLDivElement | null): void {
+const registerCanvas: RefCallback<HTMLDivElement> = node => {
   setPlaygroundRenderTarget({ node });
-}
+};
 
 export function Playground() {
   const t = useT();

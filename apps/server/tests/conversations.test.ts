@@ -270,8 +270,10 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
     { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }, { type: 'message_stop' }];
    return new Response(frames.map(data => 'event: ' + data.type + '\ndata: ' + JSON.stringify(data) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
   } };
+ const io = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
+ const loadPluginModule = vi.fn(io.agentPlugins!.loadModule);
  const boot = await bootServer({ env: { OM_STATE_ROOT: stateRoot }, clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe() {} },
-  io: { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), modelUpstream: upstream } });
+  io: { ...io, agentPlugins: { ...io.agentPlugins!, loadModule: loadPluginModule }, modelUpstream: upstream } });
  try {
   const server = value({ result: boot }); const origin = new URL(server.studioUrl).origin;
   const owner = value({ result: await readLocalOwner({ fs, stateRoot }) });
@@ -282,6 +284,7 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
   }
   await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: 'anthropic', connectionId: 'fixture-key', plaintext: 'sealed-fixture-key' } });
   await post({ path: '/api/assistant/settings', body: { mode: 'model', model: 'claude-sonnet-5-5', connectionId: 'fixture-key' } });
+  loadPluginModule.mockClear();
   const receipt = await post({ path: '/api/runs', body: { prompt: 'fixture prompt' } });
   let page: { ok: boolean; value: { status: string; events: RunEvent[] } } | undefined;
   for (let count = 0; count < 100; count++) {
@@ -292,6 +295,8 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
   expect(page?.value.status).toBe('completed');
   expect(page?.value.events.map(item => item.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
   expect(upstreamRequests).toHaveLength(1);
+  expect(loadPluginModule).not.toHaveBeenCalled();
+  expect(JSON.parse(upstreamRequests[0].body).tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'assistant_render_ui' })]));
   expect(upstreamRequests[0].url).toBe('https://api.anthropic.com/v1/messages');
   expect(upstreamRequests[0].headers['x-api-key']).toBe('sealed-fixture-key');
   expect(JSON.parse(upstreamRequests[0].body).model).toBe('claude-sonnet-5-5');
