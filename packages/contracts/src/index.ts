@@ -49,6 +49,7 @@ export { addonPackageMaxBytes, addonZipExtension, chatAttachmentsSchema, chatDoc
 export type { MediaItem, MediaPage, MediaDetails } from './api/index.js';
 export { assistantUsageSchema, assistantProviderSchema, modelProtocolSchema } from './api/index.js';
 export type { AssistantProvider, AssistantUsage, ModelProtocol } from './api/index.js';
+export { cliSessionRefSchema, cliSessionSchema, type CliSession } from './api/index.js';
 export { modelProviderSchema } from './addons/index.js';
 export type { ModelProvider } from './addons/index.js';
 export { metricGrainSchema, metricValuesSchema, metricMappingSchema, metricBatchSchema, ratioResultSchema, deriveMetricRatios, decimalToMicros } from './metrics/index.js';

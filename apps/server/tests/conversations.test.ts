@@ -573,6 +573,37 @@ it('durable CLI acceptance stores the exact selection and restrictions in settin
  } finally { f.close(); }
 });
 
+it.each(['same', 'model', 'runtime', 'other-chat'] as const)('only exposes a native receipt to the scoped next compatible turn (%s)', async scenario => {
+ const inventory = cliInventoryFixture();
+ const alternativeModel = { id: 'offline-codex-alternative', label: 'Other Offline Codex' };
+ inventory.runtimes[0].models.push(alternativeModel);
+ inventory.runtimes.push({ ...inventory.runtimes[0], runtimeId: 'claude', name: 'Claude Code', transport: 'claude-mcp-json' });
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => ({ ok: true, value: inventory }) });
+ const selection: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', connectionId: null };
+ const cliSession = { sessionRef: 'private-native-thread', systemDigest: 'a'.repeat(64), screenDigest: 'b'.repeat(64), sessionKey: 'c'.repeat(64) };
+ const launch: Parameters<typeof f.runs.start>[0]['launch'] = async input => ({ ok: true, value: { ...input, status: 'pending' } });
+ try {
+  value({ result: await f.conversations.setSettings({ context, settings: selection }) });
+  const first = value({ result: await f.runs.start({ context, prompt: 'First turn', launch }) });
+  const ended = { ...event({ runId: first.runId, sequence: 2, kind: 'ended' }), payload: { cliSession } };
+  value({ result: await f.runs.record({ context, event: event({ runId: first.runId, sequence: 1, kind: 'delta', text: 'First reply' }) }) });
+  value({ result: await f.runs.record({ context, event: ended }) });
+  const ownerEvents = value({ result: await f.runs.events({ context, runId: first.runId, after: 0 }) });
+  expect(ownerEvents.events.at(-1)?.payload).toEqual({});
+  const settings = scenario === 'model' ? { ...selection, model: alternativeModel.id }
+   : scenario === 'runtime' ? { ...selection, provider: 'anthropic', runtimeId: 'claude' } : selection;
+  value({ result: await f.conversations.setSettings({ context, settings }) });
+  const next = value({ result: await f.runs.start({ context, prompt: 'Next turn', launch,
+   conversationId: scenario === 'other-chat' ? undefined : first.conversationId }) });
+  const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'g', agentInstanceId: 'a', runId: next.runId, conversationId: next.conversationId!,
+   scope: context.scope, capabilities: ['cli', 'context'], expiresAt: 99999, revoked: false, authenticationEpoch: 1 };
+  const snapshot = value({ result: await f.runs.context({ grant }) });
+  expect(snapshot).toMatchObject({ settings });
+  if (scenario === 'same') expect(snapshot).toMatchObject({ cliSession });
+  else expect(snapshot).not.toHaveProperty('cliSession');
+ } finally { f.close(); }
+});
+
 it('defaults the owner’s browser on, freezes it at acceptance and keeps an opt-out across runtime switches', async () => {
  const inventory = cliInventoryFixture();
  const claude = { ...inventory.runtimes[0], runtimeId: 'claude', name: 'Claude Code', transport: 'claude-mcp-json' as const, supportsNativeBrowserExtension: true };

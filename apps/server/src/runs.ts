@@ -11,6 +11,7 @@ import { addonZipExtension, chatAttachmentSchema, chatAttachmentsSchema, chatIma
 import type { ChatAttachmentRef, AssistantContext, CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
+import { conversationCliSessions, publicAssistantEvent } from './conversation-cli-sessions.js';
 import { localFailure } from './composition/local-auth.js';
 import type { OwnerRunPort } from './ports.js';
 import { runDeadlineMs } from './run-limits.js';
@@ -56,7 +57,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
   if (bytes > 196608) break;
   const parsed = parseBoundary({ schema: runEventSchema, input: JSON.parse(row.event_json) });
   if (!parsed.ok) return parsed;
-  events.push(parsed.value);
+  events.push(publicAssistantEvent({ event: parsed.value }));
  }
  // A terminal DB row may still have multiple cursor pages waiting to be read.
  const tail = events.at(-1);
@@ -72,6 +73,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  */
 export function createAssistantRuns(required: Dependencies): AssistantRuns & { hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
+ const cliSessions = conversationCliSessions(required);
  return {
   start: input => boundary({ context: input.context, operation: 'assistant.run.accept', work: () => startAssistantRun({ deps: required, ...input }) }),
   record: input => boundary({ ...input, operation: 'assistant.event.persist', work: () => persistEvent({ deps: required, ...input }) }),
@@ -85,11 +87,12 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { h
    const context = grantContext(input);
    return boundary({ context, operation: 'assistant.context.read', work: async () => {
     const row = await ownedRun({ deps: required, context, runId: input.grant.runId });
-    if (!row || !runReadable({ deps: required, grant: input.grant, row })) return localFailure({ code: 'forbidden', message: 'Run context unavailable' });
+    if (!row || row.conversation_id !== input.grant.conversationId || !runReadable({ deps: required, grant: input.grant, row })) return localFailure({ code: 'forbidden', message: 'Run context unavailable' });
     const parsed = parseBoundary({ schema: assistantContextSchema, input: JSON.parse(row.settings_json) });
     if (!parsed.ok) return localFailure({ message: 'Run context unavailable' });
     if (parsed.value.settings.mode === 'sandbox') return { ok: true, value: { mode: 'local-sandbox' as const } };
-    return resolveRunImages({ deps: required, context, frozen: parsed.value });
+    const cliSession = await cliSessions.read({ context, frozen: parsed.value, conversationId: row.conversation_id, messageId: row.message_id });
+    return resolveRunImages({ deps: required, context, frozen: cliSession ? { ...parsed.value, cliSession } : parsed.value });
    } });
   },
   document(input) {

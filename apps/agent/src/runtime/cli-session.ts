@@ -1,0 +1,77 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { cliSessionRefSchema, decimalToMicros } from '@open-marketing/contracts';
+import type { AssistantContext, CliLaunch, CliSession, ToolDescriptor } from '@open-marketing/contracts';
+import type { nativeBrowserOptions } from './cli-browser.js';
+
+export function nativePrompt(required: { system: string; screen: string; userTurn: string; attachments: string; messages: AssistantContext['messages']; resume?: CliSession }) {
+ const { system, screen, userTurn, attachments, messages, resume } = required;
+ const identity = { systemDigest: digest({ value: system }), screenDigest: digest({ value: screen }) };
+ const instructions = system && identity.systemDigest !== resume?.systemDigest ? [system] : [];
+ const history = resume ? [] : messages.map(message => message.role + ': ' + message.text);
+ const screenUpdate = identity.screenDigest === resume?.screenDigest ? '' : screen || (resume ? '\n\nStudio screen context is no longer available for this turn.' : '');
+ return { ...identity, prompt: [...instructions, ...history, 'user: ' + userTurn + screenUpdate + attachments].join('\n\n') };
+}
+
+function digest(required: { value: string }): string {
+ return createHash('sha256').update(required.value).digest('hex');
+}
+
+/** Bind the exact model and tool exposure, not the ephemeral bridge or conversational context. */
+export function nativeSessionKey(required: { context: AssistantContext; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>;
+ conversationId: string; excludedPlugins: readonly string[]; tools: readonly ToolDescriptor[] }): string {
+ const { launch, browser, conversationId, context, excludedPlugins, tools } = required;
+ const { provider, runtimeId, model, effort } = context.settings;
+ const policy = [launch.permissionMode, launch.nativeToolAccess, launch.cliParity, launch.nativeCapabilities, launch.settingSources, browser];
+ return digest({ value: JSON.stringify([conversationId, provider, runtimeId, model, effort === 'default' ? undefined : effort,
+  policy, [...excludedPlugins].sort(), tools.toSorted((a, b) => a.name.localeCompare(b.name))]) });
+}
+
+const usd = z.number().finite().min(0).max(Number.MAX_SAFE_INTEGER / 1e6).optional().catch(undefined);
+const nativeUsageSchema = z.object({ type: z.literal('usage'),
+ usage: z.object({ input_tokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), output_tokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }).optional(),
+ costUsd: usd, cumulativeCostUsd: usd, costSessionId: cliSessionRefSchema.optional().catch(undefined),
+});
+type NativeUsage = z.infer<typeof nativeUsageSchema>;
+
+function micros(required: { usd?: number }): string | undefined {
+ if (required.usd === undefined) return;
+ const result = decimalToMicros({ value: String(required.usd), rounding: 'half_even' });
+ if (result.ok) return result.value;
+}
+
+/** Jini reports run-local token snapshots, but some CLIs report dollars for the whole session. */
+export function nativeUsage(required: { snapshot?: NativeUsage; sessionRef?: string; resume?: CliSession }) {
+ const { snapshot, sessionRef, resume } = required;
+ if (!snapshot) return {};
+ const { input_tokens: inputTokens, output_tokens: outputTokens } = snapshot.usage ?? {};
+ const cumulativeCostUsdMicros = sessionRef && sessionRef === snapshot.costSessionId ? micros({ usd: snapshot.cumulativeCostUsd }) : undefined;
+ const costUsdMicros = micros({ usd: snapshot.costUsd }) ?? cumulativeTurnCost({ cumulativeCostUsdMicros, resume });
+ return { cumulativeCostUsdMicros, usage: { ...(inputTokens === undefined ? {} : { inputTokens }),
+  ...(outputTokens === undefined ? {} : { outputTokens }), ...(costUsdMicros === undefined ? {} : { costUsdMicros }) } };
+}
+
+function cumulativeTurnCost(required: { cumulativeCostUsdMicros?: string; resume?: CliSession }): string | undefined {
+ const { cumulativeCostUsdMicros, resume } = required;
+ if (!cumulativeCostUsdMicros || !resume) return cumulativeCostUsdMicros;
+ if (!resume.cumulativeCostUsdMicros) return;
+ const delta = BigInt(cumulativeCostUsdMicros) - BigInt(resume.cumulativeCostUsdMicros);
+ // Jini's chat projection treats a lower snapshot as a new counter epoch.
+ return delta < 0n ? cumulativeCostUsdMicros : String(delta);
+}
+
+/** Observe only the information needed for retry, billing and continuation. */
+export function nativeAttemptEvidence() {
+ let activity = false;
+ let output = false;
+ let sessionRef: string | undefined;
+ let snapshot: NativeUsage | undefined;
+ return {
+  observeTool() { activity = true; },
+  observeText(required: { text: string }) { activity ||= required.text.length > 0; output ||= required.text.trim().length > 0; },
+  observeToolResult() { output = true; },
+  observeUsage(required: { payload: unknown }) { snapshot = nativeUsageSchema.safeParse(required.payload).data ?? snapshot; },
+  observeEnd(required: { payload: unknown }) { sessionRef = z.object({ sessionRef: cliSessionRefSchema }).safeParse(required.payload).data?.sessionRef; },
+  read() { return { activity, output, sessionRef, snapshot }; },
+ };
+}

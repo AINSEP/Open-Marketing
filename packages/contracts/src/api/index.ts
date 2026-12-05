@@ -168,12 +168,17 @@ export const conversationSchema = z.strictObject({ conversation: conversationSum
 export type Conversation = z.infer<typeof conversationSchema>;
 export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: idSchema.optional() });
 export type ConversationRead = z.infer<typeof conversationReadSchema>;
+/** Internal native continuation receipt. Only the scoped agent context can read it back. */
+export const cliSessionRefSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/);
+export const cliSessionSchema = z.strictObject({ sessionRef: cliSessionRefSchema, sessionKey: digestSchema, systemDigest: digestSchema, screenDigest: digestSchema,
+ cumulativeCostUsdMicros: micros.optional() });
+export type CliSession = z.infer<typeof cliSessionSchema>;
 /** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
 export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
- locale: localeSchema.optional(), attachments: chatAttachmentsSchema.optional(),
+ locale: localeSchema.optional(), attachments: chatAttachmentsSchema.optional(), cliSession: cliSessionSchema.optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   data: z.string().min(4).max(4 * Math.ceil(chatImageMaxBytes / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(chatMaxImages).optional() })
- .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined })).length <= 131072, "Context exceeds 128 KiB");
+ .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= 131072, "Context exceeds 128 KiB");
 export type AssistantContext = z.infer<typeof assistantContextSchema>;
 
 /** Discovery data only; effects are classified and authority is rechecked by the server. */

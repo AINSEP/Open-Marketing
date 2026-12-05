@@ -3,7 +3,7 @@ import { addonZipExtension } from '@open-marketing/contracts';
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
-import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor } from '@open-marketing/contracts';
+import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
 import { replyLanguage } from './reply-language.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
@@ -19,7 +19,7 @@ interface ModelRun {
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
  run(required: { run: StartRunRequest; context: AssistantContext; documents?: readonly RunDocument[]; tools: readonly ToolDescriptor[]; signal: AbortSignal;
-  executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<void>;
+  executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<CliSession | void>;
 }
 interface ModelDependencies { clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
 
@@ -108,13 +108,12 @@ async function performTurn(required: { state: ModelRun; deps: ModelDependencies 
     const tools = toolDescriptorSchema.array().max(100).parse(discovery.value);
     state.tools = tools;
     const turn = { ...required, context: parsed.value, documents };
-    if (parsed.value.settings.mode === 'cli') await performCliTurn(turn);
-    else await performModelTurn(turn);
+    const cliSession = parsed.value.settings.mode === 'cli' ? await performCliTurn(turn) : await performModelTurn(turn);
     await state.publications;
     // Stop may land while the final delta is still publishing; it already owns the terminal slot.
     if (!active(required)) throw new Error('Model run interrupted');
     state.terminal = true;
-    append({ ...required, kind: 'ended', payload: { ...(state.usage ? { usage: state.usage } : {}) }, terminal: true });
+    append({ ...required, kind: 'ended', payload: { ...(state.usage ? { usage: state.usage } : {}), ...(cliSession ? { cliSession } : {}) }, terminal: true });
     await state.publications;
 }
 
@@ -144,11 +143,12 @@ function publishPlugins(required: { state: ModelRun; deps: ModelDependencies }):
 }
 
 type Turn = { state: ModelRun; deps: ModelDependencies; context: AssistantContext; documents?: readonly RunDocument[] };
-async function performCliTurn(required: Turn): Promise<void> {
+async function performCliTurn(required: Turn): Promise<CliSession | void> {
  if (!required.deps.cli) throw new Error('CLI adapter unavailable');
- await required.deps.cli.run({ run: required.state.request, context: required.context, documents: required.documents, tools: required.state.tools, signal: required.state.signal,
+ const session = await required.deps.cli.run({ run: required.state.request, context: required.context, documents: required.documents, tools: required.state.tools, signal: required.state.signal,
   executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, event: { type: 'text_delta', delta: input.text } }) });
  if (!active(required)) throw new Error('CLI run interrupted');
+ return session;
 }
 async function performModelTurn(required: Turn): Promise<void> {
  const { state, deps } = required;
