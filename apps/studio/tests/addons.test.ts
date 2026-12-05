@@ -315,11 +315,9 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   const host = testRuntime(); const api = createSampleStudioApi({ runtime: host.runtime });
   await installFixture({ api: api, input: upload });
   render(createElement(PluginsPage, { api, runtime: host.runtime }));
-  await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: false })).toBeDefined());
-  fireEvent.click(screen.getByRole('switch', { name: /^Enable /, checked: false }));
-  await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: true })).toBeDefined());
-  fireEvent.click(screen.getByRole('switch', { name: /^Enable /, checked: true }));
-  await waitFor(() => expect(screen.getByRole('switch', { name: /^Enable /, checked: false })).toBeDefined());
+  fireEvent.click(await screen.findByRole('switch', { name: /^Enable /, checked: true }));
+  fireEvent.click(await screen.findByRole('switch', { name: /^Enable /, checked: false }));
+  await screen.findByRole('switch', { name: /^Enable /, checked: true });
   const uninstall = vi.fn(api.tool!);
   api.tool = uninstall;
   const confirm = vi.spyOn(window, 'confirm');
@@ -348,6 +346,8 @@ it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab
   const installed = await installFixture({ api: sample, input: { ...upload, kind } });
   if (!installed.ok) throw new Error('Missing fixture package');
   const { id, name } = installed.value;
+  expect(await addonCall({ api: sample, name: 'addons_set_enabled', input: { id, kind, enabled: false } }))
+    .toMatchObject({ ok: true, value: { enabled: false } });
   const list = vi.fn<NonNullable<StudioApiPort['addons']>['list']>(sample.addons!.list);
   const setEnabled = vi.fn(sample.tool!);
   const api = { ...sample, tool: setEnabled, addons: { ...sample.addons!, list } };
@@ -403,17 +403,17 @@ it('reports enabled status from the returned add-on installation', async () => {
     await waitFor(() => expect((screen.getByLabelText('Upload ZIP') as HTMLInputElement).disabled).toBe(false));
     fireEvent.change(screen.getByLabelText('Upload ZIP'), { target: { files: [zip] } });
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
-    await screen.findByText('Installed disabled. Enable when you want to use it.');
+    await screen.findByText('Installed and enabled.');
     const added = await install.mock.results[0]?.value;
     if (!added?.ok || added.value.status !== 'completed') throw new Error('Missing fixture package');
     const row = addonSummarySchema.parse(added.value.output);
-    const replay = await addonCall({ api, name: 'addons_set_enabled', input: { id: row.id, kind: 'plugin', enabled: true } });
-    if (!replay.ok) throw new Error('Could not enable fixture');
+    const replay = await addonCall({ api, name: 'addons_set_enabled', input: { id: row.id, kind: 'plugin', enabled: false } });
+    if (!replay.ok) throw new Error('Could not disable fixture');
     install.mockResolvedValueOnce(completedTool({ output: replay.value }));
     await waitFor(() => expect((screen.getByLabelText('Upload ZIP') as HTMLInputElement).disabled).toBe(false));
     fireEvent.change(screen.getByLabelText('Upload ZIP'), { target: { files: [zip] } });
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
-    await screen.findByText('Installed and enabled.');
+    await screen.findByText('Installed disabled. Enable when you want to use it.');
     expect(install.mock.calls[0]?.[0].call.input).toMatchObject({ kind: 'plugin', upload: { kind: 'attachmentRef', ref: { name: 'fixture.zip' } } });
   } finally { window.history.replaceState(null, '', href); }
 });
@@ -825,13 +825,13 @@ it('keeps the confirmed switch state after refusal and exposes pending state', a
   const requests: unknown[] = [];
   const api: StudioApiPort = { ...sample, tool(input) { requests.push(input.call.input); return pending.promise; } };
   render(createElement(PluginsPage, { api, runtime: host.runtime }));
-  const toggle = await screen.findByRole('switch', { checked: false }) as HTMLButtonElement;
+  const toggle = await screen.findByRole('switch', { checked: true }) as HTMLButtonElement;
   await waitFor(() => expect(toggle.disabled).toBe(false));
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-busy')).toBe('true'); expect(toggle.disabled).toBe(true);
   await act(async () => { pending.resolve({ ok: false, error: { code: 'conflict', message: 'Change could not be saved.', retryable: true } }); });
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Change could not be saved.');
-  expect(toggle.getAttribute('aria-checked')).toBe('false'); expect(requests).toHaveLength(1);
+  expect(toggle.getAttribute('aria-checked')).toBe('true'); expect(requests).toEqual([expect.objectContaining({ enabled: false })]);
 });
 
 it('opens a read-only package listing, selects binary files, closes and restores focus', async () => {

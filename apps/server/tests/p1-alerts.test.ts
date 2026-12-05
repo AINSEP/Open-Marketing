@@ -219,24 +219,23 @@ describe('B1 alert tools', () => {
             expect(value({ result: await f.confirmations.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
         } finally { f.close(); }
     });
-    it('acknowledges under the owner without a card and rejects an agent', async () => {
+    it.each([context, agent])('acknowledges as a scoped $principal.kind without a card', async actor => {
         const f = fixture({});
         const { alerts, tools } = toolFixture({ fixture: f });
         try {
             value({ result: await appendAlerts({ ...f, candidates: [{ kind: 'approval_waiting', cardId: 'waiting-card', dedupKey: 'waiting' }] }) });
             const before = value({ result: await alerts.list({ context, query: { limit: 1 } }) }).items[0]!;
-            expect(await alerts.acknowledge({ context: agent, noticeId: before.noticeId }))
+            const other = { ...actor, scope: { ...actor.scope, workspaceId: 'another-workspace' } };
+            expect(await alerts.acknowledge({ context: other, noticeId: before.noticeId }))
                 .toMatchObject({ ok: false, error: { code: 'forbidden' } });
             const call = { name: 'om_alerts_acknowledge', input: { noticeId: before.noticeId }, operationId: 'acknowledge' };
-            expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'agent-ack' } })).toMatchObject({ ok: false });
-            expect(value({ result: await alerts.list({ context, query: { limit: 1 } }) }).items[0]?.acknowledgement).toBeNull();
-            expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
-            expect(await tools.card({ context, operationId: call.operationId })).toEqual({ ok: true, value: null });
-            expect(value({ result: await tools.operation({ context, operationId: call.operationId }) }))
+            expect(await tools.dispatch({ context: actor, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(await tools.card({ context: actor, operationId: call.operationId })).toEqual({ ok: true, value: null });
+            expect(value({ result: await tools.operation({ context: actor, operationId: call.operationId }) }))
                 .toMatchObject({ status: 'completed', output: { status: 'acknowledged' } });
             const after = value({ result: await alerts.list({ context, query: { limit: 1 } }) }).items[0]!;
-            expect(after.acknowledgement).toEqual({ at: now, approver });
-            expect(value({ result: await tools.dispatch({ context, call: { ...call, operationId: 'acknowledge-again' } }) }).status).toBe('completed');
+            expect(after.acknowledgement).toEqual({ at: now, approver: actor.principal.kind === 'agent' ? actor.principal : approver });
+            expect(value({ result: await tools.dispatch({ context: actor, call: { ...call, operationId: 'acknowledge-again' } }) }).status).toBe('completed');
         } finally { await tools.dispose({}); f.close(); }
     });
 });

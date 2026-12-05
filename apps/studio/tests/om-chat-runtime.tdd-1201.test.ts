@@ -61,8 +61,8 @@ it('R01 normalizes preview effort locally while retaining confirmed connected se
   expect(host.saved()).toEqual(connected);
 });
 
-it('R02 automatically selects the first available restricted CLI in idle sandbox', async () => {
-  const host = await fixture({ settings: sandbox, runtimes: [restricted, offline, codex] });
+it('R02 automatically selects the first usable CLI in idle sandbox', async () => {
+  const host = await fixture({ settings: sandbox, runtimes: [offline, codex] });
   const view = host.renderRuntime();
   await waitFor(() => expect(host.saved()).toEqual(local));
   expect(view.result.current.selection).toEqual(localSelection);
@@ -135,8 +135,8 @@ it('R04 lets the picker recover after a refused automatic CLI write', async () =
   expect(host.saved()).toEqual(local);
 });
 
-it('R05 keeps sandbox blocked when no restricted CLI is eligible', async () => {
-  const host = await fixture({ settings: sandbox, runtimes: [restricted, offline] });
+it('R05 keeps sandbox blocked when neither a usable CLI nor an API model is available', async () => {
+  const host = await fixture({ settings: sandbox, runtimes: [offline] });
   const { result } = host.renderRuntime();
   await act(async () => {});
   expect(result.current.ready).toBe(false);

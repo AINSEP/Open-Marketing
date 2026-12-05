@@ -137,7 +137,7 @@ it('binds a discovered account from an authenticated agent run without a card', 
         const ownerContext = { ...owner, scope: context.scope };
         expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { externalAccountId: '123' } } });
         expect(await tools.card({ context: ownerContext, operationId: call.operationId })).toEqual({ ok: true, value: null });
-        expect(await repo.find({ context: ownerContext, ...call.input, externalAccountId: '123' })).toMatchObject({ ok: true, value: { connectionId: 'connection' } });
+        expect(await repo.find({ context: ownerContext, pluginId: call.input.pluginId, externalAccountId: call.input.accountId })).toMatchObject({ ok: true, value: { connectionId: 'connection' } });
         expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'different-scope' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(repo.rememberConnection).toHaveBeenCalledOnce();
     } finally { await tools.dispose({}); await f.tools.dispose({}); }

@@ -197,7 +197,7 @@ function fileUpload(required: { path: string }) {
   return { upload: { kind: 'files' as const, files: [{ path: required.path, base64: 'YQ==' }] } };
 }
 
-it('A15 classifies nested upload manifests and installs each fixture disabled', async () => {
+it('A15 classifies nested upload manifests and installs each fixture enabled', async () => {
   const { addons, api } = fixture();
   const manifests = [
     ['charts/jini.plugin.json', 'plugin'], ['agent/plugin.json', 'agent-plugin'], ['skills/writer/SKILL.md', 'skill'],
@@ -205,7 +205,7 @@ it('A15 classifies nested upload manifests and installs each fixture disabled', 
   const rows: AddonSummary[] = [];
   for (const [index, [path, kind]] of manifests.entries()) {
     const id = 'test-' + (index + 1);
-    const row = { id, kind, name: 'Uploaded sample ' + kind, description: 'Preview fixture; no code executed', version: '1', revision: id, enabled: false } as const;
+    const row = { id, kind, name: 'Uploaded sample ' + kind, description: 'Preview fixture; no code executed', version: '1', revision: id, enabled: true } as const;
     expect(await installFixture({ api: api, input: fileUpload({ path }) })).toEqual({ ok: true, value: row });
     rows.push(row);
   }
@@ -216,7 +216,7 @@ it('A16 rejects an unidentified folder and accepts a valid manifest on retry', a
   const { addons, api } = fixture();
   expect(await installFixture({ api: api, input: fileUpload({ path: 'unrecognized.txt' }) })).toEqual(invalidAddon);
   expect(await installFixture({ api: api, input: fileUpload({ path: 'SKILL.md' }) })).toEqual({ ok: true, value: {
-    id: 'test-1', kind: 'skill', name: 'Uploaded sample skill', description: 'Preview fixture; no code executed', version: '1', revision: 'test-1', enabled: false,
+    id: 'test-1', kind: 'skill', name: 'Uploaded sample skill', description: 'Preview fixture; no code executed', version: '1', revision: 'test-1', enabled: true,
   } });
 });
 
@@ -311,13 +311,13 @@ it('A26 persists a disconnected public integration status in later pages', async
   expect(await addons.integrations({ query: { limit: 1 } })).toEqual({ ok: true, value: { items: [row], cursor: null } });
 });
 
-it('A27 requires an explicit kind for a ZIP upload and installs the repaired request disabled', async () => {
+it('A27 requires an explicit kind for a ZIP upload and installs the repaired request enabled', async () => {
   const { addons, api } = fixture();
   const upload = { kind: 'zip', base64: 'YQ==' } as const;
   expect(await installFixture({ api: api, input: { upload } })).toEqual(invalidAddon);
   expect(await installFixture({ api: api, input: { upload, kind: 'agent-plugin' } })).toEqual({ ok: true, value: {
     id: 'test-1', kind: 'agent-plugin', name: 'Uploaded sample agent-plugin', description: 'Preview fixture; no code executed',
-    version: '1', revision: 'test-1', enabled: false,
+    version: '1', revision: 'test-1', enabled: true,
   } });
 });
 
