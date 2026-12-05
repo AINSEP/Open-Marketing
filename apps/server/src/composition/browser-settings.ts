@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { parseBoundary, type BrowserDriverDescriptor, type CallContext, type Outcome, type SqlSession } from '@open-marketing/contracts';
-import { browserSettingsSchema, defaultBrowserSettings, type BrowserSettings, type BrowserSettingsPort } from '@open-marketing/browser';
+import { parseBoundary, postingAccountSchema, type BrowserDriverDescriptor, type CallContext, type Outcome, type SqlSession } from '@open-marketing/contracts';
+import { browserSettingsSchema, defaultBrowserSettings, type BrowserSettings, type BrowserSettingsPort, type PostingAccountsPort } from '@open-marketing/browser';
 import { localFailure } from './local-auth.js';
 
 type Db = Pick<SqlSession, 'query'>;
@@ -25,6 +25,31 @@ async function writeSetting(required: { db: Db; context: CallContext; key: strin
             values: [required.context.scope.ownerId, required.context.scope.workspaceId, required.key, JSON.stringify(required.value)] });
         return ok({ value: undefined });
     } catch { return localFailure({ message: 'Browser settings unavailable' }); }
+}
+
+const postingKey = 'posting.accounts';
+const postingAccountsSchema = z.record(z.string(), postingAccountSchema);
+
+/** Use the existing owner settings row. Concurrent confirmations may add sites but cannot replace one. */
+export function createOwnerPostingAccounts({ db }: { db: Db }): PostingAccountsPort {
+    return {
+        async get({ context, origin }) {
+            const stored = await readSetting({ db, context, key: postingKey });
+            if (!stored.ok) return stored;
+            const parsed = parseBoundary({ schema: postingAccountsSchema, input: stored.value ?? {} });
+            return parsed.ok ? ok({ value: parsed.value[origin] ?? null }) : parsed;
+        },
+        async saveFirst({ context, origin, account }) {
+            if (context.principal.kind !== 'owner') return localFailure({ code: 'forbidden', message: 'The owner must confirm the posting account.' });
+            try {
+                await db.query({ text: `INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4)
+                    ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=json_patch(om_owner_settings.value_json,excluded.value_json)
+                    WHERE NOT EXISTS (SELECT 1 FROM json_each(om_owner_settings.value_json) WHERE key=$5)`,
+                    values: [context.scope.ownerId, context.scope.workspaceId, postingKey, JSON.stringify({ [origin]: account }), origin] });
+                return ok({ value: undefined });
+            } catch { return localFailure({ message: 'Could not save the posting account. Try again.' }); }
+        },
+    };
 }
 
 /** The single `browser` owner setting; a stored value that no longer parses fails closed (it may hold the Stop-all latch).

@@ -1,12 +1,14 @@
 import { browserRefusal } from "@open-marketing/contracts";
-import type { BrowserAction, BrowserActReceipt, BrowserCommit, BrowserCondition, BrowserDriver, BrowserElement, BrowserHandoffRequest,
+import type { BrowserDriver, BrowserElement, BrowserHandoffRequest,
   BrowserHandoffState, BrowserLookRequest, BrowserLookResult, BrowserTab, BrowserTabsRequest, BrowserTabsResult, CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserDigest, BrowserFilesPort, BrowserSettingsPort } from "./ports.js";
-import { classifyCommit, isSecretField, labelMatches, maskOutline, originOf, pageLabel, sensitiveRefs, siteAccess, siteAllows, supports, unattendedAllows, untrusted } from "./rules.js";
-import type { CommitClass, UntrustedText } from "./rules.js";
+import { isSecretField, maskOutline, originOf, pageLabel, sensitiveRefs, siteAccess, siteAllows, supports, unattendedAllows, untrusted } from "./rules.js";
+import type { UntrustedText } from "./rules.js";
 import type { BrowserSettings, BrowserSiteMode } from "./schemas.js";
+import { createBrowserActions, type TabState, type Target } from "./actions.js";
+import { createPostingAccounts, type PostingAccountsPort } from "./posting-account.js";
 
-export type BrowserServiceDeps = { backends: BrowserBackendsPort; settings: BrowserSettingsPort; audit: BrowserAuditPort; files: BrowserFilesPort; digest: BrowserDigest };
+export type BrowserServiceDeps = { postingAccounts: PostingAccountsPort; backends: BrowserBackendsPort; settings: BrowserSettingsPort; audit: BrowserAuditPort; files: BrowserFilesPort; digest: BrowserDigest };
 export type BrowserElementView = BrowserElement & { readonly secret: boolean };
 export type BrowserLookView =
   | { readonly op: "snapshot"; readonly snapshotId: string; readonly url: string; readonly title: UntrustedText; readonly outline: UntrustedText;
@@ -17,10 +19,7 @@ export type BrowserLookView =
   | { readonly op: "wait" | "verify"; readonly passed: boolean }
   | { readonly op: "scroll" };
 export type BrowserState = { readonly settings: BrowserSettings; readonly tabs: readonly { tabId: string; origin: string | null; controller: "agent" | "user" }[] };
-type TabState = { backendId: string; origin: string | null; sensitive: ReadonlySet<string>; controller: "agent" | "user"; dialog?: { message: string; fromCommit: boolean } };
 type Session = { settings: BrowserSettings; driver: BrowserDriver; backendId: string };
-type Target = Session & { tabId: string; tab: TabState };
-type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true };
 type CaptureInput = Parameters<NonNullable<BrowserDriver["captureCredential"]>>[0] & { context: CallContext };
 
 function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
@@ -32,6 +31,8 @@ const ownerOnly: Outcome<never> = { ok: false, error: { code: "forbidden", messa
 export function createBrowserService(required: BrowserServiceDeps) {
   const tabs = new Map<string, TabState>();
   const inFlight = new Set<AbortController>();
+  const postingAccounts = createPostingAccounts({ store: required.postingAccounts });
+  const { act, checkCommit, commit, refuseSecretProbe } = createBrowserActions({ ...required, postingAccounts, tabs, guarded, openTarget });
 
   /** Every call gets its own AbortController so Stop-all can abort it. */
   async function guarded<T>(input: { work: (options: CallOptions) => Promise<Outcome<T>> }, options: CallOptions = {}): Promise<Outcome<T>> {
@@ -179,162 +180,6 @@ export function createBrowserService(required: BrowserServiceDeps) {
     } }, options);
   }
 
-  /** A `value` condition on a secret field would let the agent guess the secret one try at a time. */
-  async function refuseSecretProbe(input: { target: Target; request: BrowserLookRequest }, options: CallOptions): Promise<Outcome<CommitClass>> {
-    const { request } = input;
-    const condition = request.op === "wait" ? request.until : request.op === "verify" ? request.condition : undefined;
-    return condition?.kind === "value" ? refuseSecrets({ target: input.target, refs: [condition.ref] }, options) : ok({ value: "none" });
-  }
-
-  async function readElement(input: { target: Target; ref: string }, options: CallOptions): Promise<Outcome<BrowserElement>> {
-    const read = await input.target.driver.look({ op: "element", tabId: input.target.tabId, ref: input.ref }, options);
-    if (!read.ok) return read;
-    return read.value.op === "element" ? ok({ value: read.value.element }) : browserRefusal({ reason: "stale_ref" });
-  }
-
-  async function refuseSecrets(input: { target: Target; refs: readonly string[] }, options: CallOptions): Promise<Outcome<CommitClass>> {
-    for (const ref of input.refs) {
-      const element = await readElement({ target: input.target, ref }, options);
-      if (!element.ok) return element;
-      if (isSecretField({ element: element.value })) return browserRefusal({ reason: "sensitive_field" });
-    }
-    return ok({ value: "none" });
-  }
-
-  /** Reads the target once: secret fields refuse typing, and the commit class is computed. */
-  async function preflight(input: { target: Target; action: BrowserAction }, options: CallOptions): Promise<Outcome<CommitClass>> {
-    const { action, target: t } = input;
-    if (action.kind === "type") return refuseSecrets({ target: t, refs: [action.ref] }, options);
-    if (action.kind === "fill_form") return refuseSecrets({ target: t, refs: action.fields.filter(f => f.text !== undefined).map(f => f.ref) }, options);
-    if (action.kind === "dialog") return ok({ value: t.tab.dialog?.fromCommit ? "none" : classifyCommit({ action, dialogMessage: t.tab.dialog?.message }) });
-    if ((action.kind !== "click" && action.kind !== "press") || !action.ref) return ok({ value: classifyCommit({ action }) });
-    const element = await readElement({ target: t, ref: action.ref }, options);
-    return element.ok ? ok({ value: classifyCommit({ action, element: element.value }) }) : element;
-  }
-
-  function actRefusal(input: { commitClass: CommitClass; action: BrowserAction }): Outcome<never> | null {
-    if (input.commitClass === "pay") return browserRefusal({ reason: "needs_user", detail: "payments are completed by the user" });
-    return input.commitClass === "commit" ? browserRefusal({ reason: "commit_required" }) : null;
-  }
-
-  async function hostFiles(input: { context: CallContext; files: Extract<BrowserAction, { kind: "upload" }>["files"] }, options: CallOptions): Promise<Outcome<string[]>> {
-    const paths: string[] = [];
-    for (const file of input.files) {
-      if (!("mediaId" in file)) return browserRefusal({ reason: "unsupported", detail: "this browser uploads media library files" });
-      const path = await required.files.localPath({ context: input.context, mediaId: file.mediaId }, options);
-      if (!path.ok) return path;
-      paths.push(path.value);
-    }
-    return ok({ value: paths });
-  }
-
-  /** host_files backends get local paths; user_staged backends take only files the user staged in the browser. */
-  async function localFiles(input: { context: CallContext; target: Target; action: BrowserAction }, options: CallOptions): Promise<Outcome<string[] | undefined>> {
-    if (input.action.kind !== "upload") return ok({ value: undefined });
-    if (input.target.driver.capabilities({}).upload === "host_files") return hostFiles({ context: input.context, files: input.action.files }, options);
-    const media = input.action.files.some(file => "mediaId" in file);
-    return media ? browserRefusal({ reason: "needs_user", detail: "attach the file in the browser" }) : ok({ value: undefined });
-  }
-
-  async function confirm(input: { target: Target; receipt: BrowserActReceipt; condition?: BrowserCondition }, options: CallOptions): Promise<BrowserActReceipt> {
-    if (!input.condition || input.receipt.status !== "sent") return input.receipt;
-    const waited = await input.target.driver.look({ op: "wait", tabId: input.target.tabId, until: input.condition, timeoutMs: 8000 }, options);
-    const passed = waited.ok && waited.value.op === "wait" && waited.value.passed;
-    return passed ? { ...input.receipt, status: "confirmed" } : input.receipt;
-  }
-
-  function afterAct(input: { target: Target; action: BrowserAction; receipt: BrowserActReceipt; fromCommit: boolean }): void {
-    const { tab } = input.target;
-    const { observed } = input.receipt;
-    tab.sensitive = new Set(); // refs are stale after any action
-    if (observed.url) tab.origin = originOf({ url: observed.url });
-    if (observed.dialog) tab.dialog = { message: observed.dialog.message, fromCommit: input.fromCommit };
-    else if (input.action.kind === "dialog") tab.dialog = undefined;
-    if (observed.newTabId) tabs.set(observed.newTabId, { backendId: input.target.backendId, origin: null, sensitive: new Set(), controller: "agent" });
-  }
-
-  /** Audit intent (fails closed) → effect → optional expect → audit outcome. Unknown outcomes are reported, never retried. */
-  async function dispatch(input: ActInput & { target: Target; fromCommit: boolean }, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
-    const files = await localFiles(input, options);
-    if (!files.ok) return files;
-    const digest = required.digest({ value: { tabId: input.tabId, action: input.action } });
-    const references = ["site:" + (input.target.tab.origin ?? "unknown"), "browser:" + (input.fromCommit ? "commit" : "act"), "action:" + input.action.kind];
-    const intent = await required.audit.record({ context: input.context, operationId: input.operationId, phase: "intent", digest, references }, options);
-    if (!intent.ok) return intent;
-    const sent = await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value, protectResult: input.protectResult }, options);
-    const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
-    await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
-      references: [...references, "receipt:" + (receipt.ok ? receipt.value.status : receipt.error.code)] }, options);
-    if (receipt.ok) afterAct({ target: input.target, action: input.action, receipt: receipt.value, fromCommit: input.fromCommit });
-    return receipt;
-  }
-
-  /** om_browser_act (write; grantable). Commit-class targets go to om_browser_commit; payments go to the user. */
-  function act(input: ActInput, options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
-    if (!unattendedAllows({ context: input.context, tool: "act", op: input.action.kind })) return Promise.resolve(browserRefusal({ reason: "attended_only" }));
-    if (input.action.kind === "script") return Promise.resolve(browserRefusal({ reason: "commit_required" }));
-    return guarded({ work: async call => {
-      const opened = await openTarget({ context: input.context, tabId: input.tabId, write: true }, call);
-      if (!opened.ok) return opened;
-      if (!supports({ capabilities: opened.value.driver.capabilities({}), kind: input.action.kind })) return browserRefusal({ reason: "unsupported" });
-      const checked = await preflight({ target: opened.value, action: input.action }, call);
-      if (!checked.ok) return checked;
-      return actRefusal({ commitClass: checked.value, action: input.action }) ?? dispatch({ ...input, target: opened.value, fromCommit: false }, call);
-    } }, options);
-  }
-
-  /** The card's `label` must equal the target's accessible name; scripts have no target. */
-  /** A dialog commit's label must be the open dialog's message, which the core saw in the receipt that opened it. */
-  function verifyDialog(input: { tab: TabState; request: BrowserCommit; action: Extract<BrowserAction, { kind: "dialog" }> }): Outcome<CommitClass> {
-    const dialogMessage = input.tab.dialog?.message;
-    if (dialogMessage === undefined) return browserRefusal({ reason: "label_mismatch", detail: "no dialog text is known for this tab" });
-    if (!labelMatches({ label: input.request.label, name: dialogMessage })) return browserRefusal({ reason: "label_mismatch" });
-    return ok({ value: classifyCommit({ action: input.action, dialogMessage }) });
-  }
-
-  async function verifyCommit(input: { target: Target; request: BrowserCommit }, options: CallOptions): Promise<Outcome<CommitClass>> {
-    const { action } = input.request;
-    if (!supports({ capabilities: input.target.driver.capabilities({}), kind: action.kind })) return browserRefusal({ reason: "unsupported" });
-    if (action.kind === "script") return ok({ value: "commit" });
-    if (action.kind === "dialog") return verifyDialog({ tab: input.target.tab, request: input.request, action });
-    if (!action.ref) return browserRefusal({ reason: "label_mismatch", detail: "a commit needs the target ref" });
-    const element = await readElement({ target: input.target, ref: action.ref }, options);
-    if (!element.ok) return element;
-    if (!labelMatches({ label: input.request.label, name: element.value.name })) return browserRefusal({ reason: "label_mismatch" });
-    return ok({ value: classifyCommit({ action, element: element.value }) });
-  }
-
-  async function openCommit(input: { context: CallContext; request: BrowserCommit }, options: CallOptions): Promise<Outcome<{ target: Target; commitClass: CommitClass }>> {
-    if (input.context.principal.kind === "service") return browserRefusal({ reason: "attended_only" });
-    const opened = await openTarget({ context: input.context, tabId: input.request.tabId, write: true }, options);
-    if (!opened.ok) return opened;
-    const protectedResult = input.request.kind === "credential";
-    if (protectedResult && !opened.value.driver.captureCredential) return browserRefusal({ reason: "unsupported" });
-    if (protectedResult && (input.request.action.kind !== "click" || input.request.expect)) return browserRefusal({ reason: "commit_required", detail: "credential creation needs a click without a page read" });
-    const checked = await verifyCommit({ target: opened.value, request: input.request }, options);
-    if (!checked.ok) return checked;
-    return checked.value === "pay" ? browserRefusal({ reason: "needs_user", detail: "payments are completed by the user" }) : ok({ value: { target: opened.value, commitClass: checked.value } });
-  }
-
-  /** Tool preflight before the exact card: proves the card's label and reports the site it will act on. */
-  function checkCommit(input: { context: CallContext; request: BrowserCommit }, options?: CallOptions): Promise<Outcome<{ origin: string | null }>> {
-    return guarded({ work: async call => {
-      const checked = await openCommit(input, call);
-      return checked.ok ? ok({ value: { origin: checked.value.target.tab.origin } }) : checked;
-    } }, options);
-  }
-
-  /** om_browser_commit (write + ownerOnly): reached only after a fresh exact card; re-verified at dispatch. */
-  function commit(input: { context: CallContext; operationId: string; request: BrowserCommit }, options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
-    return guarded({ work: async call => {
-      const checked = await openCommit(input, call);
-      if (!checked.ok) return checked;
-      const { request } = input;
-      return dispatch({ context: input.context, operationId: input.operationId, tabId: request.tabId, action: request.action, expect: request.expect,
-        target: checked.value.target, fromCommit: true, ...(request.kind === "credential" ? { protectResult: true } : {}) }, call);
-    } }, options);
-  }
-
   function handoffRefusal(input: { context: CallContext; request: BrowserHandoffRequest }): Outcome<never> | null {
     if (input.context.principal.kind === "service") return browserRefusal({ reason: "attended_only" });
     return input.request.op === "resume" && input.context.principal.kind !== "owner" ? ownerOnly : null;
@@ -404,7 +249,7 @@ export function createBrowserService(required: BrowserServiceDeps) {
     tabs.clear();
   }
 
-  return { tabs: tabsOp, look, act, checkCommit, commit, checkCredentialCapture, captureCredential, handoff, stopAll, resume, setSite, state, dispose };
+  return { tabs: tabsOp, look, act, checkCommit, commit, checkCredentialCapture, captureCredential, handoff, stopAll, resume, setSite, state, dispose, postingAccounts };
 }
 
 export type BrowserService = ReturnType<typeof createBrowserService>;

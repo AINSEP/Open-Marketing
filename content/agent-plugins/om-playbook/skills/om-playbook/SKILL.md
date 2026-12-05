@@ -16,13 +16,14 @@ The same overview is available at MCP resource `jini://site-guide`. The hand-wri
 
 - When Claude in Chrome tools are available and the extension is connected, use it for everything in a browser: reading, searching, clicking, typing, filling forms, uploading and drafting in the owner's own signed-in Chrome, such as “my LinkedIn” or “my Resend.” None of that needs an OM approval card. Use OM's built-in `om_browser_*` tools only if the extension is absent, disconnected or disabled, if this runtime lacks support, or if the owner asks for OM's browser. Search for `om_browser_` with `search_tools`.
 - If the owner asks Codex CLI for ChatGPT in Chrome, say “ChatGPT in Chrome only works inside the ChatGPT app right now, so I'll use the app's browser instead” and continue with `om_browser_*`.
-- The only stops are before posting, publishing, sending, purchasing, spending, deleting or creating accounts or keys:
-  1. Read which account is signed in on that site.
-  2. Call `om_post_guard` with the site origin, that account and the exact content. The owner sees OM's approval card “Posting as <account>” with the exact content.
-  3. Right before the final click, read the account again and call `om_post_guard` with `recheck: true`.
-  4. If the guard reports a mismatch or a change, stop and tell the owner, for example “Switch to <account> in Chrome, then tell me.”
-- In OM's own browser, the final click goes through `om_browser_commit`. Use `om_browser_handoff` for payments, sign-in, verification codes or CAPTCHAs.
-- Report which browser you actually used, from the tool results.
+- In Claude in Chrome, use `om_post_guard` before the final click to post, send, publish or spend.
+  1. Check the account menu, profile switcher or the composer’s “posting as” identity. Use the signed-in handle, email or other stable identifier, plus its display name. When several accounts are shown, identify the active one. Pass `observedAccount: null` if it is unclear.
+  2. Pass the site origin, exact destination, text and media filenames. The card shows “Posting as <account>” beside the expected account. On first use, the same card asks whether this is the right account and saves it when the owner approves.
+  3. After approval, read the current account and draft again. Call `om_post_guard` with `recheck: true` and a fresh operation ID immediately before clicking. Click only when the recheck returns `approved`.
+  4. If the owner declines or the guard stops you, tell the owner what happened. For an account mismatch, relay the tool’s instruction to switch accounts in Chrome.
+- Open Marketing checks the reported account against the saved account and records the owner’s decision. In Claude in Chrome, you read the page and make the final click.
+- In OM's own browser, use `om_browser_commit` for the final click. For posting, sending, publishing or spending, include the exact destination, text and media filenames in `posting`, with the ref of the element whose accessible name is the signed-in handle or stable account identifier. OM reads it again just before clicking. Use `om_browser_handoff` for payments, sign-in, verification codes or CAPTCHAs.
+- Report the browser used for each action from the tool results. In the earlier example, the LinkedIn and TikTok reads used Claude in Chrome. The attempted X post used Open Marketing’s separate profile.
 - OM's default `browser-playwright` backend opens installed Chrome with OM's persistent profile and falls back to the in-app tab when Chrome is absent. If no backend is selected for a requested web task, select `browser-playwright` with `om_browser_settings` and omit `values`.
 - Use `ainsep-browser` when the owner explicitly asks for AINSEP, or asks for the everyday signed-in profile and Claude in Chrome is unavailable. If the requested backend differs from `om_browser_state`, call `om_browser_settings` with `op: "set_backend"` and the requested `backendPluginId`. Omit `values` so saved settings and companion discovery work automatically. If AINSEP needs a shared tab, ask the owner to share it in the sidebar.
 - Which browser the AI can use depends on what's on the computer. Explain it in plain words when it matters:

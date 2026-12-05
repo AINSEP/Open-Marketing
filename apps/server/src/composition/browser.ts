@@ -22,7 +22,7 @@ import type { BrowserDriverModule } from './agent-plugin-backends.js';
 import { createDesktopBridge } from './desktop-bridge.js';
 import type { CdpRelayOpener, DesktopChannel } from './desktop-bridge.js';
 import { localFailure } from './local-auth.js';
-import { backendValues, createOwnerBrowserSettings, readSetting, saveBrowserSelection, valuesKey } from './browser-settings.js';
+import { backendValues, createOwnerBrowserSettings, createOwnerPostingAccounts, readSetting, saveBrowserSelection, valuesKey } from './browser-settings.js';
 
 export { backendValues, createOwnerBrowserSettings } from './browser-settings.js';
 
@@ -143,7 +143,7 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
     const desktop = createDesktopBridge({ channel: required.desktop, artifactsDir: join(required.stateRoot, 'browser-artifacts') });
     const backends = createBackends({ load, db: required.db, stateRoot: required.stateRoot,
         openChannel: createStdioChannelOpener({ env: required.env }), openCdpRelay: desktop.open });
-    const service = createBrowserService({ backends: backends.port, settings, audit: auditPort(required), digest,
+    const service = createBrowserService({ backends: backends.port, settings, postingAccounts: createOwnerPostingAccounts({ db: required.db }), audit: auditPort(required), digest,
         files: filesPort({ media: required.media, ids: required.ids, uploadRoot: join(required.stateRoot, 'browser-uploads') }) });
 
     async function capabilities(input: { context: CallContext }): Promise<Outcome<BrowserCapabilities>> {

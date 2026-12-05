@@ -99,11 +99,21 @@ export const browserActionSchema = z.discriminatedUnion("kind", [
 ]);
 export type BrowserAction = z.infer<typeof browserActionSchema>;
 
+export const postingAccountSchema = z.strictObject({ handle: z.string().trim().min(1).max(160), label: z.string().trim().min(1).max(160) });
+export type PostingAccount = z.infer<typeof postingAccountSchema>;
+const postingContentSchema = z.strictObject({ destination: z.string().min(1).max(1024), content: z.string().max(16384),
+  media: z.array(z.string().min(1).max(255)).max(20) });
+export const postGuardName = "om_post_guard";
+export const postGuardSchema = postingContentSchema.extend({ origin: webUrl.refine(value => URL.canParse(value) && new URL(value).origin === value, "Use the site origin without a path"),
+  observedAccount: postingAccountSchema.nullable(), recheck: z.boolean().optional() });
+export type PostGuardRequest = z.infer<typeof postGuardSchema>;
+
 /** The one place a post/send/delete/submit/script happens, including commit-like dialog confirms.
  * label must equal the target's accessible name, or the open dialog's message for a dialog action (preflight). */
 export const browserCommitSchema = z.strictObject({ tabId,
   action: z.discriminatedUnion("kind", [browserActionSchema.options[0], browserActionSchema.options[4], browserActionSchema.options[7], browserActionSchema.options[13]]),
-  kind: z.enum(["post", "send", "submit", "delete", "script", "credential"]), label: z.string().min(1).max(160), summary: z.string().min(1).max(500),
+  kind: z.enum(["post", "send", "publish", "spend", "submit", "delete", "script", "credential"]), label: z.string().min(1).max(160), summary: z.string().min(1).max(500),
+  posting: postingContentSchema.extend({ accountRef: ref }).optional(),
   expect: browserConditionSchema.optional() });
 export type BrowserCommit = z.infer<typeof browserCommitSchema>;
 

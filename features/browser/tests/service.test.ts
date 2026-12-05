@@ -142,11 +142,14 @@ describe("browser service: commit", () => {
     const { service, openTab, ref } = setup();
     const tabId = await openTab();
     const post = await ref({ tabId, name: "Post" });
-    const request = { tabId, action: click({ ref: post }), kind: "post" as const, label: "Delete", summary: "Post the update" };
+    const posting = { accountRef: await ref({ tabId, name: "@Alice" }), destination: "Feed", content: "Post the update", media: [] };
+    const request = { tabId, action: click({ ref: post }), kind: "post" as const, label: "Delete", summary: "Post the update", posting };
     expect(message(await service.checkCommit({ context, request }))).toMatch(/^browser\.label_mismatch/);
-    expect(value(await service.checkCommit({ context, request: { ...request, label: "Post" } }))).toEqual({ origin: "https://social.example" });
+    const review = value(await service.checkCommit({ context, request: { ...request, label: "Post" } }));
+    expect(review).toMatchObject({ origin: "https://social.example", posting: { observed: { handle: "@Alice" }, expected: null } });
     expect(message(await service.commit({ context, operationId: "p", request: { ...request, action: click({ ref: await ref({ tabId, name: "Pay now" }) }), label: "Pay now" } }))).toMatch(/^browser\.needs_user/);
-    const receipt = value(await service.commit({ context, operationId: "c", request: { ...request, label: "Post", expect: { kind: "url_contains", text: "/done" } } }));
+    const receipt = value(await service.commit({ context, operationId: "c", posting: review.posting,
+      request: { ...request, label: "Post", expect: { kind: "url_contains", text: "/done" } } }));
     expect(receipt).toMatchObject({ status: "confirmed", observed: { navigated: true } });
   });
   it("requires a target ref and the script capability", async () => {

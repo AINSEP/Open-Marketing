@@ -3,6 +3,8 @@
 export { createBrowserService } from "./src/service.js";
 export type { BrowserService, BrowserServiceDeps, BrowserLookView, BrowserElementView, BrowserState } from "./src/service.js";
 export type { BrowserAuditPort, BrowserBackendsPort, BrowserDigest, BrowserFilesPort, BrowserSettingsPort } from "./src/ports.js";
+export { comparePostingAccount, postingApprovalNeeded, postingReviewSchema, postingReviewText } from "./src/posting-account.js";
+export type { PostingAccountsPort, PostingReview } from "./src/posting-account.js";
 export { browserSettingsSchema, browserSiteModeSchema, defaultBrowserSettings } from "./src/schemas.js";
 export type { BrowserSettings, BrowserSiteMode } from "./src/schemas.js";
 export { classifyCommit, labelMatches, maskCards, maskOutline, originOf, siteAccess, siteAllows, supports, unattendedAllows, untrusted } from "./src/rules.js";

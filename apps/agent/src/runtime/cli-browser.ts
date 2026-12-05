@@ -26,7 +26,7 @@ export function nativeBrowserOptions({ launch, native }: { launch: CliLaunch; na
 
 const chromeGuidance = [
  'Claude in Chrome is on for this run: it is the owner’s own Chrome, already signed in to their sites. Use it for everything in a browser: reading, searching, clicking, typing, filling forms, uploading and drafting.',
- 'Before any post, send, publish, purchase, spend, deletion, or account or key creation: (1) read which account is signed in on that site; (2) call om_post_guard with the site origin, that account and the exact content, so the owner sees OM’s approval card “Posting as <account>”; (3) right before the final click, read the account again and call om_post_guard with recheck: true; (4) if the guard reports a mismatch or a change, stop and tell the owner. Use om_browser_handoff for payments.',
+ 'Before the final click to post, send, publish or spend, use search_tools to find om_post_guard. Read the signed-in account and pass the site origin, account, exact destination, text and media names for OM’s approval card. Wait for approval. Read the account and draft again and call om_post_guard with recheck: true and a fresh operation ID just before clicking. Click only if the recheck returns approved. If the owner declines or the guard stops you, tell the owner what happened.',
  'Only if Claude in Chrome tools are missing or report that the browser is disconnected or inaccessible, continue with om_browser_*.',
 ].join(' ');
 

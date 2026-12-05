@@ -1,6 +1,6 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
 import { z } from 'zod';
-import { agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import { agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ModelClient } from '../ports.js';
@@ -34,8 +34,8 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     checkPendingIdentity({ result: parsed.value, operationId: target.value.operationId });
     const completed = parsed.value.status === 'pending'
         ? await awaitOperation({ ...required, pending: parsed.value }) : parsed.value;
-    if (completed.status === 'cancelled') return { isError: true,
-        content: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' };
+    if (completed.status === 'cancelled') return target.value.name === postGuardName ? { content: JSON.stringify({ status: 'declined' }) }
+        : { isError: true, content: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' };
     return deliverResult({ ...required, target: target.value, completed, direct: parsed.value.status === 'completed' });
 }
 

@@ -3,6 +3,7 @@ import { canonicalJson } from "@jini-ai/core/records";
 import type { BrowserCapabilities, BrowserElement, CallContext, Outcome } from "@open-marketing/contracts";
 import { createBrowserService, createMemoryBrowserDriver, createMemoryBrowserSettings } from "../index.js";
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings, FakePage } from "../index.js";
+import { memoryPostingAccounts } from "./posting-account-suite.js";
 
 export const context: CallContext = { scope: { ownerId: "owner", workspaceId: "workspace" }, principal: { kind: "owner", ownerId: "owner" }, correlationId: "correlation", traceId: "trace", runId: "run" };
 export const agentContext: CallContext = { ...context, principal: { kind: "agent", agentInstanceId: "agent", runId: "run" } };
@@ -18,6 +19,7 @@ export const pages: Record<string, FakePage> = {
     element({ ref: "password", name: "Password", role: "textbox", tag: "input", inputType: "password" }),
     element({ ref: "card", name: "Number", role: "textbox", tag: "input", autocomplete: "cc-number", fieldName: "f47" }),
     element({ ref: "post", name: "Post", submitsForm: true }),
+    element({ ref: "account", name: "@Alice" }),
     element({ ref: "next", name: "Next" }),
     element({ ref: "remove", name: "Remove draft" }),
     element({ ref: "pay", name: "Pay now" }),
@@ -52,7 +54,8 @@ export function setup(optional: { settings?: Partial<BrowserSettings>; capabilit
   const backends: BrowserBackendsPort = { async resolve(input) {
     return input.backendId === "memory" ? { ok: true, value: driver } : { ok: false, error: { code: "unavailable", message: "no such backend", retryable: false } };
   } };
-  const service = createBrowserService({ backends, settings, audit, files, digest: input => createHash("sha256").update(canonicalJson(input)).digest("hex") });
+  const postingAccounts = memoryPostingAccounts();
+  const service = createBrowserService({ backends, settings, postingAccounts, audit, files, digest: input => createHash("sha256").update(canonicalJson(input)).digest("hex") });
   async function openTab(input: { url?: string; ctx?: CallContext } = {}): Promise<string> {
     const listed = value(await service.tabs({ context: input.ctx ?? agentContext, request: { op: "open", url: input.url ?? composeUrl } }));
     return listed.tabs[listed.tabs.length - 1]!.tabId;
@@ -63,5 +66,5 @@ export function setup(optional: { settings?: Partial<BrowserSettings>; capabilit
     if (found.op !== "find" || !found.matches[0]) throw new Error("no element " + input.name);
     return found.matches[0].ref;
   }
-  return { driver, settings, records, failures, saved, service, openTab, ref };
+  return { driver, settings, postingAccounts, records, failures, saved, service, openTab, ref };
 }
