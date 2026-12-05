@@ -97,17 +97,12 @@ body:has(#om-chat) .jini-dock-settings-menu :is([aria-labelledby="dock-settings-
 .om-chat-status p { margin:0; }
 .om-chat-status .om-chat-refusal { border:var(--jini-border-width) solid var(--jini-danger); border-radius:var(--jini-radius); padding:var(--jini-space-2) var(--jini-space-3); color:var(--jini-danger); background:var(--jini-danger-bg); font-size:var(--jini-font-size-base); }
 .om-jini-chat .jini-assistant-empty-state { padding-inline:var(--jini-space-4); color:var(--jini-muted); }
-.om-chat-approval { border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius); padding:var(--jini-space-3); }
-.om-chat-approval summary { cursor:pointer; overflow-wrap:anywhere; }
+.om-approval-batch { display:grid; gap:var(--jini-space-2); }
+.om-chat-approval summary { cursor:pointer; color:var(--jini-muted); font-size:var(--jini-font-size-xs); }
 .om-chat-approval>header p { margin-block:var(--jini-space-2); }
 .om-usage-evidence { color:var(--jini-muted); font-size:var(--jini-font-size-xs); }
-.om-chat-approval .approval-card {
-  margin:var(--jini-space-3) 0 0; padding:0;
-  border:0; background:transparent; box-shadow:var(--jini-panel-shadow-flat);
-}
-/* The shared card owns all controls; its exact JSON is presented in the collapsed details above. */
-.om-chat-approval .approval-card>header, .om-chat-approval .approval-card>.muted, .om-chat-approval .approval-card>pre { display:none; }
-.om-chat-approval pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.om-chat-approval :is(pre,.approval-draft) { white-space:pre-wrap; overflow-wrap:anywhere; }
+.om-chat-approval details code { display:block; overflow-wrap:anywhere; }
 body:has(.om-jini-chat) .jini-runtime-popover,
 body:has(.om-jini-chat) .jini-runtime-dropup {
   --jini-chat-panel:var(--jini-panel-bg); --jini-chat-subtle:var(--jini-surface);
@@ -136,9 +131,11 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-jini-chat .jini-chat-pane .jini-message-list { overflow-wrap:anywhere; }
 .om-jini-chat .jini-chat-pane .jini-message-content pre { overflow-x:visible; white-space:pre-wrap; overflow-wrap:anywhere; }
 .om-jini-chat .jini-chat-pane .jini-message-content pre code { white-space:inherit; }
-/* Tables fill the message and wrap their cells. One too wide for that scrolls in its own box, with Jini's Expand. */
-.om-jini-chat .jini-message-content .jini-md-table { width:100%; }
-.om-jini-chat .jini-message-content .jini-md-table :is(th,td) { min-width:calc(var(--jini-space-8) * 1.6); padding:var(--jini-space-1) var(--jini-space-2); overflow-wrap:anywhere; }
+/* Let the inline table overflow Jini's measured wrapper instead of crushing its columns. */
+.om-jini-chat .jini-message-content .jini-md-table-wrap { max-width:100%; overflow-x:auto; }
+.om-jini-chat .jini-message-content .jini-md-table-wrap .jini-md-table { width:max-content; min-width:100%; table-layout:auto; }
+.om-jini-chat .jini-message-content .jini-md-table :is(th,td) { padding:var(--jini-space-1) var(--jini-space-2); }
+.om-jini-chat .jini-message-content .jini-md-table-wrap :is(th,td) { overflow-wrap:normal; word-break:normal; }
 /* The global button:hover rule outranks Jini's send colors and hid the icon; the global disabled opacity faded it. */
 .om-jini-chat .jini-chat-pane .jini-composer-send:hover:enabled {
   color:var(--jini-chat-panel); background:var(--jini-chat-text-strong); opacity:.85;

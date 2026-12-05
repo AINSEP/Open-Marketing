@@ -13,13 +13,15 @@ export type { ModelClient } from '../ports.js';
 interface ModelRun {
     request: StartRunRequest; events: RunEvent[]; controller: AbortController; signal: AbortSignal;
     usedPlugins: Map<string, AgentPluginUsageItem>;
+    reply: { started: boolean; breakBeforeText: boolean };
     usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
     terminal: boolean; settled: boolean; bytes: number; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
  run(required: { run: StartRunRequest; context: AssistantContext; documents?: readonly RunDocument[]; tools: readonly ToolDescriptor[]; signal: AbortSignal;
-  executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<CliSession | void>;
+  executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void;
+  onTextBoundary(): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<CliSession | void>;
 }
 interface ModelDependencies { clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
 
@@ -84,9 +86,19 @@ function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; de
     if (!active(required)) return;
     if (required.event.type === 'error') throw new Error('Model provider unavailable');
     if (required.event.type === 'text_delta') {
-        const text = required.event.delta.split(required.state.request.runBearer!).join('[redacted]');
+        const sanitized = required.event.delta.split(required.state.request.runBearer!).join('[redacted]');
+        const text = separateReplyText({ reply: required.state.reply, text: sanitized });
         append({ ...required, kind: 'delta', payload: { text } });
     }
+}
+
+/** Only tool/turn boundaries can break prose. Ordinary streamed chunks concatenate as-is. */
+function separateReplyText({ reply, text }: { reply: ModelRun['reply']; text: string }): string {
+    if (!text.trim()) return text;
+    const separated = reply.breakBeforeText && !/^\s*\n\s*\n/.test(text) ? '\n\n' + text : text;
+    reply.started = true;
+    reply.breakBeforeText = false;
+    return separated;
 }
 
 /** Reuse Jini's actual provider/tool loop with caller-injected adapters, never a local imitation.
@@ -124,6 +136,7 @@ function validContext(required: { context: AssistantContext; run: StartRunReques
 }
 /** Both transports use exactly this OM execution/approval seam. */
 function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies; signal?: AbortSignal }): Promise<ProviderToolResult> {
+ required.state.reply.breakBeforeText = required.state.reply.started;
  const signal = required.signal ? AbortSignal.any([required.state.signal, required.signal]) : required.state.signal;
  return executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required), emit: event => append({ ...required, ...event }),
   guidanceDelivered: plugin => recordPlugin({ ...required, plugin }) });
@@ -146,7 +159,8 @@ type Turn = { state: ModelRun; deps: ModelDependencies; context: AssistantContex
 async function performCliTurn(required: Turn): Promise<CliSession | void> {
  if (!required.deps.cli) throw new Error('CLI adapter unavailable');
  const session = await required.deps.cli.run({ run: required.state.request, context: required.context, documents: required.documents, tools: required.state.tools, signal: required.state.signal,
-  executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, event: { type: 'text_delta', delta: input.text } }) });
+  executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, event: { type: 'text_delta', delta: input.text } }),
+  onTextBoundary: () => { required.state.reply.breakBeforeText = required.state.reply.started; } });
  if (!active(required)) throw new Error('CLI run interrupted');
  return session;
 }
@@ -281,7 +295,7 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             const deadline = required.client.deadline({ timeoutMs: deadlineAt - required.clock.now({}) });
             const controller = new AbortController();
             const state: ModelRun = { request: structuredClone(parsed.value), events: [], controller, signal: AbortSignal.any([controller.signal, deadline.signal]),
-                terminal: false, settled: false, bytes: 0, tools: [], usedPlugins: new Map(), publications: Promise.resolve(), releaseDeadline: deadline.dispose };
+                terminal: false, settled: false, bytes: 0, tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
             runs.set(input.runId, state);
             state.work = executeRun({ state, deps: required });
             return { ok: true, value: { runId: input.runId, status: 'pending' } };

@@ -85,6 +85,10 @@ function invoke({ capabilityId, input, frontendSessionId = binding.frontendSessi
 }
 
 export const watchFixture = {
+  publishReply({ text }: { text: string }) {
+    deliveries.resolve({ protocolVersion: 1, eventId: 'reply-event', kind: 'delta', sequence: 1, runId: binding.runId,
+      correlationId: 'correlation', traceId: 'trace', payload: { type: 'text_delta', text } });
+  },
   started: () => !!starts,
   requestedWatch: () => starts?.watch,
   requestedScreen: () => starts?.screen,

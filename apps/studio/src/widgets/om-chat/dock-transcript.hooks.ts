@@ -110,9 +110,13 @@ export function slotIdentity(required: { data: unknown }): string | undefined {
 }
 function ApprovalSlot(required: { render: ExtEventRenderProps; host: TranscriptHost }) {
   const state = usePortSnapshot(required.host.session);
-  const card = state.cards.find(item => item.cardId === slotIdentity({ data: required.render.events.at(-1) }));
   const watched = useWatchState({ watch: required.host.watch });
-  return card && watched.card?.cardId !== card.cardId ? createElement(ChatApproval, { card, api: required.host.api, runtime: required.host.runtime, sample: required.host.sample, humanOnly: ['om_brand_save_draft', 'om_media_trash'].includes(String(card.arguments.tool)) }) : null;
+  const ids = new Set(required.render.events.map(data => slotIdentity({ data })));
+  const cards = state.cards.filter(card => ids.has(card.cardId) && watched.card?.cardId !== card.cardId);
+  return cards.length ? createElement('div', { className: 'om-approval-batch' }, cards.map(card => createElement(ChatApproval, {
+    key: card.cardId, card, api: required.host.api, runtime: required.host.runtime, sample: required.host.sample,
+    humanOnly: ['om_brand_save_draft', 'om_media_trash'].includes(String(card.arguments.tool)),
+  }))) : null;
 }
 function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHost; providers?: ChartProviderRegistry }) {
   const state = usePortSnapshot(required.host.session);
@@ -131,7 +135,7 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
   }) }, { terminalNotice: hasAgentFailureNotice }), registerMcpUiSurfaceRenderer({ registry: required.registry,
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
-  }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }, { slotKey: slotIdentity }),
+  }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
     required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement(UsageEvidence, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),
     required.registry.register({ name: a2uiSlotName, renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];

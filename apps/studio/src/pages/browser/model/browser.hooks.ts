@@ -148,7 +148,7 @@ export function useBrowserPage(required: BrowserPageProps) {
   const tabs = (state?.tabs ?? []).map(tab => ({ tab, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
   const sites = Object.entries(settings?.sites ?? {}).sort(([a], [b]) => a.localeCompare(b))
     .map(([origin, mode]) => ({ origin, mode, handle: handle({ prefix: 'browser-site-remove', value: origin }), onRemove: () => { void command({ command: { kind: 'sites', body: { url: origin, mode: 'allow' } } }); } }));
-  const fields = (form?.fields ?? []).map((field: BrowserDriverSettingField) => ({ field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),
+  const fields = visibleFields({ form }).map((field: BrowserDriverSettingField) => ({ field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),
     onChange: (event: FieldEvent) => { const value = event.target.value; setValues(current => ({ ...current, [field.name]: value })); } }));
   return {
     busy, error: error && t(error), ready, stopped: settings?.stopped ?? false, backend, tabs, sites,
@@ -159,6 +159,12 @@ export function useBrowserPage(required: BrowserPageProps) {
     backendForm: { options: [{ value: '', label: t('None') }, ...options],
       picked, formLoading, fields, onPick: pick, onSubmit: saveBackend },
   };
+}
+
+/** Keep saved overrides intact, but let the plug-in find the companion and Node automatically. */
+function visibleFields({ form }: { form: BrowserBackendForm | null }) {
+  const fields = form?.fields ?? [];
+  return form?.pluginId === 'ainsep-browser' ? fields.filter(field => !['companionPath', 'nodePath'].includes(field.name)) : fields;
 }
 export type BrowserPageModel = ReturnType<typeof useBrowserPage>;
 export type BrowserTabRow = BrowserPageModel['tabs'][number];

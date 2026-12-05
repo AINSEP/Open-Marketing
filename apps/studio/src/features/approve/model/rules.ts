@@ -34,13 +34,13 @@ const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_pause
   destinationReviews: z.array(z.object({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema,
     ages: z.object({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
     geography: z.string().min(1).max(1400) }).nullable()).max(4) });
-export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly geography?: string; readonly validation: string }
+export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly geography?: string; readonly validation?: string }
 /** Display an optional grouped summary without replacing or altering the complete frozen arguments.
  * Invalid/oversized/secret-bearing cards yield no summary and remain subject to readApprovalCard.
  * @example useLaunchSummary({ card });
  * @complexity O(b) validation (b <=128 KiB); at most four destinations, no I/O.
  */
-export function useLaunchSummary(required: { card: unknown }) {
+export function useLaunchSummary(required: { card: unknown; compact?: boolean }) {
   const { locale } = useI18n();
   const t = useApprovalText();
   const card = readApprovalCard({ input: required.card });
@@ -62,10 +62,14 @@ export function useLaunchSummary(required: { card: unknown }) {
         state: t(review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving'),
         ages: review?.ages ? t('Ages {ages}', { ages: numbers.format(review.ages.min) + '–' + numbers.format(review.ages.max) }) : undefined,
         geography: review?.geography ? t('Geography: {geography}', { geography: review.geography }) : undefined,
-        validation: validation[index]?.status === 'validated'
-          ? t('Vendor validated · {digest}', { digest: validation[index].evidenceDigest.slice(0, 12) }) : t('Not vendor-validated') };
+        validation: validationLabel({ evidence: validation[index], compact: required.compact, t }) };
     }),
   };
+}
+
+function validationLabel({ evidence, compact, t }: { evidence: z.infer<typeof campaignValidationEvidenceSchema> | undefined; compact?: boolean; t: ReturnType<typeof useApprovalText> }) {
+  if (evidence?.status !== 'validated') return t('Not vendor-validated');
+  return compact ? undefined : t('Vendor validated · {digest}', { digest: evidence.evidenceDigest.slice(0, 12) });
 }
 /** Currency units are formatted independently; never combine destinations or imply a spending cap. */
 export function summaryMoney(required: { money: { currency: string; minorUnits: number }; locale?: string; t?: ReturnType<typeof useApprovalText> }): string {

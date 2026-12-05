@@ -3,6 +3,8 @@ import type { Locale } from '@open-marketing/contracts';
 /** Browser page and its sidebar route. English source text is the lookup key and the English fallback. */
 export const browserI18n = {
   "es": {
+    "Install AINSEP": "Instalar AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Deja que el asistente use los sitios en los que ya has iniciado sesión en tu navegador.",
     "Add rule": "Añadir regla",
     "Assistant in control": "El asistente tiene el control",
     "Backend": "Motor",
@@ -42,6 +44,8 @@ export const browserI18n = {
     "You are in control": "Tú tienes el control"
   },
   "id": {
+    "Install AINSEP": "Pasang AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Izinkan asisten menggunakan situs yang sudah Anda masuki di browser.",
     "Add rule": "Tambah aturan",
     "Assistant in control": "Asisten yang mengendalikan",
     "Backend": "Mesin",
@@ -81,6 +85,8 @@ export const browserI18n = {
     "You are in control": "Anda yang mengendalikan"
   },
   "de": {
+    "Install AINSEP": "AINSEP installieren",
+    "Let the assistant use sites you’re already signed in to in your browser.": "So kann der Assistent Websites nutzen, bei denen du in deinem Browser bereits angemeldet bist.",
     "Add rule": "Regel hinzufügen",
     "Assistant in control": "Der Assistent hat die Kontrolle",
     "Backend": "Treiber",
@@ -120,6 +126,8 @@ export const browserI18n = {
     "You are in control": "Du hast die Kontrolle"
   },
   "zh-CN": {
+    "Install AINSEP": "安装 AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "让助手使用你已在浏览器中登录的网站。",
     "Add rule": "添加规则",
     "Assistant in control": "由助手控制",
     "Backend": "后端",
@@ -159,6 +167,8 @@ export const browserI18n = {
     "You are in control": "由你控制"
   },
   "zh-TW": {
+    "Install AINSEP": "安裝 AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "讓助理使用你已在瀏覽器中登入的網站。",
     "Add rule": "新增規則",
     "Assistant in control": "由助理控制",
     "Backend": "後端",
@@ -198,6 +208,8 @@ export const browserI18n = {
     "You are in control": "由你控制"
   },
   "pt-BR": {
+    "Install AINSEP": "Instalar AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Permita que o assistente use os sites em que você já fez login no seu navegador.",
     "Add rule": "Adicionar regra",
     "Assistant in control": "Assistente no controle",
     "Backend": "Mecanismo",
@@ -237,6 +249,8 @@ export const browserI18n = {
     "You are in control": "Você está no controle"
   },
   "ru": {
+    "Install AINSEP": "Установить AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Разрешите помощнику работать с сайтами, на которые вы уже вошли в браузере.",
     "Add rule": "Добавить правило",
     "Assistant in control": "Управляет помощник",
     "Backend": "Движок",
@@ -276,6 +290,8 @@ export const browserI18n = {
     "You are in control": "Управляете вы"
   },
   "fa": {
+    "Install AINSEP": "نصب AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "به دستیار اجازه دهید از سایت‌هایی که در مرورگر وارد آن‌ها شده‌اید استفاده کند.",
     "Add rule": "افزودن قانون",
     "Assistant in control": "کنترل دست دستیار است",
     "Backend": "موتور",
@@ -315,6 +331,8 @@ export const browserI18n = {
     "You are in control": "کنترل دست شماست"
   },
   "ar": {
+    "Install AINSEP": "تثبيت AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "اسمح للمساعد باستخدام المواقع التي سجلت الدخول إليها بالفعل في متصفحك.",
     "Add rule": "إضافة قاعدة",
     "Assistant in control": "المساعد هو المتحكّم",
     "Backend": "المحرك",
@@ -354,6 +372,8 @@ export const browserI18n = {
     "You are in control": "أنت المتحكّم"
   },
   "ja": {
+    "Install AINSEP": "AINSEP をインストール",
+    "Let the assistant use sites you’re already signed in to in your browser.": "ブラウザーでログイン済みのサイトをアシスタントが利用できるようにします。",
     "Add rule": "ルールを追加",
     "Assistant in control": "アシスタントが操作中",
     "Backend": "接続先",
@@ -393,6 +413,8 @@ export const browserI18n = {
     "You are in control": "あなたが操作中"
   },
   "ko": {
+    "Install AINSEP": "AINSEP 설치",
+    "Let the assistant use sites you’re already signed in to in your browser.": "브라우저에서 이미 로그인한 사이트를 어시스턴트가 사용할 수 있게 하세요.",
     "Add rule": "규칙 추가",
     "Assistant in control": "어시스턴트가 제어 중",
     "Backend": "백엔드",
@@ -432,6 +454,8 @@ export const browserI18n = {
     "You are in control": "내가 제어 중"
   },
   "pl": {
+    "Install AINSEP": "Zainstaluj AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Pozwól asystentowi korzystać z witryn, w których już się zalogowano w przeglądarce.",
     "Add rule": "Dodaj regułę",
     "Assistant in control": "Kontrolę ma asystent",
     "Backend": "Silnik",
@@ -471,6 +495,8 @@ export const browserI18n = {
     "You are in control": "Ty masz kontrolę"
   },
   "hu": {
+    "Install AINSEP": "Az AINSEP telepítése",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Engedd, hogy az asszisztens használja azokat a webhelyeket, amelyekre már bejelentkeztél a böngészőben.",
     "Add rule": "Szabály hozzáadása",
     "Assistant in control": "Az asszisztens irányít",
     "Backend": "Motor",
@@ -510,6 +536,8 @@ export const browserI18n = {
     "You are in control": "Te irányítasz"
   },
   "fr": {
+    "Install AINSEP": "Installer AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Laissez l’assistant utiliser les sites auxquels vous êtes déjà connecté dans votre navigateur.",
     "Add rule": "Ajouter une règle",
     "Assistant in control": "L’assistant a la main",
     "Backend": "Moteur",
@@ -549,6 +577,8 @@ export const browserI18n = {
     "You are in control": "Vous avez la main"
   },
   "uk": {
+    "Install AINSEP": "Встановити AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Дозвольте помічнику користуватися сайтами, на які ви вже ввійшли у своєму браузері.",
     "Add rule": "Додати правило",
     "Assistant in control": "Керує помічник",
     "Backend": "Рушій",
@@ -588,6 +618,8 @@ export const browserI18n = {
     "You are in control": "Керуєте ви"
   },
   "tr": {
+    "Install AINSEP": "AINSEP’i yükle",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Asistanın tarayıcınızda zaten oturum açtığınız siteleri kullanmasına izin verin.",
     "Add rule": "Kural ekle",
     "Assistant in control": "Kontrol asistanda",
     "Backend": "Altyapı",
@@ -627,6 +659,8 @@ export const browserI18n = {
     "You are in control": "Kontrol sizde"
   },
   "th": {
+    "Install AINSEP": "ติดตั้ง AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "ให้ผู้ช่วยใช้เว็บไซต์ที่คุณลงชื่อเข้าใช้ในเบราว์เซอร์แล้ว",
     "Add rule": "เพิ่มกฎ",
     "Assistant in control": "ผู้ช่วยเป็นผู้ควบคุม",
     "Backend": "แบ็กเอนด์",
@@ -666,6 +700,8 @@ export const browserI18n = {
     "You are in control": "คุณเป็นผู้ควบคุม"
   },
   "it": {
+    "Install AINSEP": "Installa AINSEP",
+    "Let the assistant use sites you’re already signed in to in your browser.": "Consenti all’assistente di usare i siti a cui hai già effettuato l’accesso nel browser.",
     "Add rule": "Aggiungi regola",
     "Assistant in control": "Il controllo è dell’assistente",
     "Backend": "Motore",
@@ -705,6 +741,8 @@ export const browserI18n = {
     "You are in control": "Il controllo è tuo"
   },
   "hi": {
+    "Install AINSEP": "AINSEP इंस्टॉल करें",
+    "Let the assistant use sites you’re already signed in to in your browser.": "सहायक को उन साइटों का उपयोग करने दें जिनमें आप अपने ब्राउज़र में पहले से साइन इन हैं।",
     "Add rule": "नियम जोड़ें",
     "Assistant in control": "नियंत्रण सहायक के पास है",
     "Backend": "बैकएंड",
@@ -744,6 +782,8 @@ export const browserI18n = {
     "You are in control": "नियंत्रण आपके पास है"
   },
   "ur": {
+    "Install AINSEP": "AINSEP انسٹال کریں",
+    "Let the assistant use sites you’re already signed in to in your browser.": "معاون کو وہ سائٹس استعمال کرنے دیں جن پر آپ اپنے براؤزر میں پہلے سے سائن ان ہیں۔",
     "Add rule": "اصول شامل کریں",
     "Assistant in control": "کنٹرول اسسٹنٹ کے پاس ہے",
     "Backend": "بیک اینڈ",
@@ -783,6 +823,8 @@ export const browserI18n = {
     "You are in control": "کنٹرول آپ کے پاس ہے"
   },
   "bn": {
+    "Install AINSEP": "AINSEP ইনস্টল করুন",
+    "Let the assistant use sites you’re already signed in to in your browser.": "আপনার ব্রাউজারে যেসব সাইটে ইতিমধ্যে সাইন ইন করেছেন, সেগুলো সহকারীকে ব্যবহার করতে দিন।",
     "Add rule": "নিয়ম যোগ করুন",
     "Assistant in control": "নিয়ন্ত্রণ সহকারীর হাতে",
     "Backend": "ব্যাকএন্ড",

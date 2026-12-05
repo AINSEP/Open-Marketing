@@ -12,6 +12,7 @@ export function usageEvents(required: { usage: AssistantUsage; sample?: boolean 
   const { usage } = required;
   const events: AgentEvent[] = [{ kind: 'usage', durationMs: usage.durationMs, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
     ...(usage.costBasis !== 'unavailable' && usage.costUsdMicros !== undefined ? { costUsd: Number(usage.costUsdMicros) / 1e6 } : {}) }];
+  if (usage.costBasis === 'unavailable' && !required.sample) return events;
   events.push({ kind: 'ext', name: required.sample ? 'om.sample-usage' : 'om.usage-evidence', data: { costBasis: usage.costBasis, complete: usage.complete, totalCostUsdMicros: usage.totalCostUsdMicros } });
   return events;
 }

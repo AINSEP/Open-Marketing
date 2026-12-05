@@ -4,8 +4,8 @@ import { usageEvidenceKeys } from '../src/widgets/om-chat/usage-evidence.rules.j
 it('adds no second cost line when Jini already shows the reported cost and total', () => {
   expect(usageEvidenceKeys({ data: { costBasis: 'reported', complete: true } })).toBeNull();
 });
-it('still explains cost that is unknown, estimated or partial, without repeating the total', () => {
-  expect(usageEvidenceKeys({ data: { costBasis: 'unavailable', complete: true } })).toEqual({ text: 'Cost unknown', partial: false });
+it('omits unknown cost but still explains estimated or partial reported usage', () => {
+  expect(usageEvidenceKeys({ data: { costBasis: 'unavailable', complete: true } })).toBeNull();
   expect(usageEvidenceKeys({ data: { costBasis: 'reported', complete: false } })).toEqual({ text: '', partial: true });
   expect(usageEvidenceKeys({ data: { costBasis: 'estimated', complete: false } })?.partial).toBe(false);
 });

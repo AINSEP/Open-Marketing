@@ -25,7 +25,11 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  const data = z.object({ type: z.string() }).passthrough().safeParse(envelope.data.payload);
  if (!data.success) return failed(cliFailed);
  if (data.data.type === 'usage') return evidence.observeUsage({ payload: data.data });
- if (['tool_use', 'tool_result', 'a2ui', 'mcp-ui'].includes(data.data.type)) return evidence.observeTool();
+ if (data.data.type === 'turn_end') return input.onTextBoundary();
+ if (['tool_use', 'tool_result', 'a2ui', 'mcp-ui'].includes(data.data.type)) {
+  input.onTextBoundary();
+  return evidence.observeTool();
+ }
  if (data.data.type !== 'text_delta' || input.signal.aborted) return;
  const text = z.object({ delta: z.string().max(65536) }).safeParse(data.data);
  if (!text.success) return failed(cliFailed);

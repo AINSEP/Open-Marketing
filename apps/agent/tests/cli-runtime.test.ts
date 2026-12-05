@@ -46,6 +46,21 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(detect).toHaveBeenLastCalledWith({}, { force: true });
   } finally { detect.mockRestore(); await f.close(); }
  });
+ it('separates progress before a native tool from the answer without breaking ordinary chunks', async () => {
+  const f = await cliFixture({ adapter, runtimeId: 'claude' });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitText({ text: 'Checking read-' });
+   await f.emitText({ text: 'only.' });
+   await vi.waitFor(() => expect(f.publications.filter(event => event.kind === 'delta')).toHaveLength(2));
+   await f.nativeReceipt();
+   await f.emitText({ text: 'Your LinkedIn report is ready.' });
+   await f.finish();
+   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+   expect(f.publications.flatMap(event => event.kind === 'delta' && event.payload && typeof event.payload === 'object' && 'text' in event.payload ? [event.payload.text] : []).join(''))
+    .toBe('Checking read-only.\n\nYour LinkedIn report is ready.');
+  } finally { await f.close(); }
+ });
  for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' streams ordered OM text, ignores native receipts and ends once', async () => {
   const f = await cliFixture({ adapter, runtimeId });
   try {

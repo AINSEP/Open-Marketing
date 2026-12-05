@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@t
 import { openChatSettings, renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
 import { addonZipExtension, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
-import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef, RunEvent } from '@open-marketing/contracts';
+import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef, ConfirmationCard, RunEvent } from '@open-marketing/contracts';
 import { useOMChatPane, savedMessages } from '../src/widgets/om-chat/OMChatPane.hooks.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
@@ -439,9 +439,30 @@ it('shows a readable approval before collapsed exact JSON and echoes the origina
     const details = view.container.querySelector('details')!; expect(details.open).toBe(false);
     expect(within(details).getByText(/"campaignId"/).textContent).toContain('spring-ritual');
     expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Allow' }));
+    await user.click(screen.getByRole('button', { name: 'Allow once' }));
     expect(submitted).toEqual([{ cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' }]);
     expect(approvalSummary({ card: { ...card, allowedChoices: ['always_allow'] } }).title).toBe('Approval unavailable');
+  } finally { host.dispose(); }
+});
+
+it('shows the draft, attachment names and signed-in account without opening the browser post details', async () => {
+  const host = testStudio();
+  const snapshot = await host.props.api.snapshot({}); if (!snapshot.ok) throw new Error('Fixture unavailable');
+  const site = 'https://x.com';
+  const card: ConfirmationCard = { ...snapshot.value.cards[0], allowedChoices: ['allow', 'cancel'],
+    arguments: { tool: 'om_browser_commit', input: { kind: 'post', posting: { destination: site, content: 'Hello from the fixture.', media: ['post.png'] } },
+      posting: { origin: site, observed: { handle: '@fixture', label: 'Fixture' }, expected: null } } };
+  try {
+    const view = render(createElement(ChatApproval, { ...host.props, card, sample: true }));
+    const plain = view.container.querySelector('article')!;
+    expect(within(plain).getByRole('heading', { name: 'Post to X as @fixture?' })).toBeDefined();
+    expect(within(plain).getByText('Hello from the fixture.', { selector: 'p' })).toBeDefined();
+    expect(within(plain).getByText('post.png', { selector: 'li' })).toBeDefined();
+    expect(within(plain).getByText('Is @fixture the right account? Approving saves it for next time.')).toBeDefined();
+    expect(view.container.querySelector('details')?.open).toBe(false);
+    expect(within(plain).getByText('Details')).toBeDefined();
+    expect(view.container.querySelector('details')?.textContent).toContain('om_browser_commit');
+    expect(within(plain).queryByRole('status')).toBeNull();
   } finally { host.dispose(); }
 });
 
@@ -507,8 +528,8 @@ it.each([
     const finishedReply = line.closest<HTMLElement>('.jini-message-assistant')!;
     expect(line.textContent?.replace('●', '').trim()).toBe(scenario.line);
     expect(within(finishedReply).getByRole('button', { name: 'Copy message' })).toBeDefined();
-    const evidence = scenario.costBasis === 'unavailable' ? 'Cost unknown · Partial total' : 'Estimated cost / incomplete usage; totals include reported amounts only.';
-    expect(within(finishedReply).getByText(evidence)).toBeDefined();
+    if (scenario.costBasis === 'unavailable') expect(within(finishedReply).queryByText(/Cost unknown|Partial total/)).toBeNull();
+    else expect(within(finishedReply).getByText('Estimated cost / incomplete usage; totals include reported amounts only.')).toBeDefined();
     expect(host.usageRequests).toEqual(['server-run']);
     expect(host.props.session.getSnapshot().mode).toBe('model');
     expect(host.props.session.getSnapshot().status).toBe(scenario.cancelled ? 'cancelled' : 'complete');
@@ -557,13 +578,14 @@ it.each(['empty', 'user', 'assistant'] as const)('restores pending cards and sur
     const card = snapshot.value.cards[0];
     const surfaces = ['surface', 'second'].map(surfaceId => ({ type: 'a2ui' as const, version: 'v1.0' as const, surfaceId, invocationId: 'invocation-' + surfaceId, runId: 'run', frontendSessionId: 'frontend',
       messages: [{ version: 'v1.0', updateComponents: { surfaceId, components: [{ id: 'root', component: 'Text', text: 'Fixture' }] } }] }));
-    const state = { ...host.props.session.getSnapshot(), messages: role === 'empty' ? [] : [{ id: 'message', role, text: 'Fixture' }], cards: [card], surfaces };
+    const state = { ...host.props.session.getSnapshot(), messages: role === 'empty' ? [] : [{ id: 'message', role, text: 'Fixture' }], cards: [card, { ...card, cardId: 'second-card' }], surfaces };
     const before = structuredClone(state);
     const messages = savedMessages({ state });
     expect(messages.slice(0, state.messages.length).map(message => message.content)).toEqual(state.messages.map(message => message.text));
     expect(messages.at(-1)?.role).toBe('assistant');
     expect(messages.at(-1)?.events?.filter(event => event.kind === 'ext')).toEqual([
       { kind: 'ext', name: 'om.approval', data: { id: card.cardId } },
+      { kind: 'ext', name: 'om.approval', data: { id: 'second-card' } },
       { kind: 'ext', name: 'a2ui', data: { id: 'run:surface' } },
       { kind: 'ext', name: 'a2ui', data: { id: 'run:second' } },
     ]);

@@ -25,6 +25,20 @@ import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
 
+it('gives owners a browser install link for AINSEP without asking for a file path', async () => {
+  const { runtime } = testRuntime();
+  const api: StudioApiPort = { ...createSampleStudioApi({ runtime }),
+    browserState: async () => ({ ok: true, value: { settings: { backendPluginId: 'ainsep-browser', sites: {}, stopped: false }, tabs: [] } }),
+    browserBackend: async () => ({ ok: true, value: { pluginId: 'ainsep-browser', id: 'ainsep_browser', label: 'AINSEP', values: {},
+      fields: [{ name: 'companionPath', label: 'AINSEP companion override', kind: 'string' }, { name: 'browser', label: 'Your browser', kind: 'enum', values: ['chrome'] }] } }),
+  };
+  render(createElement(BrowserPage, { api, runtime }));
+  expect(screen.getByRole('link', { name: 'Install AINSEP' }).getAttribute('href')).toBe('https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome');
+  expect(screen.getByText('Let the assistant use sites you’re already signed in to in your browser.')).toBeDefined();
+  expect(await screen.findByRole('combobox', { name: 'Your browser' })).toBeDefined();
+  expect(screen.queryByLabelText('AINSEP companion override')).toBeNull();
+});
+
 it('shows the effective backend while backend discovery is still pending', async () => {
   const { runtime } = testRuntime();
   const sample = createSampleStudioApi({ runtime });
@@ -350,6 +364,18 @@ async function liveChatFixture() {
     session.receiveSurface({ input: surface() });
     return { ...f, api, starts, session, sending, async stop() { await session.cancel(); await sending; session.dispose(); } };
 }
+it('groups simultaneous pending cards together while keeping each exact choice separate', async () => {
+    const f = await liveChatFixture();
+    const cards = ['first-card', 'second-card'].map(cardId => ({ cardId, operationId: cardId + '-op', argumentsDigest: 'a'.repeat(64),
+        arguments: { brief: cardId }, classification: 'write' as const, allowedChoices: ['allow' as const, 'cancel' as const], expiresAt: 301000 }));
+    try {
+        for (const card of cards) f.session.addSurfaceApproval({ card, runId: 'run' });
+        const view = render(createElement(OMChatPane, { session: f.session, api: f.api, runtime: f.host.runtime, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+        expect(view.container.querySelectorAll('.om-approval-batch')).toHaveLength(1);
+        expect(view.container.querySelectorAll('.om-approval-batch article')).toHaveLength(2);
+        expect(screen.getAllByRole('button', { name: 'Allow once' })).toHaveLength(2);
+    } finally { await act(async () => { await f.stop(); }); }
+});
 it('passes the current bind token and shows surface spend approvals in the existing inline card', async () => {
     const f = await liveChatFixture();
     const card = { cardId: 'exact-card', operationId: 'surface-op', argumentsDigest: 'a'.repeat(64), arguments: { tool: 'om_campaign_propose_launch', input: { campaignId: 'fixture' } },
