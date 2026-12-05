@@ -2,12 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useT } from '@jini-ai/ui';
 import { addonListSchema, type AddonSummary } from '@open-marketing/contracts';
 import type { ComposerCapability, ComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
-import { isSafeUiValue } from '../../shared/api/index.js';
-import type { OMChatPaneProps } from './OMChatPane.hooks.js';
+import { isSafeUiValue, type StudioApiPort, type StudioRuntime } from '../../shared/api/index.js';
 
-export const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
+export const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account', insertText: '' };
 
-export function useDockAddons({ api, runtime, available }: Pick<OMChatPaneProps, 'api' | 'runtime' | 'available'>) {
+export function useDockAddons({ api, runtime, available }: { api: StudioApiPort; runtime: StudioRuntime; available: boolean }) {
   const t = useT();
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [revision, setRevision] = useState(0);

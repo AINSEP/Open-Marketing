@@ -1,7 +1,7 @@
 import { useContext } from 'react';
 import { agentHandleSegment } from '@jini-ai/core/agent-handles';
 import type { ComponentProps, ContextType } from 'react';
-import { ChatSettingsDialog, ConversationList, ConversationTitle, createMidRunMessagePoster, createTypedAnswerPoster, JiniChatProvider, useT as useChatT } from '@jini-ai/chat/react';
+import { ChatSettingsDialog, ConversationList, ConversationTitle, createMidRunMessagePoster, createTypedAnswerPoster, defaultConversationListHooks, JiniChatProvider, useT as useChatT } from '@jini-ai/chat/react';
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { ConfirmDialog } from '@jini-ai/admin/react';
 import { AdminKitProvider, useAdminKit, type KitChatPaneProps, type KitChatSettingsDialogProps, type KitConversationListProps } from '@jini-ai/admin/react/kit';
@@ -90,13 +90,13 @@ function StudioHeader(props: ComponentProps<NonNullable<PaneBinding['kit']['Dock
   const kit = useAdminKit();
   return <AdminKitProvider kit={{ ...kit, chat: { ...kit.chat, ConversationList: StudioConversationList },
     components: { ...kit.components, InfoTip: StudioHeaderTip } }}>
-    <DockCleanupHeader {...props} DockHeader={DockHeader} runtime={props.runtime && { ...props.runtime, visible: { replyLength: true, useClaudeInChrome: false, preferSubagents: false } }} />
+    <DockCleanupHeader {...props} DockHeader={DockHeader} runtime={props.runtime && { ...props.runtime, visible: { useClaudeInChrome: false, preferSubagents: false } }} />
   </AdminKitProvider>;
 }
 
 function StudioConversationList(props: KitConversationListProps) {
   const { history, busy } = useDockHost();
-  return <ConversationList {...props} conversations={props.conversations.map(history.historyTitle)} onTogglePin={undefined}
+  return <ConversationList {...props} conversations={props.conversations.map(history.historyTitle)} onTogglePin={undefined} hooks={defaultConversationListHooks}
     onSearch={history.onSearch} emptyState={history.emptyState} createDisabled={busy} selectable={props.selectable && !busy}
     onRename={busy ? undefined : props.onRename} onDelete={busy ? undefined : props.onDelete} />;
 }
