@@ -168,6 +168,25 @@ it('rejects the removed developer-token tool and schema', async () => {
     } finally { await f.dispose(); }
 });
 
+it.each(['ready', 'unauthenticated', 'unavailable'] as const)('checks saved OAuth before reporting connected: %s', async status => {
+    const pluginId = 'fixture-plugin';
+    const setEnabled = vi.fn<AddonToolDependencies['addons']['setEnabled']>()
+        .mockResolvedValue({ ok: true, value: { kind: 'agent-plugin', id: pluginId, name: 'Fixture', description: '', version: '1', revision: 'r1', enabled: true } });
+    const base = tools({ addons: { list: vi.fn(), install: vi.fn(), setEnabled, uninstall: vi.fn(), describe: vi.fn() } });
+    const challenge = { transactionId: 'fixture-sign-in', authorizationUrl: 'https://fixture.invalid/sign-in', expiresAt: 301000 };
+    const startOAuth = vi.fn().mockResolvedValue({ ok: true, value: challenge });
+    const verifyOAuth = vi.fn(async (): Promise<Outcome<void>> => status === 'ready' ? { ok: true, value: undefined }
+        : { ok: false, error: { code: status, message: 'Fixture verification failed', retryable: status === 'unavailable' } });
+    const dependencies = { ...base, verifyOAuth, integrations: { ...base.integrations, startOAuth,
+        list: async (): ReturnType<typeof base.integrations.list> => ({ ok: true, value: { cursor: null, items: [{ pluginId, connectionId: 'saved', status: 'saved' }] } }),
+    } };
+    const result = await invokeAddonManagementTool({ context, dependencies, name: 'agent_plugin_connect', input: { pluginId } });
+    expect(verifyOAuth).toHaveBeenCalledWith({ context, pluginId, connectionId: 'saved' }, undefined);
+    expect(startOAuth).toHaveBeenCalledTimes(status === 'unauthenticated' ? 1 : 0);
+    if (status === 'unavailable') expect(result).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    else expect(result).toEqual({ ok: true, value: status === 'ready' ? { status: 'connected' } : { status: 'waiting-for-sign-in', ...challenge } });
+});
+
 it('returns plugin-secret status through the real operation without exposing secret values', async () => {
     const pluginId = 'fixture-plugin'; const sentinel = 'W4_SECRET_STATUS_SENTINEL_1028';
     const repo = createMemoryCredentialRepo({}); const sealer = createMemorySecretSealer({});

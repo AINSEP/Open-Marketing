@@ -42,7 +42,8 @@ function cliChild(required: { pid: number; prompts: string[] }) {
 
 /** Same OM runtime contract with either a structural executor or published Jini subprocess adapter. */
 export async function cliFixture(required: { adapter: 'structural' | 'jini'; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
- messages?: AssistantContext['messages']; stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture> }) {
+ messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge'];
+ stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture> }) {
  const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
  const root = join(directory, 'run'); const home = required.home ?? join(directory, 'home');
  const store = required.store ?? join(directory, 'profile state', 'codex-state');
@@ -108,7 +109,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
     return { model, catalog, resolution: { status: 'resolved', id: model, source: 'offline-fallback', resolvedAt: catalog.fetchedAt, launchFingerprint: 'offline' } };
    } },
   },
-  async prepareBridge(input) { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return stdio ? stdio.prepareBridge(input) : bridge; },
+  async prepareBridge(input) { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return (stdio?.prepareBridge ?? required.prepareBridge)?.(input) ?? bridge; },
   createExecutor(input, options) {
    factories++;
    if (required.adapter === 'jini') {

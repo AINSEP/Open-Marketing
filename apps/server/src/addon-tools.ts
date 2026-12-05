@@ -14,6 +14,7 @@ import { localFailure } from './composition/local-auth.js';
 import { oauthStartSchema, oauthStatusQuerySchema } from './integration-oauth-contracts.js';
 
 export type AddonToolDependencies = { addons: Addons; integrations: Pick<Integrations, 'list' | 'disconnect'> & Partial<Pick<Integrations, 'startOAuth' | 'oauthStatus' | 'pluginSecretStatus' | 'conversionSettings' | 'setConversionSettings' | 'setPluginSecret' | 'setOAuthClient'>>;
+    verifyOAuth?(required: Parameters<Integrations['access']>[0], optional?: CallOptions): Promise<Outcome<void>>;
     packageFiles?: ReturnType<typeof createPackageInspection>;
     packages?(input: { context: CallContext; id: string }): Promise<{
         name: string; size: number; packageKind: 'zip' | 'files'; bytes(): Promise<Uint8Array | null | undefined>;
@@ -237,14 +238,24 @@ function sourceName(required: { addon: AddonSummary }): string {
 
 /** Reuse connected sign-in or begin the existing sealed OAuth flow; no credential enters chat. */
 async function connectHostedPlugin(required: { dependencies: AddonToolDependencies; context: CallContext; pluginId: string }, optional?: CallOptions): Promise<Outcome<unknown>> {
+    const { dependencies, pluginId } = required;
     const context = { ...required.context, principal: { kind: 'owner' as const, ownerId: required.context.scope.ownerId } };
-    const saved = await required.dependencies.integrations.list({ context, query: { limit: 100 } }, optional);
+    const saved = await dependencies.integrations.list({ context, query: { pluginId, limit: 100 } }, optional);
     if (!saved.ok) return saved;
-    if (saved.value.items.some(item => item.pluginId === required.pluginId && item.status === 'saved')) {
-        const enabled = await required.dependencies.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: required.pluginId, enabled: true } }, optional);
-        return enabled.ok ? { ok: true, value: { status: 'connected' } } : enabled;
-    }
-    const started = await required.dependencies.integrations.startOAuth?.({ context, request: { pluginId: required.pluginId } }, optional);
+    const [current, another] = saved.value.items.filter(item => item.pluginId === pluginId && item.status === 'saved');
+    if (saved.value.cursor || another) return addonFailure({ code: 'conflict' });
+    const verified = current ? await verifySavedOAuth({ dependencies, context, pluginId, connectionId: current.connectionId }, optional) : undefined;
+    if (verified?.ok) return { ok: true, value: { status: 'connected' } };
+    if (verified && !['unauthenticated', 'expired'].includes(verified.error.code)) return verified;
+    const started = await dependencies.integrations.startOAuth?.({ context, request: { pluginId } }, optional);
     if (!started) return addonFailure({ code: 'unavailable' });
     return started.ok ? { ok: true, value: { status: 'waiting-for-sign-in', ...started.value } } : started;
+}
+
+/** Enabling refreshes persisted MCP bindings; the host then verifies the saved connection. */
+async function verifySavedOAuth(required: Parameters<Integrations['access']>[0] & { dependencies: AddonToolDependencies }, optional?: CallOptions): Promise<Outcome<void>> {
+    const { dependencies, context, pluginId, connectionId } = required;
+    const enabled = await dependencies.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: true } }, optional);
+    if (!enabled.ok) return enabled;
+    return dependencies.verifyOAuth?.({ context, pluginId, connectionId }, optional) ?? addonFailure({ code: 'unavailable' });
 }

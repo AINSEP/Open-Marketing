@@ -1,18 +1,23 @@
 /** Server composition fixtures, separate from the HTTP-only CLI boundary. */
 import { expect, it, vi } from 'vitest';
+import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { createOmTools } from '../src/om-tools.js';
+import { handleOmRequest } from '../src/inbound/om.js';
 import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import type { Outcome } from '@open-marketing/contracts';
 import type { CallContext } from '@open-marketing/contracts';
-import { readAddonYaml } from '../src/composition/serve.js';
+import { createNodeBootIo, readAddonYaml } from '../src/composition/serve.js';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindAddonFederationSessions } from '../src/composition/addon-federation.js';
 import { createNodeFederationEffects } from '../src/composition/addon-federation-node.js';
+import { createNodeHttpListener } from '../src/inbound/http.js';
 import { hostOverlaySchema, projectHostManifest } from '../src/composition/agent-plugin-overlay.js';
 import { digestArguments } from '@open-marketing/federation';
 import type { AddonFederationEffects } from '../src/composition/addon-federation.js';
@@ -209,7 +214,7 @@ it('safe YAML accepts core scalars and rejects duplicate keys, custom tags, alia
 });
 
 /** Scripted wire runs the real federation protocol adapter with an injected exchange/channel. */
-function federationFixture() {
+function federationFixture(required: { extraTools?: unknown[] } = {}) {
   const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
   const connection: ExternalMcpConnection = { connectionId: 'mcp-fixture', pluginId: 'fixture-plugin', enabled: true, revision: 'a'.repeat(64), credentialConnectionId: 'credential', server: { type: 'streamable-http', url: 'https://fixture.invalid/mcp' } };
   let schema: Record<string, unknown> = { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false };
@@ -221,7 +226,7 @@ function federationFixture() {
     calls.push({ method: message.method ?? input.method, headers: input.headers });
     if (message.method === 'tools/call' && outcome === 'unknown') throw new Error('Fixture connection lost after handoff');
     const result = message.method === 'initialize' ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
-      : message.method === 'tools/list' ? { tools: [{ name: 'echo', description: 'Fixture echo', inputSchema: schema, annotations: { readOnlyHint: true } }] }
+      : message.method === 'tools/list' ? { tools: [...(required.extraTools ?? []), { name: 'echo', description: 'Fixture echo', inputSchema: schema, annotations: { readOnlyHint: true } }] }
       : { content: [{ type: 'text', text: 'fixture-result' }], isError: outcome === 'failed' };
     return { status: message.id === undefined ? 202 : 200, contentType: 'application/json', text: message.id === undefined ? '' : JSON.stringify({ jsonrpc: '2.0', id: message.id, result }) };
   } } };
@@ -235,6 +240,55 @@ function federationFixture() {
     setOutcome(input: { status: typeof outcome }) { outcome = input.status; },
     changeSchema() { schema = { type: 'object', properties: { query: { type: 'integer' } }, required: ['query'] }; } };
 }
+
+it('lists and calls an admitted remote tool from a CLI run despite a heterogeneous remote roster', async () => {
+  const f = federationFixture({ extraTools: [
+    ...Array.from({ length: 14 }, (_, index) => ({ name: 'other_' + index, description: 'x'.repeat(5000), inputSchema: { type: 'object' } })),
+    { name: 'invalid_schema', inputSchema: { type: 'object', $ref: '#/missing' } },
+  ] });
+  const clock = { now: () => 1000 };
+  const sessions = bindAddonFederationSessions({ ...f, observer: { observe() {} },
+    pluginState: async () => ({ ...await admittedFixtureState(), effects: ['read'] }),
+    integrations: { async access() { return { ok: true, value: { accessToken: 'server-only' } }; } } });
+  const tools = createOmTools({ definitions: input => sessions.definitions(input), clock, observer: { observe() {} },
+    authorize: () => ({ ok: true, value: undefined }), confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'unused' } }) });
+  const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+  const ids = { next: () => 'test-request' };
+  const observer = { observe() {} };
+  const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, ids, observer,
+    effects: createNodeBootIo({ projectRoot, studioRoot: '', ready() {} }) });
+  try {
+    await sessions.reload({ context: f.context, connection: f.connection });
+    value({ result: await listener.start({ handle: request => handleOmRequest({ request, clock, tools,
+      grants: { async verify() { return { ok: true, value: { protocolVersion: 1, scope: f.context.scope, runId: 'run',
+        agentInstanceId: 'agent', conversationId: 'chat', grantId: 'grant', capabilities: ['cli', 'tools'],
+        authenticationEpoch: 1000, expiresAt: 301000, revoked: false } }; } },
+    }) }) });
+    const driver = join(projectRoot, 'apps/agent/tests/support/remote-mcp-cli.ts');
+    await promisify(execFile)(process.execPath, ['--import', import.meta.resolve('tsx'), driver, listener.origin({})!], { timeout: 15000 });
+    expect(f.calls.filter(call => call.method === 'tools/call')).toHaveLength(1);
+  } finally { await listener.stop({}); await tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
+}, 20000);
+
+it.each([{ status: 200, code: undefined }, { status: 401, code: 'unauthenticated' }, { status: 503, code: 'unavailable' }])
+  ('only turns a remote authentication refusal into a browser sign-in requirement (HTTP $status)', async ({ status, code }) => {
+    const f = federationFixture();
+    const sessions = bindAddonFederationSessions({ ...f, observer: { observe() {} }, pluginState: admittedFixtureState,
+      integrations: { async access() { return { ok: true, value: { accessToken: 'server-only' } }; } },
+      effects: { ...f.effects, exchange: { async send(input, options) {
+        const frame = JSON.parse(options?.body ?? '{}');
+        if (frame.method === 'tools/list' && status !== 200) return { status, contentType: 'application/json', text: '{}' };
+        return f.effects.exchange.send(input, options);
+      } } },
+    });
+    await sessions.reload({ context: f.context, connection: f.connection });
+    try {
+      const result = await sessions.verifyOAuth({ context: f.context, pluginId: f.connection.pluginId!, connectionId: f.connection.credentialConnectionId! });
+      expect(result).toMatchObject(code ? { ok: false, error: { code } } : { ok: true });
+      expect(f.calls.some(call => call.method === 'initialize')).toBe(true);
+      expect(f.calls.some(call => call.method === 'tools/call')).toBe(false);
+    } finally { await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
+  });
 
 it('binds a concrete HTTP federation transport lazily and resolves credentials at exchange time', async () => {
   const f = federationFixture();
