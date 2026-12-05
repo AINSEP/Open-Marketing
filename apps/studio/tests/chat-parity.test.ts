@@ -1108,8 +1108,7 @@ for (const installed of [false, true]) it('keeps the connection composer entry a
  try {
   const view = renderHook(() => useOMChatPane({ ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   await act(async () => {});
-  expect(view.result.current.pane.composerSlots!.plusMenuItems).toBeUndefined();
-  expect(view.result.current.pane.composerSlots!.discoveryGroups!.flatMap(group => group.items.map(item => item.label))).toEqual([...(installed ? ['Fixture plugin'] : []), 'Connect an account']);
+  expect(view.result.current.composerCapabilities.groups.flatMap(group => group.items.map(item => item.label))).toEqual([...(installed ? ['Fixture plugin'] : []), 'Connect an account']);
   view.unmount();
  } finally { host.dispose(); }
 });

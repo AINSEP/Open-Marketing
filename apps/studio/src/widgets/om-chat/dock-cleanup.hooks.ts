@@ -29,12 +29,12 @@ export function useDockChatCleanup(input: Parameters<CleanupHook>[0]): WiredChat
       if (!await session.deleteConversation({ conversationId: id })) throw new Error('Chat deletion was not accepted');
     },
   }), [api, runtime, session]);
-  const onError = (cause: unknown) => setError(cleanupErrorText({ error: cause, copy }));
+  const onError: Parameters<typeof useChatListOverlay>[0]['onError'] = cause => setError(cleanupErrorText({ error: cause, copy }));
   const clearError = () => setError(null);
   const { togglePin, hide, visibleConversations } = useChatListOverlay({ client, onError });
   const useDialog = useCleanupPreview({ client, copy, olderThanDays, hide, onError, clock: () => runtime.clock.now({}) });
   const { selectedIds, select, deleteSelected } = useSelectedDeletion({ client, copy, hide, onError, clearError });
-  const setCleanupOpen = useCallback((next: boolean) => {
+  const setCleanupOpen = useCallback<WiredChatCleanup['setOpen']>(next => {
     if (!next) select({ ids: [] });
     setError(null);
     setOpen(next);
@@ -64,21 +64,20 @@ async function readCleanupHistory({ api, runtime }: { api: StudioApiPort; runtim
 }
 
 function cleanupCopy({ t, locale, untitled }: Parameters<CleanupHook>[0]): ChatCleanupCopy {
-  const tr = (key: string) => t({ key });
   const numbers = new Intl.NumberFormat(locale);
   return {
-    open: tr('Clean up chats'), done: tr('Done'), untitled,
-    olderThan: tr('Delete chats older than this many days'),
-    deleteSelected: ({ count }) => tr('Delete selected') + ' (' + numbers.format(count) + ')',
-    deleteSelectedBody: tr('Delete the selected chats? This cannot be undone.'),
+    open: t({ key: 'Clean up chats' }), done: t({ key: 'Done' }), untitled,
+    olderThan: t({ key: 'Delete chats older than this many days' }),
+    deleteSelected: ({ count }) => t({ key: 'Delete selected' }) + ' (' + numbers.format(count) + ')',
+    deleteSelectedBody: t({ key: 'Delete the selected chats? This cannot be undone.' }),
     reason: () => '',
     dialog: {
-      preview: tr('Show what would be deleted'), confirm: tr('Delete these chats'),
-      expired: tr('This preview expired. Choose again to see what would be deleted.'),
-      choose: tr('Choose again'), partial: tr('More chats are left. Delete the next batch.'),
-      count: ({ count }) => tr('Chats to delete') + ' · ' + numbers.format(count),
+      preview: t({ key: 'Show what would be deleted' }), confirm: t({ key: 'Delete these chats' }),
+      expired: t({ key: 'This preview expired. Choose again to see what would be deleted.' }),
+      choose: t({ key: 'Choose again' }), partial: t({ key: 'More chats are left. Delete the next batch.' }),
+      count: ({ count }) => t({ key: 'Chats to delete' }) + ' · ' + numbers.format(count),
     },
-    errors: { notConfigured: tr('Chat cleanup is not available on this site.'), invalid: tr('Choose between 1 and 365 days.'),
-      failed: tr("Couldn't finish. Nothing else was deleted. Try again.") },
+    errors: { notConfigured: t({ key: 'Chat cleanup is not available on this site.' }), invalid: t({ key: 'Choose between 1 and 365 days.' }),
+      failed: t({ key: "Couldn't finish. Nothing else was deleted. Try again." }) },
   };
 }

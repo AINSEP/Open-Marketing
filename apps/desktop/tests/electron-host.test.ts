@@ -88,11 +88,11 @@ it("exposes the native directory dialog only to the local Studio top frame", asy
  expect(remote.contents.ipc.handle).not.toHaveBeenCalled();
  const [channel, invoke] = local.contents.ipc.handle.mock.calls[0];
  expect(channel).toBe("om:pick-directory");
- const caller = (senderFrame: object) => ({ senderFrame } as IpcMainInvokeEvent);
- expect(await invoke(caller({ url: opening.studioUrl }))).toBeNull();
+ const caller = ({ senderFrame }: { senderFrame: object }) => ({ senderFrame } as IpcMainInvokeEvent);
+ expect(await invoke(caller({ senderFrame: { url: opening.studioUrl } }))).toBeNull();
  expect(pickFolder).not.toHaveBeenCalled();
- const pick = invoke(caller(local.contents.mainFrame));
- expect(await invoke(caller(local.contents.mainFrame))).toBeNull();
+ const pick = invoke(caller({ senderFrame: local.contents.mainFrame }));
+ expect(await invoke(caller({ senderFrame: local.contents.mainFrame }))).toBeNull();
  pending.resolve("/fixtures/assets");
  expect(await pick).toBe("/fixtures/assets");
  expect(pickFolder).toHaveBeenCalledOnce();
