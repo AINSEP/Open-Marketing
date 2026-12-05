@@ -451,7 +451,7 @@ export async function bootServer(required: {
                 const base = await buildOmToolDefinitions({ ...input, services, siteGuide,
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,
-                    addons: services.addons ? { addons: services.addons, integrations, observer: required.observer,
+                    addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,
                         packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunZip: persistence.hasRunZip } : undefined });
                 if (!base.ok) return base;
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
