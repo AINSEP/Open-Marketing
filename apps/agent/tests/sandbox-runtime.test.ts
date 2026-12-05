@@ -177,9 +177,9 @@ it('expiry during context and a server outage produce terminal error instead of 
 });
 
 it('validates sandbox-only environment and refuses vendor/production runtime selection', () => {
-    const env = { OM_MODE: 'local-sandbox', OM_AGENT_CONTROL_TOKEN: 'a'.repeat(64), OM_AGENT_GRANT_KEY: 'b'.repeat(64), OM_AGENT_INSTANCE_ID: 'd1b7e940-4ead-4e2f-aaba-ecfaad60f301', OM_AGENT_SERVER_URL: 'http://127.0.0.1:32000' };
+    const env = { OM_MODE: 'local-sandbox', OM_AGENT_CONTROL_TOKEN: 'a'.repeat(64), OM_AGENT_GRANT_KEY: 'b'.repeat(64), OM_AGENT_INSTANCE_ID: 'd1b7e940-4ead-4e2f-aaba-ecfaad60f301', OM_AGENT_SERVER_URL: 'http://127.0.0.1:32000', OM_AGENT_CODEX_STORE: process.cwd() };
     expect(parseAgentEnvironment({ env }).ok).toBe(true);
-    for (const invalid of [{ ...env, OM_MODE: 'production' }, { ...env, OM_AGENT_SERVER_URL: 'https://vendor.invalid/' }, { ...env, OM_AGENT_CONTROL_TOKEN: undefined }]) expect(parseAgentEnvironment({ env: invalid }).ok).toBe(false);
+    for (const invalid of [{ ...env, OM_MODE: 'production' }, { ...env, OM_AGENT_SERVER_URL: 'https://vendor.invalid/' }, { ...env, OM_AGENT_CONTROL_TOKEN: undefined }, { ...env, OM_AGENT_CODEX_STORE: 'relative' }]) expect(parseAgentEnvironment({ env: invalid }).ok).toBe(false);
 });
 
 it('keeps the completed sandbox trace terminal when the final publication loses its acknowledgement', async () => {

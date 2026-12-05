@@ -396,7 +396,8 @@ export async function bootServer(required: {
                 : resources.agent?.authorize(input) ?? localFailure({ message: 'Agent authority unavailable' }),
             disconnected: async input => { await resources.tools?.cancel(input); } });
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
-        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot, ids: required.ids, hostEnvironment: required.env }),
+        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot,
+            stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,
             frontend: resources.frontend, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         services.runs = resources.agent.owner;

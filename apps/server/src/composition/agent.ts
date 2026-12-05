@@ -98,11 +98,11 @@ async function stopChild(required: { child: ChildProcess; directory: string; run
     return { ok: true, value: undefined };
 }
 
-/** Node binding stays in server composition. The child gets a fresh cwd and exactly five OM
- * environment values plus validated host login identity. No server vendor keys, product DB path or owner token.
- * @example const effects = createNodeAgentEffects({ projectRoot, ids });
+/** Node binding stays in server composition. The child gets a fresh cwd, its profile's Codex
+ * store path, sandbox configuration and validated host login identity. No server keys, DB path or owner token.
+ * @example const effects = createNodeAgentEffects({ projectRoot, stateRoot, ids });
  */
-export function createNodeAgentEffects(required: { projectRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>> }): AgentEffects {
+export function createNodeAgentEffects(required: { projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>> }): AgentEffects {
     const hostEnvironment = agentHostEnvironment({ env: required.hostEnvironment ?? {} });
     const runtime: HttpRuntime = { fetch, ids: required.ids, env: {}, deadline: { create({ timeoutMs }) {
         const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -115,6 +115,7 @@ export function createNodeAgentEffects(required: { projectRoot: string; ids: IdP
             directory = await mkdtemp(join(tmpdir(), 'om-agent-'));
             child = spawn(process.execPath, [join(required.projectRoot, 'apps/agent/dist/composition/serve.js')], {
                 cwd: directory, env: { ...hostEnvironment, OM_MODE: 'local-sandbox', OM_AGENT_SERVER_URL: input.serverUrl,
+                    OM_AGENT_CODEX_STORE: join(required.stateRoot, 'codex-state'),
                     OM_AGENT_INSTANCE_ID: input.instanceId, OM_AGENT_CONTROL_TOKEN: input.controlToken, OM_AGENT_GRANT_KEY: input.grantKey },
                 stdio: ['ignore', 'pipe', 'pipe'], shell: false,
             });
