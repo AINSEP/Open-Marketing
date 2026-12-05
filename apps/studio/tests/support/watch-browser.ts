@@ -50,7 +50,7 @@ const api: StudioApiPort = { ...sample,
   },
   async operation({ operationId }) { return { ok: true, value: { status: 'completed', operationId, output: operationId === 'media-op' ? media : revision } }; },
   async approve({ response }) {
-    if (response.cardId === card?.cardId && response.operationId === card.operationId && response.choice === 'allow') {
+    if (response.cardId === card?.cardId && response.operationId === card.operationId && response.argumentsDigest === card.argumentsDigest && response.choice === 'allow') {
       approvals++; media = { ...media, status: 'trashed' };
       return { ok: true, value: { status: 'recorded' } };
     }
@@ -93,6 +93,7 @@ export const watchFixture = {
   requestedWatch: () => starts?.watch,
   requestedScreen: () => starts?.screen,
   effects: () => ({ approvals, writes }),
+  mediaStatus: () => media.status,
   intended,
   review() {
     card = { ...sampleCards({ clock: runtime.clock })[0], cardId: 'media-card', operationId: 'media-op',
