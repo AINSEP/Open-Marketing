@@ -33,7 +33,7 @@ it("owns immutable effect-set floors and returns fresh unions without lowering a
   const floors = { "report.metrics.v1": ["read"], "campaign.status.v1": ["read"], "tracking.tag.v1": ["read"], "campaign.validate.v1": ["read"],
     "campaign.deploy": ["write", "ad_spend"], "campaign.activate-exact.v1": ["ad_spend"], "campaign.cut.v1": ["write"],
     "campaign.limit-readback.v1": ["read"], "campaign.activation-evidence.v1": ["read"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"],
-    "organic.publish.v1": ["write"], "audience.member.add.v1": ["write"] };
+    "organic.publish.v1": ["publish"], "audience.member.add.v1": ["write"] };
   for (const capabilityId of capabilityIdSchema.options) {
     expect(capabilityCatalog[capabilityId].requiredEffects).toEqual(floors[capabilityId]);
     expect(Object.isFrozen(capabilityCatalog[capabilityId])).toBe(true);

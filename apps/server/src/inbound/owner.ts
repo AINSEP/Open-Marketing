@@ -38,7 +38,6 @@ export interface OwnerServices {
     /** Trusted composition identity, never populated from HTTP bodies or agent credentials. */
     readonly approver?: ApproverRef;
     /** Local write mode, shown to the owner; the plugin backend enforces it separately. */
-    readonly campaignWrites?: 'paused' | 'off';
     recentEvents?: ReturnType<typeof createRecentEvents>;
     ui?: { runtime: { clock: ClockPort; ids: IdPort }; frontend?: UiFrontendPort; sessions?: FrontendSessions };
     readonly campaigns: CampaignRepoPort;
@@ -187,10 +186,9 @@ function recentCampaignRow({ record, row, channels }: { record: CampaignRecord |
     return channel ? { ...row, channelIds: [channel] } : row;
 }
 
-/** Local hosting and campaign write mode are shown in Studio's Developer settings. */
-function serverMetric({ services, connected }: { services: OwnerServices; connected: boolean }) {
-    const writes = services.campaignWrites === 'paused' ? 'Connected services can be used. New campaigns are created paused, so nothing spends.' : 'Connected services can be used. Campaign changes are off on this computer.';
-    const detail = connected ? writes : 'No service connected yet. Ask the assistant to help you connect one.';
+/** Local hosting and paused campaign creation are shown in Studio's Developer settings. */
+function serverMetric({ connected }: { connected: boolean }) {
+    const detail = connected ? 'Connected services can be used. New campaigns are created paused, so nothing spends.' : 'No service connected yet. Ask the assistant to help you connect one.';
     return { label: 'Server', value: 'On this computer', detail };
 }
 
@@ -216,7 +214,7 @@ export async function readStudioSnapshot(required: { context: CallContext; servi
     const rows = campaigns.value.items;
     const value: z.infer<typeof routes.snapshot.schema> = {
         workspace: required.context.scope.workspaceId, mode: 'connected',
-        metrics: [serverMetric({ ...required, connected: connectionRows.some(row => row.status === 'saved') })],
+        metrics: [serverMetric({ connected: connectionRows.some(row => row.status === 'saved') })],
         rows: { workspaces: recent.value, creative: [], 'media-library': [], campaigns: rows,
             measure: [], connections: [], plugins: [], activity: activityRows, settings: [] },
         messages: [], cards: approvals.value.items, allowance: allowance.value,

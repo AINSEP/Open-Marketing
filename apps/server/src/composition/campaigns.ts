@@ -6,7 +6,7 @@ import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, I
 import { createCampaignService } from '@open-marketing/campaigns';
 import type { CampaignRepoPort, CampaignJobPort, CampaignJob, CampaignSafetyPort, CampaignCapabilityPort } from '@open-marketing/campaigns';
 import { appendJobEvidence, enqueueInlineJob, createSqlJobRepo, jobTenant, JobStoreError } from '@open-marketing/jobs';
-import type { CampaignConstituent, ConfirmationExchangePort, VerifiedEffectResolverPort, SpendPolicyPort, DispatchPermit, EffectRequest, FrozenDispatchRequest, SafetyRepoPort, SafetyService } from '@open-marketing/safety';
+import type { CampaignConstituent, VerifiedEffectResolverPort, SpendPolicyPort, EffectRequest, SafetyRepoPort } from '@open-marketing/safety';
 import { digestArguments, effectRequestSchema } from '@open-marketing/safety';
 import type { AuditService } from '@open-marketing/audit';
 import { catalogAuditPort } from './catalog.js';
@@ -163,18 +163,18 @@ const childSelection = z.object({ operationId: idSchema, connectionId: idSchema,
 const hierarchyEvidence = z.strictObject({ complete: z.literal(true), entities: z.array(z.strictObject({ operationId: idSchema, entityId: idSchema, state: z.enum(['paused', 'draft']) })).min(1).max(500), outcomes: z.array(boundedJsonSchema).max(4).optional() });
 const acknowledgement = z.object({ entityIds: z.array(idSchema).min(1).max(500).refine(ids => new Set(ids).size === ids.length) });
 
-/** Bind the neutral deployment to the existing catalog, exact confirmations and ONE outbox.
+/** Bind the neutral deployment to the existing catalog and ONE outbox.
  * Only closed plugin-owned sequences are accepted; fixed parent slots stay inside each plugin.
  * No implicit activation, rollback, replay, metadata resolver or worker is constructed.
  * @example services.campaignDeployment = bindPausedCampaignDeployment({ ...ports, prepare, definitions, read });
  * @complexity <=4 sequential destinations and <=500 evidence entities, total review <=64KiB. */
 export function bindPausedCampaignDeployment(required: {
-    unit: UnitOfWork; repo: CampaignRepoPort; safety: SafetyService; confirmations: ConfirmationExchangePort; clock: ClockPort; ids: IdPort; observer: ObserverPort;
+    unit: UnitOfWork; repo: CampaignRepoPort; clock: ClockPort; ids: IdPort; observer: ObserverPort;
     prepare(input: { context: CallContext; campaign: NeutralCampaignLaunch; operationId: string }, optional?: CallOptions): Promise<Outcome<{ calls: readonly CampaignConstituent[]; validation: readonly CampaignValidationEvidence[]; reviews?: readonly (DestinationReview | null)[] }>>;
     definitions(input: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>>;
-    execute(input: { context: CallContext; call: CampaignConstituent; authorization: FrozenDispatchRequest; permit: DispatchPermit; signal?: AbortSignal;
+    execute(input: { context: CallContext; call: CampaignConstituent; signal?: AbortSignal;
         checkpoint(input: { step: string; phase: string; references?: unknown; record?: unknown }): Promise<Outcome<void>> }): Promise<Outcome<unknown>>;
-    read(input: { context: CallContext; request: FrozenDispatchRequest; jobId: string }): Promise<Outcome<unknown>>;
+    read(input: { context: CallContext; request: EffectRequest; jobId: string }): Promise<Outcome<unknown>>;
 }): OmToolDefinition {
     const jobs = bindAgentPluginJobs(required);
     const name = 'om_campaign_deploy_paused';
@@ -194,19 +194,20 @@ export function bindPausedCampaignDeployment(required: {
         const prepared = await required.prepare({ context: input.context, campaign, operationId: input.call.operationId }, optional);
         if (!prepared.ok) return prepared;
         const { calls, validation, reviews = [] } = prepared.value;
-        const checked = await checkCalls({ context: input.context, campaign, calls, reviews });
+        const checked = await checkCalls({ context: input.context, campaign, calls, reviews, operationId: input.call.operationId });
         if (!checked.ok) return checked;
         const args = { tool: name, input: parsed.data, campaign, budgetSemantics: 'Daily budgets guide platform pacing. The nominal flight estimate uses the budget and rounded-up elapsed days for each destination.', calls, validation, destinationReviews: reviews };
         const digest = digestArguments({ arguments: args });
         if (!digest.ok) return digest;
         const effect: EffectRequest = { arguments: args, pausedCampaignCalls: calls, pluginDigest: digest.value, schemaFingerprint: digest.value,
-            envelope: { operationId: input.call.operationId, connectionId: name, accountId: null, effects: ['ad_spend'], argumentsDigest: digest.value, moneyExposure: null, requiredLimit: null } };
+            envelope: { operationId: input.call.operationId, connectionId: name, accountId: null, effects: ['write'], argumentsDigest: digest.value, moneyExposure: null, requiredLimit: null } };
         return boundedJsonSchema.safeParse(effect).success ? { ok: true, value: effect } : localFailure({ code: 'limit_exceeded', message: 'Prepared campaign exceeds operation payload bounds' });
     }
     /** Require every target to have a call and every call to name a reviewed target and current tool.
      * @complexity <=4 lookups, no external I/O beyond bounded catalog discovery. */
-    async function checkCalls(input: { context: CallContext; campaign: NeutralCampaignLaunch; calls: readonly CampaignConstituent[]; reviews: readonly (DestinationReview | null)[] }): Promise<Outcome<void>> {
+    async function checkCalls(input: { context: CallContext; campaign: NeutralCampaignLaunch; calls: readonly CampaignConstituent[]; reviews: readonly (DestinationReview | null)[]; operationId: string }): Promise<Outcome<void>> {
         if (input.calls.length !== input.campaign.targets.length) return localFailure({ code: 'invalid_input', message: 'Campaign requires one sequence per destination' });
+        if (!closedPausedCalls(input)) return localFailure({ code: 'forbidden', message: 'Campaign children must be distinct verified non-serving writes' });
         const covered = new Set<string>();
         for (const call of input.calls) {
             const index = input.campaign.targets.findIndex(target => target.connectionId === call.envelope.connectionId && target.accountId === call.envelope.accountId && targetsPlugin({ call, pluginId: target.pluginId }));
@@ -223,18 +224,14 @@ export function bindPausedCampaignDeployment(required: {
     const currentDefinition = (input: { context: CallContext; call: CampaignConstituent }) => currentCampaignDefinition({ ...input, definitions: required.definitions });
     /** Immutable intent and enqueue are one outbox row; claimed/unknown identities never replay. */
     async function deploy(input: Parameters<OmToolDefinition['invoke']>[0]): Promise<Outcome<unknown>> {
-        const request = input.authorization && structuredClone(input.authorization);
-        if (!request?.pausedCampaignCalls || request.arguments.tool !== name) return localFailure({ code: 'forbidden', message: 'Owning exact campaign approval required' });
-        // Dispatch-only fields are removed before validating the frozen effect snapshot.
-        const { approvalId: _approval, policyRevision: _policy, ...effect } = request;
-        if (!effectRequestSchema.safeParse(effect).success) return localFailure({ code: 'invalid_input', message: 'Invalid frozen campaign intent' });
+        if (!input.operationId) return localFailure({ code: 'invalid_input', message: 'Paused deployment requires a stable operation ID' });
+        const prepared = await prepareEffect({ context: input.context, call: { name, operationId: input.operationId, input: input.input as import('@open-marketing/contracts').ToolCall['input'] } }, { signal: input.signal });
+        if (!prepared.ok) return prepared.error.message === 'Campaign account halted or halt pending' ? zeroHandoffCampaignHalt : prepared;
+        const validated = parseBoundary({ schema: effectRequestSchema, input: prepared.value });
+        if (!validated.ok) return validated;
+        const request = validated.value;
         const payload = boundedJsonSchema.safeParse(request);
         if (!payload.success) return localFailure({ code: 'limit_exceeded', message: 'Frozen campaign payload exceeds operation bounds' });
-        const digest = digestArguments({ arguments: input.input });
-        const reviewed = digestArguments({ arguments: request.arguments.input });
-        if (!digest.ok || !reviewed.ok || digest.value !== reviewed.value) return localFailure({ code: 'conflict', message: 'Campaign input changed after review' });
-        const approved = await required.confirmations.verify({ context: input.context, request, classification: 'spend' });
-        if (!approved.ok) return approved;
         const draft = await reviewedDraft({ context: input.context, request });
         if (!draft.ok) return draft;
         return jobs.dispatch({ context: input.context, pluginId: 'om-campaigns', input: { operationId: request.envelope.operationId, connectionId: name, accountId: null, arguments: { intent: 'deploy-paused', request: payload.data } },
@@ -265,35 +262,32 @@ export function bindPausedCampaignDeployment(required: {
     async function recordRemaining(input: { context: CallContext; jobId: string; calls: readonly CampaignConstituent[] }): Promise<void> {
         for (const call of input.calls) await checkpoint({ ...input, event: 'campaign_outcome', evidence: { operationId: call.envelope.operationId, status: 'not_attempted' } });
     }
-    /** Existing safety holds the account halt barrier and rechecks the owning card at every handoff.
+    /** The plugin host holds the account halt barrier through the closed non-serving call.
      * Durable dispatch and acknowledgement checkpoints survive cancellation and restart. */
-    async function dispatchChild(input: { context: CallContext; request: FrozenDispatchRequest; call: CampaignConstituent; index: number; jobId: string; signal?: AbortSignal }): Promise<Outcome<unknown>> {
-        const authority: FrozenDispatchRequest = { ...input.call, approvalId: input.request.approvalId, policyRevision: input.request.policyRevision,
-            campaignApproval: { operationId: input.request.envelope.operationId, argumentsDigest: input.request.envelope.argumentsDigest, index: input.index } };
+    async function dispatchChild(input: { context: CallContext; request: EffectRequest; call: CampaignConstituent; index: number; jobId: string; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+        if (input.signal?.aborted) return localFailure({ code: 'cancelled', message: 'Paused deployment cancelled' });
         const draft = await reviewedDraft(input);
         if (!draft.ok) return draft;
         const definition = await currentDefinition(input);
         if (!definition.ok) return definition;
-        let admitted = false;
-        const dispatched = await required.safety.withDispatch({ context: input.context, request: authority, dispatch: async ({ permit, request: verified }) => {
-            admitted = true;
-            await checkpoint({ ...input, event: 'campaign_dispatch.' + input.call.envelope.operationId, evidence: { phase: 'dispatch', operationId: input.call.envelope.operationId } });
-            const result = await required.execute({ context: input.context, call: input.call, authorization: verified, permit, signal: input.signal,
-                checkpoint: evidence => jobs.checkpoint({ context: input.context, jobId: input.jobId, event: 'campaign_step.' + input.call.envelope.operationId + '.' + evidence.step, evidence: { ...evidence, operationId: input.call.envelope.operationId } }) });
-            if (!result.ok) return result;
-            const bounded = boundedJsonSchema.safeParse(result.value);
-            if (!bounded.success) return localFailure({ message: 'Constituent evidence exceeds bounds; reconcile only' });
-            await checkpoint({ ...input, event: 'campaign_result', evidence: { operationId: input.call.envelope.operationId, result: bounded.data } });
-            const rejected = z.object({ creation: z.literal('not_created'), failedStep: idSchema, entityIds: z.array(idSchema).max(500).default([]), vendorError: z.object({ message: z.string() }) }).safeParse(bounded.data);
-            if (rejected.success) return localFailure({ message: 'Vendor rejected step ' + rejected.data.failedStep + (rejected.data.entityIds.length ? '; already created IDs: ' + rejected.data.entityIds.join(', ') : ' and created nothing') + ': ' + rejected.data.vendorError.message });
-            if (z.object({ status: z.enum(['unknown', 'failed', 'pending']) }).safeParse(bounded.data).success) return localFailure({ message: 'Constituent outcome uncertain; stop and reconcile only' });
-            await checkpoint({ ...input, event: 'campaign_ack', evidence: { operationId: input.call.envelope.operationId, result: bounded.data } });
-            if (!acknowledgement.safeParse(bounded.data).success) return localFailure({ message: 'Acknowledged hierarchy references unavailable; reconcile only' });
-            return result;
-        } }, { signal: input.signal });
-        if (input.index === 0 && !admitted && !dispatched.ok && dispatched.error.code === 'forbidden' && dispatched.error.message === 'Account is halted') return zeroHandoffCampaignHalt;
+        const dispatched = await dispatchVerifiedChild(input);
         if (input.index > 0 && dispatched === zeroHandoffCampaignHalt) return localFailure({ code: 'forbidden', message: 'Campaign halt prevented the next destination; reconcile earlier writes' });
         return dispatched;
+    }
+    async function dispatchVerifiedChild(input: { context: CallContext; call: CampaignConstituent; jobId: string; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+        await checkpoint({ ...input, event: 'campaign_dispatch.' + input.call.envelope.operationId, evidence: { phase: 'dispatch', operationId: input.call.envelope.operationId } });
+        const result = await required.execute({ context: input.context, call: input.call, signal: input.signal,
+            checkpoint: evidence => jobs.checkpoint({ context: input.context, jobId: input.jobId, event: 'campaign_step.' + input.call.envelope.operationId + '.' + evidence.step, evidence: { ...evidence, operationId: input.call.envelope.operationId } }) });
+        if (!result.ok) return result;
+        const bounded = boundedJsonSchema.safeParse(result.value);
+        if (!bounded.success) return localFailure({ message: 'Constituent evidence exceeds bounds; reconcile only' });
+        await checkpoint({ ...input, event: 'campaign_result', evidence: { operationId: input.call.envelope.operationId, result: bounded.data } });
+        const rejected = z.object({ creation: z.literal('not_created'), failedStep: idSchema, entityIds: z.array(idSchema).max(500).default([]), vendorError: z.object({ message: z.string() }) }).safeParse(bounded.data);
+        if (rejected.success) return localFailure({ message: 'Vendor rejected step ' + rejected.data.failedStep + (rejected.data.entityIds.length ? '; already created IDs: ' + rejected.data.entityIds.join(', ') : ' and created nothing') + ': ' + rejected.data.vendorError.message });
+        if (z.object({ status: z.enum(['unknown', 'failed', 'pending']) }).safeParse(bounded.data).success) return localFailure({ message: 'Constituent outcome uncertain; stop and reconcile only' });
+        await checkpoint({ ...input, event: 'campaign_ack', evidence: { operationId: input.call.envelope.operationId, result: bounded.data } });
+        if (!acknowledgement.safeParse(bounded.data).success) return localFailure({ message: 'Acknowledged hierarchy references unavailable; reconcile only' });
+        return result;
     }
     /** Append bounded evidence in the existing attempts journal; never overwrite prior references. */
     async function checkpoint(input: { context: CallContext; jobId: string; event: string; evidence: Record<string, unknown> }): Promise<void> {
@@ -302,23 +296,36 @@ export function bindPausedCampaignDeployment(required: {
     }
     /** Recheck the persisted neutral snapshot before enqueue and before each constituent.
      * @complexity One indexed read and bounded JSON comparisons; no metadata resolution. */
-    async function reviewedDraft(input: { context: CallContext; request: FrozenDispatchRequest }): Promise<Outcome<void>> {
+    async function reviewedDraft(input: { context: CallContext; request: EffectRequest }): Promise<Outcome<void>> {
         const key = deploymentInput.safeParse(input.request.arguments.input);
         if (!key.success) return localFailure({ code: 'invalid_input', message: 'Invalid reviewed draft key' });
         const current = await required.repo.getNeutral({ context: input.context, ...key.data });
         if (!current.ok) return current;
         const expected = digestArguments({ arguments: input.request.arguments.campaign });
-        const actual = digestArguments({ arguments: current.value?.campaign ?? null });
-        if (!expected.ok || !actual.ok || expected.value !== actual.value) return localFailure({ code: 'conflict', message: 'Reviewed neutral campaign changed or is unavailable' });
+        if (!current.value) return localFailure({ code: 'conflict', message: 'Prepared neutral campaign is unavailable' });
+        const actual = digestArguments({ arguments: current.value.campaign });
+        if (!expected.ok || !actual.ok || expected.value !== actual.value) return localFailure({ code: 'conflict', message: 'Prepared neutral campaign changed or is unavailable' });
+        if (current.value.campaign.schedule.window.end <= required.clock.now({})) return localFailure({ code: 'expired', message: 'Campaign schedule has ended' });
         return { ok: true, value: undefined };
     }
-    return { name, description: 'Deploy a saved campaign in paused or draft state. Drafts support traffic, leads and sales. Eligibility depends on the objective and each destination. One exact review shows every destination and call. Unsupported or unadmitted targets fail before approval.', capability: 'Campaign paused deployment', effects: ['ad_spend'], policy: 'spend', revision: '2', safety: required.safety,
+    return { name, description: 'Deploy a saved campaign in paused or draft state without spending money. Drafts support traffic, leads and sales. Unsupported or unadmitted targets fail before dispatch. Activation requires separate approval.', capability: 'Campaign paused deployment', effects: ['write'], policy: 'write', revision: '3',
         inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, prepareEffect, async invoke(input) {
             const result = await deploy(input);
             // AppError has no metadata slot: retain failure semantics and expose the recovery ID.
-            if (!result.ok && result !== zeroHandoffCampaignHalt) return { ok: false, error: { ...result.error, message: ('operationId: ' + (input.authorization?.envelope.operationId ?? 'unavailable') + '; ' + result.error.message).slice(0, 1024) } };
+            if (!result.ok && result !== zeroHandoffCampaignHalt) return { ok: false, error: { ...result.error, message: ('operationId: ' + (input.operationId ?? 'unavailable') + '; ' + result.error.message).slice(0, 1024) } };
             return result;
         } };
+}
+function closedPausedCalls({ calls, operationId }: { calls: readonly CampaignConstituent[]; operationId: string }): boolean {
+    const ids = new Set([operationId]);
+    for (const call of calls) {
+        const { envelope } = call;
+        const digest = digestArguments({ arguments: call.arguments });
+        if (ids.has(envelope.operationId) || !digest.ok || digest.value !== envelope.argumentsDigest) return false;
+        if (!envelope.accountId || envelope.effects.join() !== 'write' || envelope.moneyExposure !== null || envelope.requiredLimit !== null) return false;
+        ids.add(envelope.operationId);
+    }
+    return true;
 }
 /** Bind a constituent to the named plugin's existing catalog namespace; no cross-plugin authority. */
 function targetsPlugin(required: { call: CampaignConstituent; pluginId: string }): boolean {

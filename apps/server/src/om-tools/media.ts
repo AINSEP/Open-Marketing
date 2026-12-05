@@ -56,7 +56,7 @@ function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefi
         serviceDefinition({ name: 'om_media_update_details', capability: 'Save the title, alt text, caption and credit', policy: 'write',
             schema: assetId.extend({ details: mediaDetailsSchema }), outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.updateDetails({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_media_trash', capability: 'Move a media asset to Trash', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
+        serviceDefinition({ name: 'om_media_trash', capability: 'Move a media asset to Trash', policy: 'destructive', schema: assetId, outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) }),
         serviceDefinition({ name: 'om_media_restore', capability: 'Restore a media asset to Library', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.restore({ context, ...value }, { signal }) }) }),

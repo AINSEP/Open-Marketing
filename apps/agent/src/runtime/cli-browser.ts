@@ -9,18 +9,21 @@ export function supportsNativeBrowserExtension({ native, runtimeId }: { native: 
 const chromeServer = 'mcp__claude-in-chrome';
 /** Server rule plus wildcard: every Claude in Chrome tool, current and future, across CLI versions. */
 const chromeTools = [chromeServer, chromeServer + '__*'];
+const bridgeTools = ['mcp__jini__search_tools', 'mcp__jini__describe_tool', 'mcp__jini__execute_tool'];
 
 /** Claude registers its built-in Chrome server alongside the strict dynamic MCP config.
  * All Chrome tools are allowed; the prompt and OM's approval card guard posting, sending and spending.
  */
 export function nativeBrowserOptions({ launch, native }: { launch: CliLaunch; native: NativeAgentRuntime }) {
  const chromeIntegration = launch.nativeBrowserExtension === true && supportsNativeBrowserExtension({ native, runtimeId: launch.runtimeId });
+ if (launch.nativeToolAccess) return { chromeIntegration,
+  allowedTools: chromeIntegration ? chromeTools : undefined, disallowedTools: undefined, settings: undefined };
  const allowedTools = launch.allowedTools?.filter(tool => !tool.endsWith('__*'));
  if (!chromeIntegration) return { chromeIntegration, allowedTools, disallowedTools: launch.disallowedTools,
   settings: launch.settings && JSON.stringify(launch.settings) };
  const permissions = launch.settings?.permissions;
  const hostPermissions = permissions && typeof permissions === 'object' && !Array.isArray(permissions) ? permissions : {};
- return { chromeIntegration, allowedTools: [...(allowedTools ?? []), ...chromeTools], disallowedTools: launch.disallowedTools,
+ return { chromeIntegration, allowedTools: [...(allowedTools ?? bridgeTools), ...chromeTools], disallowedTools: launch.disallowedTools,
   settings: JSON.stringify({ ...launch.settings, permissions: { ...hostPermissions, defaultMode: 'dontAsk' } }) };
 }
 

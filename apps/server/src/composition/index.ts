@@ -346,7 +346,6 @@ export async function bootServer(required: {
             campaignDeployments: bindAgentPluginJobs({ ...required, unit: database.unit }).campaignDeployments,
             safety: createSqlSafetyRepo({ db: safetyDb, clock: required.clock, ids: required.ids, ownerTimezone: config.value.timezone, observer: required.observer }),
             confirmations: resources.confirmations, integrations, approver: localApprover({ credentials: credentials.value }),
-            campaignWrites: required.env.OM_CAMPAIGN_WRITES === 'paused' ? 'paused' : 'off',
         };
         const sharePlugins = await required.io.mediaSharePlugins?.({ env: required.env });
         resources.addons = bindBootAddons({ ...required, oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider });
@@ -402,7 +401,7 @@ export async function bootServer(required: {
             frontend: resources.frontend, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         services.runs = resources.agent.owner;
         const accountLocks = createMemoryAccountDispatchLock({ ids: required.ids });
-        const pluginBackends = bindBootPluginBackends({ env: required.env, io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
+        const pluginBackends = bindBootPluginBackends({ io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
             publicOrigin: config.value.publicOrigin, accountList: catalogScope.accountBindings,
             policyForTransaction: ({ unit }) => bindIdentity({ unit, clock: required.clock, ids: required.ids, observer: required.observer, digestKey, tokens: visits.tokens, subjectLane }).policy,
             unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
@@ -421,7 +420,6 @@ export async function bootServer(required: {
         const halt = bindBootHalt({ ...required, unit: database.unit, services, audit, accountLocks, confirmations: resources.confirmations, pluginBackends });
         const campaignUnavailable = async () => localFailure<never>({ code: 'not_implemented', message: 'NEEDS: admitted plugin binding and scoped campaign metadata' });
         services.campaignDeployment = bindPausedCampaignDeployment({ ...required, unit: database.unit, repo: services.campaigns,
-            safety: halt.safety, confirmations: resources.confirmations,
             prepare: (input, optional) => pluginBackends?.prepareCampaign(input, optional) ?? campaignUnavailable(),
             definitions: input => pluginBackends?.definitions(input) ?? campaignUnavailable(),
             execute: input => pluginBackends?.executeCampaign(input) ?? campaignUnavailable(), read: input => pluginBackends?.readCampaign(input) ?? campaignUnavailable() });
@@ -749,7 +747,7 @@ function createModelUpstream(required: { fetch: typeof fetch }): ModelUpstream {
 
 /** Boot defaults to read-only; an explicit paused-write flag opens only campaign creation.
  * Missing host effects leave vendor definitions absent, without constructing services. */
-function bindBootPluginBackends(required: { env: Readonly<Record<string, string | undefined>>; io: ServerBootIo; addons: ReturnType<typeof bindBootAddons>; services: OwnerServices & OmFeatureServices;
+function bindBootPluginBackends(required: { io: ServerBootIo; addons: ReturnType<typeof bindBootAddons>; services: OwnerServices & OmFeatureServices;
     policyForTransaction: NonNullable<Parameters<typeof bindAgentPluginBackends>[0]['policyForTransaction']>;
     integrations: Integrations; unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; accountLocks: AccountDispatchLockPort; confirmations: ConfirmationExchangePort; subjectLane: ReturnType<typeof createSubjectLane> }
     & Pick<Parameters<typeof bindAgentPluginBackends>[0], 'publicOrigin' | 'accountList'>): ReturnType<typeof bindAgentPluginBackends> | undefined {
@@ -759,22 +757,21 @@ function bindBootPluginBackends(required: { env: Readonly<Record<string, string 
         unit: required.unit, policyForTransaction: required.policyForTransaction, subjectLane: required.subjectLane, publicOrigin: required.publicOrigin, accountList: required.accountList,
         addons: required.addons.addons, state: required.addons.agentPluginState, discoverAgentPlugins: required.addons.discoverAgentPlugins,
         integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,
-        jobs: bindAgentPluginJobs(required), media: required.services.media, mode: required.env.OM_CAMPAIGN_WRITES === 'paused' ? 'paused_campaigns' : 'read_only',
+        jobs: bindAgentPluginJobs(required), media: required.services.media, mode: 'paused_campaigns',
         messaging: required.services.contacts && required.services.paidSending ? { contacts: required.services.contacts,
             policy: required.policyForTransaction({ unit: required.unit }), paidSending: required.services.paidSending } : undefined, accountLocks: required.accountLocks, confirmations: required.confirmations });
 }
 
 /** The local host commits halt through SafetyService under the same vendor-write barrier.
  * No verified remote entity inventory exists locally, so it queues no guessed stop targets. */
-function bindBootHalt(required: { env: Readonly<Record<string, string | undefined>>; services: OwnerServices; audit: Parameters<typeof catalogAuditPort>[0]['audit'];
+function bindBootHalt(required: { services: OwnerServices; audit: Parameters<typeof catalogAuditPort>[0]['audit'];
     unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; accountLocks: AccountDispatchLockPort;
     confirmations: ConfirmationExchangePort; pluginBackends?: ReturnType<typeof bindAgentPluginBackends> }) {
     const unavailable = async () => localFailure<never>({ code: 'forbidden', message: 'Verified vendor authority is unavailable in local mode' });
-    const paused = required.env.OM_CAMPAIGN_WRITES === 'paused';
     const resolve = campaignEffectResolver({ definitions: input => required.pluginBackends?.definitions(input) ?? unavailable() });
     const safety = createSafetyService({ repo: required.services.safety, confirmations: required.confirmations,
         accountLocks: required.accountLocks, clock: required.clock, ids: required.ids, audit: catalogAuditPort(required),
-        policy: paused ? pausedCampaignPolicy : { assess: unavailable }, effects: { resolve: paused ? resolve : unavailable, verifyGenerationQuote: unavailable, verifyHaltStop: unavailable },
+        policy: pausedCampaignPolicy, effects: { resolve, verifyGenerationQuote: unavailable, verifyHaltStop: unavailable },
         platformLimits: { get: unavailable } }, { observer: required.observer, haltServiceId: 'om-halt-worker', permitTtlMs: 120000 });
     return { ...bindAgentPluginHaltJobs({ ...required, safety,
         targets: async () => ({ ok: true, value: [] }),

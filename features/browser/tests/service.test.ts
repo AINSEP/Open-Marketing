@@ -71,9 +71,9 @@ describe("browser service: act guard", () => {
     expect(message(await service.act({ context: agentContext, operationId: "a", tabId, action: click({ ref: await ref({ tabId, name: "Post" }) }) }))).toMatch(/^browser\.commit_required/);
     expect(message(await service.act({ context: agentContext, operationId: "b", tabId, action: click({ ref: await ref({ tabId, name: "Pay now" }) }) }))).toMatch(/^browser\.needs_user/);
     expect(message(await service.act({ context: agentContext, operationId: "c", tabId, action: { kind: "type", ref: await ref({ tabId, name: "Password" }), text: "hunter2" } }))).toMatch(/^browser\.sensitive_field/);
-    expect(message(await service.act({ context: agentContext, operationId: "d", tabId, action: { kind: "press", key: "Enter" } }))).toMatch(/^browser\.commit_required/);
-    expect(message(await service.act({ context: agentContext, operationId: "e", tabId, action: { kind: "script", source: "1" } }))).toMatch(/^browser\.commit_required/);
     expect(driver.calls.filter(call => call.startsWith("act:"))).toEqual([]);
+    expect((await service.act({ context: agentContext, operationId: "d", tabId, action: { kind: "press", key: "Enter" } })).ok).toBe(true);
+    expect(message(await service.act({ context: agentContext, operationId: "e", tabId, action: { kind: "script", source: "1" } }))).toMatch(/^browser\.unsupported/);
   });
   it("audits intent and outcome with references only, and confirms only when expect holds", async () => {
     const { service, openTab, ref, records } = setup();

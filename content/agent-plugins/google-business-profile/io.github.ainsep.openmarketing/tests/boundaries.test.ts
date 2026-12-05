@@ -25,7 +25,7 @@ test("portable manifests declare backend publishing and leave the read-only stdi
   assert.deepEqual(extension.capabilities, capabilities.capabilities);
   assert.equal(extension.capabilities.length, 1);
   assert.equal(extension.capabilities[0].capabilityId, "organic.publish.v1");
-  assert.deepEqual(extension.capabilities[0].effects, ["write"]);
+  assert.deepEqual(extension.capabilities[0].effects, ["publish"]);
   assert.equal(extension.capabilities[0].admitted, true);
   const source = await readFile(new URL("io.github.ainsep.openmarketing/src/posts.ts", root));
   assert.equal(extension.capabilities[0].schemaFingerprint, createHash("sha256").update(source).digest("hex"));

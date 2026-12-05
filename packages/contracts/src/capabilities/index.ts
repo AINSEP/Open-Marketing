@@ -2,7 +2,7 @@ import { z } from "zod";
 import { campaignKeySchema, digestSchema, epochSchema, idSchema, moneySchema, parseBoundary, scopeSchema, timeWindowSchema } from "../values/index.js";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, ServiceContext } from "../values/index.js";
 import { metricBatchSchema, metricDaysSchema, metricGrainSchema, metricValuesSchema } from "../metrics/index.js";
-export const effectCategorySchema = z.enum(["read", "write", "destructive", "ad_spend", "generation", "halt_stop", "conversion"]);
+export const effectCategorySchema = z.enum(["read", "write", "destructive", "ad_spend", "generation", "halt_stop", "conversion", "post", "publish", "send"]);
 export type EffectCategory = z.infer<typeof effectCategorySchema>;
 export const moneyExposureSchema = z.strictObject({ amount: moneySchema, window: timeWindowSchema, dailyCeiling: moneySchema.optional() })
   .refine(value => !value.dailyCeiling || (value.dailyCeiling.minorUnits > 0 && value.dailyCeiling.currency === value.amount.currency));
@@ -17,6 +17,8 @@ export const generationCostQuoteSchema = z.strictObject({ quoteId: idSchema, plu
 export type GenerationCostQuote = z.infer<typeof generationCostQuoteSchema>;
 export const generationAllowanceSettingsSchema = z.strictObject({ amount: moneySchema, dayTimezone: idSchema, revision: epochSchema });
 export type GenerationAllowanceSettings = z.infer<typeof generationAllowanceSettingsSchema>;
+export const paidSendingAllowanceSchema = z.strictObject({ dailyLimit: moneySchema, timezone: z.string().min(1).max(100), revision: epochSchema });
+export type PaidSendingAllowance = z.infer<typeof paidSendingAllowanceSchema>;
 export const DEFAULT_GENERATION_ALLOWANCE: GenerationAllowanceSettings = Object.freeze({ amount: Object.freeze({ minorUnits: 1000, currency: "USD" }), dayTimezone: "UTC", revision: 0 });
 export const generationApprovalRequirementSchema = z.strictObject({ kind: z.enum(["normal_write", "exact_spend", "denied"]), reason: idSchema, quoteId: idSchema, allowanceRevision: epochSchema, dispatchDay: idSchema });
 export type GenerationApprovalRequirement = z.infer<typeof generationApprovalRequirementSchema>;
@@ -113,7 +115,7 @@ export const capabilityCatalog = Object.freeze({
   "campaign.limit-readback.v1": Object.freeze({ requiredEffects: readFloor, input: z.strictObject({}),
     output: z.strictObject({ evidenceId: digestSchema, amount: moneySchema, semantics: z.literal("hard_limit"), observedAt: epochSchema, window: timeWindowSchema }) }),
   "brand.extract.v1": Object.freeze({ requiredEffects: Object.freeze(["read", "generation"] as const), input: null, output: null }),
-  "organic.publish.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),
+  "organic.publish.v1": Object.freeze({ requiredEffects: Object.freeze(["publish"] as const),
     input: z.strictObject({ text: z.string().max(10000).refine(v => v.trim().length > 0), languageCode: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).optional() }),
     output: z.strictObject({ status: z.enum(["published", "processing", "rejected", "unknown"]), postId: idSchema.optional(), url: z.url({ protocol: /^https$/ }).max(2048).optional() }) }),
   "audience.member.add.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 /** Start OM in the desktop app (default) or the browser (--browser), rebuilding only when tracked or untracked source changed since the last build.
- * Paused campaign creation is on by default here; OM_CAMPAIGN_WRITES=off npm run desktop turns it off.
  * Downloads the cloud build of the current commit when it can.
  * Flags: --browser serves Studio in the default browser instead of Electron; --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports.
  * --dev (npm run desktop:dev): Studio comes from a Vite dev server, so UI edits show at once without a rebuild; the server and agent run their last build (add --build to rebuild them first). */
@@ -58,7 +57,6 @@ if (needsBuild) {
 }
 if (buildOnly) process.exit(0);
 const env = { ...process.env,
-    OM_CAMPAIGN_WRITES: process.env.OM_CAMPAIGN_WRITES ?? 'paused',
     OM_NODE_EXECUTABLE: process.execPath,
     OM_SERVER_ENTRY: join(root, 'apps/server/dist/composition/serve.js'),
     OM_STATE_ROOT: process.env.OM_STATE_ROOT ?? join(homedir(), '.open-marketing') };

@@ -139,12 +139,11 @@ export function createConversations(required: Dependencies): Conversations {
    const choices = readChoices(input);
    const selection = validateSelection({ settings: parsed.value, ...await choices });
    if (!selection.ok) return selection;
-   // Runtime switches and older clients omit browser preferences. Merge explicit changes atomically.
-   const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=CASE
-    WHEN json_extract(om_assistant_settings.settings_json,'$.nativeBrowserExtensions') IS NULL THEN excluded.settings_json
-    ELSE json_set(excluded.settings_json,'$.nativeBrowserExtensions',json_patch(
-      json_extract(om_assistant_settings.settings_json,'$.nativeBrowserExtensions'),
-      coalesce(json_extract(excluded.settings_json,'$.nativeBrowserExtensions'),'{}'))) END`;
+   // Runtime switches and older clients omit permission preferences. Merge explicit changes atomically.
+   const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=json_patch(excluded.settings_json,json_object(
+    'fullCliAccess',json(coalesce(excluded.settings_json -> '$.fullCliAccess',om_assistant_settings.settings_json -> '$.fullCliAccess','null')),
+    'cliCapabilities',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliCapabilities','{}'),coalesce(excluded.settings_json -> '$.cliCapabilities','{}')),'{}')),
+    'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}'))))`;
    await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify(parsed.value)] });
    return settings(input, { choices });

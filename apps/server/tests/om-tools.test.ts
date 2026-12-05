@@ -69,7 +69,7 @@ function fixture(required: { watch?: Parameters<typeof createOmTools>[0]['watch'
     const effects: unknown[] = []; const contexts: CallContext[] = [];
     const schema = z.strictObject({ value: z.number() });
     const definition: { -readonly [Key in keyof OmToolDefinition]: OmToolDefinition[Key] } = { name: 'fixture_write', capability: 'Fixture write', description: 'Save the exact fixture value.',
-        effects: ['write'], policy: 'write', revision: '1', inputSchema: toolInputSchema({ schema }),
+        effects: ['publish'], policy: 'write', revision: '1', inputSchema: toolInputSchema({ schema }),
         parse: input => parseBoundary({ schema, input: input.input }),
         async invoke(input) { effects.push(input.input); contexts.push(input.context); return { ok: true, value: { saved: (input.input as { value: number }).value } }; } };
     const services: OwnerServices & OmFeatureServices = { approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, confirmations, safety: createMemorySafetyRepo({ clock, ids, ownerTimezone: 'UTC' }), campaigns: createMemoryCampaignRepo({}) };
@@ -2049,7 +2049,7 @@ it('matches every query word across the tool name and description and returns it
  expect(value({ result: await f.tools.list({ context: owner, query: 'fixture absent', limit: 10 }) })).toEqual([]);
 });
 
-it('uses the standard approval and replay paths for media details, Trash, restore and purge', async () => {
+it('updates and restores media without a card, but requires an exact Trash card', async () => {
     const f = at1Fixture();
     try {
         const media = f.services.media!;
@@ -2059,16 +2059,15 @@ it('uses the standard approval and replay paths for media details, Trash, restor
         const update = vi.spyOn(media, 'updateDetails');
         expect(await f.call({ name: 'om_media_update_details', operationId: 'bad', input: { ...input, details: { title: 'Incomplete' } } })).toMatchObject({ ok: false });
         expect(update).not.toHaveBeenCalled();
-        expect(await f.call({ name: 'om_media_update_details', input: { ...input, details } })).toMatchObject({ value: { status: 'pending' } });
-        expect(update).not.toHaveBeenCalled();
-        expect(await f.approve({ name: 'om_media_update_details', input: { ...input, details } })).toMatchObject({ status: 'completed', output: details });
+        expect(await f.call({ name: 'om_media_update_details', input: { ...input, details } })).toMatchObject({ value: { status: 'completed', output: details } });
+        expect(await f.tools.card({ context: owner, operationId: 'om_media_update_details' })).toEqual({ ok: true, value: null });
         expect(update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...input, details }), expect.any(Object));
         expect(await f.approve({ name: 'om_media_trash', input })).toMatchObject({ status: 'completed', output: { status: 'trashed' } });
         expect(await f.call({ name: 'om_media_trash', input })).toMatchObject({ value: { status: 'completed', output: { status: 'trashed' } } });
         expect(await f.call({ name: 'om_media_list', input: { status: 'trash', query: ' edited ' } })).toMatchObject({
             value: { output: { items: [{ record: { id: input.assetId }, blob: { sha256: asset.blob.sha256 } }], cursor: null } },
         });
-        expect(await f.approve({ name: 'om_media_restore', input })).toMatchObject({ status: 'completed', output: { status: 'active' } });
+        expect(await f.call({ name: 'om_media_restore', input })).toMatchObject({ value: { status: 'completed', output: { status: 'active' } } });
         expect(await f.call({ name: 'om_media_list', operationId: 'media-list-after-restore', input: {} })).toMatchObject({ value: { output: { items: [{ record: { id: input.assetId } }] } } });
     } finally { await f.close(); }
 });
@@ -2293,13 +2292,13 @@ it('stages a protected Trash operation before one exact owner approval and never
         return { ok: true, value: 'ready' };
     } });
     f.definition.name = 'om_media_trash';
+    f.definition.effects = ['destructive'];
     const call = { ...f.call, name: f.definition.name };
     try {
         const pending = value({ result: await f.tools.dispatch({ context: agent, call }) });
         expect(pending).toMatchObject({ status: 'pending', cardId: expect.any(String) });
         expect(order).toEqual(['stage', 'review']);
         expect(f.effects).toEqual([]);
-        await expect(f.tools.resumeWatch!({ context: { ...owner, runId: agent.runId }, call })).resolves.toMatchObject({ ok: false });
         const card = value({ result: await f.tools.card({ context: owner, operationId: call.operationId }) })!;
         const request = { method: 'POST' as const, path: '/api/safety/approvals/' + card.cardId + '/answer',
             body: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } };
@@ -2310,39 +2309,30 @@ it('stages a protected Trash operation before one exact owner approval and never
     } finally { await f.tools.dispose({}); }
 });
 
-it('continues a granted watched write under the original run only once and rejects changed input', async () => {
-    const context = { ...owner, runId: agent.runId };
-    const f = fixture({ watch: async ({ message }) => {
-        if (message.phase !== 'submit') return { ok: true, value: 'ready' };
-        const call = { ...f.call, name: f.definition.name, operationId: message.operationId };
-        expect(await f.tools.resumeWatch!({ context: { ...context, runId: 'other-run' }, call })).toMatchObject({ ok: false });
-        expect(await f.tools.resumeWatch!({ context, call: { ...call, input: { value: 8 } } })).toMatchObject({ ok: false });
-        const results = await Promise.all([f.tools.resumeWatch!({ context, call }), f.tools.resumeWatch!({ context, call })]);
-        expect(results).toEqual(Array.from({ length: 2 }, () => ({ ok: true, value: { status: 'completed', output: { saved: 7 } } })));
-        // The continuation preserves the evidence even if the frontend acknowledgement is lost.
-        return { ok: false, error: { code: 'unavailable', message: 'Dropped acknowledgement', retryable: false } };
-    } });
-    f.definition.name = 'om_brand_save_draft';
-    const call = { ...f.call, name: f.definition.name };
+it.each(['post', 'publish', 'send', 'destructive'] as const)('requires a one-time exact review for the %s effect', async effect => {
+    const f = fixture({});
+    f.definition.effects = [effect];
     try {
-        value({ result: await f.tools.dispatch({ context: owner, call }) });
-        expect((await f.answer({ choice: 'always_allow' })).status).toBe(200);
-        const next = { ...call, operationId: 'watched-operation' };
-        expect(await f.tools.dispatch({ context: agent, call: next })).toMatchObject({ ok: true, value: { status: 'completed' } });
-        expect(f.contexts.map(input => input.principal)).toEqual([owner.principal, agent.principal]);
-        expect(await f.tools.resumeWatch!({ context, call: next })).toMatchObject({ ok: false });
-        expect(f.effects).toHaveLength(2);
+        expect(await f.tools.dispatch({ context: agent, call: f.call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        const card = value({ result: await f.tools.card({ context: owner, operationId: f.call.operationId }) });
+        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(f.effects).toEqual([]);
+        expect((await f.answer()).status).toBe(200);
+        expect(await f.tools.dispatch({ context: agent, call: { ...f.call, operationId: 'another-action' } })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(f.effects).toEqual([f.call.input]);
     } finally { await f.tools.dispose({}); }
 });
 
-it('returns an unsent watched change without a card or effect if Studio cannot stage it', async () => {
-    const f = fixture({ watch: async () => ({ ok: true, value: 'unsent' }) });
-    f.definition.name = 'om_brand_save_draft';
-    const call = { ...f.call, name: f.definition.name };
+it('runs an ordinary catalog write under the original agent without staging or a card', async () => {
+    const watch = vi.fn<NonNullable<Parameters<typeof createOmTools>[0]['watch']>>();
+    const f = fixture({ watch });
+    f.definition.effects = ['write'];
+    f.definition.ownerOnly = true;
     try {
-        expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: false, error: { message: expect.stringContaining('Unsent') } });
-        expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
-        expect(f.effects).toEqual([]);
+        expect(await f.tools.dispatch({ context: agent, call: f.call })).toEqual({ ok: true, value: { status: 'completed', output: { saved: 7 } } });
+        expect(await f.tools.card({ context: owner, operationId: f.call.operationId })).toEqual({ ok: true, value: null });
+        expect(f.contexts[0]?.principal).toEqual(agent.principal);
+        expect(watch).not.toHaveBeenCalled();
     } finally { await f.tools.dispose({}); }
 });
 

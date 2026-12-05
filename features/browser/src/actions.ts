@@ -125,10 +125,9 @@ export function createBrowserActions(required: Dependencies) {
     return comparePostingAccount({ ...posting, observed });
   }
 
-  /** om_browser_act (write; grantable). Commit-class targets go to om_browser_commit; payments go to the user. */
+  /** om_browser_act (ordinary actions). Commit-class targets go to om_browser_commit; payments go to the user. */
   function act(input: ActInput, options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     if (!unattendedAllows({ context: input.context, tool: "act", op: input.action.kind })) return Promise.resolve(browserRefusal({ reason: "attended_only" }));
-    if (input.action.kind === "script") return Promise.resolve(browserRefusal({ reason: "commit_required" }));
     return required.guarded({ work: async call => {
       const opened = await required.openTarget({ context: input.context, tabId: input.tabId, write: true }, call);
       if (!opened.ok) return opened;
@@ -150,7 +149,7 @@ export function createBrowserActions(required: Dependencies) {
   async function verifyCommit(input: { target: Target; request: BrowserCommit }, options: CallOptions): Promise<Outcome<CommitClass>> {
     const { action } = input.request;
     if (!supports({ capabilities: input.target.driver.capabilities({}), kind: action.kind })) return browserRefusal({ reason: "unsupported" });
-    if (action.kind === "script") return ok({ value: "commit" });
+    if (action.kind === "script") return ok({ value: "none" });
     if (action.kind === "dialog") return verifyDialog({ tab: input.target.tab, request: input.request, action });
     if (!action.ref) return browserRefusal({ reason: "label_mismatch", detail: "a commit needs the target ref" });
     const element = await readElement({ target: input.target, ref: action.ref }, options);

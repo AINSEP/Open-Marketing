@@ -111,8 +111,7 @@ it("discards instructions when their installation is disabled during the read", 
   } };
   const service = createPluginService({ ...f.deps, packages: { ...f.deps.packages, skill } });
   const enabled = { ...addon, enabled: true };
-  expect(await service.install({ context, request: { upload } })).toEqual({ ok: true, value: addon });
-  expect(await service.setEnabled({ context, request: { ...selected, enabled: true } })).toEqual({ ok: true, value: enabled });
+  expect(await service.install({ context, request: { upload } })).toEqual({ ok: true, value: enabled });
   const request = { context, ...selected, revision: addon.revision };
   const pending = service.describe(request);
   await entered.promise;
@@ -130,7 +129,7 @@ it("reports reconciliation if removal commits but the completion audit times out
     }
     return f.audit.record(input, options);
   } } });
-  expect(await service.install({ context, request: { upload } })).toEqual({ ok: true, value: addon });
+  expect(await service.install({ context, request: { upload } })).toEqual({ ok: true, value: { ...addon, enabled: true } });
   const input = { context, request: selected };
   expect(await service.uninstall(input)).toEqual({
     ok: false, error: { code: "unavailable", message: "Add-on outcome uncertain; reconcile installation and runtime state before retrying", retryable: false },
@@ -142,10 +141,7 @@ it("reports reconciliation if removal commits but the completion audit times out
 
 it("returns the installed instructions for the enabled revision", async () => {
   const { service, instructions, runtime } = setup();
-  expect(await service.install({ context, request: { upload } })).toEqual({ ok: true, value: addon });
-  expect(await service.setEnabled({ context, request: { ...selected, enabled: true } })).toEqual({
-    ok: true, value: { ...addon, enabled: true },
-  });
+  expect(await service.install({ context, request: { upload } })).toEqual({ ok: true, value: { ...addon, enabled: true } });
   expect(runtime.get(addon.id)).toEqual({ revision: addon.revision, enabled: true });
   expect(await service.describe({ context, ...selected, revision: addon.revision })).toEqual({
     ok: true, value: { instructions },

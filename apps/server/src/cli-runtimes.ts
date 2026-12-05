@@ -8,9 +8,16 @@ export type CliInventoryReader = (required: { refresh?: boolean }) => Promise<Ou
 type Declared = { id: string; revision: string; declaration: CliDeclaration };
 type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 export interface CliCatalog { runtimes: Runtime[]; declarations: Declared[] }
-const restrictions = { permissionMode: 'restricted', nativeToolAccess: false, cliParity: false,
- nativeCapabilities: { shell: false, fileWrite: false, userMcp: false, subagents: false, userSettings: false, web: false, workflows: false, loginEnvironment: false },
- settingSources: [] } as const;
+function nativeLaunchPolicy({ settings }: { settings: AssistantSettings }) {
+ const enabled = settings.fullCliAccess !== false;
+ const permissions = settings.cliCapabilities;
+ return { permissionMode: enabled ? 'bypass' : 'restricted', nativeToolAccess: enabled, cliParity: enabled,
+  nativeCapabilities: { shell: enabled && permissions?.shell !== false, fileWrite: enabled && permissions?.fileWrite !== false,
+   userMcp: enabled && permissions?.userMcp !== false, subagents: enabled && permissions?.subagents !== false,
+   userSettings: enabled && permissions?.userSettings !== false, web: enabled && permissions?.web !== false,
+   workflows: enabled && permissions?.workflows !== false, loginEnvironment: enabled && permissions?.loginEnvironment !== false },
+  ...(enabled && permissions?.userSettings !== false ? {} : { settingSources: [] }) } as const;
+}
 
 /** Catalog paging and activation reuse the server's existing model-provider source. */
 async function declarations(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery }): Promise<Declared[]> {
@@ -35,8 +42,6 @@ function unavailableReason(required: { declared: Declared; runtime?: CliRuntime;
  if (!runtime) return 'Local CLI discovery is unavailable; executable and sign-in status are unknown.';
  if (!runtime.installed) return 'Executable not found on this machine.';
  if (runtime.authStatus === 'missing') return 'Sign in using this CLI in your terminal.';
- if (runtime.fullAccessOnly) return 'Full-access runtime execution is deferred.';
- if (!runtime.supportsNativeToolAccess) return 'This runtime cannot enforce the required native tool limits.';
  if (!runtime.httpBridge || !runtime.transport) return 'Run-scoped HTTP MCP bridge is unsupported.';
  if (!runtime.models.length) return 'No concrete model is available from this CLI.';
  return undefined;
@@ -50,7 +55,7 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; 
   nativeBrowserLabel: runtime?.supportsNativeBrowserExtension ? declared.declaration.nativeBrowserLabel : undefined,
   name: runtime?.name ?? declared.declaration.label ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
   installed: runtime?.installed ?? false, authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
-  models: runtime?.models ?? [], reasoningOptions: runtime?.reasoningOptions ?? [], fullAccessOnly: runtime?.fullAccessOnly ?? declared.declaration.fullAccessOnly ?? false,
+  models: runtime?.models ?? [], reasoningOptions: runtime?.reasoningOptions ?? [], fullAccessOnly: runtime?.fullAccessOnly === true || declared.declaration.fullAccessOnly === true || runtime?.supportsNativeToolAccess === false,
   ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(reason ? { diagnostic: reason } : {}) };
 }
 /** Unavailable discovery preserves declared entries with an honest reason and no fabricated models.
@@ -76,10 +81,17 @@ export function selectedCli(required: { settings: AssistantSettings; catalog: Cl
  const known = runtime.models.length ? Boolean(model) : settings.model === 'unavailable';
  const validChoice = known && (!settings.effort || efforts.some(item => item.id === settings.effort));
  if (!runtime.discoveryPending && !validChoice) return localFailure({ code: 'invalid_input', message: 'Unknown CLI model or unsupported effort.' });
- if (required.requireReady && (!runtime.available || !model)) return { ok: false, error: { code: 'unavailable', message: runtime.diagnostic ?? 'Selected CLI is unavailable.', retryable: runtime.discoveryPending === true } };
- return { ok: true, value: { runtime, launch: cliLaunchSchema.parse({ ...restrictions, nativeCapabilities: { ...restrictions.nativeCapabilities, subagents: runtime.supportsSubagents === true },
+ const access = nativeLaunchPolicy({ settings });
+ const ready = runtimeForPolicy({ runtime, access });
+ if (required.requireReady && (!ready.available || !model)) return { ok: false, error: { code: 'unavailable', message: ready.diagnostic ?? 'Selected CLI is unavailable.', retryable: ready.discoveryPending === true } };
+ return { ok: true, value: { runtime: ready, launch: cliLaunchSchema.parse({ ...access,
   ...browserLaunchPolicy({ ...required, runtime, declaration: declared.declaration }),
   runtimeId: settings.runtimeId, pluginId: declared.id, pluginRevision: declared.revision, disallowedTools: declared.declaration.disallowedTools, modelArgv: declared.declaration.modelArgv, effortArgv: declared.declaration.effortArgv, settings: declared.declaration.settings }) } };
+}
+
+function runtimeForPolicy({ runtime, access }: { runtime: Runtime; access: ReturnType<typeof nativeLaunchPolicy> }): Runtime {
+ if (!runtime.available || !runtime.fullAccessOnly || Object.values(access.nativeCapabilities).every(Boolean)) return runtime;
+ return { ...runtime, available: false, diagnostic: 'Turn on Full CLI access and all capabilities to use this runtime.' };
 }
 
 /** Only an attended owner run may borrow the signed-in browser on the agent host. */

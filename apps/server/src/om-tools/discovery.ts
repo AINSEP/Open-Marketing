@@ -40,6 +40,6 @@ export const discoveryTools: readonly ToolDescriptor[] = [
         effects: ['read'], inputSchema: toolInputSchema({ schema: toolSearchSchema }) },
     { name: 'describe_tool', description: 'Read a tool schema only when search_tools did not supply it. Unknown or disconnected tools return a typed failure.',
         effects: ['read'], inputSchema: toolInputSchema({ schema: z.strictObject({ name: idSchema }) }) },
-    { name: 'execute_tool', description: 'Pass { name, operationId, input } using the discovered tool name and its exact input. The outer operationId identifies the OM call and must stay stable across retries. For federated mcp_ tools, pass input as { operationId, arguments }. The nested operationId identifies the federated invocation for idempotency, and arguments holds the tool parameters. Writes may wait for the owner card. Completion returns the actual output.',
+    { name: 'execute_tool', description: 'Pass { name, operationId, input } using the discovered tool name and its exact input. The outer operationId identifies the OM call and must stay stable across retries. For federated mcp_ tools, pass input as { operationId, arguments }. The nested operationId identifies the federated invocation for idempotency, and arguments holds the tool parameters. Spending, posting, sending and deleting may wait for an exact owner card. Completion returns the actual output.',
         effects: ['write'], inputSchema: toolInputSchema({ schema: toolCallSchema }) },
 ];

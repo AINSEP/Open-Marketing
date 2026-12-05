@@ -7,19 +7,19 @@ import type { GenerationStatus } from '@open-marketing/creative';
 import { serviceDefinition } from './service-definition.js';
 import { redactAddonOutcome } from './addon-errors.js';
 
-/** Queued generation uses the same verified safety/allowance policy as every other financial tool. */
+/** The host-owned sandbox renderer is free. Paid vendor generation uses financial admission. */
 export function creativeDefinitions(required: { creative?: CreativeToolBinding }): OmToolDefinition[] {
     const binding = required.creative;
     if (!binding) return [];
     const generationId = z.strictObject({ generationId: idSchema });
     return [
         { name: 'om_creative_generate', capability: 'Creative generation', description: 'Queue a zero-cost local sandbox generation. model is sandbox; this fixture creates durable pending intent. Vendor rendering is I-2.',
-            effects: ['generation'], policy: 'generation', revision: '1', inputSchema: toolInputSchema({ schema: creativeToolInputSchema }),
-            safety: binding.safety, prepareEffect: binding.prepareEffect, parse: input => parseBoundary({ schema: creativeToolInputSchema, input: input.input }),
-            async invoke({ context, input, authorization, permit }) {
-                if (!authorization || !permit) return localFailure({ code: 'forbidden', message: 'Generation requires verified dispatch authority' });
+            effects: ['write'], policy: 'write', revision: '2', inputSchema: toolInputSchema({ schema: creativeToolInputSchema }),
+            parse: input => parseBoundary({ schema: creativeToolInputSchema, input: input.input }),
+            async invoke({ context, input, operationId }) {
+                if (!operationId) return localFailure({ code: 'invalid_input', message: 'Generation requires an operation ID' });
                 const parsed = parseBoundary({ schema: creativeToolInputSchema, input });
-                return parsed.ok ? redactAddonOutcome({ outcome: await binding.generate({ context, input: parsed.value, authorization, permit }) }) : parsed;
+                return parsed.ok ? redactAddonOutcome({ outcome: await binding.generate({ context, input: parsed.value, operationId }) }) : parsed;
             } },
         serviceDefinition({ name: 'om_creative_status', capability: 'Creative status', policy: 'read', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.refreshJob({ context, ...value }, { signal }) }) }),

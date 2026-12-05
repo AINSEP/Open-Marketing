@@ -66,7 +66,6 @@ const hostLoginKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "CL
 const hostLoginEnvironment = () => Object.fromEntries(hostLoginKeys.flatMap(key => process.env[key] ? [[key, process.env[key]]] : []));
 
 /** Development builds may forward the one explicit paused-campaign flag; packaged apps never do. */
-const pausedCampaignWrites = () => !app.isPackaged && process.env.OM_CAMPAIGN_WRITES === "paused" ? { OM_CAMPAIGN_WRITES: "paused" } : {};
 
 /** Development only (npm run desktop:dev): Studio comes from Vite through the server; packaged apps never read it. */
 const studioDevUrl = !app.isPackaged && process.env.OM_STUDIO_DEV_URL ? process.env.OM_STUDIO_DEV_URL : undefined;
@@ -92,7 +91,7 @@ async function start(): Promise<void> {
   showError,
   server: {
    platform: process.platform,
-   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...pausedCampaignWrites(), ...studioDevServer() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
+   spawn: required => spawn(required.nodeExecutable, [required.serverEntry], { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...studioDevServer() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
    signalGroup: required => { process.kill(-required.pid, required.signal); },
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),

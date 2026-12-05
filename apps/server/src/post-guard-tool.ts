@@ -10,7 +10,7 @@ const description = 'Before you post, send, publish or spend in a native browser
 export function postGuardTool({ service }: { service: BrowserService }): OmToolDefinition {
     const parse = ({ input }: { input: unknown }) => parseBoundary({ schema: postGuardSchema, input });
     return { name: postGuardName, description, capability: description, inputSchema: toolInputSchema({ schema: postGuardSchema }),
-        revision: '1', effects: ['write'], policy: 'write', exactApproval: true, sideEffects: 'local', parse,
+        revision: '1', effects: ['post'], policy: 'write', exactApproval: true, sideEffects: 'local', parse,
         async prepareReview({ context, input, signal }) {
             const parsed = parse({ input });
             if (!parsed.ok) return parsed;

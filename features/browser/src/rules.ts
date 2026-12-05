@@ -8,7 +8,7 @@ export type CommitClass = "none" | "commit" | "pay";
 export type BrowserTool = "tabs" | "look" | "act" | "commit" | "handoff";
 
 /** English commit verbs; over-matching only costs a card. Locale lists are a Jini ask (classifyTerminalAction). */
-const commitWords = /\b(post|publish|share|send|submit|upload|schedule|go live|delete|remove|subscribe|confirm|tweet|reply|create|generate (?:a |new )?(?:key|token|secret|credential))\b/i;
+const commitWords = /\b(post|publish|share|send|schedule|go live|delete|remove|purge|empty trash|tweet|reply)\b/i;
 const payWords = /\b(pay|buy|purchase|checkout|check out|place order|order now)\b/i;
 
 /** http(s) origin of a URL, or null for anything else (about:blank, data:, junk). */
@@ -48,20 +48,13 @@ export function supports(required: { capabilities: BrowserCapabilities; kind: st
   return optional ? required.capabilities.optional[optional] : true;
 }
 
-function textClass(required: { text: string }): CommitClass {
+export function commitLabelClass(required: { text: string }): CommitClass {
   if (payWords.test(required.text)) return "pay";
   return commitWords.test(required.text) ? "commit" : "none";
 }
 
-function elementClass(required: { element: BrowserElement }): CommitClass {
-  const named = textClass({ text: required.element.name });
-  return named === "none" && required.element.submitsForm ? "commit" : named;
-}
-
-/** Enter with an unknown focus target counts as a commit; Enter in a plain text area does not. */
 function pressClass(required: { key: string; element?: BrowserElement }): CommitClass {
-  if (!required.key.split("+").includes("Enter")) return "none";
-  return required.element ? elementClass({ element: required.element }) : "commit";
+  return required.key.split("+").includes("Enter") && required.element ? commitLabelClass({ text: required.element.name }) : "none";
 }
 
 /** Backstop classifier; the exact card on every real commit is the guarantee.
@@ -69,10 +62,9 @@ function pressClass(required: { key: string; element?: BrowserElement }): Commit
 export function classifyCommit(required: { action: BrowserAction; element?: BrowserElement; dialogMessage?: string }): CommitClass {
   const { action } = required;
   switch (action.kind) {
-    case "script": return "commit";
-    case "dialog": return action.action === "accept" ? textClass({ text: required.dialogMessage ?? "" }) : "none";
+    case "dialog": return action.action === "accept" ? commitLabelClass({ text: required.dialogMessage ?? "" }) : "none";
     case "press": return pressClass({ key: action.key, element: required.element });
-    case "click": return required.element ? elementClass({ element: required.element }) : "none";
+    case "click": return required.element ? commitLabelClass({ text: required.element.name }) : "none";
     default: return "none";
   }
 }

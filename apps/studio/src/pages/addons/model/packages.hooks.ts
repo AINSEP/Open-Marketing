@@ -116,7 +116,7 @@ export function usePackages(required: PackagePageProps) {
   const upload = (event: ChangeEvent<HTMLInputElement>): void => {
     stageFiles({ files: Array.from(event.currentTarget.files ?? []) }); event.currentTarget.value = '';
   };
-  const install = (): void => { void mutate<AddonSummary>({ message: ({ value }) => value.enabled ? 'Already installed and enabled.' : 'Installed disabled. Enable when you want to use it.', run: async () => {
+  const install = (): void => { void mutate<AddonSummary>({ message: ({ value }) => value.enabled ? 'Installed and enabled.' : 'Installed disabled. Enable when you want to use it.', run: async () => {
     const request = await stagePackage({ ...required, files: staged });
     if (!request.ok) return request;
     const result = await operation.run({ name: 'addons_install', input: request.value, schema: addonSummarySchema });

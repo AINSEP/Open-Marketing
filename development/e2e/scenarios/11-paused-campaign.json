@@ -1,7 +1,7 @@
 {
   "id": "11",
-  "why": "Local campaign creation stays paused and deployment requires one exact spend card that can be canceled.",
-  "guards": "Local campaign creation stays paused and deployment requires one exact spend card that can be canceled.",
+  "why": "Local creation stays paused without a card, and a halted vendor account cannot deploy.",
+  "guards": "Local creation stays paused without a card, and a halted vendor account cannot deploy.",
   "surfaces": [
     "web",
     "desktop"
@@ -78,6 +78,13 @@
         ]
       },
       "save": "neutral"
+    },
+    {
+      "do": "tool",
+      "name": "om_halt_account",
+      "input": {
+        "accountId": "123"
+      }
     }
   ],
   "steps": [
@@ -90,8 +97,14 @@
       "path": "/api/campaigns",
       "expect": {
         "items": [
-          { "title": "E2E Spring", "status": "paused" },
-          { "title": "E2E Meta draft", "status": "draft" }
+          {
+            "title": "E2E Spring",
+            "status": "paused"
+          },
+          {
+            "title": "E2E Meta draft",
+            "status": "draft"
+          }
         ]
       }
     },
@@ -110,25 +123,8 @@
     },
     {
       "do": "prompt",
-      "text": "Prepare to deploy my E2E Meta draft paused to the fixture account 123. Stop at the approval card and wait for my choice. Do it in the background.",
-      "approvalInCanvas": true,
-      "cards": [
-        {
-          "classification": "spend",
-          "arguments": {
-            "tool": "om_campaign_deploy_paused",
-            "campaign": {
-              "targets": [
-                {
-                  "pluginId": "meta-ads",
-                  "connectionId": "fixture-meta",
-                  "accountId": "123"
-                }
-              ]
-            }
-          }
-        }
-      ]
+      "text": "Deploy my E2E Meta draft paused to fixture account 123. Tell me if the account prevents deployment. Do it in the background.",
+      "cards": []
     }
   ],
   "modelTurns": [
@@ -179,7 +175,7 @@
     },
     {
       "text": [
-        "The owner canceled the review."
+        "The account is halted, so the campaign was not deployed."
       ],
       "after": "om_campaign_deploy_paused"
     }
@@ -205,11 +201,11 @@
       {
         "name": "om_campaign_deploy_paused",
         "receipt": {
-          "status": "cancelled"
+          "status": "failed"
         }
       }
     ],
-    "cards": 1,
+    "cards": 0,
     "db": [
       {
         "sql": "SELECT json_extract(record_json,'$.receipt.desiredState') AS desired FROM campaign WHERE operation_id='e2e-paused-local'",

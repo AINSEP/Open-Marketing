@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
 import * as attachmentFiles from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { createAgentRuntimeBindings, createNativeAgentRuntime, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
@@ -8,6 +9,7 @@ import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapte
 import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
+import { readLoginShellEnvironment } from '@jini-ai/platform/child-environment';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
 import { createCliRuntime } from '../runtime/cli.js';
 import { prepareCliBridge } from '../runtime/cli-bridge.js';
@@ -95,7 +97,8 @@ async function main(): Promise<void> {
     const modelClient = createOmModelClient({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch, observer,
         deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
             return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } });
-    const cli = createCliRuntime({ native, lifecycle, attachmentFiles, cwd: process.cwd(), system: modelClient.system, createExecutor: createAgentExecutor,
+    const cli = createCliRuntime({ native, lifecycle, attachmentFiles, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system, createExecutor: createAgentExecutor,
+        loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         agentRuntime: createAgentRuntimeBindings({ runtime: native }), executorRuntime: createNodeCliExecutorPorts({ hostEnv: native.hostEnv }),
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
     const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli });

@@ -171,7 +171,7 @@ describe("organic Instagram tools", () => {
     expect(fixture.calls).toHaveLength(callsBefore);
   });
   it("exports six definitions with separate advertising and Instagram discovery", () => {
-    expect(tools.map(tool => [tool.name, tool.effects])).toEqual([["setup_check", ["read"]], ["accounts_discover", ["read"]], ["token_access", ["read"]], ["instagram_accounts", ["read"]], ["instagram_publish_post", ["write"]], ["instagram_post_status", ["read"]], ["instagram_media_insights", ["read"]]]);
+    expect(tools.map(tool => [tool.name, tool.effects])).toEqual([["setup_check", ["read"]], ["accounts_discover", ["read"]], ["token_access", ["read"]], ["instagram_accounts", ["read"]], ["instagram_publish_post", ["publish"]], ["instagram_post_status", ["read"]], ["instagram_media_insights", ["read"]]]);
     expect(tools.find(tool => tool.name === "accounts_discover")).toHaveProperty("connectionOnly", true);
     expect(tools.find(tool => tool.name === "token_access")).toHaveProperty("connectionOnly", true);
     expect(tools.find(tool => tool.name === "instagram_accounts")).toHaveProperty("connectionOnly", true);

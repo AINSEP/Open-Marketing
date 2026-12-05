@@ -7,7 +7,8 @@ import type { useAgentFailureSurface } from '@jini-ai/admin/shell/components/Ass
 import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { dockText, useDockChatI18n } from './dock-chrome.hooks.js';
 import { useDockHost } from './dock-host.hooks.js';
-import { chatPermissions, connectAccountItem } from './OMChatPane.hooks.js';
+import { useCliPermissions } from './cli-permissions.hooks.js';
+import { connectAccountItem } from './OMChatPane.hooks.js';
 
 type Binding = AssistantDockBinding['state'];
 
@@ -68,8 +69,7 @@ export const dockStateHooks: Binding['hooks'] = {
   useChatDisplayPreferences: () => useDockHost().display.controller,
   useChatAgentPlugins: () => ({ mode: 'auto', update: noop, saveFailed: false }),
   useAssistantRuntimePreferences: () => ({ preferences: DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, update: noop, saveFailed: false }),
-  useDockAgentPermissions: ({ t, openSettings }) => ({ ...chatPermissions, unavailableReason: t(chatPermissions.unavailableReason ?? ''),
-    nativeToolPolicy: undefined, onMoreSettings: openSettings }),
+  useDockAgentPermissions: useCliPermissions,
   useDockExecutionPolicy: ({ controller }) => ({ ...controller, visibility: 'available', note: null,
     runtimeAccess: port => port, agents: ({ agents }) => agents, selectionChange: ({ change }) => change }),
   usePrewarm: () => null,

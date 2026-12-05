@@ -42,7 +42,7 @@ export type AddonManagementToolName = keyof typeof addonToolSchemas;
 /** The dispatcher authorizes these reads and mutations. Install accepts inline data or a scoped upload reference. */
 export const addonManagementTools = [
     { name: 'addons_list', description: 'List uploaded and bundled add-ons and their activation state.', effects: ['read'] },
-    { name: 'addons_install', description: 'Install an uploaded folder or ZIP. For an attached ZIP use upload.kind attachmentRef with ref.id and ref.name. The add-on stays disabled.', effects: ['write'] },
+    { name: 'addons_install', description: 'Install an uploaded folder or ZIP. For an attached ZIP use upload.kind attachmentRef with ref.id and ref.name. New add-ons are enabled on install.', effects: ['write'] },
     { name: 'addons_package_files', description: 'List visible package file metadata, or read one exact relative path. Continue with nextOffset as offset; truncated means the package scan reached its limits.', effects: ['read'] },
     { name: 'integrations_plugin_secret_clear', description: 'Clear the installed plugin’s saved secret configuration with exact owner approval.', effects: ['destructive'] },
     { name: 'integrations_oauth_client_clear', description: 'Clear the installed plugin’s saved OAuth client configuration with exact owner approval.', effects: ['destructive'] },

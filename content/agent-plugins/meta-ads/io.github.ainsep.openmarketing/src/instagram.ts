@@ -52,7 +52,7 @@ const declarations = [
   { name: "accounts_discover", description: "Discover advertising accounts, or read an explicit numeric accountId including a sandbox account.", inputSchema: accountDiscoveryInput, effects: ["read"] },
   { name: "token_access", description: "Read what the saved Meta token can reach: validity, expiry, app, scopes and each scope's target IDs. Use it when Meta refuses an account. Never returns the token.", inputSchema: tokenAccessInput, effects: ["read"] },
   { name: "instagram_accounts", description: "Discover Instagram professional accounts connected to Facebook Pages.", inputSchema: accountsInput, effects: ["read"] },
-  { name: "instagram_publish_post", description: "Publish an image, ordered carousel or Reel with a caption; resume a known post container. No scheduling.", inputSchema: metaInstagramPostSchema, effects: ["write"], ownerOnly: true },
+  { name: "instagram_publish_post", description: "Publish an image, ordered carousel or Reel with a caption; resume a known post container. No scheduling.", inputSchema: metaInstagramPostSchema, effects: ["publish"], ownerOnly: true },
   { name: "instagram_post_status", description: "Read a container's processing status and the account's publishing quota.", inputSchema: statusInput, effects: ["read"] },
   { name: "instagram_media_insights", description: "Read reach, views and total interactions for Instagram media.", inputSchema: insightsInput, effects: ["read"] },
 ] satisfies Parameters<typeof definePluginTools>[0]["tools"];

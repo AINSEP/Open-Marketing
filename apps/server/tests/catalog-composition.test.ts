@@ -519,16 +519,14 @@ describe('real feature catalog composition', () => {
             expect(await f.services.campaignWorkflow!.createPaused({ context: f.owner, draft: { ...draft, operationId: 'after-halt' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         } finally { await f.close(); }
     });
-    it('queues creative intent in the one outbox, permits normal write grants, dispatches once and cancels without refund', async () => {
+    it('queues zero-cost creative intent without a card, dispatches once and cancels without refund', async () => {
         const f = await fixture();
         try {
             const input = { prompt: 'Local fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
             const call: ToolCall = { name: 'om_creative_generate', operationId: 'generation-one', input };
-            expect(value({ result: await f.tools.dispatch({ context: f.agent, call }) }).status).toBe('pending');
-            const card = value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) })!;
-            expect(card.classification).toBe('generation'); expect(card.allowedChoices).toContain('always_allow');
-            expect(f.native.prepare('SELECT COUNT(*) AS count FROM creative_generation_request').get()).toEqual({ count: 0 });
-            value({ result: await f.tools.answer({ context: f.owner, approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: call.operationId, argumentsDigest: card.argumentsDigest, choice: 'always_allow' } }) });
+            expect(value({ result: await f.tools.dispatch({ context: f.agent, call }) }).status).toBe('completed');
+            expect(value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) })).toBeNull();
+            expect(f.native.prepare('SELECT COUNT(*) AS count FROM creative_generation_request').get()).toEqual({ count: 1 });
             expect(value({ result: await f.tools.operation({ context: f.agent, operationId: call.operationId }) })).toMatchObject({ status: 'completed', output: { generationId: call.operationId } });
             expect(await f.call({ name: 'om_creative_status', input: { generationId: call.operationId } })).toMatchObject({ output: { state: 'pending', dispatchState: 'queued' } });
             await f.workers.processOne();

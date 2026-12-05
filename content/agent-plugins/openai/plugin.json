@@ -38,8 +38,8 @@
         {
           "runtimeId": "opencode",
           "label": "OpenCode",
-          "execution": "deferred",
-          "reason": "OpenCode lacks Jini supportsNativeToolAccess and cannot enforce the required native-tool OFF policy. Execution deferred."
+          "execution": "enabled",
+          "fullAccessOnly": true
         }
       ],
       "modelProvider": {
