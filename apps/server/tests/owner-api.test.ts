@@ -631,7 +631,7 @@ it('freezes canonical refs and resolves only the current run images; trashed ass
         expect((await f.runs.context({ grant: { ...grant, scope: f.otherContext.scope } })).ok).toBe(false);
         expect((await f.runs.context({ grant: { ...grant, runId: 'other-run' } })).ok).toBe(false);
         const textRun = value({ result: await f.runs.start({ context: f.context, prompt: 'Next', launch: f.launch }) });
-        expect(value({ result: await f.runs.context({ grant: { ...grant, runId: textRun.runId } }) })).not.toHaveProperty('images');
+        expect(value({ result: await f.runs.context({ grant: { ...grant, runId: textRun.runId, conversationId: textRun.conversationId! } }) })).not.toHaveProperty('images');
         await f.deps.mediaRepo.save({ ...f.asset, status: 'trashed' });
         expect(await f.runs.context({ grant })).toMatchObject({ ok: false, error: { message: 'Run context unavailable' } });
         expect(JSON.stringify(f.events)).not.toContain('canonical.png');
