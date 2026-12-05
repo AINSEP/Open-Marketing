@@ -1,7 +1,7 @@
 import { useContext } from 'react';
 import { agentHandleSegment } from '@jini-ai/core/agent-handles';
 import type { ComponentProps, ContextType } from 'react';
-import { ChatSettingsDialog, ConversationList, ConversationTitle, createMidRunMessagePoster, createTypedAnswerPoster, defaultConversationListHooks, JiniChatProvider, useT as useChatT } from '@jini-ai/chat/react';
+import { ChatSettingsDialog, ConversationList, ConversationTitle, ConversationTitleEditor, createMidRunMessagePoster, createTypedAnswerPoster, defaultConversationListHooks, JiniChatProvider, useT as useChatT } from '@jini-ai/chat/react';
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { ConfirmDialog } from '@jini-ai/admin/react';
 import { AdminKitProvider, useAdminKit, type KitChatPaneProps, type KitChatSettingsDialogProps, type KitConversationListProps } from '@jini-ai/admin/react/kit';
@@ -27,6 +27,8 @@ import { useDockChatCleanup } from './dock-cleanup.hooks.js';
 import { isDesktopAdmin, useDockBrowserFolder } from './dock-folders.hooks.js';
 import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
+import { useDockTitle } from './dock-title.hooks.js';
+import { headerTitle } from './dock-title.rules.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
@@ -120,9 +122,14 @@ function StudioCleanupSelectionActions({ cleanup, confirm }: CleanupPanelProps) 
   return <ChatCleanupSelectionActions cleanup={cleanup as WiredChatCleanup} confirm={confirm} />;
 }
 
-function StudioTitle(props: ComponentProps<typeof ConversationTitle>) {
+/** Jini's ConversationTitle always repeats its label as the tooltip, so Studio draws the button and reuses Jini's editor. */
+function StudioTitle({ title, displayTitle, onRename, disabled, report }: ComponentProps<typeof ConversationTitle>) {
   const { busy } = useDockHost();
-  return <ConversationTitle {...props} disabled={busy || props.disabled} />;
+  const t = useChatT();
+  const rename = useDockTitle({ onRename });
+  const { label, tooltip } = headerTitle({ title: displayTitle });
+  return rename.editing ? <ConversationTitleEditor report={report} title={title} onCancel={rename.cancel} onCommit={rename.commit} />
+    : <button type="button" className="jini-conv-title-button" aria-label={t('Rename chat')} title={tooltip} disabled={busy || disabled} onClick={rename.edit}>{label}</button>;
 }
 
 function StudioLeadingAccessory(props: ComponentProps<typeof DockLeadingAccessory>) {
