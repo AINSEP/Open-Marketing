@@ -32,7 +32,7 @@ it('keeps an age preview read-only and deletes only the reviewed old chat throug
   const now = 120 * 86_400_000;
   const recent = conversation({ id: 'Recent chat', at: now });
   host.timer.advance({ ms: now });
-  host.props.api.conversations = vi.fn(async ({ cursor }) => ({ ok: true, value: cursor ? { items: [older], cursor: null } : { items: [recent], cursor: 'older' } }));
+  host.props.api.conversations = async ({ cursor }) => ({ ok: true, value: cursor ? { items: [older], cursor: null } : { items: [recent], cursor: 'older' } });
   const remove = vi.fn<NonNullable<typeof host.props.api.deleteConversation>>(async () => ({ ok: true, value: { deleted: true } }));
   host.props.api.deleteConversation = remove;
   try {
