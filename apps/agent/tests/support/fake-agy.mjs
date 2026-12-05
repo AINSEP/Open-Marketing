@@ -1,6 +1,7 @@
 // The fake runs as a real child. Extra pipes stand in for the connector it would spawn.
 import assert from 'node:assert/strict';
-import { createReadStream, readFileSync, writeSync } from 'node:fs';
+import { readFileSync, writeSync } from 'node:fs';
+import { Socket } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -12,7 +13,8 @@ assert.ok(process.argv.includes('--dangerously-skip-permissions'));
 assert.ok(process.argv.includes('-p'));
 assert.ok(!process.argv.includes('-c'));
 
-const input = createReadStream('', { fd: 4 });
+// Extra spawn stdio descriptors are sockets. A blocking fs read cannot be cancelled on teardown.
+const input = new Socket({ fd: 4, readable: true, writable: false });
 const lines = createInterface({ input });
 const replies = lines[Symbol.asyncIterator]();
 function send({ ...message }) {
@@ -29,7 +31,8 @@ try {
  await rpc({ id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'fake-agy', version: '1' } } });
  send({ method: 'notifications/initialized' });
  const list = await rpc({ id: 2, method: 'tools/list', params: {} });
- assert.deepEqual(list.tools.map(tool => tool.name), ['search_tools']);
+ assert.equal(list.tools.length, 1);
+ assert.equal(list.tools[0].name, 'search_tools');
  const result = await rpc({ id: 3, method: 'tools/call', params: { name: 'search_tools', arguments: { query: 'ads' } } });
  assert.equal(result.content[0].text, '{"from":"OM"}');
  // Emit once, at the end, like a print-mode runtime that buffers the answer.
