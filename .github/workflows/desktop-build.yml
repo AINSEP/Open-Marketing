@@ -23,6 +23,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
       - run: pnpm om:build-plugins
+      - name: Desktop folder preload is emitted
+        run: test -f apps/desktop/dist/folder-preload.cjs
       - name: Pack build output
         run: find apps features packages content -type d -name dist -not -path '*/node_modules/*' -prune -print0 | tar --null -czf desktop-dist.tgz -T -
       - uses: actions/upload-artifact@v4

@@ -99,7 +99,7 @@ function validateNode({ nodeDirectory }) {
 
 /** Collect runtime inputs without loading server code or starting services. */
 function runtimeInputs({ repoRoot }) {
- const required = ['apps/desktop/dist/main.js', 'apps/server/dist/composition/serve.js', 'apps/agent/dist/composition/serve.js', 'apps/studio/dist/index.html'];
+ const required = ['apps/desktop/dist/main.js', 'apps/desktop/dist/folder-preload.cjs', 'apps/server/dist/composition/serve.js', 'apps/agent/dist/composition/serve.js', 'apps/studio/dist/index.html'];
  const pluginFiles = globSync(['content/agent-plugins/*/plugin.json', 'content/agent-plugins/*/package-source.json'], { cwd: repoRoot });
  const plugins = [...new Set(pluginFiles.map(path => dirname(path)))];
  for (const plugin of plugins) {
@@ -120,7 +120,7 @@ function stageShell({ desktop, staging }) {
  mkdirSync(target, { recursive: true });
  const { version, dependencies: { zod } } = manifest({ directory: desktop });
  writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'open-marketing-desktop', productName: 'Open Marketing', version, main: 'dist/main.js', type: 'module', dependencies: { zod } }, null, 2));
- for (const path of globSync('dist/**/*.js', { cwd: desktop })) {
+ for (const path of globSync('dist/**/*.{js,cjs}', { cwd: desktop })) {
   mkdirSync(dirname(join(target, path)), { recursive: true });
   cpSync(join(desktop, path), join(target, path));
  }
@@ -169,7 +169,7 @@ export function desktopBuildOptions({ desktop }) {
    // Builder's context callback is intentionally ignored: staging owns every dependency.
    beforeBuild: () => false,
    asar: true,
-   files: ['dist/**/*.js', 'package.json', { from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] }],
+   files: ['dist/**/*.{js,cjs}', 'package.json', { from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] }],
    mac: {
     target: ['dmg', 'dir'], identity: null, hardenedRuntime: false, notarize: false,
     electronLanguages: ['en'], artifactName: 'Open-Marketing-${arch}.${ext}', icon: 'build/icon.icns',

@@ -11,6 +11,7 @@ it('disables builder dependency collection and explicitly includes staged shell 
  expect(config.npmRebuild).toBe(true);
  expect(await config.beforeBuild()).toBe(false);
  expect(config.directories.app).toBe('staging/app');
+ expect(config.files).toContain('dist/**/*.{js,cjs}');
  expect(config.files).toContainEqual({ from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] });
  expect(config.extraResources).toEqual(expect.arrayContaining([
   { from: 'staging/om/apps/server/node_modules', to: 'om/apps/server/node_modules', filter: ['**/*'] },
