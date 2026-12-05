@@ -623,13 +623,8 @@ it('persists the explicitly selected full-access CLI identity without an API cre
   const current = host.props.session.getSnapshot().settings!;
   const choice = { provider: 'cli:antigravity', model: 'gemini-offline' };
   const selected = config.runtimes!.find(item => item.runtimeId === 'antigravity');
-<<<<<<< HEAD
   expect(runtimeReadiness({ sample: false, status: current, selected, choice })).toEqual({ ready: true, notice: '' });
   expect(pickerSelection({ settings: current, runtimes: config.runtimes! })).toEqual({ agentId: 'antigravity', model: 'gemini-offline' });
-=======
-  expect(runtimeReadiness({ sample: false, status: current, selected, choice })).toEqual({ ready: false, notice: expect.stringContaining("Gemini (Antigravity) can't work right now") });
-  expect(pickerAgents({ runtimes: [selected!], selection: { agentId: 'antigravity' } })[0]).toMatchObject({ fullCliAccessNote: selected!.notice, diagnostic: selected!.diagnostic });
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   expect(current.settings.runtimeId).toBe('antigravity');
  } finally { host.dispose(); }
 });
