@@ -273,6 +273,38 @@ it('rejects bad configuration, unavailable assets and failed migrations without 
     } finally { await fixture.close(); }
 });
 
+it('shows sign-in recovery in a second browser without issuing an owner cookie', async () => {
+    const fixture = await createFixture({});
+    try {
+        const result = await fixture.start({});
+        if (!result.ok) throw new Error(result.error.message);
+        const { studioUrl } = result.value;
+        const origin = new URL(studioUrl).origin;
+        const navigation = { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' };
+        const first = await fetch(studioUrl, { headers: navigation, redirect: 'manual' });
+        expect(first.status).toBe(303);
+        const cookie = first.headers.get('set-cookie')!.split(';')[0];
+
+        for (const url of [studioUrl, origin + '/']) {
+            const recovery = await fetch(url, { headers: navigation, redirect: 'manual' });
+            expect(recovery.status).toBe(401);
+            expect(recovery.headers.get('content-type')).toContain('text/html');
+            expect(recovery.headers.get('cache-control')).toBe('no-store');
+            expect(recovery.headers.get('set-cookie')).toBeNull();
+            const body = await recovery.text();
+            expect(body).toContain('Get a new sign-in link');
+            expect(body).toContain('npm run dev -- --no-open');
+            expect(body).not.toContain(new URL(studioUrl).searchParams.get('token'));
+        }
+
+        const api = await fetch(origin + '/api/status', { headers: navigation });
+        expect(api.status).toBe(401);
+        expect(await api.json()).toMatchObject({ error: { code: 'unauthenticated' } });
+        const authenticated = await fetch(origin + '/', { headers: { ...navigation, cookie } });
+        expect(await authenticated.text()).toContain('OM fixture studio');
+    } finally { await fixture.close(); }
+});
+
 it('authenticates before body reads, enforces Host/Origin and expiry, and leaves local effects unavailable', async () => {
     const fixture = await createFixture({});
     try {

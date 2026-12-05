@@ -1726,6 +1726,28 @@ it('records a successful approved dispatch after a transient terminal snapshot f
         await reopened.tools.dispose({});
     } finally { await first.tools.dispose({}); await f.close(); }
 });
+it('archives a failed dispatch marker under retention pressure without invoking the tool', async () => {
+    const f = durableFixture({ backend: 'memory' });
+    f.definition.effects = ['read']; f.definition.policy = 'read';
+    const { store } = f.open();
+    const { tools } = f.open({ store: { ...store, async save(input) {
+        if (input.operation.call.operationId === f.call.operationId && input.operation.executing)
+            return { ok: false, error: { code: 'unavailable', message: 'Fixture dispatch marker failure', retryable: false } };
+        return store.save(input);
+    } } });
+    try {
+        expect(await tools.dispatch({ context: owner, call: f.call })).toMatchObject({ ok: false, error: { retryable: false } });
+        expect(f.effects).toEqual([]);
+        for (let index = 0; index < 256; index++) {
+            const call = { ...f.call, operationId: 'later-' + index };
+            expect(await tools.dispatch({ context: owner, call })).toMatchObject({ value: { status: 'completed' } });
+        }
+        const replay = { context: owner, operationId: f.call.operationId };
+        expect(await store.replay(replay)).toMatchObject({ ok: true, value: { state: { status: 'unknown' }, executing: false } });
+        expect(await tools.operation(replay)).toMatchObject({ ok: true, value: { status: 'unknown' } });
+    } finally { await tools.dispose({}); await f.close(); }
+});
+
 for (const backend of ['memory', 'sql'] as const) describe('durable tool operations / ' + backend, () => {
     it('restores the same card under fresh owner authority and executes exactly once', async () => {
         const f = durableFixture({ backend });

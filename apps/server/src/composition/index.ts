@@ -85,7 +85,7 @@ import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { loadMigrations } from './migrations.js';
 import { runMigrations } from '../platform/jini-compat/db/src/index.js';
 import type { StudioAssetSource } from './studio-dev.js';
-import { createLocalAuth, localApprover, localFailure, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
+import { createLocalAuth, localApprover, localFailure, ownerSignInRequired, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
 
 /** Retain the inert grant-authenticated shell; boot supplies its concrete HTTP dispatcher.
  * @example const app = createServerApp({ listener, handle }); await app.start({});
@@ -235,7 +235,8 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
 async function handleAuthenticatedBootRequest(required: BootRequestInput & { origin: string }): Promise<HttpResponse> {
     const { origin } = required;
     const authenticated = required.auth.verify({ request: required.request, origin });
-    if (!authenticated.ok) return { status: authenticated.error.code === 'forbidden' ? 403 : 401, body: authenticated };
+    if (!authenticated.ok) return authenticated.error.code === 'forbidden' ? { status: 403, body: authenticated }
+        : ownerSignInRequired({ request: required.request, message: authenticated.error.message });
     if (required.request.path.startsWith('/api/')) {
         const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
         return tracedHttp({ tracker: required.tracker, name: 'server.http.owner', userId: context.scope.ownerId, method: required.request.method,

@@ -174,6 +174,25 @@ function sameOrigin(required: { request: HttpRequest; origin: string; cookie: bo
     return !(required.cookie && required.request.method === 'POST' && headers.origin !== required.origin);
 }
 
+/** Browser navigation can explain recovery without reading or issuing any credential. */
+export function ownerSignInRequired({ request, message }: { request: HttpRequest; message: string }): HttpResponse {
+    const wantsHtml = request.headers?.accept?.split(',').some(value => value.split(';')[0].trim() === 'text/html');
+    if (request.method !== 'GET' || request.path.startsWith('/api/') || !wantsHtml)
+        return { status: 401, body: localFailure({ code: 'unauthenticated', message }) };
+    return { status: 401, contentType: 'text/html; charset=utf-8', headers: {
+        'content-security-policy': "default-src 'none'; frame-ancestors 'none'", vary: 'Accept',
+    }, body: `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to Open Marketing</title>
+<main><h1>Sign in to Open Marketing</h1>
+<p>This browser isn't signed in. The link may have expired or opened in another browser.</p>
+<h2>Get a new sign-in link</h2>
+<ol><li>In the terminal where you started Open Marketing, press <kbd>Ctrl+C</kbd>.</li>
+<li>In the same terminal, run <code>npm run dev -- --no-open</code>.</li>
+<li>Copy the new sign-in link from the terminal and paste it into the browser you want to use.</li></ol>
+</main></html>` };
+}
+
 /** Inert auth instance. Browser bootstrap is single-use, expires after 60 seconds, and sets the
  * same owner token as an HttpOnly, SameSite=Strict cookie. No durable browser session state exists.
  * @example const auth = createLocalAuth({ credentials, clock, bootstrapToken });
@@ -196,7 +215,7 @@ export function createLocalAuth(required: { credentials: LocalCredentials; clock
             if (!sameOrigin({ ...input, cookie: false })) return { status: 403, body: localFailure({ code: 'forbidden', message: 'Bootstrap must use the local server origin' }) };
             const valid = matchesRoute({ request: input.request, route: 'GET /bootstrap' }) && !used && required.clock.now({}) < expiresAt
                 && sameToken({ expected: bootstrap, candidate: input.request.query?.token });
-            if (!valid) return { status: 401, body: localFailure({ code: 'unauthenticated', message: 'Bootstrap is invalid, expired or already used' }) };
+            if (!valid) return ownerSignInRequired({ request: input.request, message: 'Bootstrap is invalid, expired or already used' });
             used = true;
             return { status: 303, body: '', contentType: 'text/plain; charset=utf-8', headers: {
                 location: '/', 'set-cookie': `om_owner_${new URL(input.origin).port}=${required.credentials.token}; HttpOnly; SameSite=Strict; Path=/`,
