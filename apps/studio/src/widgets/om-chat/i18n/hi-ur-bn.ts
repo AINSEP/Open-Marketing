@@ -94,8 +94,6 @@ export const copyHiUrBn = {
     "hidden": "छिपा हुआ",
     "show": "दिखाएँ",
     "total {amount}": "कुल {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "{name} अभी चैट में नहीं चल सकता। दूसरा रनटाइम चुनें।",
     "Clean up chats": "चैट साफ़ करें",
     "Done": "हो गया",
     "Delete chats older than this many days": "इतने दिनों से पुरानी चैट हटाएँ",
@@ -115,11 +113,9 @@ export const copyHiUrBn = {
     "Folders added to the message: {paths}.": "फ़ोल्डर संदेश में जोड़ दिए गए: {paths}।",
     "Sign in using this CLI in your terminal.": "अपने टर्मिनल से इस कमांड-लाइन टूल में साइन इन करें।",
     "Invalid composer context.": "संदेश का संदर्भ अमान्य है।",
-=======
     "Choose another AI": "दूसरा AI चुनें",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता। चैट जारी रखने के लिए कोई दूसरा AI चुनें।",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता: {reason}। चैट जारी रखने के लिए कोई दूसरा AI चुनें।"
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "ur": {
     "API keys": "اے پی آئی کلیدیں",
@@ -216,8 +212,6 @@ export const copyHiUrBn = {
     "hidden": "پوشیدہ",
     "show": "دکھائیں",
     "total {amount}": "کل {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "{name} ابھی چیٹ میں نہیں چل سکتا۔ دوسرا رن ٹائم منتخب کریں۔",
     "Clean up chats": "چیٹس صاف کریں",
     "Done": "ہو گیا",
     "Delete chats older than this many days": "اتنے دنوں سے پرانی چیٹس حذف کریں",
@@ -237,11 +231,9 @@ export const copyHiUrBn = {
     "Folders added to the message: {paths}.": "فولڈر پیغام میں شامل کر دیے گئے: {paths}۔",
     "Sign in using this CLI in your terminal.": "اپنے ٹرمینل سے اس کمانڈ لائن ٹول میں سائن ان کریں۔",
     "Invalid composer context.": "پیغام کا سیاق درست نہیں ہے۔",
-=======
     "Choose another AI": "دوسرا AI منتخب کریں",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا: {reason}۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔"
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "bn": {
     "API keys": "এপিআই কী",
@@ -338,8 +330,6 @@ export const copyHiUrBn = {
     "hidden": "লুকানো",
     "show": "দেখান",
     "total {amount}": "মোট {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "{name} এখনো চ্যাটে চালানো যায় না। অন্য রানটাইম বেছে নিন।",
     "Clean up chats": "চ্যাট পরিষ্কার করুন",
     "Done": "সম্পন্ন",
     "Delete chats older than this many days": "এত দিনের চেয়ে পুরোনো চ্যাট মুছুন",
@@ -359,10 +349,8 @@ export const copyHiUrBn = {
     "Folders added to the message: {paths}.": "বার্তায় ফোল্ডারগুলো যোগ হয়েছে: {paths}।",
     "Sign in using this CLI in your terminal.": "টার্মিনাল থেকে এই কমান্ড-লাইন টুলে সাইন ইন করুন।",
     "Invalid composer context.": "বার্তার প্রসঙ্গ সঠিক নয়।",
-=======
     "Choose another AI": "অন্য AI বেছে নিন",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} এখন কাজ করতে পারছে না। চ্যাট চালিয়ে যেতে অন্য একটি AI বেছে নিন।",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} এখন কাজ করতে পারছে না: {reason}। চ্যাট চালিয়ে যেতে অন্য একটি AI বেছে নিন।"
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   }
 };
