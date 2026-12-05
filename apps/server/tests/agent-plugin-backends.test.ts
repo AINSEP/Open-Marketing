@@ -949,7 +949,7 @@ it('a halted destination never presents a new spend card', async () => {
     try {
         value({ result: await f.safety.haltAccount({ context, adAccountId: '123' }) });
         expect(await f.tools.dispatch({ context, call: { name: 'om_campaign_deploy_paused', operationId: 'halted-launch', input: { campaignId: f.draftId } } }))
-            .toMatchObject({ ok: false, error: { code: 'forbidden', message: 'Campaign account halted or halt pending' } });
+            .toMatchObject({ ok: false, error: { code: 'forbidden', message: 'Campaign account halted before any write was sent' } });
         expect(await f.tools.card({ context, operationId: 'halted-launch' })).toEqual({ ok: true, value: null });
         expect(f.calls).toEqual([]);
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
@@ -1412,7 +1412,7 @@ it('exposes only the approved write capability with a fresh owner card and dispa
     try {
         const definitions = value({ result: await f.binding.definitions({ context }) });
         const tool = definitions.find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
-        expect(tool).toMatchObject({ policy: 'write', effects: ['write'], ownerOnly: true });
+        expect(tool).toMatchObject({ policy: 'write', effects: ['publish'], ownerOnly: true });
         expect(definitions.some(tool => tool.name === 'vendor_fixture_sixth_audience_member_add_v1')).toBe(false);
         expect(f.factories()).toBe(0);
         // Deliberately cross the typed read-only API to verify its runtime refusal.
@@ -1759,19 +1759,16 @@ it('refuses reporting batches with a schema-valid foreign account or window', as
 });
 
 
-it('routes an effectful canonical capability through the existing generic approval card', async () => {
+it('runs a non-consequential canonical write through the outbox without a card', async () => {
     const f = await capabilityFixture({ capabilities: [capabilityRow({ effects: ['write'] })] });
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
     const tools = createOmTools({ definitions: input => f.binding.definitions(input), confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
     try {
         const operationId = 'canonical-write';
         expect(await tools.dispatch({ context, call: { operationId, name: 'vendor_fixture_sixth_campaign_status_v1',
-            input: { operationId, ...f.request.connection, arguments: f.request.input } } })).toMatchObject({ ok: true, value: { status: 'pending' } });
-        expect(f.factories()).toBe(0); expect(f.calls).toEqual([]);
-        const card = value({ result: await tools.card({ context, operationId }) })!;
-        expect(card.classification).toBe('write');
-        expect(await tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
-            response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+            input: { operationId, ...f.request.connection, arguments: f.request.input } } })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await tools.card({ context, operationId })).toEqual({ ok: true, value: null });
+        expect(f.factories()).toBe(1);
         expect(f.calls).toHaveLength(1);
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'succeeded' }]);
     } finally { tools.dispose({}); f.close(); }

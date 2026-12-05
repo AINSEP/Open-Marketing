@@ -73,7 +73,7 @@ describe("browser service: act guard", () => {
     expect(message(await service.act({ context: agentContext, operationId: "c", tabId, action: { kind: "type", ref: await ref({ tabId, name: "Password" }), text: "hunter2" } }))).toMatch(/^browser\.sensitive_field/);
     expect(driver.calls.filter(call => call.startsWith("act:"))).toEqual([]);
     expect((await service.act({ context: agentContext, operationId: "d", tabId, action: { kind: "press", key: "Enter" } })).ok).toBe(true);
-    expect(message(await service.act({ context: agentContext, operationId: "e", tabId, action: { kind: "script", source: "1" } }))).toMatch(/^browser\.unsupported/);
+    expect((await service.act({ context: agentContext, operationId: "e", tabId, action: { kind: "script", source: "1" } })).ok).toBe(true);
   });
   it("audits intent and outcome with references only, and confirms only when expect holds", async () => {
     const { service, openTab, ref, records } = setup();

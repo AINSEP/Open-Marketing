@@ -119,11 +119,13 @@ it('recognizes identical package bytes in a rewrapped ZIP', async () => {
 it('keeps disabled version bytes immutable and accepts the changed bytes under a new version', async () => {
     const original = pluginFiles({});
     const first = await installPlugin({ upload: zipUpload({ files: original }) });
+    const disabled = await fixture.binding.addons.setEnabled({ context, request: { kind: first.kind, id: first.id, enabled: false } });
+    expect(disabled).toMatchObject({ ok: true, value: { enabled: false } });
     const changed = zipUpload({ files: pluginFiles({ result: false }) });
     expect(await install({ upload: changed })).toMatchObject({ status: 409, body: { ok: false, error: { code: 'conflict' } } });
     const directory = await fixture.binding.packageDirectory({ context, query: { kind: first.kind, id: first.id } });
     expect(await fs.readFile(join(directory.rootDir, entryPath))).toEqual(original[entryPath]);
-    expect(await catalog(fixture)).toMatchObject({ ok: true, value: { items: [first] } });
+    expect(await catalog(fixture)).toMatchObject({ ok: true, value: { items: [{ ...first, enabled: false }] } });
 
     const upgraded = await installPlugin({ upload: zipUpload({ files: pluginFiles({ version: '1.1.0', result: false }) }) });
     expect(upgraded).toMatchObject({ id: first.id, version: '1.1.0', enabled: false });

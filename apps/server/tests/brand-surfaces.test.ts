@@ -26,13 +26,7 @@ function fixture() {
         confirmations, brand: { repo: createMemoryBrandRepo({}), clock } };
     const tools = createOmTools({ clock, observer: { observe() {} }, confirmations, authorize: () => ({ ok: true, value: undefined }),
         definitions: input => buildOmToolDefinitions({ ...input, services }) });
-    const answer = async (input: { operationId: string }) => {
-        const card = value({ result: await tools.card({ context: owner, ...input }) });
-        if (!card) throw new Error('Expected brand approval');
-        return tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: 'owner', deviceId: 'fixture-device', tokenId: 'fixture-reference' },
-            response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
-    };
-    return { services, tools, answer };
+    return { services, tools };
 }
 
 it('binds exactly four brand definitions with read/write policy and owner-only confirmation; omitted service advertises none', async () => {
@@ -51,12 +45,12 @@ it('binds exactly four brand definitions with read/write policy and owner-only c
     } finally { await f.tools.dispose({}); }
 });
 
-it('saves through dispatch and owner approval, exposing a draft while confirmed facts stay null', async () => {
+it('saves through dispatch without a card, exposing a draft while confirmed facts stay null', async () => {
     const f = fixture();
     try {
         expect(await f.tools.dispatch({ context: owner, call: { name: 'om_brand_save_draft', input: { kit, expectedRevision: 0 }, operationId: 'save' } }))
-            .toMatchObject({ ok: true, value: { status: 'pending' } });
-        expect(await f.answer({ operationId: 'save' })).toEqual({ ok: true, value: undefined });
+            .toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await f.tools.card({ context: owner, operationId: 'save' })).toEqual({ ok: true, value: null });
         expect(await f.tools.dispatch({ context: agent, call: { name: 'om_brand_get', input: {}, operationId: 'get' } }))
             .toMatchObject({ ok: true, value: { status: 'completed', output: { revision: 1, status: 'draft', kit } } });
         expect(await f.tools.dispatch({ context: agent, call: { name: 'om_brand_confirmed', input: {}, operationId: 'confirmed' } }))
@@ -64,15 +58,14 @@ it('saves through dispatch and owner approval, exposing a draft while confirmed 
     } finally { await f.tools.dispose({}); }
 });
 
-it('an agent confirmation waits for a fresh owner card and records the answering owner as actor', async () => {
+it('records the owner as actor only when the owner confirms', async () => {
     const f = fixture();
     try {
         value({ result: await f.tools.dispatch({ context: agent, call: { name: 'om_brand_save_draft', input: { kit, expectedRevision: 0 }, operationId: 'save' } }) });
-        value({ result: await f.answer({ operationId: 'save' }) });
-        expect(await f.tools.dispatch({ context: agent, call: { name: 'om_brand_confirm', input: { revision: 1 }, operationId: 'confirm' } }))
-            .toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
-        expect(value({ result: await f.tools.card({ context: owner, operationId: 'confirm' }) })).toMatchObject({ allowedChoices: ['allow', 'cancel'] });
-        value({ result: await f.answer({ operationId: 'confirm' }) });
+        const call = { name: 'om_brand_confirm', input: { revision: 1 }, operationId: 'confirm' };
+        expect(await f.tools.dispatch({ context: agent, call: { ...call, operationId: 'agent-confirm' } })).toMatchObject({ ok: false });
+        expect(await f.tools.dispatch({ context: owner, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
         const confirmed = { revision: 2, status: 'confirmed', actor: { kind: 'owner', ownerId: 'owner' }, kit };
         expect(await f.tools.operation({ context: owner, operationId: 'confirm' })).toMatchObject({ ok: true, value: { status: 'completed', output: confirmed } });
         expect(await f.tools.dispatch({ context: agent, call: { name: 'om_brand_confirmed', input: {}, operationId: 'read-confirmed' } }))

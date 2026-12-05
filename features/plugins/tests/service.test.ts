@@ -27,10 +27,10 @@ const enable = { kind: 'skill' as const, id: 'demo', enabled: true };
 const removal = { kind: 'skill' as const, id: 'demo' };
 PluginServiceSuite({ create: () => ({ ...fixture(), context, upload, async dispose() {} }) });
 
-it('audits before publication, and never accepts adapter enablement claims', async () => {
+it('audits and publishes before enabling through the runtime adapter', async () => {
     const f = fixture();
-    expect(await f.service.install({ context, request: { upload } })).toMatchObject({ ok: true, value: { enabled: false } });
-    expect(f.events).toEqual(['commit:new']);
+    expect(await f.service.install({ context, request: { upload } })).toMatchObject({ ok: true, value: { enabled: true } });
+    expect(f.events).toEqual(['commit:new', 'enable']);
     expect(f.audit.entries({}).map(entry => entry.operation)).toEqual(['install.requested', 'install.completed']);
     expect(f.audit.entries({})[0].context).toEqual(context);
     expect(f.observer.events({})[0]).toMatchObject({ correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
@@ -104,7 +104,7 @@ it('completion audit failure reports reconciliation without blind retry', async 
         ok: false, error: { code: 'unavailable', message: 'Add-on installed. Reconcile the completion audit.', retryable: false },
     });
     expect(await f.repo.list({ context })).toEqual([
-        { id: 'demo', kind: 'skill', name: 'Demo', version: '1', description: '', revision: 'revision1', enabled: false },
+        { id: 'demo', kind: 'skill', name: 'Demo', version: '1', description: '', revision: 'revision1', enabled: true },
     ]);
 });
 

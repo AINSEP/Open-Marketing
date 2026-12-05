@@ -173,16 +173,8 @@ it.each(controlCalls)('applies caller-specific authority to $operationId', async
         expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
         expect(f.capabilities).not.toHaveBeenCalled();
     } else {
-        expect(result).toMatchObject({ ok: true, value: { status: 'pending' } });
-        expect(handoff).not.toHaveBeenCalled();
-        const card = await f.tools.card({ context: owner, operationId: call.operationId });
-        if (!card.ok || !card.value) throw new Error('Missing approval card');
-        expect(card.value.allowedChoices).toEqual(['allow', 'cancel']);
-        const response = { cardId: card.value.cardId, operationId: call.operationId, argumentsDigest: card.value.argumentsDigest, choice: 'allow' as const };
-        expect(await f.tools.answer({ context: owner, approver, response })).toMatchObject({ ok: true });
-        expect(await f.tools.operation({ context: owner, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed' } });
-        expect(await f.tools.dispatch({ context: agent, call: { ...call, operationId: 'later' } })).toMatchObject({ ok: true, value: { status: 'pending' } });
-        expect(await f.tools.answer({ context: owner, approver, response: { ...response, operationId: 'later' } })).toMatchObject({ ok: false });
+        expect(result).toMatchObject({ ok: false });
+        expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
     }
 });
 

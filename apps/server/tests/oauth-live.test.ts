@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createOAuthUrlGuard } from '@jini-ai/oauth';
-import { confirmationCardSchema, oauthChallengeSchema } from '@open-marketing/contracts';
+import { oauthChallengeSchema } from '@open-marketing/contracts';
 import type { Outcome } from '@open-marketing/contracts';
 import { expect, it, vi } from 'vitest';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
-import { oauthCallbackPath, oauthOperationSchema, oauthStartResultSchema } from '../src/integration-oauth-contracts.js';
+import { oauthCallbackPath, oauthStartResultSchema } from '../src/integration-oauth-contracts.js';
 import { removeStateRoot } from './state-root.js';
 
 const addons = '/api/addons/v1';
@@ -96,13 +96,7 @@ type OwnerApi = ReturnType<typeof ownerApi>;
 
 async function begin(required: { api: OwnerApi; pluginId: string; operationId: string }) {
     const { api, pluginId, operationId } = required;
-    const pending = oauthStartResultSchema.parse(await api({ path: oauth + '/start', body: { pluginId }, operationId }));
-    if (pending.status !== 'pending' || !pending.cardId) throw new Error('OAuth start did not queue an approval');
-    expect(pending.operationId).toBe(operationId);
-    const path = '/api/safety/approvals/' + pending.cardId;
-    const card = confirmationCardSchema.parse(await api({ path }));
-    await api({ path: path + '/answer', body: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
-    const operation = oauthOperationSchema.parse(await api({ path: '/api/tools/operations/' + operationId }));
+    const operation = oauthStartResultSchema.parse(await api({ path: oauth + '/start', body: { pluginId }, operationId }));
     if (operation.status !== 'completed') throw new Error('OAuth start ended as ' + operation.status);
     const { transactionId, authorizationUrl } = oauthChallengeSchema.parse(operation.output);
     const state = new URL(authorizationUrl).searchParams.get('state')!;

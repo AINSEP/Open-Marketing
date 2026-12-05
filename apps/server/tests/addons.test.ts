@@ -160,8 +160,8 @@ it('refuses changed bytes at an installed executable-plugin version after disabl
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'plugin', id: installed.id, enabled: false } }) });
         expect(await f.binding.addons.install({ context, request: { upload: upload({ kind: 'plugin', spend: true }) } }))
             .toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([installed]);
-        expect(value({ result: await f.binding.addons.install({ context, request }) })).toEqual(installed);
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([{ ...installed, enabled: false }]);
+        expect(value({ result: await f.binding.addons.install({ context, request }) })).toEqual({ ...installed, enabled: false });
     } finally { await f.dispose(); }
 });
 
@@ -251,7 +251,7 @@ it.each([
         const repo = createSqlAddonRepository({ db: f.db });
         expect((await repo.list({ context }))[0]).not.toHaveProperty('admitted');
         const admitted = manifestAdmitted && capabilityAdmitted;
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: false, admitted });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true, admitted });
         await repo.save({ context, addon: { ...installed, admitted: !admitted } });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: installed.id, enabled: true } }) });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true, admitted });
@@ -259,7 +259,7 @@ it.each([
     } finally { await f.dispose(); }
 });
 
-it('loads executable contributions through the injected loader only after enable', async () => {
+it('loads newly enabled executable contributions through the injected loader', async () => {
     const f = await fixture({});
     const loaded: string[] = [];
     const effects = createNodeAddonEffects({ clock: f.dependencies.clock, ids: { next: () => 'loader-fixture' },
@@ -267,8 +267,7 @@ it('loads executable contributions through the injected loader only after enable
     const binding = bindServerAddons({ ...f.dependencies, effects });
     try {
         const installed = value({ result: await binding.addons.install({ context, request: { upload: upload({ kind: 'plugin' }) } }) });
-        expect(loaded).toEqual([]);
-        value({ result: await binding.addons.setEnabled({ context, request: { kind: 'plugin', id: installed.id, enabled: true } }) });
+        expect(installed.enabled).toBe(true);
         expect(loaded).toHaveLength(1);
         expect(binding.registry.list({})[0].tools[0].name).toBe('report');
     } finally {
@@ -342,7 +341,8 @@ it('enables legacy seeded charts while honoring their recorded owner disables', 
             await fs.cp(source, join(f.root, 'content/plugins', id, '0.1.0'), { recursive: true });
             const files = await Promise.all(paths.map(async path => ({ path, base64: await fs.readFile(new URL(path, source), 'base64') })));
             const installed = value({ result: await f.binding.addons.install({ context, request: { kind: 'plugin', upload: { kind: 'files', files } } }) });
-            expect(installed).toMatchObject({ id, enabled: false });
+            expect(installed).toMatchObject({ id, enabled: true });
+            await createSqlAddonRepository({ db: f.db }).save({ context, addon: { ...installed, enabled: false } });
         }
         value({ result: await restarted.start() });
         const catalog = value({ result: await restarted.addons.list({ context, query: { kind: 'plugin', limit: 100 } }) });
@@ -510,7 +510,7 @@ it('seeds portable content and declared bindings, excluding dependency and build
         expect(await fs.readFile(join(snapshot, bindingPath), 'utf8')).toBe('{"effects":["read"]}');
         expect((await fs.stat(snapshot)).mode & 0o222).toBe(0);
         const addon = value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0];
-        expect(addon).toMatchObject({ id: 'fixture-agent', enabled: true });
+        expect(addon).toMatchObject({ id: 'fixture-agent', enabled: false });
         expect(value({ result: await f.binding.readOAuthMetadata({ context, pluginId: addon.id }) })).toBe('{"fixture":true}');
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: addon.id, enabled: true } }) });
         expect(value({ result: await f.binding.addons.describe({ context, kind: 'agent-plugin', id: addon.id, revision: addon.revision }) }).effects).toContain('read');

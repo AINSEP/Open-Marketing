@@ -520,7 +520,7 @@ it('deploys a closed paused plan without a card and still blocks direct vendor c
     } finally { await f.close(); }
 });
 
-it.each(['google-ads', 'meta-ads'])('authenticates %s management, approves start once and enforces admission on the exact browser GET', async pluginId => {
+it.each(['google-ads', 'meta-ads'])('authenticates %s management and enforces admission on the exact OAuth callback', async pluginId => {
     const f = await createFixture({});
     try {
         const scopes = oauthMetadataSchema.parse(JSON.parse(await fs.readFile(join(f.io.projectRoot,
@@ -551,16 +551,10 @@ it.each(['google-ads', 'meta-ads'])('authenticates %s management, approves start
             { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(401);
         expect((await fetch(origin + '/api/addons/v1/integrations/oauth/status?transactionId=unknown')).status).toBe(401);
         expect((await fetch(origin + oauthCallbackPath + '/extra')).status).toBe(401);
-        const pending = await (await fetch(origin + '/api/addons/v1/integrations/oauth/start', { method: 'POST', headers, body: JSON.stringify({ pluginId }) })).json();
-        expect(pending).toMatchObject({ ok: true, value: { status: 'pending', operationId: 'oauth-start' } });
+        const operation = await (await fetch(origin + '/api/addons/v1/integrations/oauth/start', { method: 'POST', headers, body: JSON.stringify({ pluginId }) })).json();
+        expect(operation).toMatchObject({ ok: true, value: { status: 'completed', output: { transactionId: expect.any(String) } } });
         expect(fetchFn).not.toHaveBeenCalled();
         expect(pluginExchangeGet).not.toHaveBeenCalled();
-        const card = await (await fetch(origin + '/api/safety/approvals/' + pending.value.cardId, { headers })).json();
-        const answer = await fetch(origin + '/api/safety/approvals/' + pending.value.cardId + '/answer', { method: 'POST', headers,
-            body: JSON.stringify({ cardId: card.value.cardId, operationId: 'oauth-start', argumentsDigest: card.value.argumentsDigest, choice: 'allow' }) });
-        expect(answer.status).toBe(200);
-        const operation = await (await fetch(origin + '/api/tools/operations/oauth-start', { headers })).json();
-        expect(operation).toMatchObject({ value: { status: 'completed', output: { transactionId: expect.any(String) } } });
         const query = new URLSearchParams({ state: new URL(operation.value.output.authorizationUrl).searchParams.get('state')!, code: 'fixture-code' });
         expect((await fetch(origin + oauthCallbackPath + '?' + query + '&code=duplicate')).status).toBe(400);
         const callback = await fetch(origin + oauthCallbackPath + '?' + query);

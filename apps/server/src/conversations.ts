@@ -136,6 +136,8 @@ export function createConversations(required: Dependencies): Conversations {
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
    const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
    if (!parsed.ok) return parsed;
+   if (input.context.principal.kind !== 'owner' && (parsed.value.fullCliAccess !== undefined || parsed.value.cliCapabilities !== undefined))
+    return localFailure({ code: 'forbidden', message: 'Only the owner can change CLI permissions.' });
    const choices = readChoices(input);
    const selection = validateSelection({ settings: parsed.value, ...await choices });
    if (!selection.ok) return selection;

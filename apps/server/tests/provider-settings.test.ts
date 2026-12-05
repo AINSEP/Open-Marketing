@@ -99,7 +99,7 @@ it('GET lists only current declared candidates and exactly-one-connection readin
     } finally { f.close(); }
 });
 
-it('reads real settings through tools and changes selection only after a fresh owner card, including clear', async () => {
+it('reads settings through tools and changes or clears the selection as owner without a card', async () => {
     const f = fixture({});
     let sequence = 0;
     const clock = { now: () => 1000 }; const ids = { next: () => 'mail-card-' + ++sequence };
@@ -123,16 +123,10 @@ it('reads real settings through tools and changes selection only after a fresh o
         for (const selected of ['example-mail', null]) {
             const operationId = selected === null ? 'clear-mail' : 'select-mail';
             const alertFrom = selected === null ? null : 'tool-from@example.test';
-            const before = f.native.prepare('SELECT key,value_json FROM om_owner_settings').all();
-            expect(await tools.dispatch({ context: agent, call: { name: 'om_mail_provider_set', input: { selected, alertFrom }, operationId } }))
-                .toMatchObject({ ok: true, value: { status: 'pending', operationId, cardId: expect.any(String) } });
-            expect(f.native.prepare('SELECT key,value_json FROM om_owner_settings').all()).toEqual(before);
-            const card = await tools.card({ context, operationId });
-            if (!card.ok || !card.value) throw new Error('Expected mail provider card');
-            expect(card.value.allowedChoices).toEqual(['allow', 'cancel']);
-            expect(await tools.answer({ context, approver: { kind: 'local_token', ownerId: 'owner', deviceId: 'fixture-device', tokenId: 'fixture-token' },
-                response: { cardId: card.value.cardId, operationId, argumentsDigest: card.value.argumentsDigest, choice: 'allow' } }))
-                .toEqual({ ok: true, value: undefined });
+            const call = { name: 'om_mail_provider_set', input: { selected, alertFrom }, operationId };
+            expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'agent-' + operationId } })).toMatchObject({ ok: false });
+            expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { selected, alertFrom } } });
+            expect(await tools.card({ context, operationId })).toEqual({ ok: true, value: null });
             expect(await tools.operation({ context: agent, operationId })).toEqual({ ok: true, value: { status: 'completed', operationId, output: { selected, alertFrom } } });
             expect(f.native.prepare('SELECT key,value_json FROM om_owner_settings').all()).toEqual([{ key: 'mail.provider', value_json: JSON.stringify(selected) }, { key: 'mail.alertFrom', value_json: JSON.stringify(alertFrom) }]);
             expect(await tools.dispatch({ context: agent, call: { name: 'om_mail_provider_get', input: {}, operationId: 'read-' + operationId } }))
