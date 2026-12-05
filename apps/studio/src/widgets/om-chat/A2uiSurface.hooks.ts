@@ -1,7 +1,7 @@
 import { useT, type I18nContextValue } from '@jini-ai/ui';
 import { interpolate } from '@jini-ai/core/text';
 /** Chart snapshot and actual browser acknowledgements; A2uiSurfaceCard owns interpretation. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { parseRendererToAgentMessage } from '@jini-ai/protocol/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY, InteractiveUiRegistry } from '@jini-ai/ui/interactive-ui';
@@ -14,6 +14,14 @@ import { createChartInteractiveRegistry } from '@jini-ai/ui/charts/react';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
 const surfaceEnglish: I18nContextValue['t'] = (key, vars = {}) => interpolate({ template: key, vars });
+const stylesheets: readonly string[] = []; // OM's chart host already owns provider styles.
+
+export const SurfaceRenderContext = createContext<ReturnType<typeof useA2uiSurface> | null>(null);
+
+export function useSurfaceChartRegistry() {
+    const { registry, cardKey } = useContext(SurfaceRenderContext)!;
+    return { registry, generation: String(cardKey), stylesheets };
+}
 
 export interface A2uiSurfaceProps {
     surface: A2uiSurfacePayload; api: StudioApiPort; runtime: StudioRuntime;

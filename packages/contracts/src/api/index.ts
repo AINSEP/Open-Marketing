@@ -10,7 +10,7 @@ export type AddonNavigationTarget = z.infer<typeof addonNavigationTargetSchema>;
 export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"]);
 export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
 /** Every page a user can open; assistant navigation accepts exactly this set (one schema, no second list). */
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, z.literal("appearance"), z.literal("browser")]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground")]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
 export const navigationActionSchema = z.strictObject({ kind: z.literal("navigate"), actionId: idSchema, target: studioNavigationTargetSchema });
 export const navigationResultSchema = z.discriminatedUnion("status", [

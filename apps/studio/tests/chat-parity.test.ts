@@ -563,8 +563,8 @@ it.each(['empty', 'user', 'assistant'] as const)('restores pending cards and sur
     expect(messages.at(-1)?.role).toBe('assistant');
     expect(messages.at(-1)?.events?.filter(event => event.kind === 'ext')).toEqual([
       { kind: 'ext', name: 'om.approval', data: { id: card.cardId } },
-      { kind: 'ext', name: 'om.surface', data: { id: 'run:surface' } },
-      { kind: 'ext', name: 'om.surface', data: { id: 'run:second' } },
+      { kind: 'ext', name: 'a2ui', data: { id: 'run:surface' } },
+      { kind: 'ext', name: 'a2ui', data: { id: 'run:second' } },
     ]);
     expect(state).toEqual(before);
     expect(savedMessages({ state })).toEqual(messages);

@@ -64,6 +64,7 @@ describe('native resume', () => {
    expect(await readFile(join(nextHome, 'sessions', rollout), 'utf8')).toBe('offline rollout');
    await vi.waitFor(() => expect(next.prompts.join('')).toContain('user: ' + next.request.prompt));
    expect(next.prompts.join('')).not.toMatch(/History already held|Use OM tools|Studio screen context/);
+   expect(next.prompts.join('')).toContain('Charts and tables you draw appear inline in chat.');
    const inventory = await next.cli.inventory({});
    expect(inventory).toMatchObject({ ok: true, value: { launches: [{ argv: expect.arrayContaining(['[native session]']) }] } });
    expect(JSON.stringify(inventory)).not.toContain(first.store);

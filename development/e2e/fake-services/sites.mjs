@@ -13,7 +13,8 @@ const page = { id: '456', instagram_business_account: { id: '789' } };
 export function fixtureValues({ now }) {
   const today = new Date(now).setUTCHours(0, 0, 0, 0);
   const day = ({ delta }) => new Date(today + delta * 86_400_000).toISOString().slice(0, 10);
-  return { startDay: day({ delta: -7 }), endDay: day({ delta: 0 }), day: day({ delta: -1 }), scheduleStart: today + 86_400_000,
+  return { startDay: day({ delta: -7 }), endDay: day({ delta: 0 }), day: day({ delta: -1 }),
+    chartStart: day({ delta: -30 }), chartMiddle: day({ delta: -60 }), chartOldest: day({ delta: -90 }), scheduleStart: today + 86_400_000,
     scheduleEnd: today + 172_800_000, imageDigest: createHash('sha256').update(png).digest('hex'), creativeDigest: createHash('sha256').update('["sandbox-creative"]').digest('hex') };
 }
 

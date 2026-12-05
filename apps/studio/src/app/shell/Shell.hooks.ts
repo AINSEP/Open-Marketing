@@ -60,7 +60,8 @@ export function useShell(required: ShellProps) {
   const [snapshotRevision, setSnapshotRevision] = useState(0);
   const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
   const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision });
-  const [chatOpen, setChatOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(target === 'playground');
+  useEffect(() => { if (target === 'playground') setChatOpen(true); }, [target]);
   useEffect(() => subscribeToAssistantDockRequests({ listener: setChatOpen }), []);
   useEffect(() => { publishAssistantDockState({ open: chatOpen }); }, [chatOpen]);
   const chatEntry = useChatEntry({ setChatOpen, available: snapshot !== null });
@@ -172,7 +173,7 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     links: group.targets.map(route => link({ route })),
   }));
   const group = NAV_GROUPS.find(group => group.targets.includes(required.target));
-  return { rail: effectiveRail, toggleRail, top: NAV_TOP.map(route => link({ route })), groups, groupLabel: group && t(group.label),
+  return { rail: effectiveRail, toggleRail, dashboard: link({ route: NAV_TOP[0] }), playground: link({ route: NAV_TOP[1] }), groups, groupLabel: group && t(group.label),
     toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
 }
 

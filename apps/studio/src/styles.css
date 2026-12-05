@@ -89,7 +89,10 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .group-toggle[aria-expanded=false] .nav-icon { transform:rotate(-90deg) }
 .nav-links { display:flex; flex-direction:column; gap:2px }
 .nav-links[hidden] { display:none }
-.nav-top { padding-top:8px }
+.nav-top, .nav-children { list-style:none; margin:0; padding:0 }
+.nav-top { padding-top:var(--jini-space-2) }
+.nav-children { margin-top:var(--jini-space-1) }
+.shell[data-rail=false] .nav-children { padding-inline-start:var(--jini-space-4) }
 .nav-link {
   position:relative; display:flex; align-items:center; gap:10px;
   padding:8px 10px; border-radius:var(--jini-radius-nav);

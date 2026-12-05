@@ -19,6 +19,7 @@ const action = z.discriminatedUnion('do', [
     midstream: z.object({ first: text, layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }),
   z.object({ do: z.literal('click'), target: selector }),
   z.object({ do: z.literal('visible'), target: selector }),
+  z.object({ do: z.literal('hidden'), target: selector }),
   z.object({ do: z.literal('decodeImage'), target: selector }),
   z.object({ do: z.literal('playVideo'), target: selector }),
   z.object({ do: z.literal('checked'), target: selector, value: z.boolean() }),
@@ -40,7 +41,8 @@ const action = z.discriminatedUnion('do', [
 ]);
 
 const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })).max(8).optional(),
-  text: z.array(text).max(20).optional(), hold: z.boolean().optional(), unpriced: z.boolean().optional(), after: text.optional(), waitFor: text.optional() });
+  text: z.array(text).max(20).optional(), hold: z.boolean().optional(), unpriced: z.boolean().optional(), after: text.optional(), waitFor: text.optional(),
+  promptIncludes: text.optional() });
 const list = z.array(text).max(40).default([]);
 const scenario = z.object({
   id: z.string().regex(/^\d\d$/), why: text, guards: text, knownRed: text.optional(),
@@ -86,6 +88,7 @@ export async function perform({ ctx, step: raw }) {
     case 'prompt': return prompt({ ctx, step });
     case 'click': return target.click();
     case 'visible': return target.waitFor();
+    case 'hidden': return target.waitFor({ state: 'hidden' });
     case 'decodeImage': return target.evaluate(/** @param {HTMLImageElement} image */ async image => { await image.decode(); });
     case 'playVideo': return playVideo({ target });
     case 'checked': return until({ check: async () => (await target.getAttribute('aria-checked')) === String(step.value), label: 'toggle state' });

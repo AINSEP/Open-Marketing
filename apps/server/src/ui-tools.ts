@@ -4,6 +4,7 @@ import { PAGE_CAPABILITIES } from '@jini-ai/agentic';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
+import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
 import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, idSchema, parseBoundary, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
@@ -23,6 +24,8 @@ export interface UiFrontendPort {
 const searchSchema = z.strictObject({ query: z.string().min(1).max(1024), limit: z.number().int().min(1).max(25).default(10) });
 const describeSchema = z.strictObject({ id: idSchema });
 const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min(1).max(100) });
+const renderUiToolName = 'assistant_render_ui';
+export const assistantUiToolNames = [searchComponentsTool.name, describeComponentTool.name, renderUiToolName];
 
 /** Headless catalog shares the published wire/props schemas with A2uiSurfaceCard, no React import.
  * @complexity O(c), fixed published catalog size; no global registry is created or modified.
@@ -96,13 +99,13 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
         parse: value => parseBoundary({ schema: input.schema, input: value.input }), invoke: input.invoke,
     });
     return [
-        definition({ name: 'search_components', description: 'Find Jini A2UI components and neutral chart wire IDs; describe_component gives their exact props.', schema: searchSchema, policy: 'read',
+        definition({ name: searchComponentsTool.name, description: 'Find Jini A2UI components by short queries like "chart", "table" or "column". Then call describe_component for their exact props.', schema: searchSchema, policy: 'read',
             invoke: async input => {
                 const query = searchSchema.parse(input.input);
                 return { ok: true, value: [...catalog.components.keys()].map(id => componentSummary({ id }))
                     .filter(item => JSON.stringify(item).toLowerCase().includes(query.query.toLowerCase())).slice(0, query.limit) };
             } }),
-        definition({ name: 'describe_component', description: 'Read the exact Jini component props schema before composing a render surface.', schema: describeSchema, policy: 'read',
+        definition({ name: describeComponentTool.name, description: describeComponentTool.description, schema: describeSchema, policy: 'read',
             invoke: async input => {
                 const { id } = describeSchema.parse(input.input);
                 const component = catalog.components.get(id);
@@ -112,7 +115,7 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 const propsSchema = toJsonSchemaCompat(component.propsSchema as unknown as Parameters<typeof toJsonSchemaCompat>[0]);
                 return parseBoundary({ schema: boundedJsonSchema, input: { ...componentSummary({ id }), propsSchema } });
             } }),
-        definition({ name: 'render', description: 'Render an A2UI v1.0 flat components array with one root. Charts use chart plugins, falling back to a table. Completion requires browser acknowledgement.', schema: renderSchema, policy: 'write', frontend: true,
+        definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Charts use plugins with a table fallback. Completion requires browser acknowledgement.', schema: renderSchema, policy: 'write', frontend: true,
             invoke: async input => {
                 if (!required.frontend || !required.runtime || !input.context.runId) return localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' });
                 const surfaceId = required.runtime.ids.next({});

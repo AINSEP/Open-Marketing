@@ -1359,6 +1359,23 @@ async function uiFixture(required: { acknowledge?: 'rendered' | 'sent'; foreignR
         authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
     return { ...base, frontend, definitions, tools, delivered };
 }
+it('lists all Playground tools in the MCP catalog consumed by CLI runtimes', async () => {
+    const f = await uiFixture();
+    const grants = { async verify() { return { ok: true as const, value: { ...f.grant, capabilities: ['context', 'events', 'cli', 'tools'] } }; } };
+    try {
+        const response = await handleOmRequest({ ...f, grants, request: { method: 'POST', path: '/api/agent/v1/mcp',
+            body: { jsonrpc: '2.0', id: 'cli-catalog', method: 'tools/list', params: {} } } });
+        expect(response.body).toMatchObject({ result: { tools: expect.arrayContaining([
+            expect.objectContaining({ name: 'search_components' }),
+            expect.objectContaining({ name: 'describe_component' }),
+            expect.objectContaining({ name: 'assistant_render_ui', inputSchema: { required: ['components'] } }),
+        ]) } });
+        const rendered = await handleOmRequest({ ...f, grants, request: { method: 'POST', path: '/api/agent/v1/mcp',
+            body: { jsonrpc: '2.0', id: 'cli-draw', method: 'tools/call', params: { name: 'assistant_render_ui', arguments: { components: uiComponents } } } } });
+        const body = rendered.body as { result: { content: { text: string }[] } };
+        expect(JSON.parse(body.result.content[0].text)).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'rendered' } } });
+    } finally { await f.tools.dispose({}); }
+});
 it('discovers charts and describes published Zod 3 props as plain JSON through the existing SDK', async () => {
     const f = await uiFixture();
     const search = await f.tools.dispatch({ context: agent, call: { name: 'search_components', input: { query: 'chart' }, operationId: 'search-chart' } });
@@ -1368,7 +1385,7 @@ it('discovers charts and describes published Zod 3 props as plain JSON through t
     expect(f.delivered).toEqual([]); await f.tools.dispose({});
 });
 it('renders without a card and returns the real browser acknowledgement', async () => {
-    const f = await uiFixture(); const call = { name: 'render', input: { components: uiComponents }, operationId: 'surface-operation' };
+    const f = await uiFixture(); const call = { name: 'assistant_render_ui', input: { components: uiComponents }, operationId: 'surface-operation' };
     expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
     expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
     expect(await f.tools.operation({ context: agent, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'rendered', runId: 'run' } } });

@@ -1,0 +1,217 @@
+{
+  "id": "19",
+  "why": "A chart request reads campaign evidence and renders its values in the right place.",
+  "guards": "The same request uses the canvas on Playground and the transcript elsewhere, with no approval card.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Prepare fixture reporting for account 123.",
+      "reply": "Fixture refresh queued."
+    },
+    {"do": "click", "target": {"role": "link", "name": "Playground"}},
+    {
+      "do": "prompt",
+      "text": "Chart my last 3 months of campaign clicks for fixture Meta account 123.",
+      "reply": "The chart is on the Playground canvas."
+    },
+    {"do": "visible", "target": {"text": "Campaign clicks on Playground", "within": ".playground-render-target"}},
+    {"do": "visible", "target": {"css": ".a2ui-surface-card:has-text(\"Campaign clicks on Playground\") .jini-chart-host", "within": ".playground-render-target"}},
+    {"do": "visible", "target": {"role": "cell", "name": "23", "within": ".playground-render-target .a2ui-surface-card:has-text(\"Campaign clicks on Playground\") [data-table-provider=shadcn]"}},
+    {"do": "hidden", "target": {"text": "Campaign clicks on Playground", "within": "#om-chat"}},
+    {"do": "click", "target": {"role": "link", "name": "Dashboard"}},
+    {
+      "do": "prompt",
+      "text": "Chart my last 3 months of campaign clicks for fixture Meta account 123.",
+      "reply": "The chart is inline in chat."
+    },
+    {"do": "visible", "target": {"text": "Campaign clicks in chat", "within": "#om-chat"}},
+    {"do": "visible", "target": {"css": ".a2ui-surface-card:has-text(\"Campaign clicks in chat\") .jini-chart-host", "within": "#om-chat"}},
+    {"do": "visible", "target": {"role": "cell", "name": "23", "within": "#om-chat .a2ui-surface-card:has-text(\"Campaign clicks in chat\") [data-table-provider=shadcn]"}},
+    {"do": "hidden", "target": {"css": ".playground-render-target"}}
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {"name": "execute_tool", "input": {"name": "om_measure_refresh", "operationId": "e2e-19-refresh", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartStart}}", "end": "{{endDay}}"}}}}}
+      ]
+    },
+    {
+      "after": "om_measure_refresh",
+      "text": [
+        "Fixture refresh queued."
+      ]
+    },
+    {
+      "calls": [
+        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-2-0", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartOldest}}", "end": "{{chartMiddle}}"}}}}},
+        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-2-1", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartMiddle}}", "end": "{{chartStart}}"}}}}},
+        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-2-2", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartStart}}", "end": "{{endDay}}"}}}}}
+      ],
+      "waitFor": "SELECT 1 FROM measure_metrics_partition WHERE account_id='123' AND grain='campaign' LIMIT 1",
+      "promptIncludes": "Charts and tables you draw appear on the Playground canvas"
+    },
+    {
+      "after": "om_measure_results",
+      "calls": [
+        {
+          "name": "assistant_render_ui",
+          "input": {
+            "components": [
+              {"id": "root", "component": "Column", "children": ["title", "chart", "table"]},
+              {"id": "title", "component": "Text", "text": "Campaign clicks on Playground"},
+              {"id": "chart", "component": "recharts.bar-chart", "data": [{"campaign": "{{result.om_measure_results.campaigns.0.campaign.vendorCampaignId}}", "clicks": "{{number.result.om_measure_results.campaigns.0.metrics.clicks}}"}], "categoryKey": "campaign", "valueKey": "clicks"},
+              {"id": "table", "component": "shadcn.data-table", "columns": [{"key": "campaign", "label": "Campaign"}, {"key": "clicks", "label": "Clicks"}], "rows": [{"campaign": "{{result.om_measure_results.campaigns.0.campaign.vendorCampaignId}}", "clicks": "{{number.result.om_measure_results.campaigns.0.metrics.clicks}}"}]}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_render_ui",
+      "text": [
+        "The chart is on the Playground canvas."
+      ]
+    },
+    {
+      "calls": [
+        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-5-0", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartOldest}}", "end": "{{chartMiddle}}"}}}}},
+        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-5-1", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartMiddle}}", "end": "{{chartStart}}"}}}}},
+        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-5-2", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartStart}}", "end": "{{endDay}}"}}}}}
+      ],
+      "waitFor": "SELECT 1 FROM measure_metrics_partition WHERE account_id='123' AND grain='campaign' LIMIT 1",
+      "promptIncludes": "Charts and tables you draw appear inline in chat"
+    },
+    {
+      "after": "om_measure_results",
+      "calls": [
+        {
+          "name": "assistant_render_ui",
+          "input": {
+            "components": [
+              {"id": "root", "component": "Column", "children": ["title", "chart", "table"]},
+              {"id": "title", "component": "Text", "text": "Campaign clicks in chat"},
+              {"id": "chart", "component": "recharts.bar-chart", "data": [{"campaign": "{{result.om_measure_results.campaigns.0.campaign.vendorCampaignId}}", "clicks": "{{number.result.om_measure_results.campaigns.0.metrics.clicks}}"}], "categoryKey": "campaign", "valueKey": "clicks"},
+              {"id": "table", "component": "shadcn.data-table", "columns": [{"key": "campaign", "label": "Campaign"}, {"key": "clicks", "label": "Clicks"}], "rows": [{"campaign": "{{result.om_measure_results.campaigns.0.campaign.vendorCampaignId}}", "clicks": "{{number.result.om_measure_results.campaigns.0.metrics.clicks}}"}]}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_render_ui",
+      "text": [
+        "The chart is inline in chat."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "currency": "USD",
+            "campaigns": [
+              {
+                "campaign": {
+                  "vendorCampaignId": "201"
+                },
+                "metrics": {
+                  "spend": "12340000",
+                  "impressions": "1000",
+                  "clicks": "23"
+                }
+              }
+            ]
+          }
+        },
+        "name": "om_measure_results",
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "assistant_render_ui",
+        "input": {
+          "components": [
+            {"id": "root", "component": "Column", "children": ["title", "chart", "table"]},
+            {"id": "title", "component": "Text", "text": "Campaign clicks on Playground"},
+            {"id": "chart", "component": "recharts.bar-chart", "data": [{"campaign": "201", "clicks": 23}], "categoryKey": "campaign", "valueKey": "clicks"},
+            {"id": "table", "component": "shadcn.data-table", "columns": [{"key": "campaign", "label": "Campaign"}, {"key": "clicks", "label": "Clicks"}], "rows": [{"campaign": "201", "clicks": 23}]}
+          ]
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered"
+          }
+        }
+      },
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "currency": "USD",
+            "campaigns": [
+              {
+                "campaign": {
+                  "vendorCampaignId": "201"
+                },
+                "metrics": {
+                  "spend": "12340000",
+                  "impressions": "1000",
+                  "clicks": "23"
+                }
+              }
+            ]
+          }
+        },
+        "name": "om_measure_results",
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "assistant_render_ui",
+        "input": {
+          "components": [
+            {"id": "root", "component": "Column", "children": ["title", "chart", "table"]},
+            {"id": "title", "component": "Text", "text": "Campaign clicks in chat"},
+            {"id": "chart", "component": "recharts.bar-chart", "data": [{"campaign": "201", "clicks": 23}], "categoryKey": "campaign", "valueKey": "clicks"},
+            {"id": "table", "component": "shadcn.data-table", "columns": [{"key": "campaign", "label": "Campaign"}, {"key": "clicks", "label": "Clicks"}], "rows": [{"campaign": "201", "clicks": 23}]}
+          ]
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -12,7 +12,7 @@ const descriptor: ToolDescriptor = { name: 'execute_tool', description: 'Execute
  type: 'object', properties: { name: { type: 'string' }, operationId: { type: 'string' }, input: { type: 'object' } }, required: ['name', 'operationId', 'input'], additionalProperties: false,
 } };
 /** Structural transport calls Jini's declared handler; the real adapter exercises the SDK over loopback. */
-async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending?: boolean; cancelled?: boolean; plugin?: boolean; excluded?: boolean }) {
+async function bridgeFixture(required: { adapter: 'structural' | 'http'; tools?: readonly ToolDescriptor[]; pending?: boolean; cancelled?: boolean; plugin?: boolean; excluded?: boolean }) {
  const controller = new AbortController(); const answer = Promise.withResolvers<void>(); const waiting = Promise.withResolvers<void>();
  const calls: unknown[] = []; const events: { kind: string; payload: unknown }[] = []; const delivered: AgentPluginUsageItem[] = [];
  const request = { ...cliRequest(), excludedAgentPluginIds: required.excluded ? ['guidance'] : undefined };
@@ -33,10 +33,11 @@ async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending
   table = input.tools;
   return { url: 'http://127.0.0.1:39999/mcp', token: 'endpoint-capability', async close() { closed++; } };
  };
- const endpoint = await prepareCliBridge({ tools: [descriptor], signal: controller.signal,
+ const tools = required.tools ?? [descriptor];
+ const endpoint = await prepareCliBridge({ tools, signal: controller.signal,
   startHttp: required.adapter === 'http' ? startMcpHttpToolServer : structuralHost,
   fetch: required.adapter === 'http' ? fetch : async () => new Response(null, { status: 405 }),
-  executeTool: input => executeOmTool({ ...input, state: { request, signal: input.signal ?? controller.signal, tools: [descriptor] },
+  executeTool: input => executeOmTool({ ...input, state: { request, signal: input.signal ?? controller.signal, tools },
    deps: { client, clock: { now: () => 1000 }, ids: { next: () => 'operation-' + ++id } },
    isActive: () => !controller.signal.aborted && !input.signal?.aborted, emit: event => events.push(event), guidanceDelivered: plugin => delivered.push(plugin) }),
  });
@@ -61,7 +62,7 @@ async function bridgeFixture(required: { adapter: 'structural' | 'http'; pending
   if (required.adapter === 'http') return (await rpc({ method: 'tools/call', params: { name: descriptor.name, arguments: input } })).body.result;
   return table[0].handler({ args: input, ctx: { baseUrl: 'http://127.0.0.1', fetchImpl: fetch, signal: controller.signal } });
  }
- return { endpoint, controller, answer, waiting: waiting.promise, calls, card, events, delivered, invoke,
+ return { endpoint, controller, answer, waiting: waiting.promise, calls, card, events, delivered, invoke, rpc,
   async close() { controller.abort(); answer.resolve(); await endpoint.close({}); }, closed: () => closed };
 }
 for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP bridge / ' + adapter, () => {
@@ -132,4 +133,18 @@ it('a failed authenticated listener preflight closes the prepared bridge and fai
   fetch: async () => new Response(null, { status: 403 }), executeTool: async () => { throw new Error('Must not execute'); },
  })).rejects.toEqual({ code: 'unavailable', category: 'bridge_failed' });
  expect(closed).toBe(1);
+});
+
+it('publishes the server-supplied drawing descriptor on the native CLI MCP listener', async () => {
+ const drawing: ToolDescriptor = {
+  name: 'assistant_render_ui', description: 'Draw a surface', effects: ['write'],
+  inputSchema: { type: 'object', properties: { components: { type: 'array' } }, required: ['components'] },
+ };
+ const f = await bridgeFixture({ adapter: 'http', tools: [descriptor, drawing] });
+ try {
+  const catalog = await f.rpc({ method: 'tools/list', params: {} });
+  expect(catalog.body.result.tools).toContainEqual(expect.objectContaining({
+   name: drawing.name, inputSchema: expect.objectContaining({ type: 'object', required: ['components'] }),
+  }));
+ } finally { await f.close(); }
 });
