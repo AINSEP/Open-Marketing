@@ -11,7 +11,7 @@ const maxFrameBytes = 4 * 1024 * 1024;
 const identity = { name: 'open-marketing', version: '1.0.0' };
 
 const relayedTool = toolDescriptorSchema.pick({ name: true, description: true }).extend({
- inputSchema: boundedJsonSchema.pipe(z.object({ type: z.literal('object') }).passthrough()),
+ inputSchema: boundedJsonSchema.pipe(z.object({ type: z.literal('object') }).catchall(z.json())),
  annotations: z.object({ readOnlyHint: z.boolean().optional() }).optional(),
 });
 const relayedResult = z.object({ content: z.array(z.json()).max(128), isError: z.boolean().optional() });
