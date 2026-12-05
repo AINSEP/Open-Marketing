@@ -308,7 +308,7 @@ export function bindPausedCampaignDeployment(required: {
         if (current.value.campaign.schedule.window.end <= required.clock.now({})) return localFailure({ code: 'expired', message: 'Campaign schedule has ended' });
         return { ok: true, value: undefined };
     }
-    return { name, description: 'Deploy a saved campaign in paused or draft state without spending money. Drafts support traffic, leads and sales. Unsupported or unadmitted targets fail before dispatch. Activation requires separate approval.', capability: 'Campaign paused deployment', effects: ['write'], policy: 'write', revision: '3',
+    return { name, description: 'Deploy a saved campaign in paused or draft state without spending money. Drafts support traffic, leads and sales. Eligibility depends on the objective and each destination. Activation requires separate approval.', capability: 'Campaign paused deployment', effects: ['write'], policy: 'write', revision: '3',
         inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, prepareEffect, async invoke(input) {
             const result = await deploy(input);
             // AppError has no metadata slot: retain failure semantics and expose the recovery ID.

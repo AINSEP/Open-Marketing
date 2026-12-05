@@ -10,13 +10,14 @@ type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 export interface CliCatalog { runtimes: Runtime[]; declarations: Declared[] }
 function nativeLaunchPolicy({ settings }: { settings: AssistantSettings }) {
  const enabled = settings.fullCliAccess !== false;
- const permissions = settings.cliCapabilities;
+ const permissions = enabled ? settings.cliCapabilities : undefined;
+ const userSettings = permissions?.userSettings ?? enabled;
  return { permissionMode: enabled ? 'bypass' : 'restricted', nativeToolAccess: enabled, cliParity: enabled,
-  nativeCapabilities: { shell: enabled && permissions?.shell !== false, fileWrite: enabled && permissions?.fileWrite !== false,
-   userMcp: enabled && permissions?.userMcp !== false, subagents: enabled && permissions?.subagents !== false,
-   userSettings: enabled && permissions?.userSettings !== false, web: enabled && permissions?.web !== false,
-   workflows: enabled && permissions?.workflows !== false, loginEnvironment: enabled && permissions?.loginEnvironment !== false },
-  ...(enabled && permissions?.userSettings !== false ? {} : { settingSources: [] }) } as const;
+  nativeCapabilities: { shell: permissions?.shell ?? enabled, fileWrite: permissions?.fileWrite ?? enabled,
+   userMcp: permissions?.userMcp ?? enabled, subagents: permissions?.subagents ?? enabled,
+   userSettings, web: permissions?.web ?? enabled, workflows: permissions?.workflows ?? enabled,
+   loginEnvironment: permissions?.loginEnvironment ?? enabled },
+  ...(userSettings ? {} : { settingSources: [] }) } as const;
 }
 
 /** Catalog paging and activation reuse the server's existing model-provider source. */

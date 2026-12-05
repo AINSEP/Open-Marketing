@@ -118,7 +118,15 @@ export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: i
  nativeBrowserExtension: z.boolean().optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  nativeCapabilities: nativeCliCapabilities,
  settingSources: z.array(z.string().max(32)).max(8).optional(), allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
- modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
+ modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() }).refine(consistentCliLaunch, 'Inconsistent native CLI policy');
+function consistentCliLaunch({ permissionMode, nativeToolAccess, cliParity, nativeCapabilities, settingSources }: {
+ permissionMode: 'restricted' | 'bypass'; nativeToolAccess: boolean; cliParity: boolean;
+ nativeCapabilities: z.infer<typeof nativeCliCapabilities>; settingSources?: string[];
+}): boolean {
+ if (permissionMode === 'bypass') return nativeToolAccess && cliParity;
+ const { subagents: _legacy, ...capabilities } = nativeCapabilities;
+ return !nativeToolAccess && !cliParity && !settingSources?.length && !Object.values(capabilities).some(Boolean);
+}
 export type CliLaunch = z.infer<typeof cliLaunchSchema>;
 /** Saved assistant selection. Keys are held by the server; this contains only a connection ID. */
 export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox", "model", "cli"]), runtimeId: idSchema.optional(), model: idSchema, connectionId: idSchema.nullable(), provider: assistantProviderSchema.optional(), effort: idSchema.optional(),

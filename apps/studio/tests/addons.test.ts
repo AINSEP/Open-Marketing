@@ -370,7 +370,7 @@ it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab
   } finally { window.history.replaceState(null, '', href); visibility.mockRestore(); confirm.mockRestore(); }
 });
 
-it('reports enabled exact replay from the returned installation and labels new installs disabled', async () => {
+it('reports enabled status from the returned add-on installation', async () => {
   const host = testRuntime();
   const api = createSampleStudioApi({ runtime: host.runtime });
   const install = vi.fn(api.tool!);
@@ -393,7 +393,7 @@ it('reports enabled exact replay from the returned installation and labels new i
     await waitFor(() => expect((screen.getByLabelText('Upload ZIP') as HTMLInputElement).disabled).toBe(false));
     fireEvent.change(screen.getByLabelText('Upload ZIP'), { target: { files: [zip] } });
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
-    await screen.findByText('Already installed and enabled.');
+    await screen.findByText('Installed and enabled.');
     expect(install.mock.calls[0]?.[0].call.input).toMatchObject({ kind: 'plugin', upload: { kind: 'attachmentRef', ref: { name: 'fixture.zip' } } });
   } finally { window.history.replaceState(null, '', href); }
 });

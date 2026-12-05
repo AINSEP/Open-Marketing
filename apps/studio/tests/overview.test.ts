@@ -157,7 +157,9 @@ it('opens the allowance setting and refreshes the Dashboard after a confirmed ch
   try {
     render(createElement(Shell, host.props));
     await userEvent.click(await screen.findByRole('link', { name: 'Change limit' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Change limit' }));
+    const limitButtons = await screen.findAllByRole('button', { name: 'Change limit' });
+    expect(limitButtons).toHaveLength(2);
+    await userEvent.click(limitButtons[0]);
     const input = await screen.findByRole('textbox', { name: 'Daily limit (USD)' });
     fireEvent.change(input, { target: { value: '12.30' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save limit' }));
