@@ -3,7 +3,7 @@ import { useT, type I18nContextValue } from '@jini-ai/ui';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import type { ChatAttachment } from '@jini-ai/chat';
-import type { ChatPermissionsPort, ExtEventRendererRegistry } from '@jini-ai/chat/react';
+import type { ExtEventRendererRegistry } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
@@ -56,10 +56,6 @@ export interface OMChatPaneModel {
 export const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdown', '.json', '.zip'].join(',');
-/** Permission presentation never creates another approval policy. */
-export const chatPermissions: ChatPermissionsPort = { enabled: false, canEdit: false, capabilities: [],
-  unavailableReason: 'Open Marketing manages tool permissions. Local CLI runs use a read-only sandbox. Each action that increases ad spend requires approval.', onChange() {} };
-
 /** Keep the composer mounted after first use so closing the dock preserves draft and queue state.
  * Effects use the existing owner API and cancel stale reads on unmount.
  * @complexity O(messages + add-ons), bounded by the session and one <=100 add-on page.

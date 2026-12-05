@@ -120,7 +120,7 @@ for (const kind of ['plugin', 'agent-plugin', 'skill'] as const) {
         try {
             const request = { kind, upload: upload({ kind }) };
             const installed = value({ result: await service.install({ context, request }) });
-            expect(installed).toMatchObject({ kind, enabled: false });
+            expect(installed).toMatchObject({ kind, enabled: true });
             const enabled = value({ result: await service.setEnabled({ context, request: { kind, id: installed.id, enabled: true } }) });
             expect(enabled.enabled).toBe(true);
             expect(value({ result: await service.install({ context, request }) })).toEqual(enabled);
@@ -510,7 +510,7 @@ it('seeds portable content and declared bindings, excluding dependency and build
         expect(await fs.readFile(join(snapshot, bindingPath), 'utf8')).toBe('{"effects":["read"]}');
         expect((await fs.stat(snapshot)).mode & 0o222).toBe(0);
         const addon = value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0];
-        expect(addon).toMatchObject({ id: 'fixture-agent', enabled: false });
+        expect(addon).toMatchObject({ id: 'fixture-agent', enabled: true });
         expect(value({ result: await f.binding.readOAuthMetadata({ context, pluginId: addon.id }) })).toBe('{"fixture":true}');
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: addon.id, enabled: true } }) });
         expect(value({ result: await f.binding.addons.describe({ context, kind: 'agent-plugin', id: addon.id, revision: addon.revision }) }).effects).toContain('read');
@@ -708,7 +708,7 @@ it('rejects corrupt credential assets and a present non-string Agent Plugin vers
             .toMatchObject({ status: 400, body: { error: { message: expect.stringMatching(/plugin.json version/), retryable: false } } });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
         const nested = Object.fromEntries(Object.entries({ ...files, [path]: icon }).map(([path, bytes]) => ['nested/package/' + path, bytes]));
-        expect(await install({ files: nested })).toMatchObject({ status: 200, body: { ok: true, value: { version: '1.0.0', enabled: false } } });
+        expect(await install({ files: nested })).toMatchObject({ status: 200, body: { ok: true, value: { version: '1.0.0', enabled: true } } });
     } finally { await f.dispose(); }
 });
 
@@ -849,7 +849,7 @@ it('changed versionless ZIP cannot replace a running package', async () => {
     try {
         const request = { upload: versionless };
         const first = value({ result: await f.binding.addons.install({ context, request }) });
-        expect(first).toMatchObject({ version: '1', enabled: false });
+        expect(first).toMatchObject({ version: '1', enabled: true });
         expect(await f.binding.addons.install({ context, request })).toEqual({ ok: true, value: first });
         const current = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', version: '2.0.0' }) } }) });
         const selection = { kind: current.kind, id: current.id };
@@ -867,7 +867,7 @@ for (const kind of ['plugin', 'agent-plugin', 'skill'] as const) {
         const f = await fixture({});
         try {
             const installed = value({ result: await f.binding.addons.install({ context, request: { upload: { kind: 'zip', base64: zipFixtures[kind] } } }) });
-            expect(installed).toMatchObject({ kind, enabled: false });
+            expect(installed).toMatchObject({ kind, enabled: true });
         } finally { await f.dispose(); }
     });
 }
@@ -1204,7 +1204,7 @@ it('refuses a truncated archive entry without publishing a package and allows a 
         expect(await binding.addons.install(install)).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(archive.closed()).toBe(true);
         expect(value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
-        expect(value({ result: await binding.addons.install(install) })).toMatchObject({ kind: 'skill', enabled: false });
+        expect(value({ result: await binding.addons.install(install) })).toMatchObject({ kind: 'skill', enabled: true });
     } finally { await binding.dispose(); await f.dispose(); }
 });
 

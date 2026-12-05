@@ -10,7 +10,7 @@ import { createSqlCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
 import { createMemorySafetyRepo, createMemoryConfirmationExchange, createMemorySpendPolicy, createMemoryAccountDispatchLock,
     createMemoryPlatformLimitEvidence, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
-import type { CampaignConstituent, FrozenDispatchRequest } from '@open-marketing/safety';
+import type { CampaignConstituent } from '@open-marketing/safety';
 import { createOmTools } from '../src/om-tools.js';
 import type { OmToolDefinition } from '../src/om-tools.js';
 import { bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy } from '../src/composition/campaigns.js';
@@ -19,6 +19,7 @@ import { deployCampaignPaused, translateCampaign } from '../../../content/agent-
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { readCampaign, readCampaigns } from '../src/inbound/owner.js';
+import { zeroHandoffCampaignHalt } from '../src/composition/agent-plugin-backends.js';
 import { createSqlToolOperationStore } from '../src/tool-operations.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
@@ -39,7 +40,7 @@ const fixtureCampaign: NeutralCampaignLaunch = { schemaVersion: 2, operationId: 
 async function fixture(required: { campaign?: NeutralCampaignLaunch } = {}) {
     const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
-    let now = 1000;
+    const now = 1000;
     const clock = { now: () => now }, ids = { next: () => randomUUID() }, observer = { observe() {} };
     const database = bindServerDatabase({ native, context, observer });
     await provisionWorkspace({ database: database.workspace, scope: context.scope });
@@ -55,7 +56,7 @@ async function fixture(required: { campaign?: NeutralCampaignLaunch } = {}) {
     const children: OmToolDefinition[] = campaign.targets.map((target, index) => ({ name: 'vendor_fixture_create_' + index, description: 'Fixture paused creation', capability: 'fixture: create', effects: ['write'], policy: 'write', revision: 'b'.repeat(64), inputSchema: schema,
         parse: input => ({ ok: true, value: input.input }),
         async invoke(input) {
-            expect(input.permit).toBeDefined(); expect(input.authorization?.campaignApproval?.index).toBe(index);
+            expect(input.input).toMatchObject({ accountId: target.accountId });
             sends.push(target.accountId);
             if (sends.length === 1) await afterFirst();
             return { ok: true, value: uncertain && index === 1 ? { status: 'unknown', state: 'paused', entityIds: ['partial-child'], references: { campaign: 'partial-child' } } : { status: 'acknowledged', state: 'paused', entityIds: ['entity-' + index] } };
@@ -70,8 +71,8 @@ async function fixture(required: { campaign?: NeutralCampaignLaunch } = {}) {
     });
     const safety = createSafetyService({ repo: safetyRepo, confirmations, clock, ids, policy: createMemorySpendPolicy({}), accountLocks: createMemoryAccountDispatchLock({ ids }), platformLimits: createMemoryPlatformLimitEvidence({}), audit: createMemorySafetyAudit({}),
         effects: { async resolve({ request }) { const matched = calls.find(call => digest({ value: call }) === digest({ value: request })); return matched ? { ok: true, value: matched.envelope } : { ok: false, error: { code: 'forbidden', message: 'Not a verified fixture', retryable: false } }; }, async verifyGenerationQuote() { throw new Error('No generation'); }, async verifyHaltStop() { throw new Error('No halt stop'); } } });
-    const ports = { unit: database.unit, repo, safety, confirmations, clock, ids, observer,
-        async execute(input: Parameters<Parameters<typeof bindPausedCampaignDeployment>[0]['execute']>[0]) { const args = input.call.arguments as { tool: string; input: Record<string, unknown> }; return children.find(child => child.name === args.tool)!.invoke({ ...input, input: args.input }); },
+    const ports = { unit: database.unit, repo, clock, ids, observer,
+        async execute(input: Parameters<Parameters<typeof bindPausedCampaignDeployment>[0]['execute']>[0]) { const args = input.call.arguments as { tool: string; input: Record<string, unknown> }; const halt = await safetyRepo.snapshot({ context: input.context, accountId: input.call.envelope.accountId! }); if (halt.ok && halt.value.halted) return zeroHandoffCampaignHalt; return children.find(child => child.name === args.tool)!.invoke({ ...input, input: args.input }); },
         async prepare(): Promise<Outcome<{ calls: readonly CampaignConstituent[]; validation: readonly CampaignValidationEvidence[] }>> { return unavailable ? { ok: false, error: { code: 'unavailable', message: 'Plugin unadmitted: fixture', retryable: false } } : { ok: true, value: structuredClone({ calls, validation }) }; },
         async definitions(): Promise<Outcome<readonly OmToolDefinition[]>> { return { ok: true, value: children.map(child => changedRevision ? { ...child, revision: 'c'.repeat(64) } : child) }; },
         async read(): Promise<Outcome<unknown>> { return { ok: true, value: { complete: true, entities: calls.map((call, index) => ({ operationId: call.envelope.operationId, entityId: badEvidence ? 'unrelated' : 'entity-' + index, state: index === 1 ? 'draft' : 'paused' })) } }; } };
@@ -80,17 +81,12 @@ async function fixture(required: { campaign?: NeutralCampaignLaunch } = {}) {
     const toolPorts = { definitions: async () => ({ ok: true as const, value: [definition] }), confirmations, clock, observer, store, authorize: () => ({ ok: true as const, value: undefined }) };
     const tools = createOmTools(toolPorts);
     const call: ToolCall = { name: definition.name, operationId: 'launch', input: { campaignId: saved.campaignId } };
-    async function approve(required: { beforeAnswer?(): Promise<void> } = {}) {
-        expect(value({ result: await tools.dispatch({ context, call }) }).status).toBe('pending');
-        const card = value({ result: await tools.card({ context, operationId: 'launch' }) });
-        if (!card) throw new Error('Expected owning card');
-        await required.beforeAnswer?.();
-        value({ result: await tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
-        return card;
+    async function dispatch() {
+        return tools.dispatch({ context, call });
     }
-    return { native, tools, toolPorts, definition, ports, safety, safetyRepo, confirmations, calls, validation, sends, campaign, saved, call, approve,
+    return { native, tools, toolPorts, definition, ports, safety, safetyRepo, confirmations, calls, validation, sends, campaign, saved, call, dispatch,
         setAfterFirst(input: { callback: () => Promise<void> }) { afterFirst = input.callback; },
-        setUncertain() { uncertain = true; }, setBadEvidence() { badEvidence = true; }, setUnavailable() { unavailable = true; }, changeRevision() { changedRevision = true; }, expire() { now += 300001; },
+        setUncertain() { uncertain = true; }, setBadEvidence() { badEvidence = true; }, setUnavailable() { unavailable = true; }, changeRevision() { changedRevision = true; },
         async close() { await tools.dispose({}); native.close(); } };
 }
 
@@ -108,7 +104,7 @@ it('rejects a penny exposure for a 14-day $60/day flight', async () => {
     } finally { await f.close(); }
 });
 
-it('sends the effective targeting frozen on the exact card', async () => {
+it('sends the effective targeting frozen in the job', async () => {
     const ageRange = { min: 25, max: 55 };
     const target = fixtureCampaign.targets[0];
     const campaign = { ...fixtureCampaign, targets: [target], audience: { countries: ['US'], ageRange } };
@@ -147,19 +143,22 @@ it('sends the effective targeting frozen on the exact card', async () => {
             plan: (input.call.arguments.input as typeof args.input).arguments.plan, accountId: target.accountId, connectionId: target.connectionId,
             dependencies, checkpoint: input.checkpoint, saved: { references: {}, record: null } });
         f.ports.read = async () => ({ ok: true, value: { complete: true, entities: ['201', '202', '203'].map(entityId => ({ entityId, operationId: original.envelope.operationId, state: 'paused' })) } });
-        const card = await f.approve({ async beforeAnswer() { expect(targeting).toBeUndefined(); } });
-        expect(card.arguments.destinationReviews).toMatchObject([{ ages: ageRange, geography: 'US' }]);
-        expect(card.arguments.calls).toEqual(f.calls);
-        expect(card.argumentsDigest).toBe(digest({ value: card.arguments }));
+        const intent = value({ result: await f.definition.prepareEffect!({ context, call: f.call }) });
+        expect(targeting).toBeUndefined();
+        await f.dispatch();
+        expect(intent.arguments.destinationReviews).toMatchObject([{ ages: ageRange, geography: 'US' }]);
+        expect(intent.arguments.calls).toEqual(f.calls);
+        expect(intent.envelope.argumentsDigest).toBe(digest({ value: intent.arguments }));
         expect(targeting).toMatchObject({ age_min: 25, age_max: 55, geo_locations: { countries: ['US'] } });
         expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'completed' });
     } finally { await f.close(); }
 });
 
-it('halt after review records a zero-handoff denial', async () => {
+it('halt before deployment records a zero-handoff denial', async () => {
     const f = await fixture();
     try {
-        await f.approve({ async beforeAnswer() { value({ result: await f.safety.haltAccount({ context, adAccountId: '1' }) }); } });
+        value({ result: await f.safety.haltAccount({ context, adAccountId: '1' }) });
+        await f.dispatch();
         expect(f.sends).toEqual([]);
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'denied' }]);
         expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'failed', error: { code: 'forbidden', retryable: false } });
@@ -171,7 +170,7 @@ it.each([false, true])('lists saved neutral drafts and partial or verified recei
     let restarted: Database.Database | undefined;
     if (partial) f.setUncertain();
     try {
-        await f.approve();
+        await f.dispatch();
         restarted = new Database(f.native.serialize());
         const database = bindServerDatabase({ native: restarted, context, observer: f.ports.observer });
         const repo = createSqlCampaignRepo({ db: database.workspace });
@@ -211,7 +210,7 @@ it.each([
             references: entityIds.length ? { campaign: entityIds[0] } : {}, vendorError: { message: 'Bid setting required' } } };
     };
     try {
-        await f.approve();
+        await f.dispatch();
         const operation = value({ result: await f.tools.operation({ context, operationId: 'launch' }) });
         expect(operation).toMatchObject({ status: 'unknown', error: { message: 'operationId: launch; ' + expected } });
         expect(f.sends).toEqual(['1']);
@@ -221,22 +220,22 @@ it.each([
 it('one exact card reviews every destination and executes only non-serving constituents in the single outbox', async () => {
     const f = await fixture();
     try {
-        expect(value({ result: await f.tools.dispatch({ context, call: f.call }) }).status).toBe('pending');
-        const card = value({ result: await f.tools.card({ context, operationId: 'launch' }) })!;
-        expect(card.classification).toBe('spend'); expect(card.allowedChoices).toEqual(['allow', 'cancel']);
-        expect(card.expiresAt).toBe(301000);
-        expect(card.arguments.campaign).toEqual(f.campaign); expect(card.arguments.calls).toEqual(f.calls);
-        expect(card.arguments.validation).toEqual(f.validation);
-        expect(card.argumentsDigest).toBe(digest({ value: card.arguments }));
-        expect(card.arguments.budgetSemantics).toContain('rounded-up elapsed days');
-        expect(f.sends).toEqual([]); expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
-        value({ result: await f.tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+        const intent = value({ result: await f.definition.prepareEffect!({ context, call: f.call }) });
+        expect(intent.envelope.effects).toEqual(['write']);
+        expect(intent.arguments.campaign).toEqual(f.campaign);
+        expect(intent.arguments.calls).toEqual(f.calls);
+        expect(intent.arguments.validation).toEqual(f.validation);
+        expect(intent.envelope.argumentsDigest).toBe(digest({ value: intent.arguments }));
+        expect(intent.arguments.budgetSemantics).toContain('rounded-up elapsed days');
+        expect(f.sends).toEqual([]);
+        await f.dispatch();
+        expect(value({ result: await f.tools.card({ context, operationId: 'launch' }) })).toBeNull();
         expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'completed', output: { status: 'submitted', operationId: 'launch' } });
         expect(f.sends).toEqual(['1', '2', '3']);
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'succeeded' }]);
         expect(f.native.prepare("SELECT event_type FROM job_attempt WHERE event_type LIKE 'campaign_%' ORDER BY sequence").all()).toEqual(f.calls.flatMap(call => ['campaign_dispatch.' + call.envelope.operationId, 'campaign_result', 'campaign_ack', 'campaign_outcome'].map(event_type => ({ event_type }))));
         const payload = String((f.native.prepare('SELECT payload FROM job').get() as { payload: string }).payload);
-        expect(payload).toContain('deploy-paused'); expect(payload).toContain(card.cardId);
+        expect(payload).toContain('deploy-paused'); expect(payload).not.toContain('approvalId');
         expect(value({ result: await f.tools.dispatch({ context, call: f.call }) })).toMatchObject({ status: 'completed' });
         expect(f.sends).toHaveLength(3);
     } finally { await f.close(); }
@@ -246,7 +245,7 @@ it.each(['campaign_dispatch.launch-child-0', 'campaign_result'])('a failed %s ch
     const f = await fixture();
     try {
         f.native.exec("CREATE TRIGGER fail_checkpoint BEFORE INSERT ON job_attempt WHEN NEW.event_type='" + event + "' BEGIN SELECT RAISE(ABORT,'injected'); END");
-        await f.approve();
+        await f.dispatch();
         expect(f.sends).toEqual(event === 'campaign_result' ? ['1'] : []);
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'reconcile' }]);
         expect(f.native.prepare('SELECT event_type FROM job_attempt WHERE event_type=?').all(event)).toEqual([]);
@@ -262,33 +261,28 @@ it('accepts bounded per-destination outcomes alongside strict complete hierarchy
         return result.ok ? { ok: true, value: { ...(result.value as Record<string, unknown>), outcomes } } : result;
     };
     try {
-        await f.approve();
+        await f.dispatch();
         expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'completed', output: { status: 'submitted', outcomes } });
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'succeeded' }]);
         expect(f.sends).toEqual(['1', '2', '3']);
     } finally { await f.close(); }
 });
 
-it.each(['unknown', 'halt', 'revoke', 'expire', 'revision'] as const)('stops after %s and never replays an uncertain campaign after binding replacement', async mode => {
+it.each(['unknown', 'halt', 'revision'] as const)('stops after %s and never replays an uncertain campaign after binding replacement', async mode => {
     const f = await fixture();
     try {
-        const snapshot = value({ result: await f.definition.prepareEffect!({ context, call: f.call }) });
         if (mode === 'unknown') f.setUncertain();
         f.setAfterFirst({ callback: async () => {
             if (mode === 'halt') value({ result: await f.safety.haltAccount({ context, adAccountId: '2' }) });
-            if (mode === 'revoke') { const card = value({ result: await f.tools.card({ context, operationId: 'launch' }) })!; value({ result: await f.confirmations.revoke({ context, cardId: card.cardId }) }); }
-            if (mode === 'expire') f.expire();
             if (mode === 'revision') f.changeRevision();
         } });
-        const card = await f.approve();
+        await f.dispatch();
         expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } });
         expect(f.sends).toEqual(mode === 'unknown' ? ['1', '2'] : ['1']);
         const acknowledgements = f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_ack'").all();
         expect(acknowledgements).toHaveLength(1); expect(JSON.stringify(acknowledgements)).toContain('entity-0');
-        // A completion past the five-minute lease is fenced; ordinary outbox recovery owns it.
-        expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: mode === 'expire' ? 'dispatching' : 'reconcile' }]);
-        const authorization: FrozenDispatchRequest = { ...snapshot, approvalId: card.cardId, policyRevision: 0 };
-        expect(await bindPausedCampaignDeployment(f.ports).invoke({ context, input: f.call.input, authorization })).toMatchObject({ ok: false });
+        expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'reconcile' }]);
+        expect(await bindPausedCampaignDeployment(f.ports).invoke({ context, input: f.call.input, operationId: f.call.operationId })).toMatchObject({ ok: false });
         expect(f.sends).toHaveLength(mode === 'unknown' ? 2 : 1);
         if (mode === 'unknown') {
             expect(JSON.stringify(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_result'").all())).toContain('partial-child');
@@ -304,13 +298,13 @@ it.each(['unknown', 'halt', 'revoke', 'expire', 'revision'] as const)('stops aft
 it('rejects changed plans, extra calls and cross-scope authority before enqueue', async () => {
     const f = await fixture();
     try {
-        const prepared = value({ result: await f.definition.prepareEffect!({ context, call: f.call }) });
-        const card = value({ result: await f.ports.safety.prepareApproval({ context, request: prepared }) });
-        value({ result: await f.confirmations.confirm({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
-        const authorization = { ...prepared, approvalId: card.cardId, policyRevision: 0 };
-        const changed = { ...authorization, pausedCampaignCalls: [...authorization.pausedCampaignCalls!, f.calls[0]] };
-        expect(await f.definition.invoke({ context, input: f.call.input, authorization: changed })).toMatchObject({ ok: false });
-        expect(await f.definition.invoke({ context: { ...context, scope: { ...context.scope, workspaceId: 'other' } }, input: f.call.input, authorization })).toMatchObject({ ok: false });
+        const prepare = f.ports.prepare;
+        f.ports.prepare = async () => {
+            const original = value({ result: await prepare() });
+            return { ok: true, value: { ...original, calls: [...original.calls, original.calls[0]] } };
+        };
+        expect(await f.dispatch()).toMatchObject({ ok: false });
+        expect(await f.definition.invoke({ context: { ...context, scope: { ...context.scope, workspaceId: 'other' } }, input: f.call.input, operationId: f.call.operationId })).toMatchObject({ ok: false });
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]); expect(f.sends).toEqual([]);
     } finally { await f.close(); }
 });
@@ -318,7 +312,7 @@ it('rejects changed plans, extra calls and cross-scope authority before enqueue'
 it('requires complete exact hierarchy evidence and does not turn acknowledgements into verified paused state', async () => {
     const f = await fixture();
     try {
-        f.setBadEvidence(); await f.approve();
+        f.setBadEvidence(); await f.dispatch();
         expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } });
         expect(f.sends).toHaveLength(3);
         expect(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_ack'").all()).toHaveLength(3);
@@ -329,7 +323,7 @@ it('preparation failure prevents the entire card and enqueue', async () => {
     const f = await fixture();
     try {
         f.setUnavailable();
-        expect(await f.tools.dispatch({ context, call: f.call })).toEqual({ ok: false, error: { code: 'unavailable', message: 'Plugin unadmitted: fixture', retryable: false } });
+        expect(await f.tools.dispatch({ context, call: f.call })).toEqual({ ok: false, error: { code: 'unavailable', message: 'operationId: launch; Plugin unadmitted: fixture', retryable: false } });
         expect(value({ result: await f.confirmations.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]); expect(f.sends).toEqual([]);
     } finally { await f.close(); }
@@ -360,24 +354,24 @@ it('denies invalid grouped authority and direct root dispatch without creating a
         const args = { ...request.arguments, calls };
         expect(await f.safety.prepareApproval({ context, request: { ...request, arguments: args, pausedCampaignCalls: calls, envelope: { ...request.envelope, argumentsDigest: digest({ value: args }) } } })).toMatchObject({ ok: false });
         expect(value({ result: await f.confirmations.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
-        const card = value({ result: await f.safety.prepareApproval({ context, request }) });
-        value({ result: await f.confirmations.confirm({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+        expect(await f.safety.prepareApproval({ context, request })).toMatchObject({ ok: false });
         let dispatches = 0;
-        expect(await f.safety.withDispatch({ context, request: { ...request, approvalId: card.cardId, policyRevision: 0 }, dispatch: async () => { dispatches++; return { ok: true, value: null }; } })).toMatchObject({ ok: false });
+        expect(await f.safety.withDispatch({ context, request: { ...request, approvalId: 'not-an-approval', policyRevision: 0 }, dispatch: async () => { dispatches++; return { ok: true, value: null }; } })).toMatchObject({ ok: false });
         expect(dispatches).toBe(0); expect(f.sends).toEqual([]);
     } finally { await f.close(); }
 });
 
-it('restart recovery preserves a pending owning card without running callbacks', async () => {
+it('restart recovery replays the completed operation without running callbacks', async () => {
     const f = await fixture();
     try {
         value({ result: await f.tools.dispatch({ context, call: f.call }) });
         const restored = createOmTools(f.toolPorts);
         try {
             value({ result: await restored.restore({ context }) });
-            expect(value({ result: await restored.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'pending' });
-            expect(value({ result: await restored.card({ context, operationId: 'launch' }) })?.classification).toBe('spend');
-            expect(f.sends).toEqual([]); expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+            expect(value({ result: await restored.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'completed' });
+            expect(value({ result: await restored.card({ context, operationId: 'launch' }) })).toBeNull();
+            expect(value({ result: await restored.dispatch({ context, call: f.call }) }).status).toBe('completed');
+            expect(f.sends).toEqual(['1', '2', '3']); expect(f.native.prepare('SELECT id FROM job').all()).toHaveLength(1);
         } finally { await restored.dispose({}); }
     } finally { await f.close(); }
 });

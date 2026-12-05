@@ -742,21 +742,19 @@ async function deploymentFixture(required: Parameters<typeof socialVendor>[0] = 
         effects: { async resolve({ request }) { const known = prepared.calls.find(call => value({ result: digestArguments({ arguments: call }) }) === value({ result: digestArguments({ arguments: request }) })); return known ? { ok: true, value: known.envelope } : { ok: false, error: { code: 'forbidden', message: 'Unverified fixture', retryable: false } }; }, async verifyGenerationQuote() { throw new Error('Not generation'); }, async verifyHaltStop() { throw new Error('Not stop'); } } });
     const binding = bindAgentPluginBackends({ ...f.ports, confirmations, safety });
     const repo = createMemoryCampaignRepo({}); const draft = value({ result: await repo.saveNeutral({ context, campaign }) });
-    const definition = bindPausedCampaignDeployment({ unit: f.unit, repo, clock, ids: f.ids, observer, safety, confirmations,
+    const definition = bindPausedCampaignDeployment({ unit: f.unit, repo, clock, ids: f.ids, observer,
         prepare: binding.prepareCampaign, definitions: binding.definitions, execute: binding.executeCampaign, read: binding.readCampaign });
     const tools = createOmTools({ clock, observer, confirmations, definitions: async () => ({ ok: true, value: [definition, ...value({ result: await binding.definitions({ context }) })] }), authorize: () => ({ ok: true, value: undefined }) });
-    async function approve() {
-        expect(value({ result: await tools.dispatch({ context, call: { name: definition.name, operationId: 'social-launch', input: { campaignId: draft.campaignId } } }) }).status).toBe('pending');
-        const card = value({ result: await tools.card({ context, operationId: 'social-launch' }) })!;
-        expect(card).toMatchObject({ classification: 'spend', allowedChoices: ['allow', 'cancel'] }); expect(f.calls).toEqual([]);
-        value({ result: await tools.answer({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+    async function dispatchPaused() {
+        await tools.dispatch({ context, call: { name: definition.name, operationId: 'social-launch', input: { campaignId: draft.campaignId } } });
+        expect(value({ result: await tools.card({ context, operationId: 'social-launch' }) })).toBeNull();
     }
-    return { ...f, binding, tools, safety, confirmations, approve, vendor, repo, draftId: draft.campaignId, async closeAll() { await tools.dispose({}); f.close(); } };
+    return { ...f, binding, tools, safety, confirmations, dispatchPaused, vendor, repo, draftId: draft.campaignId, async closeAll() { await tools.dispose({}); f.close(); } };
 }
-it('allows one approved handoff per deployment and reconciles a marked timeout using reads only', async () => {
+it('allows one closed handoff per deployment and reconciles a marked timeout using reads only', async () => {
     const f = await deploymentFixture();
     try {
-        await f.approve();
+        await f.dispatchPaused();
         const entityIds = [...f.vendor.rows.entries()].filter(([, row]) => row.configured_status === 'PAUSED').map(([id]) => id);
         const selection = { deploymentOperationId: 'social-launch', pluginId: 'meta-ads', entityIds };
         const requests: EffectRequest[] = [];
@@ -842,7 +840,7 @@ it('allows one approved handoff per deployment and reconciles a marked timeout u
 it('requires the composed proof, presents exact launch cards and writes once after an owner allows', async () => {
     const f = await deploymentFixture({ activation: true });
     try {
-        await f.approve();
+        await f.dispatchPaused();
         const campaign = f.vendor.rows.get('201')!;
         const before = f.calls.filter(call => call.options?.method === 'POST').length;
         let proof = false;
@@ -895,7 +893,7 @@ async function expectActivationCards({ tools, invoke, before, calls, native }: {
 it('executes both social hierarchies under one card/job and reconciles through the read-only catalog', async () => {
     const f = await deploymentFixture();
     try {
-        await f.approve();
+        await f.dispatchPaused();
         const deployed = value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) });
         expect(deployed).toMatchObject({ status: 'completed', output: { status: 'submitted', operationId: 'social-launch' } });
         if (deployed.status !== 'completed') throw new Error('Expected deployment output');
@@ -926,7 +924,7 @@ it('a pending halt stops the next campaign POST and preserves acknowledged refer
         return waiting;
     };
     try {
-        const deployment = f.approve();
+        const deployment = f.dispatchPaused();
         await posted.promise;
         const halt = f.safety.haltAccount({ context, adAccountId: target.accountId });
         await requested.promise;
@@ -963,7 +961,7 @@ it('adds safe reconnect guidance on credential expiry without discarding acknowl
         return step === 'adsets' ? Response.json({ error: { code: 190, error_subcode: 463, message: 'Bearer fixture-token-for-meta-ads' } }, { status: 400 }) : undefined;
     } });
     try {
-        await f.approve();
+        await f.dispatchPaused();
         expect(await f.tools.operation({ context, operationId: 'social-launch' })).toMatchObject({ ok: true, value: { status: 'unknown',
             error: { message: expect.stringContaining('Reconnect Meta using the secure connection card') } } });
         const evidence = JSON.stringify(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_result'").all());
@@ -977,7 +975,7 @@ it('adds safe reconnect guidance on credential expiry without discarding acknowl
 it('gives the deployment-ID hint for visible child/draft IDs and refuses foreign scope', async () => {
     const f = await deploymentFixture();
     try {
-        await f.approve();
+        await f.dispatchPaused();
         const deployed = value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) });
         if (deployed.status !== 'completed') throw new Error('Expected deployment output');
         const output = deployed.output as { operationId: string; hierarchy: { entities: { operationId: string; entityId: string }[] } };
@@ -1014,7 +1012,7 @@ it('resolves only the frozen deployment plugin without paging or importing unrel
 it('keeps Meta success and LinkedIn partial references after failure/restart without replay or rollback', async () => {
     const f = await deploymentFixture({ failLinkedIn: true });
     try {
-        await f.approve(); expect(value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) })).toMatchObject({ status: 'unknown' });
+        await f.dispatchPaused(); expect(value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) })).toMatchObject({ status: 'unknown' });
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'reconcile' }]);
         const evidence = JSON.stringify(f.native.prepare('SELECT evidence_id FROM job_attempt').all());
         expect(evidence).toContain('203'); expect(evidence).toContain('401');
@@ -1027,7 +1025,7 @@ it('keeps Meta success and LinkedIn partial references after failure/restart wit
         expect(f.native.prepare('SELECT id FROM job').all()).toHaveLength(1);
     } finally { await f.closeAll(); }
 });
-it.each(['admission', 'binding', 'halt', 'approval', 'revision', 'cancel'] as const)('denies deployment egress when %s changes during credential resolution', async change => {
+it.each(['admission', 'binding', 'halt', 'revision', 'cancel'] as const)('denies deployment egress when %s changes during credential resolution', async change => {
     const f = await deploymentFixture();
     try {
         f.setBeforeCredential({ async callback() {
@@ -1036,27 +1034,23 @@ it.each(['admission', 'binding', 'halt', 'approval', 'revision', 'cancel'] as co
             if (change === 'halt') f.halt();
             if (change === 'revision') f.changeBundle();
             if (change === 'cancel') await f.tools.cancel({ context, runId: context.runId! });
-            if (change === 'approval') { const card = value({ result: await f.tools.card({ context, operationId: 'social-launch' }) })!; value({ result: await f.confirmations.revoke({ context, cardId: card.cardId }) }); }
         } });
-        await f.approve(); expect(f.calls).toEqual([]);
+        await f.dispatchPaused(); expect(f.calls).toEqual([]);
         expect(f.native.prepare('SELECT id FROM job').all()).toHaveLength(1);
     } finally { await f.closeAll(); }
 });
 
-it('sends nothing when the owning run is cancelled during the final awaited approval verification', async () => {
+it('sends nothing when the owning run is cancelled during the final awaited halt check', async () => {
     const f = await deploymentFixture();
-    const verify = f.confirmations.verify;
+    const snapshot = f.ports.safetyRepo.snapshot;
     let finalChecks = 0;
-    f.confirmations.verify = async input => {
-        const result = await verify(input);
-        if (f.accesses.length > 0) {
-            finalChecks++;
-            await f.tools.cancel({ context, runId: context.runId! });
-        }
+    f.ports.safetyRepo.snapshot = async (input, options) => {
+        const result = await snapshot(input, options);
+        if (f.accesses.length > 0 && finalChecks++ === 0) await f.tools.cancel({ context, runId: context.runId! });
         return result;
     };
     try {
-        await f.approve();
+        await f.dispatchPaused();
         expect(finalChecks).toBe(1); expect(f.accesses).toHaveLength(1);
         expect(f.calls).toEqual([]);
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'reconcile' }]);
@@ -1084,7 +1078,7 @@ it('propagates owning cancellation into an in-flight Google request alongside it
 it.each([false, true])('preserves the latest validated receipt across repeated failed reconciliation (malformed later receipt: %s)', async malformed => {
     const f = await deploymentFixture({ failLinkedIn: true });
     try {
-        await f.approve();
+        await f.dispatchPaused();
         const history = value({ result: await f.jobs.history({ context, operationId: 'social-launch' }) });
         const call = value({ result: await f.binding.prepareCampaign({ context, campaign: socialCampaign, operationId: 'social-launch' }) }).calls[1];
         if (malformed) value({ result: await f.jobs.checkpoint({ context, jobId: history.jobId, event: 'campaign_result', evidence: {
@@ -1111,7 +1105,7 @@ it.each(['ad', 'creative'])('recovers all receipt IDs after the %s acknowledgeme
         f.native.exec(`CREATE TEMP TRIGGER fail_ack BEFORE INSERT ON job_attempt
             WHEN json_extract(NEW.evidence_id,'$.phase')='acknowledged' AND json_extract(NEW.evidence_id,'$.step')='${step}'
             BEGIN SELECT RAISE(FAIL,'Fixture acknowledgement checkpoint unavailable'); END`);
-        await f.approve();
+        await f.dispatchPaused();
         expect(value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) })).toMatchObject({ status: 'unknown' });
         const before = f.calls.length;
         const read = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'om_campaign_reconcile_deployment')!;
@@ -1129,7 +1123,7 @@ it.each(['ad', 'creative'])('recovers all receipt IDs after the %s acknowledgeme
 it('deduplicates checkpoint aliases by vendor ID and ignores malformed later references during social recovery', async () => {
     const f = await deploymentFixture();
     try {
-        await f.approve();
+        await f.dispatchPaused();
         const history = value({ result: await f.jobs.history({ context, operationId: 'social-launch' }) });
         const call = value({ result: await f.binding.prepareCampaign({ context, campaign: socialCampaign, operationId: 'social-launch' }) }).calls[0];
         const event = { context, jobId: history.jobId, event: 'campaign_observation' };
@@ -1186,11 +1180,8 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
         expect(evidenceDigest).toBe(value({ result: digestArguments({ arguments: evidence }) }));
         const rootArgs = { calls, validation }; const root: EffectRequest = { arguments: rootArgs, pausedCampaignCalls: calls, pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64),
             envelope: { ...calls[0].envelope, operationId: 'google-launch', accountId: null, effects: ['ad_spend'], argumentsDigest: value({ result: digestArguments({ arguments: rootArgs }) }) } };
-        const card = value({ result: await confirmations.present({ context, request: root }) });
-        value({ result: await confirmations.confirm({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
-        const authorization = { ...calls[0], approvalId: card.cardId, policyRevision: 0, campaignApproval: { operationId: 'google-launch', argumentsDigest: card.argumentsDigest, index: 0 } };
         const result = await f.jobs.dispatch({ context, pluginId: 'om-campaigns', input: { operationId: 'google-launch', connectionId: 'om_campaign_deploy_paused', accountId: null, arguments: { intent: 'deploy-paused', request: boundedJsonSchema.parse(root) } },
-            execute: async ({ jobId }) => binding.executeCampaign({ context, call: calls[0], authorization, permit: { operationId: calls[0].envelope.operationId, argumentsDigest: calls[0].envelope.argumentsDigest, approvalId: card.cardId, expiresAt: 300000, reservationId: 'fixture-permit' },
+            execute: async ({ jobId }) => binding.executeCampaign({ context, call: calls[0],
                 checkpoint: item => f.jobs.checkpoint({ context, jobId, event: 'google-step.' + item.step, evidence: { ...item, operationId: calls[0].envelope.operationId } }) }) });
         expect(result).toMatchObject({ ok: true, value: { status: 'unknown', entityIds: expect.arrayContaining(['customers/1234567890/campaigns/201']) } });
         expect(f.native.prepare('SELECT state FROM job').all()).toEqual([{ state: 'reconcile' }]);
@@ -1255,10 +1246,10 @@ it('rejects duplicate step dispatch and foreign/oversized checkpoints in the own
     } finally { f.close(); }
 });
 
-it.each([false, true])('includes TikTok in the one grouped card/job and preserves partial outcomes (failure: %s)', async failTikTok => {
+it.each([false, true])('includes TikTok in the one grouped job and preserves partial outcomes (failure: %s)', async failTikTok => {
     const f = await deploymentFixture({ includeTikTok: true, failTikTok });
     try {
-        await f.approve();
+        await f.dispatchPaused();
         expect(value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) })).toMatchObject({ status: failTikTok ? 'unknown' : 'completed' });
         const before = f.calls.length;
         const read = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'om_campaign_reconcile_deployment')!;
@@ -1276,7 +1267,7 @@ it('rechecks TikTok admission during credential lookup after the other vendors f
     const f = await deploymentFixture({ includeTikTok: true });
     f.setBeforeCredential({ async callback() { if (f.accesses.at(-1)?.pluginId === 'tiktok-ads') f.states.get('tiktok-ads')!.admitted = false; } });
     try {
-        await f.approve();
+        await f.dispatchPaused();
         expect(value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) })).toMatchObject({ status: 'unknown' });
         expect(f.calls.filter(call => call.url.includes('tiktok.com'))).toEqual([]);
         expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(6);
@@ -2058,16 +2049,10 @@ it.each([{ state: 'draft', mode: 'sandbox' }, { state: 'paused', mode: 'sandbox'
         const rootArgs = { calls };
         const root: EffectRequest = { arguments: rootArgs, pausedCampaignCalls: calls, pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64),
             envelope: { ...calls[0].envelope, operationId: 'generic-launch', accountId: null, effects: ['ad_spend'], argumentsDigest: value({ result: digestArguments({ arguments: rootArgs }) }) } };
-        const card = value({ result: await confirmations.present({ context, request: root }) });
-        value({ result: await confirmations.confirm({ context, approver: { kind: 'local_token', ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
-            response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
-        const authorization = { ...calls[0], approvalId: card.cardId, policyRevision: 0,
-            campaignApproval: { operationId: 'generic-launch', argumentsDigest: card.argumentsDigest, index: 0 } };
         const result = await f.jobs.dispatch({ context, pluginId: 'om-campaigns', input: { operationId: 'generic-launch', connectionId: 'om_campaign_deploy_paused', accountId: null,
             arguments: { intent: 'deploy-paused', request: boundedJsonSchema.parse(root) } },
             async execute({ jobId }) {
-                const deployed = await binding.executeCampaign({ context, call: calls[0], authorization,
-                    permit: { operationId: calls[0].envelope.operationId, argumentsDigest: calls[0].envelope.argumentsDigest, approvalId: card.cardId, expiresAt: 300000, reservationId: 'fixture-permit' },
+                const deployed = await binding.executeCampaign({ context, call: calls[0],
                     checkpoint: item => f.jobs.checkpoint({ context, jobId, event: 'campaign_observation', evidence: { ...item, operationId: calls[0].envelope.operationId } }) });
                 if (!deployed.ok) return deployed;
                 const saved = await f.jobs.checkpoint({ context, jobId, event: 'campaign_result', evidence: { operationId: calls[0].envelope.operationId, result: boundedJsonSchema.parse(deployed.value) } });
@@ -2092,9 +2077,7 @@ it('refuses an admitted Meta campaign when its capability is unadmitted, before 
         const call = calls[0];
         f.states.get('meta-ads')!.capabilities = [capabilityRow({ pluginId: 'meta-ads', capabilityId: 'campaign.create-paused.v1', admitted: false, effects: ['write'] })];
         expect(f.states.get('meta-ads')!.admitted).toBe(true);
-        expect(await f.binding.executeCampaign({ context, call, authorization: { ...call, approvalId: 'approval', policyRevision: 0,
-            campaignApproval: { operationId: 'blocked-launch', argumentsDigest: call.envelope.argumentsDigest, index: 0 } },
-            permit: { operationId: call.envelope.operationId, argumentsDigest: call.envelope.argumentsDigest, approvalId: 'approval', reservationId: 'reservation', expiresAt: 2000 }, checkpoint: async () => ({ ok: true, value: undefined }) })).toMatchObject({ ok: false });
+        expect(await f.binding.executeCampaign({ context, call, checkpoint: async () => ({ ok: true, value: undefined }) })).toMatchObject({ ok: false });
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
     } finally { await f.closeAll(); }
 });

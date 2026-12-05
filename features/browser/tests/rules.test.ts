@@ -7,17 +7,18 @@ const capabilities: BrowserCapabilities = { contract: 1, label: "Test", missing:
   optional: { coordinates: false, profiles: false, script: false, devtools: false, dragDrop: true, resize: false, recording: false, batch: false } };
 
 describe("browser rules", () => {
-  it("classifies commit targets by form submission and verbs, payments first", () => {
+  it("classifies commit verbs without treating every form submit or script as a commit", () => {
     const click = { kind: "click" as const, ref: "r", button: "left" as const };
     expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Next" }) })).toBe("none");
-    expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Next", submitsForm: true }) })).toBe("commit");
-    expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Publish now" }) })).toBe("commit");
+    expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Next", submitsForm: true }) })).toBe("none");
+    for (const name of ["Publish now", "Delete draft", "Remove image", "Empty Trash", "Purge old files"])
+      expect(classifyCommit({ action: click, element: element({ ref: "r", name }) })).toBe("commit");
     expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Pay now", submitsForm: true }) })).toBe("pay");
-    expect(classifyCommit({ action: { kind: "script", source: "1" } })).toBe("commit");
+    expect(classifyCommit({ action: { kind: "script", source: "1" } })).toBe("none");
   });
-  it("treats Enter as a commit unless it lands in a plain field", () => {
-    expect(classifyCommit({ action: { kind: "press", key: "Enter" } })).toBe("commit");
-    expect(classifyCommit({ action: { kind: "press", key: "Control+Enter", ref: "r" }, element: element({ ref: "r", name: "Comment", submitsForm: true }) })).toBe("commit");
+  it("uses the target label for Enter and allows an unknown focus target", () => {
+    expect(classifyCommit({ action: { kind: "press", key: "Enter" } })).toBe("none");
+    expect(classifyCommit({ action: { kind: "press", key: "Control+Enter", ref: "r" }, element: element({ ref: "r", name: "Send", submitsForm: true }) })).toBe("commit");
     expect(classifyCommit({ action: { kind: "press", key: "Enter", ref: "r" }, element: element({ ref: "r", name: "Notes", role: "textbox" }) })).toBe("none");
     expect(classifyCommit({ action: { kind: "press", key: "Tab" } })).toBe("none");
   });

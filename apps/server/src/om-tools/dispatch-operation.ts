@@ -2,7 +2,7 @@ import { campaignActivationName, campaignActivationReviewSchema, addonToolEffect
 import { checkBrowserStopReplay } from '../browser-tools.js';
 import { digestArguments, type EffectRequest } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
-import type { StoredToolOperation as Operation, OmToolDefinition, OmToolPolicy } from '../om-tool-types.js';
+import { toolNeedsExactApproval, type StoredToolOperation as Operation, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
 import { runDeadlineMs } from '../run-limits.js';
 import { descriptor } from './discovery.js';
 
@@ -47,7 +47,7 @@ export function freezeOperation(required: { context: CallContext; call: ToolCall
         state: { status: 'pending', operationId: required.call.operationId }, executing: false,
         request: { arguments: argumentsValue, pluginDigest: checkedDigest({ value: required.definition.revision }),
             // Grant reuse remains bounded by the exact card expiry.
-            ...((required.definition.ownerOnly || required.definition.exactApproval) ? {} : { operationScope: required.definition.name }), schemaFingerprint: checkedDigest({ value: required.definition.inputSchema }),
+            ...((required.definition.ownerOnly || required.definition.exactApproval || toolNeedsExactApproval(required.definition)) ? {} : { operationScope: required.definition.name }), schemaFingerprint: checkedDigest({ value: required.definition.inputSchema }),
             envelope: { operationId: required.call.operationId, connectionId: required.definition.name, accountId: null,
                 effects: addonToolEffectsSchema.parse(required.definition.effects), argumentsDigest, moneyExposure: null, requiredLimit: null } } };
 }

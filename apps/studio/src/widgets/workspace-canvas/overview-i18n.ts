@@ -35,6 +35,7 @@ const english = {
   'No media yet': 'No media yet',
   'Could not load recent media.': 'Could not load recent media.',
   'AI images and videos: {amount} left today': 'AI images and videos: {amount} left today',
+  'Paid sending': 'Paid sending',
   'Change limit': 'Change limit',
   'Daily limit (USD)': 'Daily limit (USD)',
   'Save limit': 'Save limit',
@@ -46,7 +47,6 @@ const english = {
   'Server': 'Server',
   'On this computer': 'On this computer',
   'Connected services can be used. New campaigns are created paused, so nothing spends.': 'Connected services can be used. New campaigns are created paused, so nothing spends.',
-  'Connected services can be used. Campaign changes are off on this computer.': 'Connected services can be used. Campaign changes are off on this computer.',
   'No service connected yet. Ask the assistant to help you connect one.': 'No service connected yet. Ask the assistant to help you connect one.',
 } as const;
 

@@ -99,9 +99,8 @@ const emptyCatalog = { ok: true, value: { items: [] } };
 it('replays a byte-identical ZIP without changing the enabled plugin', async () => {
     const request = { upload: zipUpload({ files: pluginFiles({}) }) };
     const first = await installPlugin(request);
-    expect(first).toMatchObject({ kind: 'plugin', version: '1.0.0', enabled: false });
-    await enable({ addon: first });
-    const active = { ...first, enabled: true };
+    expect(first).toMatchObject({ kind: 'plugin', version: '1.0.0', enabled: true });
+    const active = first;
     expect(await install(request)).toMatchObject({ status: 200, body: { ok: true, value: active } });
     expect(await catalog(fixture)).toMatchObject({ ok: true, value: { items: [active] } });
     expect(fixture.binding.registry.list({})).toMatchObject([{ pluginId: first.id, tools: [{ name: 'report' }] }]);
@@ -158,7 +157,7 @@ it('rejects malformed ZIP manifest JSON and allows a corrected upload', async ()
         error: { code: 'invalid_input', message: expect.stringContaining(manifestPath), retryable: false } } });
     expect(JSON.stringify(rejected)).not.toContain('fixture-manifest-sentinel');
     expect(await catalog(fixture)).toMatchObject(emptyCatalog);
-    expect(await installPlugin({ upload: zipUpload({ files }) })).toMatchObject({ version: '1.0.0', enabled: false });
+    expect(await installPlugin({ upload: zipUpload({ files }) })).toMatchObject({ version: '1.0.0', enabled: true });
 });
 
 // Regression: a failed executable restore must not abort add-on startup before restoring the later healthy plugin.
@@ -194,6 +193,6 @@ it.each([true, false])('uses the real archive reader for a scoped attachment ref
                 packageKind: 'zip', storageKey: 'fixture', bytes: async () => bytes }; },
             integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; }, async disconnect() { throw new Error('Unexpected credential effect'); } } } });
     expect(bytes.length).toBeGreaterThan(65536);
-    if (valid) expect(result).toMatchObject({ ok: true, value: { kind: 'plugin', enabled: false } });
+    if (valid) expect(result).toMatchObject({ ok: true, value: { kind: 'plugin', enabled: true } });
     else expect(result).toMatchObject(invalidZip.body);
 });

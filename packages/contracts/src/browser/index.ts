@@ -95,7 +95,7 @@ export const browserActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("click_at"), x: z.number().int().min(0).max(32767), y: z.number().int().min(0).max(32767), screenshotId: idSchema.optional() }),
   z.strictObject({ kind: z.literal("drag"), ref, targetRef: ref }),
   z.strictObject({ kind: z.literal("resize"), width: z.number().int().min(320).max(3840), height: z.number().int().min(320).max(2160) }),
-  z.strictObject({ kind: z.literal("script"), source: z.string().min(1).max(8192) }),     // commit tool only
+  z.strictObject({ kind: z.literal("script"), source: z.string().min(1).max(8192) }),
 ]);
 export type BrowserAction = z.infer<typeof browserActionSchema>;
 
@@ -108,7 +108,7 @@ export const postGuardSchema = postingContentSchema.extend({ origin: webUrl.refi
   observedAccount: postingAccountSchema.nullable(), recheck: z.boolean().optional() });
 export type PostGuardRequest = z.infer<typeof postGuardSchema>;
 
-/** The one place a post/send/delete/submit/script happens, including commit-like dialog confirms.
+/** The exact review path for post, send and delete, including commit-like dialog confirms.
  * label must equal the target's accessible name, or the open dialog's message for a dialog action (preflight). */
 export const browserCommitSchema = z.strictObject({ tabId,
   action: z.discriminatedUnion("kind", [browserActionSchema.options[0], browserActionSchema.options[4], browserActionSchema.options[7], browserActionSchema.options[13]]),

@@ -221,7 +221,7 @@
           "schemaFingerprint": "c696e8dcbec66f5aef24f0f0094fae8f0db333c02646a2b23e9ae1c0f3689be6",
           "admitted": true,
           "effects": [
-            "write"
+            "publish"
           ]
         },
         {

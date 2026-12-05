@@ -51,7 +51,10 @@ export function Shell(props: ShellProps) {
 function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   return <SettingsSections language={<WorkspaceLanguage {...host.language} />} allowance={shell.snapshot && <>
     <WorkspaceCanvas target="settings" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />
-    {shell.mode === 'connected' && host.api.tool && <GenerationLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} />}
+    {shell.mode === 'connected' && host.api.tool && <>
+      <GenerationLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} />
+      <GenerationLimit kind="paid-sending" api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} />
+    </>}
   </>} developer={<Events api={host.api} runtime={host.runtime} server={shell.server} />} />;
 }
 

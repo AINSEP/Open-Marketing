@@ -73,7 +73,18 @@ export interface ChatSession {
 }
 type RuntimeSelection = { provider: AssistantProvider; model: string; effort?: string }
   | { provider?: never; model?: never; effort: string }
+  | { provider?: never; model?: never; cliPermissions: Pick<AssistantSettings, 'fullCliAccess' | 'cliCapabilities'> }
   | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } };
+function runtimeSelectionSettings({ status, selection }: { status: AssistantSettingsStatus; selection: RuntimeSelection }): AssistantSettings | null {
+  const current = status.settings;
+  if ('cliPermissions' in selection) return { ...current, ...selection.cliPermissions };
+  if ('nativeBrowserExtension' in selection) {
+    const { runtimeId, enabled } = selection.nativeBrowserExtension;
+    return { ...current, nativeBrowserExtensions: { [runtimeId]: enabled } };
+  }
+  const provider = selection.provider ?? (current.mode === 'cli' ? 'cli:' + current.runtimeId : current.provider);
+  return provider ? runtimeSettings({ status, provider, model: selection.model ?? current.model, effort: selection.effort }) : null;
+}
 interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation }
 interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
@@ -448,12 +459,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (input.after && !await input.after && !input.selection.provider) return false;
     const previous = state.settings;
     if (disposed || !previous) return false;
-    const current = previous.settings;
-    const provider = input.selection.provider ?? (current.mode === 'cli' ? 'cli:' + current.runtimeId : current.provider);
-    if (!provider) return true;
-    const settings = 'nativeBrowserExtension' in input.selection
-      ? { ...current, nativeBrowserExtensions: { [input.selection.nativeBrowserExtension.runtimeId]: input.selection.nativeBrowserExtension.enabled } }
-      : runtimeSettings({ status: previous, provider, model: input.selection.model ?? current.model, effort: input.selection.effort });
+    const settings = runtimeSelectionSettings({ status: previous, selection: input.selection });
     if (!settings) return true;
     settingsRevision++;
     update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings } });

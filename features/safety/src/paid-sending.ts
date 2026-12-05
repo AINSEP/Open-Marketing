@@ -1,14 +1,14 @@
 /** Paid sending accounting is independent of generation and grants no dispatch authority. */
 import { z } from "zod";
-import { callContextSchema, moneySchema, epochSchema, idSchema, digestSchema, generationCostQuoteSchema, parseBoundary } from "@open-marketing/contracts";
+import { paidSendingAllowanceSchema, type PaidSendingAllowance, callContextSchema, moneySchema, epochSchema, idSchema, digestSchema, generationCostQuoteSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { SafetySqlDatabase } from "./sql.js";
 import { failure, success, sameValue, settlementSchema } from "./rules.js";
 import { localDay, nextRollover, validTimezone } from "./state.js";
 
 /** Versioned USD daily setting; revision is a compare-and-swap token, not a grant. */
-export const paidSendingAllowanceSchema = z.strictObject({ dailyLimit: moneySchema, timezone: z.string().min(1).max(100), revision: epochSchema });
-export type PaidSendingAllowance = z.infer<typeof paidSendingAllowanceSchema>;
+export { paidSendingAllowanceSchema };
+export type { PaidSendingAllowance };
 const quoteSchema = generationCostQuoteSchema.pick({ quoteId: true, argumentsDigest: true, estimated: true, upperBound: true, pricingEvidenceId: true, expiresAt: true, status: true });
 const reservationSchema = z.strictObject({ reservationId: idSchema, operationId: idSchema, dispatchDay: z.string().max(120), amount: moneySchema });
 const reserveSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, argumentsDigest: digestSchema, quote: quoteSchema });

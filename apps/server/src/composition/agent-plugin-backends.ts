@@ -119,7 +119,7 @@ export function bindAgentPluginBackends(required: Dependencies) {
             return { ok: true, value: { calls, validation, reviews } };
         },
         executeCampaign: (input: CampaignExecution) => pluginJobBoundary({ ...required, context: input.context, execute: () => executeCampaign({ dependencies: required, ...input }) }),
-        readCampaign: (input: { context: CallContext; request: FrozenDispatchRequest }) => pluginJobBoundary({ ...required, context: input.context, execute: () => campaignEvidence({ dependencies: required, context: input.context, operationId: input.request.envelope.operationId }) }),
+        readCampaign: (input: { context: CallContext; request: EffectRequest }) => pluginJobBoundary({ ...required, context: input.context, execute: () => campaignEvidence({ dependencies: required, context: input.context, operationId: input.request.envelope.operationId }) }),
         /** Measure owns inbox verification, transient contacts identifiers, durable claims and consent.
          * Incompatible plugin DTOs fail closed instead of inferring event categories or grant scope. */
         conversions(input: Omit<Parameters<typeof createConversionDispatcher>[0], 'delivery'> & { authority: ConversionAuthorityFactory }) {
@@ -176,7 +176,7 @@ function messageSendDefinition(required: { dependencies: Dependencies }): OmTool
     const unavailableReason = (required.dependencies.mode === 'read_only' || required.dependencies.mode === 'paused_campaigns') ? 'Local vendor account mode is read-only'
         : !required.dependencies.messaging ? 'Messaging services unavailable' : undefined;
     return { name: 'om_message_send', capability: 'Send one message', description: 'Send the exact message to an OM contact after owner Allow/Cancel approval. maxCost is the maximum approved USD cost in cents; a fresh plugin quote must fit. Unknown outcomes require reconciliation.',
-        effects: ['write'], policy: 'write', ownerOnly: true, revision: '1', unavailableReason,
+        effects: ['send'], policy: 'write', ownerOnly: true, revision: '1', unavailableReason,
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messageSendSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messageSendSchema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
@@ -924,7 +924,7 @@ function deploymentContribution(required: { module: Namespace }): Contribution[]
     if (typeof schema?.safeParse !== 'function' || typeof required.module.deployCampaignPaused !== 'function'
         || typeof required.module.readCampaignDeployment !== 'function') return [];
     const plan = z.toJSONSchema(schema, { io: 'input' });
-    return [{ name: deploymentName, description: 'Fixed PAUSED/DRAFT creation sequence; owning campaign approval required', effects: ['write'],
+    return [{ name: deploymentName, description: 'Fixed PAUSED/DRAFT creation sequence through the owning campaign workflow', effects: ['write'],
         inputSchema: { type: 'object', properties: { plan }, required: ['plan'], additionalProperties: false },
         parse: input => { const parsed = z.strictObject({ plan: boundedJsonSchema }).safeParse(input.input);
             if (!parsed.success) return localFailure({ code: 'invalid_input', message: 'Invalid deployment plan' });
@@ -944,8 +944,8 @@ async function activationDeployment(required: { context: CallContext; operationI
     return { ok: true as const, value: { call, request, campaignId: campaignId.data.campaign, entityIds: receipt.entityIds } };
 }
 
-type CampaignExecution = { context: CallContext; call: CampaignConstituent; authorization?: FrozenDispatchRequest; permit?: DispatchPermit; checkpoint: DeploymentCheckpoint; evidence?: Record<string, unknown>[]; signal?: AbortSignal };
-/** The caller holds the owning safety lock and job; this path never claims another job/lock. */
+type CampaignExecution = { context: CallContext; call: CampaignConstituent; checkpoint: DeploymentCheckpoint; evidence?: Record<string, unknown>[]; signal?: AbortSignal };
+/** Closed paused writes use the existing host account barrier. Recovery can only read. */
 async function executeCampaign(required: CampaignExecution & { dependencies: Dependencies }): Promise<Outcome<unknown>> {
     const authority = campaignExecutionAuthority(required);
     if (!authority.ok) return authority;
@@ -959,18 +959,24 @@ async function executeCampaign(required: CampaignExecution & { dependencies: Dep
     const module = { ...await required.dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + revision }) };
     const contribution = deploymentContribution({ module })[0]!;
     if (required.evidence) contribution.effects = ['read'];
-    const execution: Execution = { ...required, state: { ...state, revision }, module, pluginId, contribution, input: args.input, dispatchPermit: required.permit,
+    const execution: Execution = { ...required, state: { ...state, revision }, module, pluginId, contribution, input: args.input,
         campaignHandoff: required.evidence === undefined ? { writeStarted: false } : undefined };
     if (canonicalDigest({ value: definition(execution).inputSchema }) !== required.call.schemaFingerprint) return localFailure({ code: 'conflict', message: 'Campaign schema changed' });
-    if (!await bindingCurrent(execution) || !await campaignAuthorityCurrent(execution)) return localFailure({ code: 'forbidden', message: 'Campaign authority changed' });
-    return pluginJobBoundary({ ...required.dependencies, context: required.context, execute: () => deployment(execution) });
+    if (!await bindingCurrent(execution)) return localFailure({ code: 'forbidden', message: 'Campaign authority changed' });
+    return required.evidence ? deployment(execution) : writeWithBarrier({ execution, execute: () => dispatchPausedCampaign(execution) });
 }
-/** Writes need the owning paused-campaign authority and exact frozen arguments; reads never borrow it. */
+async function dispatchPausedCampaign(execution: Execution): Promise<Outcome<unknown>> {
+    const { accountId } = execution.input;
+    if (accountId === null || !await campaignDestinationOpen({ ...execution, accountId }, { signal: execution.signal })) return zeroHandoffCampaignHalt;
+    return deployment(execution);
+}
+/** Only the closed owning campaign workflow reaches this host port for writes. */
 function campaignExecutionAuthority(required: CampaignExecution & { dependencies: Dependencies }): Outcome<void> {
     if (required.evidence) return { ok: true, value: undefined };
     if (required.dependencies.mode !== 'sandbox' && required.dependencies.mode !== 'paused_campaigns') return localFailure({ code: 'forbidden', message: 'NEEDS: verified production campaign binding; local mode is read-only' });
-    if (!required.permit || !required.authorization?.campaignApproval) return localFailure({ code: 'forbidden', message: 'Owning campaign authority required' });
-    if (canonicalDigest({ value: required.call.arguments }) !== canonicalDigest({ value: required.authorization.arguments })) return localFailure({ code: 'conflict', message: 'Campaign arguments changed' });
+    const { envelope } = required.call;
+    if (!envelope.accountId || envelope.effects.join() !== 'write' || envelope.moneyExposure !== null || envelope.requiredLimit !== null) return localFailure({ code: 'forbidden', message: 'Only non-serving campaign writes are allowed' });
+    if (canonicalDigest({ value: required.call.arguments }) !== envelope.argumentsDigest) return localFailure({ code: 'conflict', message: 'Campaign arguments changed' });
     return { ok: true, value: undefined };
 }
 

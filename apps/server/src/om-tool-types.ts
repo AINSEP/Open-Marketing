@@ -46,7 +46,7 @@ export interface CreativeToolBinding {
     safety: SafetyService;
     prepareEffect(required: { context: CallContext; call: ToolCall }, optional?: CallOptions): Promise<Outcome<EffectRequest>>;
     dispatchQueued(required: { context: CallContext; generationId: string; operationId: string; argumentsDigest: string }): Promise<Outcome<unknown>>;
-    generate(required: { context: CallContext; input: CreativeToolInput; authorization: FrozenDispatchRequest; permit: DispatchPermit }): Promise<Outcome<unknown>>;
+    generate(required: { context: CallContext; input: CreativeToolInput; operationId: string }): Promise<Outcome<unknown>>;
 }
 export type OmToolPolicy = 'read' | 'write' | 'destructive' | 'spend' | 'generation' | 'internal';
 export type ActivationTarget = { operationId: string; entityId: string; action: 'activate' };
@@ -69,7 +69,6 @@ export interface OmToolDefinition extends ToolDescriptor {
     /** Host-owned text included in the exact card and its argument digest. */
     readonly review?: string;
     readonly exactApproval?: true;
-    ownerConsentAtDestination?(input: { input: unknown }): boolean;
     prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<EffectRequest['arguments']>>;
     readonly revision: string;
     readonly policy: OmToolPolicy;
@@ -95,6 +94,13 @@ export interface OmToolDefinition extends ToolDescriptor {
         activationGuard?<T>(input: ActivationMutation<T>): Promise<Outcome<T>> }): Promise<Outcome<unknown>>;
 }
 
+/** Catalog effects that always require an exact owner review. Other mutations use caller authority. */
+export function toolNeedsExactApproval({ effects }: { effects: readonly string[] }): boolean {
+    return effects.some(effect => ['post', 'publish', 'send', 'destructive', 'ad_spend'].includes(effect));
+}
+
 export function toolSideEffects({ definition }: { definition: OmToolDefinition }): NonNullable<OmToolDefinition['sideEffects']> {
-    return definition.sideEffects ?? (definition.policy === 'read' ? 'none' : 'external');
+    if (definition.policy === 'read') return 'none';
+    if (definition.policy === 'generation' || toolNeedsExactApproval(definition)) return 'external';
+    return definition.sideEffects ?? 'local-record';
 }

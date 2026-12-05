@@ -209,18 +209,18 @@ it('Escape inside chat settings leaves the dock open', async () => {
   } finally { host.dispose(); }
 });
 
-const fixedPermissionsCopy = 'Open Marketing manages tool permissions. Local CLI runs use a read-only sandbox. Each action that increases ad spend requires approval.';
-// The installed chat dialog still renders the edit note and master switch for read-only hosts.
-it.skip('shows fixed OM permissions without edit instructions or a master switch', async () => {
+const permissionsCopy = 'With Full CLI access on, the AI can use all its CLI tools. Open Marketing shows approval cards only for spending money, posting, sending, and deleting.';
+it('shows the default native capability list in the read-only preview', async () => {
   const host = testStudio(), user = userEvent.setup();
   try {
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     openChatSettings();
     await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     const permissions = within(screen.getByRole('tabpanel', { name: 'Agent permissions' }));
-    expect(permissions.getByText(fixedPermissionsCopy)).toBeDefined();
-    expect(permissions.queryByText('Permission changes apply to the next run.')).toBeNull();
-    expect(permissions.queryByRole('switch', { name: 'Full CLI access' })).toBeNull();
+    expect(permissions.getByText(permissionsCopy)).toBeDefined();
+    expect(permissions.getByRole('switch', { name: 'Full CLI access' })).toBeDisabled();
+    expect(permissions.getByRole('switch', { name: 'Terminal commands' })).toBeDisabled();
+    expect(permissions.getByRole('switch', { name: 'File editing' })).toBeDisabled();
   } finally { host.dispose(); }
 });
 
@@ -631,20 +631,26 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
  } finally { host.dispose(); }
 });
 
-it('shows restricted CLI full access off and read-only while preserving scanning precedence', async () => {
+it('defaults full CLI access on, persists switching it off and preserves scanning precedence', async () => {
   const host = testStudio(), user = userEvent.setup(), config = cliStatus();
   const cli = config.runtimes!.find(runtime => runtime.mode === 'cli' && runtime.available)!;
   config.settings = { ...config.settings, mode: 'cli', provider: cli.provider, runtimeId: cli.runtimeId, model: cli.models[0].id, effort: 'high' };
   host.props.api.settings = async () => ({ ok: true, value: config });
+  host.props.api.setSettings = async ({ settings }) => ({ ok: true, value: { ...config, settings } });
   try {
     await host.props.session.refresh();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     openChatSettings();
     await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     const master = screen.getByRole<HTMLInputElement>('switch', { name: 'Full CLI access' });
-    expect(master.checked).toBe(false);
-    expect(master.disabled).toBe(true);
-    expect(screen.getByText(fixedPermissionsCopy)).toBeDefined();
+    expect(master.checked).toBe(true);
+    expect(master.disabled).toBe(false);
+    expect(screen.getByText(permissionsCopy)).toBeDefined();
+    expect(screen.getByRole('switch', { name: 'Terminal commands' })).toBeChecked();
+    await user.click(master);
+    await waitFor(() => expect(host.props.session.getSnapshot().settings?.settings.fullCliAccess).toBe(false));
+    expect(master).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Terminal commands' })).not.toBeChecked();
     const scanning = pickerAgents({ runtimes: [{ ...cli, authStatus: 'missing', discoveryPending: true, diagnostic: 'Login unavailable' }], selection: { agentId: cli.runtimeId! } });
     expect(scanning[0]).toMatchObject({ discoveryPending: true, authStatus: 'unknown', version: 'Scanning…' });
     const scanned = pickerAgents({ runtimes: [{ ...cli, authStatus: 'missing', diagnostic: 'Login unavailable' }], selection: { agentId: cli.runtimeId! } });

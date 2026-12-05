@@ -6,6 +6,7 @@ export function GenerationLimit(props: GenerationLimitProps) {
   const t = useT();
   const limit = useGenerationLimit(props);
   return <div className="settings-card">
+    {props.kind === 'paid-sending' && <h3>{t('Paid sending')}</h3>}
     {limit.editing ? <form onSubmit={limit.submit}>
       <TextField label={t('Daily limit (USD)')} value={limit.draft} onValueChange={limit.change} disabled={limit.pending} />
       <div className="section-heading">

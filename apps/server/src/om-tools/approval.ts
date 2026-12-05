@@ -1,7 +1,7 @@
 import type { ApproverRef, ApprovalResponse, CallContext, ClockPort, Outcome, ToolOperation } from '@open-marketing/contracts';
 import { mayAnswer, type ConfirmationExchangePort } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
-import type { StoredToolOperation as Operation, OmToolDefinition } from '../om-tool-types.js';
+import { toolNeedsExactApproval, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
 import { fingerprint, unknownState } from './dispatch-operation.js';
 
 export function createToolApproval(required: {
@@ -24,7 +24,7 @@ export function createToolApproval(required: {
      */
     async function useRetainedGrant(input: { operation: Operation; definition: OmToolDefinition }): Promise<boolean> {
         const operation = input.operation;
-        if ((input.definition.ownerOnly || input.definition.exactApproval) || operation.classification === 'spend' || operation.classification === 'destructive') return false;
+        if ((input.definition.ownerOnly || input.definition.exactApproval || toolNeedsExactApproval(input.definition)) || operation.classification === 'spend' || operation.classification === 'destructive') return false;
         for (const prior of operations.values()) {
             if (!retainedGrantMatches({ operation, prior })) continue;
             const verified = await required.confirmations.verify({ context: operation.context,
@@ -40,7 +40,8 @@ export function createToolApproval(required: {
     async function present(input: { operation: Operation; definition: OmToolDefinition }): Promise<void> {
         const { operation } = input;
         if (!await persist({ operation }) || operation.state.status !== 'pending') return;
-        const card = input.definition.safety && input.definition.prepareEffect
+        const financial = operation.policy === 'generation' || operation.policy === 'spend';
+        const card = financial && input.definition.safety && input.definition.prepareEffect
             ? await input.definition.safety.prepareApproval({ context: operation.context, request: operation.request })
             : await required.confirmations.present({ context: operation.context, request: operation.request, policyRevision: 0, classification: operation.classification });
         if (!card.ok) { await presentationFailed({ ...input, error: card.error }); return; }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { generationAllowanceSettingsSchema } from '@open-marketing/contracts';
+import { generationAllowanceSettingsSchema, paidSendingAllowanceSchema } from '@open-marketing/contracts';
 import type { GenerationAllowanceSettings } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
@@ -8,6 +8,7 @@ import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js'
 export interface GenerationLimitProps {
   api: StudioApiPort;
   runtime: StudioRuntime;
+  kind?: 'paid-sending';
   onSaved(): void;
 }
 
@@ -25,9 +26,22 @@ export function useGenerationLimit(props: GenerationLimitProps) {
   const [draft, setDraft] = useState('');
   const [message, setMessage] = useState('');
   const cents = readAmount({ draft });
+  const paidSending = props.kind === 'paid-sending';
+  async function load() {
+    if (!paidSending) return operation.run({ name: 'om_allowance_get', input: {}, schema: generationAllowanceSettingsSchema });
+    const result = await operation.run({ name: 'om_paid_sending_allowance_get', input: {}, schema: paidSendingAllowanceSchema });
+    if (!result.ok) return result;
+    const { dailyLimit: amount, timezone: dayTimezone, revision } = result.value;
+    return { ok: true as const, value: { amount, dayTimezone, revision } };
+  }
+  async function write({ amount, dayTimezone, revision }: GenerationAllowanceSettings) {
+    return paidSending
+      ? operation.run({ name: 'om_paid_sending_allowance_set', input: { dailyLimit: amount, timezone: dayTimezone, revision }, schema: paidSendingAllowanceSchema })
+      : operation.run({ name: 'om_allowance_set', input: { amount, dayTimezone, revision }, schema: generationAllowanceSettingsSchema });
+  }
   async function open() {
     setMessage('');
-    const result = await operation.run({ name: 'om_allowance_get', input: {}, schema: generationAllowanceSettingsSchema });
+    const result = await load();
     if (!result.ok) { setMessage('Could not load the daily limit. Try again.'); return; }
     const amount = BigInt(result.value.amount.minorUnits);
     setDraft(String(amount / 100n) + '.' + String(amount % 100n).padStart(2, '0'));
@@ -36,8 +50,7 @@ export function useGenerationLimit(props: GenerationLimitProps) {
   async function save() {
     if (!settings || cents === undefined || operation.waiting) return;
     setMessage('');
-    const result = await operation.run({ name: 'om_allowance_set', input: { ...settings, amount: { ...settings.amount, minorUnits: cents } },
-      schema: generationAllowanceSettingsSchema });
+    const result = await write({ ...settings, amount: { ...settings.amount, minorUnits: cents } });
     if (!result.ok) { setMessage('Could not confirm the new limit. Reopen the setting to check it.'); return; }
     setSettings(undefined);
     setMessage('Daily limit saved.');

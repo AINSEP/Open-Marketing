@@ -516,8 +516,8 @@ for (const adapter of ['memory', 'sqlite'] as const) describe('CLI frozen conver
    const snapshot = value({ result: await f.conversations.modelContext({ context, conversationId: chat.conversationId, settings: selection }) });
    await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } });
    expect(snapshot.settings).toEqual(selection);
-   expect(snapshot.cliLaunch).toMatchObject({ runtimeId: 'codex', pluginId: 'openai', pluginRevision: 'fixture-revision', permissionMode: 'restricted', nativeToolAccess: false,
-    nativeCapabilities: { shell: false, userMcp: false, userSettings: false, web: false } });
+   expect(snapshot.cliLaunch).toMatchObject({ runtimeId: 'codex', pluginId: 'openai', pluginRevision: 'fixture-revision', permissionMode: 'bypass', nativeToolAccess: true, cliParity: true,
+    nativeCapabilities: { shell: true, fileWrite: true, userMcp: true, userSettings: true, web: true } });
    expect(value({ result: await f.conversations.settings({ context }) }).settings.mode).toBe('sandbox');
   } finally { f.close(); }
  });
@@ -536,9 +536,14 @@ for (const adapter of ['memory', 'sqlite'] as const) describe('CLI frozen conver
   } finally { f.close(); }
  });
 });
-it('advertises both named deferred runtimes with reasons and preserves Antigravity’s exact notice without enabling execution', async () => {
- const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
- expect(catalog.runtimes.find(row => row.runtimeId === 'opencode')).toMatchObject({ available: false, diagnostic: expect.stringContaining('supportsNativeToolAccess') });
+it('enables OpenCode with Full CLI access and preserves Antigravity’s deferred notice', async () => {
+ const inventory = cliInventoryFixture();
+ inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: true, value: inventory }) });
+ const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ expect(catalog.runtimes.find(row => row.runtimeId === 'opencode')).toMatchObject({ available: true, fullAccessOnly: true });
+ expect(selectedCli({ catalog, settings, requireReady: true })).toMatchObject({ ok: true, value: { launch: { nativeToolAccess: true } } });
+ expect(selectedCli({ catalog, settings: { ...settings, fullCliAccess: false }, requireReady: true })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
  const agy = catalog.runtimes.find(row => row.runtimeId === 'antigravity')!;
  expect(agy).toMatchObject({ available: false, fullAccessOnly: true, diagnostic: expect.stringContaining('stdio callback host') });
  expect(agy.notice).toBe(cliInventoryFixture().runtimes[2].notice);
@@ -556,7 +561,12 @@ it('durable CLI acceptance stores the exact selection and restrictions in settin
    return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending', mode: input.mode } };
   } }) });
   const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id=?').get(receipt.runId) as { settings_json: string };
-  expect(JSON.parse(row.settings_json)).toMatchObject({ settings: selection, cliLaunch: { permissionMode: 'restricted', nativeToolAccess: false } });
+  expect(JSON.parse(row.settings_json)).toMatchObject({ settings: selection, cliLaunch: { permissionMode: 'bypass', nativeToolAccess: true } });
+  value({ result: await f.conversations.setSettings({ context, settings: { ...selection, fullCliAccess: false } }) });
+  value({ result: await f.conversations.setSettings({ context, settings: selection }) });
+  expect(value({ result: await f.conversations.runConfiguration({ context }) }).cliLaunch).toMatchObject({
+   permissionMode: 'restricted', nativeToolAccess: false, cliParity: false, nativeCapabilities: { shell: false, fileWrite: false }, settingSources: [],
+  });
   expect(receipt.mode).toBe('cli');
  } finally { f.close(); }
 });
@@ -574,7 +584,7 @@ it('defaults the owner’s browser on, freezes it at acceptance and keeps an opt
    return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending', mode: input.mode } };
   } }) });
   const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id=?').get(receipt.runId) as { settings_json: string };
-  expect(JSON.parse(row.settings_json).cliLaunch).toMatchObject({ nativeBrowserExtension: true, allowedTools: expect.arrayContaining(['mcp__claude-in-chrome__*']) });
+  expect(JSON.parse(row.settings_json).cliLaunch).toMatchObject({ nativeBrowserExtension: true });
   value({ result: await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } }) });
   value({ result: await f.conversations.setSettings({ context, settings: selection }) });
   const next = value({ result: await f.conversations.runConfiguration({ context }) });

@@ -107,20 +107,22 @@ export const cliLaunchAuditSchema = z.strictObject({ runId: idSchema, runtimeId:
 export type CliLaunchAudit = z.infer<typeof cliLaunchAuditSchema>;
 export const cliInventorySchema = z.strictObject({ runtimes: z.array(cliRuntimeSchema).max(64), launches: z.array(cliLaunchAuditSchema).max(32) });
 export type CliInventory = z.infer<typeof cliInventorySchema>;
-export const cliAllowedToolsSchema = z.array(z.string().max(256).regex(/^(mcp__jini__[A-Za-z0-9_-]+|Task|Agent|mcp__[A-Za-z0-9-]+__\*)$/)).max(100);
+export const cliAllowedToolsSchema = z.array(z.string().min(1).max(256)).max(100);
 export const cliDisallowedToolsSchema = z.array(z.string().max(256).regex(/^[A-Za-z][A-Za-z0-9_]*$/)).max(100);
 export const cliBrowserGuidanceSchema = z.string().min(1).max(500);
-/** Frozen restrictions are host policy; model input and saved settings cannot widen them. */
+const nativeCliCapabilities = z.strictObject({ shell: z.boolean(), fileWrite: z.boolean(), userMcp: z.boolean(),
+ subagents: z.boolean(), userSettings: z.boolean(), web: z.boolean(), workflows: z.boolean(), loginEnvironment: z.boolean() });
+/** Frozen server-owned launch policy; chat prompts cannot change it. */
 export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: idSchema, pluginRevision: idSchema,
- permissionMode: z.literal('restricted'), nativeToolAccess: z.literal(false), cliParity: z.literal(false),
+ permissionMode: z.enum(['restricted', 'bypass']), nativeToolAccess: z.boolean(), cliParity: z.boolean(),
  nativeBrowserExtension: z.boolean().optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
- nativeCapabilities: z.strictObject({ shell: z.literal(false), fileWrite: z.literal(false), userMcp: z.literal(false),
-  subagents: z.boolean(), userSettings: z.literal(false), web: z.literal(false), workflows: z.literal(false), loginEnvironment: z.literal(false) }),
- settingSources: z.array(z.string()).max(0), allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
+ nativeCapabilities: nativeCliCapabilities,
+ settingSources: z.array(z.string().max(32)).max(8).optional(), allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
  modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
 export type CliLaunch = z.infer<typeof cliLaunchSchema>;
 /** Saved assistant selection. Keys are held by the server; this contains only a connection ID. */
 export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox", "model", "cli"]), runtimeId: idSchema.optional(), model: idSchema, connectionId: idSchema.nullable(), provider: assistantProviderSchema.optional(), effort: idSchema.optional(),
+ fullCliAccess: z.boolean().optional(), cliCapabilities: nativeCliCapabilities.partial().optional(),
  nativeBrowserExtensions: boundedJsonSchema.pipe(z.record(idSchema, z.boolean())).optional() }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
 export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
 /** Server-configured model choices; optional for compatibility with existing settings responses. */

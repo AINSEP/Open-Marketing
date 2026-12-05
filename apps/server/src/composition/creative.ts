@@ -1,9 +1,9 @@
 /** Sandbox generation with durable creative intent and canonical, guarded media imports. */
 import { createHash } from 'node:crypto';
 import { generationCostQuoteSchema } from '@open-marketing/contracts';
-import type { CallContext, ClockPort, GenerationCostQuote, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, ClockPort, GenerationCostQuote, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { createCreativeService, createSqlCreativeRepo, createTransactionalCreativeJob, createMemoryGenerationCapability, digestGenerationRequest } from '@open-marketing/creative';
-import type { CreativeAssetPort, GenerationRequest, GenerationProvenance, CreativeSpendPort } from '@open-marketing/creative';
+import type { CreativeAssetPort, GenerationRequest, GenerationProvenance, GenerationStatus, CreativeSpendPort } from '@open-marketing/creative';
 import type { AssetProvenance, MediaLibrary } from '@open-marketing/media-library';
 import { createSafetyService, createMemoryAccountDispatchLock, digestArguments } from '@open-marketing/safety';
 import type { EffectRequest, SafetyRepoPort, ConfirmationExchangePort, VerifiedEffectResolverPort } from '@open-marketing/safety';
@@ -84,10 +84,18 @@ export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLi
     const spend: CreativeSpendPort = { async assess({ context, request }) {
         const effect = effectFor({ input: creativeInput(request), operationId: request.operationId });
         return effect.ok ? safety.assessGeneration({ context, ...effect.value.generation! }) : effect;
-    }, async withDispatch({ context, request, dispatch }) {
+    }, async withDispatch({ context, request, dispatch }, options) {
         const effect = effectFor({ input: creativeInput(request), operationId: request.operationId });
         if (!effect.ok) return effect;
-        if (!request.approvalId) return localFailure({ code: 'forbidden', message: 'Generation lacks exact recorded authority' });
+        if (!request.approvalId) {
+            // This binding generates its own fixed zero quote. Keep the audited reservation without minting an approval.
+            const generation = effect.value.generation!;
+            const assessment = await safety.assessGeneration({ context, ...generation }, options);
+            if (!assessment.ok) return assessment;
+            if (assessment.value.kind !== 'normal_write' || generation.quote.upperBound?.minorUnits !== 0) return localFailure({ code: 'forbidden', message: 'Sandbox generation is not verified free' });
+            const reservation = await required.safetyRepo.reserveGeneration({ context, ...generation, expectedKind: 'normal_write', expectedRevision: assessment.value.allowanceRevision }, options);
+            return reservation.ok ? dispatch({ reservationId: reservation.value.reservationId }) : reservation;
+        }
         return safety.withDispatch({ context, request: { ...effect.value, approvalId: request.approvalId, policyRevision: 0 }, dispatch: ({ permit }) => dispatch({ reservationId: permit.reservationId }) });
     }, settle({ context, reservationId, cost }) {
         return required.safetyRepo.settleGeneration({ context, settlement: { reservationId, observationId: cost.observationId, actual: cost.amount,
@@ -109,13 +117,10 @@ export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLi
             const current = await repo.get({ context: input.context, generationId: input.generationId }, options);
             if (!current.ok) return current;
             const request = current.value.request;
-            if (!request.approvalId || request.operationId !== input.operationId) return localFailure({ code: 'forbidden', message: 'Asset import lacks original generation authority' });
+            if (request.operationId !== input.operationId) return localFailure({ code: 'forbidden', message: 'Asset import lacks original generation authority' });
             const effect = effectFor({ input: creativeInput(request), operationId: request.operationId });
             if (!effect.ok) return effect;
-            // Verification reads current revocation/expiry; it never reserves or submits generation again.
-            const authority = await required.confirmations.verify({ context: input.context,
-                request: { ...effect.value, approvalId: request.approvalId, policyRevision: 0 },
-                classification: current.value.approval.kind === 'normal_write' ? 'generation' : 'spend' }, options);
+            const authority = await sandboxImportAuthority({ context: input.context, current: current.value, effect: effect.value, ...required }, options);
             if (!authority.ok) return authority;
             const imported = await required.media.importAsset({ context: input.context, request: {
                 sourceUrl: input.output.sourceUrl, operationId: input.operationId, expectedDigest: input.output.expectedDigest,
@@ -142,11 +147,25 @@ export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLi
         if (!input.success) return localFailure({ code: 'invalid_input', message: 'Invalid sandbox generation input' });
         if (input.data.deadlineAt <= required.clock.now({}) || input.data.deadlineAt - required.clock.now({}) > 86400000) return localFailure({ code: 'invalid_input', message: 'Generation deadline must be within the next day' });
         return effectFor({ input: input.data, operationId: call.operationId });
-    }, async generate({ context, input, authorization, permit }) {
-        if (permit.operationId !== authorization.envelope.operationId || permit.argumentsDigest !== authorization.envelope.argumentsDigest) return localFailure({ code: 'forbidden', message: 'Generation permit mismatch' });
-        const request = requestFor({ input, operationId: authorization.envelope.operationId, approvalId: authorization.approvalId });
+    }, async generate({ context, input, operationId }) {
+        if (input.deadlineAt - required.clock.now({}) > 86400000) return localFailure({ code: 'invalid_input', message: 'Generation deadline must be within the next day' });
+        const request = requestFor({ input, operationId });
         return request.ok ? service.requestGeneration({ context, request: request.value }) : request;
     } };
+}
+/** Existing approved jobs retain their original check. New sandbox jobs bind imports to the zero-cost reservation. */
+async function sandboxImportAuthority({ context, current, effect, confirmations, safetyRepo }: {
+    context: CallContext; current: GenerationStatus; effect: EffectRequest; confirmations: ConfirmationExchangePort; safetyRepo: SafetyRepoPort;
+}, options?: CallOptions): Promise<Outcome<void>> {
+    const { approvalId, operationId } = current.request;
+    if (approvalId) return confirmations.verify({ context, request: { ...effect, approvalId, policyRevision: 0 },
+        classification: current.approval.kind === 'normal_write' ? 'generation' : 'spend' }, options);
+    if (!current.reservationId) return localFailure({ code: 'forbidden', message: 'Sandbox generation reservation missing' });
+    const reservation = await safetyRepo.getGenerationReservation({ context, reservationId: current.reservationId }, options);
+    if (!reservation.ok) return reservation;
+    const { operationId: reservedOperation, quoteId, amount } = reservation.value;
+    return reservedOperation === operationId && quoteId === effect.generation?.quote.quoteId && amount.minorUnits === 0
+        ? { ok: true, value: undefined } : localFailure({ code: 'forbidden', message: 'Sandbox generation reservation differs' });
 }
 /** Preserve referenced rights without inventing a license, terms URL or observed monetary charge.
  * Long prompts remain verbatim in the immutable creative request, linked by generation/quote IDs;

@@ -464,7 +464,7 @@ it('describes destination-specific paused objectives and keeps launch behind exa
         window: { start: 100000, end: 200000 }, geography: 'US' };
     const receipt = { status: 'acknowledged', state: 'paused', entityIds: ['fixture-campaign'], references: { campaign: 'fixture-campaign' } };
     try {
-        const booted = await f.start({ env: { OM_CAMPAIGN_WRITES: 'paused' }, io: { agentPlugins: { ...f.io.agentPlugins!, fetch: vendor,
+        const booted = await f.start({ io: { agentPlugins: { ...f.io.agentPlugins!, fetch: vendor,
             async loadModule() { return {
                 campaignDeploymentPlanSchema: z.strictObject({ label: z.literal(plan.label) }),
                 translateCampaign: () => ({ ok: true, value: plan, review }),

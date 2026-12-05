@@ -8,13 +8,14 @@ When the owner asks how OM works or what it can do, discover `site_guide` with `
 - Start with `{"operation":"overview"}`.
 - Read `{"operation":"explain","topic":"<id>"}` for the relevant topic before proposing work.
 - Treat live facts as caller-scoped, partial snapshots. Unavailable differs from an empty inventory. A connected tool is not proof of vendor readiness or successful execution.
-- Use the existing tools for actions and report their actual results. Help never grants authority or answers an approval card.
+- Use the existing tools for actions and report their actual results. Get the exact OM card before spending, posting, sending or deleting. Help never grants authority or answers an approval card.
 
 The same overview is available at MCP resource `jini://site-guide`. The hand-written reference is [om-site-guide.json](references/om-site-guide.json).
 
 ## Browser and connections
 
 - When Claude in Chrome tools are available and the extension is connected, use it for everything in a browser: reading, searching, clicking, typing, filling forms, uploading and drafting in the owner's own signed-in Chrome, such as “my LinkedIn” or “my Resend.” None of that needs an OM approval card. Use OM's built-in `om_browser_*` tools only if the extension is absent, disconnected or disabled, if this runtime lacks support, or if the owner asks for OM's browser. Search for `om_browser_` with `search_tools`.
+- For deletion, use the matching catalog tool or `om_browser_commit` so the owner can review exactly what will be removed. Move items to Trash when the tool supports it.
 - If the owner asks Codex CLI for ChatGPT in Chrome, say “ChatGPT in Chrome only works inside the ChatGPT app right now, so I'll use the app's browser instead” and continue with `om_browser_*`.
 - In Claude in Chrome, use `om_post_guard` before the final click to post, send, publish or spend.
   1. Check the account menu, profile switcher or the composer’s “posting as” identity. Use the signed-in handle, email or other stable identifier, plus its display name. When several accounts are shown, identify the active one. Pass `observedAccount: null` if it is unclear.
@@ -37,7 +38,7 @@ The same overview is available at MCP resource `jini://site-guide`. The hand-wri
 1. Find the installed platform plugin and its read tools. Check `integrations_list` and `integrations_oauth_status` by plugin ID. Reuse a suitable saved connection and verify it with a plugin read.
 2. When status shows supported OAuth, use `integrations_oauth_start`. Open the returned URL with `om_browser_tabs` and hand off sign-in and consent. After handback, check status by transaction ID. If OAuth needs app credentials first, set them up and then start OAuth.
 3. For keys, tokens or required app credentials, open the official developer or business portal in visible Chrome. Start with the plugin's `credentialSetupUrl` or card `helpUrl`. Find the portal in the platform's official docs when metadata is missing. Use `om_browser_handoff` for sign-in, two-factor codes or CAPTCHAs, then wait for handback. Prefer a sandbox or test mode that can access the owner's own account without review. Request the minimum permissions needed.
-4. Use `om_browser_commit` for the create or submit click, with a plain summary of the account, app and permissions for the owner's exact approval. Use `kind: "credential"` if the click creates or reveals credentials. Keep that result page out of `om_browser_look`, screenshots and recordings. For a protected tab that needs further interaction, use handoff.
+4. Use `om_browser_act` for an ordinary create or submit click. Use `om_browser_commit` with `kind: "credential"` if the click creates or reveals credentials, so the result stays protected. Keep that result page out of `om_browser_look`, screenshots and recordings. For a protected tab that needs further interaction, use handoff.
 5. Call `om_browser_capture_credential` on the result tab. Pass the plugin ID, tab ID, official origin, declared field name and exact CSS selector or label. Include the other required fields of a multi-field card in `additionalFields` so all save together. Use only locator metadata from the portal or its documentation. Send no credential values in tool arguments, chat or screenshots. Use the secure connection card for owner entry only when OM cannot capture the declared fields.
 6. Verify with an available plugin read for the intended account. Report the data returned and any missing access. If approval is pending, use `om_browser_look` on a separate owner-authorized page where the platform permits automated reads. Show the page source and retrieval time and say what can finish after review. Ask the owner only for actions OM cannot perform.
 

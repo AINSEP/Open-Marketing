@@ -47,7 +47,7 @@ function fieldValue({ card, field, value }: { card: CredentialCard; field: strin
     return integer && /^-?\d+$/.test(value) ? Number(value) : value;
 }
 
-/** The exact catalog approval precedes this invocation. The driver supplies values only to the sealed card ingress. */
+/** The driver supplies values only to the sealed card ingress. */
 async function capture({ dependencies, context, input, signal }: {
     dependencies: Dependencies; context: CallContext; input: Input; signal: AbortSignal;
 }): Promise<Outcome<{ saved: boolean; field: string }>> {
@@ -76,7 +76,7 @@ export function browserCredentialTool(dependencies: Dependencies): OmToolDefinit
     return {
         name: 'om_browser_capture_credential', policy: 'write', ownerOnly: true, sideEffects: 'local', effects: ['write'], revision: '1',
         capability: 'Sealed browser credential capture', inputSchema: toolInputSchema({ schema: inputSchema }),
-        description: 'Save a declared plugin credential from a visible element in the current tab, using an exact CSS selector or field label and the expected origin. For multi-field forms, include the remaining required fields in additionalFields. Pass selectors and labels only. The owner approves the save. The result is {saved, field}; saved is false if the elements could not be read safely. Supported by the default browser.',
+        description: 'Save a declared plugin credential from a visible element in the current tab, using an exact CSS selector or field label and the expected origin. For multi-field forms, include the remaining required fields in additionalFields. Pass selectors and labels only. The result is {saved, field}; saved is false if the elements could not be read safely. Supported by the default browser.',
         parse: ({ input }) => parseBoundary({ schema: inputSchema, input }),
         preflight: async ({ context, input, signal }) => {
             const parsed = parseBoundary({ schema: inputSchema, input });

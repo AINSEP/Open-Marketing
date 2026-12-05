@@ -11,7 +11,7 @@ export function mediaShareDefinitions({ sharing }: { sharing?: ReturnType<typeof
         capability: 'Create a public view link for a media item. Uses a connected provider unless one is specified. Expiry is in days',
         invoke: async () => localFailure({ code: 'forbidden', message: 'Exact share approval required' }) });
     return [{
-        ...create, revision: '2', exactApproval: true,
+        ...create, revision: '2', effects: ['publish'], exactApproval: true,
         async prepareReview({ context, input, signal }) {
             const parsed = parseBoundary({ schema: mediaShareInputSchema, input });
             if (!parsed.ok) return parsed;

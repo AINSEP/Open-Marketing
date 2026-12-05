@@ -7,7 +7,7 @@ export { comparePostingAccount, postingApprovalNeeded, postingReviewSchema, post
 export type { PostingAccountsPort, PostingReview } from "./src/posting-account.js";
 export { browserSettingsSchema, browserSiteModeSchema, defaultBrowserSettings } from "./src/schemas.js";
 export type { BrowserSettings, BrowserSiteMode } from "./src/schemas.js";
-export { classifyCommit, labelMatches, maskCards, maskOutline, originOf, siteAccess, siteAllows, supports, unattendedAllows, untrusted } from "./src/rules.js";
+export { classifyCommit, commitLabelClass, labelMatches, maskCards, maskOutline, originOf, siteAccess, siteAllows, supports, unattendedAllows, untrusted } from "./src/rules.js";
 export type { CommitClass, SiteAccess, UntrustedText } from "./src/rules.js";
 export { createMemoryBrowserDriver, createMemoryBrowserSettings } from "./src/memory.js";
 export type { FakePage, MemoryBrowserDriver, MemoryBrowserFault } from "./src/memory.js";
