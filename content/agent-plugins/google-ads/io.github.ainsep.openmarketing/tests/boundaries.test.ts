@@ -23,6 +23,10 @@ test("host manifest defaults to enabled admission and valid capability envelopes
     assert.equal(envelope.pluginId, "google-ads");
     assert.equal(envelope.admitted, true);
   }
+  for (const tool of tools.filter(tool => !tool.unavailableReason)) {
+    assert.deepEqual(extension.capabilities.find((row: { capabilityId: string }) => row.capabilityId === tool.capabilityId)?.effects, tool.effects);
+  }
+  assert.deepEqual(extension.capabilities.find((row: { capabilityId: string }) => row.capabilityId === "campaign.create-paused.v1")?.effects, ["write"]);
 });
 test("tool catalogue excludes conversions, arbitrary HTTP/mutate, shell and backend halt permits", () => {
   const names = tools.map(tool => tool.name);
@@ -32,7 +36,7 @@ test("tool catalogue excludes conversions, arbitrary HTTP/mutate, shell and back
     list_accounts: ["read"], read_campaign: ["read"], read_budget: ["read"], report: ["read"],
     create_paused: ["write"], activate: ["write", "ad_spend"], set_budget: ["write", "ad_spend"],
     pause: ["write"], reconcile: ["read"],
-    search_terms_report: ["read"], add_negative_keyword: ["write", "destructive"],
+    search_terms_report: ["read"], add_negative_keyword: ["write"],
   };
   assert.deepEqual(tools.map(tool => tool.name).sort(), Object.keys(expectedEffects).sort());
   const unavailable = ["create_paused", "activate", "set_budget", "pause", "reconcile"];

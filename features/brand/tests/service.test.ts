@@ -13,17 +13,17 @@ function unwrap<T>(required: { result: Outcome<T> }): T {
 }
 
 describe("brand workflow", () => {
-  it("allows extraction drafts but only the scoped owner can confirm the exact current draft", async () => {
+  it("allows scoped confirmation of the exact current draft and preserves attribution", async () => {
     const repo = createMemoryBrandRepo({});
     const agent: CallContext = { ...context, principal: { kind: "agent", agentInstanceId: "extractor", runId: "run" } };
     const draft = unwrap({ result: await saveBrandDraft({ context: agent, kit, expectedRevision: 0, repo, clock }) });
     expect(draft).toMatchObject({ status: "draft", revision: 1, actor: agent.principal, at: 123, correlationId: "correlation", traceId: "trace", runId: "run" });
     const service: CallContext = { ...context, principal: { kind: "service", serviceId: "extractor" } };
     const wrongOwner: CallContext = { ...context, principal: { kind: "owner", ownerId: "other" } };
-    for (const denied of [agent, service, wrongOwner]) expect(await confirmBrandRevision({ context: denied, revision: 1, repo, clock })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    for (const denied of [service, wrongOwner]) expect(await confirmBrandRevision({ context: denied, revision: 1, repo, clock })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(unwrap({ result: await getConfirmedBrand({ context, repo }) })).toBeNull();
-    const confirmed = unwrap({ result: await confirmBrandRevision({ context, revision: 1, repo, clock }) });
-    expect(confirmed).toMatchObject({ revision: 2, status: "confirmed", actor: context.principal, kit: draft.kit });
+    const confirmed = unwrap({ result: await confirmBrandRevision({ context: agent, revision: 1, repo, clock }) });
+    expect(confirmed).toMatchObject({ revision: 2, status: "confirmed", actor: agent.principal, kit: draft.kit });
     expect(await confirmBrandRevision({ context, revision: 2, repo, clock })).toMatchObject({ ok: false, error: { code: "conflict" } });
     const nextKit = { ...kit, business: { name: "New proposal", facts: [] } };
     unwrap({ result: await saveBrandDraft({ context: agent, kit: nextKit, expectedRevision: 2, repo, clock }) });

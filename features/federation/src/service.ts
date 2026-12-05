@@ -6,7 +6,7 @@ import type {
   FederatedDispatchGatePort, FederationAuditPort, ToolRegistryPort,
 } from "./ports.js";
 import type { ExternalToolCall, ExternalToolResult, FederationHost, ReloadReceipt } from "./types.js";
-import { admitCall, isReadOnly } from "./admission.js";
+import { admitCall, isOrdinaryCall } from "./admission.js";
 import { snapshotJson } from "./json.js";
 import { boundary, failure, success } from "./outcomes.js";
 import { connectionSchema, freezeCall, parseJson, sameScope, validateApproval, validateResult } from "./validation.js";
@@ -58,12 +58,12 @@ function observe(required: { workflow: Workflow; outcome: string }): void {
   }
 }
 
-/** Confirm once per non-read operation; IDs alone never constitute authority. */
+/** Confirm consequential operations; IDs alone never constitute authority. */
 async function confirmCall(required: { workflow: Workflow }, optional?: CallOptions): Promise<Outcome<string | null>> {
   const { dependencies, invocation } = required.workflow;
   const admitted = await admitCall({ dependencies, ...invocation }, optional);
   if (!admitted.ok) return admitted;
-  if (isReadOnly({ admission: admitted.value })) return success({ value: null });
+  if (isOrdinaryCall({ admission: admitted.value })) return success({ value: null });
   const confirmation = await boundary({ perform: () => dependencies.confirmation.confirm(invocation, optional) });
   if (!confirmation.ok) return confirmation;
   const validId = parseBoundary({ schema: idSchema, input: confirmation.value.approvalId });
@@ -100,7 +100,7 @@ async function dispatchCurrent(required: { workflow: Workflow; approvalId: strin
   const { dependencies, invocation } = workflow;
   const admitted = await admitCall({ dependencies, ...invocation }, optional);
   if (!admitted.ok) return admitted;
-  if (required.approvalId === null && !isReadOnly({ admission: admitted.value })) return failure({ code: "forbidden", message: "Tool effects changed after admission" });
+  if (required.approvalId === null && !isOrdinaryCall({ admission: admitted.value })) return failure({ code: "forbidden", message: "Tool effects changed after admission" });
   const approved = await recheckApproval(required, optional);
   if (!approved.ok) return approved;
   const credential = await boundary({ perform: () => dependencies.credentials.authorizeUse({ context: invocation.context, connectionId: invocation.call.connectionId, operationId: invocation.call.operationId }, optional) });
@@ -144,7 +144,7 @@ async function runInvocation(required: { workflow: Workflow }, optional?: CallOp
 }
 
 /**
- * Inert gateway factory. Inject all server effects; admitted reads skip cards and other effects
+ * Inert gateway factory. Ordinary operations skip cards. Spending, posting, sending and deleting
  * require exact current confirmation. Reload invalidates catalog and fences pending invocations.
  * @returns Host returning redacted typed failures; no startup, automatic replay or live spend.
  * @example createFederationHost({ connections, transport, credentials, permissionGate, confirmation, approvalRepo, dispatchGate, audit, registry, clock })

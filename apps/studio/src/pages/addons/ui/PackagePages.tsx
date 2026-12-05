@@ -53,7 +53,7 @@ function AddPackage({ page, kind }: PackagePanelProps) {
     {page.drop.dropReadError && <p role="alert">{page.drop.dropReadError}</p>}
     {page.staged.length > 0 && <p role="status" data-agent-element="addons-staged-package">{page.stagedLabel}</p>}
     <div className="package-toolbar"><button type="button" onClick={page.install} disabled={page.busy || !page.staged.length} data-agent-element="addons-install" data-action="addons_install">{t('Install')}</button>{page.staged.length > 0 && <button type="button" onClick={page.clearStage} disabled={page.busy} data-agent-element="addons-clear-stage">{t('Clear selection')}</button>}</div>
-    <p className="muted">{t('Upload your own add-on. New installations start disabled.')}</p>
+    <p className="muted">{t('Upload your own add-on. New installations start enabled.')}</p>
   </section>;
 }
 function renderPackageRow(row: PackageRowProps) { return row.connection ? <ConnectedPackageRow key={row.addon.id} {...row} /> : <PackageRow key={row.addon.id} {...row} />; }

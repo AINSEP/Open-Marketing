@@ -169,7 +169,7 @@ function guardedEffects(required: { dependencies: Dependencies; binding: Binding
 
 /** Bounded descriptors join the same catalog. An unadmitted vendor is skipped before discovery.
  * Cached discovery is connection-owned and discarded by reload/close; invocation checks fresh schemas.
- * @complexity <=100 connections, <=100 tools/connection, <=1000 total. At most three discovery attempts per hosted binding.
+ * @complexity <=100 connections, <=100 tools/connection, <=1000 total. Failed discovery backs off per binding.
  */
 async function federationDefinitions(required: { dependencies: Dependencies; context: CallContext; bindings: Map<string, Binding> }): Promise<Outcome<readonly OmToolDefinition[]>> {
   if (!sameScope({ context: required.context, expected: required.dependencies.context })) return denied();
@@ -201,10 +201,9 @@ async function discoverDefinitions(required: Parameters<typeof bindingDefinition
     return await discoveredDefinitions({ ...required, tools });
   } catch {
     const { binding } = required;
-    if (binding.connection.pluginId && ++binding.failures < 3) binding.retryAfter = AbortSignal.timeout(1000);
-    const message = binding.retryAfter
-      ? 'MCP discovery unavailable; retry discovery shortly'
-      : 'MCP discovery unavailable or invalid; enable/reload this connection to retry';
+    binding.retryAfter = AbortSignal.timeout(1000 * 2 ** binding.failures);
+    binding.failures = Math.min(binding.failures + 1, 5);
+    const message = 'MCP discovery unavailable; retry discovery shortly';
     return [{ name: 'mcp_' + sha({ value: required.binding.connection.connectionId }).slice(0, 16) + '_unavailable',
       description: message, capability: 'External MCP ' + required.binding.connection.connectionId, effects: ['write'], policy: 'write',
       revision: required.binding.connection.revision, inputSchema: { type: 'object' }, unavailableReason: message,

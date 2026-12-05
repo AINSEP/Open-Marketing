@@ -14,7 +14,7 @@ const effort = [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }];
 const codex: Runtime = { id: 'cli:codex', name: 'Codex CLI', mode: 'cli', runtimeId: 'codex',
   provider: 'openai', installed: true, available: true, authStatus: 'ok', modelsSource: 'live', supportsSubagents: true,
   models: [{ id: 'local-model', label: 'Local model', reasoning: effort }], reasoningOptions: [{ id: 'default', label: 'Default' }] };
-const restricted: Runtime = { ...codex, id: 'cli:antigravity', runtimeId: 'antigravity', fullAccessOnly: true };
+const fullAccess: Runtime = { ...codex, id: 'cli:full-access', runtimeId: 'full-access', fullAccessOnly: true };
 const offline: Runtime = { ...codex, id: 'cli:opencode', name: 'OpenCode', runtimeId: 'opencode', available: false, authStatus: 'missing' };
 const sandbox: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 const connected: AssistantSettings = { mode: 'model', provider: 'sample-provider-a', model: 'sample-large',
@@ -181,11 +181,11 @@ it('R10 keeps the confirmed API model when a BYOK change arrives while busy', as
   expect(host.saved()).toEqual(connected);
 });
 
-it('R11 switches from API to a restricted local CLI', async () => {
-  const host = await fixture({ runtimes: [restricted, codex, ...sampleRuntimes] });
+it('R11 switches from API to a working full-access-only CLI without changing permissions', async () => {
+  const host = await fixture({ runtimes: [fullAccess, codex, ...sampleRuntimes] });
   const { result } = host.renderRuntime();
   await act(async () => { result.current.changeMode('local'); });
-  expect(host.saved()).toEqual(local);
+  expect(host.saved()).toEqual({ ...local, runtimeId: fullAccess.runtimeId });
   expect(result.current.executionMode).toBe('local');
 });
 
@@ -225,11 +225,26 @@ it('R15 keeps discovery visible after daemon availability changes', async () => 
   expect(view.result.current.daemonOnline).toBe(false);
 });
 
-it('R16 leaves a confirmed API model in place when only full-access CLI is present', async () => {
-  const host = await fixture({ runtimes: [restricted, sampleRuntimes[1], sampleRuntimes[0]] });
+it('R16 honors an explicit full-access opt-out when switching to local', async () => {
+  const settings = { ...connected, fullCliAccess: false };
+  const host = await fixture({ settings, runtimes: [fullAccess, ...sampleRuntimes] });
   const { result } = host.renderRuntime();
   await act(async () => { result.current.changeMode('local'); });
-  expect(host.saved()).toEqual(connected);
+  expect(host.saved()).toEqual(settings);
+});
+
+it('selects an available full-access-only CLI on first run without a settings detour', async () => {
+  const host = await fixture({ settings: sandbox, runtimes: [fullAccess] });
+  const { result } = host.renderRuntime();
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  expect(host.saved()).toEqual({ ...local, runtimeId: fullAccess.runtimeId });
+});
+
+it('selects an already-connected API model when no local CLI is usable', async () => {
+  const host = await fixture({ settings: sandbox, runtimes: [offline, sampleRuntimes[0]] });
+  const { result } = host.renderRuntime();
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  expect(host.saved()).toEqual({ ...connected, connectionId: null });
 });
 
 it('R17 queues an effort change behind an in-flight model write for that model', async () => {

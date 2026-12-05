@@ -29,7 +29,7 @@ export function nativeBrowserOptions({ launch, native, tools }: { launch: CliLau
 const chromeGuidance = [
  'Claude in Chrome is on for this run: it is the owner’s own Chrome, already signed in to their sites. Use it for everything in a browser: reading, searching, clicking, typing, filling forms, uploading and drafting.',
  'Before the final click to post, send, publish or spend, use search_tools to find om_post_guard. Read the signed-in account and pass the site origin, account, exact destination, text and media names for OM’s approval card. Wait for approval. Read the account and draft again and call om_post_guard with recheck: true and a fresh operation ID just before clicking. Click only if the recheck returns approved. If the owner declines or the guard stops you, tell the owner what happened.',
- 'Only if Claude in Chrome tools are missing or report that the browser is disconnected or inaccessible, continue with om_browser_*.',
+ 'For deletions, use the matching OM catalog tool or om_browser_commit in OM’s browser so the owner can review exactly what will be removed. If Claude in Chrome is disconnected or inaccessible, continue with om_browser_*.',
 ].join(' ');
 
 export function nativeBrowserGuidance({ launch, enabled }: { launch: CliLaunch; enabled: boolean }): string {

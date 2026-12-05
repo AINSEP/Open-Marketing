@@ -749,7 +749,7 @@ function createModelUpstream(required: { fetch: typeof fetch }): ModelUpstream {
    return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } };
 }
 
-/** Boot defaults to read-only; an explicit paused-write flag opens only campaign creation.
+/** Local boot allows scoped writes and paused campaign creation without a feature flag.
  * Missing host effects leave vendor definitions absent, without constructing services. */
 function bindBootPluginBackends(required: { io: ServerBootIo; addons: ReturnType<typeof bindBootAddons>; services: OwnerServices & OmFeatureServices;
     policyForTransaction: NonNullable<Parameters<typeof bindAgentPluginBackends>[0]['policyForTransaction']>;

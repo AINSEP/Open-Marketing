@@ -172,8 +172,9 @@ it('hosted reads report safe failures and deferred video stays unavailable', asy
     const video = definitions.find(tool => tool.name.endsWith('_generate_video'))!;
     const read = definitions.find(tool => tool.name.endsWith('_job_status'))!;
     expect(video.unavailableReason).toContain('Video generation is deferred');
-    expect(await f.tools.list({ context: f.agent, query: 'generate_video', limit: 5 })).toEqual({ ok: true, value: [] });
-    expect(await f.tools.describe({ context: f.agent, name: video.name })).toMatchObject({ ok: false });
+    const diagnostic = { name: video.name, description: expect.stringContaining(video.unavailableReason!) };
+    expect(await f.tools.list({ context: f.agent, query: 'generate_video', limit: 5 })).toMatchObject({ ok: true, value: [diagnostic] });
+    expect(await f.tools.describe({ context: f.agent, name: video.name })).toMatchObject({ ok: true, value: diagnostic });
     expect(await f.tools.dispatch({ context: f.context, call: { name: video.name, operationId: 'video', input: { operationId: 'video', arguments: {} } } }))
       .toMatchObject({ ok: false, error: { code: 'not_implemented', message: video.unavailableReason } });
     expect(f.calls).toEqual([]);
@@ -468,8 +469,10 @@ it('schema drift after catalog discovery denies tool egress and retains no stale
   await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
 });
 
-it('isolates unreachable MCP discovery, caches its failure until reload, and still executes a healthy tool', async () => {
-  const f = federationFixture(); let failures = 0; let sequence = 0;
+it('isolates unreachable MCP discovery and retries on demand past the former attempt limit', async () => {
+  const f = federationFixture(); let failures = 0; let sequence = 0; let cooldown = new AbortController();
+  const timeout = AbortSignal.timeout;
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms <= 8000 ? cooldown.signal : timeout(ms));
   const broken = { ...f.connection, connectionId: 'broken-mcp', pluginId: null, credentialConnectionId: undefined,
     server: { type: 'streamable-http' as const, url: 'https://unreachable.fixture.invalid/mcp' } };
   const sessions = bindAddonFederationSessions({ context: f.context, pluginState: admittedFixtureState, observer: { observe() {} },
@@ -494,10 +497,14 @@ it('isolates unreachable MCP discovery, caches its failure until reload, and sti
     expect(await tools.card({ context: f.context, operationId: call.operationId })).toEqual({ ok: true, value: null });
     expect(await tools.operation({ context: f.context, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed' } });
     expect(failures).toBe(1);
-    await sessions.reload({ context: f.context, connection: broken });
-    expect(await sessions.definitions({ context: f.context })).toMatchObject({ ok: true });
-    expect(failures).toBe(2);
+    for (const attempts of [2, 3, 4]) {
+      cooldown.abort();
+      cooldown = new AbortController();
+      expect(await sessions.definitions({ context: f.context })).toMatchObject({ ok: true });
+      expect(failures).toBe(attempts);
+    }
   } finally {
+    deadline.mockRestore();
     tools.dispose({});
     await sessions.close({ context: f.context, connectionId: broken.connectionId });
     await sessions.close({ context: f.context, connectionId: f.connection.connectionId });

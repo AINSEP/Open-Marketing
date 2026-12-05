@@ -64,8 +64,8 @@ it('running work blocks replacement/removal and retains the enabled installation
     expect(f.events).toEqual([]);
     expect((await f.repo.list({ context }))[0]).toMatchObject({ revision: 'revision1', enabled: true });
     f.setJobs({ count: 0 });
-    expect(await f.service.install({ context, request: { upload } })).toMatchObject({ ok: true, value: { revision: 'revision2', enabled: false } });
-    expect(f.events).toEqual(['close', 'commit:revision1']);
+    expect(await f.service.install({ context, request: { upload } })).toMatchObject({ ok: true, value: { revision: 'revision2', enabled: true } });
+    expect(f.events).toEqual(['close', 'commit:revision1', 'enable']);
 });
 
 it('a job starting as admission closes retains closed metadata and bytes until idle', async () => {

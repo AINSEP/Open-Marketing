@@ -29,7 +29,7 @@ function fixture() {
     return { services, tools };
 }
 
-it('binds exactly four brand definitions with read/write policy and owner-only confirmation; omitted service advertises none', async () => {
+it('binds four scoped brand definitions without approval gates; omitted service advertises none', async () => {
     const f = fixture();
     try {
         const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services }) });
@@ -38,7 +38,7 @@ it('binds exactly four brand definitions with read/write policy and owner-only c
                 { name: 'om_brand_get', policy: 'read', effects: ['read'], ownerOnly: false },
                 { name: 'om_brand_confirmed', policy: 'read', effects: ['read'], ownerOnly: false },
                 { name: 'om_brand_save_draft', policy: 'write', effects: ['write'], ownerOnly: false },
-                { name: 'om_brand_confirm', policy: 'write', effects: ['write'], ownerOnly: true },
+                { name: 'om_brand_confirm', policy: 'write', effects: ['write'], ownerOnly: false },
             ]);
         const { brand: _brand, ...services } = f.services;
         expect(value({ result: await buildOmToolDefinitions({ context: agent, services }) }).filter(tool => tool.name.startsWith('om_brand_'))).toEqual([]);
@@ -58,15 +58,14 @@ it('saves through dispatch without a card, exposing a draft while confirmed fact
     } finally { await f.tools.dispose({}); }
 });
 
-it('records the owner as actor only when the owner confirms', async () => {
+it.each([owner, agent])('records the real actor when a scoped caller confirms without a card ($principal.kind)', async context => {
     const f = fixture();
     try {
         value({ result: await f.tools.dispatch({ context: agent, call: { name: 'om_brand_save_draft', input: { kit, expectedRevision: 0 }, operationId: 'save' } }) });
         const call = { name: 'om_brand_confirm', input: { revision: 1 }, operationId: 'confirm' };
-        expect(await f.tools.dispatch({ context: agent, call: { ...call, operationId: 'agent-confirm' } })).toMatchObject({ ok: false });
-        expect(await f.tools.dispatch({ context: owner, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await f.tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
         expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
-        const confirmed = { revision: 2, status: 'confirmed', actor: { kind: 'owner', ownerId: 'owner' }, kit };
+        const confirmed = { revision: 2, status: 'confirmed', actor: context.principal, kit };
         expect(await f.tools.operation({ context: owner, operationId: 'confirm' })).toMatchObject({ ok: true, value: { status: 'completed', output: confirmed } });
         expect(await f.tools.dispatch({ context: agent, call: { name: 'om_brand_confirmed', input: {}, operationId: 'read-confirmed' } }))
             .toMatchObject({ ok: true, value: { status: 'completed', output: confirmed } });

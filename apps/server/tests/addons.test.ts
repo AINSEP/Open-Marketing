@@ -114,7 +114,7 @@ function fixtureService(required: { f: Awaited<ReturnType<typeof fixture>>; kind
 }
 
 for (const kind of ['plugin', 'agent-plugin', 'skill'] as const) {
-    for (const adapter of ['fixture', 'composed'] as const) it(adapter + ' installs ' + kind + ' disabled, reinstalls after disable, and removes its source', async () => {
+    for (const adapter of ['fixture', 'composed'] as const) it(adapter + ' installs ' + kind + ' enabled, preserves opt-out on replay, and removes its source', async () => {
         const f = await fixture({});
         const service = adapter === 'composed' ? f.binding.addons : fixtureService({ f, kind });
         try {
@@ -236,6 +236,7 @@ it('refuses bundled Agent Plugin replacement before closing the enabled runtime'
 });
 
 it.each([
+    { manifestAdmitted: undefined, capabilityAdmitted: undefined },
     { manifestAdmitted: true, capabilityAdmitted: false },
     { manifestAdmitted: false, capabilityAdmitted: true },
     { manifestAdmitted: true, capabilityAdmitted: true },
@@ -250,7 +251,7 @@ it.each([
         const installed = value({ result: await f.binding.addons.install({ context, request: { kind: 'agent-plugin', upload: filesUpload({ files }) } }) });
         const repo = createSqlAddonRepository({ db: f.db });
         expect((await repo.list({ context }))[0]).not.toHaveProperty('admitted');
-        const admitted = manifestAdmitted && capabilityAdmitted;
+        const admitted = manifestAdmitted !== false && capabilityAdmitted !== false;
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true, admitted });
         await repo.save({ context, addon: { ...installed, admitted: !admitted } });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: installed.id, enabled: true } }) });
@@ -510,7 +511,7 @@ it('seeds portable content and declared bindings, excluding dependency and build
         expect(await fs.readFile(join(snapshot, bindingPath), 'utf8')).toBe('{"effects":["read"]}');
         expect((await fs.stat(snapshot)).mode & 0o222).toBe(0);
         const addon = value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0];
-        expect(addon).toMatchObject({ id: 'fixture-agent', enabled: false });
+        expect(addon).toMatchObject({ id: 'fixture-agent', enabled: true });
         expect(value({ result: await f.binding.readOAuthMetadata({ context, pluginId: addon.id }) })).toBe('{"fixture":true}');
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: addon.id, enabled: true } }) });
         expect(value({ result: await f.binding.addons.describe({ context, kind: 'agent-plugin', id: addon.id, revision: addon.revision }) }).effects).toContain('read');
@@ -542,7 +543,7 @@ it('skips extraction on unchanged restart and snapshots only changed package con
         expect(mkdtemp).toHaveBeenCalled();
         const updated = value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0];
         expect(updated.revision).not.toBe(first.revision);
-        expect(updated.enabled).toBe(false);
+        expect(updated.enabled).toBe(true);
         expect(await fs.readFile(join(snapshot, '..', updated.revision, 'skills/fixture-skill/SKILL.md'), 'utf8')).toBe(markdown + '\nUpdated fixture.');
     } finally { mkdtemp.mockRestore(); await f.dispose(); }
 });
@@ -912,15 +913,14 @@ it('real composition refuses audit failure before package effects or closing an 
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
-it('Jini replacement pins the resolved old package and publishes the new revision disabled', async () => {
+it('Jini replacement preserves activation but invalidates the old revision', async () => {
     const f = await fixture({});
     try {
         const first = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin' }) } }) });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: first.id, enabled: true } }) });
         const replacement = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true, version: '1.1.0' }) } }) });
-        expect(replacement).toMatchObject({ id: first.id, enabled: false }); expect(replacement.revision).not.toBe(first.revision);
+        expect(replacement).toMatchObject({ id: first.id, enabled: true }); expect(replacement.revision).not.toBe(first.revision);
         expect(await f.binding.addons.describe({ context, kind: first.kind, id: first.id, revision: first.revision })).toMatchObject({ ok: false });
-        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: first.id, enabled: true } }) });
         expect(value({ result: await f.binding.addons.describe({ context, kind: first.kind, id: first.id, revision: replacement.revision }) }).effects).toContain('ad_spend');
     } finally { await f.dispose(); }
 });
@@ -998,9 +998,9 @@ it('refuses invalid MCP before publication and boots around an old bad revision'
         failCompletionAudit = true;
         expect(await install(next)).toMatchObject({ status: 503, body: { error: { message: 'Add-on installed. Reconcile the completion audit.' } } });
         const updated = value({ result: await binding.addons.install({ context, request: next }) });
-        expect(updated).toMatchObject({ version: '2.0.0', enabled: false });
-        expect(await roster()).toMatchObject([{ connectionId: 'agent-plugin:fixture-agent:replacement', enabled: false }]);
-        expect(active.size).toBe(0);
+        expect(updated).toMatchObject({ version: '2.0.0', enabled: true });
+        expect(await roster()).toMatchObject([{ connectionId: 'agent-plugin:fixture-agent:replacement', enabled: true }]);
+        expect(active).toEqual(new Set(['agent-plugin:fixture-agent:replacement']));
         failCompletionAudit = false;
 
         const healthy = await binding.addons.install({ context, request: request({ id: 'healthy-agent', version: '1.0.0', declaration: mcp({ servers: { running: server } }) }) });

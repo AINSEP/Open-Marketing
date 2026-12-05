@@ -18,14 +18,14 @@ export const brandKitSchema = z.strictObject({
   assetIds: z.array(idSchema).max(50),
   prohibitedClaims: texts,
 }).refine(kit => new TextEncoder().encode(JSON.stringify(kit)).length <= 128 * 1024, "Kit exceeds 128 KiB");
-/** Immutable scoped evidence; confirmed records require a matching owner actor.
+/** Immutable scoped evidence; confirmed records retain the authenticated actor.
  * Parsing validates shape only: trusted contexts and an exact current draft are still required.
  */
 export const brandRevisionSchema = z.strictObject({
   scope: scopeSchema, revision: revisionNumberSchema, status: z.enum(["draft", "confirmed"]),
   kit: brandKitSchema, actor: principalSchema, at: epochSchema,
   correlationId: idSchema, traceId: idSchema, runId: idSchema.optional(),
-}).refine(value => value.status !== "confirmed" || (value.actor.kind === "owner" && value.actor.ownerId === value.scope.ownerId), "Confirmation requires the scoped owner");
+}).refine(value => value.status !== "confirmed" || canConfirmBrand({ principal: value.actor, scope: value.scope }), "Confirmation requires a scoped owner or agent");
 export type BrandKit = z.infer<typeof brandKitSchema>;
 export type BrandRevision = z.infer<typeof brandRevisionSchema>;
 export const readSchema = z.strictObject({ context: callContextSchema, revision: revisionNumberSchema.optional() });
@@ -33,6 +33,11 @@ export const contextSchema = z.strictObject({ context: callContextSchema });
 export const draftSchema = z.strictObject({ context: callContextSchema, kit: brandKitSchema, expectedRevision: expectedRevisionSchema });
 export const confirmSchema = z.strictObject({ context: callContextSchema, revision: expectedRevisionSchema.min(1) });
 export const appendSchema = z.strictObject({ context: callContextSchema, expectedRevision: expectedRevisionSchema, revision: brandRevisionSchema });
+
+/** An agent revision is attributed to its run, never to the owner. */
+export function canConfirmBrand({ principal, scope }: Pick<CallContext, "principal" | "scope">): boolean {
+  return principal.kind === "agent" || (principal.kind === "owner" && principal.ownerId === scope.ownerId);
+}
 
 /** Stable boundary failures omit storage details and never invite blind retries. */
 export function brandFailure<T>(required: { code: AppError["code"]; message: string }): Outcome<T> {
@@ -59,7 +64,7 @@ export function checkBrandAppend(required: { input: z.infer<typeof appendSchema>
   const identity = checkRevisionContext({ context, revision });
   if (!identity.ok) return identity;
   if (revision.status === "draft") return { ok: true, value: revision };
-  if (context.principal.kind !== "owner" || context.principal.ownerId !== context.scope.ownerId) return brandFailure({ code: "forbidden", message: "Owner confirmation required" });
+  if (!canConfirmBrand(context)) return brandFailure({ code: "forbidden", message: "Confirmation requires a scoped owner or agent" });
   if (required.current?.status !== "draft" || JSON.stringify(required.current.kit) !== JSON.stringify(revision.kit)) return brandFailure({ code: "conflict", message: "Confirm the exact current draft" });
   return { ok: true, value: revision };
 }

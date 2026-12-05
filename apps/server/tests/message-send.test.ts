@@ -31,7 +31,7 @@ function value<T>(required: { result: Outcome<T> }): T {
 }
 
 /** The fake module exercises authority without vendor codecs; storage/policy are the real adapters. */
-async function fixture(required: { consent?: boolean; mode?: 'production' | 'read_only'; amount?: number; outcome?: 'accepted' | 'refused' | 'unknown' } = {}) {
+async function fixture(required: { consent?: boolean; mode?: 'production' | 'read_only' | 'paused_campaigns'; amount?: number; outcome?: 'accepted' | 'refused' | 'unknown' } = {}) {
     const native = new Database(':memory:');
     native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
@@ -98,6 +98,17 @@ it('shows recipient, exact message and USD maximum on an owner-only Allow/Cancel
         expect(card.allowedChoices).toEqual(['allow', 'cancel']);
         expect(card.arguments).toEqual({ tool: 'om_message_send', input: request });
         expect(f.sendMessage).not.toHaveBeenCalled(); expect(f.reserve).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+it('uses the same exact approval and paid-send reservation on the local host', async () => {
+    const f = await fixture({ mode: 'paused_campaigns' });
+    try {
+        const { cardId, operationId, argumentsDigest } = await f.card();
+        expect(f.sendMessage).not.toHaveBeenCalled();
+        expect(await f.tools.answer({ context, approver, response: { cardId, operationId, argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+        expect(await f.tools.operation({ context, operationId })).toMatchObject({ value: { status: 'completed', output: { status: 'accepted' } } });
+        expect(f.reserve).toHaveBeenCalledOnce();
+        expect(f.execute).toHaveBeenCalledOnce();
     } finally { await f.close(); }
 });
 it('rechecks STOP suppression appended after the card and refuses without calling the plugin or reserving', async () => {

@@ -25,7 +25,7 @@ type NegativeInput = z.infer<typeof negativeKeywordInputSchema>;
 type NegativeReceipt = z.infer<typeof negativeKeywordReceiptSchema>;
 type NegativeCall = { binding: AccountBinding; transport: GoogleTransportPort; context: CallContext; operationId: string; input: unknown };
 
-/** Under the host's exact card/outbox/halt barrier: verify Search membership, look up
+/** Under the host's outbox and halt barrier: verify Search membership, look up
  * this exact negative, then send at most one create. Never retries or reads back a create.
  * @returns Typed pre-send/Google failures, an existing criterion, or created/unknown receipt.
  * @example addNegativeKeyword({ binding, transport, context, operationId, input: { target: { scope: "ad_group", campaignId: "201", adGroupId: "301" }, text: "free jobs" } })

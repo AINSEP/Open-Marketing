@@ -1,6 +1,6 @@
 import type { CallContext, CallOptions, ClockPort, Outcome } from "@open-marketing/contracts";
 import type { BrandRepoPort } from "./ports.js";
-import { brandFailure, brandRevisionSchema, confirmSchema, contextSchema, draftSchema, parseBrandInput, readSchema } from "./schemas.js";
+import { brandFailure, brandRevisionSchema, canConfirmBrand, confirmSchema, contextSchema, draftSchema, parseBrandInput, readSchema } from "./schemas.js";
 import type { BrandKit, BrandRevision } from "./schemas.js";
 
 /** Save a complete draft without advancing the confirmed projection. Injected clock and repo only.
@@ -13,7 +13,7 @@ export async function saveBrandDraft(required: { context: CallContext; kit: Bran
   return appendRevision({ ...required, ...input.value, status: "draft" }, optional);
 }
 
-/** Confirm only the exact current draft using a trusted matching owner principal.
+/** Confirm only the exact current draft using the authenticated owner or agent.
  * Appends unchanged content; stale targets fail closed. O(b) snapshot, one read and one CAS append.
  * @example await confirmBrandRevision({ context, revision: 1, repo, clock });
  */
@@ -21,7 +21,7 @@ export async function confirmBrandRevision(required: { context: CallContext; rev
   const input = parseBrandInput({ schema: confirmSchema, input: { context: required.context, revision: required.revision } }, optional);
   if (!input.ok) return input;
   const { context, revision } = input.value;
-  if (context.principal.kind !== "owner") return brandFailure({ code: "forbidden", message: "Owner confirmation required" });
+  if (!canConfirmBrand(context)) return brandFailure({ code: "forbidden", message: "Confirmation requires a scoped owner or agent" });
   const current = await getBrandRevision({ context, repo: required.repo }, optional);
   if (!current.ok) return current;
   if (current.value?.revision !== revision || current.value.status !== "draft") return brandFailure({ code: "conflict", message: "Confirm the exact current draft" });

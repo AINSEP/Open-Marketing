@@ -5,7 +5,7 @@ description: Inspect WhatsApp assets and send one approved template through the 
 
 Use get_account_status, list_senders and list_templates through OM. Page at most 100 rows with returned cursors; missing asset facts remain unknown. Send one approved template via `om_message_send` (`om tools call om_message_send --input-file message.json`), using `message: { template: { name, language, bodyParameters } }`. The exact card shows recipient, template + variables and maximum USD cost; only Allow/Cancel applies. Never bypass the host with vendor HTTP/MCP.
 
-Production remains read_only and current primary numeric rates are unavailable: sending refuses before reservation. When enabled with verified rates, the plugin reads USD account currency and exact template approval/category before authority. Quote = Meta list-rate upper bound, ceiling-rounded to USD cents; no discount or free window is assumed. Meta revises rates quarterly; the local evidence date is auditable but does not automatically expire.
+The local host can request an exact send card. The WhatsApp plugin still refuses before reservation when no verified numeric rate matches. The plugin checks USD account currency and exact template approval/category before authority. Quote = Meta list-rate upper bound, ceiling-rounded to USD cents; no discount or free window is assumed. Meta revises rates quarterly; the local evidence date is auditable but does not automatically expire.
 
 Free-form is refused because OM cannot prove the 24-hour service window. No broadcasts, scheduling, media/button/header/named parameters or template creation. Never disguise a MARKETING template as transactional intent: host-to-plugin intent enforcement is still deferred.
 
@@ -54,7 +54,7 @@ This guidance is advisory; use only tools listed in the OM catalog; any launch, 
   another message; avoid a universal broadcast cadence.
 - Check current WhatsApp docs for pricing and availability. Do not infer that
   an open service window or an approved template gives OM free-send authority;
-  unknown pricing and read-only production mode still mean unavailable.
+  unknown pricing still means unavailable.
 
 ### Measurement pitfalls
 

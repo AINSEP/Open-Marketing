@@ -31,10 +31,11 @@ const effects: Record<ToolName, EffectCategory[]> = {
 /** Fixed declarations and parser share closed Zod inputs; effects confer no authority. */
 const defined = definePluginTools({ tools: [...Object.entries(toolInputSchemas).map(([name, inputSchema]) => ({
   name, description: descriptions[name as ToolName], inputSchema, effects: effects[name as ToolName],
-  ...(["create_paused", "activate", "set_budget", "pause", "reconcile"].includes(name) ? { unavailableReason } : {}),
+  ...(effects[name as ToolName].every(effect => effect === "read") && name !== "reconcile"
+    ? { capabilityId: "google-ads.reporting.v1" } : { unavailableReason }),
 })),
-{ name: "search_terms_report", description: "Read a campaign's top 50 reported search terms by served cost over at most 31 account-local days. Google omits some low-volume terms, so this report never represents total waste.", inputSchema: searchTermsInputSchema, effects: ["read"] },
-{ name: "add_negative_keyword", description: "Add one EXACT negative keyword to a Search campaign or its ad group under a fresh exact Allow/Cancel card. Existing matches do not mutate; unknown outcomes require owner review before a separately approved precheck. Text: 1–80 characters, at most 10 words; quotes, backslash and Google operator characters are rejected.", inputSchema: negativeKeywordInputSchema, effects: ["write", "destructive"] },
+{ name: "search_terms_report", description: "Read a campaign's top 50 reported search terms by served cost over at most 31 account-local days. Google omits some low-volume terms, so this report never represents total waste.", inputSchema: searchTermsInputSchema, effects: ["read"], capabilityId: "search.terms.report.v1" },
+{ name: "add_negative_keyword", description: "Add one EXACT negative keyword to a Search campaign or its ad group. Existing matches do not mutate; reconcile unknown outcomes before making a new request. Text: 1–80 characters, at most 10 words; quotes, backslash and Google operator characters are rejected.", inputSchema: negativeKeywordInputSchema, effects: ["write"], capabilityId: "add.negative.keyword.v1" },
 ] });
 export const tools: PluginTool[] = defined.tools;
 export const parseTool: (required: { name: string; input: unknown }) => Outcome<unknown> = defined.parseTool;
@@ -72,7 +73,7 @@ async function invokeTool({ dependencies, call }: { dependencies: PluginCapabili
     mode: "read_only", schemaFingerprint: digest({ value: tool.inputSchema }) }, optional);
   if (!binding.ok) return binding;
   const extra = extraTools[call.name];
-  // Extra writes rely on host mode gating; this read_only binding gates only legacy tools.
+  // The host governs extra writes; the legacy adapter remains read-only.
   if (extra) return extra({ binding: binding.value, transport, clock: dependencies.clock, context: serviceContext, operationId: operationId.value, input: parsed.value });
   const adapter = createGooglePlugin({ binding: binding.value, transport, clock: dependencies.clock,
     journal: { claim: unavailable, append: unavailable, get: unavailable, findCampaign: unavailable },

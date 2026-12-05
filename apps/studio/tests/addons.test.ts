@@ -70,11 +70,11 @@ for (const adapter of ['sample', 'http'] as const) {
       if (adapter === 'http') expect(calls[1]).toMatchObject({ path: '/api/tools/call', init: { method: 'POST', body: expect.stringContaining('"name":"om_mail_provider_set"') } });
       expect(host.pending()).toBe(0);
     });
-    it('installs disabled, filters kind, toggles, and removes with stale actions rejected', async () => {
+    it('installs enabled, filters kind, toggles, and removes with stale actions rejected', async () => {
       const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
       const api = adapter === 'sample' ? sample : createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: transport({ api: sample, calls: [] }) });
       const installed = await installFixture({ api: api, input: upload });
-      expect(installed).toMatchObject({ ok: true, value: { kind: 'plugin', enabled: false } });
+      expect(installed).toMatchObject({ ok: true, value: { kind: 'plugin', enabled: true } });
       if (!installed.ok) throw new Error('Missing fixture package');
       const id = installed.value.id;
       expect(await api.addons!.list({ query: { kind: 'skill', limit: 100 } })).toEqual({ ok: true, value: { items: [], cursor: null } });

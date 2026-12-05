@@ -52,8 +52,9 @@ async function readSelection(required: { context: CallContext; unit: UnitOfWork 
 
 /** One bounded connection-summary query; multiple connections are deliberately unbound. */
 async function singleConnection(required: { context: CallContext; unit: UnitOfWork; pluginId: string }): Promise<Outcome<string | null>> {
+    const context = { ...required.context, principal: { kind: 'service' as const, serviceId: 'om-mail-provider-reader' } };
     return required.unit.transaction({ work: async ({ session }) => {
-        const result = await listCredentialConnections({ context: required.context, db: session,
+        const result = await listCredentialConnections({ context, db: session,
             query: { pluginId: required.pluginId, status: 'connected', limit: 2 } });
         if (!result.ok) return result;
         return { ok: true, value: result.value.items.length === 1 ? result.value.items[0]!.connectionId : null };
@@ -98,7 +99,7 @@ export async function readMailProviderSummary(required: ProviderReaders & { cont
  * @complexity One installed-state read and bounded connection query, at most two scoped upserts.
  */
 export async function putMailProviderSettings(required: ProviderReaders & { context: CallContext } & MailProviderSelection): Promise<Outcome<MailProviderSelection>> {
-    if (!isScopedOwner(required)) return alertFailure({ code: 'forbidden', message: 'Mail provider settings require the scoped owner' });
+    if (!isScopedOwner(required) && required.context.principal.kind !== 'agent') return alertFailure({ code: 'forbidden', message: 'Mail provider settings require a scoped owner or agent' });
     const parsed = parseBoundary({ schema: mailProviderSelectionSchema, input: { selected: required.selected, alertFrom: required.alertFrom } });
     if (!parsed.ok) return parsed;
     try {

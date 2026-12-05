@@ -4,7 +4,7 @@ import { descriptor, harness } from "../fixtures/domain.js";
 import type { TransportFixture } from "./port-suites.js";
 
 type System = Awaited<ReturnType<typeof harness>>;
-async function admissionCase(required: { create: () => Promise<TransportFixture>; effects?: readonly ("read" | "write")[]; assert: (required: { system: System; outboundCount: () => number }) => Promise<void> }): Promise<void> {
+async function admissionCase(required: { create: () => Promise<TransportFixture>; effects?: readonly ("read" | "write" | "send")[]; assert: (required: { system: System; outboundCount: () => number }) => Promise<void> }): Promise<void> {
   const fixture = await required.create();
   let count = 0;
   const transport: McpTransportPort = { invoke: async (input, options) => { count += 1; return fixture.port.invoke(input, options); }, dispose: input => fixture.port.dispose(input) };
@@ -17,8 +17,8 @@ async function admissionCase(required: { create: () => Promise<TransportFixture>
 /** The SAME admission suite runs with memory and the real local HTTP/stdio transport adapters. */
 export function FederationAdmissionSuite(required: { name: string; create: () => Promise<TransportFixture> }): void {
   describe(`Federation admission (${required.name})`, () => {
-    it("runs admitted reads without a card and audits the authoritative result", async () => {
-      await admissionCase({ create: required.create, assert: async ({ system, outboundCount }) => {
+    it.each(["read", "write"] as const)("runs admitted %s without a card and audits the result", async effect => {
+      await admissionCase({ create: required.create, effects: [effect], assert: async ({ system, outboundCount }) => {
         const result = await system.host.invoke(system.invocation);
         expect(result.ok).toBe(true);
         expect(outboundCount()).toBe(1);
@@ -29,8 +29,8 @@ export function FederationAdmissionSuite(required: { name: string; create: () =>
         ]);
       } });
     });
-    it("sends exactly the arguments displayed on the immutable write card", async () => {
-      await admissionCase({ create: required.create, effects: ["write"], assert: async ({ system, outboundCount }) => {
+    it("sends exactly the arguments displayed on the immutable send card", async () => {
+      await admissionCase({ create: required.create, effects: ["send"], assert: async ({ system, outboundCount }) => {
         const result = await system.host.invoke(system.invocation);
         expect(result.ok).toBe(true);
         expect(outboundCount()).toBe(1);
@@ -55,12 +55,12 @@ export function FederationAdmissionSuite(required: { name: string; create: () =>
       } });
     });
     it("denies schema drift after confirmation", async () => {
-      await admissionCase({ create: required.create, effects: ["write"], assert: async ({ system, outboundCount }) => {
+      await admissionCase({ create: required.create, effects: ["send"], assert: async ({ system, outboundCount }) => {
         const confirm = system.dependencies.confirmation.confirm;
         system.dependencies.confirmation.confirm = async (input, options) => {
           const result = await confirm(input, options);
           await system.dependencies.registry.unregister({ name: system.tool.name });
-          const next = descriptor({ effects: ["write"], inputSchema: { type: "object", additionalProperties: true } });
+          const next = descriptor({ effects: ["send"], inputSchema: { type: "object", additionalProperties: true } });
           await system.dependencies.registry.register({ descriptor: next });
           return result;
         };
@@ -69,7 +69,7 @@ export function FederationAdmissionSuite(required: { name: string; create: () =>
       } });
     });
     it("denies approval revocation after confirmation", async () => {
-      await admissionCase({ create: required.create, effects: ["write"], assert: async ({ system, outboundCount }) => {
+      await admissionCase({ create: required.create, effects: ["send"], assert: async ({ system, outboundCount }) => {
         const confirm = system.dependencies.confirmation.confirm;
         system.dependencies.confirmation.confirm = async (input, options) => {
           const result = await confirm(input, options);
@@ -81,7 +81,7 @@ export function FederationAdmissionSuite(required: { name: string; create: () =>
       } });
     });
     it("denies credential revocation after confirmation", async () => {
-      await admissionCase({ create: required.create, effects: ["write"], assert: async ({ system, outboundCount }) => {
+      await admissionCase({ create: required.create, effects: ["send"], assert: async ({ system, outboundCount }) => {
         const confirm = system.dependencies.confirmation.confirm;
         system.dependencies.confirmation.confirm = async (input, options) => {
           const result = await confirm(input, options);
@@ -93,7 +93,7 @@ export function FederationAdmissionSuite(required: { name: string; create: () =>
       } });
     });
     it("reload invalidates admission and fences pending confirmations", async () => {
-      await admissionCase({ create: required.create, effects: ["write"], assert: async ({ system, outboundCount }) => {
+      await admissionCase({ create: required.create, effects: ["send"], assert: async ({ system, outboundCount }) => {
         const confirm = system.dependencies.confirmation.confirm;
         system.dependencies.confirmation.confirm = async (input, options) => {
           const result = await confirm(input, options);

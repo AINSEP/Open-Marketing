@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useChatPaneRuntimeInventory } from '@jini-ai/chat/react/chat-pane';
 import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState, ChatSession } from '../../features/chat-run/index.js';
-import { localRuntimeTarget, pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
+import { defaultRuntimeTarget, localRuntimeTarget, pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
 
 /** Controlled Jini selections; preview changes stay local, real changes use the session's server write.
  * @complexity O(r*m), bounded by the validated catalogue. No vendor/network effect in preview.
@@ -13,7 +13,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const runtimes = runtimeInventory({ sample: required.sample, settings: required.state.settings });
   useEffect(() => {
     if (required.sample || !required.available || required.busy || required.state.settings?.settings.mode !== 'sandbox') return;
-    const target = runtimes.find(item => item.mode === 'cli' && item.available && !item.discoveryPending && !item.fullAccessOnly);
+    const target = defaultRuntimeTarget({ runtimes, settings: required.state.settings.settings });
     if (!target) return;
     const choice = runtimeChoice({ selection: pickerSelection({ settings: null, runtimes: [target] }), runtimes: [target] });
     if (!choice) return;
@@ -48,7 +48,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const changeMode: NonNullable<ChatPaneProps['onExecutionModeChange']> = mode => {
     if (required.busy || mode === executionMode) return;
     if (mode === 'api' && byok) { byokChange(byok.id); return; }
-    const target = localRuntimeTarget({ runtimes });
+    const target = localRuntimeTarget({ runtimes, settings: required.state.settings?.settings });
     if (target) change(pickerSelection({ settings: null, runtimes: [target] }));
   };
   const effortOptions = selected?.models.find(model => model.id === choice?.model)?.reasoning ?? selected?.reasoningOptions ?? [];

@@ -1,12 +1,13 @@
 /** Durable server-local notices and acknowledgements; all SQL is scoped and append-only. */
 import { z } from 'zod';
-import { approverRefSchema, callContextSchema, epochSchema, idSchema, pageQuerySchema, parseBoundary } from '@open-marketing/contracts';
+import { approverRefSchema, callContextSchema, epochSchema, idSchema, pageQuerySchema, parseBoundary, principalSchema } from '@open-marketing/contracts';
 import type { ApproverRef, CallContext, ClockPort, IdPort, Outcome, Page, PageQuery, UnitOfWork } from '@open-marketing/contracts';
 import { alertFailure, alertCandidateSchema, type AlertCandidate } from './rules.js';
 import { ALERT_EMAIL_DEFINITION_DIGEST, enqueueAlertEmail } from './email.js';
 
+const acknowledgementActor = z.union([approverRefSchema, principalSchema.options[1]]);
 export const alertNoticeSchema = z.strictObject({ noticeId: idSchema, createdAt: epochSchema, candidate: alertCandidateSchema,
-    acknowledgement: z.strictObject({ at: epochSchema, approver: approverRefSchema }).nullable() });
+    acknowledgement: z.strictObject({ at: epochSchema, approver: acknowledgementActor }).nullable() });
 export type AlertNotice = z.infer<typeof alertNoticeSchema>;
 const cursorSchema = z.strictObject({ createdAt: epochSchema, noticeId: idSchema });
 const listInput = z.strictObject({ context: callContextSchema,
@@ -108,7 +109,7 @@ export async function appendAlerts(required: { context: CallContext; candidates:
         } });
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert append unavailable' }); }
 }
-/** Direct owner action. The authenticated inbound adapter MUST derive approver server-side.
+/** Acknowledge as the scoped caller. The host supplies the owner reference; agents retain their own run identity.
  * Repeated acknowledgements retain the original actor/time. No notice deletion or external effect.
  * @example acknowledgeAlert({ context, noticeId, approver, unit, clock })
  * @complexity One indexed insert-select and optional existence read, O(log n).
@@ -118,18 +119,23 @@ export async function acknowledgeAlert(required: { context: CallContext; noticeI
         approver: required.approver, now: required.clock.now({}) } });
     if (!parsed.ok) return parsed;
     const { context, noticeId, approver, now } = parsed.value;
-    if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId)
-        return alertFailure({ code: 'forbidden', message: 'Owner acknowledgement required' });
-    if (approver.kind === 'local_token' && approver.ownerId !== context.scope.ownerId)
-        return alertFailure({ code: 'forbidden', message: 'Acknowledgement identity mismatch' });
+    if (!canAcknowledgeAlert({ context, approver })) return alertFailure({ code: 'forbidden', message: 'Acknowledgement identity mismatch' });
+    const actor = context.principal.kind === 'agent' ? context.principal : approver;
     try {
         return await required.unit.transaction({ work: async ({ session }) => {
             const values = [context.scope.ownerId, context.scope.workspaceId, noticeId];
             const found = await session.query({ text: 'SELECT notice_id FROM server_alert_notice WHERE owner_id=$1 AND workspace_id=$2 AND notice_id=$3', values });
             if (!found.rows.length) return alertFailure({ code: 'forbidden', message: 'Alert unavailable' });
             await session.query({ text: `INSERT INTO server_alert_ack (owner_id,workspace_id,notice_id,acknowledged_at,approver)
-                VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, values: [...values, now, JSON.stringify(approver)] });
+                VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, values: [...values, now, JSON.stringify(actor)] });
             return { ok: true, value: undefined };
         } });
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert acknowledgement unavailable' }); }
+}
+
+function canAcknowledgeAlert({ context, approver }: { context: CallContext; approver: ApproverRef }): boolean {
+    const { principal, scope } = context;
+    if (principal.kind === 'agent') return true;
+    return principal.kind === 'owner' && principal.ownerId === scope.ownerId
+        && (approver.kind !== 'local_token' || approver.ownerId === scope.ownerId);
 }

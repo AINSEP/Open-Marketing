@@ -2,7 +2,7 @@ import { interpolate } from '@jini-ai/core/text';
 import type { I18nContextValue } from '@jini-ai/ui';
 /** Server DTO -> published Jini inventory adapter. No vendor effects or credentials live here. */
 import type { ChatPaneAgent, ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
-import type { AssistantSettingsStatus } from '@open-marketing/contracts';
+import type { AssistantSettings, AssistantSettingsStatus } from '@open-marketing/contracts';
 
 type RuntimeText = I18nContextValue['t'];
 const english: RuntimeText = (key, vars = {}) => interpolate({ template: key, vars });
@@ -57,10 +57,23 @@ export function runtimeChoice(required: { selection: ChatPaneAgentSelection; run
   return { provider: runtime.id, model: model?.id ?? 'unavailable', ...(effort ? { effort } : {}) };
 }
 
-/** Local-mode target: the first restricted CLI that is available, else the first restricted CLI. */
-export function localRuntimeTarget(required: { runtimes: readonly Runtime[] }): Runtime | undefined {
-  const restricted = required.runtimes.filter(item => item.mode === 'cli' && !item.fullAccessOnly);
-  return restricted.find(item => item.available) ?? restricted[0];
+/** Prefer a runnable local CLI, including full-access-only CLIs when the owner hasn't opted out. */
+export function localRuntimeTarget(required: { runtimes: readonly Runtime[]; settings?: AssistantSettings }): Runtime | undefined {
+  const fullAccess = required.settings?.fullCliAccess !== false && !Object.values(required.settings?.cliCapabilities ?? {}).includes(false);
+  const eligible = required.runtimes.filter(item => item.mode === 'cli' && (fullAccess || !item.fullAccessOnly));
+  return eligible.find(runnable) ?? eligible[0];
+}
+
+function runnable(runtime: Runtime): boolean {
+  return runtime.available && !runtime.discoveryPending && runtime.models.length > 0;
+}
+
+/** First run prefers a usable CLI, then an already-connected API model. */
+export function defaultRuntimeTarget(required: { runtimes: readonly Runtime[]; settings: AssistantSettings }): Runtime | undefined {
+  const local = localRuntimeTarget(required);
+  if (local && runnable(local)) return local;
+  if (required.runtimes.some(item => item.mode === 'cli' && item.discoveryPending)) return undefined;
+  return required.runtimes.find(item => item.mode !== 'cli' && runnable(item));
 }
 
 /** Map server-owned settings into Jini's controlled, data-only selection. */
@@ -68,7 +81,7 @@ export function pickerSelection(required: { settings: AssistantSettingsStatus | 
   const settings = required.settings?.settings;
   if (settings?.mode === 'sandbox') return { agentId: unselectedRuntime };
   const provider = settings?.mode === 'cli' ? 'cli:' + settings.runtimeId : settings?.provider;
-  const runtime = required.runtimes.find(item => item.id === provider) ?? required.runtimes.find(item => !item.fullAccessOnly);
+  const runtime = required.runtimes.find(item => item.id === provider) ?? localRuntimeTarget({ ...required, settings }) ?? required.runtimes.find(item => item.mode !== 'cli');
   const model = runtime?.models.find(item => item.id === required.settings?.settings.model) ?? runtime?.models[0];
   const efforts = model?.reasoning ?? runtime?.reasoningOptions ?? [];
   const reasoning = efforts.find(item => item.id === required.settings?.settings.effort)?.id ?? efforts[0]?.id;

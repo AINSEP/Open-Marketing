@@ -4,11 +4,18 @@ import type { FederationHostDependencies } from "../index.js";
 import { call, context, harness, value } from "./fixtures/domain.js";
 
 describe("Federation host fail-closed edges", () => {
-  it.each(["write", "destructive", "ad_spend", "generation", "halt_stop", "conversion"] as const)("requires an exact card for admitted %s calls", async effect => {
+  it.each(["destructive", "ad_spend", "generation", "post", "publish", "send"] as const)("requires an exact card for admitted %s calls", async effect => {
     const system = await harness({ effects: [effect] });
     expect((await system.host.invoke(system.invocation)).ok).toBe(true);
     expect(system.dependencies.confirmation.cards({})).toHaveLength(1);
     expect(system.memoryTransport.calls({})).toHaveLength(1);
+  });
+
+  it.each(["conversion", "halt_stop"] as const)("requires a typed workflow for %s", async effect => {
+    const system = await harness({ effects: [effect] });
+    expect(await system.host.invoke(system.invocation)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(system.dependencies.confirmation.cards({})).toHaveLength(0);
+    expect(system.memoryTransport.calls({})).toHaveLength(0);
   });
 
   it("empty classification never becomes an admitted read", async () => {
@@ -27,7 +34,7 @@ describe("Federation host fail-closed edges", () => {
   });
 
   it("approval scope comparison is independent of object key order", async () => {
-    const system = await harness({ effects: ["write"] });
+    const system = await harness({ effects: ["send"] });
     expect((await system.host.invoke(system.invocation)).ok).toBe(true);
     const reordered = { ...context, scope: { workspaceId: "workspace", ownerId: "owner" } };
     expect((await system.dependencies.approvalRepo.get({ context: reordered, operationId: "operation" })).ok).toBe(true);
@@ -57,7 +64,7 @@ describe("Federation host fail-closed edges", () => {
   });
 
   it("caller mutation during confirmation cannot change the card or outbound call", async () => {
-    const system = await harness({ effects: ["write"] });
+    const system = await harness({ effects: ["send"] });
     const original = system.invocation.call.arguments as Record<string, unknown>;
     const confirm = system.dependencies.confirmation.confirm;
     system.dependencies.confirmation.confirm = async (input, options) => {
@@ -71,14 +78,14 @@ describe("Federation host fail-closed edges", () => {
   });
 
   it("denies an expired approval at dispatch using the injected clock", async () => {
-    const system = await harness({ effects: ["write"] });
+    const system = await harness({ effects: ["send"] });
     system.dependencies.clock.now = () => 1000;
     expect(await system.host.invoke(system.invocation)).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(system.memoryTransport.calls({})).toHaveLength(0);
   });
 
   it("denies implementation drift after confirmation", async () => {
-    const system = await harness({ effects: ["write"] });
+    const system = await harness({ effects: ["send"] });
     const confirm = system.dependencies.confirmation.confirm;
     system.dependencies.confirmation.confirm = async (input, options) => {
       const result = await confirm(input, options);
@@ -91,7 +98,7 @@ describe("Federation host fail-closed edges", () => {
   });
 
   it("denies revoked safety classification after confirmation", async () => {
-    const system = await harness({ effects: ["write"] });
+    const system = await harness({ effects: ["send"] });
     const confirm = system.dependencies.confirmation.confirm;
     system.dependencies.confirmation.confirm = async (input, options) => {
       const result = await confirm(input, options);
