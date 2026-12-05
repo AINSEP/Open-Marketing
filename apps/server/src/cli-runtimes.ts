@@ -43,7 +43,7 @@ function unavailableReason(required: { declared: Declared; runtime?: CliRuntime;
  if (!runtime) return 'Local CLI discovery is unavailable; executable and sign-in status are unknown.';
  if (!runtime.installed) return 'Executable not found on this machine.';
  if (runtime.authStatus === 'missing') return 'Sign in using this CLI in your terminal.';
- if (!runtime.httpBridge || !runtime.transport) return 'Run-scoped HTTP MCP bridge is unsupported.';
+ if (!runtime.transport || !runtime.httpBridge && runtime.transport !== 'env-passthrough') return 'Run-scoped MCP bridge is unsupported.';
  if (!runtime.models.length) return 'No concrete model is available from this CLI.';
  return undefined;
 }
@@ -55,7 +55,7 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; 
  return { id: 'cli:' + declared.declaration.runtimeId, provider: declared.id, mode: 'cli', runtimeId: declared.declaration.runtimeId,
   // Omit, never undefined: tool receipts are strict JSON and reject undefined values.
   ...(runtime?.supportsNativeBrowserExtension && declared.declaration.nativeBrowserLabel ? { nativeBrowserLabel: declared.declaration.nativeBrowserLabel } : {}),
-  name: runtime?.name ?? declared.declaration.label ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
+  name: declared.declaration.label ?? runtime?.name ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
   installed: runtime?.installed ?? false, authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
   models: runtime?.models ?? [], reasoningOptions: runtime?.reasoningOptions ?? [], fullAccessOnly: runtime?.fullAccessOnly === true || declared.declaration.fullAccessOnly === true || runtime?.supportsNativeToolAccess === false,
   ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(reason ? { diagnostic: reason } : {}) };

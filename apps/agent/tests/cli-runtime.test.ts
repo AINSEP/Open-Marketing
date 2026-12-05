@@ -259,12 +259,13 @@ it('retains the registry Default effort alongside a model’s advertised reasoni
  } finally { await f.close(); }
 });
 
-it('the Antigravity metadata fallback repeats Jini’s exact notice and remains deferred', () => {
+it('the Antigravity declaration enables chat and retains Jini’s exact full-access notice', () => {
  const native = createNativeAgentRuntime({ env: {} });
  const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/google/plugin.json', import.meta.url), 'utf8'));
  const declaration = manifest.extensions['io.github.ainsep.openmarketing'].cliRuntimes.find((item: { runtimeId: string }) => item.runtimeId === 'antigravity');
  expect(declaration.notice).toBe(native.getAgentDef({ id: 'antigravity' })!.fullCliAccessNote);
- expect(declaration.fullAccessOnly).toBe(true); expect(declaration.execution).toBe('deferred');
+ expect(declaration.fullAccessOnly).toBe(true); expect(declaration.execution).toBe('enabled');
+ expect(declaration).not.toHaveProperty('reason');
 });
 
 it('rejects argv carrying a different effort from the frozen selection', () => {

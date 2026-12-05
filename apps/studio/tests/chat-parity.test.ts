@@ -564,8 +564,8 @@ function cliStatus(): AssistantSettingsStatus {
    models: [{ id: 'offline-model', label: 'Offline model', reasoning: [{ id: 'high', label: 'High' }] }], reasoningOptions: [] },
   { id: 'cli:opencode', provider: 'openai', mode: 'cli', runtimeId: 'opencode', name: 'OpenCode', installed: true, available: false, authStatus: 'unknown', modelsSource: 'fallback',
    models: [], reasoningOptions: [], diagnostic: 'Required native-tool OFF policy is unsupported.' },
-  { id: 'cli:antigravity', provider: 'google', mode: 'cli', runtimeId: 'antigravity', name: 'Gemini (Antigravity)', installed: true, available: false, authStatus: 'unknown', modelsSource: 'fallback',
-   models: [], reasoningOptions: [], fullAccessOnly: true, notice, diagnostic: 'Execution deferred: persistent bridge registration and stdio callback host required.' },
+  { id: 'cli:antigravity', provider: 'google', mode: 'cli', runtimeId: 'antigravity', name: 'Gemini (Antigravity)', installed: true, available: true, authStatus: 'unknown', modelsSource: 'fallback',
+   models: [{ id: 'gemini-offline', label: 'Offline Gemini' }], reasoningOptions: [], fullAccessOnly: true, notice },
  ] };
 }
 it('passes native registry IDs to Jini for its icons and compact model labels', () => {
@@ -592,21 +592,25 @@ it('starts an empty dock on an available CLI once without inference or API crede
   expect(writes).toHaveLength(1); expect(start).not.toHaveBeenCalled();
  } finally { start.mockRestore(); host.dispose(); }
 });
-it('persists CLI identity without a server credential and keeps Antigravity OFF until explicitly picked', async () => {
+it('persists the explicitly selected full-access CLI identity without an API credential', async () => {
  const host = testStudio(); const config = cliStatus(); const writes: AssistantSettings[] = [];
  host.props.api.settings = async () => ({ ok: true, value: config });
- host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { ...config, settings: input.settings, ready: input.settings.runtimeId === 'codex', status: input.settings.runtimeId === 'codex' ? 'ready' : 'unavailable' } }; };
+ host.props.api.setSettings = async input => {
+  writes.push(input.settings); config.settings = input.settings; config.ready = true; config.status = 'ready';
+  return { ok: true, value: config };
+ };
  try {
   await host.props.session.refresh(); expect(host.props.session.getSnapshot().settings?.settings.mode).toBe('sandbox');
   const initial = pickerSelection({ settings: config, runtimes: config.runtimes! }); expect(initial.agentId).not.toContain('antigravity');
   await host.props.session.selectRuntime({ provider: 'cli:codex', model: 'offline-model', effort: 'high' });
   expect(writes).toEqual([{ mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-model', effort: 'high', connectionId: null }]);
-  await host.props.session.selectRuntime({ provider: 'cli:antigravity', model: 'unavailable' });
+  await host.props.session.selectRuntime({ provider: 'cli:antigravity', model: 'gemini-offline' });
+  await host.props.session.refresh();
   const current = host.props.session.getSnapshot().settings!;
-  const choice = { provider: 'cli:antigravity', model: 'unavailable' };
+  const choice = { provider: 'cli:antigravity', model: 'gemini-offline' };
   const selected = config.runtimes!.find(item => item.runtimeId === 'antigravity');
-  expect(runtimeReadiness({ sample: false, status: current, selected, choice })).toEqual({ ready: false, notice: "Gemini (Antigravity) can't run in chat yet. Choose another runtime." });
-  expect(pickerAgents({ runtimes: [selected!], selection: { agentId: 'antigravity' } })[0]).toMatchObject({ fullCliAccessNote: selected!.notice, diagnostic: selected!.diagnostic });
+  expect(runtimeReadiness({ sample: false, status: current, selected, choice })).toEqual({ ready: true, notice: '' });
+  expect(pickerSelection({ settings: current, runtimes: config.runtimes! })).toEqual({ agentId: 'antigravity', model: 'gemini-offline' });
   expect(current.settings.runtimeId).toBe('antigravity');
  } finally { host.dispose(); }
 });
@@ -614,7 +618,7 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
  const host = testStudio(); const config = cliStatus();
  config.runtimes = config.runtimes!.map(row => row.runtimeId === 'opencode' ? { ...row, authStatus: 'missing' } : row);
  host.props.api.settings = async () => ({ ok: true, value: config });
- host.props.api.setSettings = async input => ({ ok: true, value: { ...config, settings: input.settings, ready: false, status: 'unavailable' } });
+ host.props.api.setSettings = async input => ({ ok: true, value: { ...config, settings: input.settings, ready: true, status: 'ready' } });
  try {
   await host.props.session.refresh(); const user = userEvent.setup();
   render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
@@ -625,8 +629,33 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
   await user.click(screen.getByRole('radio', { name: /Gemini \(Antigravity\)/ }));
   await user.hover(screen.getAllByRole('button', { name: 'Full computer access' })[0]);
   await vi.waitFor(() => expect(document.querySelector('.jini-ui-info-tip-bubble')?.textContent).toBe(config.runtimes!.find(item => item.runtimeId === 'antigravity')!.notice));
-  expect(host.props.session.getSnapshot().settings?.ready).toBe(false);
+  expect(host.props.session.getSnapshot().settings).toMatchObject({ ready: true, settings: { runtimeId: 'antigravity', model: 'gemini-offline' } });
  } finally { host.dispose(); }
+});
+
+it('shows Jini run activity while buffered CLI output is empty and displays the final reply', async () => {
+ const host = testStudio(), config = cliStatus(), finish = Promise.withResolvers<void>();
+ config.settings = { mode: 'cli', provider: 'google', runtimeId: 'antigravity', model: 'gemini-offline', connectionId: null };
+ host.props.api.settings = async () => ({ ok: true, value: config });
+ host.props.api.start = async () => ({ ok: true, value: { runId: 'cli-run', mode: 'cli', status: 'pending', expiresAt: 61000 } });
+ host.props.api.events = async function* () {
+  const header = { protocolVersion: 1 as const, runId: 'cli-run', correlationId: 'correlation', traceId: 'trace' };
+  yield { ok: true, value: { ...header, eventId: 'started', sequence: 1, kind: 'started', payload: {} } };
+  await finish.promise;
+  yield { ok: true, value: { ...header, eventId: 'reply', sequence: 2, kind: 'delta', payload: { text: 'Buffered Gemini reply' } } };
+  yield { ok: true, value: { ...header, eventId: 'ended', sequence: 3, kind: 'ended', payload: {} } };
+ };
+ try {
+  await host.props.session.refresh();
+  const user = userEvent.setup();
+  render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+  await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Run a buffered turn');
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByText(/Thinking…|Still working…/)).toBeDefined();
+  expect(screen.queryByText('Buffered Gemini reply')).toBeNull();
+  await act(async () => { finish.resolve(); });
+  expect(await screen.findByText('Buffered Gemini reply')).toBeDefined();
+ } finally { finish.resolve(); host.dispose(); }
 });
 
 it('defaults full CLI access on, persists switching it off and preserves scanning precedence', async () => {

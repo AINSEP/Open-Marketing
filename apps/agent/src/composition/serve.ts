@@ -2,7 +2,8 @@
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
 import * as files from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createAgentRuntimeBindings, createNativeAgentRuntime, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
@@ -11,9 +12,10 @@ import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { readLoginShellEnvironment } from '@jini-ai/platform/child-environment';
-import { startMcpHttpToolServer } from '@jini-ai/mcp';
+import { installOwnedJsonAgent, startMcpHttpToolServer } from '@jini-ai/mcp';
 import { createCliRuntime } from '../runtime/cli.js';
 import { prepareCliBridge } from '../runtime/cli-bridge.js';
+import { createCliStdioRegistration } from '../runtime/cli-stdio-registration.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { createModelRuntime } from '../runtime/model.js';
 import { createOmModelClient, readCallbackResponse } from '../om-client/index.js';
@@ -100,10 +102,14 @@ async function main(): Promise<void> {
     const modelClient = createOmModelClient({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch, observer,
         deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
             return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } });
+    const executorRuntime = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
     const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system, createExecutor: createAgentExecutor,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         agentRuntime: bindCodexSessionStore({ bindings: createAgentRuntimeBindings({ runtime: native }), store: config.value.OM_AGENT_CODEX_STORE, files }),
-        executorRuntime: createNodeCliExecutorPorts({ hostEnv: native.hostEnv }),
+        executorRuntime,
+        stdioRegistration: createCliStdioRegistration({ profileRoot: dirname(config.value.OM_AGENT_CODEX_STORE), home: homedir(), platform: process.platform,
+            command: process.execPath, entry: fileURLToPath(new URL('./cli-stdio-entry.js', import.meta.url)), electron: Boolean(process.versions.electron),
+            install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } }),
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
     const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli });
     const runtimes = new Map<string, typeof sandbox | typeof model>();
