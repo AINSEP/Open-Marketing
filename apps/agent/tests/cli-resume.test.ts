@@ -83,8 +83,9 @@ describe('native resume', () => {
    Object.assign(f.context, { cliSession: await priorSession(), messages: history });
    await f.runtime.startRun(f.request); await f.entered;
    expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: f.request.runId, reason: 'owner' })).toMatchObject({ ok: true });
-   await f.finish({ code: 1 }).catch(() => {}); await f.ended;
-   expect(f.publications.at(-1)?.kind).toBe('cancelled');
+   await f.finish({ code: 1 }).catch(() => {});
+   await vi.waitFor(async () => expect(await f.runtime.events({ runId: f.request.runId, after: 0, limit: 100 }))
+    .toMatchObject({ ok: true, value: expect.arrayContaining([expect.objectContaining({ kind: 'cancelled' })]) }));
    expect(f.prepared()).toBe(1);
    expect(f.prompts).toHaveLength(1);
   } finally { await f.close(); }

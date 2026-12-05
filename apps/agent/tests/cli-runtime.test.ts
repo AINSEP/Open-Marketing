@@ -316,7 +316,7 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives scoped im
   expect((await attachmentFiles.stat(path)).mode & 0o777).toBe(0o400);
   if (runtimeId === 'codex') expect(f.launches[0].argv).toContain(path);
   await f.emitText({ text: 'Saw supplied image' }); await f.finish();
-  await vi.waitFor(async () => expect(await attachmentFiles.stat(join(cwd, directory))).rejects.toMatchObject({ code: 'ENOENT' }));
+  await vi.waitFor(async () => expect(attachmentFiles.stat(join(cwd, directory))).rejects.toMatchObject({ code: 'ENOENT' }));
   expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
@@ -348,7 +348,7 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a scoped 
   expect(entries.join(' ')).not.toContain('package.zip');
   expect(JSON.stringify(f.publications)).not.toContain(marker);
   expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: f.request.runId, reason: 'owner' })).toMatchObject({ ok: true });
-  await vi.waitFor(async () => expect(await attachmentFiles.stat(join(cwd, directory))).rejects.toMatchObject({ code: 'ENOENT' }));
+  await vi.waitFor(async () => expect(attachmentFiles.stat(join(cwd, directory))).rejects.toMatchObject({ code: 'ENOENT' }));
  } finally { await f.close(); }
 });
 it('cleans a partially written image batch and never uses caller paths as filenames', async () => {
