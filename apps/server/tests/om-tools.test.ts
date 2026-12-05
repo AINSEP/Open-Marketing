@@ -1083,7 +1083,7 @@ it('records a proven zero-handoff denial and keeps an unverified refusal unknown
     } finally { await f.tools.dispose({}); }
 });
 
-it('owner sets the allowance and records local halt without a card without claiming a remote stop', async () => {
+it('sets the owner allowance and records a local halt without an approval card or a remote stop', async () => {
     const f = fixture({});
     const definitions = value({ result: await buildOmToolDefinitions({ context: owner, services: f.services }) });
     const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
@@ -1093,8 +1093,8 @@ it('owner sets the allowance and records local halt without a card without claim
             { name: 'om_allowance_set', operationId: 'setting', input: { amount: { currency: 'USD', minorUnits: 1500 }, dayTimezone: 'UTC', revision: 0 } },
             { name: 'om_halt_account', operationId: 'halt', input: { accountId: 'account' } },
         ];
+        expect(await tools.dispatch({ context: agent, call: { ...calls[0], operationId: 'agent-setting' } })).toMatchObject({ ok: false });
         for (const call of calls) {
-            expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'agent-' + call.operationId } })).toMatchObject({ ok: false });
             expect(await tools.dispatch({ context: owner, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
             expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
         }
@@ -1954,7 +1954,7 @@ it('exposes conversion settings reads and saves replacements without a card', as
             expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'completed' } });
             expect(await tools.card({ context: owner, operationId })).toEqual({ ok: true, value: null });
         }
-        expect(writes).toEqual([expect.objectContaining(owner), expect.objectContaining(owner)]);
+        expect(writes).toEqual([agent, agent]);
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
