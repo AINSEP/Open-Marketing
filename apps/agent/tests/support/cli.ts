@@ -10,12 +10,17 @@ import { createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/a
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import type { DetectedAgent } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
-import type { CliLaunch, RunEvent, StartRunRequest } from '@open-marketing/contracts';
+import type { AssistantContext, CliLaunch, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
 import { createNodeCliExecutorPorts } from '../../src/composition/serve.js';
 import { bindCodexSessionStore } from '../../src/composition/codex-session-store.js';
 import { createCliRuntime } from '../../src/runtime/cli.js';
 import { createModelRuntime, type ModelClient } from '../../src/runtime/model.js';
+
+type CliDependencies = Parameters<typeof createCliRuntime>[0];
+type Slots = ReturnType<CliDependencies['agentRuntime']['strategies']['for']>;
+type StdioFixture = { registration: CliDependencies['stdioRegistration']; spawn: AgentExecutorRuntimePorts['spawn'];
+ prepareBridge: CliDependencies['prepareBridge']; preparePermission: NonNullable<Slots['mcpBridge']>['prepare'] };
 
 export const locked: Omit<CliLaunch, 'runtimeId' | 'pluginId' | 'pluginRevision'> = {
  permissionMode: 'restricted', nativeToolAccess: false, cliParity: false, settingSources: [],
@@ -36,7 +41,8 @@ function cliChild(required: { pid: number; prompts: string[] }) {
 }
 
 /** Same OM runtime contract with either a structural executor or published Jini subprocess adapter. */
-export async function cliFixture(required: { adapter: 'structural' | 'jini'; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string }) {
+export async function cliFixture(required: { adapter: 'structural' | 'jini'; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
+ messages?: AssistantContext['messages']; stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture> }) {
  const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
  const root = join(directory, 'run'); const home = required.home ?? join(directory, 'home');
  const store = required.store ?? join(directory, 'profile state', 'codex-state');
@@ -45,7 +51,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const runtimeId = required.runtimeId ?? 'codex';
  nativeOwner.state.capabilities.set(runtimeId, { effort: true, partialMessages: true, settingSources: true, chrome: true });
  const def = nativeOwner.getAgentDef({ id: runtimeId })!;
- const plugin = runtimeId === 'claude' ? 'anthropic' : 'openai';
+ const plugin = ({ claude: 'anthropic', antigravity: 'google' } as Record<string, string>)[runtimeId] ?? 'openai';
  const manifest = JSON.parse(readFileSync(new URL('../../../../content/agent-plugins/' + plugin + '/plugin.json', import.meta.url), 'utf8'));
  const declaration = manifest.extensions['io.github.ainsep.openmarketing'].cliRuntimes.find((item: { runtimeId: string }) => item.runtimeId === runtimeId);
  const model = required.model ?? concreteModelOptions({ models: def.fallbackModels })[0].id;
@@ -65,14 +71,21 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const children = [child];
  const finishProcess = ({ code }: { code: number }): void => { child.exitCode = code; child.stdout.end(); child.stderr.end(); child.emit('exit', code, null); child.emit('close', code, null); };
  const ports = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
+ const stdio = await required.stdio?.({ home, ports });
  const executorRuntime: AgentExecutorRuntimePorts = { ...ports,
   spawn({ command, args: argv }, options) {
-   if (launches.length) { child = cliChild({ pid: child.pid + 2, prompts }); children.push(child); }
+   launches.push({ command, argv, env: options?.env ?? {}, cwd: options?.cwd?.toString() });
+   if (stdio) {
+    const spawned = stdio.spawn({ command, args: argv }, options);
+    spawned.once('spawn', () => entered.resolve());
+    return spawned;
+   }
+   if (launches.length > 1) { child = cliChild({ pid: child.pid + 2, prompts }); children.push(child); }
    const spawned = child;
-   launches.push({ command, argv, env: options?.env ?? {}, cwd: options?.cwd?.toString() }); queueMicrotask(() => { spawned.emit('spawn'); entered.resolve(); });
+   queueMicrotask(() => { spawned.emit('spawn'); entered.resolve(); });
    return spawned as unknown as ChildProcess;
   },
-  processes: {
+  processes: stdio ? ports.processes : {
    async listProcessSnapshots() { return [{ pid: child.pid, ppid: 1, command: 'offline parent' }, { pid: child.pid + 1, ppid: child.pid, command: 'offline descendant' }]; },
    async stopProcesses({ pids }) {
     const ids = pids.map(Number); stopped.push(ids); finishProcess({ code: 1 });
@@ -86,14 +99,16 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
  const bindings = bindCodexSessionStore({ bindings: createAgentRuntimeBindings({ runtime: native }), store, files: { mkdir, readdir, symlink } });
  const cli = createCliRuntime({ native, lifecycle, attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executorRuntime,
+  stdioRegistration: stdio?.registration,
   agentRuntime: { ...bindings,
+   strategies: stdio ? { for: input => ({ ...bindings.strategies.for(input), mcpBridge: { prepare: stdio.preparePermission } }) } : bindings.strategies,
    defs: { ...bindings.defs, async ensureCapabilities() {} },
    filesystem: { ...bindings.filesystem, async assertSupport() { return true; } },
    models: { ...bindings.models, async resolveForLaunch() {
     return { model, catalog, resolution: { status: 'resolved', id: model, source: 'offline-fallback', resolvedAt: catalog.fetchedAt, launchFingerprint: 'offline' } };
    } },
   },
-  async prepareBridge() { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return bridge; },
+  async prepareBridge(input) { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return stdio ? stdio.prepareBridge(input) : bridge; },
   createExecutor(input, options) {
    factories++;
    if (required.adapter === 'jini') {
@@ -113,7 +128,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  });
  let id = 0; const publications: RunEvent[] = []; const deadlineController = new AbortController();
  const request = cliRequest();
- const context = { settings: { mode: 'cli' as const, runtimeId, provider: 'plugin', model, connectionId: null }, messages: [],
+ const context = { settings: { mode: 'cli' as const, runtimeId, provider: 'plugin', model, connectionId: null }, messages: required.messages ?? [],
   cliLaunch: { ...locked, allowedTools: declaration.allowedTools, modelArgv: declaration.modelArgv, effortArgv: declaration.effortArgv, runtimeId, pluginId: 'plugin', pluginRevision: 'revision', settings: { autoMemoryEnabled: false } } };
  const client: ModelClient = { brokerBaseUrl: 'http://127.0.0.1:31000/api/agent/v1/model', system: 'Use OM tools.',
   tools: [{ name: 'search_tools', description: 'Search OM tools', effects: ['read'], inputSchema: { type: 'object' } }],

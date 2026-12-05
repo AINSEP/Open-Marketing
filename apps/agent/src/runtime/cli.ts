@@ -19,6 +19,8 @@ import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExten
 import type { AttachmentFiles } from './cli-attachments.js';
 import { executeNativeAttempt } from './cli-attempt.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
+import type { CliStdioRegistration } from './cli-stdio-registration.js';
+import { bridgeTransport, nativeBridgeBindings } from './cli-native-bridge.js';
 
 type CliInput = Parameters<CliTurnRunner['run']>[0];
 interface Dependencies {
@@ -27,10 +29,11 @@ interface Dependencies {
  loginEnvironment?(required: { env: NodeJS.ProcessEnv }): Promise<NodeJS.ProcessEnv>;
  attachmentFiles: AttachmentFiles;
  createExecutor: typeof createAgentExecutor; executorRuntime: CreateAgentExecutorOptions['runtime']; agentRuntime: CreateAgentExecutorOptions['agentRuntime'];
+ stdioRegistration?: CliStdioRegistration;
  prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
 }
 /** Facts are projected without executable paths, native diagnostics or configuration values. */
-function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRuntime }): CliRuntime {
+function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRuntime; stdioRegistration?: CliStdioRegistration }): CliRuntime {
  const agent = required.detected;
  const def = required.native.getAgentDef({ id: agent.id });
  const effortProbed = Object.values(def?.capabilityFlags ?? {}).includes('effort');
@@ -43,7 +46,7 @@ function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRu
   reasoningOptions: projectedEfforts({ efforts: agent.reasoningOptions ?? [], supportsEffort }),
   supportsNativeToolAccess: agent.supportsNativeToolAccess === true, fullAccessOnly: agent.fullCliAccessOnly === true,
   ...(agent.fullCliAccessNote ? { notice: agent.fullCliAccessNote } : {}), httpBridge: agent.mcpHttp === true,
-  ...(agent.externalMcpInjection ? { transport: agent.externalMcpInjection } : {}) };
+  ...bridgeTransport({ agent, stdio: required.stdioRegistration }) };
 }
 /** A missing probed effort flag cannot advertise a per-model override either. */
 function projectedEfforts(required: { efforts: readonly RuntimeReasoningOption[]; supportsEffort: boolean }): { id: string; label: string }[] {
@@ -58,7 +61,7 @@ function validateCliSelection(required: { input: CliInput; inventory: CliInvento
  if (!runtime?.installed) throw { code: 'unavailable', category: 'missing_executable' };
  if (runtime.authStatus === 'missing') throw { code: 'unavailable', category: 'login_required' };
  const def = required.native.getAgentDef({ id: runtime.runtimeId });
- if (!def || !runtime.httpBridge || !runtime.transport || fullAccessDenied({ runtime, launch: launch.data }) || assessNativeToolPolicy({ def, policy: launch.data })) throw { code: 'unavailable', category: 'unsupported_policy' };
+ if (!def || !runtime.transport || fullAccessDenied({ runtime, launch: launch.data }) || assessNativeToolPolicy({ def, policy: launch.data })) throw { code: 'unavailable', category: 'unsupported_policy' };
  const model = runtime.models.find(item => item.id === selection.model);
  const efforts = model?.reasoning ?? runtime.reasoningOptions;
  if (!model || selection.effort && !efforts.some(item => item.id === selection.effort)) throw { code: 'unavailable', category: 'unsupported_model' };
@@ -69,11 +72,12 @@ function fullAccessDenied({ runtime, launch }: { runtime: CliRuntime; launch: Cl
 /** Keep actual policy argv, redact content-bearing settings/prompt/config values before retention.
  * The foreign spawn ABI is wrapped synchronously so child error listeners retain Jini's ordering.
  */
-export function safeCliArgv(required: { argv: readonly string[]; sessionRef?: string }): string[] {
+export function safeCliArgv(required: { argv: readonly string[]; sessionRef?: string; promptAtEnd?: boolean }): string[] {
  return required.argv.map((arg, index) => {
   const previous = required.argv[index - 1];
+  if (required.promptAtEnd && index === required.argv.length - 1) return '[native prompt]';
   if (arg === required.sessionRef) return '[native session]';
-  if (['--settings', '--append-system-prompt', '--system-prompt', '--mcp-config'].includes(previous)) return '[host configuration]';
+  if (['--settings', '--append-system-prompt', '--system-prompt', '--mcp-config', '--log-file'].includes(previous)) return '[host configuration]';
   if (arg.startsWith('sqlite_home=')) return 'sqlite_home=[host configuration]';
   if (/(?:token|secret|password|authorization|api[_-]?key)\s*[=:]/i.test(arg)) return '[redacted]';
   return arg.slice(0, 2048);
@@ -104,7 +108,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  function snapshot(): Outcome<CliInventory> {
   if (discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: false } };
   const rows = detected ?? AGENT_DEFS.map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
-  const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ detected: agent, native: required.native }), discoveryPending: detecting !== undefined }));
+  const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent }), discoveryPending: detecting !== undefined }));
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
  async function inventory(input: { refresh?: boolean }): Promise<Outcome<CliInventory>> {
@@ -178,6 +182,9 @@ async function prepareCliAttachments(required: { deps: Dependencies; input: CliI
 /** Same host registry, environment, launch resolver and capability cache as discovery. */
 async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; failed(required: { category: string }): void }): Promise<AgentExecutor> {
  const { deps, input, bridge, runId } = required;
+ const def = deps.native.getAgentDef({ id: required.launch.runtimeId });
+ const stdio = def?.externalMcpInjection === 'env-passthrough' ? deps.stdioRegistration : undefined;
+ const { mcpJsonInjection, strategies } = await nativeBridgeBindings({ stdio, bridge, launch: required.launch, strategies: deps.agentRuntime.strategies });
  const started = await deps.lifecycle.get({ runId });
  if (!started) throw { code: 'unavailable', category: 'cli_failed' };
  // Jini's detached close callback can still reject if finish fails. Remove when upstream guards finish.
@@ -186,7 +193,8 @@ async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; fai
   catch { required.failed({ category: 'cli_failed' }); return { ...started, state: 'failed' }; }
  } };
  const agentRuntime: CreateAgentExecutorOptions['agentRuntime'] = {
-  ...deps.agentRuntime, launch: { ...deps.agentRuntime.launch, planRun: planIsolatedHttpRun({ deps, input }) }, models: {
+  ...deps.agentRuntime, strategies,
+  launch: { ...deps.agentRuntime.launch, planRun: planIsolatedHttpRun({ deps, input }) }, models: {
   ...deps.agentRuntime.models,
   async resolveForLaunch(args, options) {
    const selection = await deps.agentRuntime.models.resolveForLaunch(args, { ...options, signal: input.signal });
@@ -197,11 +205,12 @@ async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; fai
  const runtime: CreateAgentExecutorOptions['runtime'] = { ...deps.executorRuntime,
   spawn({ command, args: argv }, options) {
     if (input.signal.aborted) throw new Error('OM run interrupted');
-    if (!frozenCliArgv({ argv, settings: input.context.settings, launch: required.launch })) {
+    const promptAtEnd = def?.argvPromptPosition === 'last';
+    if (!frozenCliArgv({ argv: promptAtEnd ? argv.slice(0, -1) : argv, settings: input.context.settings, launch: required.launch })) {
      required.failed({ category: 'unsupported_model' }); throw new Error('Frozen CLI selection differs from argv');
     }
     const audit = cliLaunchAuditSchema.parse({ runId: input.run.runId, runtimeId: input.context.settings.runtimeId,
-     executable: basename(command), argv: safeCliArgv({ argv: Array.from(argv ?? []), sessionRef: required.resume?.sessionRef }) });
+     executable: basename(command), argv: safeCliArgv({ argv: Array.from(argv ?? []), sessionRef: required.resume?.sessionRef, promptAtEnd }) });
     const child = deps.executorRuntime.spawn({ command, args: argv }, options);
     child.once('spawn', () => { required.launches.push(audit); if (required.launches.length > 32) required.launches.shift(); });
     boundNativeOutput({ child, failed: required.failed });
@@ -210,10 +219,11 @@ async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; fai
  };
  return deps.createExecutor({ lifecycle, hostEnv: deps.native.hostEnv, runtime, agentRuntime }, {
   bufferedStdoutMaxBytes: 2097152,
-  mcpJsonInjection: { command: '', daemonUrl: 'http://127.0.0.1', httpPolicy: 'required', prepareHttp: async () => bridge, probeOnFailure: false, toolApprovalOwner: 'host' },
+  mcpJsonInjection,
   onCleanupFailure() { required.failed({ category: 'cli_failed' }); },
  });
 }
+
 /**
  * Jini 0.7.4 ships private HTTP config strategies without declaring their isolation to planRun.
  * Attest only the bound strategies that suppress personal MCP. Required HTTP keeps setup fail-closed.
@@ -255,7 +265,8 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor 
  const language = replyLanguage(input.context);
  const { prompt, ...identity } = nativePrompt({ system: [deps.system, language, ...delegation, browserGuidance].filter(Boolean).join('\n\n'),
   messages: input.context.messages, userTurn, screen: studioScreenPrompt({ run: input.run }),
-  attachments: packageAttachmentPrompt({ context: input.context }), resume: required.resume });
+  attachments: packageAttachmentPrompt({ context: input.context }), resume: required.resume,
+  maxBytes: deps.native.getAgentDef({ id: launch.runtimeId })?.maxPromptArgBytes });
  try {
   await required.executor.run({ runId: required.runId, agentId: launch.runtimeId, prompt, cwd }, {
    ...(launch.nativeToolAccess ? {} : { filesystemRoot: cwd }), model: input.context.settings.model, reasoning: input.context.settings.effort,

@@ -16,7 +16,7 @@ type Result = { retry: true } | { retry: false; session?: CliSession };
 const cliFailed = { code: 'unavailable', category: 'cli_failed' } as const;
 
 /** Native tool receipts cannot authorize OM effects, but mark an attempt unsafe to replay. */
-function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed }): void {
+function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed; bridgeToken: string }): void {
  const { evidence, input, failed } = required;
  const envelope = z.object({ kind: z.string(), payload: z.unknown() }).safeParse(required.event);
  if (!envelope.success || envelope.data.kind === 'error') return failed(cliFailed);
@@ -30,7 +30,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  const text = z.object({ delta: z.string().max(65536) }).safeParse(data.data);
  if (!text.success) return failed(cliFailed);
  evidence.observeText({ text: text.data.delta });
- input.onText({ text: text.data.delta });
+ input.onText({ text: text.data.delta.replaceAll(required.bridgeToken, '[redacted]') });
 }
 
 function attemptControl(required: Attempt) {
@@ -55,7 +55,7 @@ async function prepareAttemptBridge(required: Attempt, options: { signal: AbortS
  } catch { throw { code: 'unavailable', category: 'bridge_failed' }; }
 }
 
-async function subscribeAttempt(required: Attempt, options: { evidence: Evidence; failed: Failed }) {
+async function subscribeAttempt(required: Attempt, options: { evidence: Evidence; failed: Failed; bridgeToken: string }) {
  let streamError = false;
  const subscription = await required.lifecycle.stream({ runId: required.runId, onEvent: event => {
   // Let a failed resume finish and clean up before starting another native process.
@@ -80,7 +80,7 @@ export async function executeNativeAttempt(required: Attempt): Promise<Result> {
  try {
   bridge = await prepareAttemptBridge(required, { signal: control.signal, evidence });
   if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
-  subscription = await subscribeAttempt(required, { evidence, failed: control.failed });
+  subscription = await subscribeAttempt(required, { evidence, failed: control.failed, bridgeToken: bridge.token });
   const identity = await required.launch({ bridge, failed: control.failed });
   const terminal = await lifecycle.waitForTerminal({ runId }, { signal: control.signal });
   if (control.signal.aborted) throw { code: 'unavailable', category: 'timeout' };

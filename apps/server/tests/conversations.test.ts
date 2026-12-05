@@ -468,7 +468,7 @@ function cliInventoryFixture(): CliInventory {
   { runtimeId: 'codex', name: 'Codex CLI', installed: true, authStatus: 'unknown', modelsSource: 'fallback',
    models: [{ id: 'offline-codex-model', label: 'Offline Codex', reasoning: [{ id: 'high', label: 'High' }] }], reasoningOptions: [], supportsNativeToolAccess: true, fullAccessOnly: false, httpBridge: true, transport: 'codex-toml' },
   { runtimeId: 'opencode', name: 'OpenCode', installed: true, authStatus: 'ok', modelsSource: 'live', models: [], reasoningOptions: [], supportsNativeToolAccess: false, fullAccessOnly: false, httpBridge: true, transport: 'opencode-env-content' },
-  { runtimeId: 'antigravity', name: 'Gemini (Antigravity)', installed: true, authStatus: 'unknown', modelsSource: 'fallback', models: [], reasoningOptions: [], supportsNativeToolAccess: false, fullAccessOnly: true, httpBridge: false, transport: 'env-passthrough',
+  { runtimeId: 'antigravity', name: 'Antigravity', installed: true, authStatus: 'unknown', modelsSource: 'fallback', models: [{ id: 'gemini-offline', label: 'Offline Gemini' }], reasoningOptions: [], supportsNativeToolAccess: false, fullAccessOnly: true, httpBridge: false, transport: 'env-passthrough',
    notice: "Gemini (Antigravity) always runs with full access to this computer, like running it in your own terminal. Pick Claude or Codex if you want the tool limits." },
  ] };
 }
@@ -545,7 +545,7 @@ for (const adapter of ['memory', 'sqlite'] as const) describe('CLI frozen conver
   } finally { f.close(); }
  });
 });
-it('enables OpenCode with Full CLI access and preserves Antigravity’s deferred notice', async () => {
+it('enables the HTTP and registered stdio CLI transports with Full CLI access', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
  const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: true, value: inventory }) });
@@ -554,10 +554,22 @@ it('enables OpenCode with Full CLI access and preserves Antigravity’s deferred
  expect(selectedCli({ catalog, settings, requireReady: true })).toMatchObject({ ok: true, value: { launch: { nativeToolAccess: true } } });
  expect(selectedCli({ catalog, settings: { ...settings, fullCliAccess: false }, requireReady: true })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
  const agy = catalog.runtimes.find(row => row.runtimeId === 'antigravity')!;
- expect(agy).toMatchObject({ available: false, fullAccessOnly: true, diagnostic: expect.stringContaining('stdio callback host') });
+ expect(agy).toMatchObject({ name: 'Gemini (Antigravity)', available: true, fullAccessOnly: true });
  expect(agy.notice).toBe(cliInventoryFixture().runtimes[2].notice);
- expect(selectedCli({ catalog, settings: { mode: 'cli', provider: 'google', runtimeId: 'antigravity', model: 'unavailable', connectionId: null }, requireReady: true }).ok).toBe(false);
+ const google: AssistantSettings = { mode: 'cli', provider: 'google', runtimeId: 'antigravity', model: 'gemini-offline', connectionId: null };
+ expect(selectedCli({ catalog, settings: google, requireReady: true })).toMatchObject({ ok: true, value: { launch: { nativeToolAccess: true, modelArgv: ['--model', '{model}'] } } });
+ expect(selectedCli({ catalog, settings: { ...google, fullCliAccess: false }, requireReady: true }).ok).toBe(false);
  expect(catalog.runtimes.some(row => row.runtimeId === 'gemini')).toBe(false);
+});
+
+it('saves the Antigravity choice as strict JSON and reads it back ready without an API credential', async () => {
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
+ const settings: AssistantSettings = { mode: 'cli', provider: 'google', runtimeId: 'antigravity', model: 'gemini-offline', connectionId: null };
+ try {
+  const status = value({ result: await f.conversations.setSettings({ context, settings }) });
+  expect(boundedJsonSchema.safeParse(status).success).toBe(true);
+  expect(value({ result: await f.conversations.settings({ context }) })).toMatchObject({ settings, ready: true });
+ } finally { f.close(); }
 });
 
 it('durable CLI acceptance stores the exact selection and restrictions in settings_json before dispatch', async () => {
