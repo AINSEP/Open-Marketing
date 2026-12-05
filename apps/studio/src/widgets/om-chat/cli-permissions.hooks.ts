@@ -1,4 +1,5 @@
 import type { ChatPermissionsPort } from '@jini-ai/chat/react';
+import type { AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { useContext } from 'react';
 import { DockHost } from './dock-host.hooks.js';
 
@@ -14,7 +15,7 @@ const capabilities = [
 ] as const;
 
 /** Read and save the server-owned preferences with Jini's existing settings panel. */
-export function useCliPermissions({ t, openSettings }: { t(key: string): string; openSettings?: () => void }) {
+export const useCliPermissions: AssistantDockBinding['state']['hooks']['useDockAgentPermissions'] = ({ t, openSettings }) => {
   const { chat, props } = useContext(DockHost)!;
   const settings = chat.state.settings?.settings;
   const enabled = settings?.fullCliAccess !== false;
@@ -28,4 +29,4 @@ export function useCliPermissions({ t, openSettings }: { t(key: string): string;
     },
   };
   return { ...permissions, nativeToolPolicy: undefined, onMoreSettings: openSettings };
-}
+};

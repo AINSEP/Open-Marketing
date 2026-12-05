@@ -218,9 +218,7 @@ it('shows the default native capability list in the read-only preview', async ()
     await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     const permissions = within(screen.getByRole('tabpanel', { name: 'Agent permissions' }));
     expect(permissions.getByText(permissionsCopy)).toBeDefined();
-    expect(permissions.getByRole('switch', { name: 'Full CLI access' })).toBeDisabled();
-    expect(permissions.getByRole('switch', { name: 'Terminal commands' })).toBeDisabled();
-    expect(permissions.getByRole('switch', { name: 'File editing' })).toBeDisabled();
+    for (const name of ['Full CLI access', 'Terminal commands', 'File editing']) expect(permissions.getByRole<HTMLInputElement>('switch', { name }).disabled).toBe(true);
   } finally { host.dispose(); }
 });
 
@@ -646,11 +644,11 @@ it('defaults full CLI access on, persists switching it off and preserves scannin
     expect(master.checked).toBe(true);
     expect(master.disabled).toBe(false);
     expect(screen.getByText(permissionsCopy)).toBeDefined();
-    expect(screen.getByRole('switch', { name: 'Terminal commands' })).toBeChecked();
+    expect(screen.getByRole<HTMLInputElement>('switch', { name: 'Terminal commands' }).checked).toBe(true);
     await user.click(master);
     await waitFor(() => expect(host.props.session.getSnapshot().settings?.settings.fullCliAccess).toBe(false));
-    expect(master).not.toBeChecked();
-    expect(screen.getByRole('switch', { name: 'Terminal commands' })).not.toBeChecked();
+    expect(master.checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('switch', { name: 'Terminal commands' }).checked).toBe(false);
     const scanning = pickerAgents({ runtimes: [{ ...cli, authStatus: 'missing', discoveryPending: true, diagnostic: 'Login unavailable' }], selection: { agentId: cli.runtimeId! } });
     expect(scanning[0]).toMatchObject({ discoveryPending: true, authStatus: 'unknown', version: 'Scanning…' });
     const scanned = pickerAgents({ runtimes: [{ ...cli, authStatus: 'missing', diagnostic: 'Login unavailable' }], selection: { agentId: cli.runtimeId! } });

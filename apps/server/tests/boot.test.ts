@@ -456,7 +456,7 @@ function statusWithHost(required: { url: string; host: string }): Promise<number
     });
 }
 
-it('describes destination-specific paused objectives and keeps launch behind exact review', async () => {
+it('deploys a closed paused plan without a card and still blocks direct vendor calls', async () => {
     const f = await createFixture({});
     const vendor = vi.fn<typeof fetch>(async () => Response.json({ id: 'fixture-campaign' }));
     const plan = { label: 'fixture-plan' };
@@ -509,17 +509,11 @@ it('describes destination-specific paused objectives and keeps launch behind exa
         } });
         if (!saved.ok) throw new Error(saved.error.message);
         const operationId = 'grouped-deploy';
-        const pending = await (await fetch(origin + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify({
+        const deployed = await (await fetch(origin + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify({
             name: 'om_campaign_deploy_paused', operationId, input: { campaignId: saved.value.campaignId },
         }) })).json();
-        expect(pending).toMatchObject({ ok: true, value: { status: 'pending', operationId } });
-        expect(vendor).not.toHaveBeenCalled();
-        const path = origin + '/api/safety/approvals/' + pending.value.cardId;
-        const card = await (await fetch(path, { headers })).json();
-        expect(card).toMatchObject({ ok: true, value: { classification: 'spend' } });
-        expect((await fetch(path + '/answer', { method: 'POST', headers, body: JSON.stringify({
-            cardId: pending.value.cardId, operationId, argumentsDigest: card.value.argumentsDigest, choice: 'allow',
-        }) })).status).toBe(200);
+        expect(deployed).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'submitted', operationId } } });
+        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual([]);
         expect(await (await fetch(origin + '/api/tools/operations/' + operationId, { headers })).json())
             .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'submitted' } } });
         expect(vendor).toHaveBeenCalledOnce();

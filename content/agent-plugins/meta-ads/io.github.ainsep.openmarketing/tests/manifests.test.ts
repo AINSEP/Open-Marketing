@@ -51,7 +51,7 @@ describe("actual packaged Meta manifests and evidence", () => {
     expect(capabilities.capabilities).toEqual(extension.capabilities);
     const envelopes = extension.capabilities.map(value => capabilityEnvelopeSchema.parse({ ...(value as object), pluginDigest }));
     expect(envelopes.filter(value => value.capabilityId.startsWith("instagram.")).map(value => [value.capabilityId, value.effects])).toEqual([
-      ["instagram.accounts.v1", ["read"]], ["instagram.publish-post.v1", ["write"]],
+      ["instagram.accounts.v1", ["read"]], ["instagram.publish-post.v1", ["publish"]],
       ["instagram.post-status.v1", ["read"]], ["instagram.media-insights.v1", ["read"]],
     ]);
     expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(14);

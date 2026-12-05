@@ -35,7 +35,7 @@ export function formDefinitions(required: { forms?: FormsService }) {
     const service = required.forms;
     if (!service) return [];
     return [
-        serviceDefinition({ name: 'om_forms_publish', capability: 'Form publish', policy: 'write', schema: z.strictObject({ publication: publicationSchema.omit({ scope: true }) }),
+        serviceDefinition({ name: 'om_forms_publish', capability: 'Form publish', policy: 'write', effects: ['publish'], schema: z.strictObject({ publication: publicationSchema.omit({ scope: true }) }),
             invoke: ({ context, value, signal }) => service.publish({ context, publication: { ...value.publication, scope: context.scope } }, { signal }) }),
         serviceDefinition({ name: 'om_forms_preview', capability: 'Form preview', policy: 'read', schema: z.strictObject({ slug: idSchema }),
             invoke: ({ context, value, signal }) => service.renderHostedForm({ context, ...value }, { signal }) }),

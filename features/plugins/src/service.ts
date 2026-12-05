@@ -176,8 +176,6 @@ async function performUninstall(required: { context: CallContext; request: Unins
     return attempt({ run: async () => {
         await required.dependencies.packages[addon.kind].remove({ context: required.context, addon });
         await required.dependencies.repo.remove({ context: required.context, ...parsed.value });
-        const installed = previous ? { ok: true as const, value: addon } : await enableCurrent(required);
-        if (!installed.ok) return installed;
         const completed = await required.dependencies.audit.record({ context: required.context, pluginId: addon.id, operationId, operation: 'uninstall.completed' }, optional);
         return completed.ok ? parseBoundary({ schema: addonUninstallReceiptSchema, input: { ...parsed.value, removed: true } }) : reconciliationFailure();
     } });
