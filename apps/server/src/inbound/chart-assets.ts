@@ -1,3 +1,4 @@
+import { matchesRoute } from './route-match.js';
 /** Retained chart inventory. OM admits enabled, Jini-verified snapshots; request paths never reach the filesystem. */
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
@@ -101,8 +102,9 @@ export async function handleChartAssetRequest(required: { request: HttpRequest; 
 /** Only exact digest routes are keys; encoded separators/traversal never become paths. */
 function chartResponse(required: { request: HttpRequest; charts: ChartAssets }): HttpResponse {
     const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
-    if (required.request.path === '/api/addons/v1/chart-providers') return { status: 200, body: { ok: true, value: required.charts.list({}) }, headers };
-    const valid = /^\/api\/addons\/v1\/chart-assets\/[a-f0-9]{64}\/[A-Za-z0-9_.-]+$/.test(required.request.path);
+    if (matchesRoute({ request: required.request, route: 'GET /api/addons/v1/chart-providers' })) return { status: 200, body: { ok: true, value: required.charts.list({}) }, headers };
+    const valid = matchesRoute({ request: required.request, route: 'GET /api/addons/v1/chart-assets/:digest/:file' },
+        { path: /^\/api\/addons\/v1\/chart-assets\/[a-f0-9]{64}\/[A-Za-z0-9_.-]+$/ });
     const asset = valid ? required.charts.read({ path: required.request.path }) : undefined;
     return asset ? { status: 200, body: Buffer.from(asset.bytes), contentType: asset.contentType, headers }
         : failureResponse({ status: 404, outcome: addonFailure({ code: 'invalid_input' }) });

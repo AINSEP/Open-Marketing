@@ -171,12 +171,12 @@ function fileEdges({ file, root, packages }) {
  return { failures, edges };
 }
 /** Combine real dependency-cruiser graph analysis with original specifiers and TS resolution. */
-export async function checkBoundaries({ root = process.cwd() } = {}) {
+export async function checkBoundaries({ root = process.cwd(), parityBaseDirectory = process.env.OM_PARITY_BASE_DIRECTORY } = {}) {
   root = realpathSync(root);
   const packages = workspacePackages({ root }); const files = sourceFiles({ root });
   const failures = manifestViolations({ packages, root }); const edges = [];
   for (const file of files) { const result = fileEdges({ file, root, packages }); failures.push(...result.failures); edges.push(...result.edges); }
-  failures.push(...graphCycles({ edges }), ...checkStudioToolParity({ root }));
+  failures.push(...graphCycles({ edges }), ...checkStudioToolParity({ root, baseDirectory: parityBaseDirectory }));
   failures.push(...reportingBoundaryViolations({ edges }));
   const graph = await cruise(files.map(file => relative(process.cwd(), resolve(root, file))), { validate: true, tsPreCompilationDeps: true, doNotFollow: { path: 'node_modules|/dist/' }, ruleSet: { forbidden: [{ name: 'no-cycles', severity: 'error', from: {}, to: { circular: true } }] } });
   const output = typeof graph.output === 'string' ? JSON.parse(graph.output) : graph.output;

@@ -20,7 +20,7 @@ const revisionDisplaySchema = z.object({ revision: z.number(), status: z.enum(['
 type DisplayKit = z.infer<typeof kitDisplaySchema>;
 type DisplayRevision = z.infer<typeof revisionDisplaySchema>;
 /** Use the same validated, workspace-scoped brand read in the editor and checklist. */
-export async function readBrandRevision(required: Pick<BrandProfileProps, 'api' | 'runtime'> & { name: string; signal?: AbortSignal }): Promise<DisplayRevision | null> {
+export async function readBrandRevision(required: Pick<BrandProfileProps, 'api' | 'runtime'> & { name: 'om_brand_get' | 'om_brand_confirmed'; signal?: AbortSignal }): Promise<DisplayRevision | null> {
   const result = await required.api.tool?.({ call: { name: required.name, input: {}, operationId: required.runtime.ids.next({}) }, signal: required.signal });
   if (!result?.ok || result.value.status !== 'completed') throw new Error('Brand read unavailable');
   return revisionDisplaySchema.nullable().parse(result.value.output);
@@ -100,7 +100,7 @@ export function useBrandProfile(required: BrandProfileProps) {
     },
   });
   const lock = useRef(false);
-  const read = (input: { name: string }) => readBrandRevision({ ...required, ...input, signal: controller.current?.signal });
+  const read = (input: { name: 'om_brand_get' | 'om_brand_confirmed' }) => readBrandRevision({ ...required, ...input, signal: controller.current?.signal });
   /** Apply both reads together; a conflict read updates evidence without discarding the editor. */
   const load = async (input: { replaceForm: boolean }): Promise<boolean> => {
     const [next, approved] = await Promise.all([read({ name: 'om_brand_get' }), read({ name: 'om_brand_confirmed' })]);
@@ -172,7 +172,7 @@ export function useBrandProfile(required: BrandProfileProps) {
     }
   };
   /** Dispatch once with a new identity, then read that operation even if dispatch returned completed. */
-  const write = async (input: { kind: 'save' | 'confirm'; name: string; input: ToolCall['input'] },
+  const write = async (input: { kind: 'save' | 'confirm'; name: typeof saveName | 'om_brand_confirm'; input: ToolCall['input'] },
     watched?: { operationId: string; continuation: Pick<Parameters<NonNullable<StudioApiPort['tool']>>[0], 'runId' | 'frontendSessionId' | 'watchToken'> }): Promise<void> => {
     if (!loaded || operation.current || conflict) return;
     const id = watched?.operationId ?? required.runtime.ids.next({}); operation.current = { id, kind: input.kind }; setPending(true); setCard(null);
@@ -202,7 +202,7 @@ export function useBrandProfile(required: BrandProfileProps) {
   };
   const save = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    const request = { kind: 'save' as const, name: saveName, input: saveInput };
+    const request = { kind: 'save', name: saveName, input: saveInput } as const;
     if (required.watch?.watched({ name: saveName })) {
       required.watch.submit({ name: saveName, value: saveInput, work: watched => perform({ work: () => write(request, watched) }) });
       return;
