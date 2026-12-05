@@ -72,6 +72,7 @@ function toolResults({ body }) {
 }
 
 function resolveReference({ reference, config, body }) {
+  if (reference.startsWith('number.result.')) return numericResult({ reference, config, body });
   const lookup = { ...config.values, fixture: config.fixtureOrigin };
   if (Object.hasOwn(lookup, reference)) return lookup[reference];
   const [kind, ...path] = reference.split('.');
@@ -87,6 +88,12 @@ function resolveReference({ reference, config, body }) {
     ? result?.tabs?.find(({ active }) => active)?.tabId : dig({ value: result, keys });
   assert(value !== undefined, 'Missing tool result reference ' + reference);
   return value;
+}
+
+function numericResult({ reference, config, body }) {
+  const value = resolveReference({ reference: reference.slice('number.'.length), config, body });
+  assert(typeof value === 'string' && /^-?\d+$/.test(value) && Number.isSafeInteger(Number(value)), 'Expected a safe integer metric');
+  return Number(value);
 }
 
 export function substitute({ value, lookup }) {
@@ -259,6 +266,7 @@ export function modelUpstream({ config, files, fault, release }) {
     const prompt = Array.isArray(lastUser?.content) ? lastUser.content[0]?.text : lastUser?.content;
     const message = typeof prompt === 'string' ? prompt.replace(/^Use these enabled add-ons when relevant: [^\n]+\. This selection grants no authority\.\n\n/, '') : '';
     assert(message.startsWith(values.prompt), 'Model request omitted the active Studio prompt');
+    if (turn.promptIncludes) assert(message.includes(turn.promptIncludes), 'Model request omitted the expected page context');
     return streamFrames({ frames: scriptedFrames({ turn, body, index, config: { ...config, values } }), signal, release });
   }
   return {

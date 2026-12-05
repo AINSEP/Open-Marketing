@@ -12,7 +12,7 @@ import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, Confirmat
  * @example const operation = await tools.operation({ context, operationId });
  */
 export interface OmTools {
-    list(required: { context: CallContext; query?: string; limit: number }): Promise<Outcome<readonly ToolDescriptor[]>>;
+    list(required: { context: CallContext; query?: string; limit: number; names?: readonly string[] }): Promise<Outcome<readonly ToolDescriptor[]>>;
     describe(required: { context: CallContext; name: string }): Promise<Outcome<ToolDescriptor>>;
     dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;
     resumeWatch?(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;

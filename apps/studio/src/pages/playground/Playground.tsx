@@ -1,0 +1,16 @@
+import { useT } from '@jini-ai/ui';
+import { setPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
+import './playground.css';
+
+/** The callback ref mirrors Tovu's attach/detach lifecycle. Only the dock draws into this node. */
+function registerCanvas(node: HTMLDivElement | null): void {
+  setPlaygroundRenderTarget({ node });
+}
+
+export function Playground() {
+  const t = useT();
+  return <section className="playground-canvas" aria-label={t('Playground canvas')}>
+    <div className="playground-render-target" ref={registerCanvas} data-agent-private />
+    <p className="playground-empty-state">{t('Ask the assistant to draw a chart or table. It will appear here.')}</p>
+  </section>;
+}

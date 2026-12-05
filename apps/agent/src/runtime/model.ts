@@ -153,7 +153,8 @@ async function performCliTurn(required: Turn): Promise<CliSession | void> {
 async function performModelTurn(required: Turn): Promise<void> {
  const { state, deps } = required;
  if (!deps.adapters || !required.context.protocol || !required.context.settings.provider) throw new Error('Model adapters unavailable');
-    const current = { role: 'user' as const, content: state.request.prompt + studioScreenPrompt({ run: state.request }) + packageAttachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
+    const run = state.request;
+    const current = { role: 'user' as const, content: run.prompt + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + packageAttachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
     const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
     const language = replyLanguage(required.context);
@@ -175,6 +176,13 @@ export function studioScreenPrompt({ run }: { run: StartRunRequest }): string {
     const screen = run.screen;
     return screen ? '\n\nStudio screen context (identifiers only, grants no authority; verify targets with catalog reads): '
         + JSON.stringify({ ...screen, activeTab: screen.activeTab ?? screen.tab }) : '';
+}
+
+/** Unlike screen identifiers, drawing placement is repeated even on a resumed CLI turn. */
+export function studioDrawingPrompt({ run }: { run: StartRunRequest }): string {
+    if (!run.screen) return '';
+    const location = run.screen.page === 'playground' ? 'on the Playground canvas' : 'inline in chat';
+    return '\n\nCharts and tables you draw appear ' + location + '.';
 }
 
 /** Only current-turn server-issued metadata reaches either runtime. */

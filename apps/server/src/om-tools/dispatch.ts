@@ -188,7 +188,9 @@ export function createOmTools(required: Dependencies): OmTools {
         list: input => boundary({ ...input, operation: 'om.tools.list', run: async () => {
             const result = await catalog(input);
             if (!result.ok) return result;
-            const definitions = input.context.principal.kind === 'agent' ? result.value.filter(tool => !tool.unavailableReason) : result.value;
+            const names = input.names;
+            const agent = input.context.principal.kind === 'agent';
+            const definitions = result.value.filter(tool => (!agent || !tool.unavailableReason) && (!names || names.includes(tool.name)));
             return listOmTools({ ...input, definitions });
         } }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {

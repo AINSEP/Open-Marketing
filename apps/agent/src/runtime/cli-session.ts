@@ -5,12 +5,12 @@ import type { AssistantContext, CliLaunch, CliSession, ToolDescriptor } from '@o
 import type { nativeBrowserOptions } from './cli-browser.js';
 
 /** Fresh launches carry a bounded transcript. The current turn and system instructions are never clipped. */
-export function nativePrompt(required: { system: string; screen: string; userTurn: string; attachments: string; messages: AssistantContext['messages']; resume?: CliSession; maxBytes?: number }) {
+export function nativePrompt(required: { system: string; screen: string; drawing: string; userTurn: string; attachments: string; messages: AssistantContext['messages']; resume?: CliSession; maxBytes?: number }) {
  const { system, screen, userTurn, attachments, messages, resume } = required;
  const identity = { systemDigest: digest({ value: system }), screenDigest: digest({ value: screen }) };
  const instructions = system && identity.systemDigest !== resume?.systemDigest ? [system] : [];
  const screenUpdate = identity.screenDigest === resume?.screenDigest ? '' : screen || (resume ? '\n\nStudio screen context is no longer available for this turn.' : '');
- const current = 'user: ' + userTurn + screenUpdate + attachments;
+ const current = 'user: ' + userTurn + screenUpdate + required.drawing + attachments;
  const budget = (required.maxBytes ?? Infinity) - Buffer.byteLength([...instructions, current].join('\n\n'));
  if (budget < 0) throw { code: 'unavailable', category: 'cli_failed' };
  const history = resume ? [] : recentHistory({ messages, budget });

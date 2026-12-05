@@ -6,6 +6,7 @@ import { mcpRequestSchema, parseBoundary, notImplemented, runEventSchema, idSche
 import type { Outcome, RunGrantMetadata, ClockPort, RunEvent, AssistantContext } from "@open-marketing/contracts";
 import type { CallContext, IdPort } from '@open-marketing/contracts';
 import { discoveryTools } from '../om-tools.js';
+import { assistantUiToolNames } from '../ui-tools.js';
 import type { OmTools } from '../om-tools.js';
 import type { HttpRequest, HttpResponse } from "../ports.js";
 export interface RunGrantVerifierPort { verify(required: { authorization: string | undefined }): Promise<Outcome<RunGrantMetadata>> }
@@ -80,6 +81,21 @@ export async function callDiscoveryTool(required: { tools: OmTools; context: Cal
  }
 }
 
+async function mcpToolCatalog(required: { tools: OmTools; context: CallContext }) {
+ const ui = await required.tools.list({ context: required.context, names: assistantUiToolNames, limit: assistantUiToolNames.length });
+ const tools = ui.ok ? [...discoveryTools, ...ui.value] : discoveryTools;
+ return { tools: tools.map(tool => ({ name: tool.name, description: tool.description,
+  inputSchema: { ...tool.inputSchema, type: 'object' as const },
+  annotations: { readOnlyHint: tool.effects.every(effect => effect === 'read'), openWorldHint: false } })) };
+}
+
+/** The CLI bridge and API runtime mint the RPC ID before calling this run-scoped endpoint. */
+function callMcpTool(required: { tools: OmTools; context: CallContext; name: string; input: unknown; signal?: AbortSignal; operationId: string }): Promise<Outcome<unknown>> {
+ if (!assistantUiToolNames.includes(required.name)) return callDiscoveryTool(required);
+ const parsed = parseBoundary({ schema: toolCallSchema, input: { name: required.name, input: required.input, operationId: required.operationId } });
+ return parsed.ok ? required.tools.dispatch({ ...required, call: parsed.value }) : Promise.resolve(parsed);
+}
+
 /** SDK-backed JSON-RPC on the existing authenticated JSON HTTP surface. One request owns one
  * SDK server/transport; no ambient session registry or vendor configuration crosses this boundary.
  * Disconnect closes observation; execute_tool returns pending immediately, never holds the card here.
@@ -93,11 +109,9 @@ async function mcpRequest(required: { request: HttpRequest; tools: OmTools; cont
  const server = new Server({ name: 'Open Marketing', version: '0.0.0' }, { capabilities: { tools: {}, resources: {} } });
  const transport: Transport = { async start() {}, async close() { this.onclose?.(); },
   async send(message) { response.resolve({ status: 200, body: message }); } };
- server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: discoveryTools.map(tool => ({ name: tool.name,
-  description: tool.description, inputSchema: { ...tool.inputSchema, type: 'object' as const },
-  annotations: { readOnlyHint: tool.name !== 'execute_tool', openWorldHint: false } })) }));
+ server.setRequestHandler(ListToolsRequestSchema, () => mcpToolCatalog(required));
  server.setRequestHandler(CallToolRequestSchema, async input => {
-  const result = await callDiscoveryTool({ ...required, name: input.params.name, input: input.params.arguments ?? {}, signal: required.request.signal });
+  const result = await callMcpTool({ ...required, operationId: String(parsed.value.id), name: input.params.name, input: input.params.arguments ?? {}, signal: required.request.signal });
   return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], isError: !result.ok };
  });
  server.setRequestHandler(ListResourcesRequestSchema, async () => {

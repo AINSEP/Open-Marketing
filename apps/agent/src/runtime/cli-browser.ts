@@ -1,5 +1,5 @@
 import type { NativeAgentRuntime } from '@jini-ai/agent-runtime';
-import type { CliLaunch } from '@open-marketing/contracts';
+import type { CliLaunch, ToolDescriptor } from '@open-marketing/contracts';
 
 /** The same Jini definition and help probe also gate the actual CLI flag. */
 export function supportsNativeBrowserExtension({ native, runtimeId }: { native: NativeAgentRuntime; runtimeId: string }): boolean {
@@ -9,12 +9,11 @@ export function supportsNativeBrowserExtension({ native, runtimeId }: { native: 
 const chromeServer = 'mcp__claude-in-chrome';
 /** Server rule plus wildcard: every Claude in Chrome tool, current and future, across CLI versions. */
 const chromeTools = [chromeServer, chromeServer + '__*'];
-const bridgeTools = ['mcp__jini__search_tools', 'mcp__jini__describe_tool', 'mcp__jini__execute_tool'];
 
 /** Claude registers its built-in Chrome server alongside the strict dynamic MCP config.
  * All Chrome tools are allowed; the prompt and OM's approval card guard posting, sending and spending.
  */
-export function nativeBrowserOptions({ launch, native }: { launch: CliLaunch; native: NativeAgentRuntime }) {
+export function nativeBrowserOptions({ launch, native, tools }: { launch: CliLaunch; native: NativeAgentRuntime; tools: readonly ToolDescriptor[] }) {
  const chromeIntegration = launch.nativeBrowserExtension === true && supportsNativeBrowserExtension({ native, runtimeId: launch.runtimeId });
  if (launch.nativeToolAccess) return { chromeIntegration,
   allowedTools: chromeIntegration ? chromeTools : undefined, disallowedTools: undefined, settings: undefined };
@@ -23,7 +22,7 @@ export function nativeBrowserOptions({ launch, native }: { launch: CliLaunch; na
   settings: launch.settings && JSON.stringify(launch.settings) };
  const permissions = launch.settings?.permissions;
  const hostPermissions = permissions && typeof permissions === 'object' && !Array.isArray(permissions) ? permissions : {};
- return { chromeIntegration, allowedTools: [...(allowedTools ?? bridgeTools), ...chromeTools], disallowedTools: launch.disallowedTools,
+ return { chromeIntegration, allowedTools: [...(allowedTools ?? tools.map(tool => 'mcp__jini__' + tool.name)), ...chromeTools], disallowedTools: launch.disallowedTools,
   settings: JSON.stringify({ ...launch.settings, permissions: { ...hostPermissions, defaultMode: 'dontAsk' } }) };
 }
 

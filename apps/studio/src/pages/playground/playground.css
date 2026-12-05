@@ -1,0 +1,39 @@
+.playground-canvas {
+  min-width: 0;
+  padding: var(--jini-space-5);
+  background: var(--jini-panel-bg);
+  border: var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius: var(--jini-radius-lg);
+}
+
+.playground-empty-state {
+  display: none;
+  margin: 0;
+  color: var(--jini-text-secondary);
+  font-size: var(--jini-font-size-sm);
+}
+
+.playground-render-target:empty ~ .playground-empty-state {
+  display: block;
+}
+
+.playground-render-target {
+  display: grid;
+  gap: var(--jini-space-4);
+}
+
+.playground-drawn-surface {
+  display: grid;
+  min-width: 0;
+}
+
+.playground-drawn-surface-dismiss {
+  justify-self: end;
+  padding-inline: var(--jini-space-2);
+  background: var(--jini-panel-bg);
+  color: var(--jini-text);
+  border: var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius: var(--jini-radius-sm);
+  font-size: var(--jini-font-size-lg);
+  cursor: pointer;
+}

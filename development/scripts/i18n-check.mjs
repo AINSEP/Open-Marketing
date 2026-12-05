@@ -22,6 +22,7 @@ const dialogSourceKeys = [
   'Turn every capability below on or off at once.',
   'Send', 'Stop run', 'Sending…', 'Add context', 'Attach files', 'Attaching files…', 'Message draft', 'Rename chat', 'Choose AI runtime', 'Files',
   '{title} preview', 'Close', 'Fullscreen', 'Exit fullscreen',
+  'Remove from canvas', // RoutedA2uiSurfaceCard's injected translator.
 ];
 
 // The conversation delete dialog uses the published dock translator for this copy.

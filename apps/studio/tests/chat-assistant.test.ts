@@ -209,7 +209,7 @@ it('Jini slots receive both run and frontend updates once per identity; resoluti
   session.receiveSurface({ input: { ...surface, runId: 'foreign', surfaceId: 'rejected' } });
   session.receiveSurface({ input: surface });
   session.addSurfaceApproval({ runId: 'run', card });
-  expect(displayed.filter(value => value.kind === 'ext' && value.name === 'om.surface')).toHaveLength(2);
+  expect(displayed.filter(value => value.kind === 'ext' && value.name === 'a2ui')).toHaveLength(2);
   expect(displayed.filter(value => value.kind === 'ext' && value.name === 'om.approval')).toHaveLength(1);
   release.resolve(); await done.promise;
   expect(session.getSnapshot().cards).toEqual([]);
