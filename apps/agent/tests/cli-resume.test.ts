@@ -77,6 +77,19 @@ describe('native resume', () => {
   } finally { await f.close(); }
  });
 
+ it('does not start fresh after the owner cancels a quiet resume', async () => {
+  const f = await cliFixture({ adapter: 'structural' });
+  try {
+   Object.assign(f.context, { cliSession: await priorSession(), messages: history });
+   await f.runtime.startRun(f.request); await f.entered;
+   expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: f.request.runId, reason: 'owner' })).toMatchObject({ ok: true });
+   await f.finish({ code: 1 }).catch(() => {}); await f.ended;
+   expect(f.publications.at(-1)?.kind).toBe('cancelled');
+   expect(f.prepared()).toBe(1);
+   expect(f.prompts).toHaveLength(1);
+  } finally { await f.close(); }
+ });
+
  it('does not start fresh after a native tool event', async () => {
   const f = await cliFixture({ adapter: 'structural' });
   try {
