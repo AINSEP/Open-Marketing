@@ -408,9 +408,10 @@ describe("exact approval exchange", () => {
     }
   });
 
-  it("allows a server-offered generation grant without classifying it locally", async () => {
+  it("allows a server-offered free-generation grant without classifying it locally", async () => {
     const f = fixture({ responses: [
-      success({ value: { ...card, classification: "generation", allowedChoices: ["always_allow", "cancel"] } }),
+      success({ value: { ...card, classification: "generation", allowedChoices: ["allow", "allow_chat", "always_allow", "cancel"],
+        arguments: { tool: "om_creative_generate", input: { prompt: "Sunrise", model: "sandbox", surface: "image", rightsEvidenceId: "rights", deadlineAt: 60000 } } } }),
       success({ value: { status: "recorded" } }),
     ] });
     f.settings.confirmed = true;

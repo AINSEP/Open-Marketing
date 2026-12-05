@@ -3,7 +3,7 @@ import type { CallContext, CallOptions, ClockPort, IdPort, Outcome, Confirmation
 import { parseBoundary } from "@open-marketing/contracts";
 import type { ConfirmationExchangePort } from "./ports.js";
 import type { SafetySqlDatabase, SafetySqlSession } from "./sql.js";
-import { cardListSchema, cardReadSchema, confirmInputSchema, makeAnswer, makeCard, storedCardSchema, validateAnswer, validateAuthority } from "./confirmation.js";
+import { cardListSchema, cardReadSchema, confirmInputSchema, currentConfirmationCard, makeAnswer, makeCard, storedCardSchema, validateAnswer, validateAuthority } from "./confirmation.js";
 import type { ApprovalAnswer, StoredCard } from "./confirmation.js";
 import { failure, success, validContext } from "./rules.js";
 import { z } from "zod";
@@ -58,7 +58,7 @@ export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase;
    const { context, query } = parsed.value;
    return transact<Page<ConfirmationCard>>({ context, ownerOnly: true, execute: async ({ session }) => {
     const result = await session.query({ text: "SELECT payload FROM safety_confirmations WHERE owner_id=$1 AND workspace_id=$2 AND status='pending' AND expires_at>$3 AND card_id>$4 ORDER BY card_id LIMIT $5", values: [context.scope.ownerId, context.scope.workspaceId, required.clock.now({}), query.cursor ?? "", query.limit + 1] });
-    const cards = result.rows.map(row => readCard({ row }).card);
+    const cards = result.rows.map(row => currentConfirmationCard(readCard({ row })));
     const items = cards.slice(0, query.limit);
     return success({ value: { items, cursor: cards.length > query.limit ? items.at(-1)!.cardId : null } });
    } }, options);
@@ -68,7 +68,7 @@ export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase;
    if (!parsed.ok) return parsed;
    return transact<ConfirmationCard | null>({ context: input.context, ownerOnly: true, execute: async ({ session }) => {
     const stored = await loadCard({ ...input, session });
-    return success({ value: stored?.card ?? null });
+    return success({ value: stored ? currentConfirmationCard(stored) : null });
    } }, options);
   },
   async present(input, options) {

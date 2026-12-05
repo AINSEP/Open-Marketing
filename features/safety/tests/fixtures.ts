@@ -45,7 +45,8 @@ export function capSettings(required: { daily: number; monthly: number; expected
 }
 /** Quote carries matching configuration and exact arguments, not an arbitrary zero charge. */
 export function generationRequest(required: { operationId?: string; amount?: number; now?: number; status?: GenerationCostQuote["status"] } = {}): EffectRequest & { generation: { request: FrozenGenerationRequest; quote: GenerationCostQuote } } {
- const args = { prompt: "sunrise", model: "image-v1", operation: required.operationId ?? "generation" };
+ const args = { tool: "om_creative_generate", input: { prompt: "sunrise", surface: "image", model: "sandbox",
+  rightsEvidenceId: "rights", deadlineAt: (required.now ?? NOW) + 86_400_000 } };
  const argumentsDigest = unwrap({ outcome: digestArguments({ arguments: args }) });
  const request = { operationId: required.operationId ?? "generation", connectionId: "generation-connection", argumentsDigest, configurationDigest: schemaFingerprint };
  const quote: GenerationCostQuote = { quoteId: `quote:${request.operationId}`, pluginId: "image-plugin", pluginDigest, modelConfigurationDigest: request.configurationDigest, argumentsDigest, estimated: { minorUnits: required.amount ?? 600, currency: "USD" }, upperBound: { minorUnits: required.amount ?? 600, currency: "USD" }, pricingEvidenceId: "pricing-v1", expiresAt: (required.now ?? NOW) + 86_400_000, status: required.status ?? "known" };

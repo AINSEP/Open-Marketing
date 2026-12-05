@@ -171,15 +171,16 @@ const settingText = z.string().min(1).max(256);
 /** One owner-entered backend option, rendered in Settings → Browser. Values are plain strings. */
 export const browserDriverSettingFieldSchema = z.strictObject({ name: settingName, label: settingText, kind: z.enum(["string", "enum"]),
   values: z.array(z.string().min(1).max(64)).min(1).max(16).optional(), default: z.string().max(1024).optional(),
-  required: z.boolean().optional(), hint: z.string().max(512).optional() })
+  required: z.boolean().optional(), hint: z.string().max(512).optional(), hidden: z.boolean().optional() })
   .refine(field => (field.kind === "enum") === (field.values !== undefined), "enum fields need values")
   .refine(field => field.default === undefined || !field.values || field.values.includes(field.default), "default must be one of values");
 export type BrowserDriverSettingField = z.infer<typeof browserDriverSettingFieldSchema>;
+const driverExport = z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/);
 /** A plugin's browser backend declaration. The module is contained in the package; declaration grants no execution authority.
  * @example browserDriverDescriptorSchema.safeParse({ id: "example_browser", label: "Example", module: "x/dist/index.mjs", export: "createBrowserBackend", contract: 1, hostPorts: ["openChannel"], settings: { fields: [] } }) */
 export const browserDriverDescriptorSchema = z.strictObject({ id: idSchema, label: settingText,
-  module: z.string().min(1).max(1024).regex(/^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\\:\x00-\x1f]+\.mjs$/), export: z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/),
-  contract: z.literal(1), hostPorts: z.array(z.enum(["openChannel", "openCdpRelay"])).max(4),
+  module: z.string().min(1).max(1024).regex(/^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\\:\x00-\x1f]+\.mjs$/), export: driverExport,
+  contract: z.literal(1), hostPorts: z.array(z.enum(["openChannel", "openCdpRelay"])).max(4), companionProbe: driverExport.optional(),
   settings: z.strictObject({ fields: z.array(browserDriverSettingFieldSchema).max(8)
     .refine(fields => new Set(fields.map(field => field.name)).size === fields.length, "field names must be unique") }) });
 export type BrowserDriverDescriptor = z.infer<typeof browserDriverDescriptorSchema>;
@@ -194,7 +195,10 @@ export const browserOwnerStateSchema = z.strictObject({
   tabs: z.array(z.strictObject({ tabId, origin: z.string().max(512).nullable(), controller: z.enum(["agent", "user"]) })).max(100),
 });
 export type BrowserOwnerState = z.infer<typeof browserOwnerStateSchema>;
-export const browserBackendListSchema = z.strictObject({ items: z.array(z.strictObject({ pluginId: idSchema, label: settingText })).max(100) });
+export const browserCompanionInstallationSchema = z.enum(["installed", "missing", "unavailable"]);
+export type BrowserCompanionInstallation = z.infer<typeof browserCompanionInstallationSchema>;
+export const browserBackendListSchema = z.strictObject({ items: z.array(z.strictObject({ pluginId: idSchema, label: settingText,
+  installation: browserCompanionInstallationSchema.optional() })).max(100) });
 export type BrowserBackendList = z.infer<typeof browserBackendListSchema>;
 export const browserBackendFormSchema = z.strictObject({ pluginId: idSchema, id: idSchema, label: settingText,
   fields: z.array(browserDriverSettingFieldSchema).max(8), values: z.record(z.string(), z.string().max(1024)) });

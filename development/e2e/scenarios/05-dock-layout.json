@@ -1,6 +1,6 @@
 {
   "id": "05",
-  "why": "Plugin chip, long title and cost line fit at both widths while split deltas stay ordered.",
+  "why": "Plugin chip and long title fit at both widths, the unpriced reply has no cost footer, and split deltas stay ordered.",
   "guards": "[FIXED 27b806b39, owner hasn't seen it yet] \"Using: ainsep-browser ×\" chip overlaps the \"Cost unknown · Partial total\" line. Header title box (\"Can you go to tik…\"). OM dock chrome replaced by Jini's dock. Verify in desktop:dev.",
   "surfaces": [
     "web",

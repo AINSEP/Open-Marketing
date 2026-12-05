@@ -147,16 +147,15 @@ function overlaps({ left, right }) {
 
 async function dockBounds({ page }) {
   const dock = page.locator('#om-chat');
-  const els = [dock.getByRole('heading', { level: 2 }).first(), dock.locator('[data-chat-addons]'),
-    dock.getByText(/Cost unknown.*Partial total/)];
+  const els = [dock.getByRole('heading', { level: 2 }).first(), dock.locator('[data-chat-addons]')];
   for (const width of [1024, 1440]) {
     await page.setViewportSize({ width, height: width === 1024 ? 768 : 900 });
     const outer = await dock.boundingBox();
-    const [title, chip, cost] = await Promise.all(els.map(element => element.boundingBox()));
-    assert(outer && title && chip && cost, 'Dock title, plugin chip and cost must all be visible');
-    assert([title, chip, cost].every(box => box.x >= outer.x - 1 && box.x + box.width <= outer.x + outer.width + 1),
-      'Dock title, plugin chip or cost overflows');
-    assert(!overlaps({ left: title, right: chip }) && !overlaps({ left: title, right: cost }) &&
-      !overlaps({ left: chip, right: cost }), 'Dock title, plugin chip and cost overlap');
+    const [title, chip] = await Promise.all(els.map(element => element.boundingBox()));
+    assert(outer && title && chip, 'Dock title and plugin chip must both be visible');
+    assert([title, chip].every(box => box.x >= outer.x - 1 && box.x + box.width <= outer.x + outer.width + 1),
+      'Dock title or plugin chip overflows');
+    assert(!overlaps({ left: title, right: chip }), 'Dock title and plugin chip overlap');
+    assert.equal(await dock.getByText(/Cost unknown|Partial total/).count(), 0, 'Unknown pricing must not add a cost footer');
   }
 }

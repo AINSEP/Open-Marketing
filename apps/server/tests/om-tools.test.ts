@@ -1062,16 +1062,18 @@ it('requires a new exact spend card for every operation and returns the actual b
     } finally { await f.tools.dispose({}); }
 });
 
-it('uses a normal generation grant only within the aggregate remaining allowance, then asks for exact spend', async () => {
+it('asks for each paid generation even within the allowance, then requires an exact spend card', async () => {
     const f = financialFixture({ policy: 'generation' });
     try {
         value({ result: await f.tools.dispatch({ context: agent, call: f.calls[0] }) });
         const first = value({ result: await f.tools.card({ context: agent, operationId: f.calls[0].operationId }) })!;
-        expect(first.classification).toBe('generation'); expect(first.allowedChoices).toContain('always_allow');
-        value({ result: await f.answer({ call: f.calls[0], choice: 'always_allow' }) });
+        expect(first.classification).toBe('generation'); expect(first.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(await f.answer({ call: f.calls[0], choice: 'always_allow' })).toMatchObject({ ok: false });
+        value({ result: await f.answer({ call: f.calls[0] }) });
         expect(value({ result: await f.tools.operation({ context: agent, operationId: f.calls[0].operationId }) })).toMatchObject({ status: 'completed', output: { saved: 300 } });
-        expect(value({ result: await f.tools.dispatch({ context: agent, call: f.calls[1] }) })).toEqual({ status: 'completed', output: { saved: 300 } });
-        expect(value({ result: await f.tools.card({ context: agent, operationId: f.calls[1].operationId }) })).toBeNull();
+        expect(value({ result: await f.tools.dispatch({ context: agent, call: f.calls[1] }) }).status).toBe('pending');
+        expect(value({ result: await f.tools.card({ context: agent, operationId: f.calls[1].operationId }) })?.cardId).not.toBe(first.cardId);
+        value({ result: await f.answer({ call: f.calls[1] }) });
         value({ result: await f.tools.dispatch({ context: agent, call: f.calls[2] }) });
         const above = value({ result: await f.tools.card({ context: agent, operationId: f.calls[2].operationId }) })!;
         expect(above.classification).toBe('spend'); expect(above.allowedChoices).toEqual(['allow', 'cancel']);

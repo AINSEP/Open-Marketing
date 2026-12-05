@@ -32,6 +32,11 @@ export function mayAnswer(required: { card: { scope: Scope }; approver: { contex
 export function makeAnswer(required: { response: ApprovalResponse; approver: ApproverRef; answeredAt: number }): Outcome<ApprovalAnswer> {
  return parseBoundary({ schema: approvalAnswerSchema, input: required });
 }
+/** Older cards may retain obsolete offers. Never add choices or change the arguments or digest. */
+export function currentConfirmationCard({ card, request }: { card: ConfirmationCard; request: EffectRequest }): ConfirmationCard {
+ const allowed = choices({ classification: card.classification, request });
+ return { ...card, allowedChoices: card.allowedChoices.filter(choice => allowed.includes(choice)) };
+}
 /** Validate exact reviewed values before either adapter creates a card. @complexity O(n log n), n <=64KiB. */
 export function makeCard(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"]; clock: ClockPort; ids: IdPort; ttlMs?: number }): Outcome<StoredCard> {
  if (!validContext(required) || !effectRequestSchema.safeParse(required.request).success) return failure({ code: "invalid_input", message: "Invalid approval request" });
@@ -42,7 +47,7 @@ export function makeCard(required: { context: CallContext; request: EffectReques
  const endsAt = required.request.activation ? required.request.envelope.moneyExposure?.window.end ?? now : Infinity;
  const expiresAt = Math.min(now + (required.ttlMs ?? 300_000), endsAt);
  if (expiresAt <= now) return failure({ code: "expired", message: "Approval window has ended" });
- const card: ConfirmationCard = { cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, grantable: !!required.request.operationScope }), expiresAt, classification };
+ const card: ConfirmationCard = { cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, request: required.request }), expiresAt, classification };
  return success({ value: { context: structuredClone(required.context), request: structuredClone(required.request), card, revision: required.policyRevision ?? 0, answer: null } });
 }
 /** Validate a response without changing it; each adapter commits the first answer once. @complexity O(1). */
@@ -76,7 +81,7 @@ export function matchesAuthority(required: { stored: StoredCard; context: CallCo
  if (campaignApproval) return matchesCampaignConstituent({ ...required, request, reference: campaignApproval });
  if (stored.card.classification !== required.classification) return false;
  if (choice === "allow") return sameValue({ left: stored.request, right: request });
- return matchesGrant({ stored: stored.request, request });
+ return matchesGrant({ classification: required.classification, choice, stored: stored.request, request });
 }
 /** Only an exact Allow on the owning spend card covers its frozen, non-serving child calls.
  * Parent-dependent arguments must already be plugin-verified; no substitution or wildcard is admitted here.
@@ -89,7 +94,8 @@ function matchesCampaignConstituent(required: { stored: StoredCard; request: Eff
  return !!call && sameValue({ left: call, right: required.request });
 }
 /** Grant projection binds one admitted tool scope and configuration, not an arbitrary schema-equivalent tool. @complexity O(n log n), bounded DTOs. */
-function matchesGrant(required: { stored: EffectRequest; request: EffectRequest }): boolean {
+function matchesGrant(required: { classification: ConfirmationCard["classification"]; choice: ApprovalResponse["choice"]; stored: EffectRequest; request: EffectRequest }): boolean {
+ if (!choices(required).includes(required.choice)) return false;
  if (!required.stored.operationScope || required.stored.operationScope !== required.request.operationScope) return false;
  const identity = required.stored.pluginDigest === required.request.pluginDigest && required.stored.schemaFingerprint === required.request.schemaFingerprint;
  const target = required.stored.envelope.connectionId === required.request.envelope.connectionId && required.stored.envelope.accountId === required.request.envelope.accountId;
@@ -169,9 +175,10 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
 }
 /** Exact response fields remain bound on confirmation and restored dispatch. @complexity O(1). */
 function matchesResponse(required: { stored: StoredCard; response: ApprovalResponse }): boolean {
- const { card } = required.stored;
+ const { card, request } = required.stored;
  return card.cardId === required.response.cardId && card.operationId === required.response.operationId
-  && card.argumentsDigest === required.response.argumentsDigest && card.allowedChoices.includes(required.response.choice);
+  && card.argumentsDigest === required.response.argumentsDigest && card.allowedChoices.includes(required.response.choice)
+  && choices({ classification: card.classification, request }).includes(required.response.choice);
 }
 /** Restored authority must contain valid identity bound to this exact card. @complexity O(1). */
 function readAnswer(required: { stored: StoredCard }): ApprovalAnswer | null {

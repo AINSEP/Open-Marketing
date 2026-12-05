@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { callContextSchema, canonicalizeArguments, digestSchema, effectEnvelopeSchema, idSchema, epochSchema, generationCostQuoteSchema, generationAllowanceSettingsSchema, moneySchema, timeWindowSchema } from "@open-marketing/contracts";
 import type { Outcome, AppError, CallContext, ConfirmationCard, EffectEnvelope } from "@open-marketing/contracts";
+import type { EffectRequest } from "./types.js";
 const generationInputSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, argumentsDigest: digestSchema, configurationDigest: digestSchema });
 const campaignCallSchema = z.strictObject({ envelope: effectEnvelopeSchema, arguments: z.record(z.string(), z.json()), pluginDigest: digestSchema, schemaFingerprint: digestSchema });
 export const effectRequestSchema = campaignCallSchema.extend({ activation: z.strictObject({ pluginId: idSchema, reviewedRoom: moneySchema }).optional(), pausedCampaignCalls: z.array(campaignCallSchema).min(1).max(16).optional(), operationScope: idSchema.optional(), generation: z.strictObject({ request: generationInputSchema, quote: generationCostQuoteSchema }).optional() });
@@ -41,9 +42,12 @@ export function validContext(required: { context: CallContext; ownerOnly?: boole
  if (principal.kind === "owner") return principal.ownerId === parsed.data.scope.ownerId;
  return !required.ownerOnly;
 }
-/** Generic choices are filtered by host classification. @complexity O(1). */
-export function choices(required: { classification: ConfirmationCard["classification"]; grantable?: boolean }): ConfirmationCard["allowedChoices"] {
- if (required.classification === "spend" || required.classification === "destructive" || required.grantable === false) return ["allow", "cancel"];
+/** Allowance changes accounting, not approval scope. Only verified free generation can reuse authority. */
+export function choices({ classification, request }: { classification: ConfirmationCard["classification"]; request: EffectRequest }): ConfirmationCard["allowedChoices"] {
+ const quote = request.generation?.quote;
+ const free = quote?.status === "known" && quote.upperBound?.minorUnits === 0;
+ if (!request.operationScope || classification === "spend" || classification === "destructive"
+  || (classification === "generation" && !free)) return ["allow", "cancel"];
  return ["allow", "allow_chat", "always_allow", "cancel"];
 }
 /** Financial fields always raise classification, never downgrade a spend or destructive effect. @complexity O(e), bounded e <=10. */

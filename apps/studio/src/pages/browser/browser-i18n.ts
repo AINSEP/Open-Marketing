@@ -3,6 +3,8 @@ import type { Locale } from '@open-marketing/contracts';
 /** Browser page and its sidebar route. English source text is the lookup key and the English fallback. */
 export const browserI18n = {
   "es": {
+    "AINSEP is installed.": "AINSEP está instalado.",
+    "Could not check whether AINSEP is installed.": "No se pudo comprobar si AINSEP está instalado.",
     "Install AINSEP": "Instalar AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "Deja que el asistente use los sitios en los que ya has iniciado sesión en tu navegador.",
     "Add rule": "Añadir regla",
@@ -44,6 +46,8 @@ export const browserI18n = {
     "You are in control": "Tú tienes el control"
   },
   "id": {
+    "AINSEP is installed.": "AINSEP sudah terpasang.",
+    "Could not check whether AINSEP is installed.": "Tidak dapat memeriksa apakah AINSEP sudah terpasang.",
     "Install AINSEP": "Pasang AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "Izinkan asisten menggunakan situs yang sudah Anda masuki di browser.",
     "Add rule": "Tambah aturan",
@@ -85,6 +89,8 @@ export const browserI18n = {
     "You are in control": "Anda yang mengendalikan"
   },
   "de": {
+    "AINSEP is installed.": "AINSEP ist installiert.",
+    "Could not check whether AINSEP is installed.": "Es konnte nicht geprüft werden, ob AINSEP installiert ist.",
     "Install AINSEP": "AINSEP installieren",
     "Let the assistant use sites you’re already signed in to in your browser.": "So kann der Assistent Websites nutzen, bei denen du in deinem Browser bereits angemeldet bist.",
     "Add rule": "Regel hinzufügen",
@@ -126,6 +132,8 @@ export const browserI18n = {
     "You are in control": "Du hast die Kontrolle"
   },
   "zh-CN": {
+    "AINSEP is installed.": "已安装 AINSEP。",
+    "Could not check whether AINSEP is installed.": "无法检查是否已安装 AINSEP。",
     "Install AINSEP": "安装 AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "让助手使用你已在浏览器中登录的网站。",
     "Add rule": "添加规则",
@@ -167,6 +175,8 @@ export const browserI18n = {
     "You are in control": "由你控制"
   },
   "zh-TW": {
+    "AINSEP is installed.": "已安裝 AINSEP。",
+    "Could not check whether AINSEP is installed.": "無法確認是否已安裝 AINSEP。",
     "Install AINSEP": "安裝 AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "讓助理使用你已在瀏覽器中登入的網站。",
     "Add rule": "新增規則",
@@ -208,6 +218,8 @@ export const browserI18n = {
     "You are in control": "由你控制"
   },
   "pt-BR": {
+    "AINSEP is installed.": "O AINSEP está instalado.",
+    "Could not check whether AINSEP is installed.": "Não foi possível verificar se o AINSEP está instalado.",
     "Install AINSEP": "Instalar AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "Permita que o assistente use os sites em que você já fez login no seu navegador.",
     "Add rule": "Adicionar regra",
@@ -249,6 +261,8 @@ export const browserI18n = {
     "You are in control": "Você está no controle"
   },
   "ru": {
+    "AINSEP is installed.": "AINSEP установлен.",
+    "Could not check whether AINSEP is installed.": "Не удалось проверить, установлен ли AINSEP.",
     "Install AINSEP": "Установить AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "Разрешите помощнику работать с сайтами, на которые вы уже вошли в браузере.",
     "Add rule": "Добавить правило",
@@ -290,6 +304,8 @@ export const browserI18n = {
     "You are in control": "Управляете вы"
   },
   "fa": {
+    "AINSEP is installed.": "AINSEP نصب شده است.",
+    "Could not check whether AINSEP is installed.": "نتوانستیم بررسی کنیم که AINSEP نصب شده است یا نه.",
     "Install AINSEP": "نصب AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "به دستیار اجازه دهید از سایت‌هایی که در مرورگر وارد آن‌ها شده‌اید استفاده کند.",
     "Add rule": "افزودن قانون",
@@ -331,6 +347,8 @@ export const browserI18n = {
     "You are in control": "کنترل دست شماست"
   },
   "ar": {
+    "AINSEP is installed.": "تم تثبيت AINSEP.",
+    "Could not check whether AINSEP is installed.": "تعذّر التحقق مما إذا كان AINSEP مثبّتًا.",
     "Install AINSEP": "تثبيت AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "اسمح للمساعد باستخدام المواقع التي سجلت الدخول إليها بالفعل في متصفحك.",
     "Add rule": "إضافة قاعدة",
@@ -372,6 +390,8 @@ export const browserI18n = {
     "You are in control": "أنت المتحكّم"
   },
   "ja": {
+    "AINSEP is installed.": "AINSEP はインストール済みです。",
+    "Could not check whether AINSEP is installed.": "AINSEP がインストールされているか確認できませんでした。",
     "Install AINSEP": "AINSEP をインストール",
     "Let the assistant use sites you’re already signed in to in your browser.": "ブラウザーでログイン済みのサイトをアシスタントが利用できるようにします。",
     "Add rule": "ルールを追加",
@@ -413,6 +433,8 @@ export const browserI18n = {
     "You are in control": "あなたが操作中"
   },
   "ko": {
+    "AINSEP is installed.": "AINSEP이 설치되어 있습니다.",
+    "Could not check whether AINSEP is installed.": "AINSEP이 설치되어 있는지 확인할 수 없습니다.",
     "Install AINSEP": "AINSEP 설치",
     "Let the assistant use sites you’re already signed in to in your browser.": "브라우저에서 이미 로그인한 사이트를 어시스턴트가 사용할 수 있게 하세요.",
     "Add rule": "규칙 추가",
@@ -454,6 +476,8 @@ export const browserI18n = {
     "You are in control": "내가 제어 중"
   },
   "pl": {
+    "AINSEP is installed.": "AINSEP jest zainstalowany.",
+    "Could not check whether AINSEP is installed.": "Nie udało się sprawdzić, czy AINSEP jest zainstalowany.",
     "Install AINSEP": "Zainstaluj AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "Pozwól asystentowi korzystać z witryn, w których już się zalogowano w przeglądarce.",
     "Add rule": "Dodaj regułę",
@@ -495,6 +519,8 @@ export const browserI18n = {
     "You are in control": "Ty masz kontrolę"
   },
   "hu": {
+    "AINSEP is installed.": "Az AINSEP telepítve van.",
+    "Could not check whether AINSEP is installed.": "Nem sikerült ellenőrizni, hogy az AINSEP telepítve van-e.",
     "Install AINSEP": "Az AINSEP telepítése",
     "Let the assistant use sites you’re already signed in to in your browser.": "Engedd, hogy az asszisztens használja azokat a webhelyeket, amelyekre már bejelentkeztél a böngészőben.",
     "Add rule": "Szabály hozzáadása",
@@ -536,6 +562,8 @@ export const browserI18n = {
     "You are in control": "Te irányítasz"
   },
   "fr": {
+    "AINSEP is installed.": "AINSEP est installé.",
+    "Could not check whether AINSEP is installed.": "Impossible de vérifier si AINSEP est installé.",
     "Install AINSEP": "Installer AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "Laissez l’assistant utiliser les sites auxquels vous êtes déjà connecté dans votre navigateur.",
     "Add rule": "Ajouter une règle",
@@ -577,6 +605,8 @@ export const browserI18n = {
     "You are in control": "Vous avez la main"
   },
   "uk": {
+    "AINSEP is installed.": "AINSEP встановлено.",
+    "Could not check whether AINSEP is installed.": "Не вдалося перевірити, чи встановлено AINSEP.",
     "Install AINSEP": "Встановити AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "Дозвольте помічнику користуватися сайтами, на які ви вже ввійшли у своєму браузері.",
     "Add rule": "Додати правило",
@@ -618,6 +648,8 @@ export const browserI18n = {
     "You are in control": "Керуєте ви"
   },
   "tr": {
+    "AINSEP is installed.": "AINSEP yüklü.",
+    "Could not check whether AINSEP is installed.": "AINSEP’in yüklü olup olmadığı kontrol edilemedi.",
     "Install AINSEP": "AINSEP’i yükle",
     "Let the assistant use sites you’re already signed in to in your browser.": "Asistanın tarayıcınızda zaten oturum açtığınız siteleri kullanmasına izin verin.",
     "Add rule": "Kural ekle",
@@ -659,6 +691,8 @@ export const browserI18n = {
     "You are in control": "Kontrol sizde"
   },
   "th": {
+    "AINSEP is installed.": "ติดตั้ง AINSEP แล้ว",
+    "Could not check whether AINSEP is installed.": "ตรวจสอบไม่ได้ว่าติดตั้ง AINSEP แล้วหรือไม่",
     "Install AINSEP": "ติดตั้ง AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "ให้ผู้ช่วยใช้เว็บไซต์ที่คุณลงชื่อเข้าใช้ในเบราว์เซอร์แล้ว",
     "Add rule": "เพิ่มกฎ",
@@ -700,6 +734,8 @@ export const browserI18n = {
     "You are in control": "คุณเป็นผู้ควบคุม"
   },
   "it": {
+    "AINSEP is installed.": "AINSEP è installato.",
+    "Could not check whether AINSEP is installed.": "Impossibile verificare se AINSEP è installato.",
     "Install AINSEP": "Installa AINSEP",
     "Let the assistant use sites you’re already signed in to in your browser.": "Consenti all’assistente di usare i siti a cui hai già effettuato l’accesso nel browser.",
     "Add rule": "Aggiungi regola",
@@ -741,6 +777,8 @@ export const browserI18n = {
     "You are in control": "Il controllo è tuo"
   },
   "hi": {
+    "AINSEP is installed.": "AINSEP इंस्टॉल है।",
+    "Could not check whether AINSEP is installed.": "यह जाँचा नहीं जा सका कि AINSEP इंस्टॉल है या नहीं।",
     "Install AINSEP": "AINSEP इंस्टॉल करें",
     "Let the assistant use sites you’re already signed in to in your browser.": "सहायक को उन साइटों का उपयोग करने दें जिनमें आप अपने ब्राउज़र में पहले से साइन इन हैं।",
     "Add rule": "नियम जोड़ें",
@@ -782,6 +820,8 @@ export const browserI18n = {
     "You are in control": "नियंत्रण आपके पास है"
   },
   "ur": {
+    "AINSEP is installed.": "AINSEP انسٹال ہے۔",
+    "Could not check whether AINSEP is installed.": "یہ چیک نہیں ہو سکا کہ AINSEP انسٹال ہے یا نہیں۔",
     "Install AINSEP": "AINSEP انسٹال کریں",
     "Let the assistant use sites you’re already signed in to in your browser.": "معاون کو وہ سائٹس استعمال کرنے دیں جن پر آپ اپنے براؤزر میں پہلے سے سائن ان ہیں۔",
     "Add rule": "اصول شامل کریں",
@@ -823,6 +863,8 @@ export const browserI18n = {
     "You are in control": "کنٹرول آپ کے پاس ہے"
   },
   "bn": {
+    "AINSEP is installed.": "AINSEP ইনস্টল করা আছে।",
+    "Could not check whether AINSEP is installed.": "AINSEP ইনস্টল করা আছে কি না, তা যাচাই করা যায়নি।",
     "Install AINSEP": "AINSEP ইনস্টল করুন",
     "Let the assistant use sites you’re already signed in to in your browser.": "আপনার ব্রাউজারে যেসব সাইটে ইতিমধ্যে সাইন ইন করেছেন, সেগুলো সহকারীকে ব্যবহার করতে দিন।",
     "Add rule": "নিয়ম যোগ করুন",

@@ -11,7 +11,7 @@ import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handof
 import type { McpStdioChannel } from '@jini-ai/mcp/federation';
 import { spawnMcpStdioChannel, stdioLaunchResolverFromEnv } from '@jini-ai/mcp/federation/stdio';
 import { browserCapabilitiesSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
-import type { BrowserCapabilities, BrowserDriver, CallContext, CallOptions, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
+import type { BrowserBackendList, BrowserCapabilities, BrowserDriver, CallContext, CallOptions, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
 import { createBrowserService } from '@open-marketing/browser';
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings } from '@open-marketing/browser';
 import type { AuditService } from '@open-marketing/audit';
@@ -30,7 +30,7 @@ export { backendValues, createOwnerBrowserSettings } from './browser-settings.js
 type Db = Pick<SqlSession, 'query'>;
 type Loader = (required: { context: CallContext; pluginId: string }) => Promise<Outcome<BrowserDriverModule>>;
 type ChannelOpener = (required: { command: string; args: readonly string[] }) => Promise<McpStdioChannel>;
-type Lister = (required: { context: CallContext }) => Promise<Outcome<{ items: { pluginId: string; label: string }[] }>>;
+type Lister = (required: { context: CallContext }) => Promise<Outcome<BrowserBackendList>>;
 const pickBrowser = 'Pick a browser in Settings → Browser';
 
 function ok<T>({ value }: { value: T }): Outcome<T> { return { ok: true, value }; }

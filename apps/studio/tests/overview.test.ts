@@ -26,7 +26,9 @@ const brandKit = { business: { name: 'Summer hats', facts: [] }, offers: [], aud
 const unavailable = { ok: false, error: { code: 'not_implemented', message: 'Fixture operation unavailable', retryable: false } } as const;
 function ok<T>({ value }: { value: T }): Outcome<T> { return { ok: true, value }; }
 
-async function overviewHost({ complete = false, assistant = ready }: { complete?: boolean; assistant?: AssistantSettingsStatus } = {}) {
+async function overviewHost({ complete = false, assistant = ready, installation = 'missing' }: {
+  complete?: boolean; assistant?: AssistantSettingsStatus; installation?: 'installed' | 'missing' | 'unavailable';
+} = {}) {
   const host = testStudio({ hashRoutes: true });
   const { api: base, navigation, runtime } = host.props;
   const initial = await base.snapshot({});
@@ -37,6 +39,7 @@ async function overviewHost({ complete = false, assistant = ready }: { complete?
   const saved = addons.map(addon => ({ pluginId: addon.id, connectionId: addon.id, status: 'saved' as const }));
   const api: StudioApiPort = { ...base, snapshot: async () => ok({ value: snapshot }),
     settings: vi.fn(async () => ok({ value: assistant })), start: vi.fn(base.start),
+    browserBackends: vi.fn(async () => ok({ value: { items: [{ pluginId: 'ainsep-browser', label: 'AINSEP', installation }] } })),
     addons: { ...base.addons!, list: async () => ok({ value: { items: addons, cursor: null } }),
       integrations: vi.fn(async () => ok({ value: { items: complete ? saved : [], cursor: null } })) },
     media: { list: vi.fn(async ({ status }: { status: MediaItem['status'] }) => ok({ value: { items: complete && status === 'active' ? [media] : [], cursor: null } })),
@@ -116,14 +119,25 @@ it('opens account setup without opening the assistant', async () => {
   } finally { host.dispose(); }
 });
 
-it('hides the checklist once all setup reads report completion', async () => {
-  const host = await overviewHost({ complete: true });
+it.each(['installed', 'unavailable'] as const)('hides the completed checklist when companion status is %s', async installation => {
+  const host = await overviewHost({ complete: true, installation });
   try {
     render(createElement(Shell, host.props));
     await screen.findByRole('link', { name: 'Summer hats photo' });
     await act(() => host.props.session.refreshRuntime());
     await waitFor(() => expect(host.api.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_brand_get' }) })));
-    expect(screen.queryByRole('heading', { name: 'Getting started' })).toBeNull();
+    expect(host.api.browserBackends).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Getting started' })).toBeNull());
+  } finally { host.dispose(); }
+});
+
+it('keeps the Browser link when the host confirms that the companion is missing', async () => {
+  const host = await overviewHost({ complete: true, installation: 'missing' });
+  try {
+    render(createElement(Shell, host.props));
+    const link = await screen.findByRole('link', { name: /^Install AINSEP/ });
+    expect(link.getAttribute('href')).toBe('#browser');
+    expect(host.api.browserBackends).toHaveBeenCalled();
   } finally { host.dispose(); }
 });
 

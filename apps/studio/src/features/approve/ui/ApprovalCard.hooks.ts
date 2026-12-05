@@ -15,7 +15,8 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const activation = required.card.arguments.tool === campaignActivationName;
   const shareReview = mediaShareReview({ card: required.card });
   const humanOnly = required.humanOnly || activation || Boolean(shareReview);
-  const labels = { allow: required.allowLabel ?? (shareReview ? studioText('Share') : standardAllowLabel({ activation, t })), allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
+  const allow = standardAllowLabel({ activation, share: Boolean(shareReview), custom: required.allowLabel, t, studioText });
+  const labels = { allow, allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
   const parsed = useMemo(() => readApprovalCard({ input: required.card }), [required.card]);
   const [status, setStatus] = useState("pending");
   const locked = useRef(false);
@@ -97,8 +98,12 @@ export function mediaShareReview({ card }: { card: ConfirmationCard }): string |
   return card.arguments.tool === 'media_share' && typeof review === 'string' ? review : undefined;
 }
 
-function standardAllowLabel({ activation, t }: { activation: boolean; t: ReturnType<typeof useApprovalText> }) {
-  return activation ? t('Approve and launch') : t('Allow');
+function standardAllowLabel({ activation, share, custom, t, studioText }: {
+  activation: boolean; share: boolean; custom?: string; t: ReturnType<typeof useApprovalText>; studioText: ReturnType<typeof useT>;
+}) {
+  if (activation) return t('Approve and launch');
+  if (share) return studioText('Share');
+  return custom ?? t('Allow');
 }
 
 function resolvedTitle({ parsed, shareReview, t }: { parsed: ReturnType<typeof readApprovalCard>; shareReview?: string; t: ReturnType<typeof useApprovalText> }) {

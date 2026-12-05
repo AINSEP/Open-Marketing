@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { BrowserDriver, Outcome } from "@open-marketing/contracts";
 import { browserDriverSuite, driverSuitePage } from "@open-marketing/browser/testing";
-import { createBrowserBackend } from "../src/index.js";
+import { createBrowserBackend, probeCompanionInstallation } from "../src/index.js";
 import { createCompanionDouble } from "./companion-double.js";
 
 const url = "https://fixture.test/";
@@ -113,6 +113,15 @@ it("honors a saved override without reading the registration", async () => {
     expect(readDiscovery).not.toHaveBeenCalled();
     expect(companion.launches).toEqual([{ command: nodePath, args: [companionPath, "mcp", "--browser", "chrome"] }]);
   } finally { await driver.dispose({}); }
+});
+
+it("reports installation status from the same read-only registration used by the driver", async () => {
+  const absent = async () => { throw Object.assign(new Error("No registration"), { code: "ENOENT" }); };
+  const denied = async () => { throw Object.assign(new Error("Cannot read registration"), { code: "EACCES" }); };
+  expect(await probeCompanionInstallation({ readDiscovery: async () => installed })).toBe("installed");
+  expect(await probeCompanionInstallation({ readDiscovery: absent })).toBe("missing");
+  expect(await probeCompanionInstallation({ readDiscovery: denied })).toBe("unavailable");
+  expect(await probeCompanionInstallation({ readDiscovery: async () => ({ ...installed, bridgeVersion: 13 }) })).toBe("missing");
 });
 
 it.each([

@@ -47,11 +47,11 @@ it.each(dictionaries)('$feature covers the same source keys and placeholders in 
 });
 
 it.each([
-  { locale: 'en', dir: 'ltr', assistant: 'Assistant', gear: 'Chat settings', keys: 'API keys', send: 'Send', allow: 'Allow', argumentsLabel: 'Exact arguments',
+  { locale: 'en', dir: 'ltr', assistant: 'Assistant', gear: 'Chat settings', keys: 'API keys', send: 'Send', allow: 'Allow once', argumentsLabel: 'Exact arguments',
     refusal: 'This looks like a key or token, so it was not sent.' },
-  { locale: 'es', dir: 'ltr', assistant: 'Asistente', gear: 'Ajustes del chat', keys: 'Claves de API', send: 'Enviar', allow: 'Permitir', argumentsLabel: 'Argumentos exactos',
+  { locale: 'es', dir: 'ltr', assistant: 'Asistente', gear: 'Ajustes del chat', keys: 'Claves de API', send: 'Enviar', allow: 'Permitir una vez', argumentsLabel: 'Argumentos exactos',
     refusal: 'Parece una clave o un token, así que no se envió.' },
-  { locale: 'ar', dir: 'rtl', assistant: 'المساعد', gear: 'إعدادات المحادثة', keys: 'مفاتيح API', send: 'إرسال', allow: 'السماح', argumentsLabel: 'المعاملات الدقيقة',
+  { locale: 'ar', dir: 'rtl', assistant: 'المساعد', gear: 'إعدادات المحادثة', keys: 'مفاتيح API', send: 'إرسال', allow: 'السماح مرة واحدة', argumentsLabel: 'المعاملات الدقيقة',
     refusal: 'يبدو أن النص يتضمن مفتاحًا أو رمز وصول، لذا لم يُرسَل.' },
 ] as const)('renders chat controls, dialog, refusal, and approval in $locale', async ({ locale, dir, assistant, gear, keys, send, allow, argumentsLabel, refusal }) => {
   Object.defineProperties(HTMLDialogElement.prototype, {
@@ -62,7 +62,7 @@ it.each([
   try {
     const snapshot = await host.props.api.snapshot({});
     if (!snapshot.ok) throw new Error('Expected sample approval card');
-    const card = { ...snapshot.value.cards[0]!, classification: 'write' as const, arguments: { count: 2 } };
+    const card = { ...snapshot.value.cards[0]!, classification: 'write' as const, arguments: { tool: 'vendor_fixture_write', input: { count: 2 } } };
     render(createElement(I18nProvider, { initialLocale: locale, dictionaries: studioDictionaries, rtlLocales: studioRtlLocales,
       children: [createElement(OMChatPane, { key: 'chat', ...host.props, sample: true, available: true, open: true, toggle() {} }),
         createElement(ChatApproval, { key: 'approval', card, api: host.props.api, runtime: host.props.runtime, sample: true })] }));
@@ -70,7 +70,9 @@ it.each([
     expect(screen.getByRole('complementary', { name: assistant })).toBeDefined();
     expect(screen.getByRole('button', { name: send })).toBeDefined();
     expect(screen.getByRole('button', { name: allow })).toBeDefined();
-    expect(screen.getByLabelText(argumentsLabel).textContent).toContain('"count": 2');
+    const args = screen.getByLabelText(argumentsLabel);
+    expect(args.textContent).toContain('"count": 2');
+    expect(args.closest('details')?.open).toBe(false);
     await act(async () => host.props.session.refuseSend({ message: 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.' }));
     expect(screen.getByRole('alert').textContent).toContain(refusal);
     openChatSettings({ label: gear });
