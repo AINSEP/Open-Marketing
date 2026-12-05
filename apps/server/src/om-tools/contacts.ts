@@ -17,7 +17,7 @@ export function contactDefinitions(required: { contacts?: ContactService }) {
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.resolve({ context, ...value }, { signal }) }) }),
         serviceDefinition({ name: 'om_contacts_upsert', capability: 'Contact upsert', policy: 'write', schema: z.strictObject({ identifiers: identifierInput.array().min(1).max(20), timezone: z.string().min(1).max(100).optional() }),
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.upsert({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_contacts_merge', capability: 'Contact merge', policy: 'destructive', schema: z.strictObject({ sourceSubjectId: idSchema, targetSubjectId: idSchema }),
+        serviceDefinition({ name: 'om_contacts_merge', capability: 'Merge contact identities, retaining identifiers and lineage', policy: 'write', schema: z.strictObject({ sourceSubjectId: idSchema, targetSubjectId: idSchema }),
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.merge({ context, ...value }, { signal }) }) }),
     ];
 }

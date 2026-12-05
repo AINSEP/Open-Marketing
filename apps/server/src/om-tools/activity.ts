@@ -18,7 +18,7 @@ export function alertDefinitions({ services }: { services: Pick<OmFeatureService
     return [
         serviceDefinition({ name: 'om_alerts_list', capability: 'Alert feed', policy: 'read', schema: alertQuerySchema,
             invoke: ({ context, value: query }) => services.alerts!.list({ context, query }) }),
-        serviceDefinition({ name: 'om_alerts_acknowledge', capability: 'Acknowledge alert', policy: 'write', ownerOnly: true, ownerRoute: 'acknowledgeAlert',
+        serviceDefinition({ name: 'om_alerts_acknowledge', capability: 'Acknowledge alert', policy: 'write', ownerRoute: 'acknowledgeAlert',
             schema: z.strictObject({ noticeId: idSchema }), outputSchema: routes.acknowledgeAlert.schema,
             invoke: async ({ context, value }) => {
                 const result = await services.alerts!.acknowledge({ context, ...value });

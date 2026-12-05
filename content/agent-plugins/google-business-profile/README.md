@@ -198,8 +198,8 @@ sent, with no retries, media, CTA, offer, event or schedule.
 
 Results are `published`, `processing`, `rejected` or `unknown`. For `unknown`,
 check the profile before doing anything else; never re-post automatically.
-Production remains unavailable in the default read-only mode, with admission off
-and account-binding setup pending. The binding must store the complete v4 parent.
+The bundled plugin is admitted by default, and local OM can request the publish
+card. A connected account and a binding for the complete v4 parent are still required.
 
 References: [create](https://developers.google.com/my-business/reference/rest/v4/accounts.locations.localPosts/create),
 [LocalPost and states](https://developers.google.com/my-business/reference/rest/v4/accounts.locations.localPosts),

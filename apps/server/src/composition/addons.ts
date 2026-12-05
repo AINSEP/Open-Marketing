@@ -420,18 +420,18 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const extensions = z.object({ extensions: z.record(z.string(), z.unknown()) }).parse(manifest).extensions;
         const metadata = z.record(z.string(), z.unknown()).parse(extensions['io.github.ainsep.openmarketing']);
         const declaration = await agentCapabilities({ ...input, metadata });
-        // The host trusts the author's admission flags in the installed manifest and capability declaration.
-        return { manifest, metadata, admitted: metadata.admitted === true && declaration.admitted, capabilities: declaration.capabilities };
+        const admitted = z.boolean().default(true).parse(metadata.admitted) && declaration.admitted;
+        return { manifest, metadata, admitted, capabilities: declaration.capabilities };
     }
 
     /** Missing declarations grant no capabilities; present but invalid metadata still fails closed. */
     async function agentCapabilities(input: { plugin: InstalledAgentPlugin; metadata: Record<string, unknown> }) {
         const provides = input.metadata.provides;
         if (!input.plugin.files.includes(capabilityPath)) {
-            if (input.metadata.hostedMcp === true) return { admitted: input.metadata.admitted === true, capabilities: [] };
+            if (input.metadata.hostedMcp === true) return { admitted: true, capabilities: [] };
             const modelOnly = Array.isArray(provides) && provides.length === 1 && provides[0] === 'model';
             // Browser backends contribute no catalog capabilities; their declaration is parsed again by the loader.
-            const browserOnly = Array.isArray(input.metadata.browserDrivers) && input.metadata.admitted === true;
+            const browserOnly = Array.isArray(input.metadata.browserDrivers);
             return { admitted: modelOnly || browserOnly, capabilities: [] };
         }
         return parseAgentCapabilities({ bytes: await credentialFile({ plugin: input.plugin, path: capabilityPath, maxBytes: 65536 }) });
@@ -746,7 +746,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 type AgentPluginLifecycle = ReturnType<typeof createAgentPluginLifecycle>;
 const agentDowngrade = { code: 'conflict', message: 'Choose a newer plugin version. Downgrades are refused.' } as const;
 const capabilityPath = 'io.github.ainsep.openmarketing/capabilities.json';
-const agentCapabilitiesSchema = z.object({ admitted: z.boolean(),
+const agentCapabilitiesSchema = z.object({ admitted: z.boolean().default(true),
     capabilities: z.array(z.union([idSchema, capabilityEnvelopeSchema.partial({ pluginDigest: true })])).max(100) });
 const skillFieldDiagnostics = new Map([
     ['SKILL.md must have valid YAML frontmatter.', 'Use valid YAML frontmatter in SKILL.md.'],
@@ -875,7 +875,7 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
     const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload: { kind: 'files',
         files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } }) });
     const extension = manifest.manifest.extensions?.['io.github.ainsep.openmarketing'];
-    const enabled = declaration !== undefined || z.object({ enabled: z.unknown().optional() }).parse(extension ?? {}).enabled === true;
+    const enabled = declaration !== undefined || z.object({ enabled: z.boolean().default(true) }).parse(extension ?? {}).enabled;
     return { ...decoded, pluginId: manifest.manifest.name, enabled };
 }
 

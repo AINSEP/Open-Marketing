@@ -12,7 +12,7 @@ import { localFailure } from './local-auth.js';
 const inputSchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema });
 const discoverySchema = z.object({ accounts: z.array(z.object({ accountId: idSchema })).max(100), hasMore: z.boolean() });
 
-/** Bind only a freshly discovered account in the boot owner's scope, after the ordinary write card.
+/** Bind only a freshly discovered account in the boot owner's authenticated scope.
  * The workspace service resolves and rechecks the local identity; no login or second approval.
  * @complexity One bounded plugin read (<=100 accounts), then scoped workspace service calls.
  */
@@ -42,8 +42,17 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
             return localFailure<never>({ code: 'conflict', message: 'Account is linked through a different connection' });
         return result;
     }
+    async function bindDiscovered({ context, signal, ...value }: Parameters<typeof existing>[0]) {
+        // Discovery used this connection in the owner's scope, which proves it belongs here.
+        await required.repo.rememberConnection({ scope: context.scope, connectionId: value.connectionId });
+        const bound = await service.bindAccount({ context, binding: { id: required.ids.next({}), scope: context.scope,
+            connectionId: value.connectionId, externalAccountId: value.accountId, pluginId: value.pluginId } }, { signal });
+        if (bound.ok || bound.error.code !== 'conflict') return bound;
+        const settled = await existing({ ...value, context, signal });
+        return settled.ok && !settled.value ? bound : settled;
+    }
     return { name: 'om_account_bind', capability: 'Account binding', description: 'Bind a plugin account returned by its account discovery to this workspace.',
-        effects: ['write'], policy: 'write', ownerOnly: true, revision: '1', inputSchema: toolInputSchema({ schema: inputSchema }),
+        effects: ['write'], policy: 'write', revision: '2', inputSchema: toolInputSchema({ schema: inputSchema }),
         parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
         async preflight(input) {
             const tool = await discovery(input);
@@ -51,7 +60,7 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
         },
         async invoke(input) {
             const context = input.context;
-            if (!isDeepStrictEqual(context.principal, { kind: 'owner', ownerId }))
+            if (context.principal.kind === 'service' || (context.principal.kind === 'owner' && context.principal.ownerId !== ownerId))
                 return localFailure({ code: 'forbidden', message: 'Local owner workspace required' });
             const discoveryTool = await discovery(input);
             if (!discoveryTool.ok) return discoveryTool;
@@ -68,12 +77,6 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
             const lookup = { ...value, context: resolved.value, signal: input.signal };
             const found = await existing(lookup);
             if (!found.ok || found.value) return found;
-            // Discovery above just used this connection in the owner's scope, which proves it belongs here.
-            await required.repo.rememberConnection({ scope: resolved.value.scope, connectionId: value.connectionId });
-            const bound = await service.bindAccount({ context: resolved.value, binding: { id: required.ids.next({}), scope: resolved.value.scope,
-                connectionId: value.connectionId, externalAccountId: value.accountId, pluginId: value.pluginId } }, { signal: input.signal });
-            if (bound.ok || bound.error.code !== 'conflict') return bound;
-            const settled = await existing(lookup);
-            return settled.ok && !settled.value ? bound : settled;
+            return bindDiscovered(lookup);
         } };
 }

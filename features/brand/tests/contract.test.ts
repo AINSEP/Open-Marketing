@@ -70,6 +70,15 @@ function repositorySuite(required: { name: string; create: (required: Record<str
       expect(unwrap({ result: await harness.repo.read({ context }) })?.revision).toBe(1);
       expect(unwrap({ result: await harness.repo.readConfirmed({ context }) })).toBeNull();
     });
+    it("persists the scoped agent as the actor of a confirmed draft", async () => {
+      harness = required.create({});
+      const caller: CallContext = { ...context, principal: { kind: "agent", agentInstanceId: "fixture", runId: "run" } };
+      const { repo } = harness;
+      unwrap({ result: await repo.append({ context, expectedRevision: 0, revision: record({ revision: 1 }) }) });
+      const revision = record({ revision: 2, status: "confirmed", context: caller });
+      unwrap({ result: await repo.append({ context: caller, expectedRevision: 1, revision }) });
+      expect(await repo.readConfirmed({ context })).toEqual({ ok: true, value: revision });
+    });
     it("rejects forged evidence, invalid versions, changed confirmation and reconfirmation", async () => {
       harness = required.create({}); const { repo } = harness;
       for (const revision of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) expect((await repo.read({ context, revision })).ok).toBe(false);

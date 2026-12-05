@@ -17,6 +17,8 @@ export function checkCatalogBinding(required: { context: CallContext; call: Exte
   if (!fingerprint.ok) return fingerprint;
   if (fingerprint.value !== call.schemaFingerprint) return failure({ code: "forbidden", message: "Tool schema changed" });
   if (!descriptor.capability.admitted || descriptor.capability.effects.length === 0) return failure({ code: "forbidden", message: "Tool not admitted" });
+  if (descriptor.capability.effects.some(effect => effect === "conversion" || effect === "halt_stop"))
+    return failure({ code: "forbidden", message: "Conversion delivery and halt stops require typed server jobs" });
   if (!call.toolName.startsWith(`io.github.ainsep.openmarketing.${call.connectionId}.`)) return failure({ code: "forbidden", message: "Tool namespace mismatch" });
   return success({ value: undefined });
 }
@@ -58,7 +60,7 @@ async function assessAdmitted(required: { dependencies: AdmissionDependencies; c
   return success({ value: { connection: required.connection, descriptor: required.descriptor, effect: effect.value } });
 }
 
-/** Only a nonempty trusted read-only effect set skips the exact card. */
-export function isReadOnly(required: { admission: Admission }): boolean {
-  return required.admission.effect.effects.every(effect => effect === "read");
+/** Trusted ordinary reads and writes skip the exact card, never the dispatch gate. */
+export function isOrdinaryCall(required: { admission: Admission }): boolean {
+  return required.admission.effect.effects.every(effect => effect === "read" || effect === "write");
 }

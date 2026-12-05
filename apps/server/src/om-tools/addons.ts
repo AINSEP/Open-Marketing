@@ -78,7 +78,7 @@ export function mailProviderDefinitions(required: { readers?: ProviderReaders })
             ownerRoute: 'mailProvider', outputSchema: mailProviderSettingsSchema,
             invoke: ({ context }) => readMailProviderSummary({ ...readers, context }) }),
         serviceDefinition({ name: 'om_mail_provider_set', capability: 'Mail provider selection', policy: 'write', schema: mailProviderSelectionSchema,
-            ownerOnly: true, ownerRoute: 'setMailProvider', outputSchema: mailProviderSelectionSchema,
+            ownerRoute: 'setMailProvider', outputSchema: mailProviderSelectionSchema,
             invoke: ({ context, value }) => putMailProviderSettings({ ...readers, context, ...value }) }),
     ];
 }

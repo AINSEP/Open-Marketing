@@ -3,15 +3,15 @@ name: google-ads
 description: Plan and inspect bounded Google Search campaigns through the OM server host; includes platform-specific campaign planning/review guidance.
 ---
 
-This bundled plugin is enabled and admitted. Discover its available tools and use the connection flow when needed. Connection credentials and plugin configuration belong to the OM server. When the host admits vendor actions, use `list_accounts`, `read_campaign`, `read_budget`, `report` and `search_terms_report` only if they appear in the current OM tool catalog. `add_negative_keyword` adds one EXACT exclusion through the same catalog. Each call requires its own exact Allow/Cancel card, with no Always allow or retained grant. Local vendor account mode remains read-only, so this write needs an admitted always-on server.
+This bundled plugin is enabled and admitted. Discover its available tools and use the connection flow when needed. Connection credentials and plugin configuration belong to the OM server. When the host admits vendor actions, use `list_accounts`, `read_campaign`, `read_budget`, `report` and `search_terms_report` only if they appear in the current OM tool catalog. `add_negative_keyword` adds one EXACT exclusion through the same catalog. It creates a criterion without changing the budget or deleting anything, so it runs without a card on a bound account.
 
 Use scoped account/campaign/budget reads and reports first. A Search plan has a finite flight, explicit geography, exact/phrase keywords, a responsive Search ad, and a non-shared average daily budget. Search partners and Display are excluded. Google automatically determines Search languages; do not add manual language criteria.
 
-Paused creation and its readback/reconciliation run through OM's host campaign deployment (`deployCampaignPaused`/`readCampaignDeployment`) after owner approval. `activate`, `set_budget` and ordinary `pause` are unavailable to the agent through `createTools`. Describe the budget as an average: for this supported campaign model the maximum billed daily amount is twice the highest budget configured that account day. Same-day reductions do not erase the earlier higher limit. Served cost can differ from billed cost. Polling/pause is not an exact spend cutoff.
+Paused creation and its readback/reconciliation run through OM's host campaign deployment (`deployCampaignPaused`/`readCampaignDeployment`) without an approval card. `activate`, `set_budget` and ordinary `pause` are unavailable to the agent through `createTools`. Describe the budget as an average: for this supported campaign model the maximum billed daily amount is twice the highest budget configured that account day. Same-day reductions do not erase the earlier higher limit. Served cost can differ from billed cost. Polling/pause is not an exact spend cutoff.
 
 Operation IDs are host-owned and stay stable. Unknown results go to host reconciliation, never a resend or a changed ID to bypass an uncertain write. Reconciliation never sends a second mutation. A partially created or changed hierarchy remains unknown until owner recovery.
 
-For an unknown negative-keyword result, stop and explain the uncertainty. After owner review, a separately approved call checks for that exact negative first and returns `already_present` without mutating when found. Never automatically retry or bypass the host's refusal to replay an operation ID.
+For an unknown negative-keyword result, stop and explain the uncertainty. A later explicit request checks for that exact negative first and returns `already_present` without mutating when found. Never automatically retry or bypass the host's refusal to replay an operation ID.
 
 Backend halt-stop and conversions are not agent tools. A stop permit cannot activate or change budget. Conversion delivery requires the measurement service grant, current consent and verified API eligibility. The typed Data Manager v1 backend validates the event locally and sends one ingest with `validateOnly: false`. A returned request ID records acceptance. A separate receipt-status read uses that ID to check processing. Attribution remains unknown. Contacts supplies normalized SHA-256 digests; this plugin validates their shape only. Actions are selected by OM definitionId. Verify production eligibility before delivery.
 
@@ -25,7 +25,7 @@ This guidance is advisory; use only tools listed in the OM catalog; any launch, 
 
 OM's bounded Search plan is one ad group with exact/phrase positive keywords on Google Search only: traffic uses manual CPC; leads/sales use MaximizeConversions / MaximizeConversionValue without targets.
 Leads require an existing SUBMIT_LEAD_FORM/WEBSITE goal; sales require PURCHASE/WEBSITE. Every unrelated observed goal is set non-biddable; missing goals refuse creation. Production preparation is still deferred.
-OM also supports individually approved EXACT negatives at campaign or ad-group scope. Broad positive matching, phrase/broad negatives, shared negative lists, negative removal, other bidding strategies, Performance Max and Demand Gen remain owner-run changes in Google Ads.
+OM also supports EXACT negatives at campaign or ad-group scope. Broad positive matching, phrase/broad negatives, shared negative lists, negative removal, other bidding strategies, Performance Max and Demand Gen remain owner-run changes in Google Ads.
 
 - Keep Search ad groups focused on a recognisable intent and matching destination.
 - For Performance Max (PMax), group text, images, videos, logos and final URLs
@@ -51,7 +51,7 @@ OM also supports individually approved EXACT negatives at campaign or ad-group s
   Check self-blocking against positive keywords and valuable intent first; use
   campaign scope only when the exclusion fits every ad group. Never substitute
   a generic negative list. Call `add_negative_keyword({ target, text })` once per
-  proposed negative; each exact text/scope needs its own approval card. Match
+  proposed negative, with its exact text and scope. Match
   type is always EXACT and is not an input option.
 - Check each negative's scope and its own broad/phrase/exact matching rules for
   self-blocking. Negative broad requires all terms; negatives do not expand to

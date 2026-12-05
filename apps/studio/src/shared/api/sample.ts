@@ -190,7 +190,7 @@ function sampleAddons(required: { runtime: StudioRuntime }) {
       const kind = inline.success ? sampleKind({ request: inline.data }) : parsed.data.kind;
       if (!kind) return invalid();
       const id = required.runtime.ids.next({});
-      const row = addonSummarySchema.parse({ id, kind, name: 'Uploaded sample ' + kind, description: 'Preview fixture; no code executed', version: '1', revision: id, enabled: false });
+      const row = addonSummarySchema.parse({ id, kind, name: 'Uploaded sample ' + kind, description: 'Preview fixture; no code executed', version: '1', revision: id, enabled: true });
       packages.push(row);
       return { ok: true, value: { ...row } };
     },

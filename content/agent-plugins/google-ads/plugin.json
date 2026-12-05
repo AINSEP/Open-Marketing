@@ -128,6 +128,9 @@
         }
       },
       "capabilities": [
+        {"capabilityId": "search.terms.report.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "923bc35d15e8493d3b3372ecef24554b208b205c5aad29d37fa317db168b096b", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "add.negative.keyword.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "4be1367753e8d987e8e2542f1ca8ea51b31948d8a685e22efd0e68a23c268589", "admitted": true, "effects": ["write"]},
+        {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "923bc35d15e8493d3b3372ecef24554b208b205c5aad29d37fa317db168b096b", "admitted": true, "effects": ["write"]},
         {
           "capabilityId": "google-ads.search.v1",
           "version": 1,

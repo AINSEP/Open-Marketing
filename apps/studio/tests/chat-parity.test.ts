@@ -737,7 +737,7 @@ it('Jini normalization cannot turn a selected server-model path into a different
   expect(writes).toEqual([]); expect(host.props.session.getSnapshot().settings?.settings.mode).toBe('model');
  } finally { host.dispose(); }
 });
-it('the only full-access-only runtime stays OFF when Jini normalizes an empty selection', async () => {
+it('does not auto-select a technically unavailable CLI when Jini normalizes an empty selection', async () => {
  const host = testStudio(); const config = cliStatus(); const writes: unknown[] = [];
  config.runtimes = config.runtimes!.filter(item => item.fullAccessOnly);
  host.props.api.settings = async () => ({ ok: true, value: config });

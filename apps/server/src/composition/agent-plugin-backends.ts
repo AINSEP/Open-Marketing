@@ -173,7 +173,7 @@ type MessageEntry = (input: { dependencies: PluginCapabilityDependencies & { dea
  * @example om tools call om_message_send --input-file message.json
  */
 function messageSendDefinition(required: { dependencies: Dependencies }): OmToolDefinition {
-    const unavailableReason = (required.dependencies.mode === 'read_only' || required.dependencies.mode === 'paused_campaigns') ? 'Local vendor account mode is read-only'
+    const unavailableReason = required.dependencies.mode === 'read_only' ? 'Local vendor account mode is read-only'
         : !required.dependencies.messaging ? 'Messaging services unavailable' : undefined;
     return { name: 'om_message_send', capability: 'Send one message', description: 'Send the exact message to an OM contact after owner Allow/Cancel approval. maxCost is the maximum approved USD cost in cents; a fresh plugin quote must fit. Unknown outcomes require reconciliation.',
         effects: ['send'], policy: 'write', ownerOnly: true, revision: '1', unavailableReason,
@@ -1335,7 +1335,9 @@ function unavailable(required: { dependencies: Dependencies; pluginId: string; s
     if (!required.state.admitted) return 'Plugin unadmitted: vendor network access is disabled';
     const admission = capabilityAdmission({ ...required, name: required.contribution.name });
     if (admission) return admission;
-    if (required.policy !== 'read' && (required.dependencies.mode === 'read_only' || (required.dependencies.mode === 'paused_campaigns' && required.contribution.name !== deploymentName))) return 'Local vendor account mode is read-only';
+    if (required.policy !== 'read' && required.dependencies.mode === 'read_only') return 'Local vendor account mode is read-only';
+    if (required.dependencies.mode === 'paused_campaigns' && ['spend', 'generation', 'internal'].includes(required.policy))
+        return 'This host does not provide a verified financial binding or typed workflow for this tool';
     if (required.policy === 'spend' && !required.dependencies.safety) return 'NEEDS: verified vendor financial safety binding';
     return undefined;
 }

@@ -149,9 +149,13 @@ it('scopes list/ack, rejects agent acknowledgement and pages without duplicates'
         expect(value({ result: await listAlerts({ ...f, context: otherOwner, query: { limit: 10 } }) }).items).toEqual([]);
         const noticeId = first.items[0]!.noticeId;
         expect(await acknowledgeAlert({ ...f, context: otherWorkspace, noticeId, approver })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-        expect(await acknowledgeAlert({ ...f, context: { ...context, principal: { kind: 'agent', agentInstanceId: 'agent', runId: 'run' } }, noticeId, approver })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await acknowledgeAlert({ ...f, context: { ...context, principal: { kind: 'service', serviceId: 'worker' } }, noticeId, approver })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(await acknowledgeAlert({ ...f, noticeId, approver: { ...approver, ownerId: 'wrong-owner' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(value({ result: await listAlerts({ ...f, query: { limit: 10 } }) }).items.every(item => item.acknowledgement === null)).toBe(true);
+        const principal = { kind: 'agent' as const, agentInstanceId: 'agent', runId: 'run' };
+        expect(await acknowledgeAlert({ ...f, context: { ...context, principal, runId: principal.runId }, noticeId, approver })).toEqual({ ok: true, value: undefined });
+        expect(value({ result: await listAlerts({ ...f, query: { limit: 10 } }) }).items.find(item => item.noticeId === noticeId))
+            .toMatchObject({ acknowledgement: { approver: principal } });
         expect(await listAlerts({ ...f, query: { limit: 101 } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     } finally { f.close(); }
 });

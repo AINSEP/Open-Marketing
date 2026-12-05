@@ -32,8 +32,8 @@ export function mediaShareDefinitions({ sharing }: { sharing?: ReturnType<typeof
     }, serviceDefinition({ name: 'media_share_status', schema: mediaShareInputSchema.pick({ mediaId: true }), policy: 'read',
         capability: 'Find connected sharing providers and links recorded on a media item', outputSchema: mediaShareStatusSchema,
         invoke: ({ context, value, signal }) => sharing.status({ context, ...value, signal }) }),
-    serviceDefinition({ name: 'media_share_revoke', schema: mediaShareRevokeSchema, policy: 'write', sideEffects: 'external-stop',
-        capability: 'Stop public sharing for a media file and provider. Only the owner can stop sharing',
+    serviceDefinition({ name: 'media_share_revoke', schema: mediaShareRevokeSchema, policy: 'destructive', sideEffects: 'external-stop',
+        capability: 'Remove the public access permission for a media file and provider without deleting the file',
         outputSchema: z.strictObject({ revoked: z.literal(true) }), invoke: ({ context, value, operationId, signal }) => operationId
             ? sharing.revoke({ context, ...value, operationId, signal })
             : Promise.resolve(localFailure({ code: 'forbidden', message: 'Stop sharing requires a catalog operation' })) })];

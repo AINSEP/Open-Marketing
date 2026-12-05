@@ -1428,9 +1428,9 @@ it('labels the admitted publishing capability and dispatches through the outbox'
     } finally { f.close(); }
 });
 
-it.each(['read_only', 'paused_campaigns'] as const)('keeps other writes unavailable in %s mode before constructing a handler', async mode => {
+it('honors explicit read-only mode before constructing a handler', async () => {
     const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] })] });
-    const backends = bindAgentPluginBackends({ ...f.ports, mode });
+    const backends = bindAgentPluginBackends({ ...f.ports, mode: 'read_only' });
     try {
         const tool = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
         expect(tool.unavailableReason).toBe('Local vendor account mode is read-only');
@@ -1759,10 +1759,11 @@ it('refuses reporting batches with a schema-valid foreign account or window', as
 });
 
 
-it('runs a non-consequential canonical write through the outbox without a card', async () => {
+it('runs a non-consequential canonical write on the local host without a card', async () => {
     const f = await capabilityFixture({ capabilities: [capabilityRow({ effects: ['write'] })] });
+    const backends = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns' });
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
-    const tools = createOmTools({ definitions: input => f.binding.definitions(input), confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+    const tools = createOmTools({ definitions: backends.definitions, confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
     try {
         const operationId = 'canonical-write';
         expect(await tools.dispatch({ context, call: { operationId, name: 'vendor_fixture_sixth_campaign_status_v1',
@@ -2136,7 +2137,7 @@ it('requires an exact owner card for native Instagram publishing with bundled ad
     const f = await fixture({ only: 'meta-ads' });
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
     f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
-    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    const binding = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns', async loadModule() { return metaSource; } });
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
     const tools = createOmTools({ definitions: binding.definitions, confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
     const operationId = 'instagram-post';

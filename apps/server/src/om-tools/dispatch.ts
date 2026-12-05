@@ -190,14 +190,14 @@ export function createOmTools(required: Dependencies): OmTools {
             const result = await catalog(input);
             if (!result.ok) return result;
             const names = input.names;
-            const agent = input.context.principal.kind === 'agent';
-            const definitions = result.value.filter(tool => (!agent || !tool.unavailableReason) && (!names || names.includes(tool.name)));
+            const showUnavailable = input.context.principal.kind !== 'agent' || Boolean(input.query?.trim());
+            const definitions = result.value.filter(tool => (showUnavailable || !tool.unavailableReason) && (!names || names.includes(tool.name)));
             return listOmTools({ ...input, definitions });
         } }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {
             const result = await catalog(input);
             if (!result.ok) return result;
-            const definition = result.value.find(tool => tool.name === input.name && (input.context.principal.kind !== 'agent' || !tool.unavailableReason));
+            const definition = result.value.find(tool => tool.name === input.name);
             return definition ? { ok: true, value: descriptor({ definition }) } : localFailure({ code: 'not_implemented', message: 'Tool is not connected' });
         } }),
         dispatch: input => boundary({ ...input, operation: 'om.tools.dispatch', run: () => execute(input) }),
@@ -239,11 +239,11 @@ function runsWithoutApproval({ operation, definition }: Prepared): boolean {
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {
+    if (definition.unavailableReason) return localFailure({ code: 'not_implemented', message: definition.unavailableReason });
     const valid = definition.parse({ input: call.input });
     if (!valid.ok) return valid;
     const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: toolPolicy({ effects: definition.effects }) };
     if (!policy.ok) return policy;
     if (policy.value === 'internal') return localFailure({ code: 'forbidden', message: 'Conversion delivery and halt stops require typed server jobs; generic tool authority is insufficient' });
-    if (definition.unavailableReason) return localFailure({ code: 'not_implemented', message: definition.unavailableReason });
     return policy;
 }

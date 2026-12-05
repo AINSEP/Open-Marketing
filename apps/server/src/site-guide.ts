@@ -29,7 +29,7 @@ const resultSchema = boundedJsonSchema.pipe(z.discriminatedUnion('operation', [
 
 // Fixed help pointers, never plugin contributions or a permission registry.
 const topicTools: Record<z.infer<typeof topicId>, readonly string[]> = {
-    workspaces: ['om_workspace_current', 'om_workspaces_list', 'om_account_binding_get'],
+    workspaces: ['om_workspace_current', 'om_workspaces_list', 'om_account_binding_get', 'om_account_bind'],
     creative: ['om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_allowance_get', 'om_brand_get', 'om_brand_confirmed', 'om_brand_save_draft', 'om_brand_confirm'],
     media: ['om_media_list', 'media_share_status', 'media_share', 'media_share_revoke', 'om_media_import', 'om_media_crop', 'om_media_record_provenance', 'om_media_update_details', 'om_media_trash', 'om_media_restore', 'om_media_purge'],
     campaigns: ['om_campaign_save_local', 'om_campaign_get_local', 'om_campaign_propose_launch', 'om_campaign_deploy_paused', 'om_campaign_reconcile_deployment'],

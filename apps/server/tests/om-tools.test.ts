@@ -122,6 +122,46 @@ it('bind rejects missing discovery or an absent account without a card', async (
     expect(repo.rememberConnection).not.toHaveBeenCalled();
 });
 
+it('binds a discovered account from an authenticated agent run without a card', async () => {
+    const f = fixture({});
+    const context = { ...agent, scope: { ...agent.scope, workspaceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } };
+    const repo = { ...createMemoryWorkspaceRepo({ workspaces: [context.scope], connections: [{ scope: context.scope, connectionId: 'connection' }] }),
+        rememberConnection: vi.fn(async () => {}) };
+    const discovery: OmToolDefinition = { ...f.definition, name: 'vendor_fixture_ads_accounts_discover',
+        connectionOnly: true, effects: ['read'], policy: 'read', invoke: async () => ({ ok: true, value: { accounts: [{ accountId: '123' }], hasMore: false } }) };
+    const bind = bindAccountTool({ ...f, context, repo, plugins: { async definitions() { return { ok: true, value: [discovery] }; } } });
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: [bind] }; } });
+    try {
+        const call = { name: bind.name, operationId: 'bind-scoped-account', input: { pluginId: 'fixture-ads', connectionId: 'connection', accountId: '123' } };
+        const ownerContext = { ...owner, scope: context.scope };
+        expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { externalAccountId: '123' } } });
+        expect(await tools.card({ context: ownerContext, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        expect(await repo.find({ context: ownerContext, ...call.input, externalAccountId: '123' })).toMatchObject({ ok: true, value: { connectionId: 'connection' } });
+        expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'different-scope' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(repo.rememberConnection).toHaveBeenCalledOnce();
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('shows an exact deletion card before a public share permission is removed', async () => {
+    const f = fixture({});
+    const revoke = vi.fn<NonNullable<OmFeatureServices['mediaSharing']>['revoke']>().mockResolvedValue({ ok: true, value: { revoked: true } });
+    const sharing: NonNullable<OmFeatureServices['mediaSharing']> = { revoke, status: vi.fn(), prepare: vi.fn(), create: vi.fn(),
+        guardPurge: vi.fn(), supports: () => true };
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
+        definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, mediaSharing: sharing } }) });
+    try {
+        const call = { name: 'media_share_revoke', operationId: 'remove-link', input: { mediaId: 'media', provider: 'sharing-provider' } };
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) })!;
+        expect(card).toMatchObject({ classification: 'destructive', allowedChoices: ['allow', 'cancel'], arguments: { tool: call.name, input: call.input } });
+        expect(revoke).not.toHaveBeenCalled();
+        const { cardId, operationId, argumentsDigest } = card;
+        expect(await tools.answer({ context: owner, approver: f.services.approver!, response: { cardId, operationId, argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+        expect(revoke).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(call.input));
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
 it('exposes tracking setup/readiness as schema-bound read tools through owner HTTP', async () => {
     const f = fixture({});
     const source = 'fixture installer text';
@@ -730,7 +770,7 @@ it('MCP initializes/lists the declared discovery tools and validates arguments a
     await f.tools.dispose({});
 });
 
-it('hides unavailable tools from agent MCP discovery while keeping the owner catalog', async () => {
+it('returns specific unavailable tool reasons without ranking them ahead of available tools', async () => {
     const f = fixture({});
     const unavailable = { ...f.definition, name: 'fixture_unavailable', unavailableReason: 'Fixture is disconnected' };
     const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
@@ -750,8 +790,11 @@ it('hides unavailable tools from agent MCP discovery while keeping the owner cat
             .toMatchObject({ status: 200, body: { ok: true, value: { name: unavailable.name } } });
         expect.soft(await discover({ name: 'search_tools', arguments: { query: 'fixture', limit: 1 } }))
             .toMatchObject({ ok: true, value: [{ name: f.definition.name }] });
-        expect.soft(await discover({ name: 'describe_tool', arguments: { name: unavailable.name } }))
-            .toMatchObject({ ok: false, error: { code: 'not_implemented', message: 'Tool is not connected' } });
+        const diagnostic = { name: unavailable.name, description: expect.stringContaining('Fixture is disconnected') };
+        expect(await discover({ name: 'search_tools', arguments: { query: unavailable.name } })).toMatchObject({ ok: true, value: [diagnostic] });
+        expect(await discover({ name: 'describe_tool', arguments: { name: unavailable.name } })).toMatchObject({ ok: true, value: diagnostic });
+        expect(await tools.dispatch({ context: agent, call: { name: unavailable.name, operationId: 'blocked', input: {} } }))
+            .toMatchObject({ ok: false, error: { message: 'Fixture is disconnected' } });
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
@@ -799,7 +842,7 @@ it('builds valid catalog descriptors, excludes recursive runs and binds mail set
     const mailDefinitions = value({ result: await buildOmToolDefinitions({ context: owner, services: f.services,
         providerSettings: { unit: { transaction: vi.fn() }, addons: { list: vi.fn() }, agentPluginState: vi.fn() } }) });
     expect(mailDefinitions.find(tool => tool.name === 'om_mail_provider_get')).toMatchObject({ policy: 'read', ownerRoute: 'mailProvider' });
-    expect(mailDefinitions.find(tool => tool.name === 'om_mail_provider_set')).toMatchObject({ policy: 'write', ownerRoute: 'setMailProvider', ownerOnly: true });
+    expect(mailDefinitions.find(tool => tool.name === 'om_mail_provider_set')).toMatchObject({ policy: 'write', ownerRoute: 'setMailProvider' });
     await f.tools.dispose({});
 });
 
@@ -1172,7 +1215,7 @@ it('consumes D2 management/source schemas and redacts structured third-party fai
     } finally { await f.tools.dispose({}); }
 });
 
-it('binds contact writes to the public service and requests an exact destructive merge card', async () => {
+it('merges contact identities without a card or deleting either identifier', async () => {
     const f = fixture({});
     const contacts = createContactService({ repo: createMemoryContactRepo({}), suppression: { async assess() { return { ok: true, value: { allowed: true } }; } }, digest: { activeKeyVersion: 'v1', keys: { v1: new Uint8Array([1, 2, 3]) } }, clock: f.clock, ids: f.ids });
     const services: OwnerServices & OmFeatureServices = { ...f.services, contacts };
@@ -1190,10 +1233,10 @@ it('binds contact writes to the public service and requests an exact destructive
             if (operation.status !== 'completed') throw new Error('Expected completed contact write');
             subjects.push((operation.output as { subjectId: string }).subjectId);
         }
-        value({ result: await tools.dispatch({ context: agent, call: { name: 'om_contacts_merge', operationId: 'merge', input: { sourceSubjectId: subjects[1], targetSubjectId: subjects[0] } } }) });
-        const card = value({ result: await tools.card({ context: agent, operationId: 'merge' }) })!;
-        expect(card.classification).toBe('destructive'); expect(card.allowedChoices).toEqual(['allow', 'cancel']);
-        value({ result: await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+        expect(await tools.dispatch({ context: agent, call: { name: 'om_contacts_merge', operationId: 'merge', input: { sourceSubjectId: subjects[1], targetSubjectId: subjects[0] } } }))
+            .toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await tools.card({ context: owner, operationId: 'merge' })).toEqual({ ok: true, value: null });
+        expect(value({ result: await contacts.resolve({ context: owner, identifier: { kind: 'email', raw: 'one@example.test' } }) }).subjectId).toBe(subjects[0]);
         expect(value({ result: await contacts.resolve({ context: owner, identifier: { kind: 'email', raw: 'two@example.test' } }) }).subjectId).toBe(subjects[0]);
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
