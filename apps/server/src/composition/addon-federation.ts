@@ -255,7 +255,7 @@ function mcpDefinition(required: Parameters<typeof federationDefinitions>[0] & {
       [object]: { type: 'object', required: [field], properties: { [field]: { const: equals } } },
     } };
     // Keep the advertised root so its local JSON Schema references continue to resolve.
-    argumentSchema = { ...argumentSchema, allOf: [...z.array(z.unknown()).parse(argumentSchema.allOf ?? []), rule] };
+    argumentSchema = { ...argumentSchema, allOf: [...z.array(z.json()).parse(argumentSchema.allOf ?? []), rule] };
   }
   (inputSchema.properties as Record<string, unknown>).arguments = argumentSchema;
   const validate = new AjvJsonSchemaValidator().getValidator(argumentSchema);
