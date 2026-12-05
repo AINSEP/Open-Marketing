@@ -389,9 +389,24 @@ it('keeps unconnected vendors browsable with a connection explanation while send
     await host.props.session.refresh();
     const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(view.result.current.pane.byokRuntime?.models).toHaveLength(4);
-    expect(view.result.current.pane.disabled).toBe(true);
-    expect(view.result.current.modeText).toBe("Sample provider A can't run in chat yet. Choose another runtime.");
+    expect(view.result.current.pane.disabled).toBe(false);
+    expect(view.result.current.modeText).toBe("Sample provider A can't work right now: Connect in Integrations. Choose another AI to keep chatting.");
     expect(view.result.current.pane.agents?.find(agent => agent.id === 'om-runtime:sample-provider-a')?.diagnostic).toBe('Connect in Integrations'); view.unmount();
+  } finally { host.dispose(); }
+});
+
+it('keeps the composer typeable when the selected runtime cannot run and offers a way to choose another AI', async () => {
+  const host = testStudio(), user = userEvent.setup(); const config = status();
+  config.ready = false; config.status = 'disconnected'; config.runtimes = config.runtimes!.map(item => ({ ...item, available: false, authStatus: 'missing', diagnostic: 'Connect in Integrations' }));
+  host.props.api.settings = async () => ({ ok: true, value: config });
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    const box = await screen.findByPlaceholderText('Ask the assistant to do something…');
+    expect(box).toHaveProperty('disabled', false);
+    await user.type(box, 'still typing');
+    expect(box).toHaveProperty('value', 'still typing');
+    expect(screen.getByRole('button', { name: 'Choose another AI' })).toBeTruthy();
   } finally { host.dispose(); }
 });
 
@@ -609,8 +624,13 @@ it('persists the explicitly selected full-access CLI identity without an API cre
   const current = host.props.session.getSnapshot().settings!;
   const choice = { provider: 'cli:antigravity', model: 'gemini-offline' };
   const selected = config.runtimes!.find(item => item.runtimeId === 'antigravity');
+<<<<<<< HEAD
   expect(runtimeReadiness({ sample: false, status: current, selected, choice })).toEqual({ ready: true, notice: '' });
   expect(pickerSelection({ settings: current, runtimes: config.runtimes! })).toEqual({ agentId: 'antigravity', model: 'gemini-offline' });
+=======
+  expect(runtimeReadiness({ sample: false, status: current, selected, choice })).toEqual({ ready: false, notice: expect.stringContaining("Gemini (Antigravity) can't work right now") });
+  expect(pickerAgents({ runtimes: [selected!], selection: { agentId: 'antigravity' } })[0]).toMatchObject({ fullCliAccessNote: selected!.notice, diagnostic: selected!.diagnostic });
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   expect(current.settings.runtimeId).toBe('antigravity');
  } finally { host.dispose(); }
 });

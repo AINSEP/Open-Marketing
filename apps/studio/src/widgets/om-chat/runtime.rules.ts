@@ -75,6 +75,13 @@ export function pickerSelection(required: { settings: AssistantSettingsStatus | 
   return { agentId: runtime ? pickerId({ runtime }) : unselectedRuntime, ...(model ? { model: model.id } : {}), ...(reasoning ? { reasoning } : {}) };
 }
 
+/** Names the runtime and the runtime's own reason, never a specific replacement. */
+function unrunnableNotice({ runtime, t }: { runtime: Runtime; t: RuntimeText }): string {
+  const reason = runtime.diagnostic?.trim().replace(/[.\s]+$/, '');
+  return reason ? t("{name} can't work right now: {reason}. Choose another AI to keep chatting.", { name: runtime.name, reason })
+    : t("{name} can't work right now. Choose another AI to keep chatting.", { name: runtime.name });
+}
+
 /** A displayed fallback is not a persisted choice, and preview mode never implies vendor routing.
  * Runtime warnings live in the picker's tooltip; the footer only says why sending is blocked. */
 export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice>; t?: RuntimeText }) {
@@ -86,7 +93,7 @@ export function runtimeReadiness(required: { sample: boolean; status: AssistantS
   const selectedId = configured.mode === 'cli' ? 'cli:' + configured.runtimeId : configured.provider;
   if (required.selected?.id === selectedId && required.selected?.discoveryPending) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   if (!required.selected?.available || !required.status.ready) return { ready: false,
-    notice: required.selected ? t("{name} can't run in chat yet. Choose another runtime.", { name: required.selected.name }) : t('Select an available runtime before sending.') };
+    notice: required.selected ? unrunnableNotice({ runtime: required.selected, t }) : t('Select an available runtime before sending.') };
   if (!matchesRuntimeChoice({ choice: required.choice, selectedId, configured })) return { ready: false, notice: t('Select a model to start chatting.') };
   return { ready: true, notice: '' };
 }

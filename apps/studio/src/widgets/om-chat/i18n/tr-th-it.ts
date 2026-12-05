@@ -94,6 +94,7 @@ export const copyTrThIt = {
     "hidden": "gizli",
     "show": "göster",
     "total {amount}": "toplam {amount}",
+<<<<<<< HEAD
     "{name} can't run in chat yet. Choose another runtime.": "{name} henüz sohbette çalışamaz. Başka bir çalışma ortamı seçin.",
     "Clean up chats": "Sohbetleri temizle",
     "Done": "Bitti",
@@ -114,6 +115,11 @@ export const copyTrThIt = {
     "Folders added to the message: {paths}.": "Mesaja klasörler eklendi: {paths}.",
     "Sign in using this CLI in your terminal.": "Terminalinizden bu komut satırı aracında oturum açın.",
     "Invalid composer context.": "Mesaj bağlamı geçersiz.",
+=======
+    "Choose another AI": "Başka yapay zeka seç",
+    "{name} can't work right now. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor. Sohbete devam etmek için başka bir yapay zeka seçin.",
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor: {reason}. Sohbete devam etmek için başka bir yapay zeka seçin."
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "th": {
     "API keys": "คีย์ API",
@@ -210,6 +216,7 @@ export const copyTrThIt = {
     "hidden": "ซ่อนไว้",
     "show": "แสดง",
     "total {amount}": "รวม {amount}",
+<<<<<<< HEAD
     "{name} can't run in chat yet. Choose another runtime.": "ยังเรียกใช้ {name} ในแชทไม่ได้ โปรดเลือกสภาพแวดล้อมอื่น",
     "Clean up chats": "ล้างแชท",
     "Done": "เสร็จสิ้น",
@@ -230,6 +237,11 @@ export const copyTrThIt = {
     "Folders added to the message: {paths}.": "เพิ่มโฟลเดอร์ในข้อความแล้ว: {paths}",
     "Sign in using this CLI in your terminal.": "ลงชื่อเข้าใช้เครื่องมือบรรทัดคำสั่งนี้ผ่านเทอร์มินัล",
     "Invalid composer context.": "บริบทของข้อความไม่ถูกต้อง",
+=======
+    "Choose another AI": "เลือก AI อื่น",
+    "{name} can't work right now. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้ เลือก AI อื่นเพื่อแชทต่อ",
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้: {reason} เลือก AI อื่นเพื่อแชทต่อ"
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "it": {
     "API keys": "Chiavi API",
@@ -326,6 +338,7 @@ export const copyTrThIt = {
     "hidden": "nascosto",
     "show": "mostra",
     "total {amount}": "totale {amount}",
+<<<<<<< HEAD
     "{name} can't run in chat yet. Choose another runtime.": "{name} non può ancora essere eseguito in chat. Scegli un altro ambiente.",
     "Clean up chats": "Pulisci chat",
     "Done": "Fine",
@@ -346,5 +359,10 @@ export const copyTrThIt = {
     "Folders added to the message: {paths}.": "Cartelle aggiunte al messaggio: {paths}.",
     "Sign in using this CLI in your terminal.": "Accedi a questo strumento da riga di comando nel terminale.",
     "Invalid composer context.": "Il contesto del messaggio non è valido.",
+=======
+    "Choose another AI": "Scegli un'altra IA",
+    "{name} can't work right now. Choose another AI to keep chatting.": "{name} non funziona al momento. Scegli un'altra IA per continuare a chattare.",
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} non funziona al momento: {reason}. Scegli un'altra IA per continuare a chattare."
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   }
 };

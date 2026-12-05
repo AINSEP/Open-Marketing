@@ -94,6 +94,7 @@ export const copyZhcnZhtwPtbr = {
     "hidden": "隐藏",
     "show": "显示",
     "total {amount}": "合计 {amount}",
+<<<<<<< HEAD
     "{name} can't run in chat yet. Choose another runtime.": "{name} 暂时无法在聊天中运行。请选择其他运行时。",
     "Clean up chats": "清理聊天",
     "Done": "完成",
@@ -114,6 +115,11 @@ export const copyZhcnZhtwPtbr = {
     "Folders added to the message: {paths}.": "已将这些文件夹添加到消息：{paths}。",
     "Sign in using this CLI in your terminal.": "请在终端中登录此命令行工具。",
     "Invalid composer context.": "消息上下文无效。",
+=======
+    "Choose another AI": "选择其他 AI",
+    "{name} can't work right now. Choose another AI to keep chatting.": "{name} 目前无法使用。请选择其他 AI 以继续聊天。",
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前无法使用：{reason}。请选择其他 AI 以继续聊天。"
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "zh-TW": {
     "API keys": "API 金鑰",
@@ -210,6 +216,7 @@ export const copyZhcnZhtwPtbr = {
     "hidden": "隱藏",
     "show": "顯示",
     "total {amount}": "合計 {amount}",
+<<<<<<< HEAD
     "{name} can't run in chat yet. Choose another runtime.": "{name} 暫時無法在聊天中執行。請選擇其他執行環境。",
     "Clean up chats": "清理聊天",
     "Done": "完成",
@@ -230,6 +237,11 @@ export const copyZhcnZhtwPtbr = {
     "Folders added to the message: {paths}.": "已將這些資料夾加入訊息：{paths}。",
     "Sign in using this CLI in your terminal.": "請在終端機登入此命令列工具。",
     "Invalid composer context.": "訊息的上下文無效。",
+=======
+    "Choose another AI": "選擇其他 AI",
+    "{name} can't work right now. Choose another AI to keep chatting.": "{name} 目前無法使用。請選擇其他 AI 以繼續聊天。",
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前無法使用：{reason}。請選擇其他 AI 以繼續聊天。"
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "pt-BR": {
     "API keys": "Chaves de API",
@@ -326,6 +338,7 @@ export const copyZhcnZhtwPtbr = {
     "hidden": "oculto",
     "show": "mostrar",
     "total {amount}": "total de {amount}",
+<<<<<<< HEAD
     "{name} can't run in chat yet. Choose another runtime.": "{name} ainda não funciona na conversa. Escolha outro ambiente de execução.",
     "Clean up chats": "Limpar conversas",
     "Done": "Concluído",
@@ -346,5 +359,10 @@ export const copyZhcnZhtwPtbr = {
     "Folders added to the message: {paths}.": "Pastas adicionadas à mensagem: {paths}.",
     "Sign in using this CLI in your terminal.": "Entre nesta ferramenta de linha de comando pelo terminal.",
     "Invalid composer context.": "O contexto da mensagem é inválido.",
+=======
+    "Choose another AI": "Escolher outra IA",
+    "{name} can't work right now. Choose another AI to keep chatting.": "{name} não está funcionando agora. Escolha outra IA para continuar conversando.",
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} não está funcionando agora: {reason}. Escolha outra IA para continuar conversando."
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   }
 };

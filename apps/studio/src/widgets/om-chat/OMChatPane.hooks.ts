@@ -64,6 +64,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const t = useT();
   const currentText = useRef(t);
   useLayoutEffect(() => { currentText.current = t; }, [t]);
+  const sendGate = useRef({ blocked: false, notice: '' });
   const state = usePortSnapshot(required.session);
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
   const [opened, setOpened] = useState(required.open);
@@ -121,6 +122,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     return {
       ...localized,
       async startRun(input, handlers) {
+        if (sendGate.current.blocked) throw new Error(sendGate.current.notice);
         const receipt = await localized.startRun(input, handlers);
         releaseAttachments({ attachments: input.attachments });
         return receipt;
@@ -208,6 +210,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const running = ['starting', 'running', 'cancelling'].includes(state.status);
   const busy = state.settingsPending || running;
   const runtime = useOMChatRuntime({ sample: required.sample, state, session: required.session, busy, available: required.available });
+  useLayoutEffect(() => { sendGate.current = { blocked: !runtime.ready && !runtime.checking, notice: runtime.notice }; }, [runtime.ready, runtime.checking, runtime.notice]);
   const history = useOMChatHistory({ state, session: required.session, busy, open: required.open, loading: required.available && !required.sample });
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -234,7 +237,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
     // Typing never waits for CLI discovery or a selection save; the server still checks each send.
-    disabled: !required.available || !(runtime.ready || runtime.checking),
+    // The owner never locks the composer for runtime state; sending is refused with the reason instead.
+    disabled: !required.available,
     ...(required.api.attachments && !required.sample ? {
       uploadAttachments: upload,
       attachmentAccept,

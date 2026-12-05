@@ -94,6 +94,7 @@ export const copyHuFrUk = {
     "hidden": "rejtve",
     "show": "megjelenítés",
     "total {amount}": "összesen {amount}",
+<<<<<<< HEAD
     "{name} can't run in chat yet. Choose another runtime.": "A(z) {name} még nem futtatható a csevegésben. Válassz másik futtatókörnyezetet.",
     "Clean up chats": "Csevegések tisztítása",
     "Done": "Kész",
@@ -114,6 +115,11 @@ export const copyHuFrUk = {
     "Folders added to the message: {paths}.": "Mappák hozzáadva az üzenethez: {paths}.",
     "Sign in using this CLI in your terminal.": "Jelentkezz be ebbe a parancssori eszközbe a terminálban.",
     "Invalid composer context.": "Érvénytelen üzenetkörnyezet.",
+=======
+    "Choose another AI": "Másik MI választása",
+    "{name} can't work right now. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik. Válassz másik MI-t a csevegés folytatásához.",
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik: {reason}. Válassz másik MI-t a csevegés folytatásához."
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "fr": {
     "API keys": "Clés API",
@@ -210,6 +216,7 @@ export const copyHuFrUk = {
     "hidden": "masqué",
     "show": "afficher",
     "total {amount}": "total : {amount}",
+<<<<<<< HEAD
     "{name} can't run in chat yet. Choose another runtime.": "{name} ne peut pas encore fonctionner dans la conversation. Choisissez un autre environnement.",
     "Clean up chats": "Nettoyer les discussions",
     "Done": "Terminé",
@@ -230,6 +237,11 @@ export const copyHuFrUk = {
     "Folders added to the message: {paths}.": "Dossiers ajoutés au message : {paths}.",
     "Sign in using this CLI in your terminal.": "Connectez-vous à cet outil en ligne de commande depuis votre terminal.",
     "Invalid composer context.": "Le contexte du message est invalide.",
+=======
+    "Choose another AI": "Choisir une autre IA",
+    "{name} can't work right now. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment. Choisissez une autre IA pour continuer à discuter.",
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment : {reason}. Choisissez une autre IA pour continuer à discuter."
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "uk": {
     "API keys": "Ключі API",
@@ -326,6 +338,7 @@ export const copyHuFrUk = {
     "hidden": "приховано",
     "show": "показувати",
     "total {amount}": "разом {amount}",
+<<<<<<< HEAD
     "{name} can't run in chat yet. Choose another runtime.": "{name} поки не можна запустити в чаті. Виберіть інше середовище.",
     "Clean up chats": "Очистити чати",
     "Done": "Готово",
@@ -346,5 +359,10 @@ export const copyHuFrUk = {
     "Folders added to the message: {paths}.": "Папки додано до повідомлення: {paths}.",
     "Sign in using this CLI in your terminal.": "Увійдіть до цієї програми командного рядка через термінал.",
     "Invalid composer context.": "Неприпустимий контекст повідомлення.",
+=======
+    "Choose another AI": "Вибрати інший ШІ",
+    "{name} can't work right now. Choose another AI to keep chatting.": "{name} зараз не працює. Виберіть інший ШІ, щоб продовжити чат.",
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} зараз не працює: {reason}. Виберіть інший ШІ, щоб продовжити чат."
+>>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   }
 };
