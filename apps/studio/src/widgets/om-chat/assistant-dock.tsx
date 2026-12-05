@@ -16,11 +16,10 @@ import { CHAT_TOOL_CALL_OPTIONS } from '@jini-ai/admin/shell/components/Assistan
 import { REPLY_LENGTH_OPTIONS } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { InfoTip, Select } from '@jini-ai/ui/admin-widgets';
-import { Button, Switch, TextArea } from '@jini-ai/ui-kit/react';
+import { Button, Switch } from '@jini-ai/ui-kit/react';
 import { redactChatText } from '../../features/chat-run/index.js';
 import { selectChange } from '../../shared/ui/select-change.js';
 import { translateAssistantLabel } from './dock-chrome.hooks.js';
-import { focusShortcutDraft } from './dock-draft.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
 import { DockHost, useDockHost } from './dock-host.hooks.js';
@@ -153,9 +152,8 @@ function StudioSettings(bound: KitChatSettingsDialogProps) {
 
 function StudioStatus() {
   const t = useT();
-  const { draftEditor, watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice, runtime, chooseAnother } = useDockHost();
+  const { watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice, runtime, chooseAnother } = useDockHost();
   return <>
-    {draftEditor && <div className="om-unavailable-draft"><TextArea ref={focusShortcutDraft} label={t('Message draft')} rows={3} {...draftEditor} /></div>}
     <div className="om-chat-status" role="status">
       {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
       {watch.status === 'This action is available in background.' && <Button onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
