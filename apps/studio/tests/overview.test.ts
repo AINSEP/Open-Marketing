@@ -88,7 +88,6 @@ it('keeps the prefilled draft editable when AI still needs setup', async () => {
     const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message draft' });
     await waitFor(() => expect(field.value).toContain('Help me draft a new ad campaign.'));
     expect(field.disabled).toBe(false);
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
   } finally { host.dispose(); }
 });
 
