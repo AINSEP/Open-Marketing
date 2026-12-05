@@ -79,15 +79,17 @@ it.each([
   } finally { host.dispose(); }
 });
 
-it('keeps the prefilled draft editable when AI still needs setup', async () => {
+it('prefills the one composer, with no second draft box, when AI still needs setup', async () => {
   const host = await overviewHost({ assistant: { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: false, status: 'sandbox' } });
   try {
     render(createElement(Shell, host.props));
     const actions = await screen.findByRole('region', { name: 'What do you want to do?' });
     await userEvent.click(within(actions).getByRole('button', { name: /^Make an ad/ }));
-    const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message draft' });
-    await waitFor(() => expect(field.value).toContain('Help me draft a new ad campaign.'));
-    expect(field.disabled).toBe(false);
+    const composer = await screen.findByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…');
+    await waitFor(() => expect(composer.value).toContain('Help me draft a new ad campaign.'));
+    expect(composer.disabled).toBe(false);
+    expect(screen.queryByRole('textbox', { name: 'Message draft' })).toBeNull();
+    expect(document.querySelectorAll('#om-chat textarea')).toHaveLength(1);
   } finally { host.dispose(); }
 });
 
