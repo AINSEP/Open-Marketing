@@ -39,7 +39,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   const t = useT();
   return <>
     <ChatFab {...chat.fab} />
-    <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label={t('Assistant')}
+    <aside id="om-chat" className="chat-panel om-jini-chat" data-draft-editor={!!chat.draftEditor} hidden={!props.open} aria-label={t('Assistant')}
       tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.keysCapture} onClickCapture={chat.click}>
       {chat.mountPane && <StudioChatSurface props={props} chat={chat} />}
     </aside>

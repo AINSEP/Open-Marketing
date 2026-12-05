@@ -88,15 +88,15 @@ it.skipIf(!existsSync(binary))('restores the checked work mode and applies a bac
     await credentialDialog.waitFor({ state: 'hidden' });
     expect(await keys.evaluate(button => button.ownerDocument.activeElement === button)).toBe(true);
     const settings = page.getByRole('dialog', { name: 'Chat settings' });
-    const watchOption = (name: string) => settings.getByRole('radio', { name, exact: true });
-    await expect(watchOption('Auto').isChecked()).resolves.toBe(true);
-    await watchOption('Prefer watch').check();
-    await expect(watchOption('Prefer watch').isChecked()).resolves.toBe(true);
+    const watchOption = ({ name }: { name: string }) => settings.getByRole('radio', { name, exact: true });
+    await expect(watchOption({ name: 'Auto' }).isChecked()).resolves.toBe(true);
+    await watchOption({ name: 'Prefer watch' }).check();
+    await expect(watchOption({ name: 'Prefer watch' }).isChecked()).resolves.toBe(true);
     await page.reload();
     await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
     await gear.click();
     await page.getByRole('menuitem', { name: 'More settings…' }).click();
-    await expect(watchOption('Prefer watch').isChecked()).resolves.toBe(true);
+    await expect(watchOption({ name: 'Prefer watch' }).isChecked()).resolves.toBe(true);
     await page.keyboard.press('Escape');
     await page.getByPlaceholder('Ask the assistant to do something…').fill('Save the draft. Do this in the background.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -105,7 +105,7 @@ it.skipIf(!existsSync(binary))('restores the checked work mode and applies a bac
     await page.getByText('Working in background', { exact: true }).waitFor();
     await gear.click();
     await page.getByRole('menuitem', { name: 'More settings…' }).click();
-    await expect(watchOption('Prefer watch').isChecked()).resolves.toBe(true);
+    await expect(watchOption({ name: 'Prefer watch' }).isChecked()).resolves.toBe(true);
     await page.keyboard.press('Escape');
     await expect(page.evaluate(() => window.watchFixture.setWorkMode({ text: 'background' })))
       .resolves.toMatchObject({ filled: 'chat-watch-preference', after: { value: 'background' } });
@@ -113,7 +113,7 @@ it.skipIf(!existsSync(binary))('restores the checked work mode and applies a bac
       .resolves.toMatchObject({ clicked: 'chat-settings-toggle', after: { expanded: true } });
     await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-settings-more' })))
       .resolves.toMatchObject({ clicked: 'chat-settings-more' });
-    await expect(watchOption('Prefer background').isChecked()).resolves.toBe(true);
+    await expect(watchOption({ name: 'Prefer background' }).isChecked()).resolves.toBe(true);
     await expect(page.evaluate(() => window.watchFixture.clickChat({ handle: 'chat-api-keys' })))
       .resolves.toMatchObject({ clicked: 'chat-api-keys' });
     await credentialDialog.waitFor();
