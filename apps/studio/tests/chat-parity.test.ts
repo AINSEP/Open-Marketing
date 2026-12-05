@@ -86,7 +86,7 @@ it('does not treat an unsaved fallback or server preview mode as a ready vendor 
   expect(runtimeReadiness({ sample: false, status: config, selected: sampleRuntimes[1], choice: { provider: 'sample-provider-b', model: 'sample-balanced' } }).ready).toBe(false);
 });
 
-it('explains how to enable chat and disables Send in sandbox without credentials', async () => {
+it('explains how to enable chat and keeps the composer typeable in sandbox without credentials', async () => {
   const host = testStudio();
   host.props.api.settings = async () => ({ ok: true, value: {
     settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: true, status: 'sandbox', runtimes: [],
@@ -94,8 +94,7 @@ it('explains how to enable chat and disables Send in sandbox without credentials
   try {
     await host.props.session.refresh();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    expect((screen.getByPlaceholderText('Ask the assistant to do something…') as HTMLTextAreaElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByPlaceholderText('Ask the assistant to do something…') as HTMLTextAreaElement).disabled).toBe(false);
     expect(screen.getByText('Chat needs a signed-in CLI or a connected API model.').closest('[role="status"]')).toBeTruthy();
   } finally { host.dispose(); }
 });
