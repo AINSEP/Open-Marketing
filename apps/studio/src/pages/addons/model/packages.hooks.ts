@@ -14,7 +14,7 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
 
 export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
-export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionActions?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled(required: { addon: AddonSummary }): Promise<void>; uninstall(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
+export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled(required: { addon: AddonSummary }): Promise<void>; uninstall(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.
  * @example await packageUpload({ files: [...input.files], kind: 'plugin' });

@@ -63,7 +63,8 @@ function ConnectedPackageRow(props: PackageRowProps) {
   const plugin = useOAuthVendor({ ...props.connection!, hasCredentialCards: props.addon.hasCredentialCards });
   if (!plugin.offersConnection) return <PackageRow {...props} />;
   return <PackageRow {...props} connectionExpanded={plugin.expanded}
-    connectionActions={<><span className="integration-status">{plugin.connectionStatus}</span><button type="button" onClick={plugin.connect} aria-label={t('Connect {name}', { name: props.addon.name })} aria-expanded={plugin.expanded} data-agent-element="integration-connect" data-addon-id={props.addon.id}>{t('Connect')}</button></>}
+    connectionBadge={<span className="integration-status">{plugin.connectionStatus}</span>}
+    connectionButton={<button type="button" onClick={plugin.connect} aria-label={t('Connect {name}', { name: props.addon.name })} aria-expanded={plugin.expanded} data-agent-element="integration-connect" data-addon-id={props.addon.id}>{t('Connect')}</button>}
     connectionDetails={<PluginConnectionDetails plugin={plugin} rows={props.connectionRows ?? []} />} />;
 }
 function isConnectedMail(row: { status: string }) { return row.status === 'connected'; }
@@ -74,12 +75,13 @@ function PackageRow(props: PackageRowProps) {
   return <li className="package-row" data-enabled={props.addon.enabled} aria-label={props.addon.name} data-agent-selection={row.expanded || props.connectionExpanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
     <span className="package-glyph" aria-hidden="true"><RemixIcon name={props.addon.kind === 'skill' ? 'book-open-line' : 'plug-line'} /></span>
     <button type="button" className="package-detail package-expand" onClick={row.expand} aria-expanded={row.expanded} data-agent-element={'addons-details-' + props.addon.id}>
-      <span className="package-name">{props.addon.name} <small>{props.addon.version}</small></span>
+      <span className="package-name">{props.addon.name} <small>{props.addon.version}</small>{props.connectionBadge}</span>
       <span className="package-description">{description}</span>
       {props.addon.kind === 'agent-plugin' && <span className="package-description">{props.addon.admitted === undefined
         ? t('Vendor tool admission unknown') : props.addon.admitted ? t('Vendor tools admitted') : t('Vendor tools unavailable')}</span>}
     </button>
-    <div className="package-actions">{props.connectionActions}
+    {props.connectionButton && <div className="package-connect">{props.connectionButton}</div>}
+    <div className="package-actions">
       <span className="package-status" data-enabled={props.addon.enabled}>{props.addon.enabled ? t('Enabled') : t('Disabled')}</span>
       <button type="button" role="switch" className="package-switch" aria-checked={props.addon.enabled} aria-busy={props.busy} aria-label={t('Enable {name}', { name: props.addon.name })} onClick={row.toggle} disabled={props.busy} data-action="addons_set_enabled" data-addon-id={props.addon.id} data-agent-element={'addons-toggle-' + props.addon.id}><span aria-hidden="true" /></button>
       <button type="button" className="package-icon" aria-label={t('Inspect package files — {name}', { name: props.addon.name })} title={t('Inspect package files — {name}', { name: props.addon.name })} onClick={row.inspect} data-agent-element={'addons-inspect-' + props.addon.id}><RemixIcon name="eye-line" /></button>
