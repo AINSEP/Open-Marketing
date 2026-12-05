@@ -94,8 +94,6 @@ export const copyEsIdDe = {
     "hidden": "oculto",
     "show": "mostrar",
     "total {amount}": "total: {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "{name} aún no está disponible en el chat. Elige otro entorno.",
     "Clean up chats": "Limpiar chats",
     "Done": "Listo",
     "Delete chats older than this many days": "Eliminar chats con más de estos días",
@@ -115,11 +113,9 @@ export const copyEsIdDe = {
     "Folders added to the message: {paths}.": "Carpetas añadidas al mensaje: {paths}.",
     "Sign in using this CLI in your terminal.": "Inicia sesión en esta herramienta de línea de comandos desde tu terminal.",
     "Invalid composer context.": "El contexto del mensaje no es válido.",
-=======
     "Choose another AI": "Elegir otra IA",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} no puede funcionar ahora. Elige otra IA para seguir chateando.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} no puede funcionar ahora: {reason}. Elige otra IA para seguir chateando."
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "id": {
     "API keys": "Kunci API",
@@ -216,8 +212,6 @@ export const copyEsIdDe = {
     "hidden": "tersembunyi",
     "show": "tampilkan",
     "total {amount}": "total {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "{name} belum bisa berjalan di obrolan. Pilih runtime lain.",
     "Clean up chats": "Bersihkan obrolan",
     "Done": "Selesai",
     "Delete chats older than this many days": "Hapus obrolan yang lebih lama dari jumlah hari ini",
@@ -237,11 +231,9 @@ export const copyEsIdDe = {
     "Folders added to the message: {paths}.": "Folder ditambahkan ke pesan: {paths}.",
     "Sign in using this CLI in your terminal.": "Masuk ke CLI ini melalui terminal Anda.",
     "Invalid composer context.": "Konteks pesan tidak valid.",
-=======
     "Choose another AI": "Pilih AI lain",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini. Pilih AI lain untuk terus mengobrol.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini: {reason}. Pilih AI lain untuk terus mengobrol."
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "de": {
     "API keys": "API-Schlüssel",
@@ -338,8 +330,6 @@ export const copyEsIdDe = {
     "hidden": "ausgeblendet",
     "show": "anzeigen",
     "total {amount}": "insgesamt {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "{name} kann im Chat noch nicht ausgeführt werden. Wähle eine andere Laufzeit.",
     "Clean up chats": "Chats aufräumen",
     "Done": "Fertig",
     "Delete chats older than this many days": "Chats löschen, die älter als so viele Tage sind",
@@ -359,10 +349,8 @@ export const copyEsIdDe = {
     "Folders added to the message: {paths}.": "Ordner zur Nachricht hinzugefügt: {paths}.",
     "Sign in using this CLI in your terminal.": "Melde dich im Terminal bei diesem CLI an.",
     "Invalid composer context.": "Der Nachrichtenkontext ist ungültig.",
-=======
     "Choose another AI": "Andere KI wählen",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} funktioniert gerade nicht. Wähle eine andere KI, um weiterzuchatten.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} funktioniert gerade nicht: {reason}. Wähle eine andere KI, um weiterzuchatten."
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   }
 };

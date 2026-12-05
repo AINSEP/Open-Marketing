@@ -94,8 +94,6 @@ export const copyJaKoPl = {
     "hidden": "非表示",
     "show": "表示",
     "total {amount}": "合計 {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "{name} はまだチャットで実行できません。別の実行環境を選択してください。",
     "Clean up chats": "チャットを整理",
     "Done": "完了",
     "Delete chats older than this many days": "この日数より古いチャットを削除",
@@ -115,11 +113,9 @@ export const copyJaKoPl = {
     "Folders added to the message: {paths}.": "メッセージにフォルダーを追加しました：{paths}。",
     "Sign in using this CLI in your terminal.": "ターミナルでこの CLI にログインしてください。",
     "Invalid composer context.": "メッセージのコンテキストが無効です。",
-=======
     "Choose another AI": "別のAIを選ぶ",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} は現在使用できません。チャットを続けるには別のAIを選んでください。",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} は現在使用できません: {reason}。チャットを続けるには別のAIを選んでください。"
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "ko": {
     "API keys": "API 키",
@@ -216,8 +212,6 @@ export const copyJaKoPl = {
     "hidden": "숨김",
     "show": "표시",
     "total {amount}": "합계 {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "아직 채팅에서 {name}을 실행할 수 없습니다. 다른 런타임을 선택하세요.",
     "Clean up chats": "채팅 정리",
     "Done": "완료",
     "Delete chats older than this many days": "이 일수보다 오래된 채팅 삭제",
@@ -237,11 +231,9 @@ export const copyJaKoPl = {
     "Folders added to the message: {paths}.": "메시지에 폴더를 추가했습니다: {paths}.",
     "Sign in using this CLI in your terminal.": "터미널에서 이 CLI에 로그인하세요.",
     "Invalid composer context.": "메시지 컨텍스트가 올바르지 않습니다.",
-=======
     "Choose another AI": "다른 AI 선택",
     "{name} can't work right now. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다. 채팅을 계속하려면 다른 AI를 선택하세요.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다: {reason}. 채팅을 계속하려면 다른 AI를 선택하세요."
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "pl": {
     "API keys": "Klucze API",
@@ -338,8 +330,6 @@ export const copyJaKoPl = {
     "hidden": "ukryte",
     "show": "pokazuj",
     "total {amount}": "łącznie {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "{name} nie może jeszcze działać w czacie. Wybierz inne środowisko.",
     "Clean up chats": "Wyczyść czaty",
     "Done": "Gotowe",
     "Delete chats older than this many days": "Usuń czaty starsze niż ta liczba dni",
@@ -359,10 +349,8 @@ export const copyJaKoPl = {
     "Folders added to the message: {paths}.": "Dodano foldery do wiadomości: {paths}.",
     "Sign in using this CLI in your terminal.": "Zaloguj się do tego narzędzia w terminalu.",
     "Invalid composer context.": "Kontekst wiadomości jest nieprawidłowy.",
-=======
     "Choose another AI": "Wybierz inną AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} nie działa w tej chwili. Wybierz inną AI, aby kontynuować czat.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} nie działa w tej chwili: {reason}. Wybierz inną AI, aby kontynuować czat."
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   }
 };

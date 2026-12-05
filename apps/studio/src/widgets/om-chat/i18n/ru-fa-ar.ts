@@ -94,8 +94,6 @@ export const copyRuFaAr = {
     "hidden": "скрыто",
     "show": "показывать",
     "total {amount}": "всего {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "Пока нельзя использовать {name} в чате. Выберите другую среду выполнения.",
     "Clean up chats": "Очистить чаты",
     "Done": "Готово",
     "Delete chats older than this many days": "Удалить чаты старше этого числа дней",
@@ -115,11 +113,9 @@ export const copyRuFaAr = {
     "Folders added to the message: {paths}.": "Папки добавлены в сообщение: {paths}.",
     "Sign in using this CLI in your terminal.": "Войдите в эту программу командной строки через терминал.",
     "Invalid composer context.": "Недопустимый контекст сообщения.",
-=======
     "Choose another AI": "Выбрать другой ИИ",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} сейчас не работает. Выберите другой ИИ, чтобы продолжить чат.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} сейчас не работает: {reason}. Выберите другой ИИ, чтобы продолжить чат."
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "fa": {
     "API keys": "کلیدهای API",
@@ -216,8 +212,6 @@ export const copyRuFaAr = {
     "hidden": "پنهان",
     "show": "نمایش",
     "total {amount}": "مجموع {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "{name} هنوز در گفت‌وگو قابل اجرا نیست. محیط دیگری انتخاب کنید.",
     "Clean up chats": "پاک‌سازی گفتگوها",
     "Done": "تمام",
     "Delete chats older than this many days": "حذف گفتگوهای قدیمی‌تر از این تعداد روز",
@@ -237,11 +231,9 @@ export const copyRuFaAr = {
     "Folders added to the message: {paths}.": "پوشه‌ها به پیام اضافه شدند: {paths}.",
     "Sign in using this CLI in your terminal.": "از طریق پایانه وارد این ابزار خط فرمان شوید.",
     "Invalid composer context.": "زمینهٔ پیام نامعتبر است.",
-=======
     "Choose another AI": "انتخاب هوش مصنوعی دیگر",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند: {reason}. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید."
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   },
   "ar": {
     "API keys": "مفاتيح API",
@@ -338,8 +330,6 @@ export const copyRuFaAr = {
     "hidden": "مخفيّ",
     "show": "إظهار",
     "total {amount}": "الإجمالي {amount}",
-<<<<<<< HEAD
-    "{name} can't run in chat yet. Choose another runtime.": "لا يمكن تشغيل {name} في المحادثة بعد. اختر بيئة تشغيل أخرى.",
     "Clean up chats": "تنظيف المحادثات",
     "Done": "تم",
     "Delete chats older than this many days": "حذف المحادثات الأقدم من هذا العدد من الأيام",
@@ -359,10 +349,8 @@ export const copyRuFaAr = {
     "Folders added to the message: {paths}.": "أُضيفت المجلدات إلى الرسالة: {paths}.",
     "Sign in using this CLI in your terminal.": "سجّل الدخول إلى أداة سطر الأوامر هذه من الطرفية.",
     "Invalid composer context.": "سياق الرسالة غير صالح.",
-=======
     "Choose another AI": "اختيار ذكاء اصطناعي آخر",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} لا يعمل حاليًا. اختر ذكاءً اصطناعيًا آخر لمتابعة المحادثة.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} لا يعمل حاليًا: {reason}. اختر ذكاءً اصطناعيًا آخر لمتابعة المحادثة."
->>>>>>> 3707a6a2f (Chat composer stays typeable when the selected runtime cannot run: sending is refused with the runtime's own reason and a Choose another AI button opens the picker)
   }
 };
