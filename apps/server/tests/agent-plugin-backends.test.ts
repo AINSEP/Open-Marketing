@@ -94,8 +94,9 @@ function loadFixtureModule(required: { moduleUrl: string }): object {
 function fixtureDeclaredCapabilities(required: { pluginId: string; admitted: boolean }) {
     const moduleUrl = pathToFileURL(join(fileURLToPath(new URL('../../../', import.meta.url)), 'content/agent-plugins', required.pluginId, 'io.github.ainsep.openmarketing/dist/index.mjs')).href;
     const module = loadFixtureModule({ moduleUrl }) as { tools?: readonly { name: string; capabilityId?: string; effects: readonly string[] }[] };
-    return [...(module.tools ?? []).map(tool => capabilityRow({ pluginId: required.pluginId, capabilityId: tool.capabilityId ?? tool.name, effects: tool.effects, admitted: required.admitted })),
-        capabilityRow({ pluginId: required.pluginId, capabilityId: 'campaign.create-paused.v1', effects: ['write'], admitted: required.admitted })];
+    const declarations = new Map((module.tools ?? []).map(tool => [tool.capabilityId ?? tool.name, tool.effects] as const));
+    const rows = Array.from(declarations, ([capabilityId, effects]) => capabilityRow({ ...required, capabilityId, effects }));
+    return [...rows, capabilityRow({ pluginId: required.pluginId, capabilityId: 'campaign.create-paused.v1', effects: ['write'], admitted: required.admitted })];
 }
 
 async function fixture(required: { admitted?: boolean; only?: string; safety?: SafetyService; confirmations?: ConfirmationExchangePort; fetch?: typeof fetch } = {}) {

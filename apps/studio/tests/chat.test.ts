@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
+import type { AssistantSettings } from "@open-marketing/contracts";
 import { renderHook, screen, cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
@@ -203,11 +204,11 @@ it.each(lostReceiptOutcomes)(
 
 it('loads the chosen server conversation into Jini and uses server model choices with the existing settings write', async () => {
   const host = testStudio(), writes: unknown[] = [];
-  const settings = { mode: 'sandbox' as 'sandbox' | 'model', provider: 'acme-models', model: 'fixture-model', connectionId: 'connection' };
-  const models = [{ id: 'fixture-model', label: 'Fixture model from server' }];
+  let settings: AssistantSettings = { mode: 'sandbox', provider: 'acme-models', model: 'fixture-model', connectionId: 'connection' };
+  const models = [{ id: 'fixture-model', label: 'Fixture model from server' }, { id: 'second-model', label: 'Second fixture model' }];
   const runtimes = [{ id: 'acme-models', name: 'Acme models', available: true, authStatus: 'ok' as const, models, reasoningOptions: [] }];
   host.props.api.settings = async () => ({ ok: true, value: { settings, models, runtimes, ready: true, status: 'ready' } });
-  host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { settings: input.settings, models, runtimes, ready: true, status: 'ready' } }; };
+  host.props.api.setSettings = async input => { settings = input.settings; writes.push(settings); return { ok: true, value: { settings, models, runtimes, ready: true, status: 'ready' } }; };
   host.props.api.conversations = async () => ({ ok: true, value: { items: [{ conversationId: 'saved', title: 'Saved chat', createdAt: 1000, updatedAt: 1000 }, { conversationId: 'second', title: 'Second chat', createdAt: 1000, updatedAt: 1000 }], cursor: null } });
   host.props.api.conversation = async input => ({ ok: true, value: { conversation: { conversationId: input.conversationId, title: input.conversationId === 'saved' ? 'Saved chat' : 'Second chat', createdAt: 1000, updatedAt: 1000 }, messages: [{ id: input.conversationId + '-reply', role: 'assistant', text: input.conversationId === 'saved' ? 'Saved answer from the server' : 'Second answer from the server' }], cursor: null } });
   try {
@@ -228,11 +229,15 @@ it('loads the chosen server conversation into Jini and uses server model choices
     }
     const hook = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(hook.result.current.pane.byokRuntime?.models).toContainEqual({ id: 'acme-models / fixture-model', label: 'Acme models · Fixture model from server', provider: 'acme-models', model: 'fixture-model' });
-    await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-runtime:acme-models', model: 'fixture-model' }); });
-    expect(writes).toEqual([{ mode: 'model', provider: 'acme-models', model: 'fixture-model', connectionId: 'connection' }]);
-    expect(hook.result.current.pane.selection?.agentId).toBe('om-runtime:acme-models');
+    await waitFor(() => expect(hook.result.current.pane.selection).toMatchObject({ agentId: 'om-runtime:acme-models', model: 'fixture-model' }));
+    await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-runtime:acme-models', model: 'second-model' }); });
+    expect(writes).toEqual([
+      { mode: 'model', provider: 'acme-models', model: 'fixture-model', connectionId: 'connection' },
+      { mode: 'model', provider: 'acme-models', model: 'second-model', connectionId: 'connection' },
+    ]);
+    expect(hook.result.current.pane.selection).toMatchObject({ agentId: 'om-runtime:acme-models', model: 'second-model' });
     await act(async () => { hook.result.current.pane.onSelectionChange?.({ agentId: 'om-runtime:acme-models', model: 'unadvertised-model' }); });
-    expect(writes).toHaveLength(1); hook.unmount();
+    expect(writes).toHaveLength(2); hook.unmount();
   } finally { host.dispose(); }
 });
 it('owns renderer registrations per dock and unregisters them independently', () => {

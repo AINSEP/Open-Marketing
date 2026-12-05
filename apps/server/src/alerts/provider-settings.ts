@@ -103,13 +103,8 @@ export async function putMailProviderSettings(required: ProviderReaders & { cont
     const parsed = parseBoundary({ schema: mailProviderSelectionSchema, input: { selected: required.selected, alertFrom: required.alertFrom } });
     if (!parsed.ok) return parsed;
     try {
-        if (parsed.value.selected !== null) {
-            const alertFrom = parsed.value.alertFrom === undefined ? (await readSelection(required)).alertFrom : parsed.value.alertFrom;
-            const sender = await readAlertSender({ ...required, pluginId: parsed.value.selected, alertFrom });
-            if (!sender.ok) return sender;
-            if (!sender.value || !alertFromSchema.safeParse(sender.value.alertFrom).success)
-                return alertFailure({ code: 'invalid_input', message: 'Mail provider requires one saved connection and a valid From address' });
-        }
+        const valid = await validateProviderSelection({ ...required, ...parsed.value });
+        if (!valid.ok) return valid;
         await required.unit.transaction({ work: async ({ session }) => {
             await session.query({ text: upsertSettingSql,
                 values: [required.context.scope.ownerId, required.context.scope.workspaceId, MAIL_PROVIDER_SETTING_KEY, JSON.stringify(parsed.value.selected)] });
@@ -118,6 +113,18 @@ export async function putMailProviderSettings(required: ProviderReaders & { cont
         } });
         return { ok: true, value: parsed.value };
     } catch { return alertFailure({ code: 'unavailable', message: 'Mail provider settings unavailable' }); }
+}
+
+/** Resolve only saved, current sender settings before writing a non-empty selection. */
+async function validateProviderSelection(required: SenderReaders & MailProviderSelection): Promise<Outcome<void>> {
+    const { selected } = required;
+    if (selected === null) return { ok: true, value: undefined };
+    const alertFrom = required.alertFrom === undefined ? (await readSelection(required)).alertFrom : required.alertFrom;
+    const sender = await readAlertSender({ ...required, pluginId: selected, alertFrom });
+    if (!sender.ok) return sender;
+    return sender.value && alertFromSchema.safeParse(sender.value.alertFrom).success
+        ? { ok: true, value: undefined }
+        : alertFailure({ code: 'invalid_input', message: 'Mail provider requires one saved connection and a valid From address' });
 }
 
 /** Resolve once per evaluation/dispatch. Missing, disabled or ambiguous bindings return null.

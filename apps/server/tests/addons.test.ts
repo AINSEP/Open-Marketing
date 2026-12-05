@@ -1033,6 +1033,7 @@ it('files a committed Agent Plugin update journal at startup before accepting an
     const restarted = bindServerAddons(f.dependencies);
     try {
         const installed = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin' }) } }) });
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: installed.kind, id: installed.id, enabled: false } }) });
         const scopeId = createHash('sha256').update(JSON.stringify([context.scope.ownerId, context.scope.workspaceId])).digest('hex');
         const layout = createAgentPluginLayout({ root: join(f.root, 'addons', scopeId, 'agent-plugins') });
         const pluginRoot = layout.forWorkspace({ workspaceId: scopeId }).pluginRootDir({ pluginId: installed.id });

@@ -199,7 +199,7 @@ it('P7 stages the ZIP once per intent, preserves the selection on Cancel and ins
     await user.click(panel.getByRole('button', { name: 'Install' }));
     await user.click(await screen.findByRole('button', { name: 'Allow' }));
     await act(async () => sample.advance({ ms: 1000 }));
-    expect(await screen.findByText('Installed disabled. Enable when you want to use it.')).toBeDefined();
+    expect(await screen.findByText('Installed and enabled.')).toBeDefined();
     expect(panel.queryByText(/owner.zip · 1 file/)).toBeNull();
     expect(upload).toHaveBeenCalledTimes(2);
     expect(calls).toHaveLength(2);
