@@ -185,10 +185,17 @@ export function createOperationLifecycle(required: {
         const { operation } = input;
         if (operation.state.status !== 'pending' || operation.executing) return false;
         operation.executing = true;
-        if (!admitted({ context: operation.context, signal: input.signal }).ok) { await interrupt({ operation, status: 'interrupted' }); return false; }
-        if (!await persist({ operation }) || operation.state.status !== 'pending') return false;
-        if (operation.expiresAt <= required.clock.now({}) || !admitted({ context: operation.context, signal: input.signal }).ok) { await interrupt({ operation, status: 'interrupted' }); return false; }
-        return true;
+        let started = false;
+        try {
+            if (!admitted({ context: operation.context, signal: input.signal }).ok) { await interrupt({ operation, status: 'interrupted' }); return false; }
+            if (!await persist({ operation }) || operation.state.status !== 'pending') return false;
+            if (operation.expiresAt <= required.clock.now({}) || !admitted({ context: operation.context, signal: input.signal }).ok) { await interrupt({ operation, status: 'interrupted' }); return false; }
+            started = true;
+            return true;
+        } finally {
+            // Invocation only owns cleanup after it receives a committed dispatch marker.
+            if (!started) operation.executing = false;
+        }
     }
 
     /** After retention, recheck and reserve the identity in one synchronous step. */

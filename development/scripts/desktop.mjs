@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Start OM in the desktop app (default) or the browser (--browser), rebuilding only when tracked or untracked source changed since the last build.
  * Downloads the cloud build of the current commit when it can.
- * Flags: --browser serves Studio in the default browser instead of Electron; --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports.
+ * Flags: --browser serves Studio in the default browser instead of Electron; --no-open prints the sign-in link without opening it in browser mode; --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports.
  * --dev (npm run desktop:dev): Studio comes from a Vite dev server, so UI edits show at once without a rebuild; the server and agent run their last build (add --build to rebuild them first). */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -70,7 +70,7 @@ function serveInBrowser() {
         if (!ready) return process.stdout.write(chunk);
         const { studioUrl } = JSON.parse(ready[1]);
         console.log('Open Marketing is running at ' + studioUrl + ' (Ctrl+C stops it)');
-        spawnSync(process.platform === 'darwin' ? 'open' : 'xdg-open', [studioUrl]);
+        if (!process.argv.includes('--no-open')) spawnSync(process.platform === 'darwin' ? 'open' : 'xdg-open', [studioUrl]);
     });
     return new Promise(resolve => server.on('exit', code => resolve(code ?? 1)));
 }
