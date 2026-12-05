@@ -61,7 +61,7 @@ export function createAinsepSession(required: { openChannel: AinsepChannelPort; 
     const sent: { id?: unknown } = {};
     try {
       const launch = await required.launch();
-      if (!launch) return "The AINSEP companion is unavailable. Install it to share your everyday profile, or use Open Marketing Chrome.";
+      if (!launch) return "Install or update AINSEP. Follow the setup steps in the Open Marketing playbook.";
       const channel = await required.openChannel(launch);
       const epoch = connects + 1;
       const watched = watchChannel({ channel, sent, onClosed: () => { if (connects === epoch) current = undefined; } });

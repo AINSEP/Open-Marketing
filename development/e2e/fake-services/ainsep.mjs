@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-const state = new URL('../../../../', import.meta.url);
+const state = new URL('./', import.meta.url);
 const config = JSON.parse(readFileSync(new URL('e2e-config.json', state), 'utf8'));
 const args = process.argv.slice(2);
 if (args.join(' ') !== 'mcp --browser chrome') throw new Error('Unexpected companion invocation');

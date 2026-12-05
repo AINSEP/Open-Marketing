@@ -1,19 +1,29 @@
-import { lstat, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { createReadStream } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { buffer } from "node:stream/consumers";
+import { z } from "zod";
 
-async function isFile(required: { path: string }): Promise<boolean> {
-  return lstat(required.path).then(entry => entry.isFile(), () => false);
+const minimumBridgeVersion = 14;
+const maxDiscoveryBytes = 16 * 1024;
+const absolutePath = z.string().max(4096).refine(path => isAbsolute(path) && !path.includes("\0"));
+const discoverySchema = z.object({
+  schema: z.literal(1), node: absolutePath, entry: absolutePath, bridgeVersion: z.number().int().min(minimumBridgeVersion),
+});
+
+export type ReadCompanionDiscovery = () => Promise<unknown>;
+
+async function readInstalledCompanion(): Promise<unknown> {
+  const file = join(homedir(), ".local", "share", "ainsep", "companion.json");
+  // The end offset is inclusive, so one extra byte tells us the record was oversized.
+  const contents = await buffer(createReadStream(file, { start: 0, end: maxDiscoveryBytes }));
+  return contents.length <= maxDiscoveryBytes ? JSON.parse(contents.toString("utf8")) : undefined;
 }
 
-/** Locate a bundled companion on first use. A saved override takes precedence over the vendor directory. */
-export async function findCompanion(required: { stateRoot?: string; override?: string }): Promise<string | undefined> {
-  if (required.override || !required.stateRoot) return required.override;
-  const vendor = join(required.stateRoot, "vendor");
-  const entries = await readdir(vendor, { withFileTypes: true }).catch(() => []);
-  const candidates = entries.filter(entry => entry.isDirectory() && entry.name.startsWith("ainsep-in-browsers-"))
-    .map(entry => entry.name).sort((left, right) => right.localeCompare(left, undefined, { numeric: true })).slice(0, 100);
-  for (const candidate of candidates) {
-    const path = join(vendor, candidate, "apps", "chrome-native-host", "ainsep.mjs");
-    if (await isFile({ path })) return path;
-  }
+/** Prefer the owner's saved entry, otherwise read the installed companion's registration on demand. */
+export async function findCompanion(required: { override?: string; readDiscovery?: ReadCompanionDiscovery }): Promise<{ entry: string; node?: string } | undefined> {
+  if (required.override) return { entry: required.override };
+  const record = await (required.readDiscovery ?? readInstalledCompanion)().catch(() => undefined);
+  const parsed = discoverySchema.safeParse(record);
+  return parsed.success ? parsed.data : undefined;
 }

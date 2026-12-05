@@ -8,7 +8,7 @@ import { planAct, refsOf } from "./actions.js";
 import type { ToolCall } from "./actions.js";
 import { createAinsepSession } from "./session.js";
 import type { AinsepChannelPort, AinsepReply } from "./session.js";
-import { findCompanion } from "./companion.js";
+import { findCompanion, type ReadCompanionDiscovery } from "./companion.js";
 import { conditionResultSchema, dialogStatusSchema, downloadResultSchema, elementResultSchema, fromRefusal, handoffResultSchema,
   openResultSchema, parse, receiptResultSchema, refusalFor, screenshotResultSchema, snapshotResultSchema, tabIdOf, tabsResultSchema, toElement,
   toReceipt, toSnapshot, toTab } from "./results.js";
@@ -18,7 +18,7 @@ export const ainsepSettingsSchema = z.strictObject({
   companionPath: z.string().max(1024).refine(path => isAbsolute(path) && /[\\/]ainsep\.mjs$/.test(path)).optional(),
   browser: z.enum(["chrome", "chromium", "chrome-for-testing", "firefox"]).default("chrome"),  // AINSEP --browser target
   profile: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(),            // AINSEP companion alias (`--profile`)
-  nodePath: z.string().min(1).max(1024).optional(),                         // Node 22+; the host resolves "node" when omitted
+  nodePath: z.string().min(1).max(1024).optional(),                         // Manual Node override; otherwise use the registered Node or the host default
 });
 export type AinsepSettings = z.infer<typeof ainsepSettingsSchema>;
 
@@ -34,12 +34,12 @@ export function ainsepCapabilities(required: { browser: AinsepSettings["browser"
     approvesActionsItself: true, optional: { ...optionalNone, coordinates: chrome, dragDrop: chrome } };
 }
 
-async function launchFor(required: { settings: AinsepSettings; stateRoot?: string }): Promise<{ command: string; args: string[] } | undefined> {
+async function launchFor(required: { settings: AinsepSettings; readDiscovery?: ReadCompanionDiscovery }): Promise<{ command: string; args: string[] } | undefined> {
   const { settings } = required;
-  const companionPath = await findCompanion({ stateRoot: required.stateRoot, override: settings.companionPath });
-  if (!companionPath) return;
-  return { command: settings.nodePath ?? "node",
-    args: [companionPath, "mcp", "--browser", settings.browser, ...(settings.profile ? ["--profile", settings.profile] : [])] };
+  const companion = await findCompanion({ override: settings.companionPath, readDiscovery: required.readDiscovery });
+  if (!companion) return;
+  return { command: settings.nodePath ?? companion.node ?? "node",
+    args: [companion.entry, "mcp", "--browser", settings.browser, ...(settings.profile ? ["--profile", settings.profile] : [])] };
 }
 
 function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
@@ -48,14 +48,14 @@ function clampWait(required: { timeoutMs: number }): number { return Math.min(80
 
 /** BrowserDriver over the user's real Chrome or Firefox through the AINSEP companion. AINSEP shows its own sidebar approval for every
  * page action (double approval with OM's card is accepted for v1). Construction is inert; the companion starts on first use.
- * @example createBrowserBackend({ openChannel, settings: { companionPath: "/abs/apps/chrome-native-host/ainsep.mjs", browser: "chrome" } }) */
-export function createBrowserBackend(required: { openChannel: AinsepChannelPort; settings: unknown; stateRoot?: string }, optional: { clientInfo?: McpClientInfo; timeoutMs?: number } = {}): BrowserDriver {
+ * @example createBrowserBackend({ openChannel, settings: { companionPath: "/abs/ainsep.mjs", browser: "chrome" } }) */
+export function createBrowserBackend(required: { openChannel: AinsepChannelPort; settings: unknown }, optional: { clientInfo?: McpClientInfo; timeoutMs?: number; readDiscovery?: ReadCompanionDiscovery } = {}): BrowserDriver {
   const parsed = ainsepSettingsSchema.safeParse(required.settings);
   const browser = parsed.success ? parsed.data.browser : "chrome";
   const firefox = browser === "firefox";
   const capabilities = ainsepCapabilities({ browser });
   const session = createAinsepSession({ openChannel: required.openChannel, launch: () => parsed.success
-    ? launchFor({ settings: parsed.data, stateRoot: required.stateRoot }) : Promise.resolve(undefined),
+    ? launchFor({ settings: parsed.data, readDiscovery: optional.readDiscovery }) : Promise.resolve(undefined),
     clientInfo: optional.clientInfo ?? { name: "open-marketing", version: "1" }, timeoutMs: optional.timeoutMs ?? 110_000 });
   const live = new Map<string, Map<string, BrowserElement>>();   // tabId → refs from the latest snapshot; any action clears them
   const dialogs = new Map<string, { type: "alert" | "confirm" | "prompt" | "beforeunload"; message: string }>();
