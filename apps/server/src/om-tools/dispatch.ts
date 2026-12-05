@@ -3,7 +3,7 @@ import { campaignActivationName, approvalResponseSchema, approverRefSchema, call
 import { z } from 'zod';
 import { browserControlPolicy } from '../browser-tools.js';
 import { checkPostGuardReceipt } from '../post-guard-tool.js';
-import { digestArguments, type ConfirmationExchangePort } from '@open-marketing/safety';
+import { currentConfirmationCard, digestArguments, type ConfirmationExchangePort } from '@open-marketing/safety';
 import { addonBoundary } from '@open-marketing/plugins';
 import { localFailure } from '../composition/local-auth.js';
 import { toolPolicy, toolSideEffects, type StoredToolOperation as Operation, type OmTools, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
@@ -212,7 +212,9 @@ export function createOmTools(required: Dependencies): OmTools {
             if (!authority.ok) return authority;
             const found = await owned(input);
             if (!found.ok) return found;
-            return { ok: true, value: (await state({ operation: found.value })).status === 'pending' ? structuredClone(found.value.card ?? null) : null };
+            const { card, request } = found.value;
+            const pending = (await state({ operation: found.value })).status === 'pending';
+            return { ok: true, value: pending && card ? structuredClone(currentConfirmationCard({ card, request })) : null };
         } }),
         answer: input => {
             const parsed = parseBoundary({ schema: answerInputSchema, input });

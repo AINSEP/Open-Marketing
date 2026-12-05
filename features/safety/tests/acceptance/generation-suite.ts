@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approve, context, createHarness, generationRequest, NOW, unwrap } from "../fixtures.js";
+import { approve, approver, context, createHarness, generationRequest, NOW, unwrap } from "../fixtures.js";
 import type { EffectRequest, FrozenDispatchRequest, GenerationReservation, SafetyService } from "../../index.js";
 import type { Harness } from "../fixtures.js";
 /** Reserve through the real approval and dispatch path; no test fabricates authority. */
@@ -15,43 +15,48 @@ export function generationSuite(required: { backend: "memory" | "sql" }) {
    expect(await harness.service().getGenerationAllowance({ context })).toMatchObject({ ok: true, value: { amount: { minorUnits: 1000, currency: "USD" }, dayTimezone: "America/Los_Angeles", revision: 0 } });
    harness.close();
   });
-  it("under allowance offers Always allow; above/unknown/expired never does", async () => {
+  it("offers reusable approval only when the verified upper bound is zero", async () => {
    const harness = createHarness(required);
+   const free = generationRequest({ amount: 0, operationId: "free" });
    const under = generationRequest({ amount: 1000 });
    const above = generationRequest({ amount: 1001, operationId: "above" });
    const unknown = generationRequest({ status: "unknown", operationId: "unknown" });
    const expired = generationRequest({ operationId: "expired", now: NOW - 86_400_001 });
-   const service = harness.service({ requests: [under, above, unknown, expired] });
-   expect(unwrap({ outcome: await service.prepareApproval({ context, request: under }) }).allowedChoices).toEqual(["allow", "allow_chat", "always_allow", "cancel"]);
+   const service = harness.service({ requests: [free, under, above, unknown, expired] });
+   expect(unwrap({ outcome: await service.prepareApproval({ context, request: free }) }).allowedChoices).toEqual(["allow", "allow_chat", "always_allow", "cancel"]);
+   const paid = unwrap({ outcome: await service.prepareApproval({ context, request: under }) });
+   expect(paid.allowedChoices).toEqual(["allow", "cancel"]);
+   expect(await harness.confirmations.confirm({ context, approver, response: { cardId: paid.cardId, operationId: paid.operationId,
+    argumentsDigest: paid.argumentsDigest, choice: "always_allow" } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
    expect(unwrap({ outcome: await service.prepareApproval({ context, request: above }) }).allowedChoices).toEqual(["allow", "cancel"]);
    expect(unwrap({ outcome: await service.prepareApproval({ context, request: unknown }) }).allowedChoices).toEqual(["allow", "cancel"]);
    expect(unwrap({ outcome: await service.prepareApproval({ context, request: expired }) }).allowedChoices).toEqual(["allow", "cancel"]);
    harness.close();
   });
-  it("concurrent normal-grant reservations cannot oversubscribe allowance", async () => {
+  it("concurrent exact generation approvals cannot oversubscribe allowance", async () => {
    const harness = createHarness(required);
    const first = generationRequest({ operationId: "first" });
    const second = generationRequest({ operationId: "second" });
    const service = harness.service({ requests: [first, second] });
-   const a = await approve({ harness, service, request: first, choice: "always_allow" });
-   const b = await approve({ harness, service, request: second, choice: "always_allow" });
+   const a = await approve({ harness, service, request: first });
+   const b = await approve({ harness, service, request: second });
    const outcomes = await Promise.all([service.reserveGeneration({ context, authorization: { ...first.generation, dispatch: a } }), service.reserveGeneration({ context, authorization: { ...second.generation, dispatch: b } })]);
    expect(outcomes.filter(outcome => outcome.ok)).toHaveLength(1);
    expect(await service.assessGeneration({ context, ...second.generation })).toMatchObject({ ok: true });
    harness.close();
   });
-  it("persistent generation grant applies to a future matching tool but never waives above-allowance spend", async () => {
+  it("a reusable free-generation grant never authorizes a later paid quote, even within allowance", async () => {
    const harness = createHarness(required);
-   const first = generationRequest({ operationId: "first", amount: 300 });
-   const second = generationRequest({ operationId: "second", amount: 300 });
-   const above = generationRequest({ operationId: "above", amount: 800 });
-   const service = harness.service({ requests: [first, second, above] });
+   const first = generationRequest({ operationId: "first", amount: 0 });
+   const second = generationRequest({ operationId: "second", amount: 0 });
+   const paid = generationRequest({ operationId: "paid", amount: 300 });
+   const service = harness.service({ requests: [first, second, paid] });
    const a = await approve({ harness, service, request: first, choice: "always_allow" });
    unwrap({ outcome: await service.reserveGeneration({ context, authorization: { ...first.generation, dispatch: a } }) });
    const b = { ...second, approvalId: a.approvalId, policyRevision: 0 };
    expect((await service.reserveGeneration({ context, authorization: { ...second.generation, dispatch: b } })).ok).toBe(true);
-   const broad = { ...above, approvalId: a.approvalId, policyRevision: 0 };
-   expect((await service.reserveGeneration({ context, authorization: { ...above.generation, dispatch: broad } })).ok).toBe(false);
+   const broad = { ...paid, approvalId: a.approvalId, policyRevision: 0 };
+   expect((await service.reserveGeneration({ context, authorization: { ...paid.generation, dispatch: broad } })).ok).toBe(false);
    harness.close();
   });
   it("over allowance requires an exact spend card, unknown without upper bound cannot dispatch", async () => {

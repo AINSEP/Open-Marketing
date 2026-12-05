@@ -6,7 +6,7 @@ export type { DispatchAdmission, GenerationReservation, GenerationSettlement, Ge
 export type { AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./src/types.js";
 export { digestArguments } from "./src/rules.js";
 export { effectRequestSchema } from "./src/rules.js";
-export { mayAnswer } from "./src/confirmation.js";
+export { currentConfirmationCard, mayAnswer } from "./src/confirmation.js";
 export type { MemoryConfirmationExchange, ApprovalAnswer } from "./src/confirmation.js";
 export type { VerifiedEffectFixture, VerifiedQuoteFixture, VerifiedStopFixture } from "./src/memory.js";
 export { createSqlSafetyRepo } from "./src/sql.js";

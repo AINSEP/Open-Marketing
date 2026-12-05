@@ -116,19 +116,21 @@ it('updates the live provider and document direction only after the workspace sa
 }, 30_000);
 
 it.each([
-  { locale: 'en', title: 'Review tool call', allow: 'Allow', count: 'Count: 2' },
-  { locale: 'es', title: 'Revisar llamada a la herramienta', allow: 'Permitir', count: 'Cantidad: 2' },
+  { locale: 'en', title: 'Approve this action?', allow: 'Allow once', count: 'Count: 2' },
+  { locale: 'es', title: '¿Aprobar esta acción?', allow: 'Permitir una vez', count: 'Cantidad: 2' },
 ] as const)('renders $locale approval prompts with the original reviewed arguments', async ({ locale, title, allow, count }) => {
   const { runtime } = testRuntime();
   const api = createSampleStudioApi({ runtime });
   const snapshot = await api.snapshot({});
   if (!snapshot.ok) throw new Error('Expected sample approval cards');
-  const card = { ...snapshot.value.cards[0]!, classification: 'write' as const, arguments: { count: 2 } };
+  const card = { ...snapshot.value.cards[0]!, classification: 'write' as const, arguments: { tool: 'vendor_fixture_write', input: { count: 2 } } };
   render(createElement(I18nProvider, { initialLocale: locale, syncDocumentAttributes: false, children:
     createElement(ChatApproval, { card, api, runtime, sample: true }) }));
   expect(document.querySelector('.approval-card[data-agent-element]')).toBeNull();
   expect(screen.getByRole('heading', { name: title })).toBeDefined();
   expect(screen.getByRole('button', { name: allow })).toBeDefined();
   expect(screen.getByText(count)).toBeDefined();
-  expect(screen.getAllByText(/"count": 2/)).toHaveLength(2);
+  const args = document.querySelector('details pre');
+  expect(args?.textContent).toContain('"count": 2');
+  expect(args?.closest('details')?.open).toBe(false);
 });

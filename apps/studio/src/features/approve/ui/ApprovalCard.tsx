@@ -14,6 +14,7 @@ export function ApprovalCard(props: ApprovalCardProps & { preview?: Preview; tit
   const card = useApprovalCard(props);
   const activation = useActivationSummary({ card: props.card });
   const launch = useLaunchSummary({ card: props.card, compact: Boolean(props.preview) });
+  const summarized = Boolean(props.preview?.description || launch || activation);
   if (card.plain) return <article className="approval-card" aria-label={card.title}>
     <h3 id={props.titleId}>{card.title}</h3>
     <Choices card={card} />
@@ -23,7 +24,7 @@ export function ApprovalCard(props: ApprovalCardProps & { preview?: Preview; tit
   const title = props.preview?.title ?? card.title;
   return <article className={props.preview ? 'approval-card om-chat-approval' : 'approval-card'} aria-label={title} {...(!props.preview && agentHandle({ handle }, { label: title, role: 'region' }))}>
     <header>{!props.preview && <span className="eyebrow">{card.classification}</span>}<h3 id={props.titleId}>{title}</h3>
-      {props.preview && <p>{props.preview.description}</p>}</header>
+      {props.preview?.description && <p>{props.preview.description}</p>}</header>
     {props.preview && <PreviewDraft preview={props.preview} />}
     {launch && <section aria-label={t('Grouped campaign launch')}>
       <div className="approval-summary"><div><h3>{launch.name}</h3><p>{t('{objective} · {count} destination sequences', { objective: launch.objective, count: launch.callCount })}</p></div><span className="integration-status">{t('Exact launch review')}</span></div>
@@ -32,11 +33,11 @@ export function ApprovalCard(props: ApprovalCardProps & { preview?: Preview; tit
       <p className="muted">{t('The nominal flight estimate multiplies the daily budget by elapsed days rounded up. Activation requires another exact review.')}</p>
     </section>}
     {activation && <section aria-label={t('Exact launch review')}>
-      <h3>{activation.name}</h3>{!props.preview && <p>{activation.destination}</p>}<p>{activation.schedule}</p><p>{t('Expires: {date}', { date: activation.expires })}</p>
+      <h3>{activation.name}</h3><p>{activation.destination}</p><p>{activation.schedule}</p><p>{t('Expires: {date}', { date: activation.expires })}</p>
       <p>{activation.budget}</p><p>{activation.ceilings}</p><p>{activation.account}</p><p>{activation.workspace}</p>
       <ul>{activation.entities.map(renderActivationEntity)}</ul>
     </section>}
-    <ReviewDetails card={card} compact={Boolean(props.preview)} />
+    <ReviewDetails card={card} compact={Boolean(props.preview)} expanded={!summarized} />
     <Choices card={card} compact={Boolean(props.preview)} />
     {(!props.preview || card.disabled) && <p role="status" className="card-status">{card.statusText}</p>}
   </article>;
@@ -49,9 +50,9 @@ function PreviewDraft({ preview }: { preview: Preview }) {
 }
 const renderMediaName = ((name: string, index: number) => <li key={index}>{name}</li>) satisfies Parameters<ReadonlyArray<string>['map']>[0];
 
-function ReviewDetails({ card, compact }: { card: Card; compact: boolean }) {
+function ReviewDetails({ card, compact, expanded }: { card: Card; compact: boolean; expanded: boolean }) {
   const t = useApprovalText();
-  if (compact) return card.valid && <details data-agent-private><summary>{t('Details')}</summary>
+  if (compact) return card.valid && <details data-agent-private open={expanded || undefined}><summary>{t('Details')}</summary>
     <pre aria-label={t('Exact arguments')}>{card.argumentsText}</pre><code>{card.operationId}</code><code>{card.digest}</code>
   </details>;
   return <><p className="muted">{t('Review the exact arguments before deciding.')}</p>

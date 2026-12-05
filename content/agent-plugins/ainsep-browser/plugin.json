@@ -7,12 +7,12 @@
       "version": 1, "enabled": true, "admitted": true,
       "browserDrivers": [{
         "id": "ainsep_browser", "label": "Your browser (AINSEP)", "module": "io.github.ainsep.openmarketing/dist/index.mjs", "export": "createBrowserBackend",
-        "contract": 1, "hostPorts": ["openChannel"],
+        "contract": 1, "hostPorts": ["openChannel"], "companionProbe": "probeCompanionInstallation",
         "settings": { "fields": [
-          { "name": "companionPath", "label": "AINSEP companion override", "kind": "string", "hint": "Leave empty to find the installed companion automatically" },
+          { "name": "companionPath", "label": "AINSEP companion override", "kind": "string", "hidden": true, "hint": "Leave empty to find the installed companion automatically" },
           { "name": "browser", "label": "Browser", "kind": "enum", "values": ["chrome", "chromium", "chrome-for-testing", "firefox"], "default": "chrome" },
           { "name": "profile", "label": "Companion profile", "kind": "string", "required": false, "hint": "Only if you registered the companion with --profile" },
-          { "name": "nodePath", "label": "Node.js", "kind": "string", "required": false, "hint": "Node 22 or later; leave empty to use the default" }
+          { "name": "nodePath", "label": "Node.js", "kind": "string", "required": false, "hidden": true, "hint": "Node 22 or later; leave empty to use the default" }
         ] }
       }]
     }

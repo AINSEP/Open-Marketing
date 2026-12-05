@@ -50,8 +50,7 @@ it("shows the associated generation card choices without calculating allowance e
   const host = await domainHost(); show({ host, target: "creative" });
   const under = within(screen.getByRole("article", { name: "The morning ritual" }));
   expect(under.getByText("Within daily allowance · server assessment")).toBeDefined();
-  expect(under.getByRole("button", { name: "Always allow" })).toBeDefined();
-  for (const title of ["A complete launch collection", "A cinematic variation"]) {
+  for (const title of ["The morning ritual", "A complete launch collection", "A cinematic variation"]) {
     const card = within(screen.getByRole("article", { name: title }));
     expect(card.getByRole("button", { name: /^Allow$/ })).toBeDefined();
     expect(card.queryByRole("button", { name: "Always allow" })).toBeNull();

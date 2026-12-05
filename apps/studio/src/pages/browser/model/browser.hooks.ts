@@ -2,8 +2,9 @@ import type { ToolCall } from '@open-marketing/contracts';
 import { useT } from '@jini-ai/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
-import type { BrowserBackendForm, BrowserBackendList, BrowserDriverSettingField, BrowserOwnerState } from '@open-marketing/contracts';
+import type { BrowserBackendForm, BrowserDriverSettingField, BrowserOwnerState } from '@open-marketing/contracts';
 import type { BrowserCommand, StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { useBrowserBackends } from '../../../shared/api/browser-backends.hooks.js';
 
 export type BrowserPageProps = { api: StudioApiPort; runtime: StudioRuntime; handoffOperationId?: string };
 type SiteMode = 'read' | 'block';
@@ -47,7 +48,7 @@ export function useBrowserPage(required: BrowserPageProps) {
   const t = useT();
   const { api, runtime, handoffOperationId } = required;
   const [state, setState] = useState<BrowserOwnerState | null>(null);
-  const [backends, setBackends] = useState<BrowserBackendList['items']>([]);
+  const backends = useBrowserBackends({ api });
   const [form, setForm] = useState<BrowserBackendForm | null>(null);
   const [formLoading, setFormLoading] = useState(false);
   const [picked, setPicked] = useState('');
@@ -64,7 +65,6 @@ export function useBrowserPage(required: BrowserPageProps) {
   useEffect(() => {
     const controller = runtime.abort();
     active.current = controller;
-    void refreshBackends({ signal: controller.signal });
     void refresh({ signal: controller.signal, pick: true }).then(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => { controller.abort(); active.current = null; working.current = false; };
   }, [api, runtime]);
@@ -89,11 +89,6 @@ export function useBrowserPage(required: BrowserPageProps) {
     setForm(next);
     setValues(next?.values ?? {});
     setFormLoading(false);
-  }
-  /** Backend discovery can settle after the owner state and the selected form. */
-  async function refreshBackends(input: { signal: AbortSignal }) {
-    const result = await api.browserBackends?.(input).catch(() => undefined);
-    if (!input.signal.aborted && result?.ok) setBackends(result.value.items);
   }
   /** A handoff can arrive during an owner command. Apply only the latest state read. */
   async function refresh(input: { signal: AbortSignal; pick: boolean }) {
@@ -141,7 +136,7 @@ export function useBrowserPage(required: BrowserPageProps) {
   }
   const settings = state?.settings;
   const effectiveId = settings?.backendPluginId;
-  const options = backends.map(item => ({ value: item.pluginId, label: item.label }));
+  const options = (backends ?? []).map(item => ({ value: item.pluginId, label: item.label }));
   const effectiveOption = options.find(item => item.value === effectiveId);
   const backend = effectiveId ? effectiveOption?.label ?? (form?.pluginId === effectiveId ? form.label : effectiveId) : '';
   if (effectiveId && !effectiveOption) options.unshift({ value: effectiveId, label: backend });
@@ -151,7 +146,7 @@ export function useBrowserPage(required: BrowserPageProps) {
   const fields = visibleFields({ form }).map((field: BrowserDriverSettingField) => ({ field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),
     onChange: (event: FieldEvent) => { const value = event.target.value; setValues(current => ({ ...current, [field.name]: value })); } }));
   return {
-    busy, error: error && t(error), ready, stopped: settings?.stopped ?? false, backend, tabs, sites,
+    busy, error: error && t(error), ready, stopped: settings?.stopped ?? false, backend, backends, tabs, sites,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },
     siteForm: { url: site.url, mode: site.mode, onSubmit: addSite, options: [{ value: 'read', label: t('Read only') }, { value: 'block', label: t('Blocked') }],
       onUrl: (event: ChangeEvent<HTMLInputElement>) => { const url = event.target.value; setSite(current => ({ ...current, url })); },
@@ -161,10 +156,9 @@ export function useBrowserPage(required: BrowserPageProps) {
   };
 }
 
-/** Keep saved overrides intact, but let the plug-in find the companion and Node automatically. */
+/** Hidden settings still round-trip in saved values. The plug-in decides which fields to expose. */
 function visibleFields({ form }: { form: BrowserBackendForm | null }) {
-  const fields = form?.fields ?? [];
-  return form?.pluginId === 'ainsep-browser' ? fields.filter(field => !['companionPath', 'nodePath'].includes(field.name)) : fields;
+  return form?.fields.filter(field => !field.hidden) ?? [];
 }
 export type BrowserPageModel = ReturnType<typeof useBrowserPage>;
 export type BrowserTabRow = BrowserPageModel['tabs'][number];

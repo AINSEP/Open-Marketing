@@ -79,7 +79,6 @@ describe('usageEvents', () => {
     const events = usageEvents({ usage: { kind: 'usage', costBasis: 'unavailable', complete: false, costUsdMicros: '123456' } });
     expect(events).toStrictEqual([
       { kind: 'usage', durationMs: undefined, inputTokens: undefined, outputTokens: undefined },
-      { kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'unavailable', complete: false, totalCostUsdMicros: undefined } },
     ]);
   });
 

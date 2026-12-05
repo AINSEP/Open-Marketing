@@ -25,18 +25,32 @@ import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
 
-it('gives owners a browser install link for AINSEP without asking for a file path', async () => {
+it.each(['installed', 'missing', 'unavailable'] as const)('shows the companion as %s and respects declared hidden settings', async installation => {
   const { runtime } = testRuntime();
   const api: StudioApiPort = { ...createSampleStudioApi({ runtime }),
-    browserState: async () => ({ ok: true, value: { settings: { backendPluginId: 'ainsep-browser', sites: {}, stopped: false }, tabs: [] } }),
-    browserBackend: async () => ({ ok: true, value: { pluginId: 'ainsep-browser', id: 'ainsep_browser', label: 'AINSEP', values: {},
-      fields: [{ name: 'companionPath', label: 'AINSEP companion override', kind: 'string' }, { name: 'browser', label: 'Your browser', kind: 'enum', values: ['chrome'] }] } }),
+    browserState: async () => ({ ok: true, value: { settings: { backendPluginId: 'fixture-driver', sites: {}, stopped: false }, tabs: [] } }),
+    browserBackends: async () => ({ ok: true, value: { items: [{ pluginId: 'ainsep-browser', label: 'AINSEP', installation }] } }),
+    browserBackend: async () => ({ ok: true, value: { pluginId: 'fixture-driver', id: 'fixture_browser', label: 'Fixture', values: { companionPath: '/saved' },
+      fields: [{ name: 'companionPath', label: 'Companion override', kind: 'string', hidden: true },
+        { name: 'nodePath', label: 'Node path', kind: 'string' }, { name: 'browser', label: 'Your browser', kind: 'enum', values: ['chrome'] }] } }),
+    browserCommand: vi.fn<NonNullable<StudioApiPort['browserCommand']>>(async () => ({ ok: true, value: null })),
   };
   render(createElement(BrowserPage, { api, runtime }));
-  expect(screen.getByRole('link', { name: 'Install AINSEP' }).getAttribute('href')).toBe('https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome');
+  if (installation === 'installed') {
+    expect(await screen.findByText('AINSEP is installed.')).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'Install AINSEP' })).toBeNull();
+  } else {
+    if (installation === 'unavailable') expect(await screen.findByText('Could not check whether AINSEP is installed.')).toBeDefined();
+    const link = await screen.findByRole('link', { name: 'Install AINSEP' });
+    expect(link.getAttribute('href')).toBe('https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome');
+  }
   expect(screen.getByText('Let the assistant use sites you’re already signed in to in your browser.')).toBeDefined();
   expect(await screen.findByRole('combobox', { name: 'Your browser' })).toBeDefined();
-  expect(screen.queryByLabelText('AINSEP companion override')).toBeNull();
+  expect(screen.queryByLabelText('Companion override')).toBeNull();
+  expect(screen.getByLabelText('Node path')).toBeDefined();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save browser settings' })));
+  expect(api.browserCommand).toHaveBeenCalledWith(expect.objectContaining({ command: { kind: 'backend',
+    body: { backendPluginId: 'fixture-driver', values: { companionPath: '/saved' } } } }));
 });
 
 it('shows the effective backend while backend discovery is still pending', async () => {

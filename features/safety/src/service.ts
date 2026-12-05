@@ -118,7 +118,7 @@ function validCard(required: { card: ConfirmationCard; request: EffectRequest; c
  const parsed = confirmationCardSchema.safeParse(required.card);
  if (!parsed.success) return false;
  const card = parsed.data;
- return card.expiresAt > required.now && card.operationId === required.request.envelope.operationId && card.argumentsDigest === required.request.envelope.argumentsDigest && card.classification === required.classification && sameValue({ left: card.arguments, right: required.request.arguments }) && sameValue({ left: card.allowedChoices, right: choices({ classification: required.classification, grantable: !!required.request.operationScope }) });
+ return card.expiresAt > required.now && card.operationId === required.request.envelope.operationId && card.argumentsDigest === required.request.envelope.argumentsDigest && card.classification === required.classification && sameValue({ left: card.arguments, right: required.request.arguments }) && sameValue({ left: card.allowedChoices, right: choices(required) });
 }
 /** Generate one review card after checking workspace ad-spend room; presentation creates no authority. */
 async function prepare(required: { runtime: Runtime; context: CallContext; request: EffectRequest }, optional?: CallOptions): Promise<Outcome<ConfirmationCard>> {

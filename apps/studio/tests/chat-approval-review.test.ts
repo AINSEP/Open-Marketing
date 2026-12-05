@@ -1,0 +1,93 @@
+/** @vitest-environment jsdom */
+import { createElement } from 'react';
+import { cleanup, screen, within } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { browserCommitSchema, campaignActivationName, campaignActivationReviewSchema, type ConfirmationCard } from '@open-marketing/contracts';
+import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
+import { createSampleStudioApi } from '../src/shared/api/index.js';
+import { renderWithStudioUi as render } from './support/render.js';
+import { testRuntime } from './support/runtime.js';
+
+afterEach(cleanup);
+const exact = ['allow', 'cancel'] as const;
+const expiresAt = 301000;
+
+function showReview({ args, classification }: { args: ConfirmationCard['arguments']; classification: ConfirmationCard['classification'] }) {
+  const { runtime } = testRuntime();
+  const api = createSampleStudioApi({ runtime });
+  const card: ConfirmationCard = { cardId: 'review-card', operationId: 'review-operation', argumentsDigest: 'a'.repeat(64), expiresAt,
+    arguments: args, classification, allowedChoices: [...exact] };
+  render(createElement(ChatApproval, { card, api, runtime, sample: false }));
+  return screen.getByRole('article');
+}
+
+const operations: { args: ConfirmationCard['arguments']; classification: ConfirmationCard['classification']; title: string; visible: string[] }[] = [
+  { args: { tool: 'om_conversations_delete', input: { conversationId: 'old-conversation' } },
+    classification: 'destructive', title: 'Delete this conversation?', visible: ['old-conversation'] },
+  { args: { tool: 'om_media_purge', input: { assetId: 'discarded-image' } },
+    classification: 'destructive', title: 'Delete this media permanently?', visible: ['discarded-image'] },
+  { args: { tool: 'om_media_trash', input: { assetId: 'unused-image' } },
+    classification: 'destructive', title: 'Move this media to Trash?', visible: ['unused-image'] },
+  { args: { tool: 'om_creative_generate', input: { prompt: 'Draw a sunrise', model: 'sandbox', surface: 'image', rightsEvidenceId: 'rights', deadlineAt: expiresAt } },
+    classification: 'generation', title: 'Generate this creative?', visible: ['Draw a sunrise', 'sandbox'] },
+  { args: { tool: 'vendor_example_write', input: { target: 'record' }, review: 'Rename the saved report.' },
+    classification: 'write', title: 'Approve this action?', visible: ['Rename the saved report.'] },
+];
+
+it.each(operations)('summarizes $args.tool using the frozen server review', ({ args, classification, title, visible }) => {
+  const article = showReview({ args, classification });
+  expect(within(article).getByRole('heading', { name: title })).toBeTruthy();
+  for (const text of visible) expect(article.querySelector('header')?.textContent).toContain(text);
+  expect(article.querySelector('details')?.open).toBe(false);
+});
+
+it.each([
+  { kind: 'delete', title: 'Delete in the browser?', label: 'Delete draft', summary: 'Delete the November draft.' },
+  { kind: 'submit', title: 'Submit in the browser?', label: 'Send request', summary: 'Submit the membership form.' },
+  { kind: 'script', title: 'Run a browser script?', label: 'Send preview report', summary: 'Read the title of the current tab.' },
+  { kind: 'credential', title: 'Create or reveal a credential?', label: 'Share API credential', summary: 'Create a key on the integrations page.' },
+] as const)('shows the site, browser target and summary for $kind', ({ kind, title, label, summary }) => {
+  const input = { operationId: 'review-operation', ...browserCommitSchema.parse({ kind, label, summary, tabId: 'tab-1',
+    action: kind === 'script' ? { kind: 'script', source: 'document.title' } : { kind: 'click', ref: 'target-1' } }) };
+  const article = showReview({ args: { tool: 'om_browser_commit', input, origin: 'https://example.test' },
+    classification: kind === 'delete' ? 'destructive' : 'write' });
+  expect(within(article).getByRole('heading', { name: title })).toBeTruthy();
+  for (const text of [label, summary, 'example.test']) expect(article.querySelector('header')?.textContent).toContain(text);
+  expect(article.querySelector('details')?.open).toBe(false);
+});
+
+it('leaves the exact inputs visible when the server card has no readable summary', () => {
+  const article = showReview({ args: { tool: 'vendor_example_write', input: { target: 'record' } }, classification: 'write' });
+  const args = within(article).getByLabelText('Exact arguments');
+  expect(args.textContent).toContain('"target": "record"');
+  expect(args.closest('details')?.open ?? true).toBe(true);
+});
+
+function activationCard() {
+  const campaignId = 'spring-campaign';
+  const deploymentOperationId = 'spring-deployment';
+  const amount = { currency: 'USD', minorUnits: 1500 };
+  const args = { tool: campaignActivationName, input: { campaignId, deploymentOperationId },
+    activation: campaignActivationReviewSchema.parse({ name: 'Spring launch', campaignId, deploymentOperationId, pluginId: 'example-ads',
+      connectionId: 'east-connection', accountId: 'account-42', entities: [
+        { entityId: campaignId, kind: 'campaign', parentId: null, configured: 'paused', effective: 'PAUSED' },
+        { entityId: 'spring-adset', kind: 'adset', parentId: campaignId, configured: 'paused', effective: 'PAUSED' },
+        { entityId: 'spring-ad', kind: 'ad', parentId: 'spring-adset', configured: 'paused', effective: 'PAUSED' }],
+      coverage: { start: 1000, end: 86401000 }, timezone: 'UTC', configuredBudget: amount, dailyCeiling: amount, flightCeiling: amount,
+      accountLimit: { scope: 'account', semantics: 'resettable_cumulative', cap: amount, room: amount, observedAt: 1000 },
+      draftDigest: 'a'.repeat(64), materialDigest: 'b'.repeat(64), workspaceDailyCap: null, workspaceDailyRoom: null }) };
+  return showReview({ args, classification: 'spend' });
+}
+
+it('keeps the activation destination visible outside Details in chat', () => {
+  const review = within(activationCard()).getByRole('region', { name: 'Exact launch review' });
+  const destination = within(review).getByText(/^Campaign spring-campaign/);
+  expect(destination.textContent).toContain('Example Ads east-connection / account-42');
+  expect(destination.textContent).toContain('spring-deployment');
+});
+
+it('keeps the activation-specific choice in chat', () => {
+  const article = within(activationCard());
+  expect(article.getByRole('button', { name: 'Approve and launch' })).toBeTruthy();
+  expect(article.queryByRole('button', { name: 'Always allow' })).toBeNull();
+});

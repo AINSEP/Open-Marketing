@@ -97,6 +97,19 @@ ConfirmationExchangePortSuite({
  },
  reopen({ port }) { return reopeners.get(port)!(); },
 });
+it("does not reoffer broad choices from a stored paid-generation card", async () => {
+ const sqlite = sqliteFixture(); confirmationFixtures.push(sqlite);
+ const port = createSqlConfirmationExchange({ ...timing(), db: sqlite.port });
+ const request = generationRequest({ amount: 80 });
+ const card = unwrap({ outcome: await port.present({ context, request }) });
+ sqlite.db.prepare("UPDATE safety_confirmations SET payload=json_set(payload,'$.card.allowedChoices',json(?)) WHERE card_id=?")
+  .run(JSON.stringify(["allow", "allow_chat", "always_allow", "cancel"]), card.cardId);
+ const expected = { ...card, allowedChoices: ["allow", "cancel"] };
+ expect(await port.get({ context, cardId: card.cardId })).toEqual({ ok: true, value: expected });
+ expect(await port.list({ context, query: { limit: 1 } })).toEqual({ ok: true, value: { items: [expected], cursor: null } });
+ expect(await port.confirm({ context, approver, response: { cardId: card.cardId, operationId: card.operationId,
+  argumentsDigest: card.argumentsDigest, choice: "always_allow" } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+});
 it("SQL confirmation expiry and corrupt storage fail closed after reopening", async () => {
  const sqlite = sqliteFixture(); confirmationFixtures.push(sqlite);
  const time = timing();

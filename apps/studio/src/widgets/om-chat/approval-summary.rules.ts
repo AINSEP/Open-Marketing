@@ -1,32 +1,67 @@
 import { approvalTitle, approvalTranslator, readApprovalCard, summaryMoney, type ApprovalText } from '../../features/approve/index.js';
-import { moneySchema, postGuardName, postGuardSchema, postingAccountSchema } from '@open-marketing/contracts';
+import { browserCommitSchema, moneySchema, postGuardName, postGuardSchema, postingAccountSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 
 const fallback = approvalTranslator();
 
-/** Summarize validated primitive context without reconstructing the authoritative arguments.
- * @complexity O(b) validation, b <=128 KiB; presentation reads at most four fields. No effects.
- */
+/** Summarize the frozen server review without rebuilding or changing its exact arguments. */
 export function approvalSummary(required: { card: unknown; t?: ApprovalText; locale?: string }) {
   const t = required.t ?? fallback;
   const parsed = readApprovalCard({ input: required.card });
   if (!parsed.ok) return { title: t('Approval unavailable'), description: t('The server card could not be validated.') };
   const args = parsed.value.arguments;
-  const posting = browserPost({ args, t });
-  if (posting) return posting;
-  const description = summaryFields({ args, t, locale: required.locale });
-  return { title: parsed.value.classification === 'write' ? t('Approve this action?') : approvalTitle({ classification: parsed.value.classification, t }),
-    description: description || t('Review this exact request before allowing the server to proceed.') };
+  const browser = browserPost({ args, t }) ?? browserAction({ args, t });
+  if (browser) return browser;
+  const action = knownAction({ tool: args.tool });
+  const input = inputFields.safeParse(args.input).data ?? args;
+  const title = action ? t(action.title) : genericTitle({ classification: parsed.value.classification, t });
+  const fields = summaryFields({ input, keys: action?.fields ?? ['brief', 'campaignId'], t, locale: required.locale });
+  return { title, description: distinctText({ parts: [args.review, ...fields] }) };
+}
+
+const inputFields = z.record(z.string(), z.unknown());
+const actionTitles = new Map<string, { title: string; fields: readonly string[] }>([
+  ['om_conversations_delete', { title: 'Delete this conversation?', fields: ['conversationId'] }],
+  ['om_media_trash', { title: 'Move this media to Trash?', fields: ['assetId'] }],
+  ['om_media_purge', { title: 'Delete this media permanently?', fields: ['assetId'] }],
+  ['om_creative_generate', { title: 'Generate this creative?', fields: ['prompt', 'surface', 'model'] }],
+]);
+
+function knownAction({ tool }: { tool: unknown }) {
+  return typeof tool === 'string' ? actionTitles.get(tool) : undefined;
+}
+
+function genericTitle({ classification, t }: { classification: Parameters<typeof approvalTitle>[0]['classification']; t: ApprovalText }) {
+  return classification === 'write' ? t('Approve this action?') : approvalTitle({ classification, t });
 }
 
 /** Strings are text-only React content; the full frozen request stays in the shared card. */
-function summaryFields(required: { args: Record<string, unknown>; t: ApprovalText; locale?: string }): string {
-  const { t } = required;
-  const text = ['brief', 'campaignId'].map(key => required.args[key]).filter((value): value is string => typeof value === 'string' && value.length > 0).map(value => value.slice(0, 200));
-  if (typeof required.args.count === 'number') text.push(t('Count: {count}', { count: new Intl.NumberFormat(required.locale ?? 'en').format(required.args.count) }));
-  const money = moneySchema.safeParse(required.args.quotedCost ?? required.args.exposure);
-  if (money.success) text.push(summaryMoney({ money: money.data, locale: required.locale, t }));
-  return text.join(' · ');
+function summaryFields({ input, keys, t, locale }: { input: Record<string, unknown>; keys: readonly string[]; t: ApprovalText; locale?: string }): unknown[] {
+  const text = keys.map(key => input[key]);
+  if (typeof input.count === 'number') text.push(t('Count: {count}', { count: new Intl.NumberFormat(locale ?? 'en').format(input.count) }));
+  const money = moneySchema.safeParse(input.quotedCost ?? input.exposure);
+  if (money.success) text.push(summaryMoney({ money: money.data, locale, t }));
+  return text;
+}
+
+function distinctText({ parts }: { parts: readonly unknown[] }) {
+  const text = parts.flatMap(value => typeof value === 'string' && value.trim() ? [value.trim()] : []);
+  return [...new Set(text)].join(' · ');
+}
+
+const commitSummary = browserCommitSchema.pick({ kind: true, label: true, summary: true }).strip();
+const commitTitles = new Map<string, string>([['delete', 'Delete in the browser?'], ['submit', 'Submit in the browser?'],
+  ['script', 'Run a browser script?'], ['credential', 'Create or reveal a credential?']]);
+
+function browserAction({ args, t }: { args: Record<string, unknown>; t: ApprovalText }) {
+  if (args.tool !== 'om_browser_commit') return null;
+  const parsed = commitSummary.safeParse(args.input);
+  if (!parsed.success) return null;
+  const { kind, label, summary } = parsed.data;
+  const title = commitTitles.get(kind);
+  if (!title) return null;
+  const origin = z.url({ protocol: /^https?$/ }).safeParse(args.origin);
+  return { title: t(title), description: distinctText({ parts: [args.review, summary, label, origin.success && origin.data] }) };
 }
 
 const draft = postGuardSchema.pick({ destination: true, content: true, media: true }).strip();

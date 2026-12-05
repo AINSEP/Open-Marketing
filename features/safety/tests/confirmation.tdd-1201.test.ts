@@ -153,9 +153,9 @@ describe("exact confirmation", () => {
   expect(await port.verify({ ...dispatch, request: { ...change(request), approvalId, policyRevision } })).toEqual(authorityDenied);
  });
 
- it("denies configuration drift on a generation grant", async () => {
+ it("denies configuration drift on a free-generation grant", async () => {
   const port = createMemoryConfirmationExchange(timing());
-  const request = generationRequest();
+  const request = generationRequest({ amount: 0 });
   const dispatch = await answered({ port, request, choice: "always_allow" });
   const configurationDigest = "d".repeat(64);
   const generation = {

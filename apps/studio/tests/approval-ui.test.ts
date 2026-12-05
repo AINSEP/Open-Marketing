@@ -18,7 +18,7 @@ it("the card shows exact JSON and only server-offered policy buttons", () => {
   render(createElement("div", {}, ...[under, spend, unknown].map(card => createElement(ApprovalCard, { key: card.cardId, card, api, runtime, sample: true }))));
   const generation = screen.getAllByRole("article", { name: "Review generation" });
   expect(within(generation[0]).getByLabelText("Exact arguments").textContent).toBe(JSON.stringify(under.arguments, null, 2));
-  expect(within(generation[0]).getByRole("button", { name: "Always allow" })).toBeDefined();
+  expect(within(generation[0]).queryByRole("button", { name: "Always allow" })).toBeNull();
   expect(within(generation[1]).queryByRole("button", { name: "Always allow" })).toBeNull();
   expect(within(screen.getByRole("article", { name: "Exact spend approval" })).queryByRole("button", { name: "Allow for this chat" })).toBeNull();
 });
@@ -129,8 +129,12 @@ it('unanswered expiry emits once while a decision at the deadline sends no appro
 });
 
 it('each server-offered choice records the selected value without a separate decided event', async () => {
-  for (const choice of ['allow', 'allow_chat', 'always_allow', 'cancel'] as const) {
-    const fixture = approvalTelemetry(); const hook = renderHook(() => useApprovalCard({ card: fixture.card, api: fixture.api, runtime: fixture.runtime, sample: true }));
+  const offered = ['allow', 'allow_chat', 'always_allow', 'cancel'] as const;
+  for (const choice of offered) {
+    const fixture = approvalTelemetry({ approve: async () => ({ ok: true, value: { status: 'recorded' } }) });
+    const card: ConfirmationCard = { ...fixture.card, classification: 'write', allowedChoices: [...offered],
+      arguments: { tool: 'vendor_fixture_write', input: { target: 'record' } } };
+    const hook = renderHook(() => useApprovalCard({ card, api: fixture.api, runtime: fixture.runtime, sample: true }));
     await act(async () => { await hook.result.current.buttons.find(button => button.choice === choice)!.onClick(); });
     expect((await fixture.items()).map(event => event.name)).toEqual(['approval.shown', 'approval.clicked']);
     expect((await fixture.items())[1]).toMatchObject({ choice, durationMs: 0 }); hook.unmount();

@@ -157,6 +157,32 @@ async function fixture(required: { admitted?: boolean; only?: string; safety?: S
         setBeforeCredential(input: { callback(): Promise<void> }) { beforeCredential = input.callback; },
         halt() { halted = true; }, close() { native.close(); } };
 }
+it('reads only the declared companion status for owners without constructing the driver', async () => {
+    const pluginId = 'fixture-browser';
+    const f = await fixture({ only: pluginId });
+    const descriptor = { id: 'fixture_browser', label: 'Fixture browser', export: 'createBrowserBackend',
+        module: 'io.github.ainsep.openmarketing/dist/index.mjs', contract: 1, hostPorts: [], settings: { fields: [] },
+        companionProbe: 'readInstallation' };
+    f.states.set(pluginId, { enabled: true, bundled: true, admitted: true, revision: 'a'.repeat(64),
+        entryUrl: 'file:///installed/fixture-browser/' + descriptor.module, metadata: { browserDrivers: [descriptor] } });
+    const create = vi.fn(() => { throw new Error('Inventory must not create a driver'); });
+    const probe = vi.fn<() => Promise<unknown>>().mockResolvedValueOnce('installed').mockResolvedValueOnce('missing')
+        .mockResolvedValueOnce({ installation: 'installed', path: '/private/companion' }).mockRejectedValueOnce(new Error('unreadable'));
+    const backends = bindAgentPluginBackends({ ...f.ports, async loadModule() { return { createBrowserBackend: create, readInstallation: probe }; } });
+    const item = { pluginId, label: descriptor.label };
+    const runId = 'fixture-run';
+    const agent: CallContext = { ...context, runId, principal: { kind: 'agent', agentInstanceId: 'agent', runId } };
+    try {
+        expect(await backends.browserDrivers({ context: agent })).toEqual({ ok: true, value: { items: [item] } });
+        expect(probe).not.toHaveBeenCalled();
+        for (const installation of ['installed', 'missing', 'unavailable', 'unavailable']) {
+            expect(await backends.browserDrivers({ context })).toEqual({ ok: true, value: { items: [{ ...item, installation }] } });
+        }
+        expect(probe).toHaveBeenCalledTimes(4);
+        expect(create).not.toHaveBeenCalled();
+    } finally { f.close(); }
+});
+
 /** Neutral installed provider over the existing backend fixture; HTTP must use the host guard.
  * Provider-side throws deliberately report unknown, just like real mail transports do. */
 async function mailBackendFixture(required: { fetch?: typeof fetch } = {}) {

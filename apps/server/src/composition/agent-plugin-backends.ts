@@ -2,7 +2,8 @@ import { cooldownRefusal, type createEgressLane, type EgressAttempt } from './eg
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { timeWindowSchema } from '@open-marketing/contracts';
+import { browserCompanionInstallationSchema, timeWindowSchema } from '@open-marketing/contracts';
+import type { BrowserBackendList, BrowserCompanionInstallation } from '@open-marketing/contracts';
 import { createMailAdapterContext, createMailProviderRegistry } from '@jini-ai/platform/mail';
 import type { MailProviderModule, MailerSendResult } from '@jini-ai/platform/mail';
 import { fetchTextWithTimeout } from '@jini-ai/platform/fetch-with-timeout';
@@ -133,7 +134,7 @@ export function bindAgentPluginBackends(required: Dependencies) {
         /** Load one declared browser backend factory; the caller owns construction, caching and disposal.
          * @example backends.browserDriver({ context, pluginId: 'ainsep-browser' }); */
         browserDriver: (input: { context: CallContext; pluginId: string }) => browserDriverModule({ dependencies: required, ...input }),
-        /** Enabled, admitted plugins that declare a browser backend; reads manifests only, never loads a module. */
+        /** Enabled, admitted browser backends. Only the owner can read companion installation status. */
         browserDrivers: (input: { context: CallContext }) => browserDriverList({ dependencies: required, ...input }),
         /** Signed public callbacks only increase suppression; they are accepted in every mode. */
         ingestWebhook: (input: WebhookInvocation, options?: CallOptions) => ingestWebhook({ dependencies: required, ...input }, options),
@@ -506,7 +507,8 @@ async function mailProvider(required: { dependencies: Dependencies; context: Cal
     return { ok: true, value: { state, provider: registry.get({ id: descriptor.id })!.provider } };
 }
 
-export type BrowserDriverModule = { revision: string; descriptor: BrowserDriverDescriptor; create: (required: Record<string, unknown>, optional?: Record<string, unknown>) => unknown };
+export type BrowserDriverModule = { revision: string; descriptor: BrowserDriverDescriptor; create: (required: Record<string, unknown>, optional?: Record<string, unknown>) => unknown;
+    probe?: (required: Record<string, never>) => unknown };
 /** Resolve the plugin's first browser backend declaration like mailProvider: lifecycle, executable revision, contained module.
  * The plugin is never registered for MCP federation; its factory receives only host ports.
  * @complexity One module load; <=4 descriptors. */
@@ -522,17 +524,35 @@ async function browserDriverModule(required: { dependencies: Dependencies; conte
     const module = await required.dependencies.loadModule({ moduleUrl: moduleUrl.href }) as Record<string, unknown>;
     const create = module[descriptor.export];
     if (typeof create !== 'function') return localFailure({ code: 'not_implemented', message: 'Browser backend module unavailable' });
-    return { ok: true, value: { revision, descriptor, create: create as BrowserDriverModule['create'] } };
+    return { ok: true, value: { revision, descriptor, create: create as BrowserDriverModule['create'],
+        probe: declaredCompanionProbe({ module, descriptor }) } };
 }
 
-/** Studio's backend picker: first declaration per installed plugin. @complexity O(n) state reads, n <= installed plugins. */
-async function browserDriverList(required: { dependencies: Dependencies; context: CallContext }): Promise<Outcome<{ items: { pluginId: string; label: string }[] }>> {
+function declaredCompanionProbe({ module, descriptor }: { module: Record<string, unknown>; descriptor: BrowserDriverDescriptor }): BrowserDriverModule['probe'] {
+    const probe = descriptor.companionProbe && Object.hasOwn(module, descriptor.companionProbe) ? module[descriptor.companionProbe] : undefined;
+    return typeof probe === 'function' ? probe as BrowserDriverModule['probe'] : undefined;
+}
+
+/** Use the existing enabled/admitted module loader, but never construct a browser driver to check installation. */
+async function readCompanionInstallation(required: { dependencies: Dependencies; context: CallContext; pluginId: string }): Promise<BrowserCompanionInstallation> {
+    try {
+        const driver = await browserDriverModule(required);
+        const raw = driver.ok ? await driver.value.probe?.({}) : undefined;
+        return browserCompanionInstallationSchema.safeParse(raw).data ?? 'unavailable';
+    } catch { return 'unavailable'; }
+}
+
+/** Studio's backend picker: first declaration per installed plugin. */
+async function browserDriverList(required: { dependencies: Dependencies; context: CallContext }): Promise<Outcome<BrowserBackendList>> {
     const discovery = backendDiscovery(required);
     const backends = await mapEnabledAgentPlugins({ discovery, read: async ({ pluginId }) => {
         const state = await discovery.state({ pluginId });
         const metadata = state?.enabled && state.admitted ? browserManifestExtensionSchema.safeParse(state.metadata) : undefined;
         const descriptor = metadata?.success ? metadata.data.browserDrivers?.[0] : undefined;
-        return descriptor && { pluginId, label: descriptor.label };
+        if (!descriptor) return undefined;
+        const installation = descriptor.companionProbe && required.context.principal.kind === 'owner'
+            ? await readCompanionInstallation({ ...required, pluginId }) : undefined;
+        return { pluginId, label: descriptor.label, ...(installation && { installation }) };
     } });
     return backends.ok ? { ok: true, value: { items: backends.value.filter(item => item !== undefined) } } : backends;
 }
