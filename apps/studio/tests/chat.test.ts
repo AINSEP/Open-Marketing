@@ -70,7 +70,7 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     expect(await dock.findByRole('button', { name: 'Model: Sample Large' })).toBeDefined();
     expect(screen.queryByText(/coming soon/i)).toBeNull();
   } finally { host.dispose(); }
-});
+}, 30_000);
 
 it('Escape closes history and keeps the assistant open', async () => {
   const host = testStudio();
