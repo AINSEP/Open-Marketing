@@ -15,7 +15,7 @@ import type { ChatConversation } from '@jini-ai/chat/store';
 import type { ChatMessage as JiniMessage } from '@jini-ai/chat';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { CallContext, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
-import { assistantSettingsStatusSchema, modelProviderSchema } from '@open-marketing/contracts';
+import { assistantSettingsStatusSchema, boundedJsonSchema, modelProviderSchema } from '@open-marketing/contracts';
 import { readCliRuntimes, selectedCli } from '../src/cli-runtimes.js';
 import type { CliInventory, AssistantSettings } from '@open-marketing/contracts';
 import { emptyUsage } from '../src/model-protocols.js';
@@ -472,6 +472,15 @@ function cliInventoryFixture(): CliInventory {
    notice: "Gemini (Antigravity) always runs with full access to this computer, like running it in your own terminal. Pick Claude or Codex if you want the tool limits." },
  ] };
 }
+it('a CLI picker save returns a strict-JSON status (tool receipts reject undefined values)', async () => {
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
+ const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', effort: 'high', connectionId: null };
+ try {
+  const status = value({ result: await f.conversations.setSettings({ context, settings }) });
+  expect(boundedJsonSchema.safeParse(status).success).toBe(true);
+  expect(status.runtimes?.find(runtime => runtime.id === 'cli:codex')).not.toHaveProperty('nativeBrowserLabel');
+ } finally { f.close(); }
+});
 it('preserves the saved CLI choice through pending, failed and recovered discovery', async () => {
  const inventory = cliInventoryFixture();
  const runtime = inventory.runtimes[0];

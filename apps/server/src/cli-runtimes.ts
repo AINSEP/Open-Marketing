@@ -53,7 +53,8 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; 
  const discoveryPending = runtime?.discoveryPending ?? required.connecting;
  const reason = unavailableReason({ ...required, discoveryPending });
  return { id: 'cli:' + declared.declaration.runtimeId, provider: declared.id, mode: 'cli', runtimeId: declared.declaration.runtimeId,
-  nativeBrowserLabel: runtime?.supportsNativeBrowserExtension ? declared.declaration.nativeBrowserLabel : undefined,
+  // Omit, never undefined: tool receipts are strict JSON and reject undefined values.
+  ...(runtime?.supportsNativeBrowserExtension && declared.declaration.nativeBrowserLabel ? { nativeBrowserLabel: declared.declaration.nativeBrowserLabel } : {}),
   name: runtime?.name ?? declared.declaration.label ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
   installed: runtime?.installed ?? false, authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
   models: runtime?.models ?? [], reasoningOptions: runtime?.reasoningOptions ?? [], fullAccessOnly: runtime?.fullAccessOnly === true || declared.declaration.fullAccessOnly === true || runtime?.supportsNativeToolAccess === false,
