@@ -153,8 +153,7 @@ function StudioSettings(bound: KitChatSettingsDialogProps) {
 
 function StudioStatus() {
   const t = useT();
-  const { draftEditor, watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice, runtime, panelRef } = useDockHost();
-  const chooseAnother = () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click();
+  const { draftEditor, watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice, runtime, chooseAnother } = useDockHost();
   return <>
     {draftEditor && <div className="om-unavailable-draft"><TextArea ref={focusShortcutDraft} label={t('Message draft')} rows={3} {...draftEditor} /></div>}
     <div className="om-chat-status" role="status">

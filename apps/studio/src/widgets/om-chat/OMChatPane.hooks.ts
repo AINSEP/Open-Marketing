@@ -38,6 +38,7 @@ export interface OMChatPaneModel {
   readonly composerCapabilities: ComposerCapabilityProjection;
   readonly refreshAddons: () => void;
   readonly reply: ReturnType<typeof useDockReplyPreferences>;
+  readonly chooseAnother: () => void;
   readonly panelRef: RefObject<HTMLElement | null>;
   readonly fab: ReturnType<typeof useDockFab>;
   readonly watch: ReturnType<typeof useWatchControls>;
@@ -245,6 +246,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     } : {}),
   } satisfies ChatPaneProps;
   return { mountPane: required.open || opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
+    chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
     draftEditor: required.prefill && !runtime.ready ? draftEditor : undefined,
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
