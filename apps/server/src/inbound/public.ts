@@ -252,7 +252,11 @@ export async function handlePublicRequest(required: PublicInput): Promise<HttpRe
     if (fixed) return fixed(required);
     const slug = /^\/f\/([A-Za-z0-9_-]{1,100})$/.exec(required.request.path)?.[1];
     if (!slug) return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Public route unavailable' }) };
-    return required.request.method === 'GET' ? formGet({ ...required, slug }) : formPost({ ...required, slug });
+    const form = formRoutes[required.request.method + ' /f/:slug'];
+    return (form ?? formPost)({ ...required, slug });
 }
 
-export const publicRouteKeys = [...fixedRoutes.keys(), 'GET /f/:slug', 'POST /f/:slug'] as const;
+const formRoutes: Readonly<Record<string, (required: PublicInput & { slug: string }) => Promise<HttpResponse>>> = {
+    'GET /f/:slug': formGet, 'POST /f/:slug': formPost,
+};
+export const publicRouteKeys = [...fixedRoutes.keys(), ...Object.keys(formRoutes)] as const;

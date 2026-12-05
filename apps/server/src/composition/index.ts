@@ -1,3 +1,4 @@
+import { matchesRoute } from '../inbound/route-match.js';
 import { browserToolDefinitions, isBrowserControl } from '../browser-tools.js';
 import { browserCredentialTool } from '../browser-credential-tool.js';
 import { createEgressLane } from './egress-lane.js';
@@ -17,8 +18,8 @@ import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addo
 import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
-import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName, toolInputSchema } from '../om-tools.js';
-import { runOmSiteGuide, siteGuideInputSchema } from '../site-guide.js';
+import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName } from '../om-tools.js';
+import { runOmSiteGuide, siteGuideDefinition } from '../site-guide.js';
 import type { OmTools, OmToolDefinition } from '../om-tools.js';
 import type { YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import type { ExternalMcpSessions } from '../external-mcp.js';
@@ -212,8 +213,8 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     const origin = required.listener.origin({});
     if (!origin) return { status: 503, body: localFailure({ message: 'Server is stopping' }) };
     if (isSandboxProxyRequest({ request: required.request, origin })) return sandboxProxyResponse({ origin });
-    if (required.request.method === 'GET' && required.request.path === oauthCallbackPath) return handleOAuthBrowserCallback(required);
-    if (required.request.path === '/health' && required.request.method === 'GET') {
+    if (matchesRoute({ request: required.request, route: 'GET ' + oauthCallbackPath })) return handleOAuthBrowserCallback(required);
+    if (matchesRoute({ request: required.request, route: 'GET /health' })) {
         return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
     }
     if (required.request.path.startsWith('/f/') || required.request.path === '/c' || required.request.path === '/web-events.js' || required.request.path.startsWith('/consent') || required.request.path.startsWith('/hooks/agent-plugins/')) {
@@ -256,6 +257,8 @@ function handleOwnerApi(required: {
 
 /** Same-origin API selection is presentation configuration; credentials stay in the HttpOnly cookie. */
 async function configuredStudioAsset(required: { request: HttpRequest; fs: LocalFilesystem; studioRoot: string; studioAsset?: StudioAssetSource }): Promise<HttpResponse> {
+    if (!matchesRoute({ request: required.request, route: 'GET /:studioAsset' }, { path: /^\// }))
+        return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Static assets require GET' }) };
     const asset = required.studioAsset ? await required.studioAsset({ request: required.request }) : await serveStudioAsset(required);
     if (asset.status === 200 && asset.contentType?.startsWith('text/html')) {
         const html = Buffer.isBuffer(asset.body) ? asset.body.toString('utf8') : String(asset.body);
@@ -436,12 +439,8 @@ export async function bootServer(required: {
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
                 ? scopedOwnerAuthority({ context: input.context, expected: context! })
                 : resources.agent!.authorize(input);
-        const siteGuide: OmToolDefinition = {
-            name: 'site_guide', capability: 'How Open Marketing works', description: 'Read OM capability overview, then explain one topic with fresh scoped facts. Help grants no action authority.',
-            effects: ['read'], policy: 'read', revision: '1', inputSchema: toolInputSchema({ schema: siteGuideInputSchema }),
-            parse: input => { const parsed = siteGuideInputSchema.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid guide input' }); },
-            invoke: input => runOmSiteGuide({ ...input, catalog: siteGuideCatalog, tools: resources.tools!, ids: required.ids, definitions, authorize }, { signal: input.signal }),
-        };
+        const siteGuide = siteGuideDefinition({ invoke: input => runOmSiteGuide({ ...input, catalog: siteGuideCatalog,
+            tools: resources.tools!, ids: required.ids, definitions, authorize }, { signal: input.signal }) });
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
                 // Saved results require only persisted reporting data, even while discovery is in flight.
                 if (input.name === savedResultsToolName) return { ok: true, value: [savedResultsDefinition({ reporting })] };

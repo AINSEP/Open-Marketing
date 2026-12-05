@@ -192,7 +192,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             return parsed.ok ? action({ ...options, name: 'om_leads_set_stage', input: parsed.value,
                 schema: leadDisplaySchema.refine(lead => lead.leadId === stage.leadId && lead.stage === stage.to && lead.revision === stage.expectedRevision + 1) }) : Promise.resolve(parsed);
         },
-        tokenPaste: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/token-paste', schema: tokenPasteSchema.response, inputSchema: tokenPasteSchema.request, ...input }),
+        tokenPaste: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/token-paste', schema: tokenPasteSchema.response, inputSchema: tokenPasteSchema.request }),
         async captureEvent(input) {
             const event = captureEventSchema.safeParse(input.event);
             if (!event.success || event.data.kind === 'trace') return failure({ code: 'invalid_input', message: 'Invalid browser event' });
@@ -237,7 +237,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             pluginSecretStatus: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, querySchema: pluginSecretQuerySchema, query: { pluginId: input.pluginId }, signal: input.signal, trace: input.trace }),
             list: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/packages', schema: addonListSchema, querySchema: addonListRequestSchema, ...input }),
             integrations: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations', schema: integrationListSchema, querySchema: pageQuerySchema, ...input }),
-            connect: input => addonWrite({ dependencies: required, origin, path: '/api/addons/v1/integrations/token', schema: integrationSummarySchema, inputSchema: connectIntegrationTokenSchema, ...input }),
+            connect: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/token', schema: integrationSummarySchema, inputSchema: connectIntegrationTokenSchema }),
         },
         snapshot: input => request({ dependencies: required, origin, path: '/api/studio/snapshot', method: 'GET', signal: input.signal, trace: input.trace, parse: parseStudioSnapshot }),
         async approve(input) {
@@ -328,7 +328,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
 }
 
 const browserSettingsReceipt = z.union([browserOwnerStateSchema.shape.settings, z.strictObject({ saved: z.literal(true) })]).transform(() => null);
-function browserAction({ command }: { command: BrowserCommand }): { name: string; input: unknown; schema: z.ZodType<null> } {
+function browserAction({ command }: { command: BrowserCommand }): { name: 'om_browser_settings' | 'om_browser_handoff'; input: unknown; schema: z.ZodType<null> } {
     switch (command.kind) {
         case 'backend': return { name: 'om_browser_settings', input: { op: 'set_backend', ...command.body }, schema: browserSettingsReceipt };
         case 'sites': return { name: 'om_browser_settings', input: { op: 'set_site', url: command.body.url, mode: command.body.mode === 'allow' ? 'remove' : command.body.mode }, schema: browserSettingsReceipt };
@@ -405,7 +405,9 @@ async function addonRead<T>(required: { dependencies: Dependencies; origin: Outc
 async function addonWrite<T>(required: { dependencies: Dependencies; origin: Outcome<string>; path: string; schema: z.ZodType<T>; inputSchema: z.ZodType; request: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {
     const body = parseBoundary({ schema: required.inputSchema, input: required.request });
     if (!body.ok) return failure({ code: 'invalid_input', message: 'Invalid add-on request' });
-    return request({ ...required, method: 'POST', body: body.value, parse: input => parseBoundary({ schema: required.schema, input: input.input }) });
+    return request({ dependencies: required.dependencies, origin: required.origin, path: required.path, method: 'POST',
+        body: body.value, signal: required.signal, trace: required.trace,
+        parse: input => parseBoundary({ schema: required.schema, input: input.input }) });
 }
 
 /** Intermediate pages of a completed run say running. Drain nonempty pages, <=8,192 events/128 pages,
