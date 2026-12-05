@@ -90,6 +90,9 @@ jobs:
         run: |
           pnpm --filter @open-marketing/agent build
           pnpm om:build-plugins
+      - name: Install Chromium for Studio browser tests
+        if: matrix.project.name == 'studio'
+        run: pnpm exec playwright-core install --with-deps chromium
       - name: Test with coverage
         run: >
           pnpm --filter "${{ matrix.project.filter }}" --no-bail --workspace-concurrency=1 run test

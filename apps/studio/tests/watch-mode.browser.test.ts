@@ -73,10 +73,11 @@ it.skipIf(!existsSync(binary))('keeps one Trash card and accepts exactly one tru
       window.watchFixture.publish({ value: card });
       return result;
     })).toBe('ready');
-    const decision = page.getByRole('article', { name: 'Review tool call' }).getByRole('button', { name: 'Move to trash', exact: true });
+    const review = page.getByRole('article', { name: 'Move this media to Trash?', exact: true });
+    const decision = review.getByRole('button', { name: 'Allow once', exact: true });
     await decision.evaluate(button => (button as HTMLButtonElement).click());
     expect(await page.evaluate(() => window.watchFixture.effects())).toEqual({ approvals: 0, writes: [] });
-    expect(await page.getByRole('article', { name: 'Review tool call' }).count()).toBe(1);
+    expect(await review.count()).toBe(1);
     await decision.click();
     await page.getByText('Moved to trash.', { exact: true }).waitFor();
     expect(await page.evaluate(() => window.watchFixture.effects())).toEqual({ approvals: 1, writes: [] });
