@@ -97,8 +97,8 @@ function runSummary({ id, status, messageStatus, engine, recoveries, calls, card
     eventKinds: events.map(({ kind }) => kind) };
 }
 
-export async function saveEvidence({ directory, runs, contacts, faults, spend, capture }) {
-  const evidence = { runs: runs.map(runSummary), contacts, faults, usage: spend };
+export async function saveEvidence({ directory, runs, contacts, faults, spend, checkpoints, refusals, capture }) {
+  const evidence = { runs: runs.map(runSummary), contacts, faults, usage: spend, checkpoints, refusals };
   await writeFile(join(directory, 'evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
   if (capture?.turns.length) await writeFile(join(directory, 'replay.json'), JSON.stringify(capture, null, 2) + '\n');
 }

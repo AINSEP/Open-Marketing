@@ -9,14 +9,21 @@ import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
 import { png } from './fake-services/sites.mjs';
 import { substitute } from './model.mjs';
 import { catalog, ownerHandoff, ownerTool, watch, apiKeys, branding, chromeWitness } from './journeys.mjs';
+import { checkTurn, checkpoint, holdCheckpoint } from './checkpoints.mjs';
+import { hardScenarios } from './hard/scenarios.mjs';
+import { exerciseCoverage } from './coverage.mjs';
+import { verifyAnalytics } from './hard/analytics-evidence.mjs';
 
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
 const action = z.discriminatedUnion('do', [
-  z.object({ do: z.literal('prompt'), text, reply: text.optional(), facts: z.array(text).optional(), cards: z.array(z.json()).optional(),
+  z.object({ do: z.literal('prompt'), text, reply: text.optional(), facts: z.array(text).optional(),
+    decisions: z.array(z.object({ operationId: text, choice: z.enum(['allow', 'cancel']), card: z.json() })).optional(),
+    checkpoint: z.object({ calls: z.array(z.json()), required: z.array(z.json()).optional(),
+      changes: z.record(z.string(), z.json()).optional(), question: z.array(text).optional(), noQuestion: z.literal(true).optional() }).optional(),
     approvalInCanvas: z.literal(true).optional(),
-    midstream: z.object({ first: text, layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }),
+    midstream: z.object({ first: text, layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }).strict(),
   z.object({ do: z.literal('click'), target: selector }),
   z.object({ do: z.literal('visible'), target: selector }),
   z.object({ do: z.literal('hidden'), target: selector }),
@@ -30,22 +37,26 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.literal('e2e-video.mp4').optional() }),
   z.object({ do: z.literal('fixtureUpload'), save: text }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
-  z.object({ do: z.literal('tool'), name: text, input: z.json(), save: text.optional() }),
+  z.object({ do: z.literal('tool'), name: text, input: z.json(), save: text.optional(), operationId: text.optional(), ownerChoice: z.literal('allow').optional() }),
   z.object({ do: z.literal('catalog') }),
   z.object({ do: z.literal('watch') }),
   z.object({ do: z.literal('keys') }),
   z.object({ do: z.literal('branding') }),
   z.object({ do: z.literal('desktopLifecycle') }),
-  z.object({ do: z.literal('handoff'), path: z.enum(['/sign-in', '/captcha']) }),
+  z.object({ do: z.literal('handoff'), path: z.enum(['/sign-in', '/captcha', '/reports?page=2']) }),
   z.object({ do: z.literal('chrome') }),
+  z.object({ do: z.literal('coverage') }),
+  z.object({ do: z.literal('verifyAnalytics') }),
+  z.object({ do: z.literal('hold') }),
+  z.object({ do: z.literal('db'), sql: text, rows: z.array(z.json()) }),
 ]);
 
 const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })).max(8).optional(),
   text: z.array(text).max(20).optional(), hold: z.boolean().optional(), unpriced: z.boolean().optional(), after: text.optional(), waitFor: text.optional(),
-  promptIncludes: text.optional() });
+  promptIncludes: text.optional(), resultIncludes: z.array(text).optional() });
 const list = z.array(text).max(40).default([]);
 const scenario = z.object({
-  id: z.string().regex(/^\d\d$/), why: text, guards: text, knownRed: text.optional(),
+  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), hardFixture: z.enum(['analytics', 'single', 'dual']).optional(),
   surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
   seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
   expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
@@ -56,7 +67,8 @@ const scenario = z.object({
 
 export async function loadScenarios({ directory }) {
   const names = (await readdir(directory)).filter(name => name.endsWith('.json')).sort();
-  const loaded = await Promise.all(names.map(async name => scenario.parse(JSON.parse(await readFile(join(directory, name), 'utf8')))));
+  const files = await Promise.all(names.map(async name => JSON.parse(await readFile(join(directory, name), 'utf8'))));
+  const loaded = [...files, ...hardScenarios].map(entry => scenario.parse(entry));
   assert.equal(new Set(loaded.map(entry => entry.id)).size, loaded.length, 'Duplicate scenario ID');
   return loaded;
 }
@@ -85,7 +97,7 @@ export async function perform({ ctx, step: raw }) {
   const page = ctx.session.page;
   const target = step.target ? locate({ page, target: step.target }) : undefined;
   switch (step.do) {
-    case 'prompt': return prompt({ ctx, step });
+    case 'prompt': return promptStep({ ctx, step });
     case 'click': return target.click();
     case 'visible': return target.waitFor();
     case 'hidden': return target.waitFor({ state: 'hidden' });
@@ -109,8 +121,18 @@ export async function perform({ ctx, step: raw }) {
     case 'desktopLifecycle': ctx.session = await desktopLifecycle({ session: ctx.session, launch: ctx.launch }); return;
     case 'handoff': return ownerHandoff({ ctx, path: step.path });
     case 'chrome': return chromeWitness({ ctx });
+    case 'coverage': return exerciseCoverage({ ctx });
+    case 'verifyAnalytics': return verifyAnalytics({ ctx });
+    case 'hold': return holdCheckpoint({ ctx });
+    case 'db': return dbExpectation({ ctx, item: step });
     default: throw new Error('Unknown scenario action');
   }
+}
+
+async function promptStep({ ctx, step }) {
+  const before = step.checkpoint && await checkpoint({ ctx });
+  const run = await prompt({ ctx, step: ctx.live ? { ...step, reply: undefined } : step });
+  if (before) await checkTurn({ ctx, before, run, expected: step.checkpoint });
 }
 
 /** @param {{ target: import('playwright-core').Locator }} required */

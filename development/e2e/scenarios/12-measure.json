@@ -20,6 +20,8 @@
     {
       "do": "tool",
       "name": "om_account_bind",
+      "operationId": "e2e-bind-fixture-meta",
+      "ownerChoice": "allow",
       "input": {
         "pluginId": "meta-ads",
         "connectionId": "fixture-meta",

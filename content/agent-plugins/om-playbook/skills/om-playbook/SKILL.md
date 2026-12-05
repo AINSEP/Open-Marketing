@@ -12,6 +12,12 @@ When the owner asks how OM works or what it can do, discover `site_guide` with `
 
 The same overview is available at MCP resource `jini://site-guide`. The hand-written reference is [om-site-guide.json](references/om-site-guide.json).
 
+## When a request is vague
+
+- First look up what Open Marketing can tell you, such as the current page, available accounts, saved settings, and the usual date range. Do not ask the owner for facts you can find yourself.
+- Act without asking when the choice is clear or easy to undo. Explain any default that matters to the result.
+- If the answer would change what you do or the action is hard to undo, ask one short question with concrete options. Until the owner replies, change nothing. A clarification is not an approval card and does not replace an exact review when one is required.
+
 ## Browser and connections
 
 - When Claude in Chrome tools are available and the extension is connected, use it for everything in a browser: reading, searching, clicking, typing, filling forms, uploading and drafting in the owner's own signed-in Chrome, such as “my LinkedIn” or “my Resend.” None of that needs an OM approval card. Use OM's built-in `om_browser_*` tools only if the extension is absent, disconnected or disabled, if this runtime lacks support, or if the owner asks for OM's browser. Search for `om_browser_` with `search_tools`.

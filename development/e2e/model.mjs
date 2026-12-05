@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { analyticsSurface } from './hard/analytics-evidence.mjs';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -72,6 +73,8 @@ function toolResults({ body }) {
 }
 
 function resolveReference({ reference, config, body }) {
+  if (reference === 'analytics.components') return analyticsSurface({ values: config.values,
+    snapshots: toolResults({ body }).filter(({ name }) => name === 'om_browser_look').map(({ value }) => value).filter(Boolean) });
   if (reference.startsWith('number.result.')) return numericResult({ reference, config, body });
   const lookup = { ...config.values, fixture: config.fixtureOrigin };
   if (Object.hasOwn(lookup, reference)) return lookup[reference];
@@ -110,6 +113,10 @@ function scriptedFrames({ turn, body, index, config }) {
   const lookup = ({ key }) => resolveReference({ reference: key, config, body });
   const exchanges = toolResults({ body });
   if (turn.after) assert(exchanges.some(({ name, value }) => name === turn.after && value !== undefined), 'Expected prior tool result ' + turn.after);
+  for (const value of turn.resultIncludes ?? []) {
+    const witness = substitute({ value, lookup });
+    assert(exchanges.some(({ value: result }) => JSON.stringify(result)?.includes(witness)), 'Prior tool did not return ' + witness);
+  }
   /** @type {Array<{ name: string, input: unknown }>} */
   const calls = turn.calls ?? [];
   const toolCalls = calls.map(({ name, input }, position) => ({
@@ -274,6 +281,7 @@ export function modelUpstream({ config, files, fault, release }) {
     /** @param {{ url: string, body: string, headers: Record<string, string>, signal: AbortSignal }} input */
     async send(input) {
       if (input.url !== endpoint) throw fault({ message: 'Model endpoint guard refused the request' });
+      if (config.liveCli) throw fault({ message: 'Live CLI unexpectedly reached the scripted model broker' });
       const body = z.object({ messages: z.array(z.json()).optional(), contents: z.array(z.json()).optional() })
         .passthrough().parse(JSON.parse(input.body));
       const digest = requestDigest({ body });

@@ -116,7 +116,7 @@ export async function branding({ page }) {
 }
 
 export async function ownerTool({ ctx, step }) {
-  const operationId = randomUUID();
+  const operationId = step.operationId ?? randomUUID();
   const receipt = await ctx.api({ path: '/api/tools/call', body: { name: step.name, operationId, input: step.input } });
   if (receipt.cardId) await approveFixtureSetup({ ctx, step, operationId, cardId: receipt.cardId });
   const output = receipt.status === 'completed' ? receipt : await until({ label: 'owner setup receipt', check: async () => {
@@ -130,6 +130,7 @@ export async function ownerTool({ ctx, step }) {
 async function approveFixtureSetup({ ctx, step, operationId, cardId }) {
   // Only these local fixture seeds can receive the one-time owner choice.
   assert(['om_account_bind', 'om_campaign_save_local'].includes(step.name), 'Unexpected fixture setup approval');
+  assert(step.ownerChoice === 'allow' && step.operationId === operationId, 'Fixture seed did not declare an exact owner decision');
   const path = '/api/safety/approvals/' + encodeURIComponent(cardId);
   const card = await ctx.api({ path });
   assert(matches({ value: card, expected: { cardId, operationId, classification: 'write',
@@ -142,15 +143,27 @@ export async function ownerHandoff({ ctx, path }) {
   /** @type {import('playwright-core').ElectronApplication | undefined} */
   const app = ctx.session.app;
   const { tabs } = await ctx.api({ path: '/api/browser/state' });
-  const tab = tabs.find(({ controller, origin }) => controller === 'user' && origin === ctx.sites.origin);
+  const analytics = path === '/reports?page=2';
+  const origin = analytics ? ctx.sites.northstar : ctx.sites.origin;
+  const tab = tabs.find(tab => tab.controller === 'user' && tab.origin === origin);
   assert(tab, 'Browser did not hand the fixture tab to the owner');
   ctx.values.handoffTab = tab.tabId;
   await page.getByRole('link', { name: 'Browser', exact: true }).click();
   const handBack = page.getByRole('region', { name: 'Open tabs' })
     .getByRole('listitem').filter({ hasText: 'You are in control' })
-    .getByRole('button', { name: 'Hand back ' + ctx.sites.origin, exact: true });
+    .getByRole('button', { name: 'Hand back ' + origin, exact: true });
   await handBack.waitFor();
-  const target = ctx.sites.origin + path;
+  const target = origin + path;
+  if (analytics) ctx.sites.completeNorthstarSignIn();
+  else await completeFixtureGate({ app, target });
+  await handBack.click();
+  await until({ label: 'owner handback', check: async () => {
+    const state = await ctx.api({ path: '/api/browser/state' });
+    return state.tabs.some(({ tabId, controller }) => tabId === tab.tabId && controller === 'agent');
+  } });
+}
+
+async function completeFixtureGate({ app, target }) {
   const window = app?.windows().find(win => win.url() === target);
   if (window) await window.getByRole('link', { name: 'Complete fixture handoff' }).click();
   else {
@@ -159,11 +172,6 @@ export async function ownerHandoff({ ctx, path }) {
     const response = await fetch(target + '?owner=done', { redirect: 'error', signal: AbortSignal.timeout(5_000) });
     assert(response.ok, 'Fixture owner action failed');
   }
-  await handBack.click();
-  await until({ label: 'owner handback', check: async () => {
-    const state = await ctx.api({ path: '/api/browser/state' });
-    return state.tabs.some(({ tabId, controller }) => tabId === tab.tabId && controller === 'agent');
-  } });
 }
 
 export async function chromeWitness({ ctx }) {

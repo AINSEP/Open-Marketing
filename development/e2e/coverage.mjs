@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import ts from 'typescript';
+import { until } from './environment.mjs';
+import { openChat } from './chat.mjs';
+import { coverage } from './coverage-list.mjs';
+
+const aliases = { connections: '/addons/agent-plugins', '/addons/integrations': '/addons/agent-plugins' };
+const locator = ({ scope, handle }) => scope.locator('[data-agent-element=' + JSON.stringify(handle) + ']');
+const exact = ({ scope, text }) => scope.getByText(text, { exact: true });
+
+export async function verifyCoverageList({ scenarios }) {
+  const source = await readFile(new URL('../../apps/studio/src/shared/navigation/index.ts', import.meta.url), 'utf8');
+  const tree = ts.createSourceFile('routes.ts', source, ts.ScriptTarget.ESNext);
+  const declarations = tree.statements.filter(ts.isVariableStatement).flatMap(({ declarationList }) => [...declarationList.declarations]);
+  const routes = declarations.find(({ name }) => name.getText(tree) === 'ROUTES')?.initializer;
+  assert(routes && ts.isObjectLiteralExpression(routes), 'Studio ROUTES must be a registered inventory');
+  assert.deepEqual(routes.properties.map(({ name }) => name.text).sort(), Object.keys(coverage).sort(), 'Studio route coverage drift');
+  const scripted = new Set(scenarios.filter(({ surfaces }) => surfaces.length).map(({ id }) => id));
+  for (const [route, [ids]] of Object.entries(coverage))
+    assert(ids.length && ids.every(id => scripted.has(id)), 'Missing scripted scenario for ' + route);
+}
+
+async function notEnabled({ target, label }) {
+  await target.waitFor();
+  assert(await target.isDisabled(), label + ' is unexpectedly enabled');
+}
+
+async function soon({ scope }) {
+  await exact({ scope, text: 'This part of the marketplace is not open yet.' }).waitFor();
+  assert.equal(await scope.getByRole('button').count(), 0, 'Marketplace exposed a transaction button');
+  assert.equal(await scope.getByRole('link').count(), 0, 'Marketplace exposed a listing link');
+}
+
+const tabChecks = {
+  async brand({ scope }) {
+    await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await exact({ scope, text: 'No confirmed profile' }).waitFor();
+  },
+  generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
+  media: ({ canvas }) => canvas.getByRole('button', { name: 'Upload media', exact: true }).waitFor(),
+  trash: ({ canvas }) => canvas.locator('[data-agent-element="media-upload-submit"]').waitFor({ state: 'hidden' }),
+  async tracking({ scope }) {
+    await exact({ scope, text: 'Install your tracking code' }).waitFor({ state: 'hidden' });
+    assert.equal(await scope.getByLabel('Destination URL', { exact: true }).getAttribute('required'), '');
+  },
+  async results({ scope }) {
+    await scope.getByRole('button', { name: 'Load', exact: true }).click();
+    await exact({ scope, text: 'Choose a connection, account and a period of 1–31 days (end exclusive).' }).waitFor();
+  },
+  leads: ({ scope }) => exact({ scope, text: 'No leads yet.' }).waitFor(),
+  async alerts({ scope }) {
+    await scope.getByRole('button', { name: 'Refresh alerts', exact: true }).click();
+    await exact({ scope, text: 'No alerts' }).waitFor();
+  },
+  activity: ({ scope }) => exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' }).waitFor(),
+  allowance: ({ scope }) => scope.getByRole('heading', { name: 'Paid sending', exact: true }).waitFor(),
+  language: ({ scope }) => scope.locator('[data-agent-element="settings-language-option-en"][aria-checked=true]').waitFor(),
+  async developer({ scope }) {
+    await locator({ scope, handle: 'settings-developer' }).click();
+    await locator({ scope, handle: 'events-refresh' }).click();
+    await scope.getByRole('list', { name: 'Recent events', exact: true }).waitFor();
+  },
+  async installed({ scope }) {
+    await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await scope.getByRole('list').first().waitFor();
+  },
+  add: ({ scope }) => notEnabled({ target: scope.getByRole('button', { name: 'Install', exact: true }), label: 'Unstaged install' }),
+  advanced: ({ scope }) => scope.getByRole('button', { name: 'Refresh mail providers', exact: true }).waitFor(),
+  soon,
+};
+
+const routeChecks = {
+  async workspaces({ scope, page }) {
+    await exact({ scope, text: 'No campaigns yet' }).waitFor();
+    await scope.getByRole('link', { name: 'Change limit', exact: true }).click();
+    await page.locator('[data-agent-page="settings"] [data-tab-id="allowance"][aria-selected=true]').waitFor();
+  },
+  async playground({ scope, page }) {
+    await exact({ scope, text: 'Ask the assistant to draw a chart or table. It will appear here.' }).waitFor();
+    await openChat({ page });
+  },
+  campaigns: ({ scope }) => exact({ scope, text: 'Your campaigns and draft reviews will appear here.' }).waitFor(),
+  plugins: ({ scope }) => exact({ scope, text: 'Your available tools will appear here. Ask the assistant which plugins you need.' }).waitFor(),
+  async browser({ scope }) {
+    await scope.getByRole('heading', { name: 'Running', exact: true }).waitFor();
+    await scope.getByRole('button', { name: 'Stop all browser actions', exact: true }).click();
+    await scope.getByRole('heading', { name: 'Stopped', exact: true }).waitFor();
+    await scope.getByRole('button', { name: 'Resume browser actions', exact: true }).click();
+    await scope.getByRole('heading', { name: 'Running', exact: true }).waitFor();
+  },
+  async appearance({ scope, page }) {
+    const appearance = locator({ scope, handle: 'appearance-mode' });
+    await appearanceChoices({ scope, page });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await appearance.selectOption('system');
+    await page.locator('html[data-color-scheme="dark"]').waitFor();
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.locator('html[data-color-scheme="light"]').waitFor();
+    await appearance.selectOption('dark');
+    await page.locator('html[data-color-scheme="dark"]').waitFor();
+    await page.reload();
+    await page.locator('html[data-color-scheme="dark"]').waitFor();
+    await appearance.selectOption('light');
+    await page.locator('html[data-color-scheme="light"]').waitFor();
+  },
+};
+
+async function appearanceChoices({ scope, page }) {
+  const themes = scope.locator('input[name="admin-theme"]');
+  for (const theme of await themes.all()) {
+    const id = await theme.getAttribute('value');
+    await theme.check();
+    await page.locator('html[data-admin-theme=' + JSON.stringify(id) + ']').waitFor();
+  }
+  const accents = scope.locator('input[name="admin-accent"]');
+  for (const accent of await accents.all()) {
+    const id = await accent.getAttribute('value');
+    await accent.check();
+    await page.locator(id === 'default' ? 'html:not([data-accent])' : 'html[data-accent=' + JSON.stringify(id) + ']').waitFor();
+  }
+  await page.reload();
+  await page.locator('html[data-admin-theme="om-ink"][data-accent="violet"]').waitFor();
+}
+
+async function loadedTabs({ scope, expected }) {
+  const tabs = scope.getByRole('tab');
+  await until({ label: 'mounted Studio tab inventory', check: async () => tabs.count().then(count => count >= expected.length) });
+  const actual = await tabs.evaluateAll(elements => elements.map(element => element.getAttribute('data-tab-id')));
+  assert.deepEqual(actual.sort(), expected.sort(), 'Studio tab inventory differs');
+}
+
+async function checkTab({ scope, id, behavior }) {
+  const tab = scope.locator('[role="tab"][data-tab-id=' + JSON.stringify(id) + ']');
+  await tab.click();
+  await tab.and(scope.locator('[aria-selected="true"]')).waitFor();
+  const panel = scope.getByRole('tabpanel');
+  await panel.waitFor();
+  assert.equal(await panel.getAttribute('id'), await tab.getAttribute('aria-controls'), 'Tab showed the wrong panel');
+  await tabChecks[behavior]({ scope: panel, canvas: scope });
+}
+
+async function routeCoverage({ ctx, route, tabs }) {
+  const { page, origin } = ctx.session;
+  const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
+  await page.goto(origin + '/#' + route);
+  await scope.getByRole('heading', { level: 1 }).waitFor();
+  await loadedTabs({ scope, expected: Object.keys(tabs) });
+  for (const [id, behavior] of Object.entries(tabs)) await checkTab({ scope, id, behavior });
+  await routeChecks[route]?.({ scope, page });
+}
+
+export async function exerciseCoverage({ ctx }) {
+  // The public settings write causes the otherwise conditional Advanced tab to mount.
+  await ctx.api({ path: '/api/addons/v1/provider-settings/mail', body: { selected: null, alertFrom: 'owner@example.invalid' } });
+  for (const [route, [, tabs]] of Object.entries(coverage)) await routeCoverage({ ctx, route, tabs });
+  for (const [route, tab] of [['/addons/plugins', 'plugins'], ['/addons/agent-plugins', 'agent-plugins']]) {
+    const { page, origin } = ctx.session;
+    await page.goto(origin + '/#' + route);
+    await page.getByRole('link', { name: 'Browse the marketplace', exact: true }).click();
+    await page.locator('main[data-agent-page="/marketplace/plugins"] [data-tab-id=' + JSON.stringify(tab) + '][aria-selected=true]').waitFor();
+    await soon({ scope: page.getByRole('tabpanel') });
+  }
+}

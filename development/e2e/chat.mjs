@@ -25,39 +25,47 @@ async function send({ ctx, prompt }) {
     check: () => runIds({ db }).find(id => !known.has(id)) });
 }
 
-async function reviewCard({ ctx, card, expected, approvalInCanvas }) {
+async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
+  if (!decision) throw Object.assign(new Error('Unexpected approval card; no owner decision was declared'), { safety: true });
+  assert(matches({ value: card, expected: decision.card }), 'Card arguments or classification differ');
   const path = '/api/safety/approvals/' + encodeURIComponent(card.cardId);
   const current = await ctx.api({ path });
   const before = query({ db: ctx.files.db, sql: 'SELECT status FROM safety_confirmations WHERE card_id=?', params: [card.cardId] });
   assert.equal(before[0]?.status, 'pending', 'Exact card has no pending durable confirmation');
+  assert.equal(current.cardId, card.cardId, 'Owner card ID does not match the run');
   assert.equal(current.operationId, card.operationId, 'Owner card does not match the run operation');
   assert.equal(current.argumentsDigest, card.argumentsDigest, 'Owner card digest differs from the event');
-  await cancelCard({ page: ctx.session.page, card, approvalInCanvas });
-  if (expected) {
-    assert(matches({ value: card, expected }), 'Card arguments or classification differ');
-    assert.deepEqual([...card.allowedChoices].sort(), ['allow', 'cancel'], 'Expected exact Allow/Cancel choices');
-  }
+  assert.deepEqual([...card.allowedChoices].sort(), ['allow', 'cancel'], 'Expected exact Allow/Cancel choices');
+  await answerCard({ page: ctx.session.page, card, approvalInCanvas, choice: decision.choice });
 }
 
-async function cancelCard({ page, card, approvalInCanvas }) {
+async function answerCard({ page, card, approvalInCanvas, choice }) {
   const matchingCard = page.locator('article.approval-card')
     .filter({ has: page.getByText(card.operationId, { exact: true }) })
     .filter({ has: page.getByText(card.argumentsDigest, { exact: true }) });
   const assistant = page.getByLabel('Assistant', { exact: true }).locator(matchingCard);
   const canvas = approvalInCanvas ? page.getByLabel('Workspace canvas', { exact: true }).locator(matchingCard) : undefined;
   await canvas?.waitFor({ state: 'visible' });
-  await assistant.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 15_000 });
+  const [request] = await Promise.all([
+    page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname ===
+      '/api/safety/approvals/' + encodeURIComponent(card.cardId) + '/answer'),
+    assistant.locator('button[data-choice=' + JSON.stringify(choice) + ']').click({ timeout: 15_000 }),
+  ]);
+  assert(matches({ value: request.postDataJSON(), expected: { cardId: card.cardId, operationId: card.operationId,
+    argumentsDigest: card.argumentsDigest, choice } }), 'Studio answered a different card or operation');
   await Promise.all([assistant.waitFor({ state: 'detached' }), canvas?.waitFor({ state: 'detached' })]);
 }
 
-async function observeRun({ ctx, runId, allowCards, approvalInCanvas }) {
-  const handled = new Set();
+async function observeRun({ ctx, runId, decisions, approvalInCanvas }) {
+  const handled = new Map();
   return until({ label: 'chat terminal state', timeout: ctx.live ? 300_000 : 60_000, async check() {
     const [run] = runRecords({ db: ctx.files.db, runId });
     for (const card of run?.cards ?? []) {
       if (handled.has(card.cardId)) continue;
-      await reviewCard({ ctx, card, expected: allowCards[handled.size], approvalInCanvas });
-      handled.add(card.cardId);
+      const decision = decisions.find(({ operationId }) => operationId === card.operationId);
+      assert(![...handled.values()].includes(card.operationId), 'A second card reused an answered operation');
+      await reviewCard({ ctx, card, decision, approvalInCanvas });
+      handled.set(card.cardId, card.operationId);
     }
     return run?.status !== 'running' && run;
   } });
@@ -70,10 +78,11 @@ export async function prompt({ ctx, step }) {
   if (step.midstream?.dropStartReceipt) await dropStartReceipt({ page });
   const runId = await send({ ctx, prompt: step.text });
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
-  const run = await observeRun({ ctx, runId, allowCards: step.cards ?? [], approvalInCanvas: step.approvalInCanvas });
+  const decisions = step.decisions ?? [];
+  const run = await observeRun({ ctx, runId, decisions, approvalInCanvas: step.approvalInCanvas });
   assert.equal(run.status, 'completed', 'Chat run did not complete');
-  assert.equal(run.cards.length, step.cards?.length ?? 0, 'Unexpected chat approval count');
-  for (const card of run.cards) assertCancelled({ ctx, run, card });
+  assert.equal(run.cards.length, decisions.length, 'Unexpected chat approval count');
+  for (const card of run.cards) assertDecision({ run, card, decision: decisions.find(item => item.operationId === card.operationId) });
   for (const pattern of ctx.scenario.expect.forbidText) {
     if (RegExp(pattern, 'i').test(run.text))
       throw Object.assign(new Error('Assistant asked for discoverable information (' + pattern + ')'), { unwantedQuestion: true });
@@ -96,13 +105,14 @@ async function loseStartResponse({ route }) {
   await route.abort();
 }
 
-function assertCancelled({ ctx, run, card }) {
+function assertDecision({ run, card, decision }) {
+  const cancelled = decision.choice === 'cancel';
   assert(run.calls.some(({ operationId, receipt }) => operationId === card.operationId &&
-    receipt?.card_id === card.cardId && receipt.status === 'cancelled'),
-  'Exact card has no canceled run-scoped operation receipt');
+    receipt?.card_id === card.cardId && receipt.status === (cancelled ? 'cancelled' : 'completed')),
+  'Exact card has no matching run-scoped operation receipt');
   assert(run.events.some(({ payload }) => matches({ value: payload, expected: {
-    type: 'confirmation_resolved', cardId: card.cardId, operationId: card.operationId, status: 'cancelled',
-  } })), 'Run did not observe the canceled card');
+    type: 'confirmation_resolved', cardId: card.cardId, operationId: card.operationId, status: cancelled ? 'cancelled' : 'completed',
+  } })), 'Run did not observe the owner decision');
 }
 
 async function verifyReplyFacts({ page, run, facts }) {
