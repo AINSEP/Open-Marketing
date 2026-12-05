@@ -23,8 +23,7 @@ let primaryWindow: BrowserWindow | undefined;
 const pickFolder: NonNullable<ElectronEffects['pickFolder']> = ({ window }) => createElectronShellPort({
  shell: { openExternal: ({ url }) => shell.openExternal(url), openPath: ({ path }) => shell.openPath(path) },
  app: { requestSingleInstanceLock: () => app.requestSingleInstanceLock(), quit: () => app.quit(),
-  on: ({ event, listener }) => { app.on(event, listener); }, getRecentDocuments: () => app.getRecentDocuments(),
-  addRecentDocument: ({ path }) => app.addRecentDocument(path) },
+  on: ({ event, listener }) => { app.on(event, listener); }, getRecentDocuments: () => app.getRecentDocuments() },
  dialog: { showOpenDialog: (_required, options) => dialog.showOpenDialog(window, { ...options, properties: ['openDirectory'] }) },
 }).openFolderDialog({});
 
