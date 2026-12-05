@@ -638,7 +638,7 @@ it('shows Jini run activity while buffered CLI output is empty and displays the 
  config.settings = { mode: 'cli', provider: 'google', runtimeId: 'antigravity', model: 'gemini-offline', connectionId: null };
  host.props.api.settings = async () => ({ ok: true, value: config });
  host.props.api.start = async () => ({ ok: true, value: { runId: 'cli-run', mode: 'cli', status: 'pending', expiresAt: 61000 } });
- host.props.api.events = async function* () {
+ host.props.api.events = async function* (): ReturnType<typeof host.props.api.events> {
   const header = { protocolVersion: 1 as const, runId: 'cli-run', correlationId: 'correlation', traceId: 'trace' };
   yield { ok: true, value: { ...header, eventId: 'started', sequence: 1, kind: 'started', payload: {} } };
   await finish.promise;
