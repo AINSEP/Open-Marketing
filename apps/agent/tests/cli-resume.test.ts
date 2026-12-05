@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cliSessionSchema } from '@open-marketing/contracts';
 import { cliFixture } from './support/cli.js';
 
 const sessionRef = '019eef4f-7409-7c82-bebe-30504eed3959';
+const replacementRef = '019eef4f-7409-7c82-bebe-30504eed3960';
 const history = [{ id: 'old', role: 'assistant', text: 'History already held by the native session.' }];
 const screen = { page: 'media-library', tab: 'library' } as const;
 type Fixture = Awaited<ReturnType<typeof cliFixture>>;
@@ -26,13 +27,23 @@ async function priorSession(required: { runtimeId?: string; cumulativeCostUsd?: 
 }
 
 describe('native resume', () => {
- it('captures Codex thread.started and resumes without the unchanged context or history', async () => {
+ it('keeps Codex rollouts and the index in the OM profile while resuming through fresh run homes', async () => {
   const first = await cliFixture({ adapter: 'jini' });
-  const next = await cliFixture({ adapter: 'jini', cwd: first.root, home: first.home });
+  const next = await cliFixture({ adapter: 'jini', cwd: first.root, home: first.home, store: first.store });
   try {
+   const source = join(first.home, '.codex');
+   await writeFile(join(source, 'auth.json'), '{}');
+   await writeFile(join(source, 'state_5.sqlite'), 'operator index');
    await first.runtime.startRun({ ...first.request, screen });
    await first.entered;
    const firstHome = first.launches[0].env.CODEX_HOME!;
+   const indexOverride = 'sqlite_home=' + JSON.stringify(first.store);
+   expect(first.launches[0].argv.slice(0, 2)).toEqual(['-c', indexOverride]);
+   for (const name of ['sessions', 'archived_sessions']) {
+    expect(await realpath(join(firstHome, name))).toBe(await realpath(join(first.store, name)));
+   }
+   expect(await realpath(join(firstHome, 'auth.json'))).toBe(await realpath(join(source, 'auth.json')));
+   await expect(readFile(join(firstHome, 'state_5.sqlite'))).rejects.toMatchObject({ code: 'ENOENT' });
    const rollout = 'rollout-' + sessionRef + '.jsonl';
    await writeFile(join(firstHome, 'sessions', rollout), 'offline rollout');
    first.child.stdout.write(JSON.stringify({ type: 'thread.started', thread_id: sessionRef }) + '\n');
@@ -40,21 +51,71 @@ describe('native resume', () => {
    await first.finish(); await first.ended;
    const prior = receipt({ fixture: first });
    expect(prior.sessionRef).toBe(sessionRef);
+   await expect(realpath(firstHome)).rejects.toMatchObject({ code: 'ENOENT' });
+   expect(await readFile(join(first.store, 'sessions', rollout), 'utf8')).toBe('offline rollout');
+   await expect(readFile(join(source, 'sessions', rollout))).rejects.toMatchObject({ code: 'ENOENT' });
    Object.assign(next.context, { cliSession: prior, messages: history });
    await next.runtime.startRun({ ...next.request, screen });
    await next.entered;
-   expect(next.launches[0].argv.slice(0, 2)).toEqual(['exec', 'resume']);
+   expect(next.launches[0].argv.slice(0, 4)).toEqual(['-c', indexOverride, 'exec', 'resume']);
    expect(next.launches[0].argv).toContain(sessionRef);
    const nextHome = next.launches[0].env.CODEX_HOME!;
    expect(nextHome).not.toBe(firstHome);
    expect(await readFile(join(nextHome, 'sessions', rollout), 'utf8')).toBe('offline rollout');
    await vi.waitFor(() => expect(next.prompts.join('')).toContain('user: ' + next.request.prompt));
    expect(next.prompts.join('')).not.toMatch(/History already held|Use OM tools|Studio screen context/);
-   expect(await next.cli.inventory({})).toMatchObject({ ok: true, value: { launches: [{ argv: expect.arrayContaining(['[native session]']) }] } });
+   const inventory = await next.cli.inventory({});
+   expect(inventory).toMatchObject({ ok: true, value: { launches: [{ argv: expect.arrayContaining(['[native session]']) }] } });
+   expect(JSON.stringify(inventory)).not.toContain(first.store);
    await next.emitText({ text: 'Next reply' });
    await next.finish(); await next.ended;
    expect(next.publications.at(-1)?.kind).toBe('ended');
   } finally { await next.close(); await first.close(); }
+ });
+
+ it('seeds one fresh Codex turn when the saved thread exists only in the operator store, then resumes the replacement', async () => {
+  const switched = await cliFixture({ adapter: 'jini' });
+  const next = await cliFixture({ adapter: 'jini', cwd: switched.root, home: switched.home, store: switched.store });
+  try {
+   const oldSessions = join(switched.home, '.codex', 'sessions');
+   const oldRollout = 'rollout-' + sessionRef + '.jsonl';
+   await mkdir(oldSessions);
+   await writeFile(join(oldSessions, oldRollout), 'legacy rollout');
+   Object.assign(switched.context, { cliSession: await priorSession(), messages: history });
+   await switched.runtime.startRun(switched.request);
+   await switched.entered;
+   const resume = switched.launches[0];
+   expect(resume.argv).toContain(sessionRef);
+   await expect(readFile(join(resume.env.CODEX_HOME!, 'sessions', oldRollout))).rejects.toMatchObject({ code: 'ENOENT' });
+   await vi.waitFor(() => expect(switched.prompts.join('')).toContain(switched.request.prompt));
+   expect(switched.prompts.join('')).not.toContain(history[0].text);
+   await switched.finish({ code: 1 });
+
+   await vi.waitFor(() => expect(switched.launches).toHaveLength(2));
+   const fresh = switched.launches[1];
+   expect(fresh.argv).not.toContain('resume');
+   expect(fresh.argv).not.toContain(sessionRef);
+   await vi.waitFor(() => expect(switched.prompts.join('')).toContain(history[0].text));
+   const replacementRollout = 'rollout-' + replacementRef + '.jsonl';
+   await writeFile(join(fresh.env.CODEX_HOME!, 'sessions', replacementRollout), 'replacement rollout');
+   switched.child.stdout.write(JSON.stringify({ type: 'thread.started', thread_id: replacementRef }) + '\n');
+   await switched.emitText({ text: 'Fresh reply' });
+   await switched.finish(); await switched.ended;
+   expect(switched.launches).toHaveLength(2);
+
+   const replacement = receipt({ fixture: switched });
+   expect(replacement.sessionRef).toBe(replacementRef);
+   Object.assign(next.context, { cliSession: replacement, messages: history });
+   await next.runtime.startRun(next.request); await next.entered;
+   expect(next.launches[0].argv).toEqual(expect.arrayContaining(['resume', replacementRef]));
+   expect(await readFile(join(next.launches[0].env.CODEX_HOME!, 'sessions', replacementRollout), 'utf8')).toBe('replacement rollout');
+   await vi.waitFor(() => expect(next.prompts.join('')).toContain(next.request.prompt));
+   expect(next.prompts.join('')).not.toContain(history[0].text);
+   await next.emitText({ text: 'Resumed reply' });
+   await next.finish(); await next.ended;
+   expect(next.publications.at(-1)?.kind).toBe('ended');
+   expect(next.launches).toHaveLength(1);
+  } finally { await next.close(); await switched.close(); }
  });
 
  it('retries a quiet resume failure once with full history and keeps only the replacement ref', async () => {

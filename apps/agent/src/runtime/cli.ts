@@ -74,6 +74,7 @@ export function safeCliArgv(required: { argv: readonly string[]; sessionRef?: st
   const previous = required.argv[index - 1];
   if (arg === required.sessionRef) return '[native session]';
   if (['--settings', '--append-system-prompt', '--system-prompt', '--mcp-config'].includes(previous)) return '[host configuration]';
+  if (arg.startsWith('sqlite_home=')) return 'sqlite_home=[host configuration]';
   if (/(?:token|secret|password|authorization|api[_-]?key)\s*[=:]/i.test(arg)) return '[redacted]';
   return arg.slice(0, 2048);
  }).slice(0, 256);

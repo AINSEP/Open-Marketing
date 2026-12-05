@@ -25,7 +25,7 @@ const sandboxText = 'Sandbox response: OM agent subprocess is connected. No mode
 
 it('reports an agent process exit before readiness', async () => {
     const emptyRoot = await fs.mkdtemp(join(tmpdir(), 'om-agent-missing-entry-'));
-    const effects = createNodeAgentEffects({ projectRoot: emptyRoot, ids: { next: () => randomUUID() } });
+    const effects = createNodeAgentEffects({ projectRoot: emptyRoot, stateRoot: join(emptyRoot, 'state'), ids: { next: () => randomUUID() } });
     try {
         const result = await effects.launch({ serverUrl: 'http://127.0.0.1:31000', instanceId: 'fixture',
             controlToken: 'fixture-control', grantKey: 'fixture-grant', exited() {} });
@@ -35,11 +35,13 @@ it('reports an agent process exit before readiness', async () => {
 
 it('accepts agent readiness after a slow cold start', async () => {
     const slowRoot = await fs.mkdtemp(join(tmpdir(), 'om-agent-slow-entry-'));
-    const effects = createNodeAgentEffects({ projectRoot: slowRoot, ids: { next: () => randomUUID() } });
+    const stateRoot = join(slowRoot, 'profile state');
+    const effects = createNodeAgentEffects({ projectRoot: slowRoot, stateRoot, ids: { next: () => randomUUID() } });
     try {
         const entry = join(slowRoot, 'apps/agent/dist/composition');
         await fs.mkdir(entry, { recursive: true });
         await fs.writeFile(join(entry, 'serve.js'), `
+            if (process.env.OM_AGENT_CODEX_STORE !== ${JSON.stringify(join(stateRoot, 'codex-state'))}) process.exit(1);
             setTimeout(() => {
                 console.log('OM_AGENT_READY ' + JSON.stringify({ origin: 'http://127.0.0.1:31000', pid: process.pid }));
                 setInterval(() => {}, 1000);
@@ -67,7 +69,7 @@ it('distinguishes agent exit, invalid readiness and timeout without publishing c
     const directory = join(root, 'apps/agent/dist/composition');
     try {
         await fs.mkdir(directory, { recursive: true });
-        const effects = createNodeAgentEffects({ projectRoot: root, ids: { next: randomUUID } });
+        const effects = createNodeAgentEffects({ projectRoot: root, stateRoot: join(root, 'state'), ids: { next: randomUUID } });
         const cases = [
             { code: "process.stderr.write('private-fixture-value'); process.exitCode = 7;", message: /exited before readiness.*7/ },
             { code: "console.log('private-fixture-value'); setInterval(() => {}, 1000);", message: /invalid readiness record/ },
@@ -148,7 +150,9 @@ async function processFixture(required: { adapter: 'memory' | 'process' }) {
     let launchInput!: Parameters<AgentEffects['launch']>[0];
     let pid = 0;
     const requests: StartRunRequest[] = [];
-    const effects = required.adapter === 'process' ? createNodeAgentEffects({ projectRoot, ids }) : memoryEffects({ ids });
+    const effects = required.adapter === 'process'
+        ? createNodeAgentEffects({ projectRoot, stateRoot: join(tmpdir(), 'om-agent-state-' + randomUUID()), ids })
+        : memoryEffects({ ids });
     const runtime: HttpRuntime = { ...effects.runtime, async fetch(url, options) {
         if (new URL(String(url)).pathname === '/internal/v1/runs') requests.push(value({ result: parseBoundary({ schema: startRunSchema, input: JSON.parse(String(options?.body)) as unknown }) }));
         return effects.runtime.fetch(url, options);

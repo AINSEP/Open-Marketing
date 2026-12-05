@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
-import * as attachmentFiles from 'node:fs/promises';
+import * as files from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { isAbsolute } from 'node:path';
 import { createAgentRuntimeBindings, createNativeAgentRuntime, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
@@ -22,12 +23,14 @@ import { z } from 'zod';
 import { cliHostEnvironmentSchema, parseBoundary } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
+import { bindCodexSessionStore } from './codex-session-store.js';
 import { createAgentHttpListener } from '../inbound/http.js';
 import { createSandboxRuntime, type SandboxContextClient } from '../runtime/sandbox.js';
 
 const environmentSchema = z.strictObject({
     OM_MODE: z.literal('local-sandbox'), OM_AGENT_CONTROL_TOKEN: z.string().regex(/^[a-f0-9]{64}$/),
     OM_AGENT_GRANT_KEY: z.string().regex(/^[a-f0-9]{64}$/), OM_AGENT_INSTANCE_ID: z.uuid(),
+    OM_AGENT_CODEX_STORE: z.string().max(4096).refine(isAbsolute).refine(value => !value.includes('\0')),
     OM_AGENT_SERVER_URL: z.url().refine(value => { const url = new URL(value); return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/' && !url.username && !url.password && !url.search && !url.hash; }),
 });
 type Configuration = z.infer<typeof environmentSchema>;
@@ -97,9 +100,10 @@ async function main(): Promise<void> {
     const modelClient = createOmModelClient({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch, observer,
         deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
             return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } });
-    const cli = createCliRuntime({ native, lifecycle, attachmentFiles, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system, createExecutor: createAgentExecutor,
+    const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system, createExecutor: createAgentExecutor,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
-        agentRuntime: createAgentRuntimeBindings({ runtime: native }), executorRuntime: createNodeCliExecutorPorts({ hostEnv: native.hostEnv }),
+        agentRuntime: bindCodexSessionStore({ bindings: createAgentRuntimeBindings({ runtime: native }), store: config.value.OM_AGENT_CODEX_STORE, files }),
+        executorRuntime: createNodeCliExecutorPorts({ hostEnv: native.hostEnv }),
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
     const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli });
     const runtimes = new Map<string, typeof sandbox | typeof model>();
