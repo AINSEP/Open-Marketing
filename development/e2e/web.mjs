@@ -32,11 +32,12 @@ export async function openWeb({ env, base, log }) {
   let context;
   try {
     const url = await studioReady({ ...owned, log });
-    context = await chromium.launchPersistentContext(join(base, 'chromium'), { env, timeout: 30_000, viewport: { width: 1440, height: 900 } });
+    context = await chromium.launchPersistentContext(join(base, 'chromium'), { env, timeout: 30_000,
+      viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
     const page = context.pages()[0];
-    await restrictPages({ context, origin: url.origin });
+    const refusals = await restrictPages({ context, origin: url.origin });
     await page.goto(url.href);
-    return { page, origin: url.origin, async close() {
+    return { page, origin: url.origin, refusals, async close() {
       try { await context.close(); } finally { await owned.stop(); }
     } };
   } catch (error) {
@@ -45,10 +46,14 @@ export async function openWeb({ env, base, log }) {
   }
 }
 
-/** @param {{ context: import('playwright-core').BrowserContext, origin: string }} required */
-export async function restrictPages({ context, origin }) {
+/** @param {{ context: import('playwright-core').BrowserContext, origin: string, fixtureOrigins?: string[] }} required */
+export async function restrictPages({ context, origin, fixtureOrigins = [] }) {
+  const refusals = [];
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
-    return url.origin === origin ? route.continue() : route.abort();
+    if (url.origin === origin || (fixtureOrigins.includes(url.origin) && route.request().method() === 'GET')) return route.continue();
+    refusals.push({ origin: url.origin, method: route.request().method() });
+    return route.abort();
   });
+  return refusals;
 }

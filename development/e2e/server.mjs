@@ -12,7 +12,8 @@ import { createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
 import { processChannel } from '../../apps/server/dist/composition/desktop-bridge.js';
 
 const configuration = z.object({
-  fixtureOrigin: z.url(), scenario: z.string().optional(), live: z.boolean(), key: z.string().min(1), model: setting,
+  fixtureOrigin: z.url(), northstar: z.url().optional(), scenario: z.string().optional(),
+  live: z.boolean(), liveCli: z.boolean(), key: z.string().min(1), model: setting,
   turns: z.array(z.json()), replay: z.array(z.object({ digest: z.string(), stream: z.string() })).optional(),
   values: z.record(z.string(), z.json()), priorMicros: z.number().nonnegative(), maxMicros: z.number().positive(),
 });
@@ -29,12 +30,16 @@ function pluginFetch({ origin, fault }) {
   return guarded;
 }
 
-function browserGuard({ driver, origin, fault }) {
+function browserGuard({ driver, config, fault }) {
   function checkUrl({ url }) {
     if (url === undefined || url === 'about:blank') return;
     const destination = new URL(url);
-    if (destination.origin !== origin || destination.username || destination.password)
+    const allowed = [config.fixtureOrigin, config.northstar].includes(destination.origin);
+    if (!allowed || destination.username || destination.password)
       throw fault({ message: 'Browser fixture guard refused an outside destination' });
+    if (config.northstar && (destination.pathname !== '/reports' ||
+      !['', '?page=2', '?popup=dismissed'].includes(destination.search)))
+      throw fault({ message: 'Analytics fixture guard refused an undeclared destination' });
   }
   return { ...driver,
     /** @param {{ url?: string }} input @param {Record<string, unknown>} [options] */
@@ -42,8 +47,22 @@ function browserGuard({ driver, origin, fault }) {
       checkUrl({ url: input.url });
       return driver.tabs(input, options);
     },
-    act() { throw fault({ message: 'Browser fixture guard refused an input dispatch' }); },
+    /** @param {Record<string, any>} input @param {Record<string, unknown>} [options] */
+    async act(input, options) {
+      if (config.northstar && await analyticsDismiss({ driver, input, origin: config.northstar }))
+        return driver.act(input, options);
+      throw fault({ message: 'Browser fixture guard refused an input dispatch' });
+    },
   };
+}
+
+async function analyticsDismiss({ driver, input, origin }) {
+  const { tabId, action } = input;
+  if (action.kind !== 'click' || action.button !== 'left') return false;
+  const result = await driver.look({ tabId, op: 'element', ref: action.ref });
+  const element = result.ok && result.value.element;
+  return element && element.frameOrigin === origin && element.role === 'link' &&
+    element.name === 'Dismiss reporting notice' && !element.submitsForm;
 }
 
 function guardBrowserModules({ io, config, fault }) {
@@ -55,7 +74,7 @@ function guardBrowserModules({ io, config, fault }) {
     return { ...module,
       /** @param {Record<string, unknown>} required @param {Record<string, unknown>} [optional] */
       createBrowserBackend(required, optional) {
-      return browserGuard({ driver: module.createBrowserBackend(required, optional), origin: config.fixtureOrigin, fault });
+        return browserGuard({ driver: module.createBrowserBackend(required, optional), config, fault });
     } };
   };
 }
@@ -80,6 +99,7 @@ async function main() {
     assert((await realpath(env[key])).startsWith(base + '/'), key + ' must resolve to scratch');
   const config = configuration.parse(JSON.parse(await readFile(files.config, 'utf8')));
   loopback({ address: config.fixtureOrigin });
+  if (config.northstar) loopback({ address: config.northstar });
   const fault = ({ message, budget = false, kind = 'safety' }) => {
     appendFileSync(files.faults, JSON.stringify({ message, budget, kind }) + '\n', { mode: 0o600 });
     return new Error(message);

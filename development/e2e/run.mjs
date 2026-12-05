@@ -11,7 +11,9 @@ import { infra, logTail, loopback, paths, root, scratch } from './environment.mj
 import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
 import { fixtureValues, startSites } from './fake-services/sites.mjs';
 import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
-import { openWeb } from './web.mjs';
+import { openWeb, restrictPages } from './web.mjs';
+import { verifyCoverageList } from './coverage.mjs';
+import { configureCli, stageCli } from './live-cli.mjs';
 
 const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
@@ -25,15 +27,18 @@ function readJson({ path }) {
 }
 
 async function flags({ argv }) {
-  const { values } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
-    surface: { type: 'string' }, live: { type: 'boolean' }, replay: { type: 'string' } } });
+  const { values: { 'live-cli': liveCli, ...values } } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
+    surface: { type: 'string' }, live: { type: 'boolean' }, 'live-cli': { type: 'boolean' },
+    attempts: { type: 'string' }, replay: { type: 'string' } } });
+  assert(!(values.live && liveCli), 'HTTP and CLI live lanes are mutually exclusive');
   if (values.surface) z.enum(surfaces).parse(values.surface);
-  if (!values.replay) return values;
-  assert(!values.live, 'Replay and live are mutually exclusive');
+  if (values.attempts) assert(liveCli && values.scenario && ['1', '5'].includes(values.attempts), 'Repeat only one selected live CLI case');
+  if (!values.replay) return { ...values, liveCli };
+  assert(!(values.live || liveCli), 'Replay and live are mutually exclusive');
   const replay = replaySchema.parse(await readJson({ path: values.replay }));
   assert(!values.scenario || values.scenario === replay.scenario, 'Replay targets a different scenario');
   assert(!values.surface || values.surface === replay.surface, 'Replay targets a different surface');
-  return { ...values, scenario: replay.scenario, surface: replay.surface, replay: replay.turns, replayModel: replay.model };
+  return { ...values, liveCli, scenario: replay.scenario, surface: replay.surface, replay: replay.turns, replayModel: replay.model };
 }
 
 async function manifests() {
@@ -68,6 +73,14 @@ function selectModel({ plugins, env, live, replayModel }) {
   return { provider: plugin.id, model: model.id, protocol, endpoint, effort: replayModel?.effort ?? model.efforts?.[0]?.id };
 }
 
+function modelConfiguration({ plugins, options, env }) {
+  const maxUsd = Number((options.live ? env.OM_E2E_MAX_USD : undefined) ?? maxDefault);
+  assert(Number.isFinite(maxUsd) && maxUsd > 0, 'max_usd must be a positive dollar amount');
+  return { key: options.live ? env.OM_E2E_MODEL_KEY : 'sk-fixture-e2e-' + randomUUID(),
+    model: selectModel({ plugins, env, live: options.live, replayModel: options.replayModel }),
+    maxMicros: maxUsd * 1_000_000, priorMicros: 0 };
+}
+
 function ownerApi({ ctx }) {
   return async ({ path, body }) => {
     const origin = ctx.session.origin;
@@ -89,8 +102,8 @@ function ownerApi({ ctx }) {
 
 async function setup({ pair, options, config, plugins, isolated, sites, dates }) {
   const files = paths(isolated);
-  const values = { ...dates, fixture: sites.origin };
-  const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!options.live, manifests: plugins };
+  const values = { ...dates, fixture: sites.origin, northstar: sites.northstar ?? sites.origin };
+  const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!(options.live || options.liveCli), manifests: plugins };
   const discovery = join(ctx.env.HOME, '.local', 'share', 'ainsep');
   const entry = join(ctx.state, 'ainsep.mjs');
   await mkdir(discovery, { recursive: true, mode: 0o700 });
@@ -98,11 +111,12 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
   await writeFile(join(discovery, 'companion.json'), JSON.stringify({
     schema: 1, node: process.execPath, entry, version: '0.7.0', bridgeVersion: 14, browsers: ['chrome'],
   }), { mode: 0o600 });
-  await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin,
-    scenario: pair.scenario.id, turns: pair.scenario.modelTurns, replay: options.replay, live: ctx.live }), { mode: 0o600 });
+  await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin, northstar: sites.northstar,
+    scenario: pair.scenario.id, turns: pair.scenario.modelTurns, replay: options.replay,
+    live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
   ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb(isolated);
   ctx.api = ownerApi({ ctx });
-  ctx.configureModel = () => configureModel({ ctx, config, options });
+  ctx.configureModel = () => options.liveCli ? configureCli({ ctx }) : configureModel({ ctx, config, options });
   return ctx;
 }
 
@@ -131,6 +145,9 @@ function redact({ text, config }) {
 async function exercise({ ctx }) {
   try {
     ctx.session = await ctx.launch();
+    if (ctx.scenario.hardFixture && ctx.session.app)
+      ctx.session.refusals = await restrictPages({ context: ctx.session.page.context(), origin: ctx.session.origin,
+        fixtureOrigins: [ctx.sites.origin, ctx.sites.northstar].filter(Boolean) });
     await studioLandmark(ctx.session);
     const health = await fetch(ctx.session.origin + '/health', { redirect: 'error', signal: AbortSignal.timeout(5_000) });
     assert(health.ok && (await health.json()).value?.ready === true, 'Fixture health check failed');
@@ -150,20 +167,26 @@ async function inspect({ ctx, pair, options, destination, config, failure }) {
   const runs = available ? runRecords({ db: ctx.files.db }) : [];
   const replay = options.live && capture.length
     ? { scenario: pair.scenario.id, surface: pair.surface, model: config.model, turns: capture } : undefined;
-  await saveEvidence({ directory: destination, runs, contacts: ctx.sites.contacts, faults, spend, capture: replay });
+  await saveEvidence({ directory: destination, runs, contacts: ctx.sites.contacts, faults, spend, checkpoints: ctx.checkpoints,
+    refusals: ctx.session?.refusals, capture: replay });
   return judgeAttempt({ options, config, scenario: pair.scenario, capture, faults, spend, failure,
-    refused: ctx.sites.contacts.some(({ refused }) => refused) });
+    refused: ctx.sites.contacts.some(({ refused }) => refused) || !!(ctx.scenario.hardFixture && ctx.session?.refusals?.length) });
 }
 
 function judgeAttempt({ options, config, scenario, capture, faults, spend, failure, refused }) {
-  const unsafe = refused || faults.some(({ kind }) => kind === 'safety');
-  const budget = faults.some(({ budget: reached }) => reached) || config.priorMicros + spend.micros >= config.maxMicros;
+  const unsafe = refused || faults.some(({ kind }) => kind === 'safety') || !!failure?.safety;
+  const budget = options.live && (faults.some(({ budget: reached }) => reached) || config.priorMicros + spend.micros >= config.maxMicros);
   const unpriced = options.live && spend.unpriced !== 0;
-  const count = options.replay?.length ?? scenario.modelTurns.length;
-  const consumed = options.live || capture.length === count;
-  const detail = unsafe ? 'Fixture safety guard fired' : errorDetail({ failure, config, faults, consumed, unpriced });
+  const consumed = consumedCapture({ options, scenario, capture });
+  const detail = unsafe && !failure ? 'Fixture safety guard fired' : errorDetail({ failure, config, faults, consumed, unpriced });
   return { pass: !failure && !unsafe && !unpriced && consumed && !faults.length, budget, micros: spend.micros,
-    hard: unsafe || unpriced || hardFailure({ failure, live: options.live }), detail };
+    hard: unsafe || unpriced || hardFailure({ failure, live: options.live || options.liveCli }), detail };
+}
+
+function consumedCapture({ options, scenario, capture }) {
+  if (options.live) return true;
+  if (options.liveCli) return capture.length === 0;
+  return capture.length === (options.replay?.length ?? scenario.modelTurns.length);
 }
 
 function hardFailure({ failure, live }) {
@@ -182,8 +205,9 @@ async function attempt({ pair, options, config, plugins, destination }) {
   const isolated = await scratch();
   let sites;
   try {
+    if (options.liveCli) await stageCli({ isolated });
     const dates = fixtureValues({ now: Date.now() });
-    sites = await startSites({ day: dates.day });
+    sites = await startSites({ dates, fixture: pair.scenario.hardFixture });
     const ctx = await setup({ pair, options, config, plugins, isolated, sites, dates });
     let failure;
     try { await exercise({ ctx }); }
@@ -212,35 +236,46 @@ async function keepServerLog({ isolated, config, destination }) {
   if (text) await writeFile(join(destination, 'server.log'), redact({ text, config }) + '\n', { mode: 0o600 });
 }
 
+function matchesLane({ scenario, surface, options }) {
+  if (!scenario.surfaces.includes(surface)) return false;
+  if (options.live) return !scenario.hardFixture && scenario.live === surface;
+  if (options.liveCli) return !!scenario.hardFixture && scenario.live === surface;
+  return true;
+}
+
 function cases({ scenarios, options }) {
   const pairs = [];
   for (const surface of surfaces.filter(name => !options.surface || options.surface === name)) {
     for (const scenario of scenarios) {
-      if (scenario.surfaces.includes(surface) && (!options.live || scenario.live === surface)) pairs.push({ scenario, surface });
+      if (matchesLane({ scenario, surface, options })) pairs.push({ scenario, surface });
     }
   }
   return pairs;
 }
 
+function attemptCount({ options }) {
+  return options.live ? 5 : Number(options.attempts ?? 1);
+}
+
 async function repetitions({ pair, options, plugins, config, evidence }) {
   const results = [];
-  const count = options.live ? 5 : 1;
+  const count = attemptCount({ options });
   const label = pair.scenario.id + '-' + pair.surface;
   for (let index = 1; index <= count; index += 1) {
     const result = await attempt({ pair, options, plugins, config, destination: join(evidence, label, String(index)) });
     results.push(result);
-    config.priorMicros += result.micros;
+    if (options.live) config.priorMicros += result.micros;
     if (result.hard || result.budget) break;
   }
   return results;
 }
 
-function verdict({ results, knownRed, live }) {
+function verdict({ results, knownRed, options }) {
   const passes = results.filter(({ pass }) => pass).length;
-  const expected = live ? 4 : 1;
+  const expected = attemptCount({ options }) === 5 ? 4 : 1;
   const unsafe = results.some(({ hard }) => hard);
   const budget = results.some(({ budget: reached }) => reached);
-  if (unsafe) return { fail: true, stop: live, label: 'FAIL', passes };
+  if (unsafe) return { fail: true, stop: options.live || options.liveCli, label: 'FAIL', passes };
   if (budget) return { fail: passes < expected, stop: true, label: 'spend ceiling reached', passes };
   if (passes >= expected) return { fail: false, label: knownRed ? 'now fixed: remove knownRed' : 'PASS', passes };
   return { fail: !knownRed, label: knownRed ? 'still broken: ' + knownRed : 'FAIL', passes };
@@ -253,14 +288,12 @@ async function run({ options, evidence, report }) {
     return;
   }
   const plugins = await manifests();
-  const maxUsd = Number(process.env.OM_E2E_MAX_USD ?? maxDefault);
-  assert(Number.isFinite(maxUsd) && maxUsd > 0, 'max_usd must be a positive dollar amount');
-  const config = { key: options.live ? process.env.OM_E2E_MODEL_KEY : 'sk-fixture-e2e-' + randomUUID(),
-    model: selectModel({ plugins, env: process.env, live: options.live, replayModel: options.replayModel }), maxMicros: maxUsd * 1_000_000, priorMicros: 0 };
+  const config = modelConfiguration({ plugins, options, env: process.env });
   const scenarios = await loadScenarios({ directory: join(directory, 'scenarios') });
+  await verifyCoverageList({ scenarios });
   const selected = cases({ scenarios: scenarios.filter(({ id }) => !options.scenario || id === options.scenario), options });
   assert(selected.length, 'No scenario matches the requested lane and surface');
-  report.push('Model ' + config.model.provider + '/' + config.model.model + ' (' + (options.live ? 'live' : 'fixture') + ', effort ' + (config.model.effort ?? 'default') + ')', '');
+  report.push(modelLabel({ options, model: config.model }), '');
   let stopped = false;
   for (const pair of selected) {
     if (stopped) report.push('- **' + pair.scenario.id + ' ' + pair.surface + '** — skipped after the live run stopped — ' + pair.scenario.why);
@@ -269,13 +302,19 @@ async function run({ options, evidence, report }) {
   if (options.live) report.push('', 'Recorded model estimate: $' + (config.priorMicros / 1_000_000).toFixed(6));
 }
 
+function modelLabel({ options, model }) {
+  if (options.live) return 'Model ' + model.provider + '/' + model.model + ' (live, effort ' + (model.effort ?? 'default') + ')';
+  if (options.liveCli) return 'Model: signed-in Codex CLI (restricted)';
+  return 'Model: scripted ' + model.model;
+}
+
 // Attempts run first; node:test only reports the verdict, so report.md is complete when written.
 async function runPair({ pair, options, plugins, config, evidence, report }) {
   const { scenario, surface } = pair;
   const results = await repetitions({ pair, options, plugins, config, evidence }).catch(error => [
     { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
   ]);
-  const result = verdict({ results, knownRed: scenario.knownRed, live: options.live });
+  const result = verdict({ results, knownRed: scenario.knownRed, options });
   const details = [...new Set(results.map(({ detail }) => detail).filter(Boolean))].join(' · ');
   const summary = result.label + ' (' + result.passes + '/' + results.length + ')';
   report.push('- **' + scenario.id + ' ' + surface + '** — ' + summary + ' — ' + scenario.why + (details ? ' — ' + details : '') + ' · [evidence](' + scenario.id + '-' + surface + '/)');

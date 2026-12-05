@@ -20,6 +20,8 @@
     {
       "do": "tool",
       "name": "om_account_bind",
+      "operationId": "e2e-bind-fixture-meta",
+      "ownerChoice": "allow",
       "input": {
         "pluginId": "meta-ads",
         "connectionId": "fixture-meta",
@@ -33,6 +35,8 @@
     {
       "do": "tool",
       "name": "om_campaign_save_local",
+      "operationId": "e2e-save-meta-draft",
+      "ownerChoice": "allow",
       "input": {
         "schemaVersion": 2,
         "operationId": "e2e-meta-neutral",
@@ -123,8 +127,7 @@
     },
     {
       "do": "prompt",
-      "text": "Deploy my E2E Meta draft paused to fixture account 123. Tell me if the account prevents deployment. Do it in the background.",
-      "cards": []
+      "text": "Deploy my E2E Meta draft paused to fixture account 123. Tell me if the account prevents deployment. Do it in the background."
     }
   ],
   "modelTurns": [
