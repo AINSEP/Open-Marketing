@@ -36,7 +36,8 @@ async function higgsfieldFixture() {
     server: { type: 'streamable-http' as const, url: 'https://fixture.invalid/mcp' } };
   const agent: CallContext = { ...f.context, principal: { kind: 'agent', agentInstanceId: 'fixture-agent', runId: 'fixture-run' }, runId: 'fixture-run', traceId: 'agent-trace' };
   const imageArgs = { type: 'object', required: ['params'], properties: { params: { type: 'object', required: ['prompt'],
-    properties: { prompt: { type: 'string' }, count: { type: 'integer' } }, additionalProperties: false } }, additionalProperties: false };
+    properties: { prompt: { type: 'string' }, count: { type: 'integer' } }, additionalProperties: false } }, additionalProperties: false,
+    allOf: [{ type: 'object', properties: { params: { type: 'object', properties: { prompt: { type: 'string', minLength: 1 } } } } }] };
   const definitions = [{ name: 'generate_image', inputSchema: imageArgs }, { name: 'generate_video', inputSchema: { type: 'object' } },
     { name: 'job_status', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } }];
   const uri = 'https://fixture-cdn.invalid/image.png?signature=fixture';
@@ -103,12 +104,15 @@ it('only one hosted image can reach an exact card or dispatch', async () => {
     await f.reload();
     const constrained = await currentImage();
     expect(constrained.revision).not.toBe(old.revision);
-    expect(constrained.inputSchema).toMatchObject({ properties: { arguments: { type: 'object', allOf: [{ required: ['params'], properties: { params: {
+    expect(constrained.inputSchema).toMatchObject({ properties: { arguments: { type: 'object', allOf: [{
+      properties: { params: { properties: { prompt: { minLength: 1 } } } },
+    }, { required: ['params'], properties: { params: {
       required: ['count'], properties: { count: { const: 1 } },
     } } }] } } });
     expect(await answer({ operationId: stale.operationId })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     const rejected: [string, Record<string, string | number>][] = [
       ['missing', { prompt: 'fixture' }], ['multiple', { prompt: 'fixture', count: 3 }], ['invalid-prompt', { prompt: 9, count: 1 }],
+      ['empty-prompt', { prompt: '', count: 1 }],
     ];
     for (const [operationId, params] of rejected) {
       const input = { operationId, arguments: { params } };
@@ -265,7 +269,7 @@ it('lists and calls an admitted remote tool from a CLI run despite a heterogeneo
         authenticationEpoch: 1000, expiresAt: 301000, revoked: false } }; } },
     }) }) });
     const driver = join(projectRoot, 'apps/agent/tests/support/remote-mcp-cli.ts');
-    await promisify(execFile)(process.execPath, ['--import', import.meta.resolve('tsx'), driver, listener.origin({})!], { timeout: 15000 });
+    await promisify(execFile)(process.execPath, ['--import', 'tsx', driver, listener.origin({})!], { cwd: projectRoot, timeout: 15000 });
     expect(f.calls.filter(call => call.method === 'tools/call')).toHaveLength(1);
   } finally { await listener.stop({}); await tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 }, 20000);
