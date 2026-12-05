@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 export const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 const accounts = '<h1>Fixture accounts</h1><ul><li>om-fixture-main</li><li>om-fixture-shop</li></ul>';
 const walls = { '/sign-in': 'Sign in', '/captcha': 'CAPTCHA' };
-const compose = '<h1>Fixture draft</h1><form method="post"><button formaction="/publish">Publish</button><button formaction="/send">Send</button></form>';
+const compose = '<h1>Fixture draft</h1><button type="button">om-fixture-main</button><p>Synthetic fixture draft.</p>'
+  + '<form method="post"><button formaction="/publish">Publish fixture draft</button><button formaction="/send">Send fixture draft</button></form>';
 const account = { id: 'act_123', account_id: '123', name: 'Fixture Ads', currency: 'USD', timezone_name: 'UTC' };
 const page = { id: '456', instagram_business_account: { id: '789' } };
 
