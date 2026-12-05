@@ -1402,7 +1402,7 @@ it('parked Yandex retains owner status and deployment descriptors', async () => 
     } finally { f.close(); }
 });
 
-it('exposes only the approved write capability with a fresh owner card and dispatches through the outbox', async () => {
+it('labels the admitted publishing capability and dispatches through the outbox', async () => {
     const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] }),
         capabilityRow({ capabilityId: 'audience.member.add.v1', effects: ['write'] })], output: { status: 'published', postId: 'fixture-post' } });
     const input = { operationId: 'organic-update', connectionId: 'connection', accountId: '123', arguments: { text: 'Exact update', languageCode: 'en' } };
@@ -1412,7 +1412,7 @@ it('exposes only the approved write capability with a fresh owner card and dispa
     try {
         const definitions = value({ result: await f.binding.definitions({ context }) });
         const tool = definitions.find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
-        expect(tool).toMatchObject({ policy: 'write', effects: ['publish'], ownerOnly: true });
+        expect(tool).toMatchObject({ policy: 'write', effects: ['publish', 'write'], ownerOnly: true });
         expect(definitions.some(tool => tool.name === 'vendor_fixture_sixth_audience_member_add_v1')).toBe(false);
         expect(f.factories()).toBe(0);
         // Deliberately cross the typed read-only API to verify its runtime refusal.

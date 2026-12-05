@@ -127,7 +127,8 @@ it('reads settings through tools and changes or clears the selection as owner wi
             expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'agent-' + operationId } })).toMatchObject({ ok: false });
             expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { selected, alertFrom } } });
             expect(await tools.card({ context, operationId })).toEqual({ ok: true, value: null });
-            expect(await tools.operation({ context: agent, operationId })).toEqual({ ok: true, value: { status: 'completed', operationId, output: { selected, alertFrom } } });
+            expect(await tools.operation({ context: agent, operationId })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+            expect(await tools.operation({ context, operationId })).toEqual({ ok: true, value: { status: 'completed', operationId, output: { selected, alertFrom } } });
             expect(f.native.prepare('SELECT key,value_json FROM om_owner_settings').all()).toEqual([{ key: 'mail.provider', value_json: JSON.stringify(selected) }, { key: 'mail.alertFrom', value_json: JSON.stringify(alertFrom) }]);
             expect(await tools.dispatch({ context: agent, call: { name: 'om_mail_provider_get', input: {}, operationId: 'read-' + operationId } }))
                 .toMatchObject({ ok: true, value: { status: 'completed', output: { selected, alertFrom } } });
