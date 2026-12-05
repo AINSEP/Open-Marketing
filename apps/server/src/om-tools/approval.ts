@@ -79,7 +79,7 @@ export function createToolApproval(required: {
     }
     async function confirmAndInvoke(input: { context: CallContext; response: ApprovalResponse; approver: ApproverRef; operation: Operation }): Promise<Outcome<void>> {
         const { operation } = input;
-        const latest = await catalog({ context: operation.context });
+        const latest = await catalog({ context: operation.context, name: operation.call.name });
         if (!latest.ok) return latest;
         const definition = latest.value.find(tool => tool.name === operation.call.name);
         if (!definition || fingerprint({ definition }) !== operation.revision) {

@@ -2,6 +2,7 @@ import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import { createOmTools } from '../src/om-tools.js';
 import { expect, it, vi } from 'vitest';
 import { createBrowserService, createMemoryBrowserDriver, createMemoryBrowserSettings } from '@open-marketing/browser';
+import { memoryPostingAccounts } from '@open-marketing/browser/testing';
 import type { CallContext, ToolCall } from '@open-marketing/contracts';
 import { browserToolDefinitions } from '../src/browser-tools.js';
 import type { BrowserToolBinding } from '../src/browser-tools.js';
@@ -34,12 +35,13 @@ it('publishes the local Watch preference through page.fill and requires a bound 
 function fixture(optional: { chooseBackend?: BrowserToolBinding['chooseBackend'] } = {}) {
     const driver = createMemoryBrowserDriver({ pages: {} });
     const settings = createMemoryBrowserSettings({ value: { backendPluginId: 'memory', sites: {}, stopped: false } });
-    const service = createBrowserService({ settings, digest: () => 'digest',
+    const postingAccounts = memoryPostingAccounts();
+    const service = createBrowserService({ settings, postingAccounts, digest: () => 'digest',
         backends: { resolve: async () => ({ ok: true, value: driver }) },
         audit: { record: async () => ({ ok: true, value: undefined }) },
         files: { save: async () => unavailable, localPath: async () => unavailable } });
     const browser: BrowserToolBinding = { service, capabilities: async () => unavailable, ...(optional.chooseBackend ? { chooseBackend: optional.chooseBackend } : {}) };
-    return { settings, browser, driver };
+    return { settings, browser, driver, postingAccounts };
 }
 async function tool(required: { browser: BrowserToolBinding; name: string }) {
     const definitions = await browserToolDefinitions({ context: owner, browser: required.browser });
@@ -50,7 +52,8 @@ async function tool(required: { browser: BrowserToolBinding; name: string }) {
 
 it('lists stop and settings as usable even before a backend is picked', async () => {
     const definitions = await browserToolDefinitions({ context: owner, browser: fixture().browser });
-    expect(definitions.map(definition => definition.name)).toEqual(['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings', 'om_browser_state', 'om_browser_backends_list', 'om_browser_backend_get']);
+    expect(definitions.map(definition => definition.name)).toEqual(['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings', 'om_browser_state', 'om_browser_backends_list', 'om_browser_backend_get', 'om_post_guard']);
+    expect(definitions.find(definition => definition.name === 'om_post_guard')?.unavailableReason).toBeUndefined();
     expect(definitions.find(definition => definition.name === 'om_browser_tabs')?.unavailableReason).toBeTruthy();
     const stop = definitions.find(definition => definition.name === 'om_browser_stop')!;
     const settings = definitions.find(definition => definition.name === 'om_browser_settings')!;
@@ -220,4 +223,51 @@ it('refuses a stale Stop receipt after Resume and accepts a fresh Stop', async (
     expect(await f.tools.dispatch({ context: owner, call: { name: 'om_browser_settings', operationId: 'resume', input: { op: 'resume' } } })).toMatchObject({ ok: true });
     expect(await f.tools.dispatch({ context: owner, call })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     expect(await f.tools.dispatch({ context: owner, call: { ...call, operationId: 'fresh-stop' } })).toMatchObject({ ok: true });
+});
+
+const draft = { origin: 'https://social.example', destination: 'Feed', observedAccount: { handle: 'alice', label: 'Alice' }, content: 'Exact\ntext', media: ['photo.png'] };
+function guardCall({ operationId, input = draft }: { operationId: string; input?: typeof draft & { recheck?: boolean } }): ToolCall {
+    return { name: 'om_post_guard', input, operationId };
+}
+async function answerPost({ tools, operationId, choice }: { tools: ReturnType<typeof createOmTools>; operationId: string; choice: 'allow' | 'cancel' }) {
+    const card = await tools.card({ context: owner, operationId });
+    if (!card.ok || !card.value) throw new Error('Missing approval card');
+    const { cardId, argumentsDigest } = card.value;
+    expect(card.value.allowedChoices).toEqual(['allow', 'cancel']);
+    expect(await tools.answer({ context: owner, approver, response: { cardId, argumentsDigest, operationId, choice } })).toMatchObject({ ok: true });
+}
+
+it('saves on the first approval and rechecks the same draft without another card', async () => {
+    const { tools, postingAccounts, capabilities } = dispatcher();
+    const site = { context: owner, origin: draft.origin };
+    expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'review' }) })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(await tools.card({ context: owner, operationId: 'review' })).toMatchObject({ value: { arguments: {
+        input: draft, review: expect.stringContaining('Is Alice (alice) the right account for social.example?'),
+    } } });
+    expect(await postingAccounts.get(site)).toEqual({ ok: true, value: null });
+    await answerPost({ tools, operationId: 'review', choice: 'allow' });
+    await vi.waitFor(async () => expect(await tools.operation({ context: owner, operationId: 'review' })).toMatchObject({ value: { status: 'completed', output: { status: 'approved' } } }));
+    expect(await postingAccounts.get(site)).toEqual({ ok: true, value: draft.observedAccount });
+    const recheck = { ...draft, recheck: true };
+    expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'recheck', input: recheck }) })).toMatchObject({ value: { output: { status: 'approved' } } });
+    expect(await tools.card({ context: owner, operationId: 'recheck' })).toEqual({ ok: true, value: null });
+    expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'edited', input: { ...recheck, content: 'Edited' } }) })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    const switched = { ...recheck, observedAccount: { handle: 'bob', label: 'Bob' } };
+    expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'switched', input: switched }) })).toMatchObject({ ok: false, error: { message: expect.stringContaining('Switch to Alice') } });
+    expect(capabilities).not.toHaveBeenCalled();
+});
+
+it('raises no card on a mismatch and stops when the owner declines the matching card', async () => {
+    const { tools, postingAccounts } = dispatcher();
+    await postingAccounts.saveFirst({ context: owner, origin: draft.origin, account: draft.observedAccount });
+    const mismatch = guardCall({ operationId: 'wrong', input: { ...draft, observedAccount: { handle: 'bob', label: 'Bob' } } });
+    expect(await tools.dispatch({ context: agent, call: mismatch })).toMatchObject({ ok: false, error: { message: expect.stringContaining('Switch to Alice') } });
+    expect(await tools.card({ context: owner, operationId: 'wrong' })).toEqual({ ok: true, value: null });
+    await tools.dispatch({ context: agent, call: guardCall({ operationId: 'decline' }) });
+    expect(await tools.card({ context: owner, operationId: 'decline' })).toMatchObject({ value: { arguments: {
+        input: draft, review: 'Posting as Alice (alice) · Expected Alice (alice)',
+    } } });
+    await answerPost({ tools, operationId: 'decline', choice: 'cancel' });
+    expect(await tools.operation({ context: owner, operationId: 'decline' })).toMatchObject({ value: { status: 'cancelled' } });
+    expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'recheck', input: { ...draft, recheck: true } }) })).toMatchObject({ ok: false });
 });

@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createBrowserService, createMemoryBrowserDriver, createMemoryBrowserSettings } from '@open-marketing/browser';
+import { memoryPostingAccounts } from '@open-marketing/browser/testing';
 import { browserRefusal, type BrowserDriver, type CallContext, type CredentialCard, type ObserverEvent } from '@open-marketing/contracts';
 import { createCredentialService, createMemoryCredentialAudit, createMemoryCredentialBroker, createMemoryCredentialLock,
     createMemoryCredentialRepo, createMemoryKeyring, createMemoryOAuthClient, createMemorySecretSealer } from '@open-marketing/credentials';
@@ -31,7 +32,7 @@ async function fixture({ missing = false, unsupported = false }: { missing?: boo
         missing ? Promise.resolve(browserRefusal({ reason: 'stale_ref' })) : input.seal({ values: [token] }, options));
     const driver: BrowserDriver = { ...createMemoryBrowserDriver({ pages: {} }), ...(unsupported ? {} : { captureCredential: capture }) };
     const service = createBrowserService({ settings: createMemoryBrowserSettings({ value: { backendPluginId: 'memory', sites: {}, stopped: false } }),
-        backends: { resolve: async () => ok({ value: driver }) }, digest: () => 'digest', audit: { record: async () => ok({ value: undefined }) },
+        backends: { resolve: async () => ok({ value: driver }) }, postingAccounts: memoryPostingAccounts(), digest: () => 'digest', audit: { record: async () => ok({ value: undefined }) },
         files: { save: async () => browserRefusal({ reason: 'unsupported' }), localPath: async () => browserRefusal({ reason: 'unsupported' }) } });
     const events: ObserverEvent[] = [];
     const observer = { observe: (event: ObserverEvent) => { events.push(event); } };

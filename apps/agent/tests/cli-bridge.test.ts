@@ -1,6 +1,7 @@
 /** Written-only Cloud suite: structural HTTP host and real Jini SDK listener, no CLI inference. */
 import { describe, expect, it, vi } from 'vitest';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
+import { postGuardName } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, ToolDescriptor } from '@open-marketing/contracts';
 import { prepareCliBridge } from '../src/runtime/cli-bridge.js';
 import { executeOmTool } from '../src/runtime/om-tools.js';
@@ -107,14 +108,17 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
    expect(JSON.stringify(f.events)).not.toContain('authoritative-OM');
   } finally { await f.close(); }
  });
- it('reports a cancelled approval clearly without a success receipt or an invitation to retry', async () => {
+ it.each([
+  { name: 'business-write', isError: true, message: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' },
+  { name: postGuardName, isError: false, message: '{"status":"declined"}' },
+ ])('reports a cancelled $name approval without a success receipt', async ({ name, isError, message }) => {
   const f = await bridgeFixture({ adapter, pending: true, cancelled: true });
   try {
-   const work = f.invoke({ name: 'business-write', operationId: 'cli-proposed', input: f.card.arguments })
+   const work = f.invoke({ name, operationId: 'cli-proposed', input: f.card.arguments })
     .catch(error => ({ isError: true, content: [{ type: 'text', text: error.message }] }));
    await f.waiting; f.answer.resolve(); const result = await work;
-   expect(result.isError).toBe(true);
-   expect(JSON.stringify(result)).toContain('Open Marketing cancelled this approval request. Do not retry unless the user asks.');
+   expect(result.isError ?? false).toBe(isError);
+   expect(result).toMatchObject({ content: [{ type: 'text', text: message }] });
    expect(JSON.stringify(result)).not.toContain('authoritative-OM');
    expect(f.events).toContainEqual({ kind: 'tool_result', payload: { type: 'confirmation_resolved', cardId: f.card.cardId, operationId: f.card.operationId, status: 'cancelled' } });
   } finally { await f.close(); }

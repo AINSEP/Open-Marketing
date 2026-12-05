@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { afterAll, expect, it, vi } from 'vitest';
-import { browserSettingsSuite } from '@open-marketing/browser/testing';
+import { browserSettingsSuite, postingAccountSuite } from '@open-marketing/browser/testing';
 import type { BrowserDriverDescriptor, CallContext } from '@open-marketing/contracts';
 import type { OmTools } from '../src/om-tools.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { backendValues, bindBrowser, createOwnerBrowserSettings } from '../src/composition/browser.js';
 import { browserToolDefinitions } from '../src/browser-tools.js';
+import { createOwnerPostingAccounts } from '../src/composition/browser-settings.js';
 
 const opened: Database.Database[] = [];
 afterAll(() => { for (const native of opened) native.close(); });
@@ -20,6 +21,7 @@ function ownerSettingsDb() {
 }
 
 browserSettingsSuite({ name: 'om_owner_settings browser settings', create: async () => createOwnerBrowserSettings({ db: ownerSettingsDb() }) });
+postingAccountSuite({ name: 'om_owner_settings posting accounts', create: () => createOwnerPostingAccounts({ db: ownerSettingsDb() }) });
 
 const descriptor: BrowserDriverDescriptor = { id: 'example_browser', label: 'Example', module: 'x/dist/index.mjs', export: 'createBrowserBackend', contract: 1, hostPorts: ['openChannel'],
     settings: { fields: [{ name: 'companionPath', label: 'Companion', kind: 'string', required: true },

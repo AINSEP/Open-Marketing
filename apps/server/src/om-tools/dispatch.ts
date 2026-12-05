@@ -2,6 +2,7 @@ import { campaignActivationName, approvalResponseSchema, approverRefSchema, call
     type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolResult, type ObserverPort, type WatchMessage } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { browserControlPolicy } from '../browser-tools.js';
+import { checkPostGuardReceipt } from '../post-guard-tool.js';
 import { digestArguments, type ConfirmationExchangePort } from '@open-marketing/safety';
 import { addonBoundary } from '@open-marketing/plugins';
 import { localFailure } from '../composition/local-auth.js';
@@ -82,6 +83,8 @@ export function createOmTools(required: Dependencies): OmTools {
             return localFailure({ code: 'unavailable', message: 'Campaign activation is unavailable without an eligible host and verified provider spending cap' });
         if (!definition) return localFailure({ code: 'not_implemented', message: 'Tool is not connected. Search the catalog for available tools.' });
         await releaseRevokedRuns();
+        const receipt = checkPostGuardReceipt({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
+        if (!receipt.ok) return receipt;
         const digest = digestArguments({ arguments: parsed.value });
         if (!digest.ok) return digest;
         const prior = await lookup({ ...input, operationId: parsed.value.operationId });
