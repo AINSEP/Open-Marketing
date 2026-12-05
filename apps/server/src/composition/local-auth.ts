@@ -1,3 +1,4 @@
+import { matchesRoute } from '../inbound/route-match.js';
 /** Local-only owner bootstrap. Persistent credentials are one private file, not a session store. */
 import { constants } from 'node:fs';
 import type * as filesystem from 'node:fs/promises';
@@ -193,7 +194,7 @@ export function createLocalAuth(required: { credentials: LocalCredentials; clock
         },
         bootstrap(input: { request: HttpRequest; origin: string }): HttpResponse {
             if (!sameOrigin({ ...input, cookie: false })) return { status: 403, body: localFailure({ code: 'forbidden', message: 'Bootstrap must use the local server origin' }) };
-            const valid = input.request.method === 'GET' && !used && required.clock.now({}) < expiresAt
+            const valid = matchesRoute({ request: input.request, route: 'GET /bootstrap' }) && !used && required.clock.now({}) < expiresAt
                 && sameToken({ expected: bootstrap, candidate: input.request.query?.token });
             if (!valid) return { status: 401, body: localFailure({ code: 'unauthenticated', message: 'Bootstrap is invalid, expired or already used' }) };
             used = true;

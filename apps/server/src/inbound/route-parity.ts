@@ -1,41 +1,68 @@
+import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handoff.js';
 import { modelProtocols } from '../model-protocols.js';
+
 /** Exact mounted route and input dispositions for the catalog parity gate. */
 type Reason = 'auth-session' | 'streaming-transport' | 'binary-ingress' | 'bytes-download' | 'inbound-callback' | 'secret-once' | 'human-act' | 'public-page' | 'health';
-type Disposition = { kind: 'tool'; name: string } | { kind: 'catalog-transport' } | { kind: 'exempt'; reason: Reason; detail: string };
+type Disposition = { kind: 'tool'; name: string; input: unknown } | { kind: 'catalog-transport' } | { kind: 'exempt'; reason: Reason; detail: string };
 
+// Representative tool arguments after translating path params, query and payload.
 const tools = {
-    'GET /api/status': 'om_status', 'GET /api/studio/snapshot': 'om_studio_snapshot',
-    'GET /api/campaigns': 'om_campaigns_list', 'GET /api/campaigns/:id': 'om_campaigns_get',
-    'GET /api/safety/approvals': 'om_approvals_list', 'GET /api/safety/approvals/:id': 'om_approvals_get',
-    'GET /api/safety/allowance': 'om_allowance_view', 'POST /api/safety/halt': 'om_halt_account',
-    'POST /api/alerts/acknowledge': 'om_alerts_acknowledge', 'POST /api/leads/stage': 'om_leads_set_stage',
-    'GET /api/conversations': 'om_conversations_list', 'POST /api/conversations': 'om_conversations_create',
-    'GET /api/conversations/:id': 'om_conversations_get', 'DELETE /api/conversations/:id': 'om_conversations_delete',
-    'POST /api/conversations/:id/rename': 'om_conversation_rename', 'GET /api/runs/:id/events': 'om_runs_events', 'POST /api/runs/:id/cancel': 'om_runs_cancel',
-    'GET /api/assistant/settings [saved]': 'om_assistant_settings_get', 'GET /api/assistant/settings [refresh=true]': 'om_assistant_settings_get', 'POST /api/assistant/settings': 'om_assistant_settings_set',
-    'GET /api/assistant/cli-launches': 'om_assistant_cli_launches',
-    'GET /api/workspace/language': 'om_workspace_language_get', 'POST /api/workspace/language': 'om_workspace_language_set',
-    'GET /api/dev/events': 'om_dev_events_list', 'GET /api/media': 'om_media_list',
-    'POST /api/media/:id/details': 'om_media_update_details', 'POST /api/media/:id/trash': 'om_media_trash',
-    'POST /api/media/:id/restore': 'om_media_restore', 'POST /api/media/:id/purge': 'om_media_purge',
-    'GET /api/addons/v1/package-files': 'addons_package_files',
-    'POST /api/addons/v1/integrations/plugin-secret [values=null]': 'integrations_plugin_secret_clear',
-    'POST /api/addons/v1/integrations/oauth/client [client=null]': 'integrations_oauth_client_clear',
-    'GET /api/addons/v1/packages': 'addons_list', 'POST /api/addons/v1/install': 'addons_install',
-    'POST /api/addons/v1/set-enabled': 'addons_set_enabled', 'POST /api/addons/v1/uninstall': 'addons_uninstall',
-    'GET /api/addons/v1/chart-providers': 'om_chart_providers_list',
-    'GET /api/addons/v1/provider-settings/mail': 'om_mail_provider_get', 'POST /api/addons/v1/provider-settings/mail': 'om_mail_provider_set',
-    'GET /api/addons/v1/integrations': 'integrations_list', 'POST /api/addons/v1/integrations/disconnect': 'integrations_disconnect',
-    'GET /api/addons/v1/integrations/conversion-settings': 'integrations_conversion_settings_get',
-    'POST /api/addons/v1/integrations/conversion-settings': 'integrations_conversion_settings_set',
-    'GET /api/addons/v1/integrations/plugin-secret': 'integrations_plugin_secret_status',
-    'POST /api/addons/v1/integrations/oauth/start': 'integrations_oauth_start',
-    'GET /api/addons/v1/integrations/oauth/status': 'integrations_oauth_status',
-    'POST /api/browser/stop': 'om_browser_stop', 'POST /api/browser/resume': 'om_browser_settings',
-    'GET /api/browser/state': 'om_browser_state', 'GET /api/browser/backends': 'om_browser_backends_list', 'GET /api/browser/backend': 'om_browser_backend_get',
-    'POST /api/browser/sites': 'om_browser_settings', 'POST /api/browser/backend': 'om_browser_settings',
-    'POST /api/browser/handoff [take_over]': 'om_browser_handoff', 'POST /api/browser/handoff [resume]': 'om_browser_handoff',
-};
+    'GET /api/status': ['om_status', {}],
+    'GET /api/studio/snapshot': ['om_studio_snapshot', {}],
+    'GET /api/campaigns': ['om_campaigns_list', { limit: 25 }],
+    'GET /api/campaigns/:id': ['om_campaigns_get', { id: 'fixture' }],
+    'GET /api/safety/approvals': ['om_approvals_list', { limit: 25 }],
+    'GET /api/safety/approvals/:id': ['om_approvals_get', { id: 'fixture' }],
+    'GET /api/safety/allowance': ['om_allowance_view', {}],
+    'POST /api/safety/halt': ['om_halt_account', { accountId: 'fixture' }],
+    'POST /api/alerts/acknowledge': ['om_alerts_acknowledge', { noticeId: 'fixture' }],
+    'POST /api/leads/stage': ['om_leads_set_stage', { leadId: 'fixture', to: 'qualified', expectedRevision: 1, changeId: 'fixture' }],
+    'GET /api/conversations': ['om_conversations_list', { limit: 10 }],
+    'POST /api/conversations': ['om_conversations_create', {}],
+    'GET /api/conversations/:id': ['om_conversations_get', { id: 'fixture', limit: 5 }],
+    'DELETE /api/conversations/:id': ['om_conversations_delete', { conversationId: 'fixture' }],
+    'POST /api/conversations/:id/rename': ['om_conversation_rename', { conversationId: 'fixture', title: 'Renamed' }],
+    'GET /api/runs/:id/events': ['om_runs_events', { runId: 'fixture', after: 0 }],
+    'POST /api/runs/:id/cancel': ['om_runs_cancel', { runId: 'fixture' }],
+    'GET /api/assistant/settings [saved]': ['om_assistant_settings_get', { refresh: false }],
+    'GET /api/assistant/settings [refresh=true]': ['om_assistant_settings_get', { refresh: true }],
+    'POST /api/assistant/settings': ['om_assistant_settings_set', { mode: 'sandbox', model: 'sandbox', connectionId: null }],
+    'GET /api/assistant/cli-launches': ['om_assistant_cli_launches', {}],
+    'GET /api/workspace/language': ['om_workspace_language_get', {}],
+    'POST /api/workspace/language': ['om_workspace_language_set', { locale: 'en' }],
+    'GET /api/dev/events': ['om_dev_events_list', {}],
+    'GET /api/media': ['om_media_list', {}],
+    'POST /api/media/:id/details': ['om_media_update_details', { assetId: 'fixture', details: { title: 'Fixture', alt: '', caption: '', credit: '' } }],
+    'POST /api/media/:id/trash': ['om_media_trash', { assetId: 'fixture' }],
+    'POST /api/media/:id/restore': ['om_media_restore', { assetId: 'fixture' }],
+    'POST /api/media/:id/purge': ['om_media_purge', { assetId: 'fixture' }],
+    'GET /api/addons/v1/package-files': ['addons_package_files', { kind: 'agent-plugin', id: 'fixture' }],
+    'POST /api/addons/v1/integrations/plugin-secret [values=null]': ['integrations_plugin_secret_clear', { pluginId: 'fixture' }],
+    'POST /api/addons/v1/integrations/oauth/client [client=null]': ['integrations_oauth_client_clear', { pluginId: 'fixture' }],
+    'GET /api/addons/v1/packages': ['addons_list', { limit: 25 }],
+    'POST /api/addons/v1/install': ['addons_install', { upload: { kind: 'files', files: [{ path: 'SKILL.md', base64: 'YQ==' }] } }],
+    'POST /api/addons/v1/set-enabled': ['addons_set_enabled', { kind: 'agent-plugin', id: 'fixture', enabled: true }],
+    'POST /api/addons/v1/uninstall': ['addons_uninstall', { kind: 'agent-plugin', id: 'fixture' }],
+    'GET /api/addons/v1/chart-providers': ['om_chart_providers_list', {}],
+    'GET /api/addons/v1/provider-settings/mail': ['om_mail_provider_get', {}],
+    'POST /api/addons/v1/provider-settings/mail': ['om_mail_provider_set', { selected: null }],
+    'GET /api/addons/v1/integrations': ['integrations_list', { limit: 25 }],
+    'POST /api/addons/v1/integrations/disconnect': ['integrations_disconnect', { connectionId: 'fixture' }],
+    'GET /api/addons/v1/integrations/conversion-settings': ['integrations_conversion_settings_get', { pluginId: 'fixture' }],
+    'POST /api/addons/v1/integrations/conversion-settings': ['integrations_conversion_settings_set', { pluginId: 'fixture', values: {} }],
+    'GET /api/addons/v1/integrations/plugin-secret': ['integrations_plugin_secret_status', { pluginId: 'fixture' }],
+    'POST /api/addons/v1/integrations/oauth/start': ['integrations_oauth_start', { pluginId: 'fixture' }],
+    'GET /api/addons/v1/integrations/oauth/status': ['integrations_oauth_status', { transactionId: 'fixture' }],
+    'POST /api/browser/stop': ['om_browser_stop', {}],
+    'POST /api/browser/resume': ['om_browser_settings', { op: 'resume' }],
+    'GET /api/browser/state': ['om_browser_state', {}],
+    'GET /api/browser/backends': ['om_browser_backends_list', {}],
+    'GET /api/browser/backend': ['om_browser_backend_get', { pluginId: 'fixture' }],
+    'POST /api/browser/sites': ['om_browser_settings', { op: 'set_site', url: 'https://fixture.invalid/', mode: 'remove' }],
+    'POST /api/browser/backend': ['om_browser_settings', { op: 'set_backend', backendPluginId: null }],
+    'POST /api/browser/handoff [take_over]': ['om_browser_handoff', browserHandoffInput({ op: 'take_over', tabId: 'tab' })],
+    'POST /api/browser/handoff [resume]': ['om_browser_handoff', browserHandoffInput({ op: 'resume', tabId: 'tab' })],
+} as const satisfies Record<string, readonly [string, unknown]>;
 const transport = ['GET /api/tools', 'POST /api/tools/call', 'GET /api/tools/describe/:id', 'GET /api/tools/operations/:id',
     'POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/:id/operations/:operationId', 'GET /api/agent/v1/runs/:id/operations/:operationId/card'];
 const exempt = [
@@ -62,7 +89,7 @@ const exempt = [
 ] as const satisfies readonly (readonly [Reason, string, readonly string[]])[];
 
 export const routeDispositions: ReadonlyMap<string, Disposition> = new Map<string, Disposition>([
-    ...Object.entries(tools).map(([route, name]): [string, Disposition] => [route, { kind: 'tool', name }]),
+    ...Object.entries(tools).map(([route, [name, input]]): [string, Disposition] => [route, { kind: 'tool', name, input }]),
     ...transport.map((route): [string, Disposition] => [route, { kind: 'catalog-transport' }]),
     ...exempt.flatMap(([reason, detail, keys]) => keys.map((route): [string, Disposition] => [route, { kind: 'exempt', reason, detail }])),
 ]);
@@ -71,7 +98,7 @@ export const routeDispositions: ReadonlyMap<string, Disposition> = new Map<strin
 export const routeVariants: Readonly<Record<string, readonly string[]>> = {
     'POST /api/addons/v1/integrations/plugin-secret': ['values=object', 'values=null'],
     'POST /api/addons/v1/integrations/oauth/client': ['client=object', 'client=null'],
-    'POST /api/browser/handoff': ['take_over', 'resume'],
+    'POST /api/browser/handoff': browserHandoffBodySchema.shape.op.options,
     'GET /api/assistant/settings': ['saved', 'refresh=true'],
 };
 

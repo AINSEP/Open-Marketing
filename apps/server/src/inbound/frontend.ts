@@ -1,3 +1,4 @@
+import { matchesRoute } from './route-match.js';
 /** Owner-authenticated browser relay. It executes no DOM or business operation itself. */
 import { z } from 'zod';
 import type { SurfaceEmission, SurfaceExchangeStore } from '@jini-ai/core';
@@ -213,10 +214,10 @@ export function createFrontendSessions(required: {
         },
         async handle(input) {
             if (input.context.principal.kind !== 'owner') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Owner frontend authentication required' }) };
-            if (input.request.path === frontendPaths.calls && input.request.method === 'POST') return deliverSurfaceAnswer({ ...input, store: required.surfaceExchanges });
-            if (input.request.path === frontendPaths.stream && input.request.method === 'GET') return attach(input);
+            if (matchesRoute({ request: input.request, route: frontendRouteKeys[0] })) return deliverSurfaceAnswer({ ...input, store: required.surfaceExchanges });
+            if (matchesRoute({ request: input.request, route: frontendRouteKeys[1] })) return attach(input);
             const match = /^\/api\/frontend-sessions\/([^/]+)\/responses$/.exec(input.request.path);
-            if (!match || input.request.method !== 'POST') return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Frontend route unavailable' }) };
+            if (!match || !matchesRoute({ request: input.request, route: frontendRouteKeys[2] }, { path: match[0] })) return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Frontend route unavailable' }) };
             const session = idSchema.safeParse(match[1]);
             return session.success ? answer({ ...input, sessionId: session.data }) : response({ result: localFailure({ code: 'invalid_input', message: 'Invalid frontend session' }) });
         },

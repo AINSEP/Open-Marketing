@@ -29,7 +29,7 @@ export async function stopBrowser({ api, runtime, signal }: BrowserPageProps & {
   return result?.ok === true && result.value.status === 'completed';
 }
 
-function controlTool({ command }: { command: Command }): Omit<ToolCall, 'operationId'> | undefined {
+function controlTool({ command }: { command: Command }): Omit<ToolCall, 'operationId' | 'name'> & { name: 'om_browser_settings' | 'om_browser_handoff' } | undefined {
   switch (command.kind) {
     case 'resume': return { name: 'om_browser_settings', input: { op: 'resume' } };
     case 'handback': return { name: 'om_browser_handoff', input: { op: 'resume', tabId: command.tabId } };

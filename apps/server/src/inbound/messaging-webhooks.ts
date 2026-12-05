@@ -1,3 +1,4 @@
+import { matchesRoute } from './route-match.js';
 /** Vendor-neutral signed callback ingress. Raw identifiers are transient; only suppression is stored. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -76,7 +77,8 @@ async function applyEvents(required: Input & { pluginId: string; connectionId: s
  * @complexity Body<=128KiB, <=100 events; no external writes, second inbox or retries. */
 export async function handleMessagingWebhook(required: Input): Promise<HttpResponse> {
     const match = /^\/hooks\/agent-plugins\/([a-z0-9]+(?:-[a-z0-9]+)*)\/([^/]{1,256})\/([^/]{1,256})$/.exec(required.request.path);
-    if (!match || required.request.method !== 'POST' || !required.webhooks) return failed({ status: 404 });
+    if (!match || !matchesRoute({ request: required.request, route: 'POST /hooks/agent-plugins/:pluginId/:connectionId/:accountId' },
+        { path: match[0] }) || !required.webhooks) return failed({ status: 404 });
     const connection = z.object({ connectionId: idSchema, accountId: idSchema }).safeParse({ connectionId: match[2], accountId: match[3] });
     if (!connection.success || Object.keys(required.request.query ?? {}).length > 0) return failed({ status: 400 });
     if (!required.request.readRawBody) return failed({ status: 400 });
