@@ -1,0 +1,109 @@
+import { z } from 'zod';
+import type { RunLifecycle } from '@jini-ai/daemon';
+import type { CliSession } from '@open-marketing/contracts';
+import type { CliTurnRunner } from './model.js';
+import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
+import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
+
+type Input = Parameters<CliTurnRunner['run']>[0];
+type Evidence = ReturnType<typeof nativeAttemptEvidence>;
+type Failed = (required: { category: string }) => void;
+type Identity = Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>;
+type Attempt = { input: Input; runId: string; resume?: CliSession; lifecycle: RunLifecycle;
+ prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
+ launch(required: { bridge: CliBridge; failed: Failed }): Promise<Identity> };
+type Result = { retry: true } | { retry: false; session?: CliSession };
+const cliFailed = { code: 'unavailable', category: 'cli_failed' } as const;
+
+/** Native tool receipts cannot authorize OM effects, but mark an attempt unsafe to replay. */
+function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed }): void {
+ const { evidence, input, failed } = required;
+ const envelope = z.object({ kind: z.string(), payload: z.unknown() }).safeParse(required.event);
+ if (!envelope.success || envelope.data.kind === 'error') return failed(cliFailed);
+ if (envelope.data.kind === 'end') return evidence.observeEnd(envelope.data);
+ if (envelope.data.kind !== 'agent') return;
+ const data = z.object({ type: z.string() }).passthrough().safeParse(envelope.data.payload);
+ if (!data.success) return failed(cliFailed);
+ if (data.data.type === 'usage') return evidence.observeUsage({ payload: data.data });
+ if (['tool_use', 'tool_result', 'a2ui', 'mcp-ui'].includes(data.data.type)) return evidence.observeTool();
+ if (data.data.type !== 'text_delta' || input.signal.aborted) return;
+ const text = z.object({ delta: z.string().max(65536) }).safeParse(data.data);
+ if (!text.success) return failed(cliFailed);
+ evidence.observeText({ text: text.data.delta });
+ input.onText({ text: text.data.delta });
+}
+
+function attemptControl(required: Attempt) {
+ const { lifecycle, input, runId } = required;
+ const lifetime = new AbortController();
+ const signal = AbortSignal.any([input.signal, lifetime.signal]);
+ const cancel = () => { void lifecycle.cancel({ runId, reason: 'OM run interrupted' }).catch(() => {}); };
+ let failure: { code: 'unavailable'; category: string } | undefined;
+ const failed: Failed = reason => { failure ??= { code: 'unavailable', category: reason.category }; lifetime.abort(); cancel(); };
+ return { signal, cancel, failed, failure: () => failure, close: () => lifetime.abort() };
+}
+
+async function prepareAttemptBridge(required: Attempt, options: { signal: AbortSignal; evidence: Evidence }) {
+ const { input } = required;
+ try {
+  return await required.prepareBridge({ tools: input.tools, signal: options.signal, executeTool: async request => {
+   options.evidence.observeTool();
+   const result = await input.executeTool(request);
+   options.evidence.observeToolResult();
+   return result;
+  } });
+ } catch { throw { code: 'unavailable', category: 'bridge_failed' }; }
+}
+
+async function subscribeAttempt(required: Attempt, options: { evidence: Evidence; failed: Failed }) {
+ let streamError = false;
+ const subscription = await required.lifecycle.stream({ runId: required.runId, onEvent: event => {
+  // Let a failed resume finish and clean up before starting another native process.
+  if (required.resume && event.kind === 'error') { streamError = true; return; }
+  try { nativeEvent({ ...options, event, input: required.input }); }
+  catch { options.failed(cliFailed); }
+ } });
+ if (subscription.kind !== 'ok') throw cliFailed;
+ return { unsubscribe: subscription.unsubscribe, streamError: () => streamError };
+}
+
+/** Each attempt owns a distinct Jini run and bridge. Only a quiet, unconfirmed resume may retry. */
+export async function executeNativeAttempt(required: Attempt): Promise<Result> {
+ const { lifecycle, input, runId } = required;
+ const control = attemptControl(required);
+ const evidence = nativeAttemptEvidence();
+ let bridge: CliBridge | undefined;
+ let subscription: Awaited<ReturnType<typeof subscribeAttempt>> | undefined;
+ if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
+ await lifecycle.start({ contextRef: input.run.runId }, { runId, agentId: input.context.settings.runtimeId });
+ input.signal.addEventListener('abort', control.cancel, { once: true });
+ try {
+  bridge = await prepareAttemptBridge(required, { signal: control.signal, evidence });
+  if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
+  subscription = await subscribeAttempt(required, { evidence, failed: control.failed });
+  const identity = await required.launch({ bridge, failed: control.failed });
+  const terminal = await lifecycle.waitForTerminal({ runId }, { signal: control.signal });
+  if (control.signal.aborted) throw { code: 'unavailable', category: 'timeout' };
+  return settleNativeAttempt({ ...required, ...evidence.read(), ...identity, state: terminal.state, streamError: subscription.streamError() });
+ } catch (error) {
+  await lifecycle.cancel({ runId, reason: 'OM run failed' }).catch(() => {});
+  await lifecycle.finish({ runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false }).catch(() => {});
+  throw control.failure() ?? error;
+ } finally {
+  control.close(); input.signal.removeEventListener('abort', control.cancel); subscription?.unsubscribe();
+  await bridge?.close({});
+ }
+}
+
+function settleNativeAttempt(required: Pick<Attempt, 'input' | 'resume'> & ReturnType<Evidence['read']> & Identity & { state: string; streamError: boolean }): Result {
+ const { resume, sessionRef, snapshot, state, output, activity, streamError, sessionKey, systemDigest, screenDigest } = required;
+ const succeeded = state === 'succeeded' && output && !streamError;
+ const quiet = !activity && !snapshot;
+ if (!succeeded && resume && state !== 'cancelled' && sessionRef !== resume.sessionRef && quiet) return { retry: true };
+ const { usage, cumulativeCostUsdMicros } = nativeUsage({ snapshot, sessionRef, resume });
+ if (usage) required.input.onUsage(usage);
+ if (!succeeded) throw cliFailed;
+ const session = sessionRef ? { sessionRef, sessionKey, systemDigest, screenDigest,
+  ...(cumulativeCostUsdMicros === undefined ? {} : { cumulativeCostUsdMicros }) } : undefined;
+ return { retry: false, session };
+}

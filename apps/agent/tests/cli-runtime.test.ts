@@ -308,18 +308,19 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives scoped im
  Object.assign(f.context, { images });
  try {
   await f.runtime.startRun(f.request); await f.entered;
-  const [directory] = await attachmentFiles.readdir(f.root);
-  const path = join(f.root, directory, '0.png');
+  const cwd = f.launches[0].cwd!;
+  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('.om-chat-'));
+  const path = join(cwd, directory, '0.png');
   expect(directory).toMatch(/^\.om-chat-[a-f0-9]{64}-/);
   expect(await attachmentFiles.readFile(path, 'utf8')).toBe('offline image bytes');
   expect((await attachmentFiles.stat(path)).mode & 0o777).toBe(0o400);
   if (runtimeId === 'codex') expect(f.launches[0].argv).toContain(path);
   await f.emitText({ text: 'Saw supplied image' }); await f.finish();
-  await vi.waitFor(async () => expect(await attachmentFiles.readdir(f.root)).toEqual([]));
+  await vi.waitFor(async () => expect(await attachmentFiles.stat(join(cwd, directory))).rejects.toMatchObject({ code: 'ENOENT' }));
   expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
-for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a relative document path and removes its private copy on Stop', async () => {
+for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a scoped document path and removes its private copy on Stop', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId });
  const marker = 'private document body';
  const documents = [{ name: 'Résumé.csv', bytes: new TextEncoder().encode(marker) }];
@@ -328,25 +329,26 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a relativ
  f.child.stdin.on('data', (chunk: Buffer) => { stdin.push(chunk.toString()); });
  try {
   await f.runtime.startRun(f.request); await f.entered;
-  const [directory] = await attachmentFiles.readdir(f.root);
-  const entries = await attachmentFiles.readdir(join(f.root, directory));
+  const cwd = f.launches[0].cwd!;
+  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('.om-chat-'));
+  const entries = await attachmentFiles.readdir(join(cwd, directory));
   const documentDirectory = entries.find(name => name.startsWith('document-1-'));
   if (!documentDirectory) throw new Error('Expected a private directory for the first document');
   const relative = documentDirectory + '/R_sum_.csv';
-  const path = join(f.root, directory, relative);
+  const path = join(cwd, directory, relative);
   expect(await attachmentFiles.readFile(path, 'utf8')).toBe(marker);
   expect((await attachmentFiles.stat(path)).mode & 0o777).toBe(0o400);
   await vi.waitFor(() => {
    const prompt = runtimeId === 'claude'
     ? (JSON.parse(stdin.join('').split('\n', 1)[0]) as { message: { content: { text: string }[] } }).message.content[0].text
     : stdin.join('') + ' ' + f.launches[0].argv.join(' ');
-   expect(prompt).toContain('1. ' + relative);
+   expect(prompt).toContain('1. ' + path);
    expect(prompt).toContain('{"id":"archive-ref","name":"package.zip"}');
   });
   expect(entries.join(' ')).not.toContain('package.zip');
   expect(JSON.stringify(f.publications)).not.toContain(marker);
   expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: f.request.runId, reason: 'owner' })).toMatchObject({ ok: true });
-  await vi.waitFor(async () => expect(await attachmentFiles.readdir(f.root)).toEqual([]));
+  await vi.waitFor(async () => expect(await attachmentFiles.stat(join(cwd, directory))).rejects.toMatchObject({ code: 'ENOENT' }));
  } finally { await f.close(); }
 });
 it('cleans a partially written image batch and never uses caller paths as filenames', async () => {
@@ -365,7 +367,9 @@ it('removes staged images when bridge setup fails before any CLI launch', async 
  Object.assign(f.context, { images: [{ mimeType: 'image/png', data: 'AAAA' }] });
  try {
   await f.runtime.startRun(f.request); await f.ended;
-  expect(await attachmentFiles.readdir(f.root)).toEqual([]);
+  const [workspace] = await attachmentFiles.readdir(f.root);
+  expect(workspace).toMatch(/^\.om-session-/);
+  expect(await attachmentFiles.readdir(join(f.root, workspace))).toEqual([]);
   expect(f.launches).toEqual([]);
   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'bridge_failed' } });
  } finally { await f.close(); }

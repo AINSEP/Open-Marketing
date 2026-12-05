@@ -12,7 +12,8 @@ import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns } from '../runs.js';
 import type { OwnerRunPort } from '../ports.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliSessionSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import type { AssistantRunRequest, StudioScreen } from '@open-marketing/contracts';
@@ -159,19 +160,20 @@ function validEvent(required: { run: LocalRun; event: RunEvent }): boolean {
     const { run, event } = required;
     return event.runId === run.grant.runId && event.correlationId === run.context.correlationId && event.traceId === run.context.traceId
         && event.operationId === undefined && event.argumentsDigest === undefined
-        && (run.mode === 'sandbox' ? sandboxEvent.safeParse({ kind: event.kind, payload: event.payload }).success : validModelPayload({ event, conversationId: run.grant.conversationId }));
+        && (run.mode === 'sandbox' ? sandboxEvent.safeParse({ kind: event.kind, payload: event.payload }).success : validModelPayload({ event, run }));
 }
 
 const modelEndedPayloadSchema = z.strictObject({ usage: reportedUsageSchema.optional() });
+const cliEndedPayloadSchema = modelEndedPayloadSchema.extend({ cliSession: cliSessionSchema.optional() });
 const modelErrorPayloadSchema = modelEndedPayloadSchema.extend({ code: z.literal('unavailable') });
 
 /** Model display events use the shared payload contracts; tool execution stays in R3. */
-function validModelPayload(required: { event: RunEvent; conversationId: string }): boolean {
+function validModelPayload(required: { event: RunEvent; run: LocalRun }): boolean {
     const { kind, payload } = required.event;
     switch (kind) {
-        case 'agent_plugins': return agentPluginsPayloadSchema.safeParse(payload).data?.conversationId === required.conversationId;
+        case 'agent_plugins': return agentPluginsPayloadSchema.safeParse(payload).data?.conversationId === required.run.grant.conversationId;
         case 'delta': return z.strictObject({ text: z.string().max(65536) }).safeParse(payload).success;
-        case 'ended': return modelEndedPayloadSchema.safeParse(payload).success;
+        case 'ended': return (required.run.mode === 'cli' ? cliEndedPayloadSchema : modelEndedPayloadSchema).safeParse(payload).success;
         case 'error': return cliFailureSchema.safeParse(payload).success || modelErrorPayloadSchema.safeParse(payload).success;
         case 'tool_requested': return toolRequestedPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
         case 'tool_result': return toolResultPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
@@ -386,7 +388,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             const events = run.events.filter(event => event.sequence > input.after).slice(0, 128);
             const terminal = events.at(-1)?.kind;
             const status = events.length && !['ended', 'error', 'cancelled'].includes(terminal ?? '') ? 'running' : run.status;
-            return { ok: true, value: { runId: input.runId, status, events: structuredClone(events) } };
+            return { ok: true, value: { runId: input.runId, status, events: structuredClone(events.map(event => publicAssistantEvent({ event }))) } };
         },
         async cancel(input) {
             const result = ownerRun(input);
