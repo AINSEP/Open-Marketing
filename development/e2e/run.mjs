@@ -91,9 +91,13 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
   const files = paths(isolated);
   const values = { ...dates, fixture: sites.origin };
   const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!options.live, manifests: plugins };
-  const companion = join(ctx.state, 'vendor/ainsep-in-browsers-1.0.0/apps/chrome-native-host');
-  await mkdir(companion, { recursive: true, mode: 0o700 });
-  await copyFile(join(directory, 'fake-services/ainsep.mjs'), join(companion, 'ainsep.mjs'));
+  const discovery = join(ctx.env.HOME, '.local', 'share', 'ainsep');
+  const entry = join(ctx.state, 'ainsep.mjs');
+  await mkdir(discovery, { recursive: true, mode: 0o700 });
+  await copyFile(join(directory, 'fake-services/ainsep.mjs'), entry);
+  await writeFile(join(discovery, 'companion.json'), JSON.stringify({
+    schema: 1, node: process.execPath, entry, version: '0.7.0', bridgeVersion: 14, browsers: ['chrome'],
+  }), { mode: 0o600 });
   await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin,
     scenario: pair.scenario.id, turns: pair.scenario.modelTurns, replay: options.replay, live: ctx.live }), { mode: 0o600 });
   ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb(isolated);
