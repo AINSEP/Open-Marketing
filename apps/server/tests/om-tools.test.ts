@@ -1368,7 +1368,7 @@ it('lists all Playground tools in the MCP catalog consumed by CLI runtimes', asy
         expect(response.body).toMatchObject({ result: { tools: expect.arrayContaining([
             expect.objectContaining({ name: 'search_components' }),
             expect.objectContaining({ name: 'describe_component' }),
-            expect.objectContaining({ name: 'assistant_render_ui', inputSchema: { required: ['components'] } }),
+            expect.objectContaining({ name: 'assistant_render_ui', inputSchema: expect.objectContaining({ required: ['components'] }) }),
         ]) } });
         const rendered = await handleOmRequest({ ...f, grants, request: { method: 'POST', path: '/api/agent/v1/mcp',
             body: { jsonrpc: '2.0', id: 'cli-draw', method: 'tools/call', params: { name: 'assistant_render_ui', arguments: { components: uiComponents } } } } });

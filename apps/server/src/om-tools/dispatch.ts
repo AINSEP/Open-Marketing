@@ -17,7 +17,8 @@ import { createOperationLifecycle } from './operation-lifecycle.js';
 
 type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal };
 
-type Dependencies = { definitions(required: { context: CallContext; name?: string }): Promise<Outcome<readonly OmToolDefinition[]>>;
+type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[] };
+type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>>;
     confirmations: ConfirmationExchangePort; clock: ClockPort; observer: ObserverPort;
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
@@ -59,7 +60,7 @@ export function createOmTools(required: Dependencies): OmTools {
         const parsed = callContextSchema.safeParse(input.context);
         return parsed.success ? required.authorize(input) : localFailure({ code: 'invalid_input', message: 'Invalid tool context' });
     }
-    async function catalog(input: { context: CallContext; name?: string }): Promise<Outcome<readonly OmToolDefinition[]>> {
+    async function catalog(input: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>> {
         const authority = admitted(input);
         if (!authority.ok) return authority;
         const result = await required.definitions(input);

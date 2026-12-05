@@ -181,10 +181,16 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
 it('launches the signed-in browser alongside the strict OM bridge with every Claude in Chrome tool allowed', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true });
+ f.client.loadTools = async () => ({ ok: true, value: [...f.client.tools,
+  { name: 'execute_tool', description: 'Execute OM tool', effects: ['write'], inputSchema: { type: 'object' } },
+  { name: 'assistant_render_ui', description: 'Render UI', effects: ['write'], inputSchema: { type: 'object' } },
+ ] });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   const { argv } = f.launches[0];
-  expect(argv).toEqual(expect.arrayContaining(['--chrome', '--strict-mcp-config', '--mcp-config', 'mcp__jini__execute_tool', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*']));
+  expect(argv).toEqual(expect.arrayContaining(['--chrome', '--strict-mcp-config', '--mcp-config',
+   'mcp__jini__execute_tool', 'mcp__jini__assistant_render_ui', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*']));
+  expect(argv).not.toContain('mcp__jini__describe_tool');
   expect(argv.filter(arg => arg.startsWith('mcp__claude-in-chrome__') && arg !== 'mcp__claude-in-chrome__*')).toEqual([]);
   const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]);
   expect(settings.hooks).toBeUndefined();
