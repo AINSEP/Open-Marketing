@@ -145,7 +145,7 @@ export function composeDesktop(required: { env: NodeJS.ProcessEnv; server: Serve
  if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Set OM_MODE=remote and OM_STUDIO_URL (HTTPS), or absolute OM_NODE_EXECUTABLE, OM_SERVER_ENTRY, OM_STATE_ROOT for local-sandbox", retryable: false } };
  const devServer = devServerUrl.safeParse(optional.studioDevUrl);
  if (optional.studioDevUrl !== undefined && !devServer.success) return { ok: false, error: { code: "invalid_input", message: "OM_STUDIO_DEV_URL must be http://127.0.0.1:<port>/", retryable: false } };
- const host = createElectronHost({ ...required.electron, partition: required.partition }, { devServer: devServer.data });
+ const host = createElectronHost({ ...required.electron, partition: required.partition }, { devServer: devServer.data, localFolders: parsed.data.mode === "local-sandbox" });
  if (parsed.data.mode === "remote") return { ok: true, value: createDesktopApp({ host, ...parsed.data }) };
  const supervisor = createServerSupervisor({ ...required.server, ...parsed.data });
  let closing = false;

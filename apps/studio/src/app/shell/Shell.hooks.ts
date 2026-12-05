@@ -2,6 +2,7 @@ import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
+import { publishAssistantDockState, subscribeToAssistantDockRequests } from "@jini-ai/admin/shell/lib/assistant-dock-bus";
 import { useNativeDialog } from "@jini-ai/ui-kit/react/native";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dispatch, MouseEvent, SetStateAction } from "react";
@@ -60,6 +61,8 @@ export function useShell(required: ShellProps) {
   const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
   const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision });
   const [chatOpen, setChatOpen] = useState(false);
+  useEffect(() => subscribeToAssistantDockRequests({ listener: setChatOpen }), []);
+  useEffect(() => { publishAssistantDockState({ open: chatOpen }); }, [chatOpen]);
   const chatEntry = useChatEntry({ setChatOpen, available: snapshot !== null });
   const sidebar = useSidebar({ ...required, target, chatOpen });
   const headingRef = useRef<HTMLHeadingElement>(null);

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
 import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
@@ -12,6 +11,7 @@ import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../s
 import type { StudioScreen } from "@open-marketing/contracts";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
+import { composerPrompt } from './composer-context.js';
 import { runtimeSettings } from './runtime-selection.js';
 import { retainConversationNavigation, type ConversationNavigation } from './conversation-navigation.js';
 import type { AssistantProvider } from '@open-marketing/contracts';
@@ -62,7 +62,7 @@ export interface ChatSession {
   newConversation(): Promise<void>;
   searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
   renameConversation(required: { conversationId: string; title: string }): Promise<void>;
-  deleteConversation(required: { conversationId: string }): Promise<void>;
+  deleteConversation(required: { conversationId: string }): Promise<boolean>;
   selectRuntime(required: RuntimeSelection, optional?: { ifUnset?: boolean }): Promise<void>;
   secureMessage(required: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>>;
   /** Tell the owner a send did not happen. The message must be non-secret text. */
@@ -633,10 +633,8 @@ export function createChatSession(required: Dependencies): ChatSession {
         throw new Error('Send at most four images per turn. Remove an image and try again.');
       }
       const message = input.history.findLast(item => item.role === 'user');
-      const plugins = z.array(z.string().max(400)).max(100).safeParse(input.context?.pluginInstructions ?? []);
-      if (!plugins.success) throw new Error('Invalid add-on selection.');
-      const prefix = plugins.data.length ? 'Use these enabled add-ons when relevant: ' + plugins.data.join(', ') + '. This selection grants no authority.\n\n' : '';
-      const run = await start({ text: prefix + (message?.content ?? ''), watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal });
+      const text = composerPrompt({ text: message?.content ?? '', context: input.context, folders: message?.folders });
+      const run = await start({ text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal });
       if (!run) {
         if (state.notice === unconfirmedStartNotice) update({ transcriptNotice: state.notice });
         throw new Error(isActive({ status: state.status }) ? 'A reply is still running.' : state.notice);
@@ -739,11 +737,12 @@ export function createChatSession(required: Dependencies): ChatSession {
       await refreshHistory();
     },
     async deleteConversation(input) {
-      if (disposed || isActive({ status: state.status })) return;
+      if (disposed || isActive({ status: state.status })) return false;
       const result = await required.api.deleteConversation?.(input);
       if (!result?.ok) { update({ notice: 'Chat deletion failed. Try again.', secureNotice: 'Chat deletion failed. Try again.' }); throw new Error('Chat deletion failed. Try again.'); }
       if (state.conversationId === input.conversationId) update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', notice: 'Chat deleted.' });
       await refresh();
+      return true;
     },
     async newConversation() {
       if (disposed || isActive({ status: state.status })) return;

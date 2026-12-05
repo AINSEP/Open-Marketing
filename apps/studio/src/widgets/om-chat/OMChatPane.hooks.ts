@@ -7,13 +7,11 @@ import type { ExtEventRendererRegistry } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
-import { chatAttachmentSchema, addonListSchema, parseBoundary, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
-import type { AddonSummary } from '@open-marketing/contracts';
+import { chatAttachmentSchema, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
 import { localizedChatTransport, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
-import { isSafeUiValue } from '../../shared/api/index.js';
 import { useStudioChartProviders } from '../../features/chart-providers/index.js';
 import type { StudioChartHost, ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
@@ -22,6 +20,8 @@ import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
 import type { ChatDisplay } from '../../shared/ui/chat-display.js';
 import { navigationText, skipUnavailableSettings, statusNotice, useDockDialogs, useDockFab, useRefreshAfterKeys, useWatchControls } from './dock-chrome.hooks.js';
+import { useDockAddons } from './dock-addons.hooks.js';
+import { useDockReplyPreferences } from './dock-reply.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
 import { savedMessages, useDockRegistry, type DockDraftEditor, type StudioChatBinding } from './dock-transcript.hooks.js';
 
@@ -36,6 +36,8 @@ export interface OMChatPaneModel {
   readonly busy: boolean;
   readonly pane: ChatPaneProps & Required<Pick<ChatPaneProps, 'transport' | 'composerHandle' | 'initialMessages'>>;
   readonly composerCapabilities: ComposerCapabilityProjection;
+  readonly refreshAddons: () => void;
+  readonly reply: ReturnType<typeof useDockReplyPreferences>;
   readonly panelRef: RefObject<HTMLElement | null>;
   readonly fab: ReturnType<typeof useDockFab>;
   readonly watch: ReturnType<typeof useWatchControls>;
@@ -52,8 +54,6 @@ export interface OMChatPaneModel {
   readonly secureText: string; readonly navigationText: string; readonly modeText: string; readonly statusNotice: string; readonly attachmentNotice: string;
 }
 
-/** Jini's real + menu is its discovery menu; its plusMenuItems slot only draws buttons in the composer row. */
-export const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account' };
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdown', '.json', '.zip'].join(',');
 /** Keep the composer mounted after first use so closing the dock preserves draft and queue state.
@@ -84,8 +84,9 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       quota.images -= Number(attachment.kind === 'image');
     }
   }, [quota]);
+  const renderedMessages = useRef<StudioChatBinding['renderedMessages']['current']>([]);
   const binding: StudioChatBinding = {
-    session: required.session,
+    session: required.session, renderedMessages,
     updateDraftEditor: required.prefill ? setDraftEditor : undefined,
     releaseQueuedAttachments(input) {
       releaseAttachments(input);
@@ -188,7 +189,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     }
     tokenPaste.click(event);
   };
-  const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
+  const { composerCapabilities, refreshAddons } = useDockAddons(required);
+  const reply = useDockReplyPreferences(required);
   const { keys, settings } = useDockDialogs({ open: required.open, panelRef, setupRequest: required.setupRequest });
   useRefreshAfterKeys({ keysOpen: keys.open, session: required.session, sample: required.sample });
   const watch = useWatchControls(required);
@@ -203,16 +205,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (wasOpen.current && !required.open) fab.ref.current?.focus();
     wasOpen.current = required.open;
   }, [required.open]);
-  useEffect(() => {
-    if (!required.api.addons || !required.available) return;
-    const controller = required.runtime.abort();
-    void required.api.addons.list({ query: { limit: 100 }, signal: controller.signal }).then(result => {
-      if (!result.ok || controller.signal.aborted) return;
-      const parsed = parseBoundary({ schema: addonListSchema, input: result.value });
-      if (parsed.ok && isSafeUiValue({ value: parsed.value, maxCharacters: 262144 })) setAddons(parsed.value.items.filter(addon => addon.enabled));
-    });
-    return () => controller.abort();
-  }, [required.api, required.available, required.runtime]);
   const running = ['starting', 'running', 'cancelling'].includes(state.status);
   const busy = state.settingsPending || running;
   const runtime = useOMChatRuntime({ sample: required.sample, state, session: required.session, busy, available: required.available });
@@ -221,7 +213,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (!event.currentTarget.contains(event.target as Node)) return;
     // A modal dialog closes itself on Escape; the key must not close the dock behind it.
-    if ((event.target as Element).closest('dialog')) return;
+    if ((event.target as Element).closest('dialog, [role="dialog"]')) return;
     const historyTrigger = event.currentTarget.querySelector<HTMLButtonElement>('.jini-conv-trigger[aria-expanded="true"]');
     // Jini closes the history menu with its document key handler.
     if (historyTrigger) { historyTrigger.focus(); return; }
@@ -235,15 +227,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     skipUnavailableSettings(event);
     if (!event.defaultPrevented) tokenPaste.keyDown(event);
   }
-  const composerCapabilities = useMemo(() => {
-    const groupLabel = t('Enabled add-ons');
-    const items = addons.map(addon => ({ id: addon.id, label: addon.name, insertText: '', kind: addon.kind, description: addon.description }));
-    const plugins = new Map(items.map(item => [item.id, { item, groupId: 'addons', groupLabel, pluginRefId: item.id }]));
-    return { byItemId: plugins, byPluginRefId: plugins, groups: [
-      { id: 'addons', label: groupLabel, items },
-      { id: 'connections', label: t('Connections'), items: [{ ...connectAccountItem, label: t(connectAccountItem.label) }] },
-    ] };
-  }, [addons, t]);
   const pane = {
     transport, initialMessages: savedMessages({ state, sample: required.sample }),
     initialDraft: draft.text, composerHandle: draft.handle,
@@ -252,13 +235,12 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
     // Typing never waits for CLI discovery or a selection save; the server still checks each send.
     disabled: !required.available || !(runtime.ready || runtime.checking),
-    composerSlots: { discoveryGroups: composerCapabilities.groups },
     ...(required.api.attachments && !required.sample ? {
       uploadAttachments: upload,
       attachmentAccept,
     } : {}),
   } satisfies ChatPaneProps;
-  return { mountPane: required.open || opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities,
+  return { mountPane: required.open || opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     draftEditor: required.prefill && !runtime.ready ? draftEditor : undefined,
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
