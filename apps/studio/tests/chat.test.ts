@@ -247,6 +247,8 @@ it('owns renderer registrations per dock and unregisters them independently', ()
   try {
     const firstRegistry = one.result.current.registry, secondRegistry = two.result.current.registry;
     expect(firstRegistry).not.toBe(secondRegistry); expect(firstRegistry.get({ name: 'om.approval' })).toBeDefined();
+    expect(firstRegistry.slot({ name: 'om.approval', data: { id: 'first-card' } }))
+      .toBe(firstRegistry.slot({ name: 'om.approval', data: { id: 'second-card' } }));
     one.unmount(); expect(firstRegistry.get({ name: 'om.approval' })).toBeUndefined();
     expect(secondRegistry.get({ name: 'om.approval' })).toBeDefined();
     two.unmount(); expect(secondRegistry.get({ name: 'a2ui' })).toBeUndefined();

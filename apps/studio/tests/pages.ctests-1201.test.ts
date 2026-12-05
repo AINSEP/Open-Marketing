@@ -255,6 +255,7 @@ describe('Overview', () => {
     expect(screen.getByText('No campaigns yet')).toBeTruthy();
     expect(screen.getByText('AI images and videos: $7.60 left today')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Change limit' }).getAttribute('href')).toBe('#settings?tab=allowance');
+    expect(screen.getByRole('link', { name: /^Install AINSEP/ }).getAttribute('href')).toBe('#browser');
     expect(screen.queryByText(/recorded campaigns|reservations/i)).toBeNull();
   });
 

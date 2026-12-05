@@ -33,6 +33,16 @@ async function send({ page, text }: { page: Page; text: string }): Promise<void>
   await page.waitForFunction(() => window.watchFixture.started());
 }
 
+it.skipIf(!existsSync(binary))('offers Jini Expand table for wide Markdown in the dock without squeezing words', async () => {
+  await browserJourney({ run: async page => {
+    await send({ page, text: 'Show the fixture table.' });
+    await page.evaluate(() => window.watchFixture.publishReply({ text: '| Impressions | Conversions | Campaign | Description | Destination |\n| --- | --- | --- | --- | --- |\n| 1200 | 14 | Spring rollout | First public announcement | https://example.test/campaigns/spring |' }));
+    const expand = page.getByRole('button', { name: 'Expand table' });
+    await expand.click();
+    await page.getByRole('dialog').getByRole('cell', { name: 'First public announcement' }).waitFor();
+  } });
+}, 30000);
+
 it.skipIf(!existsSync(binary))('stages the real brand form and resumes the exact granted call through Save draft', async () => {
   await browserJourney({ run: async page => {
     await send({ page, text: 'Use short sentences and avoid superlatives.' });

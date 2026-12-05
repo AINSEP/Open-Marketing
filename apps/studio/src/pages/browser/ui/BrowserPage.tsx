@@ -7,15 +7,24 @@ import './browser.css';
 
 /** Owner controls for the assistant's browser: Stop all, take over, site rules and the backend choice. */
 export function BrowserPage(props: BrowserPageProps) {
-  const t = useT();
   const page = useBrowserPage(props);
   return <div className="om-browser">
     <StatusCard page={page} />
     {page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    <AinsepCard />
     {page.ready && <TabsCard page={page} />}
     {page.ready && <SitesCard page={page} />}
     {page.ready && <BackendCard page={page} />}
   </div>;
+}
+
+function AinsepCard() {
+  const t = useT();
+  return <section className="settings-card" aria-labelledby="browser-ainsep">
+    <h2 id="browser-ainsep">AINSEP</h2>
+    <p>{t('Let the assistant use sites you’re already signed in to in your browser.')}</p>
+    <a href="https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome" target="_blank" rel="noreferrer">{t('Install AINSEP')}</a>
+  </section>;
 }
 
 function StatusCard(props: { page: BrowserPageModel }) {

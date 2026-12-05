@@ -51,6 +51,7 @@ function setupSteps({ ad, social, ai, brand, media }: Record<'ad' | 'social' | '
     { complete: ad, label: 'Connect an ad account', href: accountSetup + '&account=ad' },
     { complete: social, label: 'Connect a social account', href: accountSetup + '&account=social' },
     { complete: ai, label: 'Set up AI', hint: 'Sign in or add an API key.', href: '#workspaces?setup=ai' },
+    { complete: false, label: 'Install AINSEP', hint: 'Let the assistant use sites you’re already signed in to in your browser.', href: '#browser' },
     { complete: brand, label: 'Add your brand details', href: '#creative?tab=brand-profile' },
     { complete: media, label: 'Upload your first media', href: mediaLibraryHref },
   ].filter(step => step.complete === false);
