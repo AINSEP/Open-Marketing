@@ -159,7 +159,7 @@ function SampleUsageEvidence() {
 
 function UsageEvidence(required: { data: unknown }) {
   const t = useT();
-  const parsed = assistantUsageSchema.pick({ costBasis: true, complete: true }).safeParse(required.data);
+  const parsed = assistantUsageSchema.pick({ costBasis: true, complete: true, totalCostUsdMicros: true }).safeParse(required.data);
   const keys = usageEvidenceKeys({ data: parsed.success ? parsed.data : undefined });
   return keys ? createElement('small', { className: 'om-usage-evidence' }, [keys.text && t(keys.text), keys.partial && t('Partial total')].filter(Boolean).join(' · ')) : null;
 }
