@@ -67,8 +67,7 @@ it('resolves uploaded capability declarations and entry from the current install
     const f = await fixture({});
     try {
         const addon = value({ result: await f.binding.addons.install({ context, request: { upload: filesUpload({ files: capabilityFiles() }) } }) });
-        expect(await f.binding.agentPluginState({ context, pluginId: addon.id })).toBeNull();
-        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: addon.kind, id: addon.id, enabled: true } }) });
+        expect(addon.enabled).toBe(true);
         let catalogReads = 0;
         const query = f.db.query.bind(f.db);
         f.db.query = async <Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) => {
@@ -206,7 +205,7 @@ it('finds an enabled package by embedded skill metadata and refuses disabled or 
     try {
         const addon = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } }) });
         const dependencies = tools({ addons: f.binding.addons });
-        expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toEqual([]);
+        expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toHaveLength(1);
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: addon.kind, id: addon.id, enabled: true } }) });
         const sources = value({ result: await loadAddonToolSources({ context, dependencies }) });
         expect(sources).toHaveLength(1);
@@ -260,7 +259,7 @@ it('enabled package lookup matches installed name and ID', async () => {
             extensions: { ...manifest.extensions, jini: { displayName: 'Reporting Companion' } } });
         const dependencies = tools({ addons: f.binding.addons });
         const addon = value({ result: await dependencies.addons.install({ context, request: { upload: filesUpload({ files }) } }) });
-        expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toEqual([]);
+        expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toHaveLength(1);
         value({ result: await dependencies.addons.setEnabled({ context, request: { kind: addon.kind, id: addon.id, enabled: true } }) });
         const [source] = value({ result: await loadAddonToolSources({ context, dependencies }) });
         const definitions = [{ ...source, capability: source.name, policy: 'read' as const, parse: vi.fn(), invoke: vi.fn() }];
@@ -427,7 +426,7 @@ it('forwards the kind/options and preserves the catalog receiver across pages', 
     expect(await readAddonCatalog({ context, addons: { list: async () => failure } })).toEqual(failure);
 });
 
-it('lists a disabled package and pages escaped multibyte text without exposing private paths', async () => {
+it('lists the installed package and pages escaped multibyte text without exposing private paths', async () => {
     const f = await fixture({});
     try {
         const content = ('"\\🙂').repeat(15000);
@@ -438,7 +437,7 @@ it('lists a disabled package and pages escaped multibyte text without exposing p
         const deps = { ...tools({ addons: f.binding.addons }), packageFiles: f.binding.addons.packageFiles };
         const identity = { kind: addon.kind, id: addon.id };
         const read = (input: { path?: string; offset?: number }) => invokeAddonManagementTool({ context, dependencies: deps, name: 'addons_package_files', input: { ...identity, ...input } });
-        expect(addon.enabled).toBe(false);
+        expect(addon.enabled).toBe(true);
         expect(await read({})).toMatchObject({ ok: true, value: { files: expect.arrayContaining([{ relativePath: path, sizeBytes: Buffer.byteLength(content), content: null, omitted: null }]) } });
         expect(await read({ path: privatePath })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
         const first = value({ result: await read({ path }) }) as { files: { content: string }[]; nextOffset: number };

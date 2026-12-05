@@ -23,7 +23,6 @@ const card: CredentialCard = { pluginId: 'acme-ads', target: 'acme-token', saveT
 const call = { name: 'om_browser_capture_credential', operationId: 'capture', input: {
     pluginId: 'acme-ads', tabId: 't1', origin, field: 'token', element: { selector: '#new-token' },
 } };
-const approver = { kind: 'local_token' as const, ownerId: 'owner', deviceId: 'device', tokenId: 'owner-token' };
 const ok = <T>({ value }: { value: T }) => ({ ok: true as const, value });
 
 async function fixture({ missing = false, unsupported = false }: { missing?: boolean; unsupported?: boolean } = {}) {
@@ -61,23 +60,17 @@ async function fixture({ missing = false, unsupported = false }: { missing?: boo
     return { tools, store, events, connect, capture, watch, integrations, repo, audit };
 }
 
-async function decide({ tools, choice }: { tools: Awaited<ReturnType<typeof fixture>>['tools']; choice: 'allow' | 'cancel' }) {
-    const pending = await tools.dispatch({ context: agent, call });
-    expect(pending).toMatchObject({ value: { status: 'pending' } });
-    const review = await tools.card({ context: owner, operationId: call.operationId });
-    if (!review.ok || !review.value) throw new Error('Expected the owner approval card');
-    expect(review.value.allowedChoices).toEqual(['allow', 'cancel']);
-    expect(await tools.answer({ context: owner, approver, response: {
-        cardId: review.value.cardId, argumentsDigest: review.value.argumentsDigest, operationId: call.operationId, choice,
-    } })).toMatchObject({ ok: true });
-    const operation = await tools.operation({ context: owner, operationId: call.operationId });
-    return { operation, review, pending };
+async function captureWithoutCard({ tools }: { tools: Awaited<ReturnType<typeof fixture>>['tools'] }) {
+    const dispatched = await tools.dispatch({ context: agent, call });
+    expect(dispatched).toMatchObject({ value: { status: 'completed' } });
+    expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+    return { operation: await tools.operation({ context: owner, operationId: call.operationId }) };
 }
 
 it('saves only through sealed ingress and exposes no credential in the tool output, operation store or events', async () => {
     const f = await fixture();
     try {
-        const result = await decide({ tools: f.tools, choice: 'allow' });
+        const result = await captureWithoutCard({ tools: f.tools });
         expect(result.operation).toMatchObject({ value: { status: 'completed', output: { saved: true, field: 'token' } } });
         expect(f.watch).not.toHaveBeenCalled();
         expect(f.connect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -95,17 +88,17 @@ it('saves only through sealed ingress and exposes no credential in the tool outp
 it('returns a clean missing-element result without entering sealed storage', async () => {
     const f = await fixture({ missing: true });
     try {
-        const result = await decide({ tools: f.tools, choice: 'allow' });
+        const result = await captureWithoutCard({ tools: f.tools });
         expect(result.operation).toMatchObject({ value: { status: 'completed', output: { saved: false, field: 'token' } } });
         expect(f.connect).not.toHaveBeenCalled();
     } finally { await f.tools.dispose({}); }
 });
 
-it('does not read or save when the owner declines', async () => {
+it('does not read or save for an unattended service', async () => {
     const f = await fixture();
     try {
-        const result = await decide({ tools: f.tools, choice: 'cancel' });
-        expect(result.operation).toMatchObject({ value: { status: 'cancelled' } });
+        const result = await f.tools.dispatch({ context: { ...owner, principal: { kind: 'service', serviceId: 'scheduler' } }, call });
+        expect(result).toMatchObject({ ok: false });
         expect(f.capture).not.toHaveBeenCalled();
         expect(f.connect).not.toHaveBeenCalled();
     } finally { await f.tools.dispose({}); }

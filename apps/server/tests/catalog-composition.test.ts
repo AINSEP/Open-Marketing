@@ -202,7 +202,16 @@ describe('shared generation completion', () => {
     for (const authority of ['revoked', 'expired'] as const) it('does not fetch a verified URL again when authority is ' + authority, async () => {
         const f = await fixture();
         try {
-            const unknown = await unknownCreative({ fixture: f, generationId: 'url-authority' });
+            const saved = await unknownCreative({ fixture: f, generationId: 'url-authority' });
+            const { prompt, surface, model, rightsEvidenceId, deadlineAt } = saved.request;
+            const creative = f.services.creative!;
+            const effect = value({ result: await creative.prepareEffect({ context: f.owner, call: { name: 'om_creative_generate', operationId: saved.request.operationId,
+                input: { prompt, surface, model, rightsEvidenceId, deadlineAt } } }) });
+            const card = value({ result: await creative.safety.prepareApproval({ context: f.owner, request: effect }) });
+            value({ result: await f.services.confirmations!.confirm({ context: f.owner, approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture', tokenId: 'fixture-token' },
+                response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+            const unknown = { ...saved, request: { ...saved.request, approvalId: card.cardId } };
+            f.native.prepare('UPDATE creative_generation_request SET status_json=? WHERE generation_id=?').run(JSON.stringify(unknown), unknown.generationId);
             const input = { context: { ...f.owner, principal: { kind: 'service' as const, serviceId: 'fixture-verifier' } }, generationId: unknown.generationId,
                 completion: { asyncOperationId: unknown.asyncOperationId!, providerJobId: 'fixture-job',
                     output: { kind: 'url' as const, sourceUrl: imageUrl, expectedDigest: createHash('sha256').update(imageBytes).digest('hex') } } };
@@ -423,7 +432,7 @@ describe('real feature catalog composition', () => {
             expect(await tools.dispatch({ context: f.owner, call })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('targets.pluginId') } });
             expect(await tools.card({ context: f.owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
             const corrected = { ...call, operationId: 'correct-id', input: { ...campaign, targets: [{ ...target, pluginId: addon.id }] } };
-            expect(await tools.dispatch({ context: f.owner, call: corrected })).toMatchObject({ ok: true, value: { status: 'pending' } });
+            expect(await tools.dispatch({ context: f.owner, call: corrected })).toMatchObject({ ok: true, value: { status: 'completed' } });
         } finally { await tools.dispose({}); await f.close(); }
     });
     it('checks mounted route variants, Studio references and side effects against actual catalog bindings', async () => {

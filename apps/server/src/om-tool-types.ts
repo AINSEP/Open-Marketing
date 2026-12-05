@@ -100,7 +100,7 @@ export function toolNeedsExactApproval({ effects }: { effects: readonly string[]
 }
 
 export function toolSideEffects({ definition }: { definition: OmToolDefinition }): NonNullable<OmToolDefinition['sideEffects']> {
-    if (definition.policy === 'read') return 'none';
+    if (definition.policy === 'read') return definition.sideEffects ?? 'none';
     if (definition.policy === 'generation' || toolNeedsExactApproval(definition)) return 'external';
     return definition.sideEffects ?? 'local-record';
 }

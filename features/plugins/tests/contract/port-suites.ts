@@ -27,16 +27,16 @@ export function AddonRepositorySuite(required: { create: Factory<{ repo: AddonRe
 }
 /** Fixture lifecycle acceptance; server tests share scenarios with composed Jini adapters. */
 export function PluginServiceSuite(required: { create: Factory<{ service: PluginService; context: CallContext; upload: AddonUpload; dispose(): Promise<void> }> }) {
-  it('installs disabled, enables explicitly, replays unchanged, scopes and removes', async () => {
+  it('installs enabled, honors explicit disable, replays unchanged, scopes and removes', async () => {
     const f = await required.create();
     try {
       const installed = await f.service.install({ context: f.context, request: { upload: f.upload } });
-      expect(installed).toMatchObject({ ok: true, value: { enabled: false } });
+      expect(installed).toMatchObject({ ok: true, value: { enabled: true } });
       if (!installed.ok) throw new Error('Expected installation');
-      const request = { kind: installed.value.kind, id: installed.value.id, enabled: true };
-      const enabled = await f.service.setEnabled({ context: f.context, request });
-      expect(enabled).toMatchObject({ ok: true, value: { enabled: true } });
-      expect(await f.service.install({ context: f.context, request: { upload: f.upload } })).toEqual(enabled);
+      const request = { kind: installed.value.kind, id: installed.value.id, enabled: false };
+      const disabled = await f.service.setEnabled({ context: f.context, request });
+      expect(disabled).toMatchObject({ ok: true, value: { enabled: false } });
+      expect(await f.service.install({ context: f.context, request: { upload: f.upload } })).toEqual(disabled);
       expect(await f.service.setEnabled({ context: { ...f.context, scope: { ...f.context.scope, ownerId: 'other' } }, request })).toMatchObject({ ok: false });
       expect(await f.service.uninstall({ context: f.context, request: { kind: request.kind, id: request.id } })).toMatchObject({ ok: true, value: { removed: true } });
       expect(await f.service.list({ context: f.context, query: { limit: 100 } })).toEqual({ ok: true, value: { items: [], cursor: null } });

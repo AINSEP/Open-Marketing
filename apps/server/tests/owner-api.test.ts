@@ -835,7 +835,7 @@ it('serves the same Developer buffer over Settings HTTP and the generic tool CLI
     } finally { await tools.dispose({}); await fixture.close(); }
 });
 
-it('stages a large ZIP, confines it to the accepting turn, and installs once after approval', async () => {
+it('stages a large ZIP, confines it to the accepting turn, and installs once without a card', async () => {
     const f = await documentFixture();
     const zip = zipSync({ 'SKILL.md': strToU8('---\n{"name":"zip-fixture","description":"Fixture install"}\n---\nValid skill'), 'notes.txt': new Uint8Array(70000) }, { level: 0 });
     const install = vi.fn(async () => ({ ok: true as const, value: { id: 'zip-fixture', kind: 'skill' as const,
@@ -861,12 +861,8 @@ it('stages a large ZIP, confines it to the accepting turn, and installs once aft
         const agent: CallContext = { ...f.context, runId: run.runId, principal: { kind: 'agent', agentInstanceId: 'agent', runId: run.runId } };
         const call = { name: 'addons_install', operationId: 'install', input: { upload: { kind: 'attachmentRef', ref: { id: ref.path, name: ref.name } } } };
         expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'renamed', input: { upload: { ...call.input.upload, ref: { id: ref.path, name: 'renamed.zip' } } } } })).toMatchObject({ ok: false, error: { code: 'expired' } });
-        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
-        expect(install).not.toHaveBeenCalled();
-        const card = value({ result: await tools.card({ context: f.context, operationId: call.operationId }) })!;
-        expect(card.arguments).toMatchObject({ tool: call.name, input: call.input });
-        await tools.answer({ context: f.context, approver: f.services.approver!, response: { cardId: card.cardId, operationId: card.operationId,
-            argumentsDigest: card.argumentsDigest, choice: 'allow' } });
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'completed' } });
+        expect(await tools.card({ context: f.context, operationId: call.operationId })).toEqual({ ok: true, value: null });
         expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false } } });
         expect(install).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: { kind: undefined, upload: { kind: 'zip', base64: Buffer.from(zip).toString('base64') } } }), expect.anything());
     } finally { await tools.dispose({}); await f.close(); }

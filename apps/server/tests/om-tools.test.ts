@@ -94,7 +94,7 @@ function fixture(required: { watch?: Parameters<typeof createOmTools>[0]['watch'
         replace() { revision = '2'; }, remove() { enabled = false; }, definition };
 }
 
-it('bind refuses before a card and rechecks a revoked discovery', async () => {
+it('bind rejects missing discovery or an absent account without a card', async () => {
     const f = fixture({});
     const discovery = vi.fn(async () => ({ ok: true as const, value: { accounts: [], hasMore: false } }));
     let enabled = false;
@@ -110,19 +110,9 @@ it('bind refuses before a card and rechecks a revoked discovery', async () => {
     expect(await f.tools.operation({ context: owner, operationId: blocked.operationId })).toMatchObject({ ok: true, value: { status: 'failed' } });
     expect(await f.tools.card({ context: owner, operationId: blocked.operationId })).toEqual({ ok: true, value: null });
     enabled = true;
-    expect(await f.tools.dispatch({ context: owner, call })).toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
-    expect(discovery).not.toHaveBeenCalled();
-    enabled = false;
-    expect((await f.answer()).status).toBe(200);
-    expect(await f.tools.operation({ context: owner, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'failed' } });
-    expect(discovery).not.toHaveBeenCalled();
-    enabled = true;
     const missing = { ...call, operationId: 'missing-account' };
-    expect(await f.tools.dispatch({ context: owner, call: missing })).toMatchObject({ ok: true, value: { status: 'pending' } });
-    const card = value({ result: await f.tools.card({ context: owner, operationId: missing.operationId }) })!;
-    expect(await f.tools.answer({ context: owner, approver: f.services.approver!, response: {
-        cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
-    } })).toMatchObject({ ok: true });
+    expect(await f.tools.dispatch({ context: owner, call: missing })).toMatchObject({ ok: false });
+    expect(await f.tools.card({ context: owner, operationId: missing.operationId })).toEqual({ ok: true, value: null });
     expect(await f.tools.operation({ context: owner, operationId: missing.operationId })).toMatchObject({ ok: true, value: {
         status: 'failed', error: { message: 'Account was not returned by plugin discovery' },
     } });
@@ -271,11 +261,12 @@ function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').
     const request = { sourceUrl, operationId: 'import', expectedDigest: createHash('sha256').update(bytes).digest('hex'), provenance };
     const call = (input: { name: string; input: ToolCall['input']; operationId?: string; context?: CallContext }) => tools.dispatch({ context: input.context ?? agent,
         call: { name: input.name, input: input.input, operationId: input.operationId ?? input.name } });
-    /** Reuse the existing exact-card continuation; assert the service result after owner approval. */
+    /** Return the operation, answering a card only for effects that require one. */
     async function approve(input: { name: string; input: ToolCall['input']; context?: CallContext; operationId?: string; choice?: 'allow' | 'cancel' }) {
-        expect(await call(input)).toMatchObject({ value: { status: 'pending' } });
+        await call(input);
         const operationId = input.operationId ?? input.name;
-        const card = value({ result: await tools.card({ context: owner, operationId }) })!;
+        const card = value({ result: await tools.card({ context: owner, operationId }) });
+        if (!card) return value({ result: await tools.operation({ context: owner, operationId }) });
         expect(card.arguments).toEqual({ tool: input.name, input: input.input });
         await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: input.choice ?? 'allow' } });
         return value({ result: await tools.operation({ context: owner, operationId }) });
@@ -335,7 +326,7 @@ it('returns the saved selection when the runtime inventory exceeds the tool rece
     } finally { await f.close(); }
 });
 
-it('returns scoped conversation navigation after approval and preserves the standalone create receipt', async () => {
+it('returns scoped conversation navigation without a card and preserves the standalone create receipt', async () => {
     const f = at1Fixture();
     try {
         const name = 'om_conversations_open';
@@ -346,7 +337,7 @@ it('returns scoped conversation navigation after approval and preserves the stan
         const output = { navigation: { kind: 'open-conversation', conversationId } };
         expect(created).toMatchObject({ status: 'completed', output: { conversationId, title: 'New chat', ...output } });
         expect(await f.approve({ name, input: { conversationId } })).toMatchObject({ status: 'completed', output });
-        expect(await f.approve({ name, input: { conversationId }, operationId: 'cancel-open', choice: 'cancel' })).toMatchObject({ status: 'cancelled' });
+        expect(await f.tools.card({ context: owner, operationId: name })).toEqual({ ok: true, value: null });
         expect(await f.approve({ name, input: { conversationId: 'missing' }, operationId: 'missing-open' })).toMatchObject({ error: { code: 'forbidden' } });
         const standalone = await f.approve({ name: 'om_conversations_create', input: {}, operationId: 'standalone-create', context: owner });
         expect(standalone).toMatchObject({ status: 'completed', output: { title: 'New chat' } });
@@ -354,7 +345,7 @@ it('returns scoped conversation navigation after approval and preserves the stan
     } finally { await f.close(); }
 });
 
-it('routes all ten AT1 capabilities through existing service results and one write card', async () => {
+it('routes all ten AT1 capabilities through their existing service results', async () => {
     const f = at1Fixture(); const cancelRun = vi.fn(async ({ runId }: { runId: string }) => ({ ok: true as const, value: { runId, status: 'cancelled' as const } }));
     f.services.runs = { async start() { throw new Error('Recursive run creation'); }, cancel: cancelRun,
         async events({ runId }) { return { ok: true, value: { runId, status: 'completed', events: [] } }; } };
@@ -385,8 +376,8 @@ it('routes all ten AT1 capabilities through existing service results and one wri
         expect(cancelRun).toHaveBeenCalledExactlyOnceWith({ context: owner, runId: 'owned-run' });
         expect(await f.approve({ name: 'om_runs_cancel', input: { runId: 'other' } })).toMatchObject({ status: 'completed', output: { runId: 'other', status: 'cancelled' } });
         expect(cancelRun).toHaveBeenCalledTimes(2);
-        expect(cancelRun).toHaveBeenCalledWith({ context: { ...agent, principal: owner.principal }, runId: 'other' });
-        expect(await f.call({ name: 'om_media_import', operationId: 'import-replay', input: { request: f.request } })).toMatchObject({ value: { status: 'pending' } });
+        expect(cancelRun).toHaveBeenCalledWith({ context: agent, runId: 'other' });
+        expect(await f.call({ name: 'om_media_import', operationId: 'import-replay', input: { request: f.request } })).toMatchObject({ value: { status: 'completed' } });
     } finally { await f.close(); }
 });
 
@@ -1092,7 +1083,7 @@ it('records a proven zero-handoff denial and keeps an unverified refusal unknown
     } finally { await f.tools.dispose({}); }
 });
 
-it('one exact owner continuation sets the allowance and records local halt without claiming a remote stop', async () => {
+it('owner sets the allowance and records local halt without a card without claiming a remote stop', async () => {
     const f = fixture({});
     const definitions = value({ result: await buildOmToolDefinitions({ context: owner, services: f.services }) });
     const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
@@ -1103,11 +1094,9 @@ it('one exact owner continuation sets the allowance and records local halt witho
             { name: 'om_halt_account', operationId: 'halt', input: { accountId: 'account' } },
         ];
         for (const call of calls) {
-            value({ result: await tools.dispatch({ context: agent, call }) });
-            const card = value({ result: await tools.card({ context: agent, operationId: call.operationId }) })!;
-            expect(card.allowedChoices).toEqual(['allow', 'cancel']);
-            value({ result: await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
-            expect(value({ result: await tools.operation({ context: agent, operationId: call.operationId }) }).status).toBe('completed');
+            expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'agent-' + call.operationId } })).toMatchObject({ ok: false });
+            expect(await tools.dispatch({ context: owner, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
         }
         expect(value({ result: await f.services.safety.getGenerationAllowance({ context: owner }) }).amount.minorUnits).toBe(1500);
         expect(value({ result: await f.services.safety.getHalt({ context: owner, accountId: 'account' }) })).toMatchObject({ remoteStatus: 'pending' });
@@ -1195,8 +1184,7 @@ it('binds contact writes to the public service and requests an exact destructive
         for (const email of ['one@example.test', 'two@example.test']) {
             const call = { name: 'om_contacts_upsert', operationId: email, input: { identifiers: [{ kind: 'email', raw: email }] } };
             value({ result: await tools.dispatch({ context: agent, call }) });
-            const card = value({ result: await tools.card({ context: agent, operationId: call.operationId }) })!;
-            value({ result: await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+            expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
             const operation = value({ result: await tools.operation({ context: agent, operationId: call.operationId }) });
             expect(operation.status).toBe('completed');
             if (operation.status !== 'completed') throw new Error('Expected completed contact write');
@@ -1379,12 +1367,10 @@ it('discovers charts and describes published Zod 3 props as plain JSON through t
     expect(describe).toMatchObject({ ok: true, value: { output: { propsSchema: { type: 'object', required: expect.arrayContaining(['data', 'categoryKey', 'valueKey']) } } } });
     expect(f.delivered).toEqual([]); await f.tools.dispose({});
 });
-it('renders only after the one owner approval and returns the real browser acknowledgement', async () => {
+it('renders without a card and returns the real browser acknowledgement', async () => {
     const f = await uiFixture(); const call = { name: 'render', input: { components: uiComponents }, operationId: 'surface-operation' };
-    expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-    expect(f.delivered).toEqual([]);
-    const card = value({ result: await f.tools.card({ context: owner, operationId: call.operationId }) })!;
-    expect(await f.tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toEqual({ ok: true, value: undefined });
+    expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
     expect(await f.tools.operation({ context: agent, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'rendered', runId: 'run' } } });
     await f.tools.dispatch({ context: agent, call }); expect(f.delivered).toHaveLength(1); await f.tools.dispose({});
 });
@@ -1851,7 +1837,7 @@ it('reports frontend disconnect persistence errors through endRun and disposal',
     } finally { await f.tools.dispose({}); }
 });
 
-it('routes OAuth HTTP and assistant starts through one write card and keeps callback secrets outside tools', async () => {
+it('routes OAuth HTTP and assistant starts without a write card and keeps callback secrets outside tools', async () => {
     const f = fixture({}); const addons = addonFixture(); const starts: CallContext[] = [];
     const challenge = { transactionId: 'sign-in', authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=fixture-state', expiresAt: 301000 };
     addons.integrations.startOAuth = async input => { starts.push(input.context); return { ok: true, value: challenge }; };
@@ -1873,13 +1859,10 @@ it('routes OAuth HTTP and assistant starts through one write card and keeps call
         const integrations = addons.integrations as Integrations;
         const response = await handleIntegrationRequest({ context: owner, integrations, services: { tools }, request: { method: 'POST', path: routes.integrationOAuthStart.path,
             headers: { 'idempotency-key': 'http-start' }, body: { pluginId: 'google-ads' } } });
-        expect(response).toMatchObject({ status: 200, body: { value: { status: 'pending', operationId: 'http-start' } } });
-        expect(starts).toEqual([]);
+        expect(response).toMatchObject({ status: 200, body: { value: { status: 'completed', output: challenge } } });
         for (const [context, operationId] of [[owner, 'http-start'], [agent, 'assistant-start']] as const) {
-            value({ result: await tools.dispatch({ context, call: { name: start.name, input: { pluginId: 'google-ads' }, operationId } }) });
-            const card = value({ result: await tools.card({ context, operationId }) })!;
-            value({ result: await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
-            expect(value({ result: await tools.operation({ context, operationId }) })).toMatchObject({ status: 'completed', output: challenge });
+            expect(await tools.dispatch({ context, call: { name: start.name, input: { pluginId: 'google-ads' }, operationId } })).toMatchObject({ ok: true, value: { status: 'completed', output: challenge } });
+            expect(await tools.card({ context: owner, operationId })).toEqual({ ok: true, value: null });
         }
         expect(starts).toHaveLength(2);
         expect(starts[1]).toMatchObject({ principal: owner.principal, runId: agent.runId, scope: agent.scope });
@@ -1908,7 +1891,7 @@ it('direct conversations/settings bindings keep scope, pagination, output valida
     } finally { await f.tools.dispose({}); }
 });
 
-it('agent lead changes require an exact card every time and reject retained broad grants', async () => {
+it('agent lead changes apply immediately without a card', async () => {
     const f = fixture({});
     const leads = createLeadsService({ repo: createMemoryLeadsRepo({}), clock: f.clock, ids: f.ids });
     const lead = value({ result: await leads.capture({ context: owner, subjectId: 'lead-subject', source: { kind: 'manual', ref: 'agent-stage' },
@@ -1917,22 +1900,16 @@ it('agent lead changes require an exact card every time and reject retained broa
         definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, leads } }) });
     try {
         const call = { name: 'om_leads_set_stage', operationId: 'lead-change-1', input: { leadId: lead.leadId, to: 'qualified', expectedRevision: 1, changeId: 'lead-change-1' } };
-        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-        const card = value({ result: await tools.card({ context: owner, operationId: call.operationId }) });
-        if (!card) throw new Error('Expected lead stage card');
-        expect(card.allowedChoices).not.toContain('always_allow');
-        expect(card.allowedChoices).not.toContain('allow_chat');
-        const response = { cardId: card.cardId, operationId: call.operationId, argumentsDigest: card.argumentsDigest, choice: 'always_allow' as const };
-        expect(await tools.answer({ context: owner, approver: f.services.approver!, response })).toMatchObject({ ok: false });
-        value({ result: await tools.answer({ context: owner, approver: f.services.approver!, response: { ...response, choice: 'allow' } }) });
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
         expect(await leads.get({ context: owner, leadId: lead.leadId })).toMatchObject({ ok: true, value: { stage: 'qualified', revision: 2 } });
         expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'lead-change-2', input: { ...call.input, to: 'won', expectedRevision: 2, changeId: 'lead-change-2' } } }))
-            .toMatchObject({ ok: true, value: { status: 'pending' } });
-        expect(await leads.get({ context: owner, leadId: lead.leadId })).toMatchObject({ ok: true, value: { stage: 'qualified', revision: 2 } });
+            .toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await leads.get({ context: owner, leadId: lead.leadId })).toMatchObject({ ok: true, value: { stage: 'won', revision: 3 } });
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
-it('shares owner-only measurement grant cards across the HTTP/CLI/assistant dispatcher and persists only Allow', async () => {
+it('persists an explicit owner measurement grant without a card', async () => {
     const f = fixture({}); const native = new Database(':memory:');
     const presented = vi.spyOn(f.services.confirmations, 'present');
     for (const migration of ['0001_measure', '0005_measurement_grants'])
@@ -1948,27 +1925,19 @@ it('shares owner-only measurement grant cards across the HTTP/CLI/assistant disp
         const names = ['om_measure_grants_list', 'om_measure_grant', 'om_measure_revoke_grant'];
         expect(definitions.filter(tool => names.includes(tool.name)).map(tool => tool.name)).toEqual(names);
         for (const name of names.slice(1)) expect(definitions.find(tool => tool.name === name)!.ownerOnly).toBe(true);
-        for (const choice of ['cancel', 'allow'] as const) {
-            const operationId = 'grant-' + choice;
-            const response = await handleOwnerRequest({ context: owner, services: f.services, request: { method: 'POST', path: '/api/tools/call',
-                body: { name: 'om_measure_grant', input, operationId } } });
-            expect(response).toMatchObject({ status: 200, body: { ok: true, value: { status: 'pending', operationId, cardId: expect.any(String) } } });
-            expect(native.prepare('SELECT * FROM measure_grant').all()).toHaveLength(0);
-            const card = value({ result: await tools.card({ context: owner, operationId }) })!;
-            expect(card.allowedChoices).toEqual(['allow', 'cancel']);
-            expect(presented.mock.calls.at(-1)![0].request).not.toHaveProperty('operationScope');
-            const answer = { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice };
-            expect(await tools.answer({ context: owner, approver: f.services.approver!, response: { ...answer, choice: 'always_allow' } })).toMatchObject({ ok: false });
-            value({ result: await tools.answer({ context: owner, approver: f.services.approver!, response: answer }) });
-            expect(native.prepare('SELECT * FROM measure_grant').all()).toHaveLength(choice === 'allow' ? 1 : 0);
-        }
+        const operationId = 'grant-owner';
+        const response = await handleOwnerRequest({ context: owner, services: f.services, request: { method: 'POST', path: '/api/tools/call',
+            body: { name: 'om_measure_grant', input, operationId } } });
+        expect(response).toMatchObject({ status: 200, body: { ok: true, value: { status: 'completed' } } });
+        expect(presented).not.toHaveBeenCalled();
+        expect(native.prepare('SELECT * FROM measure_grant').all()).toHaveLength(1);
         const audit = native.prepare('SELECT context_json FROM measure_egress_audit').all();
         expect(audit).toEqual([{ context_json: JSON.stringify(owner) }]);
     } finally { await tools.dispose({}); await f.tools.dispose({}); native.close(); }
 });
 
 
-it('exposes conversion settings reads and requires a fresh exact owner card for every assistant replacement', async () => {
+it('exposes conversion settings reads and saves replacements without a card', async () => {
     const f = fixture({}); const addons = addonFixture(); const writes: CallContext[] = [];
     const status = { pluginId: 'fixture-conversions', declaration: null, values: null };
     addons.integrations.conversionSettings = async () => ({ ok: true, value: status });
@@ -1982,12 +1951,8 @@ it('exposes conversion settings reads and requires a fresh exact owner card for 
         expect(await tools.dispatch({ context: agent, call: { name: 'integrations_conversion_settings_get', operationId: 'conversion-read', input: { pluginId: status.pluginId } } })).toMatchObject({ ok: true, value: { status: 'completed', output: status } });
         for (const operationId of ['conversion-save-one', 'conversion-save-two']) {
             const call = { name: 'integrations_conversion_settings_set', operationId, input: { pluginId: status.pluginId, values: {} } };
-            expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
-            const card = value({ result: await tools.card({ context: owner, operationId }) })!;
-            expect(card.allowedChoices).toEqual(['allow', 'cancel']);
-            expect(await tools.answer({ context: owner, approver: f.services.approver!, response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'always_allow' } })).toMatchObject({ ok: false });
-            expect(writes).toHaveLength(operationId.endsWith('one') ? 0 : 1);
-            expect(await tools.answer({ context: owner, approver: f.services.approver!, response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+            expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'completed' } });
+            expect(await tools.card({ context: owner, operationId })).toEqual({ ok: true, value: null });
         }
         expect(writes).toEqual([expect.objectContaining(owner), expect.objectContaining(owner)]);
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
@@ -2002,13 +1967,13 @@ async function cliMcpCall(required: { fixture: Pick<ReturnType<typeof fixture>, 
  const rpc = z.object({ result: z.object({ content: z.array(z.object({ text: z.string() })) }) }).parse(response.body);
  return JSON.parse(rpc.result.content[0].text) as Outcome<ToolResult>;
 }
-it('CLI reads use admitted tools and writes use the existing exact OM card, with no second approval channel', async () => {
+it('CLI reads use admitted tools and publishing uses the existing exact OM card, with no second approval channel', async () => {
  const f = fixture({});
  try {
   f.definition.policy = 'read'; f.definition.effects = ['read'];
   expect(await cliMcpCall({ fixture: f, call: f.call })).toMatchObject({ ok: true, value: { status: 'completed', output: { saved: 7 } } });
   expect(await f.tools.card({ context: owner, operationId: f.call.operationId })).toEqual({ ok: true, value: null });
-  f.definition.policy = 'write'; f.definition.effects = ['write'];
+  f.definition.policy = 'write'; f.definition.effects = ['publish'];
   const write = { ...f.call, operationId: 'cli-write', input: { value: 9 } };
   expect(await cliMcpCall({ fixture: f, call: write })).toMatchObject({ ok: true, value: { status: 'pending' } });
   expect(f.effects).toEqual([{ value: 7 }]);

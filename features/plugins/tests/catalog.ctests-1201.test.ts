@@ -45,8 +45,6 @@ describe('plugin service catalog', () => {
         const request = { id, kind };
         const list = () => service.list({ context, query: { limit: 10, kind } });
         success({ result: await service.install({ context, request: { upload: skillUpload } }) });
-        expect(success({ result: await list() }).items).toMatchObject([{ id, revision, enabled: false }]);
-        success({ result: await service.setEnabled({ context, request: { ...request, enabled: true } }) });
         expect(success({ result: await list() }).items).toMatchObject([{ id, revision, enabled: true }]);
         success({ result: await service.setEnabled({ context, request: { ...request, enabled: false } }) });
         expect(success({ result: await list() }).items).toMatchObject([{ id, revision, enabled: false }]);
@@ -190,10 +188,8 @@ describe('owner tool catalog', () => {
         await rm(root, { recursive: true, force: true });
     }, 10000);
 
-    it('exposes a package to search only after it is enabled', async () => {
+    it('exposes an enabled-by-default package to search after install', async () => {
         const { id } = await installFixture({ id: 'ctests-enable-visibility' });
-        expect(await search({ query: id })).toEqual([]);
-        await setEnabled({ id, enabled: true });
         expect(await search({ query: id })).toMatchObject([{ description: expect.stringContaining(id) }]);
     });
 
@@ -230,6 +226,7 @@ describe('owner tool catalog', () => {
 
     it('preserves admission on a disabled package without exposing its tool', async () => {
         const { id } = await installFixture({ id: 'ctests-admitted-disabled', admitted: true });
+        await setEnabled({ id, enabled: false });
         expect(await packages()).toContainEqual(expect.objectContaining({ id, admitted: true, enabled: false }));
         expect(await search({ query: id })).toEqual([]);
     });

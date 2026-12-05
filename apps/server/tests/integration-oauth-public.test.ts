@@ -72,7 +72,7 @@ it('redacts registration failure and refuses scope expansion on callback', async
 });
 
 /** Full hosted path: actual Jini OAuth + fake MCP + one OM card + canonical guarded Media. */
-it('signs in, approves one image, polls its job and imports its URL into Media', async () => {
+it('signs in, runs the fixture image tool, polls its job and imports its URL into Media', async () => {
   const f = publicFixture(); const request = { pluginId: 'public-plugin', returnUri: 'http://localhost:3100/callback' };
   const challenge = value(await f.oauth.begin({ context, request }));
   const secret = value(await f.oauth.complete({ callback: { transactionId: challenge.transactionId,
@@ -109,9 +109,8 @@ it('signs in, approves one image, polls its job and imports its URL into Media',
   const remote = value(await sessions.definitions({ context }));
   const generate = remote.find(tool => tool.name.endsWith('_generate_image'))!;
   const call = { name: generate.name, operationId: 'generate', input: { operationId: 'generate', arguments: {} } };
-  expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-  expect(wire).not.toContain('tools/call');
-  await approveImageCall({ tools, operationId: 'generate' });
+  expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+  expect(await tools.card({ context, operationId: 'generate' })).toEqual({ ok: true, value: null });
   expect(await tools.operation({ context, operationId: 'generate' })).toMatchObject({ ok: true, value: { status: 'completed' } });
   expect(value(await media.list({ context, query: { limit: 5 } })).items).toHaveLength(0);
   const status = remote.find(tool => tool.name.endsWith('_job_status'))!;
@@ -120,8 +119,8 @@ it('signs in, approves one image, polls its job and imports its URL into Media',
   const finished = z.object({ url: z.url(), status: z.literal('completed') }).parse(JSON.parse(content.content[0].text));
   const provenance = { operationId: 'import', source: finished.url, prompt: 'Fixture image', model: 'fixture', seed: null, cost: null, vendorTerms: null,
     rights: { evidenceId: 'fixture-rights', license: 'owned', permittedUses: ['advertising'] } };
-  expect(await tools.dispatch({ context, call: { name: 'media_import_from_url', operationId: 'import', input: { url: finished.url, operationId: 'import', provenance } } })).toMatchObject({ ok: true, value: { status: 'pending' } });
-  await approveImageCall({ tools, operationId: 'import' });
+  expect(await tools.dispatch({ context, call: { name: 'media_import_from_url', operationId: 'import', input: { url: finished.url, operationId: 'import', provenance } } })).toMatchObject({ ok: true, value: { status: 'completed' } });
+  expect(await tools.card({ context, operationId: 'import' })).toEqual({ ok: true, value: null });
   expect(await tools.operation({ context, operationId: 'import' })).toMatchObject({ ok: true, value: { status: 'completed', output: { media: { id: expect.any(String) } } } });
   expect(value(await media.list({ context, query: { limit: 5 } })).items).toHaveLength(1);
   expect(wire.filter(method => method === 'tools/call')).toHaveLength(2);
@@ -134,8 +133,3 @@ function imageMcpResult(required: { method: string; name?: string; url: string }
   return { content: [{ type: 'text', text: JSON.stringify(required.name === 'generate_image' ? { jobId: 'provider-job', status: 'pending' } : { status: 'completed', url: required.url }) }] };
 }
 async function unusedImageJob(): Promise<never> { throw new Error('Not used by federation'); }
-async function approveImageCall(required: { tools: ReturnType<typeof createOmTools>; operationId: string }): Promise<void> {
-  const card = value(await required.tools.card({ context, operationId: required.operationId }))!;
-  value(await required.tools.answer({ context, approver: { kind: 'local_token', ownerId: 'owner', deviceId: 'device', tokenId: 'token' },
-    response: { cardId: card.cardId, operationId: required.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }));
-}

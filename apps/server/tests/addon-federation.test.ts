@@ -59,7 +59,7 @@ async function higgsfieldFixture() {
     integrations: { list, access }, jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: unusedJob },
     async pluginState() {
       const projected = projectHostManifest({ manifest, overlay: { ...overlay, toolArgumentConstraints: controls.constraint ? overlay.toolArgumentConstraints : undefined,
-        toolEffects: controls.fixtureWrite ? { ...overlay.toolEffects, generate_image: ['write'] } : overlay.toolEffects } });
+        toolEffects: controls.fixtureWrite ? { ...overlay.toolEffects, generate_image: ['publish'] } : overlay.toolEffects } });
       const { extensions } = projected as { extensions: Record<string, Record<string, unknown>> };
       return { ...await admittedFixtureState(), metadata: extensions['io.github.ainsep.openmarketing'] };
     } });
@@ -86,7 +86,7 @@ it('only one hosted image can reach an exact card or dispatch', async () => {
     expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: false, error: { code: 'not_implemented', message: expect.stringContaining('verified financial quote') } });
     expect(await image.invoke({ context: f.context, input: call.input })).toMatchObject({ ok: false });
 
-    // Exercise exact review independently of the real financial gate using a fixture-only write policy.
+    // Exercise exact review independently of the real financial gate using a fixture-only publish policy.
     f.controls.fixtureWrite = true;
     f.controls.constraint = false;
     await f.reload();
@@ -338,7 +338,7 @@ it('unadmitted vendor MCP refuses discovery and tools/call without any network o
   await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
 });
 
-it('discovered MCP tools use the ONE dispatcher card and ignore remote read-only hints', async () => {
+it('discovered MCP tools keep their catalog effect and ignore remote read-only hints', async () => {
   const f = federationFixture();
   let claims = 0;
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, pluginState: admittedFixtureState, observer: { observe() {} },
@@ -352,11 +352,9 @@ it('discovered MCP tools use the ONE dispatcher card and ignore remote read-only
   const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'mcp-card-' + ++sequence } });
   const tools = createOmTools({ definitions: input => sessions.definitions(input), confirmations, clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }) });
   const call = { name: definitions[0].name, operationId: 'mcp-tool-operation', input: { operationId: 'mcp-tool-operation', arguments: { query: 'fixture' } } };
-  expect(await tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-  expect(f.calls.map(item => item.method)).not.toContain('tools/call');
-  const card = value({ result: await tools.card({ context: f.context, operationId: call.operationId }) })!;
-  expect(await tools.answer({ context: f.context, approver: { kind: 'local_token', ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: call.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
-  expect(await tools.operation({ context: f.context, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed',
+  expect(await tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(await tools.card({ context: f.context, operationId: call.operationId })).toEqual({ ok: true, value: null });
+    expect(await tools.operation({ context: f.context, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed',
     output: { status: 'succeeded', content: [{ type: 'text', text: 'fixture-result' }] } } });
   expect(f.calls.filter(item => item.method === 'tools/call')).toHaveLength(1); expect(claims).toBe(1);
   expect(JSON.stringify(await tools.operation({ context: f.context, operationId: call.operationId }))).not.toContain('fixture-private-token');
@@ -365,7 +363,7 @@ it('discovered MCP tools use the ONE dispatcher card and ignore remote read-only
   tools.dispose({});
 });
 
-it.each(['failed', 'unknown'] as const)('keeps observed MCP %s outcomes distinct after card allow and never resends', async status => {
+it.each(['failed', 'unknown'] as const)('keeps observed MCP %s outcomes distinct without a write card and never resends', async status => {
   const f = federationFixture(); f.setOutcome({ status });
   let claims = 0; let sequence = 0;
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, pluginState: admittedFixtureState, observer: { observe() {} },
@@ -378,9 +376,8 @@ it.each(['failed', 'unknown'] as const)('keeps observed MCP %s outcomes distinct
     confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'outcome-card-' + ++sequence } }) });
   const call = { name: definitions[0].name, operationId: 'observed-outcome', input: { operationId: 'observed-outcome', arguments: { query: 'fixture' } } };
   try {
-    value({ result: await tools.dispatch({ context: f.context, call }) });
-    const card = value({ result: await tools.card({ context: f.context, operationId: call.operationId }) })!;
-    value({ result: await tools.answer({ context: f.context, approver: { kind: 'local_token', ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: call.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+    await tools.dispatch({ context: f.context, call });
+    expect(await tools.card({ context: f.context, operationId: call.operationId })).toEqual({ ok: true, value: null });
     const operation = value({ result: await tools.operation({ context: f.context, operationId: call.operationId }) });
     if (status === 'unknown') expect(operation).toMatchObject({ status: 'unknown', error: { retryable: false } });
     else expect(operation).toMatchObject({ status: 'completed', output: { status: 'failed' } });
@@ -435,9 +432,8 @@ it('isolates unreachable MCP discovery, caches its failure until reload, and sti
     const healthy = definitions.find(tool => !tool.unavailableReason)!;
     const call = { name: healthy.name, operationId: 'healthy-operation', input: { operationId: 'healthy-operation', arguments: { query: 'fixture' } } };
     expect(await tools.list({ context: f.context, limit: 100 })).toMatchObject({ ok: true });
-    expect(await tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-    const card = value({ result: await tools.card({ context: f.context, operationId: call.operationId }) })!;
-    expect(await tools.answer({ context: f.context, approver: { kind: 'local_token', ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: call.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+    expect(await tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    expect(await tools.card({ context: f.context, operationId: call.operationId })).toEqual({ ok: true, value: null });
     expect(await tools.operation({ context: f.context, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed' } });
     expect(failures).toBe(1);
     await sessions.reload({ context: f.context, connection: broken });

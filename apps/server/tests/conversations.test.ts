@@ -563,6 +563,8 @@ it('durable CLI acceptance stores the exact selection and restrictions in settin
   const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id=?').get(receipt.runId) as { settings_json: string };
   expect(JSON.parse(row.settings_json)).toMatchObject({ settings: selection, cliLaunch: { permissionMode: 'bypass', nativeToolAccess: true } });
   value({ result: await f.conversations.setSettings({ context, settings: { ...selection, fullCliAccess: false } }) });
+  const agentContext: CallContext = { ...context, runId: 'agent-run', principal: { kind: 'agent', agentInstanceId: 'local-agent', runId: 'agent-run' } };
+  expect(await f.conversations.setSettings({ context: agentContext, settings: { ...selection, fullCliAccess: true } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
   value({ result: await f.conversations.setSettings({ context, settings: selection }) });
   expect(value({ result: await f.conversations.runConfiguration({ context }) }).cliLaunch).toMatchObject({
    permissionMode: 'restricted', nativeToolAccess: false, cliParity: false, nativeCapabilities: { shell: false, fileWrite: false }, settingSources: [],
@@ -589,7 +591,7 @@ it('defaults the owner’s browser on, freezes it at acceptance and keeps an opt
   value({ result: await f.conversations.setSettings({ context, settings: selection }) });
   const next = value({ result: await f.conversations.runConfiguration({ context }) });
   expect(next.cliLaunch?.nativeBrowserExtension).toBe(false);
-  expect(next.cliLaunch?.allowedTools).not.toContain('mcp__claude-in-chrome__*');
+  expect(next.cliLaunch?.allowedTools ?? []).not.toContain('mcp__claude-in-chrome__*');
   value({ result: await f.conversations.setSettings({ context, settings: { ...selection, nativeBrowserExtensions: { claude: true } } }) });
   expect(value({ result: await f.conversations.runConfiguration({ context }) }).cliLaunch?.nativeBrowserExtension).toBe(true);
  } finally { f.close(); }

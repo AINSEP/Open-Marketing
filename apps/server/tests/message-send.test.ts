@@ -93,7 +93,7 @@ async function fixture(required: { consent?: boolean; mode?: 'production' | 'rea
 it('shows recipient, exact message and USD maximum on an owner-only Allow/Cancel card', async () => {
     const f = await fixture();
     try {
-        expect(f.definition).toMatchObject({ ownerOnly: true, policy: 'write', effects: ['write'], revision: '1' });
+        expect(f.definition).toMatchObject({ ownerOnly: true, policy: 'write', effects: ['send'], revision: '1' });
         const card = await f.card();
         expect(card.allowedChoices).toEqual(['allow', 'cancel']);
         expect(card.arguments).toEqual({ tool: 'om_message_send', input: request });
