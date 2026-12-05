@@ -344,7 +344,8 @@ it('renames the active conversation through Jini’s title callback despite stal
     const title = screen.getByRole('textbox', { name: 'Rename chat' });
     fireEvent.change(title, { target: { value: 'My requested title' } });
     fireEvent.keyDown(title, { key: 'Enter' });
-    expect(await screen.findByText(renamed.title)).toBeDefined();
+    // Owner rule: the header title is cut at 20 characters.
+    expect(await screen.findByText('Accepted normalized…')).toBeDefined();
     expect(host.props.api.renameConversation).toHaveBeenCalledExactlyOnceWith({ conversationId: saved.conversationId, title: 'My requested title' });
     expect(host.props.session.getSnapshot().conversations.find(row => row.conversationId === saved.conversationId)?.title).toBe(renamed.title);
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
