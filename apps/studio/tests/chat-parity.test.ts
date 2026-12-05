@@ -737,9 +737,11 @@ it('Jini normalization cannot turn a selected server-model path into a different
   expect(writes).toEqual([]); expect(host.props.session.getSnapshot().settings?.settings.mode).toBe('model');
  } finally { host.dispose(); }
 });
-it('does not auto-select a technically unavailable CLI when Jini normalizes an empty selection', async () => {
+it.each(['unavailable', 'explicit opt-out'] as const)('does not auto-select a full-access-only CLI with %s', async blocked => {
  const host = testStudio(); const config = cliStatus(); const writes: unknown[] = [];
- config.runtimes = config.runtimes!.filter(item => item.fullAccessOnly);
+ config.runtimes = config.runtimes!.filter(item => item.fullAccessOnly)
+   .map(item => ({ ...item, available: blocked !== 'unavailable' }));
+ if (blocked === 'explicit opt-out') config.settings = { ...config.settings, fullCliAccess: false };
  host.props.api.settings = async () => ({ ok: true, value: config });
  host.props.api.setSettings = async input => { writes.push(input.settings); return { ok: true, value: { ...config, settings: input.settings } }; };
  try {
