@@ -68,7 +68,7 @@
   box-shadow:var(--jini-overlay-shadow); z-index:var(--jini-z-dropdown, 40);
 }
 .om-jini-chat .jini-conv-menu { position:absolute; inset-block-start:100%; inset-inline-end:var(--jini-space-2); width:min(360px,calc(100% - 16px)); max-height:calc(100dvh - 160px);
-  background:linear-gradient(var(--jini-panel-bg),var(--jini-panel-bg)),var(--jini-bg); box-shadow:var(--jini-overlay-shadow,none),0 8px 24px rgb(0 0 0 / .18); z-index:var(--jini-z-modal,50); }
+  background:linear-gradient(var(--jini-panel-bg),var(--jini-panel-bg)),var(--jini-bg); box-shadow:var(--jini-overlay-shadow,none),var(--jini-shadow-lg); z-index:var(--jini-z-modal,50); }
 .om-jini-chat .jini-conv-item-pin { min-width:0; min-height:0; color:var(--jini-muted); }
 .om-jini-chat .jini-conv-item-pin--pinned { color:var(--jini-accent-strong); }
 .om-jini-chat :is(.jini-conv-item-pin,.jini-conv-item-rename,.jini-conv-item-delete):hover { background:var(--jini-surface); color:var(--jini-text); }
@@ -185,11 +185,11 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-unavailable-draft { margin:var(--jini-space-2) var(--jini-space-3) }
 
 /* Remove when Jini 0.7.6 dock.css lands: Jini's ConfirmDialog ships no CSS, so the native <dialog> rendered unstyled. */
-.confirm-dialog { width:min(26rem,calc(100% - var(--jini-space-6))); max-height:calc(100% - var(--jini-space-6)); margin:auto; padding:var(--jini-space-6); color:var(--jini-panel-text,var(--jini-text)); background:var(--jini-panel-bg); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg); box-shadow:var(--jini-overlay-shadow,none),0 12px 32px rgb(0 0 0 / .2); }
+.confirm-dialog { width:min(26rem,calc(100% - var(--jini-space-6))); max-height:calc(100% - var(--jini-space-6)); margin:auto; padding:var(--jini-space-6); color:var(--jini-panel-text,var(--jini-text)); background:var(--jini-panel-bg); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg); box-shadow:var(--jini-overlay-shadow,none),var(--jini-shadow-lg); }
 .confirm-dialog[open] { display:flex; flex-direction:column; gap:var(--jini-space-4); }
 .confirm-dialog::backdrop { background:var(--jini-overlay-bg); }
 .confirm-dialog h2 { margin:0; font-size:var(--jini-font-size-lg,1.125rem); }
 .confirm-dialog-body { margin:0; color:var(--jini-muted); line-height:1.5; overflow-wrap:anywhere; }
 .confirm-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--jini-space-3); }
-.confirm-dialog .btn-danger { color:var(--jini-danger-contrast,#fff); background:var(--jini-danger); border-color:var(--jini-danger); }
+.confirm-dialog .btn-danger { color:var(--jini-danger-contrast,var(--jini-surface)); background:var(--jini-danger); border-color:var(--jini-danger); }
 .confirm-dialog .btn-danger:hover:enabled { filter:brightness(.92); background:var(--jini-danger); }
