@@ -1,7 +1,7 @@
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { formatUsageCost, type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
+import { type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, useT as useChatT, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
-import { useI18n, useT } from '@jini-ai/ui';
+import { useT } from '@jini-ai/ui';
 import { AgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard';
 import { hasAgentFailureNotice, useAgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard.hooks';
 import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/shell/components/AssistantDock/agent-failure';
@@ -13,6 +13,7 @@ import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
+import { usageEvidenceKeys } from './usage-evidence.rules.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 
 export interface StudioChatBinding {
@@ -157,17 +158,8 @@ function SampleUsageEvidence() {
 }
 
 function UsageEvidence(required: { data: unknown }) {
- const { t, locale } = useI18n();
- const parsed = assistantUsageSchema.pick({ costBasis: true, complete: true, totalCostUsdMicros: true }).safeParse(required.data);
- const data = parsed.success ? parsed.data : undefined;
- const text = data?.costBasis === 'reported' ? 'Cost reported by the CLI' : data?.costBasis === 'unavailable' ? 'Cost unknown' : 'Estimated cost / incomplete usage; totals include reported amounts only.';
- const total = data?.totalCostUsdMicros === undefined ? '' : t('total {amount}', { amount: usageCost({ locale, micros: data.totalCostUsdMicros }) });
- const partial = data?.costBasis !== 'estimated' && data?.complete === false ? t('Partial total') : '';
- return createElement('small', { className: 'om-usage-evidence' }, [t(text), total, partial].filter(Boolean).join(' · '));
-}
-
-function usageCost(required: { locale: string; micros: string }): string {
- const amount = Number(required.micros) / 1e6;
- if (required.locale === 'en') return formatUsageCost({ costUsd: amount });
- return new Intl.NumberFormat(required.locale, { style: 'currency', currency: 'USD', roundingMode: 'ceil' }).format(amount);
+  const t = useT();
+  const parsed = assistantUsageSchema.pick({ costBasis: true, complete: true }).safeParse(required.data);
+  const keys = usageEvidenceKeys({ data: parsed.success ? parsed.data : undefined });
+  return keys ? createElement('small', { className: 'om-usage-evidence' }, [keys.text && t(keys.text), keys.partial && t('Partial total')].filter(Boolean).join(' · ')) : null;
 }

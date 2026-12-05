@@ -441,7 +441,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 .settings-card[data-page=addons-packages] { background:transparent; border:0; padding:0; box-shadow:none }
 .settings-card .package-list { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--jini-space-2); width:100%; min-width:0; border:0; margin:var(--jini-space-4) 0; padding:0 }
 .settings-card .package-row {
-  display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3);
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"glyph detail connect" "glyph detail actions" "expanded expanded expanded"; align-items:center; gap:var(--jini-space-3);
   width:100%; min-width:0; max-width:100%;
   padding:calc(var(--jini-space-3) + var(--jini-space-1) / 4) var(--jini-space-4);
   border:var(--jini-border-width) solid var(--jini-panel-border);
@@ -450,10 +450,14 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 }
 .package-glyph { display:grid; place-items:center; flex-shrink:0; width:calc(var(--jini-space-7) + var(--jini-space-1) / 2); height:calc(var(--jini-space-7) + var(--jini-space-1) / 2); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-sm); color:var(--jini-text-muted); background:var(--jini-bg-subtle) }
 .package-row[data-enabled=true] .package-glyph { color:var(--jini-accent-strong); border-color:var(--jini-accent-strong) }
-.package-detail { flex:1 1 calc(var(--jini-space-8) * 4); min-width:0 }
+.package-detail { grid-area:detail; min-width:0 }
+.package-glyph { grid-area:glyph }
+.package-connect { grid-area:connect; justify-self:end; align-self:start }
+.package-expanded { grid-area:expanded }
+.package-name .integration-status { margin-left:var(--jini-space-2); vertical-align:middle }
 .package-status { min-width:calc(var(--jini-space-8) * 2); text-align:right; font-size:var(--jini-font-size-2xs); font-weight:var(--jini-font-weight-semibold); color:var(--jini-text-muted) }
 .package-status[data-enabled=true] { color:var(--jini-text) }
-.package-actions { display:flex; flex-wrap:wrap; max-width:100%; align-items:center; gap:var(--jini-space-3); margin-left:auto; padding-left:var(--jini-space-3); border-left:var(--jini-border-width) solid var(--jini-panel-border) }
+.package-actions { display:flex; flex-wrap:wrap; max-width:100%; align-items:center; gap:var(--jini-space-3); grid-area:actions; justify-self:end }
 .settings-card .package-actions button { margin:0; box-shadow:none }
 .settings-card .package-icon { display:grid; place-items:center; min-height:var(--jini-space-7); width:var(--jini-space-7); padding:0; border:0; background:transparent; color:var(--jini-text-muted) }
 .settings-card .package-switch { position:relative; flex-shrink:0; width:calc(var(--jini-space-8) - var(--jini-space-1) / 2); height:calc(var(--jini-space-5) + var(--jini-space-1) / 2); min-height:0; padding:0; border:var(--jini-border-width) solid var(--jini-border-strong); border-radius:var(--jini-radius-pill); background:var(--jini-border-strong) }
@@ -466,9 +470,6 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 [data-page=addons-integrations] fieldset legend { padding-inline:var(--jini-space-2); font-weight:var(--jini-font-weight-semibold) }
 @media(max-width:650px) {
   .brand-profile fieldset { grid-template-columns:minmax(0,1fr) }
-  .settings-card .package-row { flex-wrap:wrap; gap:var(--jini-space-3) }
-  .package-detail { flex-basis:calc(var(--jini-space-8) * 4) }
-  .package-actions { margin-left:auto }
 }
 @media(min-width:901px) {
   .shell[data-rail=true] { grid-template-columns:var(--jini-sidebar-rail-width) minmax(0,1fr) var(--jini-dock-width,0px) }

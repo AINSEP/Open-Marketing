@@ -277,6 +277,26 @@ it('reads credential status only for the requested connection panel after list, 
   expect(oauthStatus).toHaveBeenCalledTimes(1);
   expect(oauthStatus).toHaveBeenCalledWith(expect.objectContaining({ query: { pluginId: 'sample-key-service' } }));
 });
+it('lays the add-on card out with the status next to the version and Connect at the top right', async () => {
+  const host = testRuntime();
+  const api = createSampleStudioApi({ runtime: host.runtime });
+  const list = api.addons!.list;
+  api.addons!.list = async input => {
+    const result = await list(input);
+    return result.ok ? { ok: true, value: { ...result.value, items: result.value.items.map(item => ({ ...item, hasCredentialCards: item.kind === 'agent-plugin' })) } } : result;
+  };
+  render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
+  const connect = await screen.findByRole('button', { name: 'Connect Sample key service' });
+  const card = connect.closest('li')!;
+  const title = card.querySelector('.package-name')!;
+  expect(title.querySelector('.integration-status')).not.toBeNull();
+  expect(connect.closest('.package-actions')).toBeNull();
+  expect(connect.closest('.package-connect')).not.toBeNull();
+  const actions = card.querySelector('.package-actions')!;
+  expect(within(actions as HTMLElement).getByRole('switch', { name: 'Enable Sample key service' })).toBeDefined();
+  expect(within(actions as HTMLElement).getByRole('button', { name: /Inspect package files/ })).toBeDefined();
+  expect(actions.querySelector('.integration-status')).toBeNull();
+});
 it('rejects malformed wire values and never retries a failed write', async () => {
   const host = testRuntime(); let calls = 0;
   const api = createHttpStudioApi({ runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} }, fetch: async () => { calls++; return Response.json({ ok: true, value: { plaintext: 'tainted' } }); } });
