@@ -180,9 +180,6 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-keys-content button[type="submit"] { justify-self: start }
 .om-keys-status { display: flex; flex-wrap: wrap; gap: var(--jini-space-2); margin: 0 0 var(--jini-space-2); color: var(--jini-muted) }
 
-/* The draft stays editable while the runtime picker and disabled Send remain in the dock. */
-.om-jini-chat[data-draft-editor="true"] .jini-composer-input { display:none }
-.om-unavailable-draft { margin:var(--jini-space-2) var(--jini-space-3) }
 
 /* Remove when Jini 0.7.6 dock.css lands: Jini's ConfirmDialog ships no CSS, so the native <dialog> rendered unstyled. */
 .confirm-dialog { width:min(26rem,calc(100% - var(--jini-space-6))); max-height:calc(100% - var(--jini-space-6)); margin:auto; padding:var(--jini-space-6); color:var(--jini-panel-text,var(--jini-text)); background:var(--jini-panel-bg); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg); box-shadow:var(--jini-overlay-shadow,none),var(--jini-shadow-lg); }

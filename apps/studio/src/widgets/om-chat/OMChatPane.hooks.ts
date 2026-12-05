@@ -23,7 +23,7 @@ import { navigationText, skipUnavailableSettings, statusNotice, useDockDialogs, 
 import { useDockAddons } from './dock-addons.hooks.js';
 import { useDockReplyPreferences } from './dock-reply.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
-import { savedMessages, useDockRegistry, type DockDraftEditor, type StudioChatBinding } from './dock-transcript.hooks.js';
+import { savedMessages, useDockRegistry, type StudioChatBinding } from './dock-transcript.hooks.js';
 
 export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
 export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number }
@@ -31,7 +31,6 @@ export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?
 export interface OMChatPaneModel {
   readonly mountPane: boolean;
   readonly binding: StudioChatBinding;
-  readonly draftEditor?: DockDraftEditor;
   readonly state: ChatState;
   readonly busy: boolean;
   readonly pane: ChatPaneProps & Required<Pick<ChatPaneProps, 'transport' | 'composerHandle' | 'initialMessages'>>;
@@ -78,7 +77,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   useLayoutEffect(() => required.session.bindConversationPane({ canSwitch: () => required.open && quota.count === 0 && !draft.hasInput() }),
     [required.session, required.open, quota, draft.hasInput]);
   const [overLimit, setOverLimit] = useState<{ quota: typeof quota; message: string } | null>(null);
-  const [draftEditor, setDraftEditor] = useState<DockDraftEditor>();
   const releaseAttachments = useCallback(({ attachments }: { attachments: readonly ChatAttachment[] | undefined }) => {
     for (const attachment of attachments ?? []) {
       if (!quota.refs.delete(attachment)) continue;
@@ -89,7 +87,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const renderedMessages = useRef<StudioChatBinding['renderedMessages']['current']>([]);
   const binding: StudioChatBinding = {
     session: required.session, renderedMessages,
-    updateDraftEditor: required.prefill ? setDraftEditor : undefined,
     releaseQueuedAttachments(input) {
       releaseAttachments(input);
       setOverLimit(null);
@@ -247,7 +244,6 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   } satisfies ChatPaneProps;
   return { mountPane: required.open || opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
-    draftEditor: required.prefill && !runtime.ready ? draftEditor : undefined,
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
 }
