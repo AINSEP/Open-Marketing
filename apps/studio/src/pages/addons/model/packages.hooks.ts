@@ -6,8 +6,9 @@ import type { ReactNode } from 'react';
 import type { OAuthVendorProps, useIntegrations, useMailProvider } from './integrations.hooks.js';
 import { addonName } from './presentation.rules.js';
 import type { ChangeEvent, MouseEvent, KeyboardEvent } from 'react';
+import { addonUploadFailure, stageAddonArchive, stagePreparedAddon } from '../../../shared/api/addon-upload.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
-import { addonPackageMaxBytes, addonZipExtension, addonSummarySchema, addonUninstallReceiptSchema, boundedJsonSchema, installAddonSchema } from '@open-marketing/contracts';
+import { addonPackageMaxBytes, addonZipExtension, addonSummarySchema, addonUninstallReceiptSchema, installAddonSchema } from '@open-marketing/contracts';
 import type { AddonKind, AddonSummary, AddonPackageFiles, InstallAddon, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
@@ -20,19 +21,19 @@ export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows
  * @complexity O(b + f), b<=32 MiB, f<=4096; sequential reads avoid parallel copies of the upload.
  */
 export async function packageUpload(required: { files: readonly File[]; kind: AddonKind }): Promise<Outcome<InstallAddon>> {
-  if (!required.files.length || required.files.length > 4096 || required.files.reduce((total, file) => total + file.size, 0) > addonPackageMaxBytes) return uploadFailure();
+  if (!required.files.length || required.files.length > 4096 || required.files.reduce((total, file) => total + file.size, 0) > addonPackageMaxBytes) return addonUploadFailure();
   try {
     const first = required.files[0];
     if (required.files.length === 1 && !first.webkitRelativePath && /\.zip$/i.test(first.name)) {
       const upload = { kind: 'zip' as const, base64: base64({ bytes: new Uint8Array(await first.arrayBuffer()) }) };
       const parsed = installAddonSchema.safeParse({ kind: required.kind, upload });
-      return parsed.success ? { ok: true, value: parsed.data } : uploadFailure();
+      return parsed.success ? { ok: true, value: parsed.data } : addonUploadFailure();
     }
     const files = [];
     for (const file of required.files) files.push({ path: file.webkitRelativePath || file.name, base64: base64({ bytes: new Uint8Array(await file.arrayBuffer()) }) });
     const parsed = installAddonSchema.safeParse({ kind: required.kind, upload: { kind: 'files', files } });
-    return parsed.success ? { ok: true, value: parsed.data } : uploadFailure();
-  } catch { return uploadFailure(); }
+    return parsed.success ? { ok: true, value: parsed.data } : addonUploadFailure();
+  } catch { return addonUploadFailure(); }
 }
 /** Chunked native encoding avoids spreading a large upload into the JS argument stack. */
 function base64(required: { bytes: Uint8Array }): string {
@@ -40,7 +41,6 @@ function base64(required: { bytes: Uint8Array }): string {
   for (let offset = 0; offset < required.bytes.length; offset += 8192) chunks.push(String.fromCharCode(...required.bytes.subarray(offset, offset + 8192)));
   return btoa(chunks.join(''));
 }
-function uploadFailure(): Outcome<never> { return { ok: false, error: { code: 'invalid_input', message: 'Choose a folder or ZIP up to 32 MiB and 4096 files.', retryable: false } }; }
 
 /** List one kind, install disabled, refresh after writes, and ignore detached read responses.
  * Writes are never retried; errors direct the owner to refresh before resubmitting.
@@ -149,20 +149,10 @@ async function stagePackage(required: PackagePageProps & { files: readonly File[
   const [file] = required.files;
   const signal = required.runtime.abort().signal;
   if (attachments && required.files.length === 1 && !file.webkitRelativePath && addonZipExtension.test(file.name)) {
-    const staged = await attachments.upload({ file, signal });
-    return staged.ok ? packageReference({ kind: required.kind, id: staged.value.path, name: staged.value.name }) : staged;
+    return stageAddonArchive({ kind: required.kind, file, attachments, signal });
   }
   const request = await packageUpload(required);
-  if (!request.ok) return request;
-  const { upload } = request.value;
-  if (attachments?.uploadFolder && upload.kind === 'files') {
-    const staged = await attachments.uploadFolder({ name: upload.files[0].path.split('/')[0], upload, signal });
-    return staged.ok ? packageReference({ kind: required.kind, ...staged.value }) : staged;
-  }
-  return boundedJsonSchema.safeParse(request.value).success ? request : uploadFailure();
-}
-function packageReference(required: { kind: AddonKind; id: string; name: string }): Outcome<unknown> {
-  return { ok: true, value: { kind: required.kind, upload: { kind: 'attachmentRef', ref: { id: required.id, name: required.name } } } };
+  return request.ok ? stagePreparedAddon({ request: request.value, attachments, signal }) : request;
 }
 
 /** Sort fresh pages once; mutation refreshes retain existing positions and append new rows.

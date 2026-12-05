@@ -1,7 +1,7 @@
 import { useContext } from 'react';
 import { agentHandleSegment } from '@jini-ai/core/agent-handles';
 import type { ComponentProps, ContextType } from 'react';
-import { ChatSettingsDialog, ConversationList, defaultConversationListHooks, ConversationTitle, createMidRunMessagePoster, createTypedAnswerPoster, JiniChatProvider, useT as useChatT } from '@jini-ai/chat/react';
+import { ChatSettingsDialog, ConversationList, ConversationTitle, createMidRunMessagePoster, createTypedAnswerPoster, JiniChatProvider, useT as useChatT } from '@jini-ai/chat/react';
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { ConfirmDialog } from '@jini-ai/admin/react';
 import { AdminKitProvider, useAdminKit, type KitChatPaneProps, type KitChatSettingsDialogProps, type KitConversationListProps } from '@jini-ai/admin/react/kit';
@@ -9,7 +9,11 @@ import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admi
 import { DockCleanupHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockCleanupHeader';
 import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHeader';
 import { DockLeadingAccessory } from '@jini-ai/admin/shell/components/AssistantDock/DockLeadingAccessory';
+import { ChatCleanupPanel, ChatCleanupSelectionActions } from '@jini-ai/chat/react/chat-cleanup/ChatCleanupPanel';
+import type { WiredChatCleanup } from '@jini-ai/chat/react/chat-cleanup/chat-cleanup.hooks';
 import { dockSettingsMenuSections } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
+import { CHAT_TOOL_CALL_OPTIONS } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
+import { REPLY_LENGTH_OPTIONS } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { InfoTip, Select } from '@jini-ai/ui/admin-widgets';
 import { Button, Switch, TextArea } from '@jini-ai/ui-kit/react';
@@ -20,10 +24,15 @@ import { focusShortcutDraft } from './dock-draft.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
 import { DockHost, useDockHost } from './dock-host.hooks.js';
+import { useDockChatCleanup } from './dock-cleanup.hooks.js';
+import { isDesktopAdmin, useDockBrowserFolder } from './dock-folders.hooks.js';
+import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
+import { useStudioRunContext } from './dock-reply.hooks.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
-const absent = () => null;
+// Jini 0.7.5 ships mic state hooks, but Tovu's actual button is app-private.
+const unavailableVoiceInput = () => null;
 const noDockFetch: typeof fetch = async () => { throw new Error('This dock uses the Studio API.'); };
 const noDeepLink = () => {};
 
@@ -31,29 +40,27 @@ const AssistantDock = bindAssistantDockShell({
   state: { kit: { ChatPane: StudioPane }, hooks: dockStateHooks, deps: dockStateDeps },
   pane: {
     kit: { JiniChatProvider, ConversationTitle: StudioTitle, ChatSettingsDialog,
-      ChatCleanupPanel: absent, ChatCleanupSelectionActions: absent, PushToTalkMicButton: absent, chat: { useT: useChatT } },
+      ChatCleanupPanel: StudioCleanupPanel, ChatCleanupSelectionActions: StudioCleanupSelectionActions,
+      PushToTalkMicButton: unavailableVoiceInput, chat: { useT: useChatT } },
     hooks: {
-      useDockChatCleanup: () => ({ listHooks: undefined, open: false, selectedIds: [], select: noDeepLink, togglePin: noDeepLink, visibleConversations }),
+      useDockChatCleanup,
       useWiredAssistantSubagentsSettings: () => ({ tooltipKey: useDockHost().runtime.subagents ? 'This chat can use subagents' : null }),
     },
     deps: {
       createAdminTypedAnswerPoster: ({ fetch }) => createTypedAnswerPoster({ baseUrl: '', fetch, toolName: 'ask_choice' }),
       createMidRunMessagePoster, fetch: noDockFetch, baseUrl: '', onSecretRedacted() {},
       translateAiAssistant: translateAssistantLabel,
-      // Studio does not offer installation from the composer.
-      skillInstallConfirmationHost: {} as PaneBinding['deps']['skillInstallConfirmationHost'],
-      voiceInputEnabled: false, isDesktopAdmin: () => false, assistantTitleKey,
-      folderWindowNoteKey: '', localCliDataAttribute: 'data-om-local-cli',
+      skillInstallConfirmationHost, voiceInputEnabled: true, isDesktopAdmin, assistantTitleKey,
+      toolCallOptions: CHAT_TOOL_CALL_OPTIONS, replyLengthOptions: REPLY_LENGTH_OPTIONS,
+      folderWindowNoteKey: 'Folder window opened on the computer running Open Marketing', localCliDataAttribute: 'data-om-local-cli',
     },
   },
 }, {
   state: dockStateOverrides,
   pane: {
     kit: { DockLeadingAccessory: StudioLeadingAccessory, DockCleanupHeader: StudioHeader,
-      ChatSettingsDialog: StudioSettings, ConfirmDialog: StudioConfirmDialog, SkillInstallConfirmation: absent },
-    deps: {
-      dockSettingsMenuSections: (input, { display }) => dockSettingsMenuSections(input, { display }),
-    },
+      ChatSettingsDialog: StudioSettings, ConfirmDialog: StudioConfirmDialog },
+    deps: { dockSettingsMenuSections: (input, { display }) => dockSettingsMenuSections(input, { display }) },
   },
 });
 
@@ -68,11 +75,14 @@ export function StudioChatSurface({ props, chat }: NonNullable<ContextType<typeo
 function StudioPane(bound: KitChatPaneProps) {
   const { props, chat } = useContext(DockHost)!;
   const { pane } = chat;
-  return <ChatPane {...bound} {...pane} conversationId={null} agentControl={undefined}
+  const runContext = useStudioRunContext({ runContext: bound.runContext, replyLength: chat.reply.preferences.replyLength });
+  const workingDirectoryAccess = useDockBrowserFolder();
+  return <ChatPane {...bound} {...pane} conversationId={null} agentControl={undefined} transport={bound.transport} runContext={runContext}
     deliverTypedAnswer={undefined} deliverMidRunMessage={undefined} subscribeToSurfaces={undefined}
-    runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments}
+    runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
+    workingDirectoryAccess={workingDirectoryAccess} workingDirectoryControlPlacement={isDesktopAdmin() ? 'none' : 'composer'}
     redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat"
-    composerSlots={{ ...bound.composerSlots, footerLeadingAccessory: props.open && <ServerEffort /> }} footer={<StudioStatus />} />;
+    composerSlots={{ ...bound.composerSlots, footerLeadingAccessory: <>{bound.composerSlots?.footerLeadingAccessory}{props.open && <ServerEffort />}</> }} footer={<StudioStatus />} />;
 }
 
 /** Jini owns the header and its menus. The history slot supplies server-side search and busy state. */
@@ -80,14 +90,14 @@ function StudioHeader(props: ComponentProps<NonNullable<PaneBinding['kit']['Dock
   const kit = useAdminKit();
   return <AdminKitProvider kit={{ ...kit, chat: { ...kit.chat, ConversationList: StudioConversationList },
     components: { ...kit.components, InfoTip: StudioHeaderTip } }}>
-    <DockCleanupHeader {...props} DockHeader={DockHeader} runtime={undefined} />
+    <DockCleanupHeader {...props} DockHeader={DockHeader} runtime={props.runtime && { ...props.runtime, visible: { replyLength: true, useClaudeInChrome: false, preferSubagents: false } }} />
   </AdminKitProvider>;
 }
 
 function StudioConversationList(props: KitConversationListProps) {
   const { history, busy } = useDockHost();
-  return <ConversationList {...props} conversations={props.conversations.map(history.historyTitle)} hooks={defaultConversationListHooks}
-    onSearch={history.onSearch} emptyState={history.emptyState} createDisabled={busy}
+  return <ConversationList {...props} conversations={props.conversations.map(history.historyTitle)} onTogglePin={undefined}
+    onSearch={history.onSearch} emptyState={history.emptyState} createDisabled={busy} selectable={props.selectable && !busy}
     onRename={busy ? undefined : props.onRename} onDelete={busy ? undefined : props.onDelete} />;
 }
 
@@ -99,8 +109,16 @@ function StudioHeaderTip(props: ComponentProps<typeof InfoTip>) {
   return <InfoTip {...props} agentHandle={props.agentHandle === 'assistant-subagents-indicator' ? false : props.agentHandle} />;
 }
 
-function visibleConversations({ conversations }: Parameters<NonNullable<ComponentProps<typeof DockHeader>['conversationTools']>['visibleConversations']>[0]) {
-  return conversations;
+type CleanupPanelProps = ComponentProps<PaneBinding['kit']['ChatCleanupPanel']>;
+
+// The Admin binder carries a structural slice. Both slots receive the full state from useDockChatCleanup.
+function StudioCleanupPanel({ cleanup, confirm }: CleanupPanelProps) {
+  const { props } = useContext(DockHost)!;
+  return props.api.deleteConversation && <ChatCleanupPanel cleanup={cleanup as WiredChatCleanup} confirm={confirm} />;
+}
+
+function StudioCleanupSelectionActions({ cleanup, confirm }: CleanupPanelProps) {
+  return <ChatCleanupSelectionActions cleanup={cleanup as WiredChatCleanup} confirm={confirm} />;
 }
 
 function StudioTitle(props: ComponentProps<typeof ConversationTitle>) {
@@ -123,12 +141,12 @@ function StudioSettings(bound: KitChatSettingsDialogProps) {
   const { props, chat } = useContext(DockHost)!;
   const t = useT();
   return <>
-    {props.open && bound.open && <ChatSettingsDialog {...bound} open displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<div className="jini-chat-cleanup">
+    {props.open && bound.open && <ChatSettingsDialog {...bound} open displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<>{bound.displayExtra}<div className="jini-chat-cleanup">
       {chat.runtime.nativeBrowser && <Switch {...chat.runtime.nativeBrowser} />}
       <Button ref={chat.keys.ref} className="jini-chat-cleanup-toggle" onPress={chat.keys.show} agentHandle="chat-api-keys" attrs={{ 'aria-haspopup': 'dialog' }}>
         <RemixIcon name="key-2-line" size={18} />{t('API keys')}
       </Button>
-    </div>} />}
+    </div></>} />}
     {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} leave={chat.keys.leave} />}
   </>;
 }

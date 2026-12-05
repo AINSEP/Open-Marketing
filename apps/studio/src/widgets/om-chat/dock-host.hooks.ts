@@ -6,3 +6,7 @@ export const DockHost = createContext<{ props: OMChatPaneProps; chat: OMChatPane
 export function useDockHost() {
   return useContext(DockHost)!.chat;
 }
+
+export function useDockHostProps() {
+  return useContext(DockHost)!.props;
+}
