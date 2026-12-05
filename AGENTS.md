@@ -1,5 +1,8 @@
 # Open Marketing agent entry point
 
+## Shared gotchas (TEMPORARY cross-product link, owner 2026-12-05; remove later)
+Before debugging a CI, Codex, Jini-package, packaging or database problem, search the shared gotchas file for the symptom (don't read it whole): `rg -n "<error text>" /Users/la/Programming/Tovu/docs/gotchas.md`. When you hit something other apps' agents will likely hit, add an entry there in its format. This local path links products together on purpose for now; it is scheduled to be replaced, so don't build on it.
+
 Read `AI-Dev-Shop/AGENTS.md` and the dispatched persona first. AI-Dev-Shop is a separate read-only repository.
 
 Authoritative architecture: `ADS-memory/reports/2026-10-01-om-target-architecture-v2.md`.
