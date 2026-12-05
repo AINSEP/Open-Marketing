@@ -4,11 +4,12 @@ import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { useConfirmRequest } from '@jini-ai/admin/react';
 import type { AssistantDockBinding, AssistantDockBindingOptions } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import type { useAgentFailureSurface } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard.hooks';
-import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { dockText, useDockChatI18n } from './dock-chrome.hooks.js';
 import { useDockHost } from './dock-host.hooks.js';
 import { useCliPermissions } from './cli-permissions.hooks.js';
-import { connectAccountItem } from './OMChatPane.hooks.js';
+import { useDockAuthWarning, useDockDiscovery, useDockMessages, useDockRunContext, useDockVoiceInput } from './dock-composer.hooks.js';
+import { useDockSkillInstall } from './dock-skills.hooks.js';
+import { nativeFolderPickerDeps, useDockFolderDrop } from './dock-folders.hooks.js';
 
 type Binding = AssistantDockBinding['state'];
 
@@ -51,7 +52,7 @@ const useExecutionConfig: Binding['hooks']['useExecutionConfig'] = () => {
     hasStoredAdminKey: picker.apiModeAvailable, handleExecutionModeChange: picker.changeMode };
 };
 
-// Studio owns run receipts and the verified picker inventory. Jini renders the projected failures.
+// Keep OM’s receipt/rejection semantics. Jini renders failures but its stock transport converts refusals to empty-run receipts.
 const useStudioFailureSurface: typeof useAgentFailureSurface = input => {
   const { runtime } = useDockHost();
   return { transport: input.transport, runtimeAccess: input.runtimeAccess, initialMessages: input.initialMessages,
@@ -68,7 +69,7 @@ export const dockStateHooks: Binding['hooks'] = {
   useChatSettingsDialog: () => useDockHost().settings,
   useChatDisplayPreferences: () => useDockHost().display.controller,
   useChatAgentPlugins: () => ({ mode: 'auto', update: noop, saveFailed: false }),
-  useAssistantRuntimePreferences: () => ({ preferences: DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, update: noop, saveFailed: false }),
+  useAssistantRuntimePreferences: () => useDockHost().reply,
   useDockAgentPermissions: useCliPermissions,
   useDockExecutionPolicy: ({ controller }) => ({ ...controller, visibility: 'available', note: null,
     runtimeAccess: port => port, agents: ({ agents }) => agents, selectionChange: ({ change }) => change }),
@@ -89,39 +90,23 @@ export const dockStateHooks: Binding['hooks'] = {
   useAssistantTransport: () => useDockHost().pane.transport,
   useAttachmentUploaderSeam: () => useDockHost().pane.uploadAttachments ?? asyncEmpty,
   useAttachmentValidatorSeam: () => async attachments => attachments,
-  useSkillInstall: () => ({ pending: null, busy: false, error: null, cancel: noop, confirm: noop, proposeFiles: asyncNoop, fail: noop }),
-  useSkillUploader: ({ uploadAttachments }) => uploadAttachments,
+  useSkillInstall: useDockSkillInstall,
   useRuntimeAccess: () => ({ listAgents: asyncEmpty, rescanAgents: asyncEmpty, daemonOnline: asyncNo }),
   useAgentsPlaceholder: () => useDockHost().runtime.agents,
-  useSelectedAgentAuthWarning: ({ runtimeAccess }) => ({ warning: null, runtimeAccess }),
+  useSelectedAgentAuthWarning: useDockAuthWarning,
   useComposerCapabilitiesSeam: () => ({ composerCapabilities: useDockHost().composerCapabilities }),
-  useDiscoverySelect: ({ composerCapabilities, addPluginRef }) => async ({ item, source }) => {
-    if (item.id === connectAccountItem.id) {
-      window.location.hash = '#/addons/agent-plugins';
-      return source === 'slash' ? { draft: '' } : {};
-    }
-    const plugin = composerCapabilities.byItemId.get(item.id);
-    if (plugin?.pluginRefId) addPluginRef?.(plugin.pluginRefId);
-  },
-  useComposerVoiceInput: () => ({ composerHandle: useDockHost().pane.composerHandle!, insertTranscript: noop }),
-  useAssistantPromptRequests: noop,
-  useDropBridge: () => ({ notice: null, dismiss: noop, retry: noop, handleDropCapture: noop, insertFolderPath: noop, showPathHint: noop }),
-  useNativeFolderPicker: () => ({ available: false, picking: false, pickFolder: noop }),
-  useMessages: () => noop,
-  useContext: ({ pluginRefIds }) => {
-    const { composerCapabilities } = useDockHost();
-    return () => ({ frontendTabId: '', pluginInstructions: pluginRefIds?.flatMap(id => {
-      const plugin = composerCapabilities.byPluginRefId.get(id);
-      return plugin ? [plugin.item.label + ' (' + id + ')'] : [];
-    }) });
-  },
+  useDiscoverySelect: useDockDiscovery,
+  useComposerVoiceInput: useDockVoiceInput,
+  useDropBridge: useDockFolderDrop,
+  useMessages: useDockMessages,
+  useContext: useDockRunContext,
   useConversationRefreshSignal: nothing,
 };
 
 export const dockStateDeps: Binding['deps'] = {
   agUiApprovals: { answersExchange: no, answer: asyncNo }, translateMedia: ({ key }) => key, legacyManifestNames: [],
   createExecutionPort: () => ({ detectLocalAgents: asyncEmpty, rescanLocalAgents: asyncEmpty }),
-  selectedAgentWarning: () => null, nativeFolderPickerDeps: { probe: asyncNo, pick: async () => ({ path: null }), isDialogAlreadyOpen: no },
+  selectedAgentWarning: () => null, nativeFolderPickerDeps,
   MESSAGE_CHANGE_DEPS: { isTerminalRunStatus }, publishMessages: noop,
   resolveAssistantConversationTitle: ({ chats, fallback }) => {
     const title = chats.conversations.find(chat => chat.id === chats.activeId)?.title;

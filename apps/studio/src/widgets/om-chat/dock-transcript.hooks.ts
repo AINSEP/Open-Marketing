@@ -17,6 +17,7 @@ import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 
 export interface StudioChatBinding {
   session: ChatSession;
+  renderedMessages: { current: readonly JiniMessage[] };
   releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
   updateDraftEditor?(input: DockDraftEditor): void;
 }

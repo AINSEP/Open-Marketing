@@ -1,15 +1,16 @@
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
-import { app, BrowserWindow, dialog, screen, session } from "electron";
+import { app, BrowserWindow, dialog, screen, session, shell } from "electron";
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { claimSingleInstanceLock } from "@jini-ai/desktop-host";
+import { createElectronShellPort } from "@jini-ai/desktop-host/electron";
 import { decideBeforeQuit } from "@jini-ai/desktop-host/shutdown";
 import type { Outcome } from "@open-marketing/contracts";
 import { composeDesktop, packagedEnv, type createDesktopApp } from "./composition/index.js";
-import { initialWindowBounds } from "./electron-host.js";
+import { initialWindowBounds, type ElectronEffects } from "./electron-host.js";
 
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
 const localServerPort = 43120;
@@ -18,6 +19,14 @@ let desktop: ReturnType<typeof createDesktopApp> | undefined;
 let quitting: Promise<void> | undefined;
 let finished = false;
 let primaryWindow: BrowserWindow | undefined;
+
+const pickFolder: NonNullable<ElectronEffects['pickFolder']> = ({ window }) => createElectronShellPort({
+ shell: { openExternal: ({ url }) => shell.openExternal(url), openPath: ({ path }) => shell.openPath(path) },
+ app: { requestSingleInstanceLock: () => app.requestSingleInstanceLock(), quit: () => app.quit(),
+  on: ({ event, listener }) => { app.on(event, listener); }, getRecentDocuments: () => app.getRecentDocuments(),
+  addRecentDocument: ({ path }) => app.addRecentDocument(path) },
+ dialog: { showOpenDialog: (_required, options) => dialog.showOpenDialog(window, { ...options, properties: ['openDirectory'] }) },
+}).openFolderDialog({});
 
 function showError(required: { message: string }): void {
  dialog.showErrorBox("Open Marketing desktop", required.message);
@@ -97,6 +106,7 @@ async function start(): Promise<void> {
    now: () => performance.now(),
   },
   electron: {
+   pickFolder,
    screen,
    createSession: required => session.fromPartition(required.partition, { cache: false }),
    createWindow: required => {

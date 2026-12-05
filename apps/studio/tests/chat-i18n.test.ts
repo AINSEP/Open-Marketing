@@ -24,7 +24,7 @@ function placeholders({ text }: { text: string }) {
 }
 
 const dictionaries = [
-  { feature: 'chat dock', dictionary: omChatDictionaries, sourceKeys: ['API keys', 'Send', 'Show {label}'] },
+  { feature: 'chat dock', dictionary: omChatDictionaries, sourceKeys: ['API keys', 'Send', 'Show {label}', 'Clean up chats', 'Delete selected', 'Folder added to the message: {path}.', 'Sign in using this CLI in your terminal.'] },
   { feature: 'approvals', dictionary: approvalDictionaries, sourceKeys: ['Exact arguments', 'Daily budget: {budget} · Nominal flight estimate: {exposure}'] },
   { feature: 'chat runs', dictionary: chatRunDictionaries, sourceKeys: [
     "We couldn't confirm your message. Check saved chat before sending again.",

@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
-import type { BrowserWindow, BrowserWindowConstructorOptions, Display, Rectangle, Screen, Session, WebContents } from "electron";
+import type { BrowserWindow, BrowserWindowConstructorOptions, Display, IpcMainInvokeEvent, Rectangle, Screen, Session, WebContents } from "electron";
 import { expect, it, vi } from "vitest";
-import { centeredWindowBounds, createElectronHost, initialWindowBounds } from "../src/electron-host.js";
+import { centeredWindowBounds, createElectronHost, initialWindowBounds, type ElectronEffects } from "../src/electron-host.js";
 
 const success = { ok: true, value: undefined };
 const opening = { studioUrl: "http://127.0.0.1:43210/studio" } as const;
@@ -11,7 +11,7 @@ type HeaderGuard = NonNullable<Parameters<Session["webRequest"]["onHeadersReceiv
 type PermissionGuard = NonNullable<Parameters<Session["setPermissionRequestHandler"]>[0]>;
 
 /** Only this fake boundary casts the Electron objects; tests drive registered callbacks. */
-function fixture(input: { partition?: string; load?: Promise<void>; bounds?: Rectangle; workAreas?: readonly Rectangle[]; cursorArea?: Rectangle } = {}) {
+function fixture(input: { partition?: string; load?: Promise<void>; bounds?: Rectangle; workAreas?: readonly Rectangle[]; cursorArea?: Rectangle; pickFolder?: ElectronEffects['pickFolder']; localFolders?: boolean } = {}) {
  const calls: string[] = [];
  const internal = { x: 0, y: 25, width: 1440, height: 875 };
  const screen = {
@@ -28,7 +28,11 @@ function fixture(input: { partition?: string; load?: Promise<void>; bounds?: Rec
    onHeadersReceived: vi.fn<Session["webRequest"]["onHeadersReceived"]>(),
   },
  };
- const contents = Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn<WebContents["setWindowOpenHandler"]>() });
+ const contents = Object.assign(new EventEmitter(), {
+  setWindowOpenHandler: vi.fn<WebContents["setWindowOpenHandler"]>(),
+  ipc: { handle: vi.fn<WebContents["ipc"]["handle"]>() },
+  mainFrame: { url: opening.studioUrl },
+ });
  let destroyed = false;
  const window = {
   webContents: contents,
@@ -47,7 +51,7 @@ function fixture(input: { partition?: string; load?: Promise<void>; bounds?: Rec
  };
  const createSession = vi.fn(() => session as unknown as Session);
  const createWindow = vi.fn((_options: BrowserWindowConstructorOptions) => window as unknown as BrowserWindow);
- const host = createElectronHost({ partition: input.partition ?? "om-fixture", createSession, createWindow, screen });
+ const host = createElectronHost({ partition: input.partition ?? "om-fixture", createSession, createWindow, screen, pickFolder: input.pickFolder }, { localFolders: input.localFolders });
  return { host, session, contents, window, createSession, createWindow, screen, calls };
 }
 
@@ -70,6 +74,30 @@ it("is inert and applies secure preferences and session guards before loading", 
  expect(await adapter.host.close({})).toEqual(success);
  expect(await adapter.host.close({})).toEqual(success);
  expect(adapter.window.destroy).toHaveBeenCalledOnce();
+});
+
+it("exposes the native directory dialog only to the local Studio top frame", async () => {
+ const pending = Promise.withResolvers<string | null>();
+ const pickFolder = vi.fn(() => pending.promise);
+ const local = fixture({ pickFolder, localFolders: true });
+ const remote = fixture({ pickFolder });
+ await local.host.open(opening);
+ await remote.host.open(opening);
+ expect(local.createWindow.mock.calls[0][0].webPreferences?.preload).toMatch(/folder-preload\.cjs$/);
+ expect(remote.createWindow.mock.calls[0][0].webPreferences).not.toHaveProperty("preload");
+ expect(remote.contents.ipc.handle).not.toHaveBeenCalled();
+ const [channel, invoke] = local.contents.ipc.handle.mock.calls[0];
+ expect(channel).toBe("om:pick-directory");
+ const caller = (senderFrame: object) => ({ senderFrame } as IpcMainInvokeEvent);
+ expect(await invoke(caller({ url: opening.studioUrl }))).toBeNull();
+ expect(pickFolder).not.toHaveBeenCalled();
+ const pick = invoke(caller(local.contents.mainFrame));
+ expect(await invoke(caller(local.contents.mainFrame))).toBeNull();
+ pending.resolve("/fixtures/assets");
+ expect(await pick).toBe("/fixtures/assets");
+ expect(pickFolder).toHaveBeenCalledOnce();
+ await local.host.close({});
+ await remote.host.close({});
 });
 
 it("denies popup and permission requests including permission checks", async () => {

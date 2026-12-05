@@ -4,12 +4,14 @@ import { z } from "zod";
 import { isSameOrigin } from "@jini-ai/desktop-host/electron/navigation-policy";
 import { boundsOnScreen } from "@jini-ai/desktop-host/electron/usability";
 import type { Outcome } from "@open-marketing/contracts";
+import { bindFolderDialog, folderPreload } from './folder-dialog.js';
 import type { ElectronHostPort } from "./ports.js";
 
 /** Electron construction effects injected from the composition root. */
 export interface ElectronEffects {
  createSession(required: { partition: string }): Session;
  createWindow(required: BrowserWindowConstructorOptions): BrowserWindow;
+ pickFolder?(required: { window: BrowserWindow }): Promise<string | null>;
  screen: Pick<Screen, "getAllDisplays" | "getCursorScreenPoint" | "getDisplayNearestPoint">;
 }
 
@@ -114,11 +116,11 @@ function secureWindow(required: { window: BrowserWindow; origin: string }): void
  });
 }
 
-/** One caller-selected session and window per app instance, with no preload/IPC.
+/** One caller-selected session and window per app instance, with a directory-only preload in local mode.
  * Close destroys an in-flight load. Load failures destroy the window and return safe errors.
  * @complexity O(1) state, excluding Electron I/O and response header copying.
  */
-export function createElectronHost(required: ElectronEffects & { partition: string }, optional: { devServer?: string } = {}): ElectronHostPort {
+export function createElectronHost(required: ElectronEffects & { partition: string }, optional: { devServer?: string; localFolders?: boolean } = {}): ElectronHostPort {
  let window: BrowserWindow | undefined;
  let opening: Promise<Outcome<void>> | undefined;
  let closed = false;
@@ -130,12 +132,15 @@ export function createElectronHost(required: ElectronEffects & { partition: stri
    const session = required.createSession({ partition: required.partition });
    const origin = new URL(parsed.data).origin;
    secureSession({ session, origin, devServer: optional.devServer });
+   const pickFolder = optional.localFolders ? required.pickFolder : undefined;
    window = required.createWindow({ show: false, webPreferences: {
+    ...(pickFolder ? { preload: folderPreload } : {}),
     session, contextIsolation: true, sandbox: true, webSecurity: true,
     nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
     webviewTag: false, allowRunningInsecureContent: false, experimentalFeatures: false,
    } });
    secureWindow({ window, origin });
+   if (pickFolder) bindFolderDialog({ window, origin, pickFolder });
    await window.loadURL(parsed.data);
    if (closed) return { ok: false, error: { code: "cancelled", message: "Studio opening was stopped", retryable: false } };
    window.show();
