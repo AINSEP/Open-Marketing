@@ -1184,9 +1184,10 @@ it('shows reported CLI costs and preserves the server partial total without deri
  const events = usageEvents({ usage: { kind: 'usage', costBasis: 'reported', costUsdMicros: '125000', totalCostUsdMicros: '375000', complete: false, inputTokens: 12 } });
  expect(events[0]).toMatchObject({ kind: 'usage', costUsd: .125, inputTokens: 12 });
  expect(events[1]).toMatchObject({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'reported', complete: false, totalCostUsdMicros: '375000' } });
- const unknown = usageEvents({ usage: { kind: 'usage', costBasis: 'unavailable', totalCostUsdMicros: '375000', complete: false, inputTokens: 12 } });
+ const unknown = usageEvents({ usage: { kind: 'usage', costBasis: 'unavailable', totalCostUsdMicros: '375000', complete: false, inputTokens: 12, durationMs: 4000 } });
+ expect(unknown).toHaveLength(1);
+ expect(unknown[0]).toMatchObject({ kind: 'usage', inputTokens: 12, durationMs: 4000 });
  expect(unknown[0]).not.toHaveProperty('costUsd');
- expect(unknown[1]).toMatchObject({ data: { costBasis: 'unavailable', totalCostUsdMicros: '375000' } });
 });
 
 it('uses the built-in live plugin strip and sends its exclusion only for the same chat', async () => {

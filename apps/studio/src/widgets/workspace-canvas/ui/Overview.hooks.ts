@@ -69,21 +69,22 @@ function channelName({ row, names, fallback }: { row: StudioRow; names: Readonly
 
 function useSetupReads({ api, runtime, snapshot, settings, dismissed }: OverviewProps & { dismissed: boolean }) {
   const connected = snapshot.mode === 'connected';
+  const showChecklist = connected && !dismissed;
   const { addons, media, tool } = api;
   const packages = useFetchQuery({ key: ['overview', 'addons'], fetch: () => readOverviewAddons({ api: addons! }) }, { enabled: connected && !!addons, staleTime: 0 });
   const connections = useFetchQuery({ key: ['overview', 'connections'], fetch: () => readSavedConnections({ api: addons! }) },
-    { enabled: connected && !!addons && !dismissed, staleTime: 0 });
+    { enabled: showChecklist && !!addons, staleTime: 0 });
   const brand = useFetchQuery({ key: ['overview', 'brand'], fetch: () => readBrandRevision({ api, runtime, name: 'om_brand_get' }) },
-    { enabled: connected && !!tool && !dismissed, staleTime: 0 });
+    { enabled: showChecklist && !!tool, staleTime: 0 });
   const recentMedia = useFetchQuery({ key: ['overview', 'media'], fetch: () => readOverviewMedia({ api: media! }) }, { enabled: connected && !!media, staleTime: 0 });
-  const browsers = useBrowserBackends({ api, enabled: connected && !dismissed });
+  const browsers = useBrowserBackends({ api, enabled: showChecklist });
   const accounts = connectedAccounts({ packages: packages.data, saved: connections.data });
   const steps = setupSteps({ ...accounts,
     ai: settings ? settings.ready && settings.settings.mode !== 'sandbox' : undefined,
     companion: ainsepInstallation({ inventory: browsers }) !== 'missing',
     brand: brand.status === 'success' ? Boolean(brand.data?.kit.business.name.trim()) : undefined,
     media: media?.upload ? recentMedia.data?.uploaded : undefined });
-  return { steps: connected && !dismissed ? steps : [], packages, recentMedia };
+  return { steps: showChecklist ? steps : [], packages, recentMedia };
 }
 
 function connectedAccounts({ packages, saved }: {
