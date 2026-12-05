@@ -12,10 +12,11 @@ import { DockLeadingAccessory } from '@jini-ai/admin/shell/components/AssistantD
 import { dockSettingsMenuSections } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { InfoTip, Select } from '@jini-ai/ui/admin-widgets';
-import { Button, Switch } from '@jini-ai/ui-kit/react';
+import { Button, Switch, TextArea } from '@jini-ai/ui-kit/react';
 import { redactChatText } from '../../features/chat-run/index.js';
 import { selectChange } from '../../shared/ui/select-change.js';
 import { translateAssistantLabel } from './dock-chrome.hooks.js';
+import { focusShortcutDraft } from './dock-draft.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
 import { DockHost, useDockHost } from './dock-host.hooks.js';
@@ -32,7 +33,7 @@ const AssistantDock = bindAssistantDockShell({
     kit: { JiniChatProvider, ConversationTitle: StudioTitle, ChatSettingsDialog,
       ChatCleanupPanel: absent, ChatCleanupSelectionActions: absent, PushToTalkMicButton: absent, chat: { useT: useChatT } },
     hooks: {
-      useDockChatCleanup: () => ({ listHooks: undefined, open: false, selectedIds: [], select() {}, togglePin() {}, visibleConversations }),
+      useDockChatCleanup: () => ({ listHooks: undefined, open: false, selectedIds: [], select: noDeepLink, togglePin: noDeepLink, visibleConversations }),
       useWiredAssistantSubagentsSettings: () => ({ tooltipKey: useDockHost().runtime.subagents ? 'This chat can use subagents' : null }),
     },
     deps: {
@@ -122,27 +123,30 @@ function StudioSettings(bound: KitChatSettingsDialogProps) {
   const { props, chat } = useContext(DockHost)!;
   const t = useT();
   return <>
-    <ChatSettingsDialog {...bound} open={props.open && bound.open} displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<div className="jini-chat-cleanup">
+    {props.open && bound.open && <ChatSettingsDialog {...bound} open displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<div className="jini-chat-cleanup">
       {chat.runtime.nativeBrowser && <Switch {...chat.runtime.nativeBrowser} />}
       <Button ref={chat.keys.ref} className="jini-chat-cleanup-toggle" onPress={chat.keys.show} agentHandle="chat-api-keys" attrs={{ 'aria-haspopup': 'dialog' }}>
         <RemixIcon name="key-2-line" size={18} />{t('API keys')}
       </Button>
-    </div>} />
+    </div>} />}
     {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} leave={chat.keys.leave} />}
   </>;
 }
 
 function StudioStatus() {
   const t = useT();
-  const { watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice } = useDockHost();
-  return <div className="om-chat-status" role="status">
-    {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
-    {watch.status === 'This action is available in background.' && <Button onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
-    {watch.status === 'Watch paused' && <Button onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
-    {attachmentNotice && <div className="jini-chat-pane__error" role="alert">{attachmentNotice}</div>}
-    {state.secureNotice && <p role={state.secureRefused ? 'alert' : undefined} className={state.secureRefused ? 'om-chat-refusal' : undefined}>{secureText}</p>}
-    {modeText && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p>{statusNotice}</p>}
-  </div>;
+  const { draftEditor, watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice } = useDockHost();
+  return <>
+    {draftEditor && <div className="om-unavailable-draft"><TextArea ref={focusShortcutDraft} label={t('Message draft')} rows={3} {...draftEditor} /></div>}
+    <div className="om-chat-status" role="status">
+      {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
+      {watch.status === 'This action is available in background.' && <Button onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
+      {watch.status === 'Watch paused' && <Button onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
+      {attachmentNotice && <div className="jini-chat-pane__error" role="alert">{attachmentNotice}</div>}
+      {state.secureNotice && <p role={state.secureRefused ? 'alert' : undefined} className={state.secureRefused ? 'om-chat-refusal' : undefined}>{secureText}</p>}
+      {modeText && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p>{statusNotice}</p>}
+    </div>
+  </>;
 }
 
 function ServerEffort() {

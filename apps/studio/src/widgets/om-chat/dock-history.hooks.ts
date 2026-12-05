@@ -1,3 +1,4 @@
+import type { ConversationListProps } from '@jini-ai/chat/react';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
 import { useDockChatI18n } from './dock-chrome.hooks.js';
 
@@ -20,7 +21,7 @@ export function useOMChatHistory({ state, session, busy, open, loading }: {
   if (active && !conversations.some(chat => chat.id === active.conversationId)) conversations.unshift(item(active));
   const emptyState = state.historyStatus === 'failed' ? t('Chat history could not be loaded.')
     : loading && state.historyStatus === 'loading' ? t('Loading chat history…') : undefined;
-  const onSearch = async (query: string) => (await session.searchConversations({ query })).map(conversation => historyTitle(item(conversation)));
+  const onSearch: NonNullable<ConversationListProps['onSearch']> = async query => (await session.searchConversations({ query })).map(conversation => historyTitle(item(conversation)));
   function historyTitle<Row extends { title: string | null }>(row: Row): Row {
     return row.title === null ? { ...row, title: t('New chat') } : row;
   }

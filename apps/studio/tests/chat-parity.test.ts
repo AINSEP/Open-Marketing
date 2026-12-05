@@ -942,7 +942,7 @@ it('reserves overlapping batches before upload and releases failed or aborted re
 
 it('counts queued images and documents until cancellation or run acceptance and opens capacity for the next turn', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
-  const user = userEvent.setup(), received: (readonly ChatAttachmentRef[])[] = [];
+  const received: (readonly ChatAttachmentRef[])[] = [];
   const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
   const files = imageFiles({ count: 5, prefix: 'queued' });
   const batch = [...files.slice(0, 4), new File(['queued attachment'], 'notes.txt')];
@@ -950,37 +950,37 @@ it('counts queued images and documents until cancellation or run acceptance and 
   host.props.api.start = async input => { received.push(input.attachments ?? []); return start(input); };
   host.props.api.attachments = { upload };
   const drop = (input: { files: File[] }) => fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), { dataTransfer: fileTransfer(input) });
-  const expectStagedFiles = () => vi.waitFor(() => {
-    for (const file of batch) expect(screen.getByRole('button', { name: 'Remove ' + file.name })).toBeDefined();
-  });
-  const send = async (input: { text: string }) => {
-    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), input.text);
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+  const stageBatch = async () => {
+    await act(async () => { drop({ files: batch }); });
+    const staged = within(screen.getByTestId('composer-attachment-tray'));
+    for (const file of batch) expect(staged.getByRole('button', { name: 'Remove ' + file.name })).toBeDefined();
+  };
+  const send = ({ text }: { text: string }) => {
+    fireEvent.change(screen.getByPlaceholderText('Ask the assistant to do something…'), { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   };
   try {
     await host.props.session.refresh();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    await send({ text: 'Begin run' });
+    send({ text: 'Begin run' });
     await screen.findByText('Server reply');
-    drop({ files: batch });
-    await expectStagedFiles();
-    await send({ text: 'Queue these files' });
+    await stageBatch();
+    send({ text: 'Queue these files' });
     const queued = await screen.findByTestId('chat-pane-queued');
     for (const file of batch) expect(within(queued).getByRole('button', { name: 'Open ' + file.name })).toBeDefined();
     drop({ files: files.slice(4) });
     expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(5);
-    await user.click(within(queued).getByRole('button', { name: 'Remove queued message' }));
+    fireEvent.click(within(queued).getByRole('button', { name: 'Remove queued message' }));
     expect(screen.queryByTestId('chat-pane-queued')).toBeNull();
-    drop({ files: batch });
-    await expectStagedFiles();
-    await send({ text: 'Queue replacement files' });
+    await stageBatch();
+    send({ text: 'Queue replacement files' });
     await screen.findByTestId('chat-pane-queued');
     drop({ files: files.slice(4) });
     expect((await screen.findByText(/Attach at most four images\./)).getAttribute('role')).toBe('alert');
     expect(upload).toHaveBeenCalledTimes(10);
     await act(async () => { host.completion.resolve(); });
-    await vi.waitFor(() => expect(received.map(refs => refs.length)).toEqual([0, 5]));
+    await waitFor(() => expect(received.map(refs => refs.length)).toEqual([0, 5]));
     drop({ files: files.slice(4) });
     expect(await screen.findByRole('button', { name: 'Remove queued4.png' })).toBeDefined();
     expect(received[1].map(ref => ref.path)).toEqual(batch.map(file => file.name));
