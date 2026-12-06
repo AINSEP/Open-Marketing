@@ -42,7 +42,7 @@ function attachmentAwareMedia({ ctx }) {
     FROM server_media_record ORDER BY rowid` }) });
 }
 
-function snapshotUserJobs({ ctx, state }) {
+export function snapshotUserJobs({ ctx, state }) {
   // The built-in periodic alert tick also runs when the fixture clock advances.
   // All other jobs and attempts remain in the equality check; full job rows stay in evidence.
   const db = ctx.files.db;

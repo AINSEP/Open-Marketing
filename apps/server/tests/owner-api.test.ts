@@ -785,6 +785,36 @@ function textPdf(required: { marker: string }): Uint8Array<ArrayBuffer> {
     return new TextEncoder().encode(pdf + 'xref\n0 6\n0000000000 65535 f \n' + entries.join('') + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n');
 }
 
+it('lets a restricted CLI read only the CSV selected for its active run through the OM catalog', async () => {
+    const f = await documentFixture();
+    f.cli();
+    const tools = createOmTools({ ...f, authorize: () => ({ ok: true, value: undefined }),
+        definitions: input => buildOmToolDefinitions({ ...input, services: f.services, ...{ readRunAttachmentText: f.runs['readAttachmentText' as keyof typeof f.runs] } }) });
+    try {
+        const bytes = new TextEncoder().encode('id,name\nAC-880,Pat\n');
+        const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });
+        const hidden = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'hidden.csv', bytes, batch: 'unselected' })).json() });
+        const receipt = value({ result: await f.runs.start({ context: f.context, prompt: 'Read Pat’s CSV', attachments: [attached], launch: f.launch }) });
+        const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', scope: f.context.scope,
+            conversationId: receipt.conversationId!, runId: receipt.runId, capabilities: ['context', 'cli', 'tools'], authenticationEpoch: 1000, expiresAt: 10000, revoked: false };
+        const rpc = async ({ name, input, id }: { name: string; input: unknown; id: string }) => {
+            const response = await handleOmRequest({ request: { method: 'POST', path: '/api/agent/v1/mcp', authorization: 'Bearer fixture',
+                body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: input } } },
+                clock: f.clock, grants: { verify: async () => ({ ok: true, value: grant }) }, tools });
+            const body = response.body as { result: { content: { text: string }[] } };
+            return JSON.parse(body.result.content[0].text);
+        };
+        const name = 'om_chat_attachment_read';
+        const call = (assetId: string, operationId: string) => rpc({ name: 'execute_tool', input: { name, operationId, input: { assetId } }, id: operationId });
+        expect(await rpc({ name: 'search_tools', input: { query: 'om_chat_attachment_read', limit: 5 }, id: 'discover' }))
+            .toMatchObject({ ok: true, value: [expect.objectContaining({ name, effects: ['read'] })] });
+        expect(await call(attached.path, 'selected')).toMatchObject({ ok: true, value: { status: 'completed', output: { name: 'pat.csv', text: 'id,name\nAC-880,Pat\n', nextOffset: null } } });
+        expect(await call(hidden.path, 'hidden')).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(receipt.runId);
+        expect(await call(attached.path, 'cancelled')).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    } finally { await tools.dispose({}); await f.close(); }
+});
+
 it('reopens original PDF bytes from persisted media and confines extracted text to the accepting active run', async () => {
     const f = await documentFixture();
     const marker = 'embedded-pdf-marker';
