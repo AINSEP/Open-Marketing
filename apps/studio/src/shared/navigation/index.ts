@@ -153,8 +153,8 @@ export const NAV_TOP = ["workspaces", "playground"] as const;
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
   { label: "WORKSPACE", targets: ["creative", "media-library", "campaigns", "measure", "activity", "/calendar", "/audience", "/inbox", "/automations", "/reports", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
-  { label: "ADD-ONS", targets: ["/connect", "/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },
-  { label: "SYSTEM", targets: ["settings", "appearance"] },
+  { label: "ADD-ONS", targets: ["/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },
+  { label: "SYSTEM", targets: ["/connect", "settings", "appearance"] },
 ];
 
 export const SIDEBAR_RAIL_HANDLE = 'sidebar-rail-toggle';

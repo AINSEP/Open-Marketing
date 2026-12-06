@@ -2,7 +2,7 @@ import { Skeleton, useT } from '@jini-ai/ui';
 import { ComingSoonPanel } from '@jini-ai/ui/admin-widgets';
 import type { PlannedNavigationTarget } from '@open-marketing/contracts';
 import { MONTH_MARKS, SKETCH_LAYOUT, sketchParts } from '../model/sketches.js';
-import type { SketchLayout } from '../model/sketches.js';
+import type { SketchPart } from '../model/sketches.js';
 import './planned.css';
 
 const BAR = 'om-planned-bar';
@@ -14,13 +14,17 @@ export function PlannedPage(props: { readonly target: PlannedNavigationTarget })
   return <section className="om-planned">
     <ComingSoonPanel label={t('Soon')} note={t('This page is not open yet.')}>
       <div className={'om-planned-sketch om-planned-sketch--' + layout} data-planned-sketch={props.target} aria-hidden="true">
-        {sketchParts({ layout }).map(index => <Part key={index} layout={layout} index={index} />)}
+        {sketchParts({ layout }).map(renderPart)}
       </div>
     </ComingSoonPanel>
   </section>;
 }
 
-function Part(props: { readonly layout: SketchLayout; readonly index: number }) {
+function renderPart(part: SketchPart) {
+  return <Part key={part.index} {...part} />;
+}
+
+function Part(props: SketchPart) {
   switch (props.layout) {
     case 'month': return <div className="om-planned-cell"><Skeleton className={BAR} width="40%" height={8} />{MONTH_MARKS.has(props.index) && <Skeleton className={BAR} width="100%" height={10} />}</div>;
     case 'list': return <div className="om-planned-row"><Skeleton className={BAR} width={28} height={28} radius="50%" /><div><Skeleton className={BAR} width="40%" height={10} /><Skeleton className={BAR} width="75%" height={8} /></div></div>;
