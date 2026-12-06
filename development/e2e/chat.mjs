@@ -14,15 +14,24 @@ export async function openChat({ page }) {
 }
 
 // The durable run row is the receipt: it does not depend on how Studio transports the request.
-async function send({ ctx, prompt }) {
+async function send({ ctx, prompt, withoutScreen }) {
   const { page } = ctx.session;
   const db = ctx.files.db;
   const known = new Set(runIds({ db }));
   await openChat({ page });
   await page.locator(draft).fill(prompt);
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const wire = withoutScreen ? page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/runs') : undefined;
+  const [request] = await Promise.all([wire, page.getByRole('button', { name: 'Send', exact: true }).click()]);
+  if (request) assertBoundFollowUp({ input: request.postDataJSON() });
   return until({ label: 'Studio to start a run for the chat prompt', timeout: 30_000,
     check: () => runIds({ db }).find(id => !known.has(id)) });
+}
+
+function assertBoundFollowUp({ input }) {
+  assert(typeof input.conversationId === 'string' && input.conversationId, 'The follow-up must carry its saved conversation');
+  assert(typeof input.frontendSessionId === 'string' && input.frontendSessionId, 'The follow-up must carry the real tab session');
+  assert(typeof input.frontendBindToken === 'string' && input.frontendBindToken, 'The follow-up must carry the real tab bind token');
+  assert(!Object.hasOwn(input, 'screen'), 'Placeholder page must not be sent as screen context');
 }
 
 async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
@@ -87,7 +96,7 @@ export async function prompt({ ctx, step }) {
   const previous = await page.locator(reply).count();
   await writeFile(join(ctx.state, 'e2e-values.json'), JSON.stringify({ ...ctx.values, prompt: step.text }), { mode: 0o600 });
   if (step.midstream?.dropStartReceipt) await dropStartReceipt({ page });
-  const runId = await send({ ctx, prompt: step.text });
+  const runId = await send({ ctx, prompt: step.text, withoutScreen: step.withoutScreen });
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
   const decisions = step.decisions ?? [];
   const run = await observeRun({ ctx, runId, decisions, approvalInCanvas: step.approvalInCanvas });

@@ -111,6 +111,18 @@ it('distinguishes the UTF-8 prompt cap from the JSON body cap in Studio', async 
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
+it('names the rejected run field without sending the draft or showing the bad value', async () => {
+  const { runtime } = testRuntime();
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  const api = createHttpStudioApi({ baseUrl: 'https://fixture.test', runtime, fetch, observer: { observe() {} } });
+  const result = await api.start({ message: { id: 'msg', role: 'user', text: 'Keep this follow-up in the chat.' },
+    conversationId: 'chat', frontendSessionId: 'session', frontendBindToken: 'fixture-token',
+    screen: { page: 'unrecognized-private-value' as 'workspaces' }, signal: runtime.abort().signal });
+  expect(result).toEqual({ ok: false, error: { code: 'invalid_input', retryable: false,
+    message: 'Invalid chat request field (screen.page). Reload and try again.' } });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 const lostReceiptOutcomes = ['accepted', 'missing', 'refused', 'malformed', 'interrupted', 'timeout'] as const;
 
 function lostRunReceipt({ outcome, signal, onAbort }: { outcome: typeof lostReceiptOutcomes[number]; signal?: AbortSignal | null; onAbort(): void }): Response | Promise<Response> {

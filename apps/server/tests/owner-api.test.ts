@@ -305,6 +305,27 @@ it('distinguishes the UTF-8 prompt cap from the JSON body cap', async () => {
     } finally { await fixture.close(); }
 });
 
+it('reports invalid run field paths without reflecting unknown keys or values', async () => {
+    const fixture = await ownerFixture({});
+    const start = vi.fn(async () => ({ ok: true as const, value: { runId: 'fixture-run', status: 'pending' as const } }));
+    const unused = async () => { throw new Error('Unexpected fixture call'); };
+    fixture.services.runs = { start, events: unused, cancel: unused };
+    try {
+        const body = { prompt: 'Continue this conversation.', conversationId: 'chat', frontendSessionId: 'session', frontendBindToken: 'fixture-token' };
+        for (const [invalid, field] of [
+            [{ screen: { page: 'unrecognized-private-value' } }, 'screen.page'],
+            [{ frontendBindToken: null }, 'frontendBindToken'],
+            [{ 'private-unknown-key': 'private-value' }, 'request'],
+        ] as const) {
+            const reply = await fixture.post({ path: '/api/runs', body: { ...body, ...invalid } });
+            expect(reply.status).toBe(400);
+            expect(await reply.json()).toEqual({ ok: false, error: { code: 'invalid_input', retryable: false,
+                message: 'Invalid chat request field (' + field + '). Reload and try again.' } });
+        }
+        expect(start).not.toHaveBeenCalled();
+    } finally { await fixture.close(); }
+});
+
 it('authenticates before reading bodies and records only a local halt while remote stop remains pending', async () => {
     const fixture = await ownerFixture({});
     try {

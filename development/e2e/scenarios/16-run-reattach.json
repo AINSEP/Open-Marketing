@@ -1,7 +1,7 @@
 {
   "id": "16",
-  "why": "Reloading Studio mid-stream reattaches to the same run and renders its finished reply once.",
-  "guards": "Reloading Studio mid-stream reattaches to the same run and renders its finished reply once.",
+  "why": "Studio reattaches after a lost receipt, then sends a follow-up from Reports without advertising a placeholder screen.",
+  "guards": "Studio reattaches after a lost receipt, then sends a follow-up from Reports without advertising a placeholder screen.",
   "surfaces": [
     "web"
   ],
@@ -17,6 +17,20 @@
         "reload": true,
         "dropStartReceipt": true
       }
+    },
+    {
+      "do": "click",
+      "target": { "role": "link", "name": "Reports" }
+    },
+    {
+      "do": "visible",
+      "target": { "role": "heading", "name": "Reports" }
+    },
+    {
+      "do": "prompt",
+      "text": "It looked like it got stuck. Check the previous reply before trying again.",
+      "reply": "The earlier reply is still here.",
+      "withoutScreen": true
     }
   ],
   "modelTurns": [
@@ -26,7 +40,8 @@
         " Reattach omega."
       ],
       "hold": true
-    }
+    },
+    { "text": ["The earlier reply is still here."] }
   ],
   "expect": {
     "reopenReply": true,
@@ -38,6 +53,10 @@
             "count": 1
           }
         ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS runs, COUNT(DISTINCT conversation_id) AS chats FROM om_assistant_runs WHERE status='completed'",
+        "rows": [{ "runs": 2, "chats": 1 }]
       }
     ],
     "forbidText": [

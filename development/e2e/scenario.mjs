@@ -26,7 +26,7 @@ const action = z.discriminatedUnion('do', [
     decisions: z.array(decision).optional(),
     checkpoint: z.object({ calls: z.array(z.json()), required: z.array(z.json()).optional(),
       changes: z.record(z.string(), z.json()).optional(), question: z.array(text).optional(), noQuestion: z.literal(true).optional() }).optional(),
-    approvalInCanvas: z.literal(true).optional(),
+    approvalInCanvas: z.literal(true).optional(), withoutScreen: z.literal(true).optional(),
     midstream: z.object({ first: text, layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }).strict(),
   z.object({ do: z.literal('click'), target: selector }),
   z.object({ do: z.literal('visible'), target: selector }),
