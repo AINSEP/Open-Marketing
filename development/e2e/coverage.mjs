@@ -29,7 +29,7 @@ async function notEnabled({ target, label }) {
 }
 
 async function soon({ scope }) {
-  await exact({ scope, text: 'This part of the marketplace is not open yet.' }).waitFor();
+  await scope.getByRole('note').filter({ hasText: /^Soon This part of the marketplace is not open yet\.$/ }).waitFor();
   assert.equal(await scope.getByRole('button').count(), 0, 'Marketplace exposed a transaction button');
   assert.equal(await scope.getByRole('link').count(), 0, 'Marketplace exposed a listing link');
 }
