@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { fakeMediaShare } from './fake-services/media-share.mjs';
+import { png } from './fake-services/sites.mjs';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
@@ -116,6 +117,16 @@ function guardMediaSharePlugins({ io, config, fault }) {
   };
 }
 
+/** Fail one renderer call without touching the job, status or Media paths. */
+function fixtureCreativeRenderer() {
+  let attempts = 0;
+  return async () => {
+    attempts += 1;
+    if (attempts === 1) return { ok: false, error: { code: 'unavailable', message: 'Fixture renderer failed', retryable: false } };
+    return { ok: true, value: png };
+  };
+}
+
 async function main() {
   const env = process.env;
   const files = paths({ state: env.OM_STATE_ROOT });
@@ -143,7 +154,8 @@ async function main() {
     loopback({ address: studioUrl, port: Number(env.OM_PORT) });
     process.stdout.write('OM_READY ' + JSON.stringify({ studioUrl }) + '\n');
   };
-  const io = createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready });
+  const io = { ...createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready }),
+    ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
   if (config.liveCli && env.OM_E2E_CODEX_HOME) io.agentEffects = createNodeAgentEffects({
     projectRoot: root, stateRoot: env.OM_STATE_ROOT, ids: { next: () => randomUUID() },
     hostEnvironment: { ...env, CODEX_HOME: env.OM_E2E_CODEX_HOME },

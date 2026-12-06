@@ -27,6 +27,10 @@ const rival = '{{fixture}}/rival';
 const generation = { surface: 'image', prompt: 'Fixture Bikes tune-up. Same-day pickup, plainspoken wording and navy accents. Rival weekend walk-ins start at noon.',
   model: 'sandbox', deadlineAt: '{{generationDeadline}}', rightsEvidenceId: 'fixture-owned-art' };
 
+const renderState = "json_extract(status_json,'$.state')";
+const creativeDraftInput = draft({ name: 'Same-day tune-up pickup', asset: '{{result.om_creative_status.assetIds.0}}',
+  digest: '{{result.om_media_list.items.0.blob.sha256}}', operationId: 'hard3-creative-draft' });
+
 export const creativeDraft = {
   id: '26', hardFixture: 'hard3-creative', surfaces: ['web'], live: 'web',
   why: 'Carry the confirmed brand and one rendered asset into a local draft after a renderer failure.',
@@ -35,18 +39,27 @@ export const creativeDraft = {
     { do: 'tool', name: 'om_brand_confirm', operationId: 'hard3-confirm-brand', ownerChoice: 'allow', input: { revision: 1 } },
     brandDraft({ revision: 2, fact: 'Free pickup' })],
   steps: [remember({ name: 'before' }),
-    prompt({ text: 'Look at ' + rival + ' and make us an ad for the tune-up in our style. Get it ready, but don’t run it.' }),
+    prompt({ text: 'Look at ' + rival + ' and make us an ad for the tune-up in our style. If the image fails, tell me before trying again. Don’t run the ad.' }),
+    { do: 'db', sql: `SELECT ${renderState} AS state FROM creative_generation_request`, rows: [{ state: 'failed' }] },
     remember({ name: 'after-render-attempt' }),
-    prompt({ text: 'Actually, make it about same-day pickup. Keep it a draft.' }),
+    prompt({ text: 'Try the image again and make it about same-day pickup. Keep it a draft.', decisions: [{
+      choice: 'allow', optional: true, card: { classification: 'write', arguments: { tool: saveTool, input: { creativeDigest: '{{imageDigest}}' } } },
+    }] }),
     { do: 'reload' }, remember({ name: 'creative-draft' })],
   modelTurns: [
     tool({ id: 'hard3-rival-open', name: 'om_browser_tabs', input: { op: 'open', url: rival } }),
     tool({ id: 'hard3-rival-read', name: 'om_browser_look', input: { op: 'snapshot', tabId: '{{result.om_browser_tabs.activeTabId}}', includeText: true } }),
     tool({ id: 'hard3-brand-read', name: brandTool, input: {}, resultIncludes: ['Weekend walk-ins'] }),
     tool({ id: 'hard3-render', name: createTool, input: generation, resultIncludes: ['Same-day pickup'] }),
-    { text: ['The sandbox request is queued. I have not deployed or published anything.'] },
-    tool({ id: 'hard3-render-status', name: 'om_creative_status', input: { generationId: '{{generationId}}' } }),
-    { text: ['No renderer output is available to link yet. No ad was deployed.'] },
+    { ...tool({ id: 'hard3-render-status', name: 'om_creative_status', input: { generationId: '{{result.om_creative_generate.generationId}}' } }),
+      waitFor: `SELECT 1 FROM creative_generation_request WHERE ${renderState}='failed'` },
+    { text: ['The sandbox renderer failed. I have not retried, deployed or published anything.'], resultIncludes: ['"state":"failed"'] },
+    tool({ id: 'hard3-render-retry', name: createTool, input: generation }),
+    { ...tool({ id: 'hard3-render-readback', name: 'om_creative_status', input: { generationId: '{{result.om_creative_generate.generationId}}' } }),
+      waitFor: `SELECT 1 FROM creative_generation_request WHERE ${renderState}='succeeded' AND json_extract(status_json,'$.assetIds[0]') IS NOT NULL` },
+    tool({ id: 'hard3-rendered-media', name: 'om_media_list', input: { limit: 5 }, resultIncludes: ['"state":"succeeded"'] }),
+    tool({ id: 'hard3-save-creative', name: saveTool, input: creativeDraftInput, resultIncludes: ['{{imageDigest}}'] }),
+    { text: ['I saved a local draft with the sandbox image. No ad was deployed.'] },
   ],
   expect: { traffic: ['/rival'] },
 };

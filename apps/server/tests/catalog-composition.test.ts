@@ -29,6 +29,7 @@ import { bindCatalogAudit, bindCatalogScope, bindCatalogMeasure, bindCatalogMedi
 import { bindSandboxCampaigns, bindCampaignJobs, bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
 import { bindSandboxCreative } from '../src/composition/creative.js';
 import * as creativeComposition from '../src/composition/creative.js';
+import type { SandboxImageRenderer } from '../src/composition/creative-sandbox.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { createFormWorkers } from '../src/composition/workers.js';
@@ -72,7 +73,7 @@ function answerAudit() {
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error('Fixture precondition: ' + required.result.error.message); return required.result.value; }
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
 const imageUrl = 'https://fixture.invalid/generated.png';
-async function fixture(required: { decodeWithSharp?: boolean } = {}) {
+async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer } = {}) {
     const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
     const clock: ClockPort = { now: () => 1792000000123 }; const ids: IdPort = { next: () => randomUUID() }; const observer = { observe() {} };
@@ -107,7 +108,7 @@ async function fixture(required: { decodeWithSharp?: boolean } = {}) {
             return { status: 200, headers: {}, bodyText: '', bodyBytes: imageBytes, bodyBytesTruncated: false, finalUrl: imageUrl };
         } }, decode: required.decodeWithSharp ? nativeMediaEffects.decode : async () => ({ width: 1, height: 1, frames: 1 }) };
     const media = bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects });
-    const creative = bindSandboxCreative({ unit: database.unit, media, safetyRepo: safety, confirmations, clock, ids, observer, audit });
+    const creative = bindSandboxCreative({ unit: database.unit, media, safetyRepo: safety, confirmations, clock, ids, observer, audit, render: required.render });
     const services: OwnerServices & OmFeatureServices = { campaigns, safety, confirmations, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit }),
@@ -154,6 +155,8 @@ it('stores a Jini 0.7.4 image upload and original rendition through the SQL medi
         expect(Buffer.from(read.bytes)).toEqual(imageBytes);
     } finally { await f.close(); }
 });
+
+const failedRender: SandboxImageRenderer = async () => ({ ok: false, error: { code: 'unavailable', message: 'No fixture image', retryable: false } });
 
 /** Synthetic persisted provider observation; no tools/list or vendor acceptance is implied. */
 async function unknownCreative(required: { fixture: Awaited<ReturnType<typeof fixture>>; generationId: string; prompt?: string }): Promise<GenerationStatus> {
@@ -205,7 +208,7 @@ describe('shared generation completion', () => {
         } finally { spy.mockRestore(); await server?.stop({}); await removeStateRoot({ path: directory }); }
     });
     for (const authority of ['revoked', 'expired'] as const) it('does not fetch a verified URL again when authority is ' + authority, async () => {
-        const f = await fixture();
+        const f = await fixture({ render: failedRender });
         try {
             const saved = await unknownCreative({ fixture: f, generationId: 'url-authority' });
             const { prompt, surface, model, rightsEvidenceId, deadlineAt } = saved.request;
@@ -234,7 +237,7 @@ describe('shared generation completion', () => {
         } finally { await f.close(); }
     });
     for (const length of [16000, 16001, 32768]) it('preserves prompt evidence and imports at prompt length ' + length, async () => {
-        const f = await fixture();
+        const f = await fixture({ render: failedRender });
         try {
             const prompt = 'p'.repeat(length);
             const unknown = await unknownCreative({ fixture: f, generationId: 'long-prompt', prompt });
@@ -272,7 +275,7 @@ describe('shared generation completion', () => {
         } finally { await f.close(); }
     });
     it('imports a verified URL into canonical SQL/file media and preserves asset identity across retry and rebind', async () => {
-        const f = await fixture();
+        const f = await fixture({ render: failedRender });
         try {
             const unknown = await unknownCreative({ fixture: f, generationId: 'late-url' });
             const worker = { ...f.owner, principal: { kind: 'service' as const, serviceId: 'fixture-verifier' } };
@@ -293,7 +296,7 @@ describe('shared generation completion', () => {
         } finally { await f.close(); }
     });
     it('retains verified byte output and returns an explicit unsupported boundary without inventing an asset', async () => {
-        const f = await fixture();
+        const f = await fixture({ render: failedRender });
         try {
             const unknown = await unknownCreative({ fixture: f, generationId: 'late-bytes' });
             const input = { context: { ...f.owner, principal: { kind: 'service' as const, serviceId: 'fixture-verifier' } }, generationId: unknown.generationId,
@@ -627,13 +630,14 @@ describe('real feature catalog composition', () => {
             const assetId = list.items[0]!.record.id;
             const downloaded = value({ result: await media.readImage({ context: f.owner, assetId, maxBytes: 100000 }) });
             expect(await sharp(Buffer.from(downloaded.bytes)).metadata()).toMatchObject({ format: 'png' });
+            expect(f.fetched).toEqual([]);
             expect(await f.call({ name: 'om_creative_status', input: { generationId } })).toMatchObject({ output: { state: 'succeeded', assetIds: [assetId] } });
             expect(await f.call({ name: 'om_creative_generate', operationId: generationId, input })).toMatchObject({ status: 'completed' });
             await f.workers.processOne();
             expect(value({ result: await media.list({ context: f.owner, query: { limit: 10 } }) }).items.map(({ record }) => record.id)).toEqual([assetId]);
         } finally { await f.close(); }
     });
-    it('queues zero-cost creative intent without a card, dispatches once and cancels without refund', async () => {
+    it('queues zero-cost creative intent without a card and respects cancellation before dispatch', async () => {
         const f = await fixture();
         try {
             const input = { prompt: 'Local fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
@@ -643,12 +647,12 @@ describe('real feature catalog composition', () => {
             expect(f.native.prepare('SELECT COUNT(*) AS count FROM creative_generation_request').get()).toEqual({ count: 1 });
             expect(value({ result: await f.tools.operation({ context: f.agent, operationId: call.operationId }) })).toMatchObject({ status: 'completed', output: { generationId: call.operationId } });
             expect(await f.call({ name: 'om_creative_status', input: { generationId: call.operationId } })).toMatchObject({ output: { state: 'pending', dispatchState: 'queued' } });
-            await f.workers.processOne();
-            expect(await f.call({ name: 'om_creative_status', input: { generationId: call.operationId } })).toMatchObject({ output: { dispatchState: 'submitted' } });
             expect(await f.call({ name: 'om_creative_cancel', input: { generationId: call.operationId } })).toMatchObject({ output: { state: 'cancelled', actualCost: null } });
+            await f.workers.processOne();
+            expect(await f.call({ name: 'om_creative_status', input: { generationId: call.operationId } })).toMatchObject({ output: { state: 'cancelled', assetIds: [] } });
             expect(f.native.prepare("SELECT COUNT(*) AS count FROM job WHERE operation='creative.generate'").get()).toEqual({ count: 1 });
             expect(await f.call({ name: 'om_paid_sending_allowance_get', input: {} })).toMatchObject({ output: { dailyLimit: { minorUnits: 500 } } });
-            expect(await f.call({ name: 'om_jobs_list', input: { limit: 100 } })).toMatchObject({ output: { items: [{ handler: 'creative.generate', state: 'succeeded' }] } });
+            expect(await f.call({ name: 'om_jobs_list', input: { limit: 100 } })).toMatchObject({ output: { items: [{ handler: 'creative.generate', state: 'failed' }] } });
         } finally { await f.close(); }
     });
 });

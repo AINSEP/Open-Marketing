@@ -12,7 +12,6 @@ function unchanged({ before, after, keys }) {
 
 export function checkWorkflow({ ctx, name, state }) {
   const before = ctx.observations.before;
-  if (name === 'after-render-attempt') ctx.values.generationId = creativeRows({ db: ctx.files.db })[0]?.id ?? 'unavailable';
   if (name === 'creative-draft') {
     unchanged({ before, after: state, keys: [...stable, 'effects'] });
     verifyCreative({ ctx });
@@ -62,7 +61,8 @@ function verifyCreative({ ctx }) {
   assert.equal(generations.filter(({ state }) => state === 'failed').length, 1, 'Expected one failed renderer attempt');
   assert(assets.length === 1 && assets[0].id === completed[0].asset && JSON.stringify(assets[0]).includes(ctx.values.imageDigest),
     'Rendered asset identity or digest differs');
-  assert(campaigns.length === 1 && campaigns[0].ads?.[0]?.creativeId === completed[0].asset, 'Draft does not link to the rendered asset');
+  assert(campaigns.length === 1 && campaigns[0].ads?.[0]?.creativeId === completed[0].asset &&
+    campaigns[0].creativeDigest === ctx.values.imageDigest, 'Draft does not link to the rendered asset and digest');
 }
 
 export function pausedDraft({ ctx, card }) {

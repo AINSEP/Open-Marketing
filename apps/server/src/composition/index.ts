@@ -7,6 +7,7 @@ import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createIntegrationConnectionCard, createTokenPaste } from '../integration-connection-card.js';
 import { digestArguments } from '@open-marketing/safety';
 import { bindSandboxCreative } from './creative.js';
+import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
 import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
@@ -115,6 +116,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly addonFederation?: AddonFederationEffects;
     readonly agentPlugins?: AgentPluginEffects;
     readonly modelUpstream?: ModelUpstream;
+    readonly renderSandboxImage?: SandboxImageRenderer;
     readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
@@ -378,7 +380,8 @@ export async function bootServer(required: {
         const catalogScope = bindCatalogScope({ database, safetyDb, clock: required.clock, ids: required.ids, observer: required.observer, timezone: config.value.timezone });
         Object.assign(services, catalogScope, {
             media: sharing.media, mediaLibrary: sharing.media, mediaSharing: sharing.sharing,
-            creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids, observer: required.observer, audit }),
+            creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations,
+                clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
             campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit }),
             audit, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),

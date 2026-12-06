@@ -2,9 +2,9 @@
 import { createHash } from 'node:crypto';
 import { generationCostQuoteSchema } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, ClockPort, GenerationCostQuote, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
-import { createCreativeService, createSqlCreativeRepo, createTransactionalCreativeJob, createMemoryGenerationCapability, digestGenerationRequest } from '@open-marketing/creative';
+import { createCreativeService, createSqlCreativeRepo, createTransactionalCreativeJob, digestGenerationRequest } from '@open-marketing/creative';
 import type { CreativeAssetPort, GenerationRequest, GenerationProvenance, GenerationStatus, CreativeSpendPort } from '@open-marketing/creative';
-import type { AssetProvenance, MediaLibrary } from '@open-marketing/media-library';
+import type { Asset, AssetProvenance, MediaLibrary } from '@open-marketing/media-library';
 import { createSafetyService, createMemoryAccountDispatchLock, digestArguments } from '@open-marketing/safety';
 import type { EffectRequest, SafetyRepoPort, ConfirmationExchangePort, VerifiedEffectResolverPort } from '@open-marketing/safety';
 import type { AuditService } from '@open-marketing/audit';
@@ -14,6 +14,7 @@ import type { CreativeToolBinding, CreativeToolInput } from '../om-tool-types.js
 import { catalogAuditPort } from './catalog.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
+import { createSandboxGeneration, sandboxImageProviderId, type SandboxImageRenderer } from './creative-sandbox.js';
 
 const fixtureDigest = createHash('sha256').update('om.sandbox.generation.v1').digest('hex');
 /** Preserve caller deadlines so repeated preparation has identical quote/configuration evidence. */
@@ -64,11 +65,11 @@ function fixtureResolver(required: { clock: ClockPort }): VerifiedEffectResolver
         return { ok: true, value: undefined };
     }, async verifyHaltStop() { return localFailure({ code: 'forbidden', message: 'Typed remote stop is not bound' }); } };
 }
-/** Real service/repo/outbox with inert generation backend and injected canonical media.
- * Vendor runtime admission awaits verified schemas; byte imports fail explicitly until supported.
+/** Real service/repo/outbox with an in-process sandbox renderer and injected canonical media.
+ * Live vendor runtime admission is separate from this zero-cost binding.
  * @example bindSandboxCreative({ unit, media, safetyRepo, confirmations, clock, ids, observer, audit })
  * @complexity O(1) construction; media owns guarded URL/byte-storage effects at invocation. */
-export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLibrary; safetyRepo: SafetyRepoPort; confirmations: ConfirmationExchangePort; clock: ClockPort; ids: IdPort; observer: ObserverPort; audit: AuditService }): CreativeToolBinding {
+export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLibrary; safetyRepo: SafetyRepoPort; confirmations: ConfirmationExchangePort; clock: ClockPort; ids: IdPort; observer: ObserverPort; audit: AuditService; render?: SandboxImageRenderer }): CreativeToolBinding {
     const repo = createSqlCreativeRepo({ database: required.unit });
     const audit = catalogAuditPort(required);
     const safety = createSafetyService({ repo: required.safetyRepo, confirmations: required.confirmations, clock: required.clock, ids: required.ids, audit,
@@ -76,11 +77,11 @@ export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLi
         policy: { async assess({ envelope }) { return { ok: true, value: { allowed: envelope.connectionId === 'sandbox-generation' && envelope.accountId === null && envelope.effects.every(effect => effect === 'generation') } }; } },
         platformLimits: { async get() { return localFailure({ code: 'forbidden', message: 'Sandbox generation has no ad platform authority' }); } },
     }, { observer: required.observer });
-    const backend = createMemoryGenerationCapability({ repo });
-    const generation = { ...backend, async quote({ request }: { context: CallContext; request: GenerationRequest }) {
-        if (request.model !== 'sandbox' || request.capabilityId !== 'sandbox-generation') return localFailure<GenerationCostQuote>({ code: 'unavailable', message: 'I-2: install a generation backend; local model is sandbox' });
-        return { ok: true as const, value: fixtureQuote({ argumentsDigest: request.argumentsDigest, deadlineAt: request.deadlineAt, operationId: request.operationId }) };
-    } };
+    const generation = createSandboxGeneration({ repo, clock: required.clock, render: required.render, async quote({ request }) {
+        if (request.model !== 'sandbox' || request.capabilityId !== 'sandbox-generation' || request.surface !== 'image')
+            return localFailure({ code: 'unavailable', message: 'Local sandbox generation only supports image previews' });
+        return { ok: true, value: fixtureQuote({ argumentsDigest: request.argumentsDigest, deadlineAt: request.deadlineAt, operationId: request.operationId }) };
+    } });
     const spend: CreativeSpendPort = { async assess({ context, request }) {
         const effect = effectFor({ input: creativeInput(request), operationId: request.operationId });
         return effect.ok ? safety.assessGeneration({ context, ...effect.value.generation! }) : effect;
@@ -110,10 +111,9 @@ export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLi
             return result.ok ? { ok: true, value: { jobId: result.value.jobId } } : result;
         },
     }) }) });
-    // Canonical media owns storage/digest dedupe; each URL attempt rechecks recorded authority.
+    // Canonical media owns storage and dedupe. Each import rechecks recorded authority.
     const assets: CreativeAssetPort = {
         async import(input, options) {
-            if (input.output.kind !== 'url') return localFailure({ code: 'not_implemented', message: 'NEEDS: public canonical media byte import' });
             const current = await repo.get({ context: input.context, generationId: input.generationId }, options);
             if (!current.ok) return current;
             const request = current.value.request;
@@ -122,9 +122,13 @@ export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLi
             if (!effect.ok) return effect;
             const authority = await sandboxImportAuthority({ context: input.context, current: current.value, effect: effect.value, ...required }, options);
             if (!authority.ok) return authority;
-            const imported = await required.media.importAsset({ context: input.context, request: {
-                sourceUrl: input.output.sourceUrl, operationId: input.operationId, expectedDigest: input.output.expectedDigest,
-                provenance: mediaProvenance({ provenance: input.provenance }) } }, options);
+            if (input.output.kind === 'bytes' && current.value.assetIds[0] !== undefined)
+                return { ok: true, value: { assetId: current.value.assetIds[0] } };
+            const imported = input.output.kind === 'bytes'
+                ? await uploadSandboxImage({ media: required.media, current: current.value, context: input.context, bytesBase64: input.output.result.bytesBase64 }, options)
+                : await required.media.importAsset({ context: input.context, request: {
+                    sourceUrl: input.output.sourceUrl, operationId: input.operationId, expectedDigest: input.output.expectedDigest,
+                    provenance: mediaProvenance({ provenance: input.provenance }) } }, options);
             return imported.ok ? { ok: true, value: { assetId: imported.value.record.id } } : imported;
         },
         recordProvenance(input, options) {
@@ -141,7 +145,8 @@ export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLi
         const current = await repo.get(input);
         if (!current.ok) return current;
         if (current.value.request.argumentsDigest !== input.argumentsDigest || current.value.request.operationId !== input.operationId || input.generationId !== input.operationId) return localFailure({ code: 'conflict', message: 'Creative job differs from its committed intent' });
-        return service.dispatchGeneration(input);
+        const dispatched = await service.dispatchGeneration(input);
+        return dispatched.ok ? service.refreshJob(input) : dispatched;
     }, async prepareEffect({ call }) {
         const input = creativeToolInputSchema.safeParse(call.input);
         if (!input.success) return localFailure({ code: 'invalid_input', message: 'Invalid sandbox generation input' });
@@ -153,6 +158,17 @@ export function bindSandboxCreative(required: { unit: UnitOfWork; media: MediaLi
         return request.ok ? service.requestGeneration({ context, request: request.value }) : request;
     } };
 }
+/** Use the existing bounded, digest-deduplicating Media upload only for the local PNG. */
+async function uploadSandboxImage({ media, current, context, bytesBase64 }: {
+    media: MediaLibrary; current: GenerationStatus; context: CallContext; bytesBase64: string;
+}, options?: CallOptions): Promise<Outcome<Asset>> {
+    if (current.operation?.providerId !== sandboxImageProviderId || current.verifiedCompletion)
+        return localFailure({
+            code: 'not_implemented', message: 'Only local sandbox PNG bytes can be imported' });
+    return media.uploadImage({ context, bytes: Buffer.from(bytesBase64, 'base64'), filename: 'sandbox-preview.png',
+        contentTypes: ['image/png'] }, options);
+}
+
 /** Existing approved jobs retain their original check. New sandbox jobs bind imports to the zero-cost reservation. */
 async function sandboxImportAuthority({ context, current, effect, confirmations, safetyRepo }: {
     context: CallContext; current: GenerationStatus; effect: EffectRequest; confirmations: ConfirmationExchangePort; safetyRepo: SafetyRepoPort;

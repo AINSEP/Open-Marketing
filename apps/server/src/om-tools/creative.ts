@@ -13,7 +13,7 @@ export function creativeDefinitions(required: { creative?: CreativeToolBinding }
     if (!binding) return [];
     const generationId = z.strictObject({ generationId: idSchema });
     return [
-        { name: 'om_creative_generate', capability: 'Creative generation', description: 'Queue a zero-cost local sandbox generation. model is sandbox; this fixture creates durable pending intent. Vendor rendering is I-2.',
+        { name: 'om_creative_generate', capability: 'Creative generation', description: 'Queue a zero-cost sandbox image preview. Use model sandbox and surface image, then check om_creative_status for the saved Media asset. This is not live vendor rendering.',
             effects: ['write'], policy: 'write', revision: '2', inputSchema: toolInputSchema({ schema: creativeToolInputSchema }),
             parse: input => parseBoundary({ schema: creativeToolInputSchema, input: input.input }),
             async invoke({ context, input, operationId }) {
