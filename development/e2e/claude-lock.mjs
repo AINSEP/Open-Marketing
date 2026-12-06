@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { cliSelection } from './cli-runtimes.mjs';
 import { loopback } from './environment.mjs';
 
@@ -40,7 +41,12 @@ function scratchConfig({ base }) {
 
 function verifyMcp({ base, argv }) {
   const path = realpathSync(argv[argv.indexOf('--mcp-config') + 1]);
-  assert(path.startsWith(join(base, 'tmp', 'jini-claude-mcp-')), 'Claude MCP config escaped the scratch directory');
+  const directory = dirname(path);
+  const stagingRoots = [realpathSync(tmpdir()), join(base, 'tmp')];
+  assert(basename(path) === 'mcp.json' && basename(directory).startsWith('jini-claude-mcp-') && stagingRoots.includes(dirname(directory)),
+    'Claude MCP config is not in a Jini-owned temporary directory');
+  assert(privatePath({ path, mode: 0o600 }) && privatePath({ path: directory, mode: 0o700 }),
+    'Claude MCP config is not private');
   const { mcpServers, ...extra } = readConfig({ path });
   const { type, url, headers, ...extraServer } = mcpServers.jini;
   assert(Object.keys(extra).length === 0 && Object.keys(mcpServers).length === 1 && Object.keys(extraServer).length === 0,
@@ -50,6 +56,11 @@ function verifyMcp({ base, argv }) {
     'Claude MCP is not the fixture endpoint');
   assert(Object.keys(headers).length === 1 && /^Bearer [a-f0-9]{64}$/.test(headers.Authorization), 'Claude MCP bearer was not run-scoped');
   return { mcp: 'jini HTTP only', origin: endpoint.origin };
+}
+
+function privatePath({ path, mode }) {
+  const stat = statSync(path);
+  return stat.uid === process.getuid() && (stat.mode & 0o777) === mode;
 }
 
 function verifyFilesystem({ argv }) {
