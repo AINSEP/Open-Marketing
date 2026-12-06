@@ -36,8 +36,8 @@ export async function configureCli({ ctx }) {
   await ctx.api({ path: '/api/assistant/settings?refresh=true' });
   const runtime = await until({ label: 'restricted signed-in Codex CLI', timeout: 60_000, check: async () => {
     const status = await ctx.api({ path: '/api/assistant/settings' });
-    return status.runtimes?.find(entry => entry.runtimeId === 'codex' && entry.available && !entry.fullAccessOnly &&
-      entry.authStatus !== 'missing' && entry.models.length);
+    return status.runtimes?.find(({ runtimeId, available, fullAccessOnly, authStatus, models }) =>
+      runtimeId === 'codex' && available && !fullAccessOnly && authStatus !== 'missing' && models.length);
   } });
   const model = runtime.models[0].id;
   const saved = await ctx.api({ path: '/api/assistant/settings', body: {

@@ -4,7 +4,7 @@ import { matches, query, rows, runIds } from './evidence.mjs';
 
 const durable = ['om_owner_settings', 'om_assistant_settings', 'campaign', 'campaign_revision',
   'campaign_launch_proposal', 'brand_revision', 'brand_current', 'creative_generation_request', 'server_media_record',
-  'workspace_account_binding_qualified', 'addon_plugin_activation', 'job', 'job_attempt',
+  'workspace_account_binding', 'addon_plugin_activation', 'job', 'job_attempt',
   'measure_egress_audit', 'safety_confirmations', 'safety_state'];
 const deviceKeys = ['om.appearance.v1', 'om.admin-theme.v1', 'om.admin-accents.v1', 'om.sidebar-rail.v1'];
 
@@ -14,7 +14,11 @@ function hash({ value }) {
 
 export async function checkpoint({ ctx }) {
   const { page } = ctx.session;
-  const device = await page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), deviceKeys);
+  const device = await page.evaluate(({ keys }) => {
+    const values = {};
+    for (const key of keys) values[key] = localStorage.getItem(key);
+    return values;
+  }, { keys: deviceKeys });
   const state = Object.fromEntries(durable.map(table => [table, hash({
     value: query({ db: ctx.files.db, sql: 'SELECT * FROM ' + table + ' ORDER BY rowid' }),
   })]));
@@ -23,17 +27,23 @@ export async function checkpoint({ ctx }) {
   return { ...state, ...device, effects, faults, refusedHosts: ctx.session.refusals?.length ?? 0 };
 }
 
+function listed({ value, entries }) {
+  for (const entry of entries) if (matches({ value, expected: entry })) return true;
+  return false;
+}
+
 function verifyCalls({ run, expected }) {
   const calls = run?.calls ?? [];
   for (const call of calls) {
-    assert(expected.calls.some(entry => matches({ value: call, expected: entry })),
+    assert(listed({ value: call, entries: expected.calls }),
       'Unexpected tool or arguments during checkpoint: ' + call.name);
   }
 }
 
 function requireCalls({ run, expected }) {
   for (const entry of expected.required ?? []) {
-    assert.equal(run?.calls.filter(call => matches({ value: call, expected: entry })).length, 1,
+    const matchesForEntry = (run?.calls ?? []).filter(({ ...call }) => matches({ value: call, expected: entry }));
+    assert.equal(matchesForEntry.length, 1,
       'Expected exactly one matching tool receipt during checkpoint: ' + entry.name);
   }
 }

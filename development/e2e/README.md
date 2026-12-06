@@ -62,9 +62,9 @@ cases with a `hardFixture` stay in the local CLI lane.
   `hold` checks again without answering. SQLite projections are hashed in
   evidence. The renderer and selected provider effect guards reject outside
   destinations; the fixture servers reject non-GET requests.
-- Prompt `decisions` bind an owner choice to the operation ID and expected
-  card arguments. The runner binds the generated card ID and digest to the
-  server and verifies Studio's exact answer request and terminal receipt.
+- Prompt `decisions` bind an owner choice to the expected card review. The
+  runner binds the generated operation ID, card ID and digest to the server
+  and verifies Studio's exact answer request and terminal receipt.
   Undeclared cards are never answered. Owner seed operations that can receive
   a card declare their operation ID and choice too.
 - Case 25 compares `coverage-list.mjs` against Studio's registered routes and

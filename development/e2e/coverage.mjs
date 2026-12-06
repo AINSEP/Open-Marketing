@@ -17,8 +17,10 @@ export async function verifyCoverageList({ scenarios }) {
   assert(routes && ts.isObjectLiteralExpression(routes), 'Studio ROUTES must be a registered inventory');
   assert.deepEqual(routes.properties.map(({ name }) => name.text).sort(), Object.keys(coverage).sort(), 'Studio route coverage drift');
   const scripted = new Set(scenarios.filter(({ surfaces }) => surfaces.length).map(({ id }) => id));
-  for (const [route, [ids]] of Object.entries(coverage))
-    assert(ids.length && ids.every(id => scripted.has(id)), 'Missing scripted scenario for ' + route);
+  for (const [route, [ids]] of Object.entries(coverage)) {
+    assert(ids.length, 'Missing scripted scenario for ' + route);
+    for (const id of ids) assert(scripted.has(id), 'Unknown scripted scenario ' + id + ' for ' + route);
+  }
 }
 
 async function notEnabled({ target, label }) {
@@ -64,6 +66,12 @@ const tabChecks = {
   async installed({ scope }) {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await scope.getByRole('list').first().waitFor();
+  },
+  async noSkills({ scope, canvas }) {
+    await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await scope.getByRole('heading', { name: 'No skills installed', exact: true }).waitFor();
+    await scope.getByRole('button', { name: 'Add a skill', exact: true }).click();
+    await canvas.getByRole('tab', { name: 'Add', selected: true }).waitFor();
   },
   add: ({ scope }) => notEnabled({ target: scope.getByRole('button', { name: 'Install', exact: true }), label: 'Unstaged install' }),
   advanced: ({ scope }) => scope.getByRole('button', { name: 'Refresh mail providers', exact: true }).waitFor(),
@@ -125,8 +133,9 @@ async function appearanceChoices({ scope, page }) {
 
 async function loadedTabs({ scope, expected }) {
   const tabs = scope.getByRole('tab');
-  await until({ label: 'mounted Studio tab inventory', check: async () => tabs.count().then(count => count >= expected.length) });
-  const actual = await tabs.evaluateAll(elements => elements.map(element => element.getAttribute('data-tab-id')));
+  await until({ label: 'mounted Studio tab inventory', check: async () => (await tabs.count()) >= expected.length });
+  const actual = [];
+  for (const tab of await tabs.all()) actual.push(await tab.getAttribute('data-tab-id'));
   assert.deepEqual(actual.sort(), expected.sort(), 'Studio tab inventory differs');
 }
 

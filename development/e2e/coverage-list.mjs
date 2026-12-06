@@ -18,7 +18,7 @@ export const coverage = {
   browser: [['02', '03', '15', '20', '25'], {}],
   '/addons/plugins': [['01', '14', '25'], packages],
   '/addons/agent-plugins': [['01', '04', '14', '25'], agentPackages],
-  '/addons/skills': [['14', '25'], packages],
+  '/addons/skills': [['14', '25'], { installed: 'noSkills', add: 'add' }],
   '/addons/integrations': [['25'], agentPackages],
   '/marketplace/creators': [['25'], { ugc: 'soon', influencers: 'soon', affiliates: 'soon', 'on-camera': 'soon', local: 'soon' }],
   '/marketplace/sponsorships': [['25'], { newsletters: 'soon', podcasts: 'soon', streams: 'soon' }],

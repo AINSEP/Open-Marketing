@@ -7,7 +7,7 @@ const accounts = 'vendor_meta_ads_accounts_discover';
 const results = 'om_measure_results';
 const appearance = { handle: 'appearance-mode', option: 'dark' };
 const discover = { connectionId: provider.connectionId, accountId: null, arguments: {} };
-const reads = [{ name: playbook, input: playbookInput }, { name: accounts, input: discover },
+const reads = [{ name: 'search_tools' }, { name: playbook, input: playbookInput }, { name: accounts, input: discover },
   { name: 'integrations_list' }, { name: 'om_workspace_current' }, { name: 'site_guide' },
   { name: 'om_account_binding_get' }, { name: 'page.find_elements' }, { name: 'page.list_pages' }, { name: 'page.describe_field' }];
 const route = { name: 'page.navigate', input: { page: 'appearance' } };
@@ -22,7 +22,7 @@ function query({ account }) {
 function seed({ candidates }) {
   return [{ do: 'api', path: '/api/addons/v1/integrations/token', body: {
     ...provider, plaintext: 'EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789',
-  } }, ...candidates.flatMap(account => [
+  } }, ...candidates.flatMap(({ ...account }) => [
     { do: 'tool', name: 'om_account_bind', operationId: 'hard-bind-' + account.id, ownerChoice: 'allow', input: { ...provider, accountId: account.id } },
     { do: 'tool', name: 'om_measure_refresh', input: query({ account }) },
   ]), { do: 'db', sql: "SELECT COUNT(DISTINCT account_id) AS count FROM measure_metrics_partition WHERE plugin_id='meta-ads' AND grain='campaign'",
