@@ -6,7 +6,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { until } from './environment.mjs';
 
-const signIn = z.object({ auth_mode: z.literal('chatgpt'), OPENAI_API_KEY: z.null().optional(),
+const signIn = z.object({ auth_mode: z.literal('chatgpt').optional(), OPENAI_API_KEY: z.null().optional(),
   tokens: z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1) }).passthrough() }).passthrough();
 
 async function codexBinary() {
