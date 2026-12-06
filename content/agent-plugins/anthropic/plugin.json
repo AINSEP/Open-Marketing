@@ -32,6 +32,7 @@
           "label": "Claude Code",
           "nativeBrowserLabel": "Claude in Chrome",
           "modelArgv": ["--model", "{model}"],
+          "allowedTools": ["mcp__jini"],
           "effortArgv": ["--effort", "{effort}"],
           "execution": "enabled"
         }

@@ -21,7 +21,7 @@ export function assertClaudeArgs({ argv }) {
   const allowed = toolArgs({ argv, flag: '--allowedTools' });
   for (const tool of ['Bash', 'Write', 'Edit', 'Agent', 'WebFetch', 'WebSearch'])
     assert(denied.includes(tool), 'Claude did not deny ' + tool);
-  assert(allowed.length && allowed.every(tool => /^mcp__jini__[a-z_-]+$/i.test(tool)), 'Claude allowed a non-fixture tool');
+  assert(allowed.length && allowed.every(tool => tool === 'mcp__jini' || /^mcp__jini__[a-z0-9_-]+$/i.test(tool)), 'Claude allowed a non-fixture tool');
 }
 
 function toolArgs({ argv, flag }) {
@@ -87,7 +87,8 @@ export function launchClaude({ binary, base, host, claudeHome }) {
       const witness = { ...verifyMcp({ base, argv }), project: process.cwd().replace(/[^a-zA-Z0-9-]/g, '-') };
       appendFileSync(log, JSON.stringify(witness) + '\n', { mode: 0o600 });
     } catch (error) {
-      appendFileSync(log, JSON.stringify({ refused: error.message.slice(0, 150) }) + '\n', { mode: 0o600 });
+      const refusalLog = argv.includes('--mcp-config') ? log : join(base, 'state/e2e-claude-probe-refusals.jsonl');
+      appendFileSync(refusalLog, JSON.stringify({ refused: error.message.slice(0, 150) }) + '\n', { mode: 0o600 });
       throw new Error('Claude launch refused by the fixture guard');
     }
   }
