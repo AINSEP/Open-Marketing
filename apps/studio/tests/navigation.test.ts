@@ -49,7 +49,7 @@ it("keeps Dashboard on top, literal grouped destinations and distinct icons", as
   expect(targets).toEqual(["workspaces", "playground", "creative", "media-library", "campaigns", "measure", "activity",
     "/calendar", "/audience", "/inbox", "/automations", "/reports", "browser",
     "/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins",
-    "/connect", "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "settings", "appearance"]);
+    "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/connect", "settings", "appearance"]);
   expect(new Set(targets).size).toBe(targets.length);
   expect(new Set(targets.map(target => ROUTES[target].icon)).size).toBe(targets.length);
   expect(NAV_ICONS.assistant).toContain('<path d="M12 8V4H8" />');

@@ -12,7 +12,7 @@ import { testStudio } from './support/studio.js';
 afterEach(cleanup);
 
 const pages = [
-  { target: '/connect', label: 'Connections', group: 'ADD-ONS', description: 'Link your ad accounts, social accounts, email and store.' },
+  { target: '/connect', label: 'Connections', group: 'SYSTEM', description: 'Link your ad accounts, social accounts, email and store.' },
   { target: '/calendar', label: 'Calendar', group: 'WORKSPACE', description: 'See which posts and launches go out when, across channels.' },
   { target: '/audience', label: 'Audience', group: 'WORKSPACE', description: 'Your contacts, leads and customers.' },
   { target: '/inbox', label: 'Inbox', group: 'WORKSPACE', description: 'Comments, messages and replies in one place.' },

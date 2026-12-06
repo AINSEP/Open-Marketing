@@ -18,6 +18,8 @@ export const SKETCH_COUNT: Readonly<Record<SketchLayout, number>> = { month: 28,
 /** Month cells that carry a scheduled-post mark. */
 export const MONTH_MARKS: ReadonlySet<number> = new Set([2, 9, 10, 16, 21, 25]);
 
-export function sketchParts({ layout }: { layout: SketchLayout }): readonly number[] {
-  return Array.from({ length: SKETCH_COUNT[layout] }, (_, index) => index);
+export interface SketchPart { readonly layout: SketchLayout; readonly index: number }
+
+export function sketchParts({ layout }: { layout: SketchLayout }): readonly SketchPart[] {
+  return Array.from({ length: SKETCH_COUNT[layout] }, (_, index) => ({ layout, index }));
 }
