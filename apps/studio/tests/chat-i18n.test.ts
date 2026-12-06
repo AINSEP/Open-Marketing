@@ -28,6 +28,8 @@ const dictionaries = [
   { feature: 'approvals', dictionary: approvalDictionaries, sourceKeys: ['Exact arguments', 'Daily budget: {budget} · Nominal flight estimate: {exposure}'] },
   { feature: 'chat runs', dictionary: chatRunDictionaries, sourceKeys: [
     "We couldn't confirm your message. Check saved chat before sending again.",
+    'Invalid chat request field ({field}). Reload and try again.',
+    'Prompt must contain text and be at most 65,536 UTF-8 bytes.',
     'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.',
     'Saved your {platform} token securely. Checking it now.',
   ] },

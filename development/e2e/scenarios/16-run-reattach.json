@@ -20,7 +20,7 @@
     },
     {
       "do": "click",
-      "target": { "role": "link", "name": "Reports" }
+      "target": { "role": "link", "name": "Reports (Soon)" }
     },
     {
       "do": "visible",
