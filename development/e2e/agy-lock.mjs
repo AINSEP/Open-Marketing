@@ -10,6 +10,7 @@ const { model } = cliSelection({ runtime: 'gemini' });
 const entry = fileURLToPath(new URL('../../apps/agent/dist/composition/cli-stdio-entry.js', import.meta.url));
 const skip = '--dangerously-skip-permissions';
 
+/** @param {{ argv: string[] }} required */
 export function assertAgyArgs({ argv }) {
   const prefix = argv.slice(0, -1);
   const log = prefix.indexOf('--log-file');
@@ -35,6 +36,7 @@ function fixtureBridge({ base }) {
   return { profile, profileRoot, origin: endpoint.origin };
 }
 
+/** @param {{ argv: string[], profile: string, profileRoot: string }} required */
 function fixtureArgs({ argv, profile, profileRoot }) {
   const settings = {
     toolPermission: 'strict', allowNonWorkspaceAccess: false,
@@ -47,12 +49,15 @@ function fixtureArgs({ argv, profile, profileRoot }) {
 }
 
 function processPolicy({ binary, host }) {
-  const literal = path => '(literal ' + JSON.stringify(realpathSync(path)) + ')';
+  const literal = ({ path }) => '(literal ' + JSON.stringify(realpathSync(path)) + ')';
+  const executables = [binary, process.execPath, '/usr/bin/security', '/usr/sbin/scutil'];
+  const literals = [];
+  for (const path of executables) literals.push(literal({ path }));
   return '(version 1) (allow default)' +
     ' (deny file-read* file-write* (subpath ' + JSON.stringify(join(host, '.gemini')) + '))' +
     ' (deny file-write* (subpath ' + JSON.stringify(host) + '))' +
     ' (deny process-exec) (allow process-exec ' +
-    [binary, process.execPath, '/usr/bin/security', '/usr/sbin/scutil'].map(literal).join(' ') + ')';
+    literals.join(' ') + ')';
 }
 
 export function launchAgy({ binary, base, host }) {
@@ -84,15 +89,16 @@ function observeNativeProcess({ launcher, policy, binary, args, base, host, orig
     env: { ...process.env, HOME: host, TMPDIR: join(base, 'tmp') }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
-  child.stdout.on('data', chunk => { output = (output + chunk).slice(-8192); process.stdout.write(chunk); });
+  let wire = '';
+  child.stdout.on('data', chunk => { wire = (wire + chunk).slice(-65536); output = (output + chunk).slice(-8192); process.stdout.write(chunk); });
   child.stderr.on('data', chunk => { output = (output + chunk).slice(-8192); process.stderr.write(chunk); });
   process.once('SIGTERM', () => child.kill('SIGTERM'));
   process.once('SIGINT', () => child.kill('SIGINT'));
   child.once('error', () => { output = 'spawn failed'; });
-  child.once('close', code => recordNativeOutcome({ base, output, status: code ?? 1, original }));
+  child.once('close', code => recordNativeOutcome({ base, output, wire, status: code ?? 1, original }));
 }
 
-function recordNativeOutcome({ base, output, status, original }) {
+function recordNativeOutcome({ base, output, wire, status, original }) {
   const index = original.indexOf('--log-file');
   const log = index >= 0 ? original[index + 1] : undefined;
   try { if (log && statSync(log).size <= 2_097_152) output += readFileSync(log, 'utf8').slice(-16_384); }
@@ -110,7 +116,24 @@ function recordNativeOutcome({ base, output, status, original }) {
   const categories = signatures.filter(([, match]) => match.test(output)).map(([label]) => label);
   const receipt = join(base, 'state/e2e-cli-lock.jsonl');
   const launches = readFileSync(receipt, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  launches.at(-1).nativeOutcome = { status, categories };
+  const terminal = wire.trim().split('\n').map(line => {
+    try { const frame = JSON.parse(line); return frame.event === 'result' ? frame.result : undefined; }
+    catch { return undefined; }
+  }).filter(Boolean).at(-1);
+  const message = terminal?.error ?? '';
+  const nativeError = [
+    ['mcp', /mcp|tool server/i], ['permission', /permission|not permitted|denied/i],
+    ['credentials', /auth|sign.in/i], ['timeout', /deadline|timeout/i],
+    ['invalid argument', /invalid|unsupported/i], ['service', /rpc|server|503|502/i],
+    ['bridge socket', /socket|connect|econn/i], ['sandbox', /sandbox|sandbox-exec/i],
+    ['missing executable or file', /no such file|not found/i],
+  ].filter(([, pattern]) => pattern.test(message)).map(([name]) => name);
+  launches.at(-1).nativeOutcome = { status, categories, terminal: terminal ? {
+    ok: terminal.status === 'SUCCESS', hasText: !!terminal.response, reasonError: terminal.finished_reason === 'error',
+    nativeError, hasError: !!message, noModelTokens: terminal.usage?.total_tokens === 0,
+    // Only a single constant known-safe diagnostic label is kept. No raw prompt, URL or credentials.
+    operationFailed: /operation not permitted|permission denied/i.test(message),
+  } : null };
   writeFileSync(receipt, launches.map(value => JSON.stringify(value)).join('\n') + '\n', { mode: 0o600 });
   process.exitCode = status;
 }

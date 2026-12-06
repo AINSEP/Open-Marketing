@@ -1,3 +1,4 @@
+/** @type {Record<string, [number, string, string][]>} */
 const rankedPages = {
   '1': [[1, 'AC-174', 'Ari'], [2, 'AC-052', 'Bea']],
   '2': [[2, 'AC-052', 'Bea'], [3, 'AC-319', 'Cai'], [4, 'AC-116', 'Dee']],

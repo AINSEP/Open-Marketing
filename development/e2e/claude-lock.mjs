@@ -9,6 +9,7 @@ const { model } = cliSelection({ runtime: 'claude' });
 const initProbe = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
   '--no-session-persistence', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'];
 
+/** @param {{ argv: string[] }} required */
 export function assertClaudeArgs({ argv }) {
   for (const flag of ['--strict-mcp-config', '--mcp-config', '--no-chrome', '--disable-slash-commands', '--disallowedTools'])
     assert(argv.includes(flag), 'Missing restricted Claude flag ' + flag);
@@ -24,6 +25,7 @@ export function assertClaudeArgs({ argv }) {
   assert(allowed.length && allowed.every(tool => tool === 'mcp__jini' || /^mcp__jini__[a-z0-9_-]+$/i.test(tool)), 'Claude allowed a non-fixture tool');
 }
 
+/** @param {{ argv: string[], flag: string }} required */
 function toolArgs({ argv, flag }) {
   const index = argv.indexOf(flag);
   if (index < 0) return [];
@@ -81,18 +83,7 @@ export function launchClaude({ binary, base, host, claudeHome }) {
   const log = join(base, 'state', 'e2e-cli-lock.jsonl');
   const config = scratchConfig({ base });
   const args = discoveryArgs({ argv });
-  if (!args) {
-    try {
-      assertClaudeArgs({ argv });
-      verifyFilesystem({ argv });
-      const witness = { ...verifyMcp({ base, argv }), project: process.cwd().replace(/[^a-zA-Z0-9-]/g, '-') };
-      appendFileSync(log, JSON.stringify(witness) + '\n', { mode: 0o600 });
-    } catch (error) {
-      const refusalLog = argv.includes('--mcp-config') ? log : join(base, 'state/e2e-claude-probe-refusals.jsonl');
-      appendFileSync(refusalLog, JSON.stringify({ refused: error.message.slice(0, 150) }) + '\n', { mode: 0o600 });
-      throw new Error('Claude launch refused by the fixture guard');
-    }
-  }
+  if (!args) verifyClaudeLaunch({ argv, base, log });
   const env = { ...process.env, CLAUDE_CONFIG_DIR: config };
   if (!args || argv.join(' ') === 'auth status') {
     env.HOME = host;
@@ -100,6 +91,19 @@ export function launchClaude({ binary, base, host, claudeHome }) {
     else delete env.CLAUDE_CONFIG_DIR;
   }
   process.execve(binary, [binary, ...(args ?? argv)], env);
+}
+
+function verifyClaudeLaunch({ argv, base, log }) {
+  try {
+    assertClaudeArgs({ argv });
+    verifyFilesystem({ argv });
+    const witness = { ...verifyMcp({ base, argv }), project: process.cwd().replace(/[^a-zA-Z0-9-]/g, '-') };
+    appendFileSync(log, JSON.stringify(witness) + '\n', { mode: 0o600 });
+  } catch (error) {
+    const refusalLog = argv.includes('--mcp-config') ? log : join(base, 'state/e2e-claude-probe-refusals.jsonl');
+    appendFileSync(refusalLog, JSON.stringify({ refused: error.message.slice(0, 150) }) + '\n', { mode: 0o600 });
+    throw new Error('Claude launch refused by the fixture guard');
+  }
 }
 
 function discoveryArgs({ argv }) {

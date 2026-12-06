@@ -48,7 +48,7 @@ export async function configureCli({ ctx, runtime }) {
   } });
   const writes = [];
   ctx.cliEvidence = { headed: ctx.session.headed, version: ctx.session.browserVersion, detected, writes };
-  page.on('response', response => recordPickerWrite({ response, writes }));
+  observePickerWrites({ page, writes });
   const picker = page.getByRole('button', { name: 'Choose AI runtime', exact: true });
   await picker.click();
   const runtimeOption = page.getByRole('radio', { name: selected.label });
@@ -73,6 +73,11 @@ async function savedPicker({ ctx, selected, settingsPath, effort }) {
     return settings?.mode === 'cli' && settings.runtimeId === selected.id && settings.model === selected.model &&
       (!effort || (settings.effort ?? 'default') === effort) && settings;
   } });
+}
+
+/** @param {{ page: import('playwright-core').Page, writes: unknown[] }} required */
+function observePickerWrites({ page, writes }) {
+  page.on('response', response => recordPickerWrite({ response, writes }));
 }
 
 function recordPickerWrite({ response, writes }) {
@@ -128,6 +133,7 @@ function verifyLaunch({ launch, selected, runtime }) {
   else assertAgyArgs(launch);
 }
 
+/** @param {{ lock: { project: string }[] }} required */
 async function claudeTurns({ lock }) {
   const home = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
   const projects = [...new Set(lock.map(row => row.project))].filter(name => /^-[-a-zA-Z0-9]+$/.test(name));

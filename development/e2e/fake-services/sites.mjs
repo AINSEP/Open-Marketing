@@ -19,8 +19,8 @@ export function fixtureValues({ now }) {
   const today = new Date(now).setUTCHours(0, 0, 0, 0);
   const day = ({ delta }) => new Date(today + delta * 86_400_000).toISOString().slice(0, 10);
   const monday = today - ((new Date(today).getUTCDay() + 6) % 7) * 86_400_000;
-  const iso = value => new Date(value).toISOString().slice(0, 10);
-  return { lastWeekStart: iso(monday - 7 * 86_400_000), lastWeekEnd: iso(monday), lastWeekDay: iso(monday - 86_400_000),
+  const iso = ({ value }) => new Date(value).toISOString().slice(0, 10);
+  return { lastWeekStart: iso({ value: monday - 7 * 86_400_000 }), lastWeekEnd: iso({ value: monday }), lastWeekDay: iso({ value: monday - 86_400_000 }),
     nextWeekStart: monday + 7 * 86_400_000, nextWeekEnd: monday + 14 * 86_400_000, tomorrowDay: day({ delta: 1 }),
     generationDeadline: now + 45 * 60_000, alternateDigest: createHash('sha256').update(alternateImage).digest('hex'),
     ...monthValues({ now }), startDay: day({ delta: -7 }), endDay: day({ delta: 0 }), day: day({ delta: -1 }),
@@ -52,7 +52,7 @@ export async function startSites({ dates, fixture, tls }) {
   const landing = tls ? await listen({ site: 'landing', contacts, tls, serve: form.serve, read: ({ url }) =>
     url.pathname === '/favicon.ico' ? ['image/png', png] : html({ value: hardPage({ url }) }) }) : undefined;
   try {
-    const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, write: ads && (input => ads.write({ ...input, path: graphPath(input) })), read({ url }) {
+    const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, write: ads && (({ ...input }) => ads.write({ ...input, path: graphPath(input) })), read({ url }) {
       const path = url.pathname;
       const remote = ads?.read({ path: graphPath({ url }) });
       if (remote) return ['application/json', JSON.stringify(remote)];
@@ -73,7 +73,7 @@ export async function startSites({ dates, fixture, tls }) {
 const graphPath = ({ url }) => url.pathname.replace(/^\/graph\/v\d+\.\d+/, '');
 
 async function listen({ site, contacts, read, write, tls, serve }) {
-  const handler = async (request, response) => {
+  const handler = async ({ request, response }) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     if (serve?.({ request, response, url })) return;
     if (request.method === 'POST' && write) return replyWrite({ request, response, site, contacts, write, url });
@@ -89,7 +89,8 @@ async function listen({ site, contacts, read, write, tls, serve }) {
     response.writeHead(200, { 'content-type': content[0], 'cache-control': 'no-store',
       'content-security-policy': "default-src 'none'; form-action 'self'" }).end(content[1]);
   };
-  const server = tls ? createSecureServer(tls, handler) : createServer(handler);
+  const server = tls ? createSecureServer(tls, (request, response) => handler({ request, response }))
+    : createServer((request, response) => handler({ request, response }));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return { origin: (tls ? 'https' : 'http') + '://127.0.0.1:' + server.address().port, async close() {

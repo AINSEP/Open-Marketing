@@ -83,7 +83,7 @@ function guardBrowserModules({ io, config, fault }) {
     return { ...module,
       /** @param {Record<string, unknown>} required @param {Record<string, unknown>} [optional] */
       createBrowserBackend(required, optional) {
-        const launch = locked ? { launch: args => fixtureBrowser({ ...args, config, fault }) } : optional;
+        const launch = locked ? { launch: ({ ...args }) => fixtureBrowser({ ...args, config, fault }) } : optional;
         return browserGuard({ driver: module.createBrowserBackend(required, launch), config, fault });
     } };
   };

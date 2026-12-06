@@ -226,17 +226,7 @@ async function attempt({ pair, options, config, plugins, destination }) {
     sites = await startSites({ dates, fixture, tls });
     const ctx = await setup({ pair, options, config, plugins, isolated, sites, dates });
     ctx.destination = destination;
-    let failure;
-    try { await exercise({ ctx }); }
-    catch (error) { failure = error; }
-    if (options.liveCli && ctx.owner) {
-      try { await verifyCliLaunches({ ctx, runtime: options.runtime, runs: runRecords({ db: ctx.files.db }) }); }
-      catch (error) {
-        const verification = infra({ message: 'Could not verify the effective CLI launch', cause: error });
-        ctx.cliEvidence = { ...ctx.cliEvidence, verificationError: verification.message };
-        failure ??= verification;
-      }
-    }
+    let failure = await exerciseAndVerify({ ctx, options });
     if (!failure && ctx.session?.page) await ctx.session.page.screenshot({ path: join(destination, 'final.png') });
     if (failure) await failureSnapshot({ page: ctx.session?.page, destination });
     if (ctx.session?.headed) await wait(3500);
@@ -247,6 +237,21 @@ async function attempt({ pair, options, config, plugins, destination }) {
   } finally {
     try { await sites?.close(); } finally { await isolated.remove(); }
   }
+}
+
+async function exerciseAndVerify({ ctx, options }) {
+  let failure;
+  try { await exercise({ ctx }); }
+  catch (error) { failure = error; }
+  if (options.liveCli && ctx.owner) {
+    try { await verifyCliLaunches({ ctx, runtime: options.runtime, runs: runRecords({ db: ctx.files.db }) }); }
+    catch (error) {
+      const verification = infra({ message: 'Could not verify the effective CLI launch', cause: error });
+      ctx.cliEvidence = { ...ctx.cliEvidence, verificationError: verification.message };
+      failure ??= verification;
+    }
+  }
+  return failure;
 }
 
 // What the owner saw when the attempt failed: a screenshot and the visible page text.

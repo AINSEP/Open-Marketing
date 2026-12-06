@@ -12,6 +12,7 @@ const locked = ['sandbox_mode="read-only"', 'approval_policy="never"', 'features
   'features.unified_exec=false', 'features.code_mode=false', 'features.plugins=false', 'features.apps=false',
   'features.skill_mcp_dependency_install=false', 'web_search="disabled"'];
 
+/** @param {{ argv: string[] }} required */
 export function assertCliArgs({ argv }) {
   for (const value of locked) assert(argv.includes(value), 'Missing restricted Codex option ' + value);
   assert.equal(argv[argv.indexOf('--model') + 1], cliModel, 'Actual Codex model differs');

@@ -27,15 +27,20 @@ export function pausedAds({ creativeDigest }) {
         entities.set(id, { id });
         return { code: 200, value: { images: { bytes: { hash: 'fixture-paused-image' } } } };
       }
-      const input = decode({ body });
-      if (collection !== 'adcreatives' && input.status !== 'PAUSED') return { code: 422 };
-      const row = { ...input, id, account_id: '123', configured_status: 'PAUSED', effective_status: 'PAUSED' };
-      if (row.creative) row.creative = { id: row.creative.creative_id };
-      if (collection === 'adsets' && row.campaign_id !== '903') return { code: 422 };
-      if (collection === 'ads' && (row.adset_id !== '904' || row.creative?.id !== '902')) return { code: 422 };
-      entities.set(id, row);
-      // The provider accepted the final ad. The full paused hierarchy now exists, but the response is lost.
-      return { code: 200, value: { id }, lost: collection === 'ads' };
+      return writePausedEntity({ collection, body, id, entities });
     },
   };
+}
+
+
+function writePausedEntity({ collection, body, id, entities }) {
+  const input = decode({ body });
+  if (collection !== 'adcreatives' && input.status !== 'PAUSED') return { code: 422 };
+  const row = { ...input, id, account_id: '123', configured_status: 'PAUSED', effective_status: 'PAUSED' };
+  if (row.creative) row.creative = { id: row.creative.creative_id };
+  if (collection === 'adsets' && row.campaign_id !== '903') return { code: 422 };
+  if (collection === 'ads' && (row.adset_id !== '904' || row.creative?.id !== '902')) return { code: 422 };
+  entities.set(id, row);
+  // The final ad is durable even though the provider loses the response.
+  return { code: 200, value: { id }, lost: collection === 'ads' };
 }

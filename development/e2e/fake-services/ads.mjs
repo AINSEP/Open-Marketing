@@ -33,6 +33,7 @@ export function graph({ path, dates, url, dual, deployment, attribution }) {
   return Object.hasOwn(reads, path) ? reads[path] : undefined;
 }
 
+/** @param {{ selection: Parameters<typeof insights>[0]['selection'], days: string[], url: URL, deployment?: boolean }} required */
 export function readInsights({ selection, days, url, deployment }) {
   const raw = url.searchParams.get('time_range');
   const window = parsedWindow({ raw });
