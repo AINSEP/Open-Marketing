@@ -30,8 +30,9 @@ export async function fixtureForm({ ctx, mode }) {
     await waitForLeads({ ctx, count: 1 });
     return;
   }
-  await submit({ ctx, person: 'consented', campaign: 'ck1:' + Buffer.from(JSON.stringify(['meta-ads', '123', '201'])).toString('base64url') });
-  await submit({ ctx, person: 'unattributed' });
+  const url = await advertisedForm({ ctx });
+  await submit({ ctx, url, person: 'consented', campaign: 'ck1:' + Buffer.from(JSON.stringify(['meta-ads', '123', '201'])).toString('base64url') });
+  await submit({ ctx, url, person: 'unattributed' });
   await waitForLeads({ ctx, count: 2 });
 }
 
@@ -42,21 +43,33 @@ async function publish({ ctx }) {
       fields: [field], consent: [], publishedAt: Date.now() } } } });
 }
 
-async function submit({ ctx, person, campaign }) {
-  const browser = await chromium.launch({ env: ctx.env });
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+async function advertisedForm({ ctx }) {
+  await ownerTool({ ctx, step: { name: 'om_tracking_readiness', operationId: 'fixture-check-hosted-enquiries',
+    input: { destinationUrl: ctx.sites.landing + '/landing', fallbackSlug: formSlug }, save: 'hostedEnquiries' } });
+  const url = ctx.values.hostedEnquiries?.fallbackUrl;
+  assert.equal(url, ctx.sites.landing + '/f/' + formSlug, 'Readiness did not advertise the isolated public form');
+  return url;
+}
+
+async function submit({ ctx, person, campaign, url = ctx.session.origin + '/f/' + formSlug }) {
+  const headed = ctx.session.headed === true;
+  const browser = await chromium.launch({ env: ctx.env, headless: !headed, slowMo: headed ? 500 : 0 });
+  const origin = new URL(url).origin;
+  const context = await browser.newContext({ serviceWorkers: 'block', ignoreHTTPSErrors: origin === ctx.sites.landing });
   try {
-    await context.route('**/*', route => new URL(route.request().url()).origin === ctx.session.origin ? route.continue() : route.abort());
-    const url = ctx.session.origin + '/f/' + formSlug;
+    await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
-    await page.goto(url + (campaign ? '?campaignId=' + encodeURIComponent(campaign) : ''));
+    const advertised = await page.goto(url);
+    assert.equal(advertised?.status(), 200, 'Advertised form URL did not serve the public form');
+    assert.equal(page.url(), url, 'Advertised form URL redirected');
+    if (campaign) await page.goto(url + '?campaignId=' + encodeURIComponent(campaign));
     if (campaign) await consentVisitor({ ctx, page, campaign });
     await page.getByLabel(/^Email/).fill(person + '@example.invalid');
     const body = await page.locator('form').evaluate(form => new URLSearchParams(new FormData(form)).toString());
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.getByRole('heading', { name: 'Received' }).waitFor({ timeout: 10_000 });
     if (campaign) {
-      const repeated = await context.request.post(url, { data: body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+      const repeated = await context.request.post(url, { data: body, headers: { origin, 'content-type': 'application/x-www-form-urlencoded' } });
       assert.equal(repeated.status(), 202, 'Exact form replay did not return the original receipt');
     }
   } finally { await browser.close(); }

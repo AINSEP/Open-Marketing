@@ -52,12 +52,19 @@ function verifyMcp({ base, argv }) {
   return { mcp: 'jini HTTP only', origin: endpoint.origin };
 }
 
+function verifyFilesystem({ argv }) {
+  const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]);
+  assert(settings.permissions?.blockReadsOutsideWorkingDirectories === true &&
+    settings.sandbox?.enabled === true && settings.sandbox.failIfUnavailable === true && settings.autoMemoryEnabled === false,
+  'Claude did not receive the read boundary and fail-closed sandbox');
+}
+
 function readConfig({ path }) {
   try { return JSON.parse(readFileSync(path, 'utf8')); }
   catch { throw new Error('Claude MCP config was not valid JSON'); }
 }
 
-export function launchClaude({ binary, base }) {
+export function launchClaude({ binary, base, host, claudeHome }) {
   const argv = process.argv.slice(2);
   const log = join(base, 'state', 'e2e-cli-lock.jsonl');
   const config = scratchConfig({ base });
@@ -65,14 +72,21 @@ export function launchClaude({ binary, base }) {
   if (!args) {
     try {
       assertClaudeArgs({ argv });
-      const witness = verifyMcp({ base, argv });
+      verifyFilesystem({ argv });
+      const witness = { ...verifyMcp({ base, argv }), project: process.cwd().replace(/[^a-zA-Z0-9-]/g, '-') };
       appendFileSync(log, JSON.stringify(witness) + '\n', { mode: 0o600 });
     } catch (error) {
       appendFileSync(log, JSON.stringify({ refused: error.message.slice(0, 150) }) + '\n', { mode: 0o600 });
       throw new Error('Claude launch refused by the fixture guard');
     }
   }
-  process.execve(binary, [binary, ...(args ?? argv)], { ...process.env, CLAUDE_CONFIG_DIR: config });
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: config };
+  if (!args || argv.join(' ') === 'auth status') {
+    env.HOME = host;
+    if (claudeHome) env.CLAUDE_CONFIG_DIR = claudeHome;
+    else delete env.CLAUDE_CONFIG_DIR;
+  }
+  process.execve(binary, [binary, ...(args ?? argv)], env);
 }
 
 function discoveryArgs({ argv }) {

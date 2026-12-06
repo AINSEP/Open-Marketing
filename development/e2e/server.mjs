@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { root, loopback, paths } from './environment.mjs';
 import { awaitRelease, modelUpstream, setting } from './model.mjs';
+import { createNodeAgentEffects } from '../../apps/server/dist/composition/agent.js';
 import { bootServer } from '../../apps/server/dist/composition/index.js';
 import { createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
 import { processChannel } from '../../apps/server/dist/composition/desktop-bridge.js';
@@ -92,7 +93,7 @@ async function fixtureBrowser({ profileRoot, config, fault }) {
   if (!profileRoot.startsWith(process.env.OM_STATE_ROOT + '/browser-profiles/'))
     throw fault({ message: 'Browser profile escaped the harness' });
   const context = await chromium.launchPersistentContext(join(profileRoot, 'fixture-chromium'), {
-    ignoreHTTPSErrors: !!config.landing, env: process.env, executablePath: process.env.OM_E2E_CHROMIUM, headless: true, serviceWorkers: 'block', timeout: 20_000,
+    ignoreHTTPSErrors: !!config.landing, env: process.env, executablePath: process.env.OM_E2E_CHROMIUM, headless: !config.liveCli, slowMo: config.liveCli ? 500 : 0, serviceWorkers: 'block', timeout: 20_000,
   });
   await context.route('**/*', route => {
     const request = route.request();
@@ -143,6 +144,10 @@ async function main() {
     process.stdout.write('OM_READY ' + JSON.stringify({ studioUrl }) + '\n');
   };
   const io = createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready });
+  if (config.liveCli && env.OM_E2E_CODEX_HOME) io.agentEffects = createNodeAgentEffects({
+    projectRoot: root, stateRoot: env.OM_STATE_ROOT, ids: { next: () => randomUUID() },
+    hostEnvironment: { ...env, CODEX_HOME: env.OM_E2E_CODEX_HOME },
+  });
   guardMediaSharePlugins({ io, config, fault });
   io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault, fixture: config.fixture });
   io.addonFederation.exchange.send = async () => { throw fault({ message: 'External MCP request refused in the fixture lane' }); };

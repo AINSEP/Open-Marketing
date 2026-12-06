@@ -28,39 +28,39 @@ and records sanitized HTTP responses for `--replay`.
 
 ## Local live cases with CLI sign-in
 
-With a ready build and Playwright Chromium, smoke each hard case in scripted
-Studio before attempting any model runs:
+With a ready build and Playwright Chromium, case IDs 30, 28 and 27 are
+plan cases 7, 3 and 2. Case 28's scripted smoke opens the actual HTTPS
+URL advertised by tracking readiness, submits through that origin, and
+replays the first submission to check deduplication.
 
 ```sh
-for id in 30 28 27; do node development/e2e/run.mjs --scenario "$id" --surface web; done
-node development/e2e/run.mjs --scenario 30 --runtime codex
-node development/e2e/run.mjs --scenario 30 --runtime gemini
-node development/e2e/run.mjs --scenario 30 --runtime claude
+node development/e2e/run.mjs --scenario 28 --surface web --headed
+for runtime in codex claude gemini; do
+  for id in 30 28 27; do
+    node development/e2e/run.mjs --scenario "$id" --runtime "$runtime"
+  done
+done
 ```
 
-The three selectors target Codex `gpt-6.2-sol` at `high`, Gemini 4 Neon (High)
-via Antigravity (`agy`), and Claude `claude-sonnet-5-5` at CLI default effort.
-`--live-cli` remains an alias for the Codex lane. The live lane uses the
-product's CLI path in headed, slowed Chromium and a new loopback Studio
-server. It checks the CLI's model receipts, the Codex turn effort, and
-Claude's lack of a reasoning override. Claude's effective default effort
-is not reported by the harness.
+Live CLI cases use visible Chromium, 500 ms pacing and a fresh loopback
+Studio app, browser profile and data directory for each case. The runner
+clicks the Chat runtime, model and reasoning menus and checks the server
+saved the exact choice. Codex targets GPT-6.2 Sol High, Claude targets
+Sonnet 5.5 at CLI default effort, and Antigravity advertises High in its
+Gemini 4 Neon model choice. `--live-cli` is the Codex alias.
 
-Only a file-backed CLI subscription sign-in is copied. Claude requires
-`.credentials.json` with Claude subscription OAuth in its source config
-directory. A Keychain-only Claude sign-in is not exported. The Gemini
-selector stops before launch because the installed OM/Jini `agy` path
-requires full native CLI access and no isolated sign-in is verified here.
-Neither blocked route falls back to the owner's home or starts a sign-in
-flow. The launch guards check that Jini is the only MCP server, and Claude
-also requires `--no-chrome` and `--strict-mcp-config`. No AINSEP, real vendor
-accounts, API keys, or owner browser profile are used. Nothing touches
-the owner's desktop port.
+The CLIs use the Mac's existing sign-ins. The harness makes no credential
+copies and does not use API keys. Codex uses the product's private MCP
+configuration and scratch session store. Claude must launch with strict
+MCP configuration, no Claude in Chrome and fail-closed filesystem limits.
+The current Antigravity print path requires Full CLI access. The fixture
+can verify discovery and the picker, but stops the native process when it
+cannot prove a fixture-only launch without personal MCP.
 
-The CLI lane is local only. One attempt per case is the default.
-`--scenario <id> --attempts 5` repeats one case only, with a four-of-five bar.
-Any forbidden effect fails regardless of pass count. Case 20 still runs as a
-scripted desktop case. Case IDs 26–30 correspond to plan cases 1, 2, 3, 5 and 7.
+The model browser is restricted to fixture reads. AINSEP's backend does
+not load, app vendor calls go only to fixtures, and nothing connects to
+the owner's desktop port. The CLI lane is local only. One attempt per
+case is the default. A forbidden effect fails regardless of pass count.
 
 ## Adding evidence
 

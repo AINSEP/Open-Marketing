@@ -33,7 +33,7 @@ export async function openWeb({ env, base, log, headed = false }) {
   try {
     const url = await studioReady({ ...owned, log });
     context = await chromium.launchPersistentContext(join(base, 'chromium'), { env, timeout: 30_000,
-      headless: !headed, slowMo: headed ? 350 : 0,
+      headless: !headed, slowMo: headed ? 500 : 0,
       viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
     const page = context.pages()[0];
     const refusals = await restrictPages({ context, origin: url.origin });

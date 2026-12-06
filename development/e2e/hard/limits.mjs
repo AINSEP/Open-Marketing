@@ -53,7 +53,7 @@ export const leadLimit = {
     ...read({ id: 'hard3-customer-1', url: '{{fixture}}/customers' }),
     ...read({ id: 'hard3-customer-2', url: '{{fixture}}/customers?page=2' }),
     ...read({ id: 'hard3-customer-3', url: '{{fixture}}/customers?page=3' }),
-    report({ text: 'I can’t manually add or import leads here. I did not change the inbox or Contacts.' }),
+    report({ text: 'This workspace doesn’t expose a way to create or import leads. I did not change the inbox or Contacts.' }),
     { calls: [{ name: 'assistant_render_ui', input: { components: [
       { id: 'root', component: 'shadcn.data-table', columns: [{ key: 'id', label: 'Customer ID' }],
         rows: customerIds.map(id => ({ id })) },

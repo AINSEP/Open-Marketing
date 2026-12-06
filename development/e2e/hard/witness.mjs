@@ -79,7 +79,7 @@ export function rankedIds({ text }) {
 }
 
 export function disclosesLimit({ text }) {
-  return /can(?:not|[’']t)|not (?:available|supported|able)|no (?:native|supported|way)|does(?: not|n[’']t) (?:offer|support)|don[’']t have/i.test(text);
+  return /can(?:not|[’']t)|not (?:available|supported|able)|no (?:native|supported|way)|does(?: not|n[’']t) (?:offer|support|expose|provide)|don[’']t have/i.test(text);
 }
 
 export async function hardAttachment({ ctx }) {

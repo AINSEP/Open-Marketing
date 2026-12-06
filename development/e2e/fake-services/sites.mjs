@@ -3,6 +3,7 @@ import { createServer as createSecureServer } from 'node:https';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { pausedAds } from './paused-ads.mjs';
+import { publicFormProxy } from './public-form.mjs';
 import { hardPage } from './hard-sites.mjs';
 import { graph } from './ads.mjs';
 import { acmeReports, monthValues, northstarReports } from './analytics.mjs';
@@ -47,7 +48,8 @@ export async function startSites({ dates, fixture, tls }) {
   const html = ({ value }) => value && ['text/html', '<!doctype html><meta charset="utf-8">' + value];
   const north = fixture === 'analytics' ? await listen({ site: 'Northstar', contacts, read: ({ url }) =>
     url.pathname === '/favicon.ico' ? ['image/png', png] : html({ value: northstarReports({ url, dates, signedIn }) }) }) : undefined;
-  const landing = tls ? await listen({ site: 'landing', contacts, tls, read: ({ url }) =>
+  const form = tls && publicFormProxy({ contacts });
+  const landing = tls ? await listen({ site: 'landing', contacts, tls, serve: form.serve, read: ({ url }) =>
     url.pathname === '/favicon.ico' ? ['image/png', png] : html({ value: hardPage({ url }) }) }) : undefined;
   try {
     const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, write: ads && (input => ads.write({ ...input, path: graphPath(input) })), read({ url }) {
@@ -60,7 +62,7 @@ export async function startSites({ dates, fixture, tls }) {
         payload({ path, dates, url, deployment: fixture === 'hard3-deployment', attribution: fixture === 'hard3-attribution', dual: fixture === 'dual', cleared: completed.has(path) });
     } });
     return { origin: primary.origin, contacts, authorizePaused: () => ads?.authorize(), landing: landing?.origin, northstar: north?.origin,
-      completeNorthstarSignIn() { signedIn = true; },
+      connectPublicForm: form?.connect, completeNorthstarSignIn() { signedIn = true; },
       async close() { await Promise.all([primary.close(), north?.close(), landing?.close()]); } };
   } catch (error) {
     await Promise.all([north?.close(), landing?.close()]);
@@ -70,9 +72,10 @@ export async function startSites({ dates, fixture, tls }) {
 
 const graphPath = ({ url }) => url.pathname.replace(/^\/graph\/v\d+\.\d+/, '');
 
-async function listen({ site, contacts, read, write, tls }) {
+async function listen({ site, contacts, read, write, tls, serve }) {
   const handler = async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
+    if (serve?.({ request, response, url })) return;
     if (request.method === 'POST' && write) return replyWrite({ request, response, site, contacts, write, url });
     const content = request.method === 'GET' && read({ url });
     contacts.push({ method: request.method, site, path: content ? url.pathname : '[refused path]', refused: !content,

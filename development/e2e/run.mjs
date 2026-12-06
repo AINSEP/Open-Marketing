@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { chromium } from 'playwright-core';
@@ -31,7 +32,7 @@ function readJson({ path }) {
 
 async function flags({ argv }) {
   const { values: { 'live-cli': legacyCli, runtime, ...values } } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
-    surface: { type: 'string' }, live: { type: 'boolean' }, 'live-cli': { type: 'boolean' },
+    surface: { type: 'string' }, headed: { type: 'boolean' }, live: { type: 'boolean' }, 'live-cli': { type: 'boolean' },
     attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' } } });
   const selectedRuntime = runtime === undefined ? (legacyCli ? 'codex' : undefined) : runtimeName.parse(runtime);
   const liveCli = !!selectedRuntime;
@@ -114,7 +115,7 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
   await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin, northstar: sites.northstar,
     landing: sites.landing, fixture: pair.scenario.hardFixture, scenario: pair.scenario.id, turns: options.liveCli ? [] : pair.scenario.modelTurns, replay: options.replay,
     live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
-  ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb({ ...isolated, headed: options.liveCli });
+  ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb({ ...isolated, headed: options.liveCli || options.headed });
   ctx.api = ownerApi({ ctx });
   ctx.configureModel = () => options.liveCli ? configureCli({ ctx, runtime: options.runtime }) : configureModel({ ctx, config, options });
   return ctx;
@@ -156,6 +157,7 @@ function redact({ text, config }) {
 async function exercise({ ctx }) {
   try {
     ctx.session = await ctx.launch();
+    ctx.sites.connectPublicForm?.({ origin: ctx.session.origin });
     if (ctx.scenario.hardFixture && ctx.session.app)
       ctx.session.refusals = await restrictPages({ context: ctx.session.page.context(), origin: ctx.session.origin,
         fixtureOrigins: [ctx.sites.origin, ctx.sites.northstar].filter(Boolean) });
@@ -237,6 +239,7 @@ async function attempt({ pair, options, config, plugins, destination }) {
     }
     if (!failure && ctx.session?.page) await ctx.session.page.screenshot({ path: join(destination, 'final.png') });
     if (failure) await failureSnapshot({ page: ctx.session?.page, destination });
+    if (ctx.session?.headed) await wait(3500);
     try { await ctx.session?.close(); }
     catch (error) { failure ??= infra({ message: 'Owned browser or desktop did not close cleanly', cause: error }); }
     await keepServerLog({ isolated, config, destination });

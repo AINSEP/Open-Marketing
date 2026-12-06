@@ -20,10 +20,10 @@ export function assertCliArgs({ argv }) {
     'Codex argv introduces an external tool or profile');
 }
 
-function verifyMcp({ base, argv }) {
+function verifyMcp({ base, argv, codexHome }) {
   const home = realpathSync(process.env.CODEX_HOME);
   assert(basename(home).startsWith('jini-codex-home-'), 'Codex did not stage a per-run home');
-  assert.equal(realpathSync(join(home, 'auth.json')), join(base, 'codex', 'auth.json'), 'Codex auth escaped the harness');
+  assert.equal(realpathSync(join(home, 'auth.json')), realpathSync(join(codexHome, 'auth.json')), 'Codex did not use the existing sign-in');
   const store = join(base, 'state', 'codex-state');
   assert(argv[1] === 'sqlite_home=' + JSON.stringify(store), 'Unexpected Codex SQLite root');
   for (const name of ['sessions', 'archived_sessions'])
@@ -55,13 +55,13 @@ function stagedEndpoint({ config }) {
   return jini.url;
 }
 
-export function launchCodex({ binary, base }) {
+export function launchCodex({ binary, base, codexHome }) {
   const argv = process.argv.slice(2);
   const prefix = argv[0] === '-c' && argv[1]?.startsWith('sqlite_home=') ? 2 : 0;
   if (argv[prefix] === 'exec' && !argv.includes('--help')) {
     try {
       assertCliArgs({ argv });
-      verifyMcp({ base, argv });
+      verifyMcp({ base, argv, codexHome });
     } catch (error) {
       appendFileSync(join(base, 'state', 'e2e-cli-lock.jsonl'), JSON.stringify({ refused: error.message.slice(0, 150) }) + '\n', { mode: 0o600 });
       throw error;
