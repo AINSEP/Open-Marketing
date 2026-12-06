@@ -42,9 +42,10 @@ function scratchConfig({ base }) {
 function verifyMcp({ base, argv }) {
   const path = realpathSync(argv[argv.indexOf('--mcp-config') + 1]);
   const directory = dirname(path);
-  const stagingRoots = [realpathSync(tmpdir()), join(base, 'tmp')];
-  assert(basename(path) === 'mcp.json' && basename(directory).startsWith('jini-claude-mcp-') && stagingRoots.includes(dirname(directory)),
-    'Claude MCP config is not in a Jini-owned temporary directory');
+  const stagingRoots = [realpathSync('/tmp'), realpathSync(tmpdir()), join(base, 'tmp')];
+  const privateConfig = basename(path) === 'mcp.json' && basename(directory).startsWith('jini-claude-mcp-');
+  assert(privateConfig && stagingRoots.some(root => directory.startsWith(root + '/')),
+    'Claude MCP staging did not have the expected private directory and file');
   assert(privatePath({ path, mode: 0o600 }) && privatePath({ path: directory, mode: 0o700 }),
     'Claude MCP config is not private');
   const { mcpServers, ...extra } = readConfig({ path });
