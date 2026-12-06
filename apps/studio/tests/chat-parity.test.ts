@@ -235,7 +235,7 @@ it('persists vendor/model/effort through the existing server write and clears a 
   } finally { host.dispose(); }
 });
 
-it('blocks overlapping selection writes and holds a send until the save settles; a failed save does not send', async () => {
+it('serializes overlapping selection writes and does not send after the saves fail', async () => {
   const host = testStudio(), pending = Promise.withResolvers<Awaited<ReturnType<NonNullable<typeof host.props.api.setSettings>>>>();
   let writes = 0, starts = 0;
   host.props.api.settings = async () => ({ ok: true, value: status() });
@@ -245,11 +245,13 @@ it('blocks overlapping selection writes and holds a send until the save settles;
     await host.props.session.refresh();
     const selecting = host.props.session.selectRuntime({ provider: 'sample-provider-b', model: 'sample-balanced', effort: 'high' });
     expect(host.props.session.getSnapshot().settingsPending).toBe(true);
-    await host.props.session.selectRuntime({ provider: 'sample-provider-c', model: 'sample-fast' });
+    const queued = host.props.session.selectRuntime({ provider: 'sample-provider-c', model: 'sample-fast' });
     const sending = host.props.session.send({ text: 'Do not start with the previous model' });
     await Promise.resolve();
     expect(writes).toBe(1); expect(starts).toBe(0);
-    pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: false } }); await selecting; await sending;
+    pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: false } });
+    await Promise.all([selecting, queued, sending]);
+    expect(writes).toBe(2);
     expect(starts).toBe(0);
     expect(host.props.session.getSnapshot().settingsPending).toBe(false);
     expect(host.props.session.getSnapshot().notice).toBe('Assistant selection could not be saved.');
