@@ -19,6 +19,10 @@ try {
   const stub = join(base, 'agy-fixture');
   await writeFile(stub, '#!' + process.execPath + '\n' +
     'import("node:child_process").then(({ spawnSync }) => {\n' +
+    '  const settings = JSON.parse(process.argv[process.argv.indexOf("--settings") + 1]);\n' +
+    '  if (settings.toolPermission !== "request-review") process.exit(6);\n' +
+    '  if (JSON.stringify(settings.permissions.allow) !== JSON.stringify(["mcp(" + process.env.OM_CLI_MCP_PROFILE + "/*)"])) process.exit(7);\n' +
+    '  if (!["read_file(*)", "write_file(*)", "command(*)", "read_url(*)"].every(rule => settings.permissions.deny.includes(rule))) process.exit(8);\n' +
     '  const result = spawnSync("/usr/sbin/scutil", ["--proxy"], { stdio: "ignore" });\n' +
     '  process.exit(result.status ?? 5);\n});\n', { mode: 0o700 });
   const server = { command: process.execPath, args: [entry, profile] };

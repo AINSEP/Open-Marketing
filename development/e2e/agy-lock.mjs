@@ -39,7 +39,8 @@ function fixtureBridge({ base }) {
 /** @param {{ argv: string[], profile: string, profileRoot: string }} required */
 function fixtureArgs({ argv, profile, profileRoot }) {
   const settings = {
-    toolPermission: 'strict', allowNonWorkspaceAccess: false,
+    // Strict prompts even when the exact MCP allow rule matches. Print mode cannot answer.
+    toolPermission: 'request-review', allowNonWorkspaceAccess: false,
     permissions: { allow: ['mcp(' + profile + '/*)'],
       deny: ['command(*)', 'unsandboxed(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)'] },
   };
@@ -116,7 +117,8 @@ function recordNativeOutcome({ base, output, wire, status, original }) {
   const categories = signatures.filter(([, match]) => match.test(output)).map(([label]) => label);
   const receipt = join(base, 'state/e2e-cli-lock.jsonl');
   const launches = readFileSync(receipt, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  const terminal = terminalFrame({ wire });
+  const frames = nativeFrames({ wire });
+  const terminal = frames.findLast(({ event }) => event === 'result')?.result;
   const message = terminal?.error ?? '';
   const nativeError = [
     ['mcp', /mcp|tool server/i], ['permission', /permission|not permitted|denied/i],
@@ -125,9 +127,9 @@ function recordNativeOutcome({ base, output, wire, status, original }) {
     ['bridge socket', /socket|connect|econn/i], ['sandbox', /sandbox|sandbox-exec/i],
     ['missing executable or file', /no such file|not found/i],
   ].filter(([, pattern]) => pattern.test(message)).map(([name]) => name);
-  launches.at(-1).nativeOutcome = { status, categories, terminal: terminal ? {
+  launches.at(-1).nativeOutcome = { status, categories, frames: frames.slice(0, 25).map(frameShape), terminal: terminal ? {
     ok: terminal.status === 'SUCCESS', hasText: !!terminal.response, reasonError: terminal.finished_reason === 'error',
-    nativeError, hasError: !!message, noModelTokens: terminal.usage?.total_tokens === 0,
+    nativeError, hasError: !!message, usage: tokenCounts({ frame: terminal }),
     // Only a single constant known-safe diagnostic label is kept. No raw prompt, URL or credentials.
     operationFailed: /operation not permitted|permission denied/i.test(message),
   } : null };
@@ -136,12 +138,49 @@ function recordNativeOutcome({ base, output, wire, status, original }) {
 }
 
 
-function terminalFrame({ wire }) {
-  for (const line of wire.trim().split('\n').reverse()) {
+function nativeFrames({ wire }) {
+  const frames = [];
+  for (const line of wire.trim().split('\n')) {
     try {
       const frame = JSON.parse(line);
-      if (frame.event === 'result') return frame.result;
+      if (frame && typeof frame === 'object') frames.push(frame);
     } catch { /* A bounded tail can start in a partial frame. */ }
   }
-  return undefined;
+  return frames;
+}
+
+function safeKeys({ value }) {
+  if (!value || typeof value !== 'object') return [];
+  return Object.keys(value).filter(key => /^[a-z][a-z_]{1,36}$/.test(key)).slice(0, 28);
+}
+
+function safeEnum({ value }) {
+  return typeof value === 'string' && /^[a-zA-Z_]{1,34}$/.test(value) ? value : undefined;
+}
+
+function tokenCounts({ frame }) {
+  const { total_tokens: total, input_tokens: input, output_tokens: output, thinking_tokens: thinking } = frame.usage ?? {};
+  return { total: Number(total) || 0, input: Number(input) || 0, output: Number(output) || 0, thinking: Number(thinking) || 0 };
+}
+
+function frameShape({ event, step_update: step, result, ...frame }) {
+  return { event: safeEnum({ value: event }), keys: safeKeys({ value: frame }), step: step ? {
+    kind: safeEnum({ value: step.step_type }), state: safeEnum({ value: step.state }), keys: safeKeys({ value: step }),
+    deltaLength: typeof step.text_delta === 'string' ? step.text_delta.length : 0, tool: toolShape({ step }),
+  } : undefined, resultKeys: result ? safeKeys({ value: result }) : undefined };
+}
+
+
+function toolShape({ step }) {
+  if (step.step_type !== 'tool') return undefined;
+  const info = step.tool_info ?? {};
+  const name = info.name ?? step.tool_name;
+  const error = typeof info.error === 'string' ? info.error : info.error?.message ?? '';
+  const native = /^(?:run_command|read_file|view_file|list_dir|grep_search|find_by_name|search_web|read_url_content|browser_subagent|notify_user|task_boundary|write_to_file|replace_file_content)$/i;
+  return { keys: safeKeys({ value: info }), name: typeof name === 'string' && native.test(name) ? name : undefined,
+    mcp: typeof name === 'string' && /mcp|search_tools|execute_tool|describe_tool/i.test(name),
+    om: typeof name === 'string' && /search_tools|execute_tool|describe_tool|assistant_render_ui/i.test(name),
+    refused: /not allowed|denied|permission|blocked|sandbox/i.test(error),
+    unavailable: /not found|unavailable|unknown tool|no such/i.test(error), error: !!error,
+  };
 }
