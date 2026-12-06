@@ -1,0 +1,15 @@
+/* Jini's ConfirmDialog owns the native modal behavior. Studio supplies its theme. */
+:is(.om-keys-dialog,.confirm-dialog) {
+  margin:auto; color:var(--jini-panel-text,var(--jini-text)); background:var(--jini-panel-bg);
+  border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg);
+  box-shadow:var(--jini-overlay-shadow,none),var(--jini-shadow-lg); font:inherit;
+}
+:is(.om-keys-dialog,.confirm-dialog)[open] { display:flex; flex-direction:column }
+:is(.om-keys-dialog,.confirm-dialog)::backdrop { background:var(--jini-overlay-bg) }
+.confirm-dialog { inline-size:min(26rem,calc(100% - var(--jini-space-6))); max-block-size:calc(100% - var(--jini-space-6)); padding:var(--jini-space-6) }
+.confirm-dialog[open] { gap:var(--jini-space-4) }
+.confirm-dialog h2 { font-size:var(--jini-font-size-lg,1.125rem) }
+.confirm-dialog-body { color:var(--jini-muted); line-height:1.5; overflow-wrap:anywhere }
+.confirm-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--jini-space-3) }
+.confirm-dialog .btn-danger { color:var(--jini-danger-contrast,var(--jini-surface)); background:var(--jini-danger); border-color:var(--jini-danger) }
+.confirm-dialog .btn-danger:hover:enabled { filter:brightness(.92); background:var(--jini-danger) }
