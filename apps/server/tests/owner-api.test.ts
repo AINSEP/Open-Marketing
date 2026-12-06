@@ -789,7 +789,7 @@ it('lets a restricted CLI read only the CSV selected for its active run through 
     const f = await documentFixture();
     f.cli();
     const tools = createOmTools({ ...f, authorize: () => ({ ok: true, value: undefined }),
-        definitions: input => buildOmToolDefinitions({ ...input, services: f.services, ...{ readRunAttachmentText: f.runs['readAttachmentText' as keyof typeof f.runs] } }) });
+        definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media }, readRunAttachmentText: f.runs.readAttachmentText }) });
     try {
         const bytes = new TextEncoder().encode('id,name\nAC-880,Pat\n');
         const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });
@@ -805,13 +805,13 @@ it('lets a restricted CLI read only the CSV selected for its active run through 
             return JSON.parse(body.result.content[0].text);
         };
         const name = 'om_chat_attachment_read';
-        const call = (assetId: string, operationId: string) => rpc({ name: 'execute_tool', input: { name, operationId, input: { assetId } }, id: operationId });
+        const call = ({ assetId, operationId }: { assetId: string; operationId: string }) => rpc({ name: 'execute_tool', input: { name, operationId, input: { assetId } }, id: operationId });
         expect(await rpc({ name: 'search_tools', input: { query: 'om_chat_attachment_read', limit: 5 }, id: 'discover' }))
             .toMatchObject({ ok: true, value: [expect.objectContaining({ name, effects: ['read'] })] });
-        expect(await call(attached.path, 'selected')).toMatchObject({ ok: true, value: { status: 'completed', output: { name: 'pat.csv', text: 'id,name\nAC-880,Pat\n', nextOffset: null } } });
-        expect(await call(hidden.path, 'hidden')).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await call({ assetId: attached.path, operationId: 'selected' })).toMatchObject({ ok: true, value: { status: 'completed', output: { name: 'pat.csv', text: 'id,name\nAC-880,Pat\n', nextOffset: null } } });
+        expect(await call({ assetId: hidden.path, operationId: 'hidden' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(receipt.runId);
-        expect(await call(attached.path, 'cancelled')).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await call({ assetId: attached.path, operationId: 'cancelled' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     } finally { await tools.dispose({}); await f.close(); }
 });
 

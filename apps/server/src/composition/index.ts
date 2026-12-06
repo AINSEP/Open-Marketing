@@ -452,7 +452,7 @@ export async function bootServer(required: {
                 if (input.name === runCancelToolName) return { ok: true, value: [runCancelDefinition({ ...input, services })] };
                 if (services.browser && isBrowserControl(input))
                     return { ok: true, value: await browserToolDefinitions({ ...input, browser: services.browser }) };
-                const base = await buildOmToolDefinitions({ ...input, services, siteGuide,
+                const base = await buildOmToolDefinitions({ ...input, services, siteGuide, readRunAttachmentText: persistence.readAttachmentText,
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,

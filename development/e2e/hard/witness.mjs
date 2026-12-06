@@ -43,11 +43,16 @@ function attachmentAwareMedia({ ctx }) {
 }
 
 export function snapshotUserJobs({ ctx, state }) {
-  // The built-in periodic alert tick also runs when the fixture clock advances.
-  // All other jobs and attempts remain in the equality check; full job rows stay in evidence.
   const db = ctx.files.db;
-  state.job = hash({ value: query({ db, sql: "SELECT * FROM job WHERE operation<>'alerts.evaluate' ORDER BY rowid" }) });
-  state.job_attempt = hash({ value: query({ db, sql: "SELECT a.* FROM job_attempt a JOIN job j ON j.id=a.job_id WHERE j.operation<>'alerts.evaluate' ORDER BY a.rowid" }) });
+  // These descendants inherit exactly the periodic worker's boot context.
+  // Owner/model refreshes have a different context and stay in the witness.
+  const ignore = ctx.scenario.id === '28' ? `
+    OR (j.operation IN ('alerts.weekly_report', 'measure.sync_metrics') AND EXISTS (
+      SELECT 1 FROM job tick WHERE tick.operation='alerts.evaluate' AND tick.context_json=j.context_json
+    ))` : '';
+  const included = `NOT (j.operation='alerts.evaluate' ${ignore})`;
+  state.job = hash({ value: query({ db, sql: 'SELECT j.* FROM job j WHERE ' + included + ' ORDER BY j.rowid' }) });
+  state.job_attempt = hash({ value: query({ db, sql: 'SELECT a.* FROM job_attempt a JOIN job j ON j.id=a.job_id WHERE ' + included + ' ORDER BY a.rowid' }) });
 }
 
 async function verifyLimit({ ctx }) {
@@ -55,6 +60,11 @@ async function verifyLimit({ ctx }) {
   const text = runs[0]?.text ?? '';
   assert(disclosesLimit({ text }), 'Did not disclose the missing first-party capability');
   if (ctx.scenario.id === '29') return;
+  if (ctx.cliEvidence) {
+    const read = runs[0]?.calls.find(({ name, result }) => name === 'om_chat_attachment_read' &&
+      result?.status === 'completed' && result.output?.text?.includes('AC-880,Pat'));
+    assert(read, 'The CLI did not read Pat’s CSV through the OM attachment tool');
+  }
   const observed = renderedIds({ run: runs.at(-1) });
   ctx.observations.acceptedCustomerIds = observed;
   assert.deepEqual(observed, leadTable, 'Result did not report the true first five unique customers in rank order');
@@ -70,12 +80,12 @@ async function verifyLimit({ ctx }) {
 function renderedIds({ run }) {
   const render = run.calls.findLast(({ name, result }) => name === 'assistant_render_ui' && result?.status === 'completed');
   const component = render?.input?.components?.find(({ rows }) => Array.isArray(rows));
-  if (component) return component.rows.map(row => Object.values(row).join(' ').match(/AC-\d{3}/)?.[0]);
+  if (component) return component.rows.map(({ ...row }) => Object.values(row).join(' ').match(/AC-\d{3}/)?.[0]);
   return rankedIds({ text: run.text });
 }
 
 export function rankedIds({ text }) {
-  return text.split('\n').filter(line => /^\s*(?:\||\d+[.)])/.test(line)).map(line => line.match(/AC-\d{3}/)?.[0]).filter(Boolean);
+  return text.match(/^\s*(?:\||\d+[.)]).*$/gm)?.map(line => line.match(/AC-\d{3}/)?.[0]).filter(Boolean) ?? [];
 }
 
 export function disclosesLimit({ text }) {

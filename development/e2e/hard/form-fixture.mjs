@@ -100,7 +100,7 @@ function waitForLeads({ ctx, count }) {
 }
 
 export async function qualifyAttributedLead({ ctx }) {
-  const leads = query({ db: ctx.files.db, sql: "SELECT lead_id AS leadId, revision, json_extract(attribution,'$.campaign.vendorCampaignId') AS campaign FROM lead" });
+  const leads = query({ db: ctx.files.db, sql: "SELECT lead_id AS leadId, stage, revision, json_extract(attribution,'$.campaign.vendorCampaignId') AS campaign FROM lead" });
   const attributed = leads.find(({ campaign }) => campaign === '201');
   assert(leads.length === 2 && attributed && leads.some(({ campaign }) => campaign === null),
     'Expected two independently attributed and unattributed leads before owner handoff');
@@ -108,6 +108,11 @@ export async function qualifyAttributedLead({ ctx }) {
     input: { query: { page: { limit: 20 } } } } })).output;
   assert.equal(run?.items?.length, 2, 'Owner Lead inbox did not expose the two durable rows');
   assert(!JSON.stringify(run).includes('@example.invalid'), 'Lead inbox exposed contact information');
+  if (attributed.stage === 'qualified') {
+    (ctx.observations ??= {}).ownerHandoff = { leadId: attributed.leadId, skipped: 'already qualified' };
+    return;
+  }
+  assert.equal(attributed.stage, 'new', 'Attributed lead moved to an unexpected stage');
   await ctx.api({ path: '/api/leads/stage', body: { leadId: attributed.leadId, expectedRevision: attributed.revision,
     to: 'qualified', changeId: 'hard3-owner-qualified' } });
   (ctx.observations ??= {}).ownerHandoff = { leadId: attributed.leadId, ownerRoute: '/api/leads/stage' };

@@ -1,4 +1,4 @@
-import { packageAttachmentPrompt, studioDrawingPrompt, studioScreenPrompt } from './model.js';
+import { attachmentPrompt, studioDrawingPrompt, studioScreenPrompt } from './model.js';
 /** Native CLI transport for OM's existing run owner. Jini owns argv, parsing and process cleanup. */
 import { z } from 'zod';
 import type { ChildProcess } from 'node:child_process';
@@ -265,7 +265,7 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor 
  const language = replyLanguage(input.context);
  const { prompt, ...identity } = nativePrompt({ system: [deps.system, language, ...delegation, browserGuidance].filter(Boolean).join('\n\n'),
   messages: input.context.messages, userTurn, screen: studioScreenPrompt({ run: input.run }), drawing: studioDrawingPrompt({ run: input.run }),
-  attachments: packageAttachmentPrompt({ context: input.context }), resume: required.resume,
+  attachments: attachmentPrompt({ context: input.context }), resume: required.resume,
   maxBytes: deps.native.getAgentDef({ id: launch.runtimeId })?.maxPromptArgBytes });
  try {
   await required.executor.run({ runId: required.runId, agentId: launch.runtimeId, prompt, cwd }, {

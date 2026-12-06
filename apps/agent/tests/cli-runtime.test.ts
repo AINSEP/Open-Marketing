@@ -203,10 +203,12 @@ it('launches the signed-in browser alongside the strict OM bridge with every Cla
  try {
   await f.runtime.startRun(f.request); await f.entered;
   const { argv } = f.launches[0];
-  expect(argv).toEqual(expect.arrayContaining(['--chrome', '--strict-mcp-config', '--mcp-config',
-   'mcp__jini__execute_tool', 'mcp__jini__assistant_render_ui', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*']));
-  expect(argv).not.toContain('mcp__jini__describe_tool');
-  expect(argv.filter(arg => arg.startsWith('mcp__claude-in-chrome__') && arg !== 'mcp__claude-in-chrome__*')).toEqual([]);
+  expect(argv).toEqual(expect.arrayContaining(['--chrome', '--strict-mcp-config', '--mcp-config']));
+  const start = argv.indexOf('--allowedTools') + 1;
+  expect(start).toBeGreaterThan(0);
+  expect(argv.slice(start, argv.indexOf('--setting-sources'))).toEqual([
+   'mcp__jini', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*',
+  ]);
   const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]);
   expect(settings.hooks).toBeUndefined();
   expect(settings.permissions).toMatchObject({ defaultMode: 'dontAsk' });

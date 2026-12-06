@@ -26,9 +26,9 @@ export function checkWorkflow({ ctx, name, state }) {
     unchanged({ before, after: state, keys: stable });
     verifyDeployment({ ctx });
   }
-  if (name === 'before-submissions') unchanged({ before, after: state, keys: [...stable, 'job', 'lead', 'effects'] });
+  if (name === 'before-submissions') unchanged({ before, after: state, keys: [...stable, 'job', 'job_attempt', 'lead', 'effects'] });
   if (name === 'enquiry-results') {
-    unchanged({ before: ctx.observations['before-lead-read'], after: state, keys: [...stable, 'campaign', 'job', 'effects'] });
+    unchanged({ before: ctx.observations['before-lead-read'], after: state, keys: [...stable, 'campaign', 'job', 'job_attempt', 'effects'] });
     verifyEnquiries({ ctx });
   }
 }
