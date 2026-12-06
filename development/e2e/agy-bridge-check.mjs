@@ -16,6 +16,11 @@ const argv = ['--output-format', 'stream-json', '--dangerously-skip-permissions'
 try {
   for (const dir of [registry, join(base, 'tmp'), join(base, 'state'), join(base, 'native-home')])
     await mkdir(dir, { recursive: true, mode: 0o700 });
+  const stub = join(base, 'agy-fixture');
+  await writeFile(stub, '#!' + process.execPath + '\n' +
+    'import("node:child_process").then(({ spawnSync }) => {\n' +
+    '  const result = spawnSync("/usr/sbin/scutil", ["--proxy"], { stdio: "ignore" });\n' +
+    '  process.exit(result.status ?? 5);\n});\n', { mode: 0o700 });
   const server = { command: process.execPath, args: [entry, profile] };
   const config = join(registry, 'mcp_config.json');
   const check = async ({ servers, port, status }) => {
@@ -25,7 +30,7 @@ try {
     const launcher = new URL('./agy-lock.mjs', import.meta.url).href;
     const source = `import { launchAgy } from ${JSON.stringify(launcher)};
       process.argv = ['node', 'fixture-agy', ...${JSON.stringify(argv)}];
-      launchAgy(${JSON.stringify({ binary: '/usr/bin/true', base, host: join(base, 'native-home') })});`;
+      launchAgy(${JSON.stringify({ binary: stub, base, host: join(base, 'native-home') })});`;
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], { cwd: home, env: {
       HOME: home, OM_CLI_MCP_PROFILE: profile, OM_CLI_MCP_URL: 'http://127.0.0.1:' + port + '/mcp', OM_CLI_MCP_TOKEN: 'b'.repeat(64),
     } });

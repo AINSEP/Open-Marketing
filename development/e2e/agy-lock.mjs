@@ -52,7 +52,7 @@ function processPolicy({ binary, host }) {
     ' (deny file-read* file-write* (subpath ' + JSON.stringify(join(host, '.gemini')) + '))' +
     ' (deny file-write* (subpath ' + JSON.stringify(host) + '))' +
     ' (deny process-exec) (allow process-exec ' +
-    [binary, process.execPath, '/usr/bin/security'].map(literal).join(' ') + ')';
+    [binary, process.execPath, '/usr/bin/security', '/usr/sbin/scutil'].map(literal).join(' ') + ')';
 }
 
 export function launchAgy({ binary, base, host }) {
