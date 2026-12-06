@@ -34,14 +34,14 @@ it('lists each planned page in the sidebar with its own icon and a Soon mark', (
 });
 
 it('opens every planned page with its sentence, a layout sketch and an inert Soon note', async () => {
-  const host = testStudio();
+  const host = testStudio({ hashRoutes: true });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
     for (const { target, label, description } of pages) {
       await user.click(await screen.findByRole('link', { name: label + ' (Soon)' }));
-      expect(host.route()).toBe(target);
-      expect(screen.getByRole('heading', { level: 1, name: label })).toBeDefined();
+      expect(await screen.findByRole('heading', { level: 1, name: label })).toBeDefined();
+      expect(window.location.hash).toBe('#' + target);
       const main = screen.getByRole('main', { name: 'Workspace canvas' });
       expect(within(main).getByText(description)).toBeDefined();
       expect(within(main).getByRole('note').textContent).toBe('Soon This page is not open yet.');
