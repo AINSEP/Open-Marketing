@@ -1,4 +1,4 @@
-import { studioScreenSchema, type StudioScreen } from '@open-marketing/contracts';
+import { plannedNavigationTargetSchema, studioScreenSchema, type StudioScreen } from '@open-marketing/contracts';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
 
 const marker = '[data-agent-selection], [data-jini-part="media.card"][data-media-id]';
@@ -33,6 +33,8 @@ export function createScreenContext({ root }: { root: HTMLElement }) {
       const canvas = root.querySelector('[data-agent-page]');
       if (!canvas) return;
       const page = canvas.getAttribute('data-agent-page');
+      // A placeholder has no work surface. Omit its optional hint so older servers can still accept the turn.
+      if (plannedNavigationTargetSchema.safeParse(page).success) return;
       const tab = Array.from(canvas.querySelectorAll('[role="tab"][aria-selected="true"][data-tab-id]')).find(element => publicOnCanvas({ element, canvas }));
       const activeTab = studioScreenSchema.shape.activeTab.safeParse(tab?.getAttribute('data-tab-id')).data;
       const element = selection({ canvas, page });

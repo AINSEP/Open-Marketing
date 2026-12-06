@@ -1,5 +1,6 @@
 import type { AgentEvent, ChatTransport, RunHandlers } from '@jini-ai/chat';
 import type { I18nContextValue } from '@jini-ai/ui';
+import { assistantRunFieldMessage } from '@open-marketing/contracts';
 
 type Text = I18nContextValue['t'];
 
@@ -25,8 +26,16 @@ async function translateFailure<T>({ result, t }: { result: Promise<T>; t: Text 
 }
 
 function translatedError({ error, t }: { error: Error; t: Text }): Error {
-  const message = t(error.message);
+  const message = localizeChatRunNotice({ message: error.message, t });
   return message === error.message ? error : new Error(message, { cause: error });
+}
+
+/** Translate the stable run rejection copy with its wire field kept searchable. */
+export function localizeChatRunNotice({ message, t }: { message: string; t: Text }): string {
+  const field = /\(([a-z][A-Za-z0-9.]{0,79})\)/.exec(message)?.[1];
+  return field && assistantRunFieldMessage.replace('{field}', field) === message
+    ? t(assistantRunFieldMessage, { field })
+    : t(message);
 }
 
 function translatedEvent({ event, t }: { event: AgentEvent; t: Text }): AgentEvent {

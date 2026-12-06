@@ -20,11 +20,16 @@ async function send({ ctx, prompt, withoutScreen }) {
   const known = new Set(runIds({ db }));
   await openChat({ page });
   await page.locator(draft).fill(prompt);
-  const wire = withoutScreen ? page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/runs') : undefined;
+  const wire = withoutScreen ? waitForRunPost({ page }) : undefined;
   const [request] = await Promise.all([wire, page.getByRole('button', { name: 'Send', exact: true }).click()]);
   if (request) assertBoundFollowUp({ input: request.postDataJSON() });
   return until({ label: 'Studio to start a run for the chat prompt', timeout: 30_000,
     check: () => runIds({ db }).find(id => !known.has(id)) });
+}
+
+/** @param {{ page: import('playwright-core').Page }} required */
+function waitForRunPost({ page }) {
+  return page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/runs');
 }
 
 function assertBoundFollowUp({ input }) {

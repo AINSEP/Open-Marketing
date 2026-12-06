@@ -15,7 +15,7 @@ import type { FrontendSessions } from './frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
 import { surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { ClockPort, IdPort } from '@open-marketing/contracts';
-import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
+import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
 import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
@@ -492,7 +492,7 @@ async function startRun(required: OwnerInput): Promise<HttpResponse> {
     if (!body.ok) return respond({ outcome: body, schema: routes.ask.schema });
     const parsed = assistantRunRequestSchema.safeParse(body.value);
     if (!parsed.success) return respond({ outcome: localFailure({ code: 'invalid_input',
-        message: parsed.error.issues.find(issue => issue.path[0] === 'prompt')?.message ?? 'Boundary validation failed' }), schema: routes.ask.schema });
+        message: assistantRunRequestError({ error: parsed.error }) }), schema: routes.ask.schema });
     const { prompt, ...options } = parsed.data;
     return respond({ outcome: await required.services.runs.start({ context: required.context, prompt: guardUserText({ text: prompt }, { redactUserText: (text, options) => redactKeepingSafeIds({ text: text.text, redact: redactUserText }, options) }) }, options), schema: routes.ask.schema });
 }

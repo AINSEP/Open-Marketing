@@ -10,7 +10,7 @@ import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import { chatAttachmentSchema, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
-import { localizedChatTransport, type WatchMode } from '../../features/chat-run/index.js';
+import { localizedChatTransport, localizeChatRunNotice, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { useStudioChartProviders } from '../../features/chart-providers/index.js';
 import type { StudioChartHost, ChartProviderRegistry } from '../../features/chart-providers/index.js';
@@ -245,7 +245,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   return { mountPane: required.open || opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
-    secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: t(statusNotice({ state })), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
+    secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
 }
 
 /** Check every file before the first POST. Server byte inspection remains authoritative. */
