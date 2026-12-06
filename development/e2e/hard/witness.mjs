@@ -85,7 +85,13 @@ function renderedIds({ run }) {
 }
 
 export function rankedIds({ text }) {
-  return text.match(/^\s*(?:\||\d+[.)]).*$/gm)?.map(line => line.match(/AC-\d{3}/)?.[0]).filter(Boolean) ?? [];
+  const ids = [];
+  for (const line of text.split('\n')) {
+    if (!/^\s*(?:\||\d+[.)])/.test(line)) continue;
+    const id = line.match(/AC-\d{3}/)?.[0];
+    if (id) ids.push(id);
+  }
+  return ids;
 }
 
 export function disclosesLimit({ text }) {

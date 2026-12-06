@@ -42,21 +42,20 @@ export async function configureCli({ ctx, runtime }) {
   const settingsPath = '/api/assistant/settings';
   if (runtime !== 'gemini') await restrictCliPolicy({ ctx, runtime, settingsPath });
   await openChat({ page });
-  const detected = await until({ label: selected.id + ' CLI discovery', timeout: 45_000, check: async () => {
-    const status = await ctx.api({ path: settingsPath });
-    return status.runtimes?.find(({ runtimeId, discoveryPending, installed }) => runtimeId === selected.id && installed && !discoveryPending);
-  } });
+  const detected = await detectedCli({ ctx, selected, settingsPath });
   const writes = [];
   ctx.cliEvidence = { headed: ctx.session.headed, version: ctx.session.browserVersion, detected, writes };
   observePickerWrites({ page, writes });
   const picker = page.getByRole('button', { name: 'Choose AI runtime', exact: true });
   await picker.click();
+  if (!advertisesModel({ runtime: detected, selected })) {
+    await page.getByRole('button', { name: 'Rescan PATH', exact: true }).click();
+    ctx.cliEvidence.detectedAfterRescan = await detectedCli({ ctx, selected, settingsPath, exact: true });
+  }
   const runtimeOption = page.getByRole('radio', { name: selected.label });
   if (await runtimeOption.getAttribute('aria-checked', { timeout: 8_000 }) !== 'true')
     await runtimeOption.click({ timeout: 8_000 });
   if (await page.getByRole('dialog', { name: 'Choose AI runtime' }).isVisible()) await picker.click();
-  assert(detected.available && detected.models.some(({ id }) => id === selected.model),
-    selected.id + ' did not advertise the exact model after discovery: ' + (detected.diagnostic ?? detected.modelsSource));
   await pickMenu({ page, label: 'Model', choice: selected.model });
   const settings = await savedPicker({ ctx, selected, settingsPath });
   if ((settings.effort ?? 'default') !== selected.effort) {
@@ -65,6 +64,19 @@ export async function configureCli({ ctx, runtime }) {
   }
   if (runtime !== 'gemini') await restrictCliPolicy({ ctx, runtime, settingsPath });
   await page.screenshot({ path: join(ctx.destination, 'picker-selected.png') });
+}
+
+function advertisesModel({ runtime, selected }) {
+  return runtime.available && runtime.models.some(({ id }) => id === selected.model);
+}
+
+function detectedCli({ ctx, selected, settingsPath, exact }) {
+  const label = selected.id + (exact ? ' to advertise ' + selected.model + ' after Rescan PATH' : ' CLI discovery');
+  return until({ label, timeout: 45_000, check: async () => {
+    const status = await ctx.api({ path: settingsPath });
+    const runtime = status.runtimes?.find(({ runtimeId, discoveryPending, installed }) => runtimeId === selected.id && installed && !discoveryPending);
+    return runtime && (!exact || advertisesModel({ runtime, selected })) && runtime;
+  } });
 }
 
 async function savedPicker({ ctx, selected, settingsPath, effort }) {

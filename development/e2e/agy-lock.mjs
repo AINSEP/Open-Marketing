@@ -116,10 +116,7 @@ function recordNativeOutcome({ base, output, wire, status, original }) {
   const categories = signatures.filter(([, match]) => match.test(output)).map(([label]) => label);
   const receipt = join(base, 'state/e2e-cli-lock.jsonl');
   const launches = readFileSync(receipt, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  const terminal = wire.trim().split('\n').map(line => {
-    try { const frame = JSON.parse(line); return frame.event === 'result' ? frame.result : undefined; }
-    catch { return undefined; }
-  }).filter(Boolean).at(-1);
+  const terminal = terminalFrame({ wire });
   const message = terminal?.error ?? '';
   const nativeError = [
     ['mcp', /mcp|tool server/i], ['permission', /permission|not permitted|denied/i],
@@ -136,4 +133,15 @@ function recordNativeOutcome({ base, output, wire, status, original }) {
   } : null };
   writeFileSync(receipt, launches.map(value => JSON.stringify(value)).join('\n') + '\n', { mode: 0o600 });
   process.exitCode = status;
+}
+
+
+function terminalFrame({ wire }) {
+  for (const line of wire.trim().split('\n').reverse()) {
+    try {
+      const frame = JSON.parse(line);
+      if (frame.event === 'result') return frame.result;
+    } catch { /* A bounded tail can start in a partial frame. */ }
+  }
+  return undefined;
 }
