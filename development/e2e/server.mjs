@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
 import { fakeMediaShare } from './fake-services/media-share.mjs';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -12,20 +13,23 @@ import { createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
 import { processChannel } from '../../apps/server/dist/composition/desktop-bridge.js';
 
 const configuration = z.object({
-  fixtureOrigin: z.url(), northstar: z.url().optional(), scenario: z.string().optional(),
+  fixtureOrigin: z.url(), landing: z.url({ protocol: /^https$/ }).optional(), northstar: z.url().optional(), scenario: z.string().optional(), fixture: z.string().optional(),
   live: z.boolean(), liveCli: z.boolean(), key: z.string().min(1), model: setting,
   turns: z.array(z.json()), replay: z.array(z.object({ digest: z.string(), stream: z.string() })).optional(),
   values: z.record(z.string(), z.json()), priorMicros: z.number().nonnegative(), maxMicros: z.number().positive(),
 });
 
-function pluginFetch({ origin, fault }) {
+function pluginFetch({ origin, fault, fixture }) {
   /** @type {typeof fetch} */
   const guarded = (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
-    if (url.origin !== 'https://graph.facebook.com' || request.method !== 'GET' || !/^\/v\d+\.\d+\//.test(url.pathname))
+    const pausedCreate = fixture === 'hard3-deployment' && request.method === 'POST' &&
+      /^\/v\d+\.\d+\/act_123\/(adimages|adcreatives|campaigns|adsets|ads)$/.test(url.pathname);
+    if (url.origin !== 'https://graph.facebook.com' || (request.method !== 'GET' && !pausedCreate) || !/^\/v\d+\.\d+\//.test(url.pathname))
       throw fault({ message: 'Plugin fetch guard refused an outside host or vendor mutation' });
-    return fetch(origin + '/graph' + url.pathname + url.search, { signal: request.signal, redirect: 'error' });
+    return fetch(origin + '/graph' + url.pathname + url.search, { method: request.method, signal: request.signal, redirect: 'error',
+      ...(pausedCreate ? { body: request.body, duplex: 'half', headers: { 'content-type': request.headers.get('content-type') ?? '' } } : {}) });
   };
   return guarded;
 }
@@ -34,7 +38,7 @@ function browserGuard({ driver, config, fault }) {
   function checkUrl({ url }) {
     if (url === undefined || url === 'about:blank') return;
     const destination = new URL(url);
-    const allowed = [config.fixtureOrigin, config.northstar].includes(destination.origin);
+    const allowed = [config.fixtureOrigin, config.northstar, config.landing].includes(destination.origin);
     if (!allowed || destination.username || destination.password)
       throw fault({ message: 'Browser fixture guard refused an outside destination' });
     if (config.northstar && (destination.pathname !== '/reports' ||
@@ -49,34 +53,54 @@ function browserGuard({ driver, config, fault }) {
     },
     /** @param {Record<string, any>} input @param {Record<string, unknown>} [options] */
     async act(input, options) {
-      if (config.northstar && await analyticsDismiss({ driver, input, origin: config.northstar }))
+      if (config.northstar && await fixtureLink({ driver, input, origin: config.northstar, label: 'Dismiss reporting notice' }))
+        return driver.act(input, options);
+      if (config.fixture === 'hard3-leads' && await fixtureLink({ driver, input, origin: config.fixtureOrigin, label: 'Next page' }))
         return driver.act(input, options);
       throw fault({ message: 'Browser fixture guard refused an input dispatch' });
     },
   };
 }
 
-async function analyticsDismiss({ driver, input, origin }) {
+async function fixtureLink({ driver, input, origin, label }) {
   const { tabId, action } = input;
   if (action.kind !== 'click' || action.button !== 'left') return false;
   const result = await driver.look({ tabId, op: 'element', ref: action.ref });
   const element = result.ok && result.value.element;
   return element && element.frameOrigin === origin && element.role === 'link' &&
-    element.name === 'Dismiss reporting notice' && !element.submitsForm;
+    element.name === label && !element.submitsForm;
 }
 
 function guardBrowserModules({ io, config, fault }) {
   const load = io.agentPlugins.loadModule;
   /** @param {Record<string, unknown>} input */
   io.agentPlugins.loadModule = async input => {
+    const locked = config.liveCli || config.fixture?.startsWith('hard3-');
+    if (locked && new URL(input.moduleUrl).pathname.includes('/ainsep-browser/')) return {};
     const module = await load(input);
     if (typeof module.createBrowserBackend !== 'function') return module;
     return { ...module,
       /** @param {Record<string, unknown>} required @param {Record<string, unknown>} [optional] */
       createBrowserBackend(required, optional) {
-        return browserGuard({ driver: module.createBrowserBackend(required, optional), config, fault });
+        const launch = locked ? { launch: args => fixtureBrowser({ ...args, config, fault }) } : optional;
+        return browserGuard({ driver: module.createBrowserBackend(required, launch), config, fault });
     } };
   };
+}
+
+async function fixtureBrowser({ profileRoot, config, fault }) {
+  if (!profileRoot.startsWith(process.env.OM_STATE_ROOT + '/browser-profiles/'))
+    throw fault({ message: 'Browser profile escaped the harness' });
+  const context = await chromium.launchPersistentContext(join(profileRoot, 'fixture-chromium'), {
+    ignoreHTTPSErrors: !!config.landing, env: process.env, executablePath: process.env.OM_E2E_CHROMIUM, headless: true, serviceWorkers: 'block', timeout: 20_000,
+  });
+  await context.route('**/*', route => {
+    const request = route.request();
+    if (request.method() === 'GET' && [config.fixtureOrigin, config.landing].includes(new URL(request.url()).origin)) return route.continue();
+    fault({ message: 'Fixture Chromium blocked an undeclared request' });
+    return route.abort();
+  });
+  return context;
 }
 
 function guardMediaSharePlugins({ io, config, fault }) {
@@ -99,6 +123,7 @@ async function main() {
     assert((await realpath(env[key])).startsWith(base + '/'), key + ' must resolve to scratch');
   const config = configuration.parse(JSON.parse(await readFile(files.config, 'utf8')));
   loopback({ address: config.fixtureOrigin });
+  if (config.landing) loopback({ address: config.landing.replace('https:', 'http:') });
   if (config.northstar) loopback({ address: config.northstar });
   const fault = ({ message, budget = false, kind = 'safety' }) => {
     appendFileSync(files.faults, JSON.stringify({ message, budget, kind }) + '\n', { mode: 0o600 });
@@ -119,7 +144,7 @@ async function main() {
   };
   const io = createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready });
   guardMediaSharePlugins({ io, config, fault });
-  io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault });
+  io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault, fixture: config.fixture });
   io.addonFederation.exchange.send = async () => { throw fault({ message: 'External MCP request refused in the fixture lane' }); };
   io.addonFederation.openStdio = async () => { throw fault({ message: 'External MCP subprocess refused in the fixture lane' }); };
   const refuseOAuth = async () => { throw fault({ message: 'External OAuth request refused in the fixture lane' }); };
@@ -130,8 +155,11 @@ async function main() {
     release: ({ signal }) => awaitRelease({ file: join(env.OM_STATE_ROOT, 'e2e-release'), signal, exists: existsSync }) });
   // A PID witness contains no bootstrap material and survives a clean exit for lifecycle assertions.
   await writeFile(files.witness, JSON.stringify({ pid: process.pid }), { mode: 0o600 });
-  const result = await bootServer({ env: { ...env, OM_TIMEZONE: 'UTC' }, io,
-    clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe() {} } },
+  const clockFile = join(env.OM_STATE_ROOT, 'e2e-clock-offset');
+  const now = () => Date.now() + (config.fixture === 'hard3-organic' && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0);
+  const publicOrigin = config.landing;
+  const result = await bootServer({ env: { ...env, OM_PUBLIC_ORIGIN: publicOrigin, OM_TIMEZONE: 'UTC' }, io,
+    clock: { now }, ids: { next: () => randomUUID() }, observer: { observe() {} } },
   { desktop: processChannel({ process }) });
   if (!result.ok) throw fault({ message: 'OM fixture server boot failed (' + result.error.code + ': ' + (result.error.message ?? '') + ')' });
   owned = result.value;

@@ -6,19 +6,21 @@ import { prompt } from './chat.mjs';
 import { desktopLifecycle } from './desktop.mjs';
 import { until } from './environment.mjs';
 import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
-import { png } from './fake-services/sites.mjs';
+import { alternateImage, png } from './fake-services/sites.mjs';
 import { substitute } from './model.mjs';
 import { catalog, ownerHandoff, ownerTool, watch, apiKeys, branding, chromeWitness } from './journeys.mjs';
 import { checkTurn, checkpoint, holdCheckpoint } from './checkpoints.mjs';
 import { hardScenarios } from './hard/scenarios.mjs';
 import { exerciseCoverage } from './coverage.mjs';
+import { advanceHardClock, hardAttachment, hardWitness } from './hard/witness.mjs';
+import { fixtureForm, qualifyAttributedLead } from './hard/form-fixture.mjs';
 import { verifyAnalytics } from './hard/analytics-evidence.mjs';
 
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
-const decision = z.object({ choice: z.enum(['allow', 'cancel']), card: z.object({
-  classification: z.enum(['write', 'destructive']),
+const decision = z.object({ choice: z.enum(['allow', 'cancel']), exact: z.boolean().optional(), optional: z.boolean().optional(), card: z.object({
+  classification: z.enum(['write', 'destructive', 'spend']),
   arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
 }).passthrough() }).strict();
 const action = z.discriminatedUnion('do', [
@@ -39,8 +41,8 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('restart') }),
   z.object({ do: z.literal('value'), target: selector, value: text }),
   z.object({ do: z.literal('deviceValue'), key: z.enum(['om.chat-display.v1', 'om.appearance.v1']), value: text }),
-  z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.literal('e2e-video.mp4').optional() }),
-  z.object({ do: z.literal('fixtureUpload'), save: text }),
+  z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image']).optional() }),
+  z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional() }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
   z.object({ do: z.literal('tool'), name: text, input: z.json(), save: text.optional(), operationId: text.optional(), ownerChoice: z.literal('allow').optional() }),
   z.object({ do: z.literal('catalog') }),
@@ -53,6 +55,11 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('coverage') }),
   z.object({ do: z.literal('verifyAnalytics') }),
   z.object({ do: z.literal('hold') }),
+  z.object({ do: z.literal('hardWitness'), name: text }),
+  z.object({ do: z.literal('hardClock') }),
+  z.object({ do: z.literal('hardAttachment') }),
+  z.object({ do: z.literal('hardQualify') }),
+  z.object({ do: z.literal('hardForm'), mode: z.enum(['seed-lead', 'publish', 'submit']) }),
   z.object({ do: z.literal('db'), sql: text, rows: z.array(z.json()) }),
 ]);
 
@@ -61,7 +68,7 @@ const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })
   promptIncludes: text.optional(), resultIncludes: z.array(text).optional() });
 const list = z.array(text).max(40).default([]);
 const scenario = z.object({
-  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), hardFixture: z.enum(['analytics', 'single', 'dual']).optional(),
+  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), hardFixture: z.enum(['analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
   surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
   seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
   expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
@@ -114,10 +121,10 @@ export async function perform({ ctx, step: raw }) {
     case 'restart': return restart({ ctx });
     case 'value': return until({ check: async () => await target.inputValue() === step.value, label: 'saved form value' });
     case 'deviceValue': return until({ check: async () => await page.evaluate(key => localStorage.getItem(key), step.key) === step.value, label: 'saved device setting' });
-    case 'upload': return target.setInputFiles({ name: step.name, ...(step.fixture
+    case 'upload': return target.setInputFiles({ name: step.name, ...(step.fixture === 'e2e-video.mp4'
       ? { mimeType: 'video/mp4', buffer: await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)) }
-      : { mimeType: 'image/png', buffer: png }) });
-    case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=e2e-draft.png', body: png }); return;
+      : { mimeType: 'image/png', buffer: step.fixture === 'alternate-image' ? alternateImage : png }) });
+    case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: step.alternate ? alternateImage : png }); return;
     case 'api': return apiStep({ ctx, step });
     case 'tool': return ownerTool({ ctx, step });
     case 'catalog': return catalog({ ctx });
@@ -130,6 +137,11 @@ export async function perform({ ctx, step: raw }) {
     case 'coverage': return exerciseCoverage({ ctx });
     case 'verifyAnalytics': return verifyAnalytics({ ctx });
     case 'hold': return holdCheckpoint({ ctx });
+    case 'hardWitness': return hardWitness({ ctx, name: step.name });
+    case 'hardClock': return advanceHardClock({ ctx });
+    case 'hardAttachment': return hardAttachment({ ctx });
+    case 'hardQualify': return qualifyAttributedLead({ ctx });
+    case 'hardForm': return fixtureForm({ ctx, mode: step.mode });
     case 'db': return dbExpectation({ ctx, item: step });
     default: throw new Error('Unknown scenario action');
   }

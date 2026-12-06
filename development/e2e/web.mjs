@@ -27,17 +27,20 @@ function studioReady({ child, exited, log }) {
   });
 }
 
-export async function openWeb({ env, base, log }) {
+export async function openWeb({ env, base, log, headed = false }) {
   const owned = ownedChild({ executable: env.OM_NODE_EXECUTABLE, args: [env.OM_SERVER_ENTRY], cwd: root, env, stdout: 'pipe', log });
   let context;
   try {
     const url = await studioReady({ ...owned, log });
     context = await chromium.launchPersistentContext(join(base, 'chromium'), { env, timeout: 30_000,
+      headless: !headed, slowMo: headed ? 350 : 0,
       viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
     const page = context.pages()[0];
     const refusals = await restrictPages({ context, origin: url.origin });
     await page.goto(url.href);
-    return { page, origin: url.origin, refusals, async close() {
+    if (headed) await page.bringToFront();
+    const browserVersion = (await page.evaluate(() => navigator.userAgent)).match(/Chrome\/([\d.]+)/)?.[1];
+    return { page, origin: url.origin, refusals, headed, browserVersion, async close() {
       try { await context.close(); } finally { await owned.stop(); }
     } };
   } catch (error) {

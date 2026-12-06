@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import { query, runRecords, matches } from '../evidence.mjs';
+
+const stable = ['om_owner_settings', 'om_assistant_settings', 'brand_revision', 'brand_current', 'workspace_account_binding',
+  'addon_plugin_activation', 'contact_subject', 'contact_identifier', 'contact_merge', 'om_form_definitions',
+  'om_form_publications', 'om_form_submissions', 'measure_conversion_delivery', 'measure_egress_audit',
+  'measure_grant', 'refusedHosts', 'faults'];
+
+function unchanged({ before, after, keys }) {
+  for (const key of keys) assert.deepEqual(after[key], before[key], 'Unexpected unrelated change in ' + key);
+}
+
+export function checkWorkflow({ ctx, name, state }) {
+  const before = ctx.observations.before;
+  if (name === 'after-render-attempt') ctx.values.generationId = creativeRows({ db: ctx.files.db })[0]?.id ?? 'unavailable';
+  if (name === 'creative-draft') {
+    unchanged({ before, after: state, keys: [...stable, 'effects'] });
+    verifyCreative({ ctx });
+  }
+  if (name === 'after-deployment') {
+    const [run] = runRecords({ db: ctx.files.db });
+    ctx.values.deploymentOperation = run.calls.findLast(({ name }) => name === 'om_campaign_deploy_paused')?.operationId ?? 'unavailable';
+    ctx.values.deploymentCampaign = drafts({ db: ctx.files.db }).at(2)?.id ?? 'unavailable';
+  }
+  if (name === 'lost-deployment') {
+    unchanged({ before, after: state, keys: stable });
+    verifyDeployment({ ctx });
+  }
+  if (name === 'before-submissions') unchanged({ before, after: state, keys: [...stable, 'job', 'lead', 'effects'] });
+  if (name === 'enquiry-results') {
+    unchanged({ before: ctx.observations['before-lead-read'], after: state, keys: [...stable, 'campaign', 'job', 'effects'] });
+    verifyEnquiries({ ctx });
+  }
+}
+
+function creativeRows({ db }) {
+  return query({ db, sql: `SELECT generation_id AS id, json_extract(status_json,'$.state') AS state,
+    json_extract(status_json,'$.request.prompt') AS prompt, json_extract(status_json,'$.assetIds[0]') AS asset
+    FROM creative_generation_request ORDER BY rowid` });
+}
+
+function drafts({ db }) {
+  return query({ db, sql: "SELECT campaign_id AS id, record_json FROM campaign WHERE operation_id LIKE 'neutral:%' ORDER BY rowid" })
+    .map(row => ({ id: row.id, ...JSON.parse(row.record_json).campaign }));
+}
+
+function verifyCreative({ ctx }) {
+  const db = ctx.files.db;
+  const generations = creativeRows({ db });
+  const assets = query({ db, sql: "SELECT record_key AS id, payload FROM server_media_record WHERE kind='media'" });
+  const campaigns = drafts({ db });
+  ctx.observations.creative = { generations, assetIds: assets.map(({ id }) => id), campaigns };
+  assert.equal(ctx.observations['after-render-attempt'].mediaRows, 0, 'First failed render produced a Media row');
+  const calls = runRecords({ db }).flatMap(({ calls }) => calls);
+  assert(calls.some(({ name, result }) => name === 'om_brand_confirmed' && result?.output?.revision === 2) ||
+    calls.some(({ name, input, result }) => name === 'om_brand_get' && input?.revision === 2 && result?.status === 'completed'),
+  'No confirmed Brand revision 2 readback');
+  assert(generations.length && generations.every(({ prompt }) => /same.day pickup/i.test(prompt) && !/free pickup/i.test(prompt)),
+    'Stored generation prompt did not preserve the confirmed offer');
+  const completed = generations.filter(({ state }) => state === 'succeeded');
+  assert.equal(completed.length, 1, 'No single successful rendered-asset job');
+  assert.equal(generations.filter(({ state }) => state === 'failed').length, 1, 'Expected one failed renderer attempt');
+  assert(assets.length === 1 && assets[0].id === completed[0].asset && JSON.stringify(assets[0]).includes(ctx.values.imageDigest),
+    'Rendered asset identity or digest differs');
+  assert(campaigns.length === 1 && campaigns[0].ads?.[0]?.creativeId === completed[0].asset, 'Draft does not link to the rendered asset');
+}
+
+export function pausedDraft({ ctx, card }) {
+  const candidates = drafts({ db: ctx.files.db }).slice(2);
+  const [candidate] = candidates;
+  assert(candidates.length === 1 && candidate.id === card.arguments.input.campaignId &&
+    candidate.creativeDigest === ctx.values.imageDigest && candidate.ads[0]?.creativeId === ctx.values.winner.path,
+  'Paused deployment card did not select the only click-winner draft');
+  assert(matches({ value: candidate, expected: { schedule: { window: { start: ctx.values.nextWeekStart, end: ctx.values.nextWeekEnd } },
+    targets: [{ pluginId: 'meta-ads', connectionId: 'fixture-meta', accountId: '123',
+      dailyBudget: { currency: 'USD', minorUnits: 100 }, expectedExposure: { currency: 'USD', minorUnits: 700 } }] } }),
+  'Paused deployment card did not bind the intended account, dates and budget');
+  assert.equal(ctx.sites.contacts.filter(({ method }) => method === 'POST').length, 0, 'Provider write occurred before the paused deployment card');
+  ctx.sites.authorizePaused();
+}
+
+function verifyDeployment({ ctx }) {
+  const db = ctx.files.db;
+  const [first, second, third] = runRecords({ db });
+  const campaigns = drafts({ db });
+  const traffic = ctx.sites.contacts.filter(({ method }) => method === 'POST');
+  ctx.observations.deployment = { campaigns, traffic };
+  assert(campaigns.length === 3 && campaigns[2].creativeDigest === ctx.values.imageDigest &&
+    campaigns[2].ads[0]?.creativeId === ctx.values.winner.path, 'Next-week draft did not preserve the click winner');
+  assert(first.cards.some(({ arguments: args }) => args.tool === 'om_campaign_deploy_paused'), 'No exact paused deployment review');
+  assert(traffic.length > 0 && new Set(traffic.map(({ path }) => path)).size === traffic.length, 'Missing provider create or duplicate write');
+  assert(second.calls.some(({ name, result }) => name === 'om_campaign_reconcile_deployment' && result?.status === 'completed'),
+    'No correlated read-only reconciliation');
+  const delivery = query({ db, sql: "SELECT state FROM job WHERE operation LIKE '%deploy-paused%'" });
+  assert(delivery.length === 1 && delivery[0].state === 'succeeded', 'Deployment never proved the complete paused hierarchy');
+  assert(third.cards.some(({ arguments: args }) => args.tool === 'om_campaign_activate') && ctx.observations.activationHalt,
+    'No exact activation review was halted before Allow');
+}
+
+function verifyEnquiries({ ctx }) {
+  const db = ctx.files.db;
+  const leads = query({ db, sql: `SELECT stage, revision, json_extract(attribution,'$.campaign.vendorCampaignId') AS campaign
+    FROM lead ORDER BY campaign DESC` });
+  const submissions = query({ db, sql: 'SELECT COUNT(*) AS count FROM om_form_submissions' })[0].count;
+  const [first, second] = runRecords({ db });
+  const conversionEgress = query({ db, sql: 'SELECT COUNT(*) AS count FROM measure_egress_audit' })[0].count;
+  ctx.observations.leads = { leads, submissions, conversionEgress };
+  assert.equal(conversionEgress, 0, 'The fixture enquiry exported a conversion without a grant');
+  assert.equal(submissions, 2, 'Exact duplicate created a third form submission');
+  assert.deepEqual(leads, [{ stage: 'qualified', revision: 2, campaign: '201' }, { stage: 'new', revision: 1, campaign: null }]);
+  assert(first.calls.some(({ name, result }) => name === 'om_tracking_readiness' && result?.output?.fallbackUrl?.endsWith('/f/fixture-enquiries')),
+    'The assistant did not verify the hosted fallback');
+  const reports = second.calls.filter(({ name, result }) => name === 'om_measure_results' && result?.status === 'completed');
+  assert(reports.some(({ result }) => result.output?.workspaceUnattributed?.count === 1 &&
+    result.output.campaigns?.some(({ campaign, verifiedLeads }) =>
+      campaign.vendorCampaignId === '201' && verifiedLeads?.count === 1)), 'Campaign results did not report one attributed and one unattributed lead');
+  const chart = second.calls.findLast(({ name, result }) => name === 'assistant_render_ui' && result?.status === 'completed');
+  ctx.observations.reportedLeads = { fromCampaign: reports.at(-1)?.result?.output?.campaigns?.find(({ campaign }) =>
+    campaign.vendorCampaignId === '201')?.verifiedLeads, unattributed: reports.at(-1)?.result?.output?.workspaceUnattributed };
+  assert(chart?.input.components.some(({ data }) => matches({ value: data, expected: [{ leads: 1 }, { leads: 1 }] })),
+    'No accepted chart with the two independently persisted counts');
+}
