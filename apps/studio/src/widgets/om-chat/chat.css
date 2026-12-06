@@ -163,9 +163,7 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
   --jini-chat-settings-selected-bg:var(--jini-accent-soft); --jini-chat-settings-danger:var(--jini-danger);
 }
 
-.om-keys-dialog { inline-size: calc(var(--jini-space-8) * 16); max-inline-size: calc(100% - var(--jini-space-6) * 2); max-block-size: calc(100% - var(--jini-space-6) * 2); padding: 0; color: var(--jini-panel-text); background: var(--jini-panel-bg); border: var(--jini-border-width) solid var(--jini-panel-border); border-radius: var(--jini-radius-lg); box-shadow: var(--jini-overlay-shadow); font: inherit }
-.om-keys-dialog[open] { display: flex; flex-direction: column }
-.om-keys-dialog::backdrop { background: var(--jini-overlay-bg) }
+.om-keys-dialog { inline-size: calc(var(--jini-space-8) * 16); max-inline-size: calc(100% - var(--jini-space-6) * 2); max-block-size: calc(100% - var(--jini-space-6) * 2); padding: 0; box-shadow: var(--jini-overlay-shadow) }
 .om-keys-dialog > .jini-tabbed-dialog--inline { min-height: 0; height: auto; border: 0; background: transparent }
 .om-keys-dialog .jini-tabbed-dialog-body { grid-template-columns: minmax(0, 1fr) }
 .om-keys-dialog :is(.jini-tabbed-dialog-sidebar, .jini-tabbed-dialog-sidebar-toggle) { display: none }

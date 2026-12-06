@@ -2,6 +2,7 @@
 @import "@jini-ai/ui/admin-widgets.css";
 @import "@jini-ai/ui-kit/react/native/styles.css";
 @import "./themes/index.css";
+@import "./shared/ui/native-dialog.css";
 
 :root {
   font-family:var(--jini-font-body);
