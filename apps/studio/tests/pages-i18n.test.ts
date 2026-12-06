@@ -15,6 +15,7 @@ import { measureI18n } from '../src/pages/measure/index.js';
 import { sectionsI18n } from '../src/pages/sections/index.js';
 import { TrackingPage, trackingI18n } from '../src/pages/tracking/index.js';
 import { MarketplacePage, marketplaceI18n } from '../src/pages/marketplace/index.js';
+import { plannedI18n } from '../src/pages/planned/index.js';
 import { BrandProfile } from '../src/widgets/workspace-canvas/ui/BrandProfile.js';
 import { observationText, overviewI18n, scaledMetricText, workspaceCanvasI18n } from '../src/widgets/workspace-canvas/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
@@ -32,13 +33,14 @@ it('renders a localized Marketplace status and keeps the plugin description acce
 });
 
 const dictionaries: Record<string, Record<string, Record<string, string>>> = {
-  browser: browserI18n, leads: leadsI18n, measure: measureI18n, sections: sectionsI18n, tracking: trackingI18n, 'workspace-canvas': workspaceCanvasI18n,
+  browser: browserI18n, leads: leadsI18n, measure: measureI18n, planned: plannedI18n, sections: sectionsI18n, tracking: trackingI18n, 'workspace-canvas': workspaceCanvasI18n,
 };
 
 const sourceFolders = {
   browser: 'pages/browser',
   leads: 'pages/leads',
   measure: 'pages/measure',
+  planned: 'pages/planned',
   sections: 'pages/sections',
   tracking: 'pages/tracking',
   'workspace-canvas': 'widgets/workspace-canvas',
