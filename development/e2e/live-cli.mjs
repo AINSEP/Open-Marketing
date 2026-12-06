@@ -46,24 +46,38 @@ export async function configureCli({ ctx, runtime }) {
     const status = await ctx.api({ path: settingsPath });
     return status.runtimes?.find(({ runtimeId, discoveryPending, installed }) => runtimeId === selected.id && installed && !discoveryPending);
   } });
-  ctx.cliEvidence = { headed: ctx.session.headed, version: ctx.session.browserVersion, detected };
+  const writes = [];
+  ctx.cliEvidence = { headed: ctx.session.headed, version: ctx.session.browserVersion, detected, writes };
+  page.on('response', response => recordPickerWrite({ response, writes }));
   const picker = page.getByRole('button', { name: 'Choose AI runtime', exact: true });
   await picker.click();
   await page.getByRole('radio', { name: selected.label }).click({ timeout: 8_000 });
   if (await page.getByRole('dialog', { name: 'Choose AI runtime' }).isVisible()) await picker.click();
   assert(detected.available && detected.models.some(({ id }) => id === selected.model),
     selected.id + ' did not advertise the exact model after discovery: ' + (detected.diagnostic ?? detected.modelsSource));
-  const effort = detected.models.find(({ id }) => id === selected.model)?.reasoning ?? detected.reasoningOptions;
   await pickMenu({ page, label: 'Model', choice: selected.model });
-  if (selected.effort !== 'default' || effort.some(({ id }) => id === 'default'))
+  const settings = await savedPicker({ ctx, selected, settingsPath });
+  if ((settings.effort ?? 'default') !== selected.effort) {
     await pickMenu({ page, label: 'Reasoning', choice: selected.effort });
-  await until({ label: 'Studio saving the exact CLI selection made in chat', check: async () => {
-    const { settings } = await ctx.api({ path: settingsPath });
-    return settings?.mode === 'cli' && settings.runtimeId === selected.id && settings.model === selected.model &&
-      (settings.effort ?? 'default') === selected.effort;
-  } });
+    await savedPicker({ ctx, selected, settingsPath, effort: selected.effort });
+  }
   if (runtime !== 'gemini') await restrictCliPolicy({ ctx, runtime, settingsPath });
   await page.screenshot({ path: join(ctx.destination, 'picker-selected.png') });
+}
+
+async function savedPicker({ ctx, selected, settingsPath, effort }) {
+  return until({ label: 'Studio saving the exact CLI selection made in chat', check: async () => {
+    const { settings } = await ctx.api({ path: settingsPath });
+    return settings?.mode === 'cli' && settings.runtimeId === selected.id && settings.model === selected.model &&
+      (!effort || (settings.effort ?? 'default') === effort) && settings;
+  } });
+}
+
+function recordPickerWrite({ response, writes }) {
+  const request = response.request();
+  if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/api/assistant/settings') return;
+  const { runtimeId, model, effort } = request.postDataJSON() ?? {};
+  writes.push({ runtimeId, model, effort, status: response.status() });
 }
 
 async function restrictCliPolicy({ ctx, runtime, settingsPath }) {
