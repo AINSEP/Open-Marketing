@@ -38,6 +38,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('reload') }),
   z.object({ do: z.literal('restart') }),
   z.object({ do: z.literal('value'), target: selector, value: text }),
+  z.object({ do: z.literal('deviceValue'), key: z.literal('om.chat-display.v1'), value: text }),
   z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.literal('e2e-video.mp4').optional() }),
   z.object({ do: z.literal('fixtureUpload'), save: text }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
@@ -112,6 +113,7 @@ export async function perform({ ctx, step: raw }) {
     case 'reload': return page.reload();
     case 'restart': return restart({ ctx });
     case 'value': return until({ check: async () => await target.inputValue() === step.value, label: 'saved form value' });
+    case 'deviceValue': return until({ check: async () => await page.evaluate(key => localStorage.getItem(key), step.key) === step.value, label: 'saved device setting' });
     case 'upload': return target.setInputFiles({ name: step.name, ...(step.fixture
       ? { mimeType: 'video/mp4', buffer: await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)) }
       : { mimeType: 'image/png', buffer: png }) });

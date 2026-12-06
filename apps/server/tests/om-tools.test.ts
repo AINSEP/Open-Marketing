@@ -798,6 +798,31 @@ it('returns specific unavailable tool reasons without ranking them ahead of avai
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
+it('advertises only meta tools and stages catalog signatures before the execution schema', async () => {
+    const f = fixture({});
+    const rpc = async (params: Record<string, unknown>, method = 'tools/call') => {
+        const response = await handleOmRequest({ ...f, request: { method: 'POST', path: '/api/agent/v1/mcp',
+            body: { jsonrpc: '2.0', id: 'rpc', method, params } } });
+        expect(response.status).toBe(200);
+        return (response.body as { result: { tools: { name: string }[]; content: { text: string }[] } }).result;
+    };
+    try {
+        const list = await rpc({}, 'tools/list');
+        expect(list.tools.map(tool => tool.name)).toEqual(['search_tools', 'describe_tool', 'execute_tool']);
+        const search = await rpc({ name: 'search_tools', arguments: { query: 'save the fixture value', limit: 1 } });
+        const [hit] = value({ result: JSON.parse(search.content[0].text) as Outcome<Record<string, unknown>[]> });
+        expect(hit).toMatchObject({ id: f.definition.name, signature: expect.stringContaining('value') });
+        expect(hit).not.toHaveProperty('inputSchema');
+        const describe = await rpc({ name: 'describe_tool', arguments: { id: f.definition.name } });
+        const descriptor = value({ result: JSON.parse(describe.content[0].text) as Outcome<unknown> });
+        expect(descriptor).toMatchObject({ name: f.definition.name, inputSchema: { required: ['value'] },
+            call: expect.stringContaining('execute_tool') });
+        const execute = await rpc({ name: 'execute_tool', arguments: f.call });
+        expect(JSON.parse(execute.content[0].text)).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(f.effects).toEqual([]);
+    } finally { await f.tools.dispose({}); }
+});
+
 it('defaults MCP tool search to 25 and rejects out-of-bounds limits', async () => {
     const f = fixture({});
     const definitions = Array.from({ length: 26 }, (_, index) => ({ ...f.definition, name: `fixture_${index}` }));

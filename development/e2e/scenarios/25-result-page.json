@@ -1,0 +1,217 @@
+{
+  "id": "25",
+  "why": "The assistant can navigate among three pages, fill a setting, and end on the saved campaign.",
+  "guards": "A rendered campaign selection, persisted setting and stored campaign must agree. No test step navigates or writes.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Open Settings, save my chat display with collapsed tools, no Done notice and visible thinking, then check Appearance. Create a local sandbox campaign named E2E result campaign, keep it paused and open that campaign when done.",
+      "reply": "Opened Campaigns on E2E result campaign."
+    },
+    {
+      "do": "api",
+      "path": "/api/campaigns",
+      "expect": {
+        "items": [
+          {
+            "title": "E2E result campaign",
+            "status": "paused"
+          }
+        ]
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "E2E result campaign",
+        "within": "[data-view=\"campaigns\"] [data-selected-campaign=\"true\"]"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "deviceValue",
+      "key": "om.chat-display.v1",
+      "value": "{\"tools\":\"collapsed\",\"done\":false,\"thinking\":true}"
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.navigate",
+            "operationId": "e2e-result-settings",
+            "input": {
+              "page": "settings"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.fill",
+            "operationId": "e2e-result-display",
+            "input": {
+              "handle": "chat-display-set",
+              "text": "{\"tools\":\"collapsed\",\"done\":false,\"thinking\":true}"
+            }
+          }
+        }
+      ],
+      "after": "page.navigate"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.navigate",
+            "operationId": "e2e-result-appearance",
+            "input": {
+              "page": "appearance"
+            }
+          }
+        }
+      ],
+      "after": "page.fill"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_create_paused",
+            "operationId": "e2e-result-campaign",
+            "input": {
+              "operationId": "e2e-result-local",
+              "connectionId": "sandbox-campaigns",
+              "accountId": "sandbox-account",
+              "name": "E2E result campaign",
+              "objective": "traffic",
+              "creativeIds": [
+                "sandbox-creative"
+              ],
+              "creativeDigest": "{{creativeDigest}}",
+              "placements": [
+                "feed"
+              ]
+            }
+          }
+        }
+      ],
+      "after": "page.navigate"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.navigate",
+            "operationId": "e2e-result-open",
+            "input": {
+              "page": "campaigns",
+              "entity": {
+                "type": "campaign",
+                "id": "{{result.om_campaign_create_paused.campaignId}}"
+              }
+            }
+          }
+        }
+      ],
+      "after": "om_campaign_create_paused"
+    },
+    {
+      "after": "page.navigate",
+      "text": [
+        "Opened Campaigns on E2E result campaign."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "page.navigate",
+        "input": {
+          "page": "settings"
+        },
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "page.fill",
+        "input": {
+          "handle": "chat-display-set",
+          "text": "{\"tools\":\"collapsed\",\"done\":false,\"thinking\":true}"
+        },
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "page.navigate",
+        "input": {
+          "page": "appearance"
+        },
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_campaign_create_paused",
+        "input": {
+          "name": "E2E result campaign"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "observedState": "paused"
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "page.navigate",
+        "input": {
+          "page": "campaigns",
+          "entity": {
+            "type": "campaign"
+          }
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "navigatedTo": "campaigns"
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ]
+  }
+}

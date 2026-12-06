@@ -1,0 +1,75 @@
+{
+  "id": "26",
+  "why": "An explicit request to stay on the current page overrides result navigation.",
+  "guards": "The assistant fills the setting without navigating and the setting survives reload.",
+  "surfaces": [
+    "web",
+    "desktop"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Save my chat display with collapsed tools, no Done notice and visible thinking. Stay here.",
+      "reply": "Saved the display setting and stayed on Dashboard."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": "[data-view=\"workspaces\"]"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "deviceValue",
+      "key": "om.chat-display.v1",
+      "value": "{\"tools\":\"collapsed\",\"done\":false,\"thinking\":true}"
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.fill",
+            "operationId": "e2e-result-stay-display",
+            "input": {
+              "handle": "chat-display-set",
+              "text": "{\"tools\":\"collapsed\",\"done\":false,\"thinking\":true}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "page.fill",
+      "text": [
+        "Saved the display setting and stayed on Dashboard."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "page.fill",
+        "input": {
+          "handle": "chat-display-set",
+          "text": "{\"tools\":\"collapsed\",\"done\":false,\"thinking\":true}"
+        },
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "page.navigate"
+    ]
+  }
+}
