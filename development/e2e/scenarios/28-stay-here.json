@@ -17,7 +17,7 @@
     {
       "do": "visible",
       "target": {
-        "css": "[data-view=\"workspaces\"]"
+        "css": "main[data-agent-page=\"workspaces\"]"
       }
     },
     {
