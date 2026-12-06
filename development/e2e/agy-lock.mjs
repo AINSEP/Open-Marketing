@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { appendFileSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cliSelection } from './cli-runtimes.mjs';
@@ -71,9 +72,45 @@ export function launchAgy({ binary, base, host }) {
     const policy = processPolicy({ binary, host });
     appendFileSync(log, JSON.stringify({ mcp: 'fixture stdio only', origin: bridge.origin, model }) + '\n', { mode: 0o600 });
     const launcher = '/usr/bin/sandbox-exec';
-    process.execve(launcher, [launcher, '-p', policy, binary, ...args], { ...process.env, HOME: host, TMPDIR: join(base, 'tmp') });
+    observeNativeProcess({ launcher, policy, binary, args, base, host, original: argv });
   } catch {
     appendFileSync(log, JSON.stringify({ refused: 'Antigravity could not verify ' + stage }) + '\n', { mode: 0o600 });
     throw new Error('Antigravity launch refused by the fixture guard');
   }
+}
+
+function observeNativeProcess({ launcher, policy, binary, args, base, host, original }) {
+  const child = spawn(launcher, ['-p', policy, binary, ...args], {
+    env: { ...process.env, HOME: host, TMPDIR: join(base, 'tmp') }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', chunk => { output = (output + chunk).slice(-8192); process.stdout.write(chunk); });
+  child.stderr.on('data', chunk => { output = (output + chunk).slice(-8192); process.stderr.write(chunk); });
+  process.once('SIGTERM', () => child.kill('SIGTERM'));
+  process.once('SIGINT', () => child.kill('SIGINT'));
+  child.once('error', () => { output = 'spawn failed'; });
+  child.once('close', code => recordNativeOutcome({ base, output, status: code ?? 1, original }));
+}
+
+function recordNativeOutcome({ base, output, status, original }) {
+  const index = original.indexOf('--log-file');
+  const log = index >= 0 ? original[index + 1] : undefined;
+  try { if (log && statSync(log).size <= 2_097_152) output += readFileSync(log, 'utf8').slice(-16_384); }
+  catch { /* The native process may not create a log. */ }
+  const signatures = [
+    ['exec denied', /operation not permitted|permission denied|sandbox-exec:/i],
+    ['flag rejected', /unknown flag|flag provided but not defined|flags provided but not defined/i],
+    ['sandbox initialization', /sandbox.{0,80}(?:error|fail|denied)|(?:error|fail|denied).{0,80}sandbox/i],
+    ['authentication requested', /authentication required|not authenticated|visit the URL to log in/i],
+    ['quota or rate limit', /quota|rate limit|resource.exhausted/i],
+    ['MCP initialization', /mcp.{0,70}(?:error|fail|denied)|(?:error|fail|denied).{0,70}mcp/i],
+    ['workspace initialization', /(?:config|workspace|project).{0,70}(?:error|fail|denied)|(?:error|fail|denied).{0,70}(?:config|workspace|project)/i],
+    ['spawn failed', /spawn failed/i],
+  ];
+  const categories = signatures.filter(([, match]) => match.test(output)).map(([label]) => label);
+  const receipt = join(base, 'state/e2e-cli-lock.jsonl');
+  const launches = readFileSync(receipt, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  launches.at(-1).nativeOutcome = { status, categories };
+  writeFileSync(receipt, launches.map(value => JSON.stringify(value)).join('\n') + '\n', { mode: 0o600 });
+  process.exitCode = status;
 }
