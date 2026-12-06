@@ -92,13 +92,14 @@ export function dig({ value, keys }) {
 
 function runSummary({ id, status, messageStatus, engine, recoveries, calls, cards, events, guidance, text, conversationId }) {
   return { id, status, messageStatus, engine, recoveries, guidance, conversationId, text: String(text ?? '').slice(0, 600),
-    calls: calls.map(({ name, operationId, result, receipt }) => ({ name, operationId, result: result?.status, errorCode: result?.error?.code, receipt: receipt?.status })),
+    calls: calls.map(({ name, operationId, result, receipt }) => ({ name, operationId, result: result?.status, errorCode: result?.error?.code, errorMessage: result?.error?.message?.slice(0, 220), receipt: receipt?.status })),
     cards: cards.map(({ cardId, operationId, classification, allowedChoices }) => ({ cardId, operationId, classification, allowedChoices })),
     eventKinds: events.map(({ kind }) => kind) };
 }
 
-export async function saveEvidence({ directory, runs, contacts, faults, spend, checkpoints, refusals, capture }) {
-  const evidence = { runs: runs.map(runSummary), contacts, faults, usage: spend, checkpoints, refusals };
+export async function saveEvidence({ directory, db, cli, observations, runs, contacts, faults, spend, checkpoints, refusals, capture }) {
+  const jobs = db && existsSync(db) ? query({ db, sql: 'SELECT id, operation, state, idempotency_key FROM job ORDER BY rowid' }) : [];
+  const evidence = { cli, jobs, observations, runs: runs.map(runSummary), contacts, faults, usage: spend, checkpoints, refusals };
   await writeFile(join(directory, 'evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
   if (capture?.turns.length) await writeFile(join(directory, 'replay.json'), JSON.stringify(capture, null, 2) + '\n');
 }

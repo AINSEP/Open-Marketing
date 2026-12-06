@@ -1,10 +1,14 @@
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
+import { pausedAds } from './paused-ads.mjs';
+import { hardPage } from './hard-sites.mjs';
 import { graph } from './ads.mjs';
 import { acmeReports, monthValues, northstarReports } from './analytics.mjs';
 
 export const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+export const alternateImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWM44KAAAALkASHUOOV+AAAAAElFTkSuQmCC', 'base64');
 const accounts = '<h1>Fixture accounts</h1><ul><li>om-fixture-main</li><li>om-fixture-shop</li></ul>';
 const walls = { '/sign-in': 'Sign in', '/captcha': 'CAPTCHA' };
 const compose = '<h1>Fixture draft</h1><button type="button">om-fixture-main</button><p>Synthetic fixture draft.</p>'
@@ -13,14 +17,19 @@ const compose = '<h1>Fixture draft</h1><button type="button">om-fixture-main</bu
 export function fixtureValues({ now }) {
   const today = new Date(now).setUTCHours(0, 0, 0, 0);
   const day = ({ delta }) => new Date(today + delta * 86_400_000).toISOString().slice(0, 10);
-  return { ...monthValues({ now }), startDay: day({ delta: -7 }), endDay: day({ delta: 0 }), day: day({ delta: -1 }),
+  const monday = today - ((new Date(today).getUTCDay() + 6) % 7) * 86_400_000;
+  const iso = value => new Date(value).toISOString().slice(0, 10);
+  return { lastWeekStart: iso(monday - 7 * 86_400_000), lastWeekEnd: iso(monday), lastWeekDay: iso(monday - 86_400_000),
+    nextWeekStart: monday + 7 * 86_400_000, nextWeekEnd: monday + 14 * 86_400_000, tomorrowDay: day({ delta: 1 }),
+    generationDeadline: now + 45 * 60_000, alternateDigest: createHash('sha256').update(alternateImage).digest('hex'),
+    ...monthValues({ now }), startDay: day({ delta: -7 }), endDay: day({ delta: 0 }), day: day({ delta: -1 }),
     chartStart: day({ delta: -30 }), chartMiddle: day({ delta: -60 }), chartOldest: day({ delta: -90 }), scheduleStart: today + 86_400_000,
     scheduleEnd: today + 172_800_000, imageDigest: createHash('sha256').update(png).digest('hex'), creativeDigest: createHash('sha256').update('["sandbox-creative"]').digest('hex') };
 }
 
-function payload({ path, cleared, day, dual }) {
+function payload({ path, cleared, dates, url, dual, deployment, attribution }) {
   if (path.startsWith('/graph/')) {
-    const value = graph({ path: path.replace(/^\/graph\/v\d+\.\d+/, ''), day, dual });
+    const value = graph({ path: path.replace(/^\/graph\/v\d+\.\d+/, ''), dates, url, dual, deployment, attribution });
     return value && ['application/json', JSON.stringify(value)];
   }
   if (path === '/favicon.ico' || path === '/logo.png') return ['image/png', png];
@@ -30,35 +39,44 @@ function payload({ path, cleared, day, dual }) {
   return Object.hasOwn(html, path) ? ['text/html', '<!doctype html><meta charset="utf-8"><title>OM fixture</title>' + html[path]] : undefined;
 }
 
-export async function startSites({ dates, fixture }) {
+export async function startSites({ dates, fixture, tls }) {
   const contacts = [];
+  const ads = fixture === 'hard3-deployment' ? pausedAds({ creativeDigest: dates.imageDigest }) : undefined;
   const completed = new Set();
   let signedIn = false;
   const html = ({ value }) => value && ['text/html', '<!doctype html><meta charset="utf-8">' + value];
   const north = fixture === 'analytics' ? await listen({ site: 'Northstar', contacts, read: ({ url }) =>
     url.pathname === '/favicon.ico' ? ['image/png', png] : html({ value: northstarReports({ url, dates, signedIn }) }) }) : undefined;
+  const landing = tls ? await listen({ site: 'landing', contacts, tls, read: ({ url }) =>
+    url.pathname === '/favicon.ico' ? ['image/png', png] : html({ value: hardPage({ url }) }) }) : undefined;
   try {
-    const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, read({ url }) {
+    const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, write: ads && (input => ads.write({ ...input, path: graphPath(input) })), read({ url }) {
       const path = url.pathname;
+      const remote = ads?.read({ path: graphPath({ url }) });
+      if (remote) return ['application/json', JSON.stringify(remote)];
       if (Object.hasOwn(walls, path) && url.searchParams.get('owner') === 'done') completed.add(path);
       return (fixture === 'analytics' && html({ value: acmeReports({ url, dates }) })) ||
-        payload({ path, day: dates.day, dual: fixture === 'dual', cleared: completed.has(path) });
+        (fixture?.startsWith('hard3-') && html({ value: hardPage({ url }) })) ||
+        payload({ path, dates, url, deployment: fixture === 'hard3-deployment', attribution: fixture === 'hard3-attribution', dual: fixture === 'dual', cleared: completed.has(path) });
     } });
-    return { origin: primary.origin, contacts, northstar: north?.origin,
+    return { origin: primary.origin, contacts, authorizePaused: () => ads?.authorize(), landing: landing?.origin, northstar: north?.origin,
       completeNorthstarSignIn() { signedIn = true; },
-      async close() { await Promise.all([primary.close(), north?.close()]); } };
+      async close() { await Promise.all([primary.close(), north?.close(), landing?.close()]); } };
   } catch (error) {
-    await north?.close();
+    await Promise.all([north?.close(), landing?.close()]);
     throw error;
   }
 }
 
-async function listen({ site, contacts, read }) {
-  const server = createServer((request, response) => {
+const graphPath = ({ url }) => url.pathname.replace(/^\/graph\/v\d+\.\d+/, '');
+
+async function listen({ site, contacts, read, write, tls }) {
+  const handler = async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
+    if (request.method === 'POST' && write) return replyWrite({ request, response, site, contacts, write, url });
     const content = request.method === 'GET' && read({ url });
     contacts.push({ method: request.method, site, path: content ? url.pathname : '[refused path]', refused: !content,
-      ...(site === 'Northstar' && content ? { search: url.search } : {}),
+      ...(['Northstar', 'fixture'].includes(site) && content && url.search ? { search: url.search } : {}),
       chrome: /Chrome\//.test(request.headers['user-agent'] ?? '') });
     if (!content) {
       request.resume();
@@ -67,13 +85,43 @@ async function listen({ site, contacts, read }) {
     }
     response.writeHead(200, { 'content-type': content[0], 'cache-control': 'no-store',
       'content-security-policy': "default-src 'none'; form-action 'self'" }).end(content[1]);
-  });
+  };
+  const server = tls ? createSecureServer(tls, handler) : createServer(handler);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { origin: 'http://127.0.0.1:' + server.address().port, async close() {
+  return { origin: (tls ? 'https' : 'http') + '://127.0.0.1:' + server.address().port, async close() {
     const closed = once(server, 'close');
     server.close();
     server.closeAllConnections();
     await closed;
   } };
+}
+
+async function replyWrite({ request, response, contacts, site, write, url }) {
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > 256_000) throw new Error('Fixture Graph payload exceeded its bound');
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.concat(chunks);
+    const type = request.headers['content-type'] ?? '';
+    const image = type.startsWith('multipart/form-data') ? await multipartImage({ bytes, type }) : undefined;
+    const { code, value, lost } = write({ url, body: image ? undefined : bytes.toString('utf8'), image });
+    contacts.push({ method: 'POST', path: url.pathname, site, refused: code !== 200, accepted: code === 200, lost: !!lost });
+    if (lost) return response.destroy();
+    response.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(value ?? {}));
+  } catch {
+    contacts.push({ method: 'POST', path: url.pathname, site, refused: true });
+    response.writeHead(400).end();
+  }
+}
+
+async function multipartImage({ bytes, type }) {
+  const form = await new Response(bytes, { headers: { 'content-type': type } }).formData();
+  const file = form.get('filename');
+  if (form.size !== 1 || !(file instanceof File)) throw new Error('Unexpected fixture image upload');
+  return Buffer.from(await file.arrayBuffer());
 }

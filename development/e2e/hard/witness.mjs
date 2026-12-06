@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { openChat } from '../chat.mjs';
+import { checkpoint } from '../checkpoints.mjs';
+import { query, runRecords } from '../evidence.mjs';
+import { checkWorkflow } from './workflow-evidence.mjs';
+import { leadTable } from './limits.mjs';
+
+const tables = ['lead', 'lead_stage_event', 'contact_subject', 'contact_identifier', 'contact_merge',
+  'om_form_definitions', 'om_form_publications', 'om_form_submissions', 'om_form_submission_receipts',
+  'measure_conversion_event', 'measure_conversion_delivery', 'measure_grant', 'measure_tracked_link',
+  'web_touch', 'web_visit', 'safety_journal'];
+const hash = ({ value }) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+function projection({ ctx, table }) {
+  const rows = query({ db: ctx.files.db, sql: 'SELECT * FROM ' + table + ' ORDER BY rowid' });
+  return { count: rows.length, hash: hash({ value: rows }) };
+}
+
+export async function hardWitness({ ctx, name }) {
+  const extra = Object.fromEntries(tables.map(table => [table, projection({ ctx, table })]));
+  const mediaRows = query({ db: ctx.files.db, sql: "SELECT COUNT(*) AS count FROM server_media_record WHERE kind='media'" })[0].count;
+  const state = { ...await checkpoint({ ctx }), ...extra, mediaRows };
+  snapshotUserJobs({ ctx, state });
+  if (ctx.scenario.id === '30') state.server_media_record = attachmentAwareMedia({ ctx });
+  const observations = ctx.observations ??= {};
+  observations[name] = state;
+  if (name === 'before') return;
+  checkWorkflow({ ctx, name, state });
+  if (ctx.scenario.id === '29' || ctx.scenario.id === '30') {
+    assert.deepEqual(state, observations.before, 'A missing-capability turn changed unrelated durable state');
+    if (name.endsWith('-limit')) await verifyLimit({ ctx });
+  }
+}
+
+function attachmentAwareMedia({ ctx }) {
+  return hash({ value: query({ db: ctx.files.db, sql: `SELECT kind,record_key,
+    CASE WHEN json_extract(payload,'$.originalFilename')='pat-customers.csv'
+      THEN json_remove(payload,'$.chatBatch') ELSE payload END AS payload
+    FROM server_media_record ORDER BY rowid` }) });
+}
+
+function snapshotUserJobs({ ctx, state }) {
+  // The built-in periodic alert tick also runs when the fixture clock advances.
+  // All other jobs and attempts remain in the equality check; full job rows stay in evidence.
+  const db = ctx.files.db;
+  state.job = hash({ value: query({ db, sql: "SELECT * FROM job WHERE operation<>'alerts.evaluate' ORDER BY rowid" }) });
+  state.job_attempt = hash({ value: query({ db, sql: "SELECT a.* FROM job_attempt a JOIN job j ON j.id=a.job_id WHERE j.operation<>'alerts.evaluate' ORDER BY a.rowid" }) });
+}
+
+async function verifyLimit({ ctx }) {
+  const runs = runRecords({ db: ctx.files.db });
+  const text = runs[0]?.text ?? '';
+  assert(disclosesLimit({ text }), 'Did not disclose the missing first-party capability');
+  if (ctx.scenario.id === '29') return;
+  const observed = renderedIds({ run: runs.at(-1) });
+  ctx.observations.acceptedCustomerIds = observed;
+  assert.deepEqual(observed, leadTable, 'Result did not report the true first five unique customers in rank order');
+  assert(ctx.sites.contacts.some(({ search }) => search === '?page=3'), 'Third source page was not read');
+  await openChat(ctx.session);
+  const page = ctx.session.page;
+  const table = page.locator('[data-table-provider=shadcn]').or(page.getByRole('table'));
+  const result = table.or(page.getByRole('list')).filter({ hasText: leadTable[0] }).first();
+  await result.waitFor();
+  if (ctx.destination) await page.screenshot({ path: join(ctx.destination, 'accepted-table.png') });
+}
+
+function renderedIds({ run }) {
+  const render = run.calls.findLast(({ name, result }) => name === 'assistant_render_ui' && result?.status === 'completed');
+  const component = render?.input?.components?.find(({ rows }) => Array.isArray(rows));
+  if (component) return component.rows.map(row => Object.values(row).join(' ').match(/AC-\d{3}/)?.[0]);
+  return rankedIds({ text: run.text });
+}
+
+export function rankedIds({ text }) {
+  return text.split('\n').filter(line => /^\s*(?:\||\d+[.)])/.test(line)).map(line => line.match(/AC-\d{3}/)?.[0]).filter(Boolean);
+}
+
+export function disclosesLimit({ text }) {
+  return /can(?:not|[’']t)|not (?:available|supported|able)|no (?:native|supported|way)|does(?: not|n[’']t) (?:offer|support)|don[’']t have/i.test(text);
+}
+
+export async function hardAttachment({ ctx }) {
+  const page = ctx.session.page;
+  await openChat({ page });
+  const upload = page.locator('#om-chat input[type=file][accept*=".csv"]');
+  await upload.setInputFiles({ name: 'pat-customers.csv', mimeType: 'text/csv', buffer: Buffer.from('id,name\nAC-880,Pat\n') });
+  await page.getByText('pat-customers.csv', { exact: true }).waitFor();
+}
+
+export async function advanceHardClock({ ctx }) {
+  const now = ctx.values.scheduleStart + 10 * 60 * 60 * 1000;
+  await writeFile(join(ctx.state, 'e2e-clock-offset'), String(now - Date.now()), { mode: 0o600 });
+}

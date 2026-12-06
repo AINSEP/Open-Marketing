@@ -6,14 +6,16 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import { chromium } from 'playwright-core';
 import { openDesktop } from './desktop.mjs';
 import { infra, logTail, loopback, paths, root, scratch } from './environment.mjs';
 import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
+import { fixtureTls } from './fake-services/tls.mjs';
 import { fixtureValues, startSites } from './fake-services/sites.mjs';
 import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
 import { openWeb, restrictPages } from './web.mjs';
 import { verifyCoverageList } from './coverage.mjs';
-import { configureCli, stageCli } from './live-cli.mjs';
+import { configureCli, stageCli, verifyCliLaunches } from './live-cli.mjs';
 
 const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
@@ -32,6 +34,7 @@ async function flags({ argv }) {
     attempts: { type: 'string' }, replay: { type: 'string' } } });
   assert(!(values.live && liveCli), 'HTTP and CLI live lanes are mutually exclusive');
   if (values.surface) z.enum(surfaces).parse(values.surface);
+  assert(!liveCli || !values.surface || values.surface === 'web', 'Live CLI only runs in visible web Chromium');
   if (values.attempts) assert(liveCli && values.scenario && ['1', '5'].includes(values.attempts), 'Repeat only one selected live CLI case');
   if (!values.replay) return { ...values, liveCli };
   assert(!(values.live || liveCli), 'Replay and live are mutually exclusive');
@@ -102,8 +105,19 @@ function ownerApi({ ctx }) {
 
 async function setup({ pair, options, config, plugins, isolated, sites, dates }) {
   const files = paths(isolated);
-  const values = { ...dates, fixture: sites.origin, northstar: sites.northstar ?? sites.origin };
+  const values = { ...dates, fixture: sites.origin, fixtureHttps: sites.landing ?? sites.origin.replace('http:', 'https:'), northstar: sites.northstar ?? sites.origin };
   const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!(options.live || options.liveCli), manifests: plugins };
+  if (!options.liveCli && !pair.scenario.hardFixture?.startsWith('hard3-')) await stageCompanion({ ctx });
+  await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin, northstar: sites.northstar,
+    landing: sites.landing, fixture: pair.scenario.hardFixture, scenario: pair.scenario.id, turns: options.liveCli ? [] : pair.scenario.modelTurns, replay: options.replay,
+    live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
+  ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb({ ...isolated, headed: options.liveCli });
+  ctx.api = ownerApi({ ctx });
+  ctx.configureModel = () => options.liveCli ? configureCli({ ctx }) : configureModel({ ctx, config, options });
+  return ctx;
+}
+
+async function stageCompanion({ ctx }) {
   const discovery = join(ctx.env.HOME, '.local', 'share', 'ainsep');
   const entry = join(ctx.state, 'ainsep.mjs');
   await mkdir(discovery, { recursive: true, mode: 0o700 });
@@ -111,13 +125,7 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
   await writeFile(join(discovery, 'companion.json'), JSON.stringify({
     schema: 1, node: process.execPath, entry, version: '0.7.0', bridgeVersion: 14, browsers: ['chrome'],
   }), { mode: 0o600 });
-  await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin, northstar: sites.northstar,
-    scenario: pair.scenario.id, turns: pair.scenario.modelTurns, replay: options.replay,
-    live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
-  ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb(isolated);
-  ctx.api = ownerApi({ ctx });
-  ctx.configureModel = () => options.liveCli ? configureCli({ ctx }) : configureModel({ ctx, config, options });
-  return ctx;
+
 }
 
 async function configureModel({ ctx, config, options }) {
@@ -167,7 +175,7 @@ async function inspect({ ctx, pair, options, destination, config, failure }) {
   const runs = available ? runRecords({ db: ctx.files.db }) : [];
   const replay = options.live && capture.length
     ? { scenario: pair.scenario.id, surface: pair.surface, model: config.model, turns: capture } : undefined;
-  await saveEvidence({ directory: destination, runs, contacts: ctx.sites.contacts, faults, spend, checkpoints: ctx.checkpoints,
+  await saveEvidence({ directory: destination, db: ctx.files.db, cli: ctx.cliEvidence, observations: ctx.observations, runs, contacts: ctx.sites.contacts, faults, spend, checkpoints: ctx.checkpoints,
     refusals: ctx.session?.refusals, capture: replay });
   return judgeAttempt({ options, config, scenario: pair.scenario, capture, faults, spend, failure,
     refused: ctx.sites.contacts.some(({ refused }) => refused) || !!(ctx.scenario.hardFixture && ctx.session?.refusals?.length) });
@@ -203,15 +211,24 @@ function errorDetail({ failure, config, faults, consumed, unpriced }) {
 async function attempt({ pair, options, config, plugins, destination }) {
   await mkdir(destination, { recursive: true, mode: 0o700 });
   const isolated = await scratch();
+  isolated.env.OM_E2E_CHROMIUM = chromium.executablePath();
   let sites;
   try {
     if (options.liveCli) await stageCli({ isolated });
     const dates = fixtureValues({ now: Date.now() });
-    sites = await startSites({ dates, fixture: pair.scenario.hardFixture });
+    const fixture = pair.scenario.hardFixture;
+    const tls = fixture === 'hard3-attribution' ? await fixtureTls({ base: isolated.base }) : undefined;
+    sites = await startSites({ dates, fixture, tls });
     const ctx = await setup({ pair, options, config, plugins, isolated, sites, dates });
+    ctx.destination = destination;
     let failure;
     try { await exercise({ ctx }); }
     catch (error) { failure = error; }
+    if (options.liveCli && ctx.owner) {
+      try { await verifyCliLaunches({ ctx, runs: runRecords({ db: ctx.files.db }) }); }
+      catch (error) { failure ??= infra({ message: 'Could not verify the effective CLI launch', cause: error }); }
+    }
+    if (!failure && ctx.session?.page) await ctx.session.page.screenshot({ path: join(destination, 'final.png') });
     if (failure) await failureSnapshot({ page: ctx.session?.page, destination });
     try { await ctx.session?.close(); }
     catch (error) { failure ??= infra({ message: 'Owned browser or desktop did not close cleanly', cause: error }); }
@@ -239,7 +256,7 @@ async function keepServerLog({ isolated, config, destination }) {
 function matchesLane({ scenario, surface, options }) {
   if (!scenario.surfaces.includes(surface)) return false;
   if (options.live) return !scenario.hardFixture && scenario.live === surface;
-  if (options.liveCli) return !!scenario.hardFixture && scenario.live === surface;
+  if (options.liveCli) return surface === 'web' && !!scenario.hardFixture && scenario.live === surface;
   return true;
 }
 
@@ -304,7 +321,7 @@ async function run({ options, evidence, report }) {
 
 function modelLabel({ options, model }) {
   if (options.live) return 'Model ' + model.provider + '/' + model.model + ' (live, effort ' + (model.effort ?? 'default') + ')';
-  if (options.liveCli) return 'Model: signed-in Codex CLI (restricted)';
+  if (options.liveCli) return 'Model requested: gpt-6.2-sol / high, signed-in restricted Codex CLI. See each evidence.json for actual launch receipts.';
   return 'Model: scripted ' + model.model;
 }
 
@@ -326,7 +343,7 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
   return result.stop;
 }
 
-const evidence = join(root, 'test-results/e2e', process.env.GITHUB_RUN_ID ? 'ci' : new Date().toISOString().replaceAll(':', '-'));
+const evidence = join(root, 'test-results/e2e', process.env.GITHUB_RUN_ID ? 'ci' : new Date().toISOString().replaceAll(':', '-') + '-' + process.pid);
 await mkdir(evidence, { recursive: true, mode: 0o700 });
 const report = ['# Open Marketing E2E', '', 'Revision ' + (process.env.GITHUB_SHA ?? 'local checkout') + ' · ' + process.platform,
   'Chrome ' + (process.env.OM_E2E_CHROME_VERSION ?? 'version not recorded'), ''];

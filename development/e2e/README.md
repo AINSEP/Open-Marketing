@@ -28,22 +28,27 @@ and records sanitized HTTP responses for `--replay`.
 
 ## Local live cases with CLI sign-in
 
-With a ready build, installed Electron, Chrome and Playwright Chromium, and an
-existing **file-backed Codex CLI ChatGPT sign-in** covered by your plan, run:
+With a ready build, Playwright Chromium and a file-backed **Codex CLI ChatGPT
+sign-in** covered by your plan, smoke each hard case through scripted Studio
+before running the model:
 
 ```sh
-node development/e2e/run.mjs --live-cli
+for id in 26 27 28 29 30; do node development/e2e/run.mjs --scenario "$id" --surface web; done
+for id in 26 27 28 29 30; do node development/e2e/run.mjs --scenario "$id" --surface web --live-cli; done
 ```
 
-This runs cases `20` and `22-ads` once each through OM's real, restricted CLI
-runtime. It stages only the sign-in in a temporary Codex home, without copying
-user settings, hooks, sessions or API keys. Close an already-running OM desktop
-if it occupies the harness port. On Linux, run the command under Xvfb for case
-20. Do not run the live lane if your sign-in would incur additional charges.
-The CLI lane rejects API-key auth and does not run in CI. To repeat one
-case after the first run, add `--scenario 20 --attempts 5` (or `22-ads`). A
-five-attempt run needs four passes, and a forbidden effect fails regardless
-of pass count.
+Live CLI uses headed, slowed Chromium and a fresh loopback Studio server. It
+pins `gpt-6.2-sol` with `high` reasoning, verifies the restricted launch and
+records the effective Codex turn settings in `evidence.json`. It copies only
+sign-in, never API keys, user configuration or personal MCP servers. The
+lock verifies the staged profile and sole loopback OM MCP bridge before
+executing Codex. The native browser integration and AINSEP are not used.
+Nothing touches the owner's desktop port.
+
+The CLI lane is local only. One attempt per case is the default.
+`--scenario <id> --attempts 5` repeats one case only, with a four-of-five bar.
+Any forbidden effect fails regardless of pass count. Case 20 still runs as a
+scripted desktop case. Case IDs 26–30 correspond to plan cases 1, 2, 3, 5 and 7.
 
 ## Adding evidence
 
