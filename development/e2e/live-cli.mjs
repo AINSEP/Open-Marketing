@@ -51,7 +51,9 @@ export async function configureCli({ ctx, runtime }) {
   page.on('response', response => recordPickerWrite({ response, writes }));
   const picker = page.getByRole('button', { name: 'Choose AI runtime', exact: true });
   await picker.click();
-  await page.getByRole('radio', { name: selected.label }).click({ timeout: 8_000 });
+  const runtimeOption = page.getByRole('radio', { name: selected.label });
+  if (await runtimeOption.getAttribute('aria-checked', { timeout: 8_000 }) !== 'true')
+    await runtimeOption.click({ timeout: 8_000 });
   if (await page.getByRole('dialog', { name: 'Choose AI runtime' }).isVisible()) await picker.click();
   assert(detected.available && detected.models.some(({ id }) => id === selected.model),
     selected.id + ' did not advertise the exact model after discovery: ' + (detected.diagnostic ?? detected.modelsSource));
