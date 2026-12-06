@@ -207,7 +207,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   }, [required.open]);
   const running = ['starting', 'running', 'cancelling'].includes(state.status);
   const busy = state.settingsPending || running;
-  const runtime = useOMChatRuntime({ sample: required.sample, state, session: required.session, busy, available: required.available });
+  const runtime = useOMChatRuntime({ sample: required.sample, state, session: required.session, busy: running, available: required.available });
   useLayoutEffect(() => { sendGate.current = { blocked: !runtime.ready && !runtime.checking, notice: runtime.notice }; }, [runtime.ready, runtime.checking, runtime.notice]);
   const history = useOMChatHistory({ state, session: required.session, busy, open: required.open, loading: required.available && !required.sample });
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {

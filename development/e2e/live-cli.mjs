@@ -75,8 +75,10 @@ async function savedPicker({ ctx, selected, settingsPath, effort }) {
 
 function recordPickerWrite({ response, writes }) {
   const request = response.request();
-  if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/api/assistant/settings') return;
-  const { runtimeId, model, effort } = request.postDataJSON() ?? {};
+  if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/api/tools/call') return;
+  const call = request.postDataJSON();
+  if (call?.name !== 'om_assistant_settings_set') return;
+  const { runtimeId, model, effort } = call.input ?? {};
   writes.push({ runtimeId, model, effort, status: response.status() });
 }
 
