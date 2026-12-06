@@ -236,7 +236,7 @@ it.each([false, true])('rejects forged and missing trusted approvers on catalog=
         const card = value({ result: await fixture.confirmations.present({ context: fixture.context, request: effect({ operationId: 'identity-bound' }) }) });
         const unused = async () => { throw new Error('Unexpected fixture call'); };
         if (catalog) fixture.services.tools = { card: async () => ({ ok: true, value: card }), answer: input => fixture.confirmations.confirm(input),
-            list: unused, describe: unused, dispatch: unused, operation: unused, restore: unused, cancel: unused, dispose: unused };
+            list: unused, search: unused, describe: unused, dispatch: unused, operation: unused, restore: unused, cancel: unused, dispose: unused };
         const body = { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' };
         const path = '/api/safety/approvals/' + card.cardId + '/answer';
         expect((await fixture.post({ path, body: { ...body, approver: fixture.approver } })).status).toBe(400);
@@ -261,7 +261,7 @@ it('preserves typed expiry over the owner answer endpoint and keeps standalone c
                 if (operationId === 'lookup-error') return { ok: false, error: unavailable };
                 return { ok: false, error: { code: 'forbidden', message: 'Operation unavailable in run scope', retryable: false } };
             },
-            answer, list: unused, describe: unused, dispatch: unused, operation: unused, restore: unused, cancel: unused, dispose: unused,
+            answer, list: unused, search: unused, describe: unused, dispatch: unused, operation: unused, restore: unused, cancel: unused, dispose: unused,
         };
         const managed = { cardId: 'retained-card', operationId: 'managed', argumentsDigest: 'a'.repeat(64), choice: 'allow' };
         const path = '/api/safety/approvals/' + managed.cardId + '/answer';
@@ -406,7 +406,7 @@ it.each([false, true])('answers once and rejects repeated answers on catalog=%s 
         const card = value({ result: await fixture.confirmations.present({ context: fixture.context, request: effect({ operationId: 'instrumented' }) }) });
         const unused = async () => { throw new Error('Unexpected fixture call'); };
         if (catalog) fixture.services.tools = { card: async () => ({ ok: true, value: card }), answer: input => fixture.confirmations.confirm(input),
-            list: unused, describe: unused, dispatch: unused, operation: unused, restore: unused, cancel: unused, dispose: unused };
+            list: unused, search: unused, describe: unused, dispatch: unused, operation: unused, restore: unused, cancel: unused, dispose: unused };
         const body = { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' };
         expect(await (await fixture.post({ path: '/api/safety/approvals/' + card.cardId + '/answer', body })).json()).toEqual({ ok: true, value: { status: 'recorded' } });
         expect(confirm).toHaveBeenCalledTimes(1);
