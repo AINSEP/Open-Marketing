@@ -6,6 +6,7 @@ import type { AssistantSettings, AssistantSettingsStatus } from '@open-marketing
 import { runtimeSettings } from '../src/features/chat-run/model/runtime-selection.js';
 import { useOMChatPane } from '../src/widgets/om-chat/OMChatPane.hooks.js';
 import { pickerSelection, runtimeChoice, sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
+import { queuedModelChoice } from './support/runtime-picker-race.js';
 import { testStudio } from './support/studio.js';
 
 afterEach(cleanup);
@@ -159,3 +160,5 @@ it('queues an effort edit behind the in-flight model save and persists it agains
       .toEqual({ settings: savedSmallDefault, stored: savedSmallDefault });
   } finally { first.resolve(); f.host.dispose(); }
 });
+
+it('keeps the model clicked while the preceding runtime choice is still saving', queuedModelChoice);
