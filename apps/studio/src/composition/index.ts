@@ -13,7 +13,7 @@ import { createNavigationController } from "../features/navigate/index.js";
 import type { BrowserRoutePort } from "../features/navigate/index.js";
 import { bindPageActions, createStudioPageDriver, createChatSession, createWatchMode } from "../features/chat-run/index.js";
 import type { StudioChartHost } from '../features/chart-providers/index.js';
-import { SIDEBAR_RAIL_HANDLE, navGroupToggleHandles } from '../shared/navigation/index.js';
+import { SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, navGroupToggleHandles } from '../shared/navigation/index.js';
 import type { Locale, ObserverPort } from '@open-marketing/contracts';
 import { applyAppearance, pageTabWriteHandles } from "../shared/ui/index.js";
 import type { AppearanceHost } from "../shared/ui/index.js";
@@ -109,7 +109,7 @@ function studioPageBinding(required: { frontend: NonNullable<StudioAppDependenci
   return createStudioPageDriver({ dom: { root: frontend.root, pages: required.pages },
     browser: { reducedMotion: frontend.reducedMotion, scroll: frontend.scroll, timers: required.runtime.timers,
       highlightClass: 'agent-highlight', fadeAnimationName: 'agent-highlight-fade', cleanupFallbackMs: 3000 },
-    runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, watchMode: required.watchMode, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE,
+    runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, watchMode: required.watchMode, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE,
       ...navGroupToggleHandles, ...pageTabWriteHandles,
       ...THEMES.map(theme => 'appearance-theme-' + theme.id), ...Object.keys(ACCENTS).map(accent => 'appearance-accent-' + accent)]) });
 }

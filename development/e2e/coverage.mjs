@@ -166,6 +166,23 @@ async function routeCoverage({ ctx, route, tabs }) {
   await routeChecks[route]?.({ scope, page });
 }
 
+// The sidebar's Back and Forward walk hash history without reloading the page, so the chat dock stays mounted.
+async function historyButtons({ ctx }) {
+  const { page, origin } = ctx.session;
+  const back = locator({ scope: page, handle: 'history-back' });
+  const forward = locator({ scope: page, handle: 'history-forward' });
+  await page.goto(origin + '/#/calendar');
+  await page.goto(origin + '/#/inbox');
+  await page.locator('main[data-agent-page="/inbox"]').waitFor();
+  await page.evaluate(() => { window.__historyNavMarker = true; });
+  await back.click();
+  await page.locator('main[data-agent-page="/calendar"]').waitFor();
+  assert(await forward.isEnabled(), 'Forward stayed disabled after Back');
+  await forward.click();
+  await page.locator('main[data-agent-page="/inbox"]').waitFor();
+  assert(await page.evaluate(() => window.__historyNavMarker === true), 'Back or Forward reloaded the page');
+}
+
 export async function exerciseCoverage({ ctx }) {
   // The public settings write causes the otherwise conditional Advanced tab to mount.
   await ctx.api({ path: '/api/addons/v1/provider-settings/mail', body: { selected: null, alertFrom: 'owner@example.invalid' } });
@@ -177,4 +194,5 @@ export async function exerciseCoverage({ ctx }) {
     await page.locator('main[data-agent-page="/marketplace/plugins"] [data-tab-id=' + JSON.stringify(tab) + '][aria-selected=true]').waitFor();
     await soon({ scope: page.getByRole('tabpanel') });
   }
+  await historyButtons({ ctx });
 }

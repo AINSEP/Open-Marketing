@@ -1,4 +1,5 @@
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
+import { useHistoryNav } from "./history-nav.hooks.js";
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
@@ -53,6 +54,7 @@ export function useShell(required: ShellProps) {
   useEffect(() => {
     if (originalTarget !== target && required.doc?.defaultView) required.doc.defaultView.location.hash = target;
   }, [originalTarget, target, required.doc]);
+  const history = useHistoryNav({ host: required.doc?.defaultView, doc: required.doc });
   const session: ChatState = usePortSnapshot(required.session);
   const workspaceOperationId = session.tools.findLast(({ name, status }) => status === 'completed' &&
     ['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused', 'om_allowance_set'].includes(name))?.operationId;
@@ -83,7 +85,7 @@ export function useShell(required: ShellProps) {
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable",
+  return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable",
     server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot };
 
 }

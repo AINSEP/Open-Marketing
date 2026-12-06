@@ -6,10 +6,11 @@ import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/in
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
-import { NAV_ICONS, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
+import { NAV_ICONS, SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark } from "../../shared/ui/index.js";
 import { useOperationReview, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
+import type { HistoryNav } from "./history-nav.hooks.js";
 import { Events } from "./Events.js";
 import { AppearancePicker } from "./AppearancePicker.js";
 import { TrackingPage } from "../../pages/tracking/index.js";
@@ -76,6 +77,7 @@ function Sidebar(props: { shell: ReturnType<typeof useShell> }) {
   const t = useT();
   return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
+    <HistoryButtons history={props.shell.history} />
     <div className="workspace-label"><strong>{props.shell.workspace}</strong><span>{t('Marketing workspace')}</span></div>
     <div className="nav-groups"><ul className="nav-links nav-top"><li data-dashboard-navigation>
       {renderNavLink(props.shell.sidebar.dashboard)}
@@ -85,6 +87,14 @@ function Sidebar(props: { shell: ReturnType<typeof useShell> }) {
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} data-agent-element={SIDEBAR_RAIL_HANDLE} data-agent-label={props.shell.sidebar.toggleLabel} data-agent-role="button"><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;
+}
+/** Icon-only Back and Forward: desktop has no browser chrome, and browser Back would leave the chat behind. */
+function HistoryButtons(props: { history: HistoryNav }) {
+  const t = useT();
+  return <div className="history-nav" role="group" aria-label={t('History')}>
+    <button className="history-button" type="button" onClick={props.history.back} disabled={!props.history.canBack} aria-label={t('Back')} title={t('Back')} data-agent-element={HISTORY_BACK_HANDLE} data-agent-label={t('Back')} data-agent-role="button"><NavIcon markup={NAV_ICONS.back} /></button>
+    <button className="history-button" type="button" onClick={props.history.forward} disabled={!props.history.canForward} aria-label={t('Forward')} title={t('Forward')} data-agent-element={HISTORY_FORWARD_HANDLE} data-agent-label={t('Forward')} data-agent-role="button"><NavIcon markup={NAV_ICONS.forward} /></button>
+  </div>;
 }
 function renderNavGroup(group: NavGroup) {
   return <section className="nav-group" key={group.id} aria-label={group.label}>
