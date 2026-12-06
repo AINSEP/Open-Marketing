@@ -32,6 +32,7 @@ const dockDeleteKeys = ['Delete conversation', 'Delete "{title}"? This cannot be
 // or templates whose punctuation and localized variables supply the full translation.
 const commonSpellings = {
   "Assistant": ["fr"],
+  "Audience": ["fr"],
   "Audit: {id}": ["de", "id", "it"],
   "CAC": ["de", "es", "fr", "id", "it", "pl", "pt-BR", "ru"],
   "Conversions": ["de", "fr"],

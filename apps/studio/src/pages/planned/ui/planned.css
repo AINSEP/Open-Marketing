@@ -1,0 +1,19 @@
+.om-planned { display: grid; gap: var(--jini-space-3); max-width: 720px }
+.om-planned .settings-ui-inert-note {
+  padding: var(--jini-space-3); border: var(--jini-border-width) dashed var(--jini-panel-border);
+  border-radius: var(--jini-radius-sm); background: var(--jini-surface); color: var(--jini-panel-text);
+}
+.om-planned .jini-coming-soon-panel { display: grid; gap: var(--jini-space-3) }
+.om-planned-bar { display: block; background: var(--jini-panel-border) }
+.om-planned-sketch {
+  padding: var(--jini-space-3); border: var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius: var(--jini-radius-sm); background: var(--jini-surface); display: grid; gap: var(--jini-space-2);
+}
+.om-planned-sketch--month { grid-template-columns: repeat(7, 1fr) }
+.om-planned-sketch--tiles { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--jini-space-3) }
+.om-planned-sketch--report { grid-template-columns: repeat(6, 1fr); align-items: end }
+.om-planned-cell { display: grid; align-content: start; gap: var(--jini-space-1); min-height: 56px; padding: var(--jini-space-1); border: var(--jini-border-width) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm) }
+.om-planned-row, .om-planned-step { display: flex; align-items: center; gap: var(--jini-space-3) }
+.om-planned-row > div, .om-planned-step > div { display: grid; flex: 1; gap: var(--jini-space-1) }
+.om-planned-step { padding: var(--jini-space-3); border: var(--jini-border-width) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm) }
+.om-planned-tile { display: grid; justify-items: start; gap: var(--jini-space-2); padding: var(--jini-space-3); border: var(--jini-border-width) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm) }
