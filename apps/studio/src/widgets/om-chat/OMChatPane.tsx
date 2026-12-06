@@ -8,6 +8,7 @@ import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import '@jini-ai/ui/settings-dialog.css';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import '@jini-ai/admin/themes/default/chat.css';
+import '@jini-ai/admin/shell/components/AssistantDock/dock.css';
 import './chat.css';
 import { useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
@@ -39,7 +40,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   const t = useT();
   return <>
     <ChatFab {...chat.fab} />
-    <aside id="om-chat" className="chat-panel om-jini-chat" hidden={!props.open} aria-label={t('Assistant')}
+    <aside id="om-chat" className="chat-panel om-jini-chat admin-chat-dock" hidden={!props.open} aria-label={t('Assistant')}
       tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.keysCapture} onClickCapture={chat.click}>
       {chat.mountPane && <StudioChatSurface props={props} chat={chat} />}
     </aside>

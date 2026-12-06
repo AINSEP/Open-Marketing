@@ -19,12 +19,12 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/core": "0.7.5",
-    "@jini-ai/mcp": "0.7.5",
-    "@jini-ai/node-adapters": "0.7.5",
-    "@jini-ai/daemon": "0.7.5",
-    "@jini-ai/agent-runtime": "0.7.5",
-    "@jini-ai/platform": "0.7.5",
+    "@jini-ai/core": "0.7.6",
+    "@jini-ai/mcp": "0.7.6",
+    "@jini-ai/node-adapters": "0.7.6",
+    "@jini-ai/daemon": "0.7.6",
+    "@jini-ai/agent-runtime": "0.7.6",
+    "@jini-ai/platform": "0.7.6",
     "@open-marketing/contracts": "workspace:*",
     "zod": "4.6.7"
   }
