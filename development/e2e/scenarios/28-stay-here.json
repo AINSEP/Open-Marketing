@@ -1,5 +1,5 @@
 {
-  "id": "26",
+  "id": "28",
   "why": "An explicit request to stay on the current page overrides result navigation.",
   "guards": "The assistant fills the setting without navigating and the setting survives reload.",
   "surfaces": [

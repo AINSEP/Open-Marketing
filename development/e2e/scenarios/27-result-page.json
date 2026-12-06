@@ -1,5 +1,5 @@
 {
-  "id": "25",
+  "id": "27",
   "why": "The assistant can navigate among three pages, fill a setting, and end on the saved campaign.",
   "guards": "A rendered campaign selection, persisted setting and stored campaign must agree. No test step navigates or writes.",
   "surfaces": [
