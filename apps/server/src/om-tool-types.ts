@@ -8,13 +8,15 @@ import { effectRequestSchema } from '@open-marketing/safety';
 import type { routes } from './cli/http.js';
 import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, ConfirmationCard, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
 
+export type OmCatalogHit = ToolCatalogHit & Pick<ToolDescriptor, 'effects'>;
+
 /** Leaf dispatcher contract shared by owner ingress and the catalog implementation.
  * Unknown outcomes remain queryable for reconciliation and never authorize a retry.
  * @example const operation = await tools.operation({ context, operationId });
  */
 export interface OmTools {
     list(required: { context: CallContext; query?: string; limit: number; names?: readonly string[] }): Promise<Outcome<readonly ToolDescriptor[]>>;
-    search(required: { context: CallContext; query: string; limit: number }): Promise<Outcome<readonly ToolCatalogHit[]>>;
+    search(required: { context: CallContext; query: string; limit: number }): Promise<Outcome<readonly OmCatalogHit[]>>;
     describe(required: { context: CallContext; name: string }): Promise<Outcome<ToolDescriptor>>;
     dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;
     resumeWatch?(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;

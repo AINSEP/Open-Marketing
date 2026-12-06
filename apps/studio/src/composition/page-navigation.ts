@@ -1,5 +1,5 @@
 import { resolvePageNavigation } from '@jini-ai/agentic/core';
-import type { AgentNavigationScreen, PageEntityLookup } from '@jini-ai/core/contracts/site/agentic';
+import type { AgentNavigationScreen, PageEntityLookup, ResolvedPageEntity } from '@jini-ai/core/contracts/site/agentic';
 import { idSchema, type StudioNavigationTarget } from '@open-marketing/contracts';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
 import type { NavigationController } from '../features/navigate/index.js';
@@ -29,7 +29,7 @@ async function mediaExists({ api, id }: { api: StudioApiPort; id: string }): Pro
 }
 
 function entityLookup({ api }: { api: StudioApiPort }): PageEntityLookup {
-  return async ({ type, id }) => {
+  return async ({ type, id }): Promise<ResolvedPageEntity | null> => {
     if (!idSchema.safeParse(id).success) return null;
     if (type === 'media') return await mediaExists({ api, id }) ? { params: {}, query: { tab: 'library', item: id } } : null;
     const snapshot = await api.snapshot({});

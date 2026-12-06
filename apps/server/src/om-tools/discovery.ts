@@ -1,6 +1,6 @@
 import { parseBoundary, toolDescriptorSchema, toolSearchSchema, type ClockPort, type Outcome, type ToolDescriptor } from '@open-marketing/contracts';
-import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, createSearchEnricher, type ToolCatalogHit } from '@jini-ai/registry/tool-catalog-builder';
-import type { OmToolDefinition } from '../om-tool-types.js';
+import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, createSearchEnricher } from '@jini-ai/registry/tool-catalog-builder';
+import type { OmCatalogHit, OmToolDefinition } from '../om-tool-types.js';
 
 /** Wire projection excludes invocation callbacks and configuration. */
 export function descriptor({ definition }: { definition: OmToolDefinition }): ToolDescriptor {
@@ -15,7 +15,8 @@ type CatalogInput = { definitions: readonly OmToolDefinition[]; clock: ClockPort
 export function catalogSnapshot({ definitions, clock }: CatalogInput) {
     const byId = new Map(definitions.map(tool => [tool.name, tool]));
     const keywords = Object.fromEntries(definitions.flatMap(({ name, sourcePackage }) => sourcePackage
-        ? [[name, `${sourcePackage.id} ${sourcePackage.name} ${packageKey({ name: sourcePackage.name })}`]] : []));
+        ? [[name, `${sourcePackage.id} ${sourcePackage.name}`]] : []));
+    const enricher = createSearchEnricher({ marker: ' [[OM search]]', keywords, questions: {} });
     return buildToolCatalogQuery({
         source: { list: () => definitions.map(definition => {
             const { name, description, inputSchema } = descriptor({ definition });
@@ -23,25 +24,30 @@ export function catalogSnapshot({ definitions, clock }: CatalogInput) {
         }) },
         storeFactory: createMemoryCatalogStoreFactory({}), clock: { nowMs: () => clock.now({}) },
         classifier: { classify: ({ id }) => byId.get(id)?.sourcePackage?.id ?? 'open-marketing' },
-        enricher: createSearchEnricher({ marker: ' [[OM search]]', keywords, questions: {} }),
+        enricher: { ...enricher, indexedDescription: (input, options) => searchText({ text: enricher.indexedDescription(input, options) }) },
     });
 }
 
-function packageKey({ name }: { name: string }): string { return name.trim().toLowerCase().replace(/[\s-]+/g, '-'); }
+function searchText({ text }: { text: string }): string { return text.toLowerCase().replace(/[\s-]+/g, ' ').trim(); }
 
 /** Exact installed package names and availability are OM presentation rules. Jini ranks within each group. */
-export function searchCatalog(input: CatalogInput & { query: string; limit: number }): ToolCatalogHit[] {
-    const hits = catalogSnapshot(input).search({ query: input.query }, { limit: input.definitions.length });
+export function searchCatalog(input: CatalogInput & { query: string; limit: number }, options?: { ownerExactTerms: true }): OmCatalogHit[] {
+    const query = searchText({ text: input.query });
+    const hits = catalogSnapshot(input).search({ query }, { limit: input.definitions.length });
+    // The owner API keeps its all-terms filter. Jini's memory store scores the number of matched terms.
+    const matched = options?.ownerExactTerms ? hits.filter(({ score }) => score === query.split(' ').length) : hits;
     const byId = new Map(input.definitions.map(tool => [tool.name, tool]));
-    return hits.map(hit => ({ hit, priority: presentationPriority({ definition: byId.get(hit.id)!, query: input.query }) }))
-        .sort((a, b) => a.priority - b.priority).slice(0, input.limit).map(({ hit }) => hit);
+    return matched.map(hit => {
+        const definition = byId.get(hit.id)!;
+        return { hit, effects: definition.effects, priority: presentationPriority({ definition, query: input.query }) };
+    }).sort((a, b) => a.priority - b.priority).slice(0, input.limit).map(({ hit, effects }) => ({ ...hit, effects }));
 }
 
 function presentationPriority({ definition, query }: { definition: OmToolDefinition; query: string }): number {
     if (definition.name.toLowerCase() === query.trim().toLowerCase()) return 0;
     if (definition.unavailableReason) return 3;
     const source = definition.sourcePackage;
-    const exactPackage = source && [source.id, source.name].some(name => packageKey({ name }) === packageKey({ name: query }));
+    const exactPackage = source && [source.id, source.name].some(name => searchText({ text: name }) === searchText({ text: query }));
     return exactPackage ? 1 : 2;
 }
 
@@ -51,6 +57,6 @@ export function listOmTools(input: CatalogInput & { query?: string; limit: numbe
     if (!parsed.ok) return parsed;
     const query = parsed.value.query?.trim();
     const byId = new Map(input.definitions.map(tool => [tool.name, tool]));
-    const definitions = query ? searchCatalog({ ...input, query }).map(hit => byId.get(hit.id)!) : input.definitions;
+    const definitions = query ? searchCatalog({ ...input, query }, { ownerExactTerms: true }).map(hit => byId.get(hit.id)!) : input.definitions;
     return { ok: true, value: definitions.slice(0, input.limit).map(definition => descriptor({ definition })) };
 }
