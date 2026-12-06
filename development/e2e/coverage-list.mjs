@@ -25,4 +25,10 @@ export const coverage = {
   '/marketplace/freelancers': [['25'], { 'video-editors': 'soon', designers: 'soon', copywriters: 'soon',
     'voice-over': 'soon', translators: 'soon', 'social-media': 'soon', 'media-buyers': 'soon' }],
   '/marketplace/plugins': [['25'], { plugins: 'soon', 'agent-plugins': 'soon' }],
+  '/connect': [['25'], {}],
+  '/calendar': [['25'], {}],
+  '/audience': [['25'], {}],
+  '/inbox': [['25'], {}],
+  '/automations': [['25'], {}],
+  '/reports': [['25'], {}],
 };

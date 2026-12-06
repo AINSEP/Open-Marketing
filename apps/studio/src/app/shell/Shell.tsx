@@ -4,6 +4,7 @@ import { OMChatPane } from "../../widgets/om-chat/index.js";
 import { WorkspaceCanvas, AlertsFeed, GenerationLimit, Overview } from "../../widgets/workspace-canvas/index.js";
 import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/index.js";
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
+import { PlannedPage } from "../../pages/planned/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark } from "../../shared/ui/index.js";
@@ -40,6 +41,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
         {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
+        {shell.plannedTarget && <PlannedPage target={shell.plannedTarget} />}
         <WorkspacePage shell={shell} host={props} />
       </div>
     </main>
@@ -63,7 +65,7 @@ function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; ho
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} reconnectVersion={host.reconnectVersion} />;
-  if (shell.marketplaceTarget || ['measure', 'settings', 'activity', 'appearance', 'browser', 'playground'].includes(shell.target)) return null;
+  if (shell.marketplaceTarget || shell.plannedTarget || ['measure', 'settings', 'activity', 'appearance', 'browser', 'playground'].includes(shell.target)) return null;
   if (!shell.snapshot || !shell.canvasTarget) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;
   if (shell.canvasTarget === 'workspaces') return <Overview snapshot={shell.snapshot} api={host.api} runtime={host.runtime} storage={host.appearance?.storage}
     settings={shell.session.settings} onPrompt={shell.openPrompt} />;

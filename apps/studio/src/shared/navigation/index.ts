@@ -1,5 +1,5 @@
-import { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, navigationTargetSchema } from "@open-marketing/contracts";
-import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
+import { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, navigationTargetSchema, plannedNavigationTargetSchema } from "@open-marketing/contracts";
+import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarget, PlannedNavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
 /**
  * Icons: Lucide Static 1.61.0, ISC (Feather-derived icons retain MIT; notices below).
  * Sources relative to ADS-memory/.local-artifacts/codex-runs/2026-10-24-icons/sets/
@@ -17,6 +17,7 @@ import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarg
  * Settings: lucide-static-1.61.0/package/icons/settings-2.svg
  * Browser: lucide-static-1.61.0/package/icons/globe.svg
  * Marketplace creators, sponsorships, freelancers, plugins: lucide 0.525.0 (ISC) users, radio, briefcase, store
+ * Planned pages: lucide-static-1.61.0/package/icons/link-2.svg (Connect), calendar-days.svg, contact.svg (Audience), inbox.svg, workflow.svg (Automations), file-chart-column.svg (Reports)
  * Rail toggle: lucide-static-1.61.0/package/icons/panel-left-close.svg
  * Assistant FAB: lucide-static-1.61.0/package/icons/bot.svg
  * Group chevron: lucide-static-1.61.0/package/icons/chevron-down.svg
@@ -87,6 +88,12 @@ export const NAV_ICONS = {
   "sponsorships": "<path d=\"M16.247 7.761a6 6 0 0 1 0 8.478\" />\n  <path d=\"M19.075 4.933a10 10 0 0 1 0 14.134\" />\n  <path d=\"M4.925 19.067a10 10 0 0 1 0-14.134\" />\n  <path d=\"M7.753 16.239a6 6 0 0 1 0-8.478\" />\n  <circle cx=\"12\" cy=\"12\" r=\"2\" />",
   "freelancers": "<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\" />\n  <rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\" />",
   "store": "<path d=\"m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7\" />\n  <path d=\"M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8\" />\n  <path d=\"M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4\" />\n  <path d=\"M2 7h20\" />\n  <path d=\"M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7\" />",
+  "connect": "<path d=\"M9 17H7A5 5 0 0 1 7 7h2\" />\n  <path d=\"M15 7h2a5 5 0 1 1 0 10h-2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"12\" y2=\"12\" />",
+  "calendar": "<path d=\"M8 2v4\" />\n  <path d=\"M16 2v4\" />\n  <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" />\n  <path d=\"M3 10h18\" />\n  <path d=\"M8 14h.01\" />\n  <path d=\"M12 14h.01\" />\n  <path d=\"M16 14h.01\" />\n  <path d=\"M8 18h.01\" />\n  <path d=\"M12 18h.01\" />\n  <path d=\"M16 18h.01\" />",
+  "audience": "<path d=\"M16 2v2\" />\n  <path d=\"M7 22v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2\" />\n  <path d=\"M8 2v2\" />\n  <circle cx=\"12\" cy=\"11\" r=\"3\" />\n  <rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\" />",
+  "inbox": "<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" />\n  <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />",
+  "automations": "<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M7 11v4a2 2 0 0 0 2 2h4\" />\n  <rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\" />",
+  "reports": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M8 18v-2\" />\n  <path d=\"M12 18v-4\" />\n  <path d=\"M16 18v-6\" />",
   "rail": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"m16 15-3-3 3-3\" />",
   "assistant": "<path d=\"M12 8V4H8\" />\n  <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" />\n  <path d=\"M2 14h2\" />\n  <path d=\"M20 14h2\" />\n  <path d=\"M15 13v2\" />\n  <path d=\"M9 13v2\" />",
   "chevron": "<path d=\"m6 9 6 6 6-6\" />"
@@ -114,6 +121,12 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/marketplace/sponsorships": { label: "Sponsorships", description: "Newsletter, podcast and stream sponsorships.", icon: NAV_ICONS.sponsorships },
   "/marketplace/freelancers": { label: "Freelancers", description: "Editors, designers, writers and voice-over artists.", icon: NAV_ICONS.freelancers },
   "/marketplace/plugins": { label: "Plugins", description: "Plugins and agent plugins, free to download.", icon: NAV_ICONS.store },
+  "/connect": { label: "Connections", description: "Link your ad accounts, social accounts, email and store.", icon: NAV_ICONS.connect },
+  "/calendar": { label: "Calendar", description: "See which posts and launches go out when, across channels.", icon: NAV_ICONS.calendar },
+  "/audience": { label: "Audience", description: "Your contacts, leads and customers.", icon: NAV_ICONS.audience },
+  "/inbox": { label: "Inbox", description: "Comments, messages and replies in one place.", icon: NAV_ICONS.inbox },
+  "/automations": { label: "Automations", description: "Saved routines, like a report of last week\u2019s numbers sent to you every Monday.", icon: NAV_ICONS.automations },
+  "/reports": { label: "Reports", description: "Shareable summaries built from Measure.", icon: NAV_ICONS.reports },
 };
 /** Narrow shared route names without admitting arbitrary paths. */
 export function isAddonTarget(required: { target: StudioNavigationTarget }): required is { target: AddonNavigationTarget } {
@@ -122,6 +135,10 @@ export function isAddonTarget(required: { target: StudioNavigationTarget }): req
 
 export function isMarketplaceTarget(required: { target: StudioNavigationTarget }): required is { target: MarketplaceNavigationTarget } {
   return marketplaceNavigationTargetSchema.safeParse(required.target).success;
+}
+
+export function isPlannedTarget(required: { target: StudioNavigationTarget }): required is { target: PlannedNavigationTarget } {
+  return plannedNavigationTargetSchema.safeParse(required.target).success;
 }
 
 /** Pages the snapshot canvas draws; add-on, appearance and browser pages draw themselves. */
@@ -134,9 +151,9 @@ export const NAV_TOP = ["workspaces", "playground"] as const;
 
 /** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
-  { label: "WORKSPACE", targets: ["creative", "media-library", "campaigns", "measure", "activity", "browser"] },
+  { label: "WORKSPACE", targets: ["creative", "media-library", "campaigns", "measure", "activity", "/calendar", "/audience", "/inbox", "/automations", "/reports", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
-  { label: "ADD-ONS", targets: ["/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },
+  { label: "ADD-ONS", targets: ["/connect", "/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },
   { label: "SYSTEM", targets: ["settings", "appearance"] },
 ];
 
@@ -145,5 +162,5 @@ export function navGroupToggleHandle({ id }: { id: string }): string { return id
 export const navGroupToggleHandles = NAV_GROUPS.map(({ label }) => navGroupToggleHandle({ id: 'nav-' + label.toLowerCase() }));
 
 /** Pages that are not open yet: grayed in the sidebar with a Soon tag, still clickable. */
-export const SOON_TARGETS: ReadonlySet<StudioNavigationTarget> = new Set(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"]);
+export const SOON_TARGETS: ReadonlySet<StudioNavigationTarget> = new Set(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins", ...plannedNavigationTargetSchema.options]);
 
