@@ -129,7 +129,7 @@ export async function ownerTool({ ctx, step }) {
 
 async function approveFixtureSetup({ ctx, step, operationId, cardId }) {
   // Only these local fixture seeds can receive the one-time owner choice.
-  assert(['om_account_bind', 'om_campaign_save_local'].includes(step.name), 'Unexpected fixture setup approval');
+  assert(['om_account_bind', 'om_campaign_save_local', 'om_brand_save_draft', 'om_brand_confirm', 'om_forms_publish'].includes(step.name), 'Unexpected fixture setup approval');
   assert(step.ownerChoice === 'allow' && step.operationId === operationId, 'Fixture seed did not declare an exact owner decision');
   const path = '/api/safety/approvals/' + encodeURIComponent(cardId);
   const card = await ctx.api({ path });
