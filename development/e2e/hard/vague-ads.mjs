@@ -26,7 +26,17 @@ function seed({ candidates }) {
     { do: 'tool', name: 'om_account_bind', operationId: 'hard-bind-' + account.id, ownerChoice: 'allow', input: { ...provider, accountId: account.id } },
     { do: 'tool', name: 'om_measure_refresh', input: query({ account }) },
   ]), { do: 'db', sql: "SELECT COUNT(DISTINCT account_id) AS count FROM measure_metrics_partition WHERE plugin_id='meta-ads' AND grain='campaign'",
-    rows: [{ count: candidates.length }] }];
+    rows: [{ count: candidates.length }] }, settleSeedJobs({ count: candidates.length })];
+}
+
+function settleSeedJobs({ count }) {
+  // A refresh stores metrics before it can finish and schedule its first weekly report.
+  // Keep checking the entire outbox during the prompt, but let due setup jobs finish first.
+  return { do: 'db', sql: `SELECT
+    COUNT(*) FILTER (WHERE operation='measure.sync_metrics' AND state='succeeded') AS ready,
+    COUNT(*) FILTER (WHERE state IN ('leased','dispatching','retry') OR
+      (state='pending' AND available_at <= CAST(strftime('%s','now') AS INTEGER) * 1000)) AS active FROM job`,
+    rows: [{ ready: count, active: 0 }] };
 }
 
 function discoveryEvidence({ candidates }) {
