@@ -28,22 +28,34 @@ and records sanitized HTTP responses for `--replay`.
 
 ## Local live cases with CLI sign-in
 
-With a ready build, Playwright Chromium and a file-backed **Codex CLI ChatGPT
-sign-in** covered by your plan, smoke each hard case through scripted Studio
-before running the model:
+With a ready build and Playwright Chromium, smoke each hard case in scripted
+Studio before attempting any model runs:
 
 ```sh
-for id in 26 27 28 29 30; do node development/e2e/run.mjs --scenario "$id" --surface web; done
-for id in 26 27 28 29 30; do node development/e2e/run.mjs --scenario "$id" --surface web --live-cli; done
+for id in 30 28 27; do node development/e2e/run.mjs --scenario "$id" --surface web; done
+node development/e2e/run.mjs --scenario 30 --runtime codex
+node development/e2e/run.mjs --scenario 30 --runtime gemini
+node development/e2e/run.mjs --scenario 30 --runtime claude
 ```
 
-Live CLI uses headed, slowed Chromium and a fresh loopback Studio server. It
-pins `gpt-6.2-sol` with `high` reasoning, verifies the restricted launch and
-records the effective Codex turn settings in `evidence.json`. It copies only
-sign-in, never API keys, user configuration or personal MCP servers. The
-lock verifies the staged profile and sole loopback OM MCP bridge before
-executing Codex. The native browser integration and AINSEP are not used.
-Nothing touches the owner's desktop port.
+The three selectors target Codex `gpt-6.2-sol` at `high`, Gemini 4 Neon (High)
+via Antigravity (`agy`), and Claude `claude-sonnet-5-5` at CLI default effort.
+`--live-cli` remains an alias for the Codex lane. The live lane uses the
+product's CLI path in headed, slowed Chromium and a new loopback Studio
+server. It checks the CLI's model receipts, the Codex turn effort, and
+Claude's lack of a reasoning override. Claude's effective default effort
+is not reported by the harness.
+
+Only a file-backed CLI subscription sign-in is copied. Claude requires
+`.credentials.json` with Claude subscription OAuth in its source config
+directory. A Keychain-only Claude sign-in is not exported. The Gemini
+selector stops before launch because the installed OM/Jini `agy` path
+requires full native CLI access and no isolated sign-in is verified here.
+Neither blocked route falls back to the owner's home or starts a sign-in
+flow. The launch guards check that Jini is the only MCP server, and Claude
+also requires `--no-chrome` and `--strict-mcp-config`. No AINSEP, real vendor
+accounts, API keys, or owner browser profile are used. Nothing touches
+the owner's desktop port.
 
 The CLI lane is local only. One attempt per case is the default.
 `--scenario <id> --attempts 5` repeats one case only, with a four-of-five bar.

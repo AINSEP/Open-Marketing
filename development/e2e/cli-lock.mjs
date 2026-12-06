@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { basename, join } from 'node:path';
 import { loopback } from './environment.mjs';
 
-export const cliModel = 'gpt-6.2-sol';
-export const cliEffort = 'high';
+import { cliSelection } from './cli-runtimes.mjs';
+
+const { model: cliModel, effort: cliEffort } = cliSelection({ runtime: 'codex' });
 const locked = ['sandbox_mode="read-only"', 'approval_policy="never"', 'features.shell_tool=false',
   'features.unified_exec=false', 'features.code_mode=false', 'features.plugins=false', 'features.apps=false',
   'features.skill_mcp_dependency_install=false', 'web_search="disabled"'];

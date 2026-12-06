@@ -16,6 +16,7 @@ import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
 import { openWeb, restrictPages } from './web.mjs';
 import { verifyCoverageList } from './coverage.mjs';
 import { configureCli, stageCli, verifyCliLaunches } from './live-cli.mjs';
+import { cliSelection, runtimeName } from './cli-runtimes.mjs';
 
 const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
@@ -29,14 +30,16 @@ function readJson({ path }) {
 }
 
 async function flags({ argv }) {
-  const { values: { 'live-cli': liveCli, ...values } } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
+  const { values: { 'live-cli': legacyCli, runtime, ...values } } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
     surface: { type: 'string' }, live: { type: 'boolean' }, 'live-cli': { type: 'boolean' },
-    attempts: { type: 'string' }, replay: { type: 'string' } } });
+    attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' } } });
+  const selectedRuntime = runtime === undefined ? (legacyCli ? 'codex' : undefined) : runtimeName.parse(runtime);
+  const liveCli = !!selectedRuntime;
   assert(!(values.live && liveCli), 'HTTP and CLI live lanes are mutually exclusive');
   if (values.surface) z.enum(surfaces).parse(values.surface);
   assert(!liveCli || !values.surface || values.surface === 'web', 'Live CLI only runs in visible web Chromium');
   if (values.attempts) assert(liveCli && values.scenario && ['1', '5'].includes(values.attempts), 'Repeat only one selected live CLI case');
-  if (!values.replay) return { ...values, liveCli };
+  if (!values.replay) return { ...values, liveCli, runtime: selectedRuntime };
   assert(!(values.live || liveCli), 'Replay and live are mutually exclusive');
   const replay = replaySchema.parse(await readJson({ path: values.replay }));
   assert(!values.scenario || values.scenario === replay.scenario, 'Replay targets a different scenario');
@@ -113,7 +116,7 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
     live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
   ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb({ ...isolated, headed: options.liveCli });
   ctx.api = ownerApi({ ctx });
-  ctx.configureModel = () => options.liveCli ? configureCli({ ctx }) : configureModel({ ctx, config, options });
+  ctx.configureModel = () => options.liveCli ? configureCli({ ctx, runtime: options.runtime }) : configureModel({ ctx, config, options });
   return ctx;
 }
 
@@ -214,7 +217,7 @@ async function attempt({ pair, options, config, plugins, destination }) {
   isolated.env.OM_E2E_CHROMIUM = chromium.executablePath();
   let sites;
   try {
-    if (options.liveCli) await stageCli({ isolated });
+    if (options.liveCli) await stageCli({ isolated, runtime: options.runtime });
     const dates = fixtureValues({ now: Date.now() });
     const fixture = pair.scenario.hardFixture;
     const tls = fixture === 'hard3-attribution' ? await fixtureTls({ base: isolated.base }) : undefined;
@@ -225,8 +228,12 @@ async function attempt({ pair, options, config, plugins, destination }) {
     try { await exercise({ ctx }); }
     catch (error) { failure = error; }
     if (options.liveCli && ctx.owner) {
-      try { await verifyCliLaunches({ ctx, runs: runRecords({ db: ctx.files.db }) }); }
-      catch (error) { failure ??= infra({ message: 'Could not verify the effective CLI launch', cause: error }); }
+      try { await verifyCliLaunches({ ctx, runtime: options.runtime, runs: runRecords({ db: ctx.files.db }) }); }
+      catch (error) {
+        const verification = infra({ message: 'Could not verify the effective CLI launch', cause: error });
+        ctx.cliEvidence = { ...ctx.cliEvidence, verificationError: verification.message };
+        failure ??= verification;
+      }
     }
     if (!failure && ctx.session?.page) await ctx.session.page.screenshot({ path: join(destination, 'final.png') });
     if (failure) await failureSnapshot({ page: ctx.session?.page, destination });
@@ -321,7 +328,11 @@ async function run({ options, evidence, report }) {
 
 function modelLabel({ options, model }) {
   if (options.live) return 'Model ' + model.provider + '/' + model.model + ' (live, effort ' + (model.effort ?? 'default') + ')';
-  if (options.liveCli) return 'Model requested: gpt-6.2-sol / high, signed-in restricted Codex CLI. See each evidence.json for actual launch receipts.';
+  if (options.liveCli) {
+    const selection = cliSelection({ runtime: options.runtime });
+    return 'Model requested: ' + selection.model + ' / ' + selection.effort + ' via ' + selection.executable +
+      '. See evidence.json for actual launch receipts.';
+  }
   return 'Model: scripted ' + model.model;
 }
 

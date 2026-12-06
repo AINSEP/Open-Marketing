@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { cliSelection } from './cli-runtimes.mjs';
+import { loopback } from './environment.mjs';
+
+const { model } = cliSelection({ runtime: 'claude' });
+const initProbe = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+  '--no-session-persistence', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'];
+
+export function assertClaudeArgs({ argv }) {
+  for (const flag of ['--strict-mcp-config', '--mcp-config', '--no-chrome', '--disable-slash-commands', '--disallowedTools'])
+    assert(argv.includes(flag), 'Missing restricted Claude flag ' + flag);
+  assert(argv.includes('--setting-sources') && argv[argv.indexOf('--setting-sources') + 1] === '',
+    'Claude did not disable ambient settings');
+  assert.equal(argv[argv.indexOf('--model') + 1], model, 'Unexpected Claude model');
+  assert(!argv.some(arg => /^(?:(--effort|--chrome|--add-dir|--permission-mode)(=|$)|--(?:allow-)?dangerously-)/.test(arg)),
+    'Claude argv introduces an unapproved option');
+  const denied = toolArgs({ argv, flag: '--disallowedTools' });
+  const allowed = toolArgs({ argv, flag: '--allowedTools' });
+  for (const tool of ['Bash', 'Write', 'Edit', 'Agent', 'WebFetch', 'WebSearch'])
+    assert(denied.includes(tool), 'Claude did not deny ' + tool);
+  assert(allowed.length && allowed.every(tool => /^mcp__jini__[a-z_-]+$/i.test(tool)), 'Claude allowed a non-fixture tool');
+}
+
+function toolArgs({ argv, flag }) {
+  const index = argv.indexOf(flag);
+  if (index < 0) return [];
+  const next = argv.findIndex((arg, position) => position > index && arg.startsWith('--'));
+  return argv.slice(index + 1, next < 0 ? argv.length : next);
+}
+
+function scratchConfig({ base }) {
+  assert.equal(realpathSync(process.env.HOME), join(base, 'home'), 'Claude HOME escaped the scratch directory');
+  const config = realpathSync(process.env.CLAUDE_CONFIG_DIR ?? join(base, 'claude'));
+  assert(config === join(base, 'claude') || config.startsWith(join(base, 'tmp', 'jini-claude-config-')),
+    'Claude configuration escaped the scratch directory');
+  return config;
+}
+
+function verifyMcp({ base, argv }) {
+  const path = realpathSync(argv[argv.indexOf('--mcp-config') + 1]);
+  assert(path.startsWith(join(base, 'tmp', 'jini-claude-mcp-')), 'Claude MCP config escaped the scratch directory');
+  const { mcpServers, ...extra } = readConfig({ path });
+  const { type, url, headers, ...extraServer } = mcpServers.jini;
+  assert(Object.keys(extra).length === 0 && Object.keys(mcpServers).length === 1 && Object.keys(extraServer).length === 0,
+    'Claude MCP config contains more than the single Jini bridge');
+  const endpoint = loopback({ address: url });
+  assert(type === 'http' && endpoint.port !== '43120' && endpoint.pathname === '/mcp' && !endpoint.search && !endpoint.hash,
+    'Claude MCP is not the fixture endpoint');
+  assert(Object.keys(headers).length === 1 && /^Bearer [a-f0-9]{64}$/.test(headers.Authorization), 'Claude MCP bearer was not run-scoped');
+  return { mcp: 'jini HTTP only', origin: endpoint.origin };
+}
+
+function readConfig({ path }) {
+  try { return JSON.parse(readFileSync(path, 'utf8')); }
+  catch { throw new Error('Claude MCP config was not valid JSON'); }
+}
+
+export function launchClaude({ binary, base }) {
+  const argv = process.argv.slice(2);
+  const log = join(base, 'state', 'e2e-cli-lock.jsonl');
+  const config = scratchConfig({ base });
+  const args = discoveryArgs({ argv });
+  if (!args) {
+    try {
+      assertClaudeArgs({ argv });
+      const witness = verifyMcp({ base, argv });
+      appendFileSync(log, JSON.stringify(witness) + '\n', { mode: 0o600 });
+    } catch (error) {
+      appendFileSync(log, JSON.stringify({ refused: error.message.slice(0, 150) }) + '\n', { mode: 0o600 });
+      throw new Error('Claude launch refused by the fixture guard');
+    }
+  }
+  process.execve(binary, [binary, ...(args ?? argv)], { ...process.env, CLAUDE_CONFIG_DIR: config });
+}
+
+function discoveryArgs({ argv }) {
+  if (['--version', '-p --help', '--help', 'auth status'].includes(argv.join(' '))) return argv;
+  if (JSON.stringify(argv) === JSON.stringify(initProbe)) return [...argv, '--no-chrome', '--setting-sources', ''];
+  return undefined;
+}
