@@ -1,0 +1,12 @@
+{
+  "id": "appearance",
+  "title": "Appearance",
+  "explanation": "Open Appearance. Read the live mode field and choose Light, Dark or System. Use the live theme and accent controls for this device.",
+  "tools": [
+    "page.navigate",
+    "page.find_elements",
+    "page.select_option",
+    "page.click"
+  ],
+  "approval": "Device-local presentation changes do not require a card."
+}

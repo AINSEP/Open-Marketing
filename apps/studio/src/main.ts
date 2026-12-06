@@ -37,7 +37,7 @@ if (element) {
       importModule: ({ url }) => import(/* @vite-ignore */ url) }) : undefined,
     frontend: api ? { root: element, transport: { baseUrl: '', openStream: ({ url }) => new EventSource(url),
       request: browserFrontendRequest({ fetch: browserFetch, runtime, observer }) },
-      navigate: ({ page }) => { window.location.hash = page; }, reducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      reducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       scroll: ({ element: target, options }) => target.scrollIntoView(options) } : undefined,
     doc: document,
     appearance: { root: document.documentElement, storage: browserStorage({ host: window }), matchMedia: window.matchMedia.bind(window) },

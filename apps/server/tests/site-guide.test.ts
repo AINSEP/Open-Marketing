@@ -19,6 +19,8 @@ import { handleOmRequest } from '../src/inbound/om.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 
+import { readSiteGuideReferences } from '../src/site-guide-references.js';
+
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {
     const answers: unknown[] = [];
@@ -28,7 +30,9 @@ function answerAudit() {
     } };
 }
 
-const catalog = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/om-playbook/skills/om-playbook/references/om-site-guide.json', import.meta.url), 'utf8'));
+const catalog = await readSiteGuideReferences({ read: async ({ path }) => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8') }) as {
+    version: string; topics: { id: string; title: string; summary: string; explanation: string; tools: string[] }[];
+};
 const owner: CallContext = { scope: { ownerId: 'owner', workspaceId: 'a' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
 const agent: CallContext = { ...owner, runId: 'run', principal: { kind: 'agent', runId: 'run', agentInstanceId: 'instance' } };
 function value<T>({ outcome }: { outcome: Outcome<T> }): T {

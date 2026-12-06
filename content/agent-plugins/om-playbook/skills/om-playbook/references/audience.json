@@ -1,0 +1,8 @@
+{
+  "id": "audience",
+  "title": "Audience",
+  "status": "not built yet",
+  "explanation": "Explain that the Audience page is not available. Offer connected contact tools for specific contact tasks, subject to consent and privacy rules.",
+  "tools": [],
+  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+}

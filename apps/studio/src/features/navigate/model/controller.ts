@@ -5,14 +5,14 @@ import type { TimerPort, StudioTrack } from "../../../shared/api/index.js";
 /** Browser route writes are separate from React's rendered-route acknowledgement. */
 export interface BrowserRoutePort {
   read(required: Record<string, never>): unknown;
-  write(required: { target: StudioNavigationTarget }): Outcome<StudioNavigationTarget>;
+  write(required: { target: StudioNavigationTarget; query?: string }): Outcome<StudioNavigationTarget>;
   listen(required: { listener: () => void }): () => void;
 }
 export interface NavigationController {
   getSnapshot(): StudioNavigationTarget;
   subscribe(required: { listener: () => void }): () => void;
   select(required: { target: NavigationTarget }): void;
-  apply(required: { input: unknown }): Promise<NavigationResult>;
+  apply(required: { input: unknown; query?: string }): Promise<NavigationResult>;
   rendered(required: { target: StudioNavigationTarget }): void;
   dispose(): void;
 }
@@ -37,7 +37,7 @@ export function createNavigationController(required: { browser: BrowserRoutePort
   let disposed = false;
   let renderedTarget: StudioNavigationTarget | undefined;
   const listeners = new Set<() => void>();
-  const results = new Map<string, { target: StudioNavigationTarget; result: Promise<NavigationResult> }>();
+  const results = new Map<string, { target: StudioNavigationTarget; query?: string; result: Promise<NavigationResult> }>();
   const publish = (): void => { for (const listener of listeners) listener(); };
   const finish = (input: { result: NavigationResult }): void => {
     if (!pending) return;
@@ -58,12 +58,12 @@ export function createNavigationController(required: { browser: BrowserRoutePort
     const parsed = readBrowserTarget(required);
     if (parsed.success) { target = parsed.data; publish(); }
   } });
-  const begin = (input: { actionId: string; target: StudioNavigationTarget }): Promise<NavigationResult> => {
+  const begin = (input: { actionId: string; target: StudioNavigationTarget; query?: string }): Promise<NavigationResult> => {
     if (pending) finish({ result: failed({ actionId: pending.actionId, code: "conflict", message: "Navigation superseded" }) });
     const deferred = Promise.withResolvers<NavigationResult>();
     const handle = required.timers.schedule({ delayMs: required.timeoutMs, callback: () => finish({ result: failed({ actionId: input.actionId, code: "unavailable", message: "Browser did not acknowledge navigation before timeout" }) }) });
     pending = { ...input, handle, finish: result => deferred.resolve(result.result) };
-    const written = required.browser!.write({ target: input.target });
+    const written = required.browser!.write({ target: input.target, query: input.query });
     if (!written.ok) { finish({ result: failed({ actionId: input.actionId, code: "unavailable", message: "Browser route update failed" }) }); return deferred.promise; }
     target = written.value;
     publish();
@@ -80,12 +80,12 @@ export function createNavigationController(required: { browser: BrowserRoutePort
       if (!required.browser || disposed) return failed({ actionId: action.actionId, code: "unavailable", message: "No active browser can apply this action" });
       const previous = results.get(action.actionId);
       if (previous) {
-        if (previous.target !== action.target) return failed({ actionId: action.actionId, code: "conflict", message: "Navigation action identifier changed target" });
+        if (previous.target !== action.target || previous.query !== input.query) return failed({ actionId: action.actionId, code: "conflict", message: "Navigation action identifier changed target" });
         return previous.result;
       }
       if (results.size >= 100) return failed({ actionId: action.actionId, code: "limit_exceeded", message: "Navigation action bound reached" });
-      const result = begin(action);
-      results.set(action.actionId, { target: action.target, result });
+      const result = begin({ ...action, query: input.query });
+      results.set(action.actionId, { target: action.target, query: input.query, result });
       return result;
     },
     rendered(input) {

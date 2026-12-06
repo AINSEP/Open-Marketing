@@ -1,0 +1,8 @@
+{
+  "id": "automations",
+  "title": "Automations",
+  "status": "not built yet",
+  "explanation": "Explain that saved routines cannot be created from this page. Do not claim an automation was enabled or will run.",
+  "tools": [],
+  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+}

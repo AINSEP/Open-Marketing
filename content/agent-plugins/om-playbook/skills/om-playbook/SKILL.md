@@ -1,16 +1,15 @@
 ---
 name: om-playbook
-description: Learn Open Marketing workflows and current limitations through its read-only site guide.
+description: Find the Open Marketing page, relevant tools, approval rules and current limitations.
 ---
 
-When the owner asks how OM works or what it can do, discover `site_guide` with `search_tools`, then call it through `execute_tool` with a fresh operation ID. Search returns full schemas; use `describe_tool` only if a schema is missing. For actions, search the capability directly with a short query (every word must match) and execute the returned schema:
+Search `om-playbook` and call the selected package through `execute_tool` with `{"skill":"om-playbook"}`. For page help or a workflow spanning pages, call the same package with `{"skill":"om-playbook","file":"references/<route>.json"}` for just the page you need. Use the published Studio route without its initial slash or item ID. For example, use `references/media-library.json` for Media, `references/addons/integrations.json` for Integrations, and `references/measure.json` for Measure. The planned `/connect`, `/calendar`, `/audience`, `/inbox`, `/automations` and `/reports` have individual references. Say "not built yet" for those pages and offer only the alternatives the reference describes.
 
-- Start with `{"operation":"overview"}`.
-- Read `{"operation":"explain","topic":"<id>"}` for the relevant topic before proposing work.
-- Treat live facts as caller-scoped, partial snapshots. Unavailable differs from an empty inventory. A connected tool is not proof of vendor readiness or successful execution.
-- Use the existing tools for actions and report their actual results. Get the exact OM card before spending, posting, sending or deleting. Help never grants authority or answers an approval card.
+Search for the actual action with a descriptive phrase. `search_tools` returns tool IDs and argument signatures. Use `describe_tool` for exact input schemas, then `execute_tool` with a stable operation ID. Use `site_guide` with `{"operation":"overview"}` or `{"operation":"explain","topic":"<id>"}` for live scoped facts. The overview is also at `jini://site-guide`. Missing, unavailable and empty are different. Catalog membership is not proof of vendor readiness. Help never authorizes an action or answers a card. The human answers exact spend, post, send and delete cards.
 
-The same overview is available at MCP resource `jini://site-guide`. The hand-written reference is [om-site-guide.json](references/om-site-guide.json).
+## Finish on the result
+
+After you verify a saved action with a visible result, make one final `page.navigate` call to the page that shows it. Use the returned item ID. Campaigns accepts `{"page":"campaigns","entity":{"type":"campaign","id":"<id>"}}` and Media accepts `{"page":"media-library","entity":{"type":"media","id":"<id>"}}`. Other pages can be opened by page ID only. Do not click a different control or hop to unrelated pages just to finish. Confirm the page that actually opened and say whether you could verify selection. If selection is unsupported, open the page without an entity and say the item was not selected. Skip final navigation when the owner says to stay, the answer is chat-only, or no Studio frontend is bound.
 
 ## When a request is vague
 

@@ -64,6 +64,9 @@ export const integrationOAuthTools = [
 /** Connection help is a pointer, deliberately excluded from the callable management tools. */
 export const integrationConnectHelp = { page: '/addons/integrations', cli: 'om integrations connect --token-stdin' } as const;
 
+export const addonGuidanceInput = z.strictObject({ skill: idSchema.optional(),
+    file: z.string().max(256).regex(/^references\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/).optional() });
+
 const addonSkillMetadata = z.object({ name: idSchema, description: z.string().max(4096) });
 const sourceKinds = { skill: 'Standalone skill', plugin: 'Plugin', 'agent-plugin': 'Agent plugin' } as const;
 
@@ -166,11 +169,11 @@ export async function loadAddonToolSources(required: { context: CallContext; dep
                 return metadata.success ? [metadata.data] : [];
             });
             const description = [sourceKinds[addon.kind] + ': ' + addon.name + ' (' + addon.id + ')',
-                skills.length ? 'Pass one of these names as input.skill: ' + skills.map(skill => skill.name).join(', ') : '',
+                skills.length ? 'Pass the skill name in input.skill. For an agent plugin, pass input.file to read one references/<route>.json file. Skills: ' + skills.map(skill => skill.name).join(', ') : '',
                 ...skills.map(skill => skill.description), addon.description].filter(Boolean).join('\n').slice(0, 4096);
             const parsed = parseBoundary({ schema: addonToolSourceSchema, input: { id: sourceName({ addon }), name: sourceName({ addon }),
                 kind: addon.kind, addonId: addon.id, description,
-                revision: addon.revision, effects: ['read'], inputSchema: { type: 'object', properties: { skill: { type: 'string', maxLength: 256 } }, additionalProperties: false } } });
+                revision: addon.revision, effects: ['read'], inputSchema: z.toJSONSchema(addonGuidanceInput, { io: 'input' }) } });
             if (!parsed.ok) return parsed;
             sources.push({ ...parsed.value, sourcePackage: { id: addon.id, name: addon.name } });
         }
@@ -185,17 +188,23 @@ export async function loadAddonToolSources(required: { context: CallContext; dep
  */
 export async function invokeAddonTool(required: { context: CallContext; sourceId: string; revision: string; input: unknown; dependencies: AddonToolDependencies }, optional?: CallOptions): Promise<Outcome<unknown>> {
     return addonBoundary({ ...required, operation: 'addons.source.invoke', run: async () => {
-        const parsed = parseBoundary({ schema: z.strictObject({ skill: idSchema.optional() }), input: required.input });
+        const parsed = parseBoundary({ schema: addonGuidanceInput, input: required.input });
         if (!parsed.ok) return parsed;
         const rows = await readAddonCatalog({ context: required.context, addons: required.dependencies.addons }, optional);
         if (!rows.ok) return rows;
         const addon = rows.value.find(row => sourceName({ addon: row }) === required.sourceId);
         if (!addon?.enabled || addon.revision !== required.revision) return addonFailure({ code: 'conflict' });
+        if (!canReadGuidanceFile({ ...parsed.value, kind: addon.kind }))
+            return addonFailure({ code: 'invalid_input' });
         const selected = await required.dependencies.addons.describe({ context: required.context, ...sourceReference({ addon }),
-            skill: addon.kind === 'skill' ? addon.id : parsed.value.skill }, optional);
+            skill: addon.kind === 'skill' ? addon.id : parsed.value.skill, file: parsed.value.file }, optional);
         if (!selected.ok) return selected;
         return parseBoundary({ schema: boundedJsonSchema, input: { ...selected.value, source: { id: addon.id, name: addon.name, kind: addon.kind } } });
     } }, optional);
+}
+
+function canReadGuidanceFile({ file, skill, kind }: { file?: string; skill?: string; kind: AddonKind }): boolean {
+    return !file || (kind === 'agent-plugin' && Boolean(skill));
 }
 
 /** Read the scoped catalog once, refusing cursor cycles/overflow instead of truncating.

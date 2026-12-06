@@ -594,10 +594,20 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 if (!input.skill) return { effects, skills };
                 const skill = plugin.skills.find(row => row.name === input.skill);
                 if (!skill) throw new Error('Skill missing');
+                if (input.file) return agentReference({ plugin, skillPath: skill.skillPath, file: input.file, effects });
                 const guidance = (await hostOverlay({ pluginId: plugin.pluginId }))?.guidance;
                 return { effects, instructions: (guidance ? guidance + '\n\n' : '') + await lifecycle.readInstalledSkillMarkdown({ packageRoot: plugin.packageRoot, skillPath: skill.skillPath }), skills };
             },
         };
+    }
+
+    /** References stay within the active installed skill. Jini owns containment and bounded reads. */
+    async function agentReference({ plugin, skillPath, file, effects }: {
+        plugin: InstalledAgentPlugin; skillPath: string; file: string; effects: unknown[];
+    }): Promise<AddonDescription> {
+        const reference = await lifecycle.readInstalledSkillFile({ packageRoot: plugin.packageRoot, skillPath }, { file });
+        if (!reference.text || !reference.files.includes(file)) throw addonFailure({ code: 'unavailable', message: 'Skill reference unavailable' }).error;
+        return { effects, instructions: reference.text };
     }
 
     /** Manifest capabilities can point at effects in separate JSON files; retain financial effects.

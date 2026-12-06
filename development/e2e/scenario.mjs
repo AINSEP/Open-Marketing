@@ -38,7 +38,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('reload') }),
   z.object({ do: z.literal('restart') }),
   z.object({ do: z.literal('value'), target: selector, value: text }),
-  z.object({ do: z.literal('deviceValue'), key: z.literal('om.chat-display.v1'), value: text }),
+  z.object({ do: z.literal('deviceValue'), key: z.enum(['om.chat-display.v1', 'om.appearance.v1']), value: text }),
   z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.literal('e2e-video.mp4').optional() }),
   z.object({ do: z.literal('fixtureUpload'), save: text }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),

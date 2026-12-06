@@ -8,7 +8,7 @@ import { addonBoundary } from '@open-marketing/plugins';
 import { localFailure } from '../composition/local-auth.js';
 import { toolPolicy, toolSideEffects, type StoredToolOperation as Operation, type OmTools, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
 import type { ToolOperationStore } from '../tool-operations.js';
-import { descriptor, listOmTools } from './discovery.js';
+import { catalogSnapshot, descriptor, listOmTools, searchCatalog } from './discovery.js';
 import { unknownState, freezeOperation, replay, resultOf } from './dispatch-operation.js';
 import { prepareExactReview } from './prepare-review.js';
 import { createToolInvocation } from './invocation.js';
@@ -192,12 +192,17 @@ export function createOmTools(required: Dependencies): OmTools {
             const names = input.names;
             const showUnavailable = input.context.principal.kind !== 'agent' || Boolean(input.query?.trim());
             const definitions = result.value.filter(tool => (showUnavailable || !tool.unavailableReason) && (!names || names.includes(tool.name)));
-            return listOmTools({ ...input, definitions });
+            return listOmTools({ ...input, definitions, clock: required.clock });
+        } }),
+        search: input => boundary({ ...input, operation: 'om.tools.search', run: async () => {
+            const result = await catalog(input);
+            return result.ok ? { ok: true, value: searchCatalog({ ...input, definitions: result.value, clock: required.clock }) } : result;
         } }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {
             const result = await catalog(input);
             if (!result.ok) return result;
-            const definition = result.value.find(tool => tool.name === input.name);
+            const entry = catalogSnapshot({ definitions: result.value, clock: required.clock }).describe({ id: input.name });
+            const definition = entry && result.value.find(tool => tool.name === entry.id);
             return definition ? { ok: true, value: descriptor({ definition }) } : localFailure({ code: 'not_implemented', message: 'Tool is not connected' });
         } }),
         dispatch: input => boundary({ ...input, operation: 'om.tools.dispatch', run: () => execute(input) }),

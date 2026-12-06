@@ -1,0 +1,8 @@
+{
+  "id": "calendar",
+  "title": "Calendar",
+  "status": "not built yet",
+  "explanation": "Explain that Open Marketing has no built-in cross-channel scheduling calendar. Do not promise that an item was scheduled.",
+  "tools": [],
+  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+}

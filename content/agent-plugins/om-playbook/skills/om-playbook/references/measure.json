@@ -1,0 +1,17 @@
+{
+  "id": "measurement",
+  "title": "Measurement and conversions",
+  "summary": "Create tracked links and inspect scoped CAC reports; conversions remain typed server jobs.",
+  "explanation": "Discover om_measure_create_link and om_measure_report_cac. Current reporting composition provides explicitly labelled sandbox-account fixtures, not live vendor performance. Conversion ingestion and delivery require verified sources and a narrow server measurement grant, dispatch-time consent recheck and egress audit. They are not arbitrary agent tools. Local sandbox conversion delivery is denied; production job/grant storage and some vendor mappings remain unavailable. Do not claim conversions were delivered or real spend was observed from a fixture report. Open Add-ons → Advanced to manage conversion sharing grants. Use om_measure_grants_list to review them. The owner grants a specific scope with om_measure_grant and can revoke it with om_measure_revoke_grant.",
+  "tools": [
+    "om_measure_create_link",
+    "om_measure_report_cac",
+    "om_measure_experiment_sample_size",
+    "om_measure_experiment_readout",
+    "om_measure_creative_fatigue",
+    "om_measure_grants_list",
+    "om_measure_grant",
+    "om_measure_revoke_grant"
+  ],
+  "approval": "Read evidence without a card. Conversion dispatch requires the narrow server grant and consent rechecks."
+}

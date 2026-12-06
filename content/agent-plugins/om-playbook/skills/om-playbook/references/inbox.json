@@ -1,0 +1,8 @@
+{
+  "id": "inbox",
+  "title": "Inbox",
+  "status": "not built yet",
+  "explanation": "Explain there is no unified inbox. Only offer a connected provider’s available read or send tool. Sending still requires owner review.",
+  "tools": [],
+  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+}

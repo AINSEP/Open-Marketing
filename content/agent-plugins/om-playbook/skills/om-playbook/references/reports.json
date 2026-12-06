@@ -1,0 +1,8 @@
+{
+  "id": "reports",
+  "title": "Reports",
+  "status": "not built yet",
+  "explanation": "Offer the live Measure page or verified rows in Playground. Do not claim a shareable report was saved.",
+  "tools": [],
+  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+}

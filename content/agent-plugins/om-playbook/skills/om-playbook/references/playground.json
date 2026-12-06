@@ -1,0 +1,12 @@
+{
+  "id": "playground",
+  "title": "Playground",
+  "explanation": "Render evidence-backed tables and charts in the Playground canvas. Load the playbook’s Chart historical marketing results workflow and get the real rows first. Read the render receipt before reporting success.",
+  "tools": [
+    "search_components",
+    "describe_component",
+    "assistant_render_ui",
+    "page.navigate"
+  ],
+  "approval": "Rendering cited, retrieved rows does not authorize business writes."
+}

@@ -18,7 +18,7 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/cms": "0.7.6",
+    "@jini-ai/cms": "0.7.7",
     "@open-marketing/contracts": "workspace:*",
     "zod": "4.6.7"
   },

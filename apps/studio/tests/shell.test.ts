@@ -305,7 +305,7 @@ async function composedAppearanceFixture() {
   const app = createStudioApp({ runtime, api, appearance: { root: appearanceRoot, storage },
     root: { render(children: ReactNode) { view = renderRoot(children, { container }); }, unmount() { view?.unmount(); } },
     browser: browserRoutes({ host: window }),
-    frontend: { root: container, navigate: vi.fn(), reducedMotion: () => true, scroll,
+    frontend: { root: container, reducedMotion: () => true, scroll,
       transport: { baseUrl: "", openStream: () => source as unknown as EventSource,
         request: async input => { responses.push(JSON.parse(String(input.init.body))); return new Response("{}", { status: 200 }); } } },
   });

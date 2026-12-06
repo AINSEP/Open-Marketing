@@ -1,0 +1,13 @@
+{
+  "id": "workspaces",
+  "title": "Workspaces and account scope",
+  "summary": "Work within the authenticated workspace and its account bindings.",
+  "explanation": "The server derives workspace and owner scope from verified authentication. Start with om_workspace_current; use om_workspaces_list or om_account_binding_get when connected. Tool arguments cannot select another caller's identity. Workspace listing does not switch the session. Use om_account_bind to bind an account returned by the current plugin’s account discovery. Live facts show only the current workspace.",
+  "tools": [
+    "om_workspace_current",
+    "om_workspaces_list",
+    "om_account_binding_get",
+    "om_account_bind"
+  ],
+  "approval": "Read current scope without a card. Bind only a discovered account and follow exact server review when requested."
+}

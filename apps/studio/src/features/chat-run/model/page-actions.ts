@@ -176,7 +176,7 @@ export function createStudioPageDriver(required: {
         },
         highlight(input) { return point({ handle: input.handle, effect: actions.applyHighlight }); },
         scrollTo(input) { return point({ handle: input.handle, effect: actions.scrollToElement }); },
-        async navigate(input) { admitted({}); await driver.navigate(input); },
+        async navigate(input) { admitted({}); return driver.navigate(input); },
         async click(input) {
             if (isChatControl(input)) { clickChat(input); return; }
             write({ ...input, click: true }); await driver.click(input);

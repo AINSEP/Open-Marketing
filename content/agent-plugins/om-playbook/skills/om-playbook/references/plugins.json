@@ -1,0 +1,10 @@
+{
+  "id": "plugins",
+  "title": "Plugins (classic)",
+  "explanation": "Inspect existing plugin bindings. Use Add-ons → Plugins to manage workspace plugins.",
+  "tools": [
+    "addons_list",
+    "page.navigate"
+  ],
+  "approval": "Reading a binding does not activate it or authorize writes."
+}

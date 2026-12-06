@@ -1,0 +1,15 @@
+{
+  "id": "activity",
+  "title": "Activity",
+  "summary": "Review the lead inbox and alert feed.",
+  "explanation": "Open Activity → Leads for the inbox. Use om_leads_list to find leads. Use om_leads_get for detail and om_leads_history for stage history. Request a stage change with om_leads_set_stage. Open Activity → Alerts for the feed. Use om_alerts_list to find alerts and om_alerts_acknowledge to acknowledge a specific alert.",
+  "tools": [
+    "om_leads_list",
+    "om_leads_get",
+    "om_leads_history",
+    "om_leads_set_stage",
+    "om_alerts_list",
+    "om_alerts_acknowledge"
+  ],
+  "approval": "Acknowledge or update only the intended local record. Approvals belong to the human."
+}

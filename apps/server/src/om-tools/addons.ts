@@ -1,6 +1,6 @@
-import { oauthClientStatusSchema, pluginSecretStatusSchema, idSchema, parseBoundary, toolDescriptorSchema, addonToolEffectsSchema, type CallContext, type Outcome, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from '@open-marketing/contracts';
+import { oauthClientStatusSchema, pluginSecretStatusSchema, parseBoundary, toolDescriptorSchema, addonToolEffectsSchema, type CallContext, type Outcome, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
-import { preflightPackage, addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool, type AddonToolDependencies } from '../addon-tools.js';
+import { preflightPackage, addonGuidanceInput, addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool, type AddonToolDependencies } from '../addon-tools.js';
 import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import { redactAddonOutcome } from './addon-errors.js';
 import { readMailProviderSummary, putMailProviderSettings, type ProviderReaders } from '../alerts/provider-settings.js';
@@ -21,7 +21,7 @@ export async function appendAddonDefinitions(required: { context: CallContext; a
     for (const source of loaded.value) definitions.push({ ...source, capability: 'Installed ' + source.kind + ': ' + source.addonId,
         policy: 'read',
         unavailableReason: unavailableSources.has(source.kind + ':' + source.addonId) ? 'Installed add-on unavailable; check its package metadata'
-            : undefined, parse: input => parseBoundary({ schema: z.strictObject({ skill: idSchema.optional() }), input: input.input }),
+            : undefined, parse: input => parseBoundary({ schema: addonGuidanceInput, input: input.input }),
         invoke: async input => redactAddonOutcome({ outcome: await invokeAddonTool({ ...input, sourceId: source.id, revision: source.revision, dependencies: required.addons! }, { signal: input.signal }) }) });
     return { ok: true, value: definitions };
 }

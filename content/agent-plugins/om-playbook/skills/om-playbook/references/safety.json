@@ -1,0 +1,14 @@
+{
+  "id": "safety",
+  "title": "Approval policy and halt",
+  "summary": "One server policy admits reads and requires exact authority for irreversible actions.",
+  "explanation": "Reads and ordinary writes run without a card. The catalog uses exact owner cards for spending, posting, sending and deleting. Ad spend needs exact confirmation for EVERY call, with no budget envelope, reallocation authority, Always allow or chat-wide spend waiver. Destructive calls retain exact confirmation. Known generation within the configurable default $10/day allowance uses normal write grants, including Always allow; unknown or over-allowance cost needs explicit spend approval. Only the human answers cards. om_halt_account records local durable halt first. Remote pause/stop needs typed backend targets and authority; current remote status may remain pending and must not be reported as stopped. Plugins cannot weaken policy; every dispatch rechecks authority. Review pending approval cards in chat. Use om_approvals_list to find a card and om_approvals_get to inspect its exact operation. The human answers the card.",
+  "tools": [
+    "om_safety_status",
+    "om_halt_account",
+    "om_allowance_get",
+    "om_approvals_list",
+    "om_approvals_get"
+  ],
+  "approval": "Only the owner answers the exact cards for spend, post, send or delete. Connecting tools does not grant approval."
+}

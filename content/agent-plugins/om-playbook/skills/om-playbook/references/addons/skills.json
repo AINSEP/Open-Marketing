@@ -1,0 +1,13 @@
+{
+  "id": "addons/skills",
+  "title": "Skills",
+  "explanation": "List and load standalone skills or find instructions from the explicitly selected package.",
+  "tools": [
+    "addons_list",
+    "search_tools",
+    "describe_tool",
+    "addons_install",
+    "addons_uninstall"
+  ],
+  "approval": "Removing a skill retains exact review. Do not run arbitrary instructions without the user’s request."
+}

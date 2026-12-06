@@ -21,6 +21,7 @@ import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
 import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName } from '../om-tools.js';
 import { runOmSiteGuide, siteGuideDefinition } from '../site-guide.js';
+import { readSiteGuideReferences } from '../site-guide-references.js';
 import type { OmTools, OmToolDefinition } from '../om-tools.js';
 import type { YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import type { ExternalMcpSessions } from '../external-mcp.js';
@@ -436,11 +437,11 @@ export async function bootServer(required: {
         services.alerts = alerts;
         resources.workers = createFormWorkers({ alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
         await alerts.seed({ context });
-        const siteGuideCatalog = await loadSiteGuideCatalog({ ...required, context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
                 ? scopedOwnerAuthority({ context: input.context, expected: context! })
                 : resources.agent!.authorize(input);
-        const siteGuide = siteGuideDefinition({ invoke: input => runOmSiteGuide({ ...input, catalog: siteGuideCatalog,
+        const siteGuide = siteGuideDefinition({ invoke: input => runOmSiteGuide({ ...input, readCatalog: ({ topic }) => readSiteGuideReferences({ topic,
+            read: async ({ path }) => (await readLocalFile({ fs: required.io.fs, path: join(required.io.projectRoot, path), maxBytes: 8192 })).toString('utf8') }),
             tools: resources.tools!, ids: required.ids, definitions, authorize }, { signal: input.signal }) });
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
                 if (targetsAssistantUi(input))
@@ -548,14 +549,6 @@ export function bootOwnerSettings(required: { addons: BootResources['addons']; u
                             ? reserve() : localFailure<never>({ code: 'forbidden', message: 'Alert sender changed' });
                     } } })
                 : Promise.resolve({ ok: false as const, retryable: false, errorCode: 'not_implemented', message: 'Alert email sender not bound' }) } } };
-}
-
-/** Boot-only bounded help loading. A missing catalog disables help without blocking the app.
- * @complexity O(b) time/space, b <=64 KiB; one injected local file read, no vendor effects. */
-async function loadSiteGuideCatalog(required: { io: ServerBootIo; observer: ObserverPort; context: CallContext }): Promise<unknown> {
-    try { return JSON.parse((await readLocalFile({ fs: required.io.fs, path: join(required.io.projectRoot,
-        'content/agent-plugins/om-playbook/skills/om-playbook/references/om-site-guide.json'), maxBytes: 64512 })).toString('utf8')); }
-    catch { observeBoot({ observer: required.observer, context: required.context, operation: 'site-guide.load', outcome: 'unavailable' }); return undefined; }
 }
 
 /** Boot admission stays closed until all operation recovery transitions have persisted. */

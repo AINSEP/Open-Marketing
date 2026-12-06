@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "om-playbook",
-  "version": "0.1.0",
-  "description": "How Open Marketing works: capability guidance and plugin authoring skills. Built-in help is available independently; skills are enabled by default.",
+  "version": "0.2.0",
+  "description": "How Open Marketing works: page references, tools, approvals and plugin authoring skills. Enabled by default.",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

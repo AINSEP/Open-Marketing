@@ -800,36 +800,36 @@ it('returns specific unavailable tool reasons without ranking them ahead of avai
 
 it('advertises only meta tools and stages catalog signatures before the execution schema', async () => {
     const f = fixture({});
-    const rpc = async (params: Record<string, unknown>, method = 'tools/call') => {
+    const rpc = async ({ params, method = 'tools/call' }: { params: Record<string, unknown>; method?: string }) => {
         const response = await handleOmRequest({ ...f, request: { method: 'POST', path: '/api/agent/v1/mcp',
             body: { jsonrpc: '2.0', id: 'rpc', method, params } } });
         expect(response.status).toBe(200);
         return (response.body as { result: { tools: { name: string }[]; content: { text: string }[] } }).result;
     };
     try {
-        const list = await rpc({}, 'tools/list');
+        const list = await rpc({ params: {}, method: 'tools/list' });
         expect(list.tools.map(tool => tool.name)).toEqual(['search_tools', 'describe_tool', 'execute_tool']);
-        const search = await rpc({ name: 'search_tools', arguments: { query: 'save the fixture value', limit: 1 } });
+        const search = await rpc({ params: { name: 'search_tools', arguments: { query: 'save the fixture value', limit: 1 } } });
         const [hit] = value({ result: JSON.parse(search.content[0].text) as Outcome<Record<string, unknown>[]> });
         expect(hit).toMatchObject({ id: f.definition.name, signature: expect.stringContaining('value') });
         expect(hit).not.toHaveProperty('inputSchema');
-        const describe = await rpc({ name: 'describe_tool', arguments: { id: f.definition.name } });
+        const describe = await rpc({ params: { name: 'describe_tool', arguments: { id: f.definition.name } } });
         const descriptor = value({ result: JSON.parse(describe.content[0].text) as Outcome<unknown> });
         expect(descriptor).toMatchObject({ name: f.definition.name, inputSchema: { required: ['value'] },
             call: expect.stringContaining('execute_tool') });
-        const execute = await rpc({ name: 'execute_tool', arguments: f.call });
+        const execute = await rpc({ params: { name: 'execute_tool', arguments: f.call } });
         expect(JSON.parse(execute.content[0].text)).toMatchObject({ ok: true, value: { status: 'pending' } });
         expect(f.effects).toEqual([]);
     } finally { await f.tools.dispose({}); }
 });
 
-it('defaults MCP tool search to 25 and rejects out-of-bounds limits', async () => {
+it('uses Jini MCP search defaults, bounds and argument aliases', async () => {
     const f = fixture({});
     const definitions = Array.from({ length: 26 }, (_, index) => ({ ...f.definition, name: `fixture_${index}` }));
     const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
         async definitions() { return { ok: true, value: definitions }; } });
     try {
-        for (const [args, count] of [[{}, 25], [{ limit: 1 }, 1], [{ limit: 100 }, 26], [{ limit: 0 }, null], [{ limit: 101 }, null]] as const) {
+        for (const [args, count] of [[{ query: 'fixture' }, 10], [{ query: 'fixture', limit: 1 }, 1], [{ query: 'fixture', max_results: 2 }, 2], [{ query: 'fixture', limit: 25 }, 25], [{}, null]] as const) {
             const response = await handleOmRequest({ ...f, tools, request: { method: 'POST', path: '/api/agent/v1/mcp',
                 body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call', params: { name: 'search_tools', arguments: args } } } });
             expect(response.status).toBe(200);

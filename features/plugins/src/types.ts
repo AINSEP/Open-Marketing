@@ -10,7 +10,7 @@ export interface AddonPackageAdapter {
     prepare(required: { context: CallContext; files: ReadonlyMap<string, Uint8Array>; revision: string }): Promise<PreparedAddon>;
     setEnabled(required: { context: CallContext; addon: AddonSummary; enabled: boolean }): Promise<void>;
     remove(required: { context: CallContext; addon: AddonSummary }): Promise<void>;
-    describe(required: { context: CallContext; addon: AddonSummary; skill?: string }): Promise<AddonDescription>;
+    describe(required: { context: CallContext; addon: AddonSummary; skill?: string; file?: string }): Promise<AddonDescription>;
 }
 export interface AddonRepository {
     list(required: { context: CallContext }): Promise<AddonSummary[]>;
@@ -29,6 +29,6 @@ export interface PluginService {
     install(required: { context: CallContext; request: InstallAddon }, optional?: CallOptions): Promise<Outcome<AddonSummary>>;
     setEnabled(required: { context: CallContext; request: SetAddonEnabled }, optional?: CallOptions): Promise<Outcome<AddonSummary>>;
     uninstall(required: { context: CallContext; request: UninstallAddon }, optional?: CallOptions): Promise<Outcome<AddonUninstallReceipt>>;
-    describe(required: { context: CallContext; kind: AddonKind; id: string; revision: string; skill?: string }, optional?: CallOptions): Promise<Outcome<AddonDescription>>;
+    describe(required: { context: CallContext; kind: AddonKind; id: string; revision: string; skill?: string; file?: string }, optional?: CallOptions): Promise<Outcome<AddonDescription>>;
 }
 

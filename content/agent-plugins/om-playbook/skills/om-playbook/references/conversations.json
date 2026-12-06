@@ -1,0 +1,15 @@
+{
+  "id": "conversations",
+  "title": "Conversations",
+  "summary": "Find, create, rename or delete chats from history.",
+  "explanation": "Open chat history to find a conversation. Use om_conversations_list to search and om_conversations_get to read a selected chat. Start a new chat with om_conversations_create. Name an existing chat with om_conversation_rename. Stop an active run before deleting its chat. Permanent deletion with om_conversations_delete requires a fresh exact card for each chat. Using shows guidance delivered in the latest run. Choose Stop using to skip that plugin’s guidance on future turns in this chat.",
+  "tools": [
+    "om_conversations_list",
+    "om_conversations_get",
+    "om_conversations_create",
+    "om_conversations_open",
+    "om_conversation_rename",
+    "om_conversations_delete"
+  ],
+  "approval": "Read or rename the intended conversation. Deletion remains subject to exact owner review."
+}

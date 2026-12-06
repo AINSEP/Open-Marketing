@@ -1,0 +1,17 @@
+{
+  "id": "creative",
+  "title": "Creative generation and Higgsfield",
+  "summary": "Request generation, inspect status and cancel, with a configurable daily allowance.",
+  "explanation": "The creative lifecycle persists generation intent and jobs, with status, cancellation and cost provenance. Current om_creative_generate composition accepts only model sandbox with a zero-cost fixture backend; it does not produce live Higgsfield media. The bundled Higgsfield plugin is enabled and requires an account connection, a verified host binding and pricing for live generation. Default generation allowance is $10/day, configurable with an owner timezone. Known-cost generation within allowance uses ordinary write grants, including Always allow. Over-allowance or unknown-cost generation requires explicit spend approval with no reusable waiver. An allowance setting is not remaining balance or a price quote. Read current facts before acting and use tool results as execution evidence. Open the Brand profile tab to review the workspace brand. Use om_brand_get for the latest draft and om_brand_confirmed for confirmed brand facts. Use om_brand_save_draft to save a complete draft. Use om_brand_confirm to confirm the exact current draft. The saved revision records who confirmed it.",
+  "tools": [
+    "om_creative_generate",
+    "om_creative_status",
+    "om_creative_cancel",
+    "om_allowance_get",
+    "om_brand_get",
+    "om_brand_confirmed",
+    "om_brand_save_draft",
+    "om_brand_confirm"
+  ],
+  "approval": "Follow the generation allowance and exact spend rule. Brand confirmation records who confirmed the exact revision."
+}

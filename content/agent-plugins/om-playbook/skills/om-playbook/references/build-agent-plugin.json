@@ -1,0 +1,11 @@
+{
+  "id": "build-agent-plugin",
+  "title": "Build an OM agent plugin",
+  "summary": "Package self-contained instructions, MCP configuration and vendor implementation under OM's namespace.",
+  "explanation": "Start from a current OM plugin: plugin.json, optional mcp.json, skills/<name>/SKILL.md and references. Use extensions.io.github.ainsep.openmarketing and keep vendor code/configuration inside the plugin. All tools declare accurate effects and go through the one server policy. Validate external data, inject I/O/clocks/IDs and test with fixtures. External writes use stable idempotency keys and the one jobs outbox; unknown outcomes reconcile. Upload with existing Add-ons controls or addons_install, then discover its instructions and tools. Host executable bindings and admission are separate from manifests; uploaded executable backend loading is currently unavailable. Discover the bundled om-playbook build-agent-plugin skill for detailed guidance. Never place vendor credentials, product DB access or vendor egress in the separate agent runtime.",
+  "tools": [
+    "addons_install",
+    "addons_set_enabled"
+  ],
+  "approval": "The server decides policy from declared effects. An uploaded plugin cannot grant itself permission."
+}

@@ -1,0 +1,8 @@
+{
+  "id": "connect",
+  "title": "Connections",
+  "status": "not built yet",
+  "explanation": "Use Add-ons → Integrations for currently supported account setup.",
+  "tools": [],
+  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+}

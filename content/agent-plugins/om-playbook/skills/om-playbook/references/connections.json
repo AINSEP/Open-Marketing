@@ -1,0 +1,11 @@
+{
+  "id": "connections",
+  "title": "Connections (classic)",
+  "explanation": "Check the workspace and bound accounts. Actual setup lives in Add-ons → Integrations.",
+  "tools": [
+    "om_workspace_current",
+    "om_account_binding_get",
+    "integrations_list"
+  ],
+  "approval": "An account binding does not approve a vendor write or spend."
+}

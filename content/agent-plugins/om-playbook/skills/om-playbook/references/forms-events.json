@@ -1,0 +1,16 @@
+{
+  "id": "forms-events",
+  "title": "Forms and web events",
+  "summary": "Publish validated forms, preview them, read submissions and connect verified attribution events.",
+  "explanation": "Use om_forms_publish, om_forms_preview and om_forms_submissions when connected. The server validates publication fields and consent, serves hosted forms and owns verified public submission ingress. om_web_events_snippet returns the fixed collector snippet; om_web_events_touches reads attribution for a specific subject and bounded window. Visitor binding requires a scoped, unexpired verified visit token. Help does not enumerate submissions, visit tokens or attribution records. A snippet or publication receipt does not prove that a browser has delivered an event. Open Measure → Tracking setup to generate the collector snippet with om_web_events_snippet. Check destination readiness and the hosted-form fallback with om_tracking_readiness.",
+  "tools": [
+    "om_forms_publish",
+    "om_forms_preview",
+    "om_forms_submissions",
+    "om_web_events_snippet",
+    "om_web_events_touches",
+    "om_web_events_bind_visitor",
+    "om_tracking_readiness"
+  ],
+  "approval": "Publishing uses the server’s exact approval. A read or preview is not publication."
+}

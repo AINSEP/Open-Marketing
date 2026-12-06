@@ -1,0 +1,21 @@
+{
+  "id": "settings",
+  "title": "Settings and appearance",
+  "summary": "Choose assistant settings, adjust generation allowance and use the bound studio appearance controls.",
+  "explanation": "om_assistant_settings_get and om_assistant_settings_set inspect and change the configured model or CLI selection without a card. API keys stay on the server. om_allowance_get and om_allowance_set use the configurable daily generation allowance and timezone. For appearance, use connected page tools to navigate to Appearance, inspect current elements and use the actual appearance-mode handle; never invent a handle or claim a detached browser changed. Themes use studio tokens, with Light/Dark remembered per origin. Appearance has no separate backend settings tool. Help reads allowance settings only and does not expose model credentials. In Settings → Language, check the saved workspace language with om_workspace_language_get. Change it with om_workspace_language_set without a card. In Settings → Developer, om_dev_events_list shows the newest local events. Open the separate Appearance item with page.navigate. Inspect live handles with page.find_elements. Set Light, Dark or System on appearance-mode with page.select_option. Use page.click on the current appearance-theme and appearance-accent handles to select a theme and accent.",
+  "tools": [
+    "om_assistant_settings_get",
+    "om_assistant_settings_set",
+    "om_allowance_get",
+    "om_allowance_set",
+    "om_workspace_language_get",
+    "om_workspace_language_set",
+    "om_dev_events_list",
+    "page.navigate",
+    "page.find_elements",
+    "page.select_option",
+    "page.click",
+    "page.fill"
+  ],
+  "approval": "Ordinary scoped settings use their existing write rules. Never ask for credentials in chat."
+}

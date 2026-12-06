@@ -1,0 +1,18 @@
+{
+  "id": "integrations",
+  "title": "Integrations and sign-in",
+  "summary": "Check saved connections, start supported browser sign-in or save credentials securely.",
+  "explanation": "Check integrations_list and integrations_oauth_status by plugin ID. Start OAuth where the installed plugin supports browser sign-in, and hand off login and consent. For keys and tokens, follow the Playbook's Connect an account workflow. Use om_browser_capture_credential to save declared fields securely from the browser without putting their values in chat. Secure owner entry is available in Integrations and the CLI. Keep credentials out of chat. Verify a saved connection with an available plugin read. During vendor review, use the browser to read permitted owner data and report what remains pending. Help projects plugin IDs and statuses only. Open Add-ons → Advanced for Messaging. Find a bound connection with om_message_connections. Check segments with om_message_preview. Use om_message_send to request the exact send.",
+  "tools": [
+    "integrations_list",
+    "integrations_oauth_start",
+    "integrations_oauth_status",
+    "integrations_disconnect",
+    "om_mail_provider_get",
+    "om_mail_provider_set",
+    "om_message_connections",
+    "om_message_preview",
+    "om_message_send"
+  ],
+  "approval": "Only the owner completes sign-in and consent. Sending and destructive connection or secret removal use exact approval."
+}

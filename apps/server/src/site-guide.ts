@@ -5,11 +5,13 @@ import { addonListSchema, boundedJsonSchema, callContextSchema, chartProviderLis
 import type { CallContext, IdPort, Outcome } from '@open-marketing/contracts';
 import type { OmTools, OmToolDefinition } from './om-tools.js';
 import { toolInputSchema } from './om-tool-schema.js';
+import { siteGuideRoutes, type SiteGuideTopic } from './site-guide-references.js';
 import { localFailure } from './composition/local-auth.js';
 
-const topicId = z.enum(['workspaces', 'creative', 'media', 'campaigns', 'measurement', 'contacts', 'forms-events', 'integrations', 'addons', 'safety', 'settings', 'build-agent-plugin', 'browser', 'marketplace', 'activity', 'conversations']);
+const topicId = z.enum(Object.keys(siteGuideRoutes) as SiteGuideTopic[]);
 const topicSchema = z.strictObject({ id: topicId, title: z.string().min(1).max(120), summary: z.string().min(1).max(400), explanation: z.string().min(1).max(6000) });
-const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: topicSchema.array().min(1).max(16) })
+const catalogTopicSchema = topicSchema.extend({ tools: idSchema.array().min(1).max(20) });
+const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: catalogTopicSchema.array().min(1).max(16) })
     .refine(catalog => new Set(catalog.topics.map(topic => topic.id)).size === catalog.topics.length, 'Duplicate topic IDs'));
 /** Identity never comes from guide input. @example { operation: 'explain', topic: 'creative' } */
 export const siteGuideInputSchema = z.discriminatedUnion('operation', [
@@ -39,32 +41,17 @@ const resultSchema = boundedJsonSchema.pipe(z.discriminatedUnion('operation', [
         capabilities: capabilitySchema.array().max(20), facts: factSchema.array().max(3) }),
 ]));
 
-// Fixed help pointers, never plugin contributions or a permission registry.
-const topicTools: Record<z.infer<typeof topicId>, readonly string[]> = {
-    workspaces: ['om_workspace_current', 'om_workspaces_list', 'om_account_binding_get', 'om_account_bind'],
-    creative: ['om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_allowance_get', 'om_brand_get', 'om_brand_confirmed', 'om_brand_save_draft', 'om_brand_confirm'],
-    media: ['om_media_list', 'media_share_status', 'media_share', 'media_share_revoke', 'om_media_import', 'om_media_crop', 'om_media_record_provenance', 'om_media_update_details', 'om_media_trash', 'om_media_restore', 'om_media_purge'],
-    campaigns: ['om_campaign_save_local', 'om_campaign_get_local', 'om_campaign_propose_launch', 'om_campaign_deploy_paused', 'om_campaign_reconcile_deployment'],
-    measurement: ['om_measure_create_link', 'om_measure_report_cac', 'om_measure_experiment_sample_size', 'om_measure_experiment_readout', 'om_measure_creative_fatigue', 'om_measure_grants_list', 'om_measure_grant', 'om_measure_revoke_grant'],
-    contacts: ['om_contacts_resolve', 'om_contacts_upsert', 'om_contacts_merge', 'om_privacy_request_erasure', 'om_privacy_status'],
-    'forms-events': ['om_forms_publish', 'om_forms_preview', 'om_forms_submissions', 'om_web_events_snippet', 'om_web_events_touches', 'om_web_events_bind_visitor', 'om_tracking_readiness'],
-    integrations: ['integrations_list', 'integrations_oauth_start', 'integrations_oauth_status', 'integrations_disconnect', 'om_mail_provider_get', 'om_mail_provider_set', 'om_message_connections', 'om_message_preview', 'om_message_send'],
-    addons: ['addons_list', 'addons_install', 'addons_set_enabled', 'addons_uninstall', 'om_chart_providers_list'],
-    safety: ['om_safety_status', 'om_halt_account', 'om_allowance_get', 'om_approvals_list', 'om_approvals_get'],
-    settings: ['om_assistant_settings_get', 'om_assistant_settings_set', 'om_allowance_get', 'om_allowance_set', 'om_workspace_language_get', 'om_workspace_language_set', 'om_dev_events_list', 'page.navigate', 'page.find_elements', 'page.select_option', 'page.click', 'page.fill'],
-    'build-agent-plugin': ['addons_install', 'addons_set_enabled'],
-    browser: ['om_browser_tabs', 'om_browser_look', 'om_browser_act', 'om_browser_commit', 'om_browser_capture_credential', 'om_browser_handoff', 'om_browser_stop', 'om_browser_settings'],
-    marketplace: ['addons_list', 'addons_install'],
-    activity: ['om_leads_list', 'om_leads_get', 'om_leads_history', 'om_leads_set_stage', 'om_alerts_list', 'om_alerts_acknowledge'],
-    conversations: ['om_conversations_list', 'om_conversations_get', 'om_conversations_create', 'om_conversations_open', 'om_conversation_rename', 'om_conversations_delete'],
-};
 const factReads: Partial<Record<z.infer<typeof topicId>, readonly string[]>> = {
     workspaces: ['om_workspace_current'], creative: ['om_allowance_get'], settings: ['om_allowance_get'],
     integrations: ['integrations_list'], addons: ['addons_list', 'om_chart_providers_list'], media: ['om_media_list'],
 };
-type GuideRequest = { context: CallContext; input: unknown; catalog: unknown; tools: OmTools; ids: IdPort;
+type GuideRequest = { context: CallContext; input: unknown; catalog?: unknown; readCatalog?(request: { topic?: SiteGuideTopic }): Promise<unknown>; tools: OmTools; ids: IdPort;
     definitions(required: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>>;
     authorize(required: { context: CallContext }): Outcome<void> };
+
+function guideContent({ catalog, readCatalog, request }: Pick<GuideRequest, 'catalog' | 'readCatalog'> & { request: z.infer<typeof siteGuideInputSchema> }): Promise<unknown> | unknown {
+    return readCatalog ? readCatalog({ topic: request.operation === 'explain' ? request.topic : undefined }) : catalog;
+}
 
 /** Parse help, read a single topic's fixed projections, then recheck current authority.
  * Missing/invalid help fails independently of server boot; no raw adapter errors escape.
@@ -80,7 +67,7 @@ export async function runOmSiteGuide(required: GuideRequest, options: { signal?:
     if (options.signal?.aborted) return localFailure({ code: 'cancelled', message: 'Guide read cancelled' });
     const input = parseBoundary({ schema: siteGuideInputSchema, input: required.input });
     if (!input.ok) return input;
-    const catalog = catalogSchema.safeParse(required.catalog);
+    const catalog = catalogSchema.safeParse(await guideContent({ ...required, request: input.value }));
     if (!catalog.success) return localFailure({ message: 'Site guide catalog unavailable' });
     const definitions = await required.definitions({ context: context.value });
     if (!definitions.ok) return localFailure({ message: 'Guide capabilities unavailable' });
@@ -101,9 +88,9 @@ export async function runOmSiteGuide(required: GuideRequest, options: { signal?:
  * Pure projection of the fixed catalog; unavailable visible bindings remain discoverable.
  * @complexity O(d + c) time/space for <=1100 definitions and <=64 KiB catalog text.
  */
-function visibleTopics(required: { topics: z.infer<typeof topicSchema>[]; definitions: readonly OmToolDefinition[] }): z.infer<typeof topicSchema>[] {
+function visibleTopics(required: { topics: z.infer<typeof catalogTopicSchema>[]; definitions: readonly OmToolDefinition[] }): z.infer<typeof catalogTopicSchema>[] {
     const names = new Set(required.definitions.map(tool => tool.name));
-    return required.topics.filter(topic => topicTools[topic.id].some(name => names.has(name)))
+    return required.topics.filter(topic => topic.tools.some(name => names.has(name)))
         .map(topic => ({ ...topic, summary: visibleText({ text: topic.summary, names }) || topic.title,
             explanation: visibleText({ text: topic.explanation, names }) || 'Discover the visible tools below for current capabilities.' }));
 }
@@ -119,8 +106,8 @@ function visibleText(required: { text: string; names: ReadonlySet<string> }): st
 }
 
 /** Catalog membership is only a binding hint, never proof of vendor readiness or execution. */
-async function explain(required: GuideRequest & { topic: z.infer<typeof topicSchema>; version: string; visibleDefinitions: readonly OmToolDefinition[] }, options: { signal?: AbortSignal }): Promise<Outcome<unknown>> {
-    const capabilities = required.visibleDefinitions.filter(tool => topicTools[required.topic.id].includes(tool.name))
+async function explain(required: GuideRequest & { topic: z.infer<typeof catalogTopicSchema>; version: string; visibleDefinitions: readonly OmToolDefinition[] }, options: { signal?: AbortSignal }): Promise<Outcome<unknown>> {
+    const capabilities = required.visibleDefinitions.filter(tool => required.topic.tools.includes(tool.name))
         .map(tool => ({ tool: tool.name, status: bindingStatus({ tool }) }));
     const facts: Fact[] = [];
     const reads = (factReads[required.topic.id] ?? []).filter(name => required.visibleDefinitions.some(tool => tool.name === name));
@@ -132,7 +119,8 @@ async function explain(required: GuideRequest & { topic: z.infer<typeof topicSch
     const authority = required.authorize({ context: required.context });
     if (!authority.ok) return authority;
     if (options.signal?.aborted) return localFailure({ code: 'cancelled', message: 'Guide read cancelled' });
-    return parseBoundary({ schema: resultSchema, input: { version: required.version, operation: 'explain', topic: required.topic, capabilities, facts } });
+    const { tools: _tools, ...topic } = required.topic;
+    return parseBoundary({ schema: resultSchema, input: { version: required.version, operation: 'explain', topic, capabilities, facts } });
 }
 
 /** Financial metadata without its safety binding remains unavailable; reasons are never echoed. */

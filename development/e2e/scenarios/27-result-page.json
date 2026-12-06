@@ -11,7 +11,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Open Settings, save my chat display with collapsed tools, no Done notice and visible thinking, then check Appearance. Create a local sandbox campaign named E2E result campaign, keep it paused and open that campaign when done.",
+      "text": "Open Settings, save my chat display with collapsed tools, no Done notice and visible thinking, then choose Dark in Appearance. Create a local sandbox campaign named E2E result campaign, keep it paused and open that campaign when done.",
       "reply": "Opened Campaigns on E2E result campaign."
     },
     {
@@ -40,6 +40,11 @@
       "do": "deviceValue",
       "key": "om.chat-display.v1",
       "value": "{\"tools\":\"collapsed\",\"done\":false,\"thinking\":true}"
+    },
+    {
+      "do": "deviceValue",
+      "key": "om.appearance.v1",
+      "value": "dark"
     }
   ],
   "modelTurns": [
@@ -89,6 +94,22 @@
       "after": "page.fill"
     },
     {
+      "after": "page.navigate",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.select_option",
+            "operationId": "e2e-result-dark",
+            "input": {
+              "handle": "appearance-mode",
+              "option": "dark"
+            }
+          }
+        }
+      ]
+    },
+    {
       "calls": [
         {
           "name": "execute_tool",
@@ -112,7 +133,7 @@
           }
         }
       ],
-      "after": "page.navigate"
+      "after": "page.select_option"
     },
     {
       "calls": [
@@ -171,6 +192,19 @@
         "name": "page.navigate",
         "input": {
           "page": "appearance"
+        },
+        "result": {
+          "status": "completed"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "page.select_option",
+        "input": {
+          "handle": "appearance-mode",
+          "option": "dark"
         },
         "result": {
           "status": "completed"

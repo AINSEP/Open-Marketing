@@ -8,12 +8,13 @@ import { StudioI18n } from "../app/shell/i18n/StudioI18n.js";
 import { createSampleStudioApi, createStudioToolOperations, instrumentStudioApi } from "../shared/api/index.js";
 import type { StudioApiPort } from "../shared/api/index.js";
 import type { StudioRuntime } from "../shared/api/index.js";
+import { studioPageDestinations } from './page-navigation.js';
 import { createNavigationController } from "../features/navigate/index.js";
 import type { BrowserRoutePort } from "../features/navigate/index.js";
 import { bindPageActions, createStudioPageDriver, createChatSession, createWatchMode } from "../features/chat-run/index.js";
 import type { StudioChartHost } from '../features/chart-providers/index.js';
-import { ROUTES, SIDEBAR_RAIL_HANDLE, navGroupToggleHandles } from '../shared/navigation/index.js';
-import type { Locale, ObserverPort, StudioNavigationTarget } from '@open-marketing/contracts';
+import { SIDEBAR_RAIL_HANDLE, navGroupToggleHandles } from '../shared/navigation/index.js';
+import type { Locale, ObserverPort } from '@open-marketing/contracts';
 import { applyAppearance, pageTabWriteHandles } from "../shared/ui/index.js";
 import type { AppearanceHost } from "../shared/ui/index.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
@@ -28,7 +29,7 @@ export interface StudioAppDependencies { readonly root: Root; readonly runtime: 
   readonly observer?: ObserverPort;
   readonly charts?: StudioChartHost;
   readonly frontend?: { root: HTMLElement; transport: Parameters<typeof bindPageActions>[0]['transport'];
-    navigate(required: { page: StudioNavigationTarget }): void; reducedMotion(required: Record<string, never>): boolean;
+    reducedMotion(required: Record<string, never>): boolean;
     scroll(required: { element: Element; options: ScrollIntoViewOptions }): void };
 }
 /** Sole composition root. Construction is inert; start mounts and creates route/session instances.
@@ -61,7 +62,8 @@ export function createStudioApp(required: StudioAppDependencies) {
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
       const session = createChatSession({ api, runtime, observer: required.observer, navigate: input => navigation.apply({ input: input.action }),
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
-      const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay, watchMode: () => watch }) : undefined;
+      const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay, watchMode: () => watch,
+        pages: studioPageDestinations({ api, navigation, runtime, currentRun: session.currentRun }) }) : undefined;
       if (page && required.frontend) watch = createWatchMode({ root: required.frontend.root, runtime, page,
         currentRun: session.currentRun, bindToken: () => bridge?.bindToken(), storage: required.appearance?.storage ?? undefined });
       const unsubscribeWatch = session.subscribe({ listener: () => {
@@ -101,10 +103,10 @@ export function createStudioApp(required: StudioAppDependencies) {
  */
 function studioPageBinding(required: { frontend: NonNullable<StudioAppDependencies['frontend']>; runtime: StudioRuntime; chatDisplay: ChatDisplay;
   watchMode: NonNullable<Parameters<typeof createStudioPageDriver>[0]['watchMode']>;
+  pages: Parameters<typeof createStudioPageDriver>[0]['dom']['pages'];
   currentRun: Parameters<typeof createStudioPageDriver>[0]['currentRun'] }): ReturnType<typeof createStudioPageDriver> {
   const frontend = required.frontend;
-  return createStudioPageDriver({ dom: { root: frontend.root, pages: Object.fromEntries(Object.entries(ROUTES).map(([page, route]) =>
-    [page, { label: route.label, navigate: () => frontend.navigate({ page: page as StudioNavigationTarget }) }])) },
+  return createStudioPageDriver({ dom: { root: frontend.root, pages: required.pages },
     browser: { reducedMotion: frontend.reducedMotion, scroll: frontend.scroll, timers: required.runtime.timers,
       highlightClass: 'agent-highlight', fadeAnimationName: 'agent-highlight-fade', cleanupFallbackMs: 3000 },
     runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, watchMode: required.watchMode, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE,

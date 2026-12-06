@@ -1,0 +1,14 @@
+{
+  "id": "addons/agent-plugins",
+  "title": "Agent Plugins",
+  "explanation": "Inspect and manage assistant plugin packages, their skills and available tool sources.",
+  "tools": [
+    "addons_list",
+    "addons_install",
+    "addons_set_enabled",
+    "addons_uninstall",
+    "search_tools",
+    "describe_tool"
+  ],
+  "approval": "Instructions never grant execution authority. Removal retains exact review."
+}

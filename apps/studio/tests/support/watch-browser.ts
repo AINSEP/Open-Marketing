@@ -63,7 +63,7 @@ const api: StudioApiPort = { ...sample,
 
 createStudioApp({ root: createRoot(node), runtime, api, doc: document, browser: browserRoutes({ host: window }),
   appearance: { root: document.documentElement, storage: window.localStorage },
-  frontend: { root: node, navigate: ({ page }) => { location.hash = page; }, reducedMotion: () => true,
+  frontend: { root: node, reducedMotion: () => true,
     scroll: ({ element, options }) => element.scrollIntoView(options),
     transport: { baseUrl: '', openStream: () => {
       queueMicrotask(() => events({ input: { type: 'attached', sessionId: binding.frontendSessionId, bindToken: 'watch-token' } }));

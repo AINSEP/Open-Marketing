@@ -1,0 +1,13 @@
+{
+  "id": "addons/plugins",
+  "title": "Plugins",
+  "explanation": "List, inspect and manage enabled workspace plugins and chart providers.",
+  "tools": [
+    "addons_list",
+    "addons_install",
+    "addons_set_enabled",
+    "addons_uninstall",
+    "om_chart_providers_list"
+  ],
+  "approval": "Removal retains exact destructive review."
+}

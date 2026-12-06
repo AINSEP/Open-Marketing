@@ -1,0 +1,14 @@
+{
+  "id": "contacts",
+  "title": "Contacts, consent and erasure",
+  "summary": "Resolve or update contacts, merge identities and request tracked privacy erasure.",
+  "explanation": "Connected tools resolve/upsert contacts and merge identity lineage within the caller's workspace. Merging and privacy erasure retain destructive exact confirmation. om_privacy_request_erasure begins the owning workflow; om_privacy_status checks its result. A request is not proof that erasure has finished. Consent and suppression are owned by policy and rechecked before conversion dispatch; the guide offers no consent bypass. Help never lists contact records or personal identifiers.",
+  "tools": [
+    "om_contacts_resolve",
+    "om_contacts_upsert",
+    "om_contacts_merge",
+    "om_privacy_request_erasure",
+    "om_privacy_status"
+  ],
+  "approval": "Merging identities or requesting privacy erasure requires exact destructive approval."
+}

@@ -1,12 +1,11 @@
 import { matchesRoute } from './route-match.js';
-import { z } from 'zod';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
-import { mcpRequestSchema, parseBoundary, notImplemented, runEventSchema, idSchema, toolCallSchema, toolSearchSchema } from "@open-marketing/contracts";
+import { mcpRequestSchema, parseBoundary, notImplemented, runEventSchema, idSchema, toolCallSchema } from "@open-marketing/contracts";
 import type { Outcome, RunGrantMetadata, ClockPort, RunEvent, AssistantContext } from "@open-marketing/contracts";
 import type { CallContext, IdPort } from '@open-marketing/contracts';
-import { discoveryTools } from '../om-tools.js';
+import { callCatalogTool, discoveryTools } from '../om-tools/mcp-discovery.js';
 import { assistantUiToolNames } from '../ui-tools.js';
 import type { OmTools } from '../om-tools.js';
 import type { HttpRequest, HttpResponse } from "../ports.js";
@@ -70,22 +69,10 @@ function operationId(required: { segment: string }): Outcome<string> {
 }
 
 /** Meta-tools share the same catalog/dispatcher as owner HTTP. No recursive run/history tools. */
-export async function callDiscoveryTool(required: { tools: OmTools; context: CallContext; name: string; input: unknown; signal?: AbortSignal }): Promise<Outcome<unknown>> {
- switch (required.name) {
-  case 'search_tools': {
-   const parsed = parseBoundary({ schema: toolSearchSchema, input: required.input });
-   return parsed.ok ? required.tools.list({ context: required.context, ...parsed.value }) : parsed;
-  }
-  case 'describe_tool': {
-   const parsed = parseBoundary({ schema: z.strictObject({ name: idSchema }), input: required.input });
-   return parsed.ok ? required.tools.describe({ context: required.context, name: parsed.value.name }) : parsed;
-  }
-  case 'execute_tool': {
-   const parsed = parseBoundary({ schema: toolCallSchema, input: required.input });
-   return parsed.ok ? required.tools.dispatch({ context: required.context, call: parsed.value, signal: required.signal }) : parsed;
-  }
-  default: return notImplemented({ operation: 'server.om.discovery-tool' });
- }
+export async function callDiscoveryTool(required: { tools: OmTools; context: CallContext; name: string; input: Record<string, unknown>; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+ if (required.name !== 'execute_tool') return callCatalogTool(required);
+ const parsed = parseBoundary({ schema: toolCallSchema, input: required.input });
+ return parsed.ok ? required.tools.dispatch({ context: required.context, call: parsed.value, signal: required.signal }) : parsed;
 }
 
 async function mcpToolCatalog(required: { tools: OmTools; context: CallContext }) {
@@ -97,7 +84,7 @@ async function mcpToolCatalog(required: { tools: OmTools; context: CallContext }
 }
 
 /** The CLI bridge and API runtime mint the RPC ID before calling this run-scoped endpoint. */
-function callMcpTool(required: { tools: OmTools; context: CallContext; name: string; input: unknown; signal?: AbortSignal; operationId: string }): Promise<Outcome<unknown>> {
+function callMcpTool(required: { tools: OmTools; context: CallContext; name: string; input: Record<string, unknown>; signal?: AbortSignal; operationId: string }): Promise<Outcome<unknown>> {
  if (!assistantUiToolNames.includes(required.name)) return callDiscoveryTool(required);
  const parsed = parseBoundary({ schema: toolCallSchema, input: { name: required.name, input: required.input, operationId: required.operationId } });
  return parsed.ok ? required.tools.dispatch({ ...required, call: parsed.value }) : Promise.resolve(parsed);
