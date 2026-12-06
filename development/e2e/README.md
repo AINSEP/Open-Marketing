@@ -53,9 +53,11 @@ The CLIs use the Mac's existing sign-ins. The harness makes no credential
 copies and does not use API keys. Codex uses the product's private MCP
 configuration and scratch session store. Claude must launch with strict
 MCP configuration, no Claude in Chrome and fail-closed filesystem limits.
-The current Antigravity print path requires Full CLI access. The fixture
-can verify discovery and the picker, but stops the native process when it
-cannot prove a fixture-only launch without personal MCP.
+The Antigravity print path advertises Full CLI access. For the test only,
+the launcher requires the app's single run-scoped stdio connector, passes
+Antigravity a separate config directory and strict tool settings, and
+uses a macOS process sandbox to deny the personal config and home writes.
+The native Google sign-in remains available to the CLI.
 
 The model browser is restricted to fixture reads. AINSEP's backend does
 not load, app vendor calls go only to fixtures, and nothing connects to

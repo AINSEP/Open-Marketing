@@ -4,6 +4,7 @@ import { access, readdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { openChat } from './chat.mjs';
+import { assertAgyArgs } from './agy-lock.mjs';
 import { assertCliArgs } from './cli-lock.mjs';
 import { assertClaudeArgs } from './claude-lock.mjs';
 import { cliSelection } from './cli-runtimes.mjs';
@@ -53,9 +54,9 @@ export async function configureCli({ ctx, runtime }) {
   assert(detected.available && detected.models.some(({ id }) => id === selected.model),
     selected.id + ' did not advertise the exact model after discovery: ' + (detected.diagnostic ?? detected.modelsSource));
   const effort = detected.models.find(({ id }) => id === selected.model)?.reasoning ?? detected.reasoningOptions;
-  await pickMenu({ page, label: 'Model', choice: selected.modelLabel });
+  await pickMenu({ page, label: 'Model', choice: selected.model });
   if (selected.effort !== 'default' || effort.some(({ id }) => id === 'default'))
-    await pickMenu({ page, label: 'Reasoning', choice: effort.find(({ id }) => id === selected.effort)?.label ?? selected.effort });
+    await pickMenu({ page, label: 'Reasoning', choice: selected.effort });
   await until({ label: 'Studio saving the exact CLI selection made in chat', check: async () => {
     const { settings } = await ctx.api({ path: settingsPath });
     return settings?.mode === 'cli' && settings.runtimeId === selected.id && settings.model === selected.model &&
@@ -74,7 +75,9 @@ async function restrictCliPolicy({ ctx, runtime, settingsPath }) {
 
 async function pickMenu({ page, label, choice }) {
   await page.getByRole('button', { name: new RegExp('^' + label + ':') }).click({ timeout: 8_000 });
-  await page.getByRole('menuitemradio', { name: choice, exact: typeof choice === 'string' }).click({ timeout: 8_000 });
+  const menu = page.getByRole('menu', { name: label, exact: true });
+  await menu.getByRole('menuitemradio').and(menu.locator('[data-agent-element="chat-runtime-' +
+    label.toLowerCase() + '-option-' + choice + '"]')).click({ timeout: 8_000 });
 }
 
 export async function verifyCliLaunches({ ctx, runtime, runs }) {
@@ -89,7 +92,12 @@ export async function verifyCliLaunches({ ctx, runtime, runs }) {
   assert.equal(lock.length, launches.length, 'A CLI launch did not pass the process MCP lock');
   assert(ctx.session.headed && launches.length, 'No visible Chromium or actual launch receipt');
   for (const launch of launches) verifyLaunch({ launch, selected, runtime });
-  assert(turns.length && turns.every(({ model }) => model === selected.model), 'CLI session did not verify the effective model');
+  if (runtime === 'gemini') {
+    assert(lock.every(({ model, mcp }) => model === selected.model && mcp === 'fixture stdio only'),
+      'Antigravity did not use the exact model with the fixture registry');
+  } else {
+    assert(turns.length && turns.every(({ model }) => model === selected.model), 'CLI session did not verify the effective model');
+  }
   if (runtime === 'codex') assert(turns.every(({ effort }) => effort === selected.effort), 'Codex did not verify effective reasoning effort');
   for (const { id } of runs)
     assert(launches.some(({ runId }) => runId === id || runId === id + ':fresh'), 'No verified CLI launch for ' + id);
@@ -99,6 +107,7 @@ function verifyLaunch({ launch, selected, runtime }) {
   assert(launch.runtimeId === selected.id && launch.executable === selected.executable, 'Unexpected runtime launch receipt');
   if (runtime === 'codex') assertCliArgs(launch);
   else if (runtime === 'claude') assertClaudeArgs(launch);
+  else assertAgyArgs(launch);
 }
 
 async function claudeTurns({ lock }) {
