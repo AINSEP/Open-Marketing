@@ -613,6 +613,26 @@ describe('real feature catalog composition', () => {
             expect(await f.services.campaignWorkflow!.createPaused({ context: f.owner, draft: { ...draft, operationId: 'after-halt' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         } finally { await f.close(); }
     });
+    it('completes a sandbox image in the outbox worker and persists one readable Media asset', async () => {
+        const f = await fixture({ decodeWithSharp: true });
+        try {
+            const generationId = 'sandbox-image';
+            const input = { prompt: 'Bicycle tune-up', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
+            expect(await f.call({ name: 'om_creative_generate', operationId: generationId, input })).toMatchObject({ output: { generationId, status: 'pending' } });
+            await f.workers.processOne();
+            expect(f.native.prepare("SELECT state FROM job WHERE operation='creative.generate'").all()).toEqual([{ state: 'succeeded' }]);
+            const media = f.reopenMedia();
+            const list = value({ result: await media.list({ context: f.owner, query: { limit: 10 } }) });
+            expect(list.items).toHaveLength(1);
+            const assetId = list.items[0]!.record.id;
+            const downloaded = value({ result: await media.readImage({ context: f.owner, assetId, maxBytes: 100000 }) });
+            expect(await sharp(Buffer.from(downloaded.bytes)).metadata()).toMatchObject({ format: 'png' });
+            expect(await f.call({ name: 'om_creative_status', input: { generationId } })).toMatchObject({ output: { state: 'succeeded', assetIds: [assetId] } });
+            expect(await f.call({ name: 'om_creative_generate', operationId: generationId, input })).toMatchObject({ status: 'completed' });
+            await f.workers.processOne();
+            expect(value({ result: await media.list({ context: f.owner, query: { limit: 10 } }) }).items.map(({ record }) => record.id)).toEqual([assetId]);
+        } finally { await f.close(); }
+    });
     it('queues zero-cost creative intent without a card, dispatches once and cancels without refund', async () => {
         const f = await fixture();
         try {
