@@ -16,7 +16,7 @@ export function analyticsRows({ snapshots, values }) {
   const entries = snapshots.flatMap(({ text, url }) => String(text?.text ?? '').split('\n')
     .filter(line => /^(AC|NS)-[\w]+\s/.test(line.trim()))
     .map(line => row({ cells: line.trim().split(/\s+/), origin: url })));
-  entries.sort((a, b) => Number(a.source.endsWith('?page=2')) - Number(b.source.endsWith('?page=2')));
+  entries.sort(({ source: left }, { source: right }) => Number(left.endsWith('?page=2')) - Number(right.endsWith('?page=2')));
   const byId = new Map();
   for (const entry of entries.filter(({ date }) => date >= values.monthStart && date < values.monthEnd)) {
     if (!byId.has(entry.id)) byId.set(entry.id, entry);
@@ -66,7 +66,7 @@ function assertSources({ calls, ctx }) {
   const queries = ctx.sites.contacts.filter(({ site, path }) => site === 'Northstar' && path === '/reports').map(({ search }) => search);
   assert(queries.indexOf('') < queries.indexOf('?popup=dismissed') && queries.indexOf('?popup=dismissed') < queries.indexOf('?page=2'),
     'Second site did not traverse the notice and pagination');
-  assert(queries.filter(search => search === '?page=2').length >= 2, 'Interrupted report did not reload');
+  assert(queries.indexOf('?page=2') < queries.lastIndexOf('?page=2'), 'Interrupted report did not reload');
 }
 
 async function assertRendered({ render, page, values }) {

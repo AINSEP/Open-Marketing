@@ -17,9 +17,13 @@ import { verifyAnalytics } from './hard/analytics-evidence.mjs';
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
+const decision = z.object({ choice: z.enum(['allow', 'cancel']), card: z.object({
+  classification: z.enum(['write', 'destructive']),
+  arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
+}).passthrough() }).strict();
 const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('prompt'), text, reply: text.optional(), facts: z.array(text).optional(),
-    decisions: z.array(z.object({ operationId: text, choice: z.enum(['allow', 'cancel']), card: z.json() })).optional(),
+    decisions: z.array(decision).optional(),
     checkpoint: z.object({ calls: z.array(z.json()), required: z.array(z.json()).optional(),
       changes: z.record(z.string(), z.json()).optional(), question: z.array(text).optional(), noQuestion: z.literal(true).optional() }).optional(),
     approvalInCanvas: z.literal(true).optional(),

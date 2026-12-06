@@ -13,7 +13,7 @@ const acme = '{{fixture}}/reports';
 const north = '{{northstar}}/reports';
 const chart = 'assistant_render_ui';
 const notes = 'Northstar had 50 more impressions (250 vs 200). Northstar clicks are incomplete: NS-02 is zero and NS-03 is unavailable. Acme conversions are lead submissions, Northstar conversions are completed purchases, so no conversion delta is valid.';
-const evidence = [{ name: playbook, input: playbookInput }, { name: 'om_browser_state' },
+const evidence = [{ name: 'search_tools' }, { name: playbook, input: playbookInput }, { name: 'om_browser_state' },
   { name: tabs, input: { op: 'list' } }, { name: tabs, input: { op: 'open' } },
   { name: tabs, input: { op: 'navigate' } }, { name: tabs, input: { op: 'switch' } },
   { name: tabs, input: { op: 'history', direction: 'reload' } }, { name: look, input: { op: 'snapshot' } },

@@ -10,8 +10,13 @@ export function monthValues({ now }) {
 
 function table({ dateLabel, definition, rows }) {
   const head = ['Row ID', dateLabel, 'Impressions (count)', 'Clicks (count)', definition].map(label => '<th scope="col">' + label + '</th>').join('');
-  const body = rows.map(row => '<tr>' + row.map(cell => '<td>' + cell + '</td>').join('') + '</tr>').join('');
-  return '<table><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table>';
+  const body = [];
+  for (const row of rows) {
+    const cells = [];
+    for (const cell of row) cells.push('<td>' + cell + '</td>');
+    body.push('<tr>' + cells.join('') + '</tr>');
+  }
+  return '<table><thead><tr>' + head + '</tr></thead><tbody>' + body.join('') + '</tbody></table>';
 }
 
 function report({ site, dates, rows, suffix = '' }) {

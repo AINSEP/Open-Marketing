@@ -145,7 +145,7 @@ export async function ownerHandoff({ ctx, path }) {
   const { tabs } = await ctx.api({ path: '/api/browser/state' });
   const analytics = path === '/reports?page=2';
   const origin = analytics ? ctx.sites.northstar : ctx.sites.origin;
-  const tab = tabs.find(tab => tab.controller === 'user' && tab.origin === origin);
+  const tab = tabs.find(({ controller, origin: siteOrigin }) => controller === 'user' && siteOrigin === origin);
   assert(tab, 'Browser did not hand the fixture tab to the owner');
   ctx.values.handoffTab = tab.tabId;
   await page.getByRole('link', { name: 'Browser', exact: true }).click();
@@ -163,6 +163,7 @@ export async function ownerHandoff({ ctx, path }) {
   } });
 }
 
+/** @param {{ app?: import('playwright-core').ElectronApplication, target: string }} required */
 async function completeFixtureGate({ app, target }) {
   const window = app?.windows().find(win => win.url() === target);
   if (window) await window.getByRole('link', { name: 'Complete fixture handoff' }).click();
