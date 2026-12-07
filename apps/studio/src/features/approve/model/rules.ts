@@ -30,10 +30,11 @@ export function prepareApproval(required: { card: unknown; choice: ApprovalRespo
 
 const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_paused'),
   campaign: neutralCampaignLaunchSchema,
-  calls: z.array(z.unknown()).min(1).max(4), validation: z.array(campaignValidationEvidenceSchema).max(4),
+  review: z.string().max(4096).optional(),
+  calls: z.array(z.unknown()).min(1).max(4).optional(), validation: z.array(campaignValidationEvidenceSchema).max(4).default([]),
   destinationReviews: z.array(z.object({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema,
     ages: z.object({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
-    geography: z.string().min(1).max(1400) }).nullable()).max(4) });
+    geography: z.string().min(1).max(1400) }).nullable()).max(4).default([]) });
 export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly geography?: string; readonly validation?: string }
 /** Display an optional grouped summary without replacing or altering the complete frozen arguments.
  * Invalid/oversized/secret-bearing cards yield no summary and remain subject to readApprovalCard.
@@ -49,9 +50,9 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
   if (!parsed.success) return null;
   const { campaign, calls, validation, destinationReviews } = parsed.data;
   const numbers = new Intl.NumberFormat(locale);
-  return { name: campaign.name, objective: t(campaign.objective), creatives: campaign.ads.map(ad => ad.creativeId).join(', '),
+  return { name: campaign.name, notice: parsed.data.review, objective: t(campaign.objective), creatives: campaign.ads.map(ad => ad.creativeId).join(', '),
     schedule: new Date(campaign.schedule.window.start).toISOString() + ' → ' + new Date(campaign.schedule.window.end).toISOString() + ' · ' + campaign.schedule.timezone,
-    callCount: numbers.format(calls.length), expires: card.value.expiresAt <= 8640000000000000 ? new Date(card.value.expiresAt).toISOString() : String(card.value.expiresAt),
+    callCount: numbers.format(calls?.length ?? campaign.targets.length), expires: card.value.expiresAt <= 8640000000000000 ? new Date(card.value.expiresAt).toISOString() : String(card.value.expiresAt),
     destinations: campaign.targets.map((target, index) => {
       const review = destinationReviews[index];
       return { key: String(index), vendor: target.pluginId, account: target.connectionId + ' / ' + target.accountId,

@@ -28,6 +28,7 @@ export function ApprovalCard(props: ApprovalCardProps & { preview?: Preview; tit
     {props.preview && <PreviewDraft preview={props.preview} />}
     {launch && <section aria-label={t('Grouped campaign launch')}>
       <div className="approval-summary"><div><h3>{launch.name}</h3><p>{t('{objective} · {count} destination sequences', { objective: launch.objective, count: launch.callCount })}</p></div><span className="integration-status">{t('Exact launch review')}</span></div>
+      {!props.preview && launch.notice && <p>{launch.notice}</p>}
       <p>{launch.schedule}</p><p>{t('Creatives: {creatives}', { creatives: launch.creatives })}</p><p>{t('Expires: {date}', { date: launch.expires })}</p>
       <ul className="approval-destinations">{launch.destinations.map(renderDestination)}</ul>
       <p className="muted">{t('The nominal flight estimate multiplies the daily budget by elapsed days rounded up. Activation requires another exact review.')}</p>

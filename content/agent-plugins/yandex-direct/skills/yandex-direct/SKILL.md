@@ -13,7 +13,7 @@ Use OM server tools `vendor_yandex_direct_list_accounts`, `vendor_yandex_direct_
 
 The server may call the declared read-only `report.metrics.v1` (daily metrics) and `campaign.status.v1` capabilities; they are not assistant tools and add no write or spend authority.
 
-Only the server resolves tokens, identity and policy. Direct HTTP and credentials never belong in the agent or chat. Use existing server paste-token connection UI; browser OAuth is unavailable. Use om_campaign_deploy_paused for DRAFT deployment through OM’s campaign workflow, without a card. Do not call the private deployment entry point. Metrica conversions remain deferred. No approval workaround, automatic paging or retry. The existing ONE server policy governs every action.
+Only the server resolves tokens, identity and policy. Direct HTTP and credentials never belong in the agent or chat. Use existing server paste-token connection UI; browser OAuth is unavailable. Use om_campaign_deploy_paused for DRAFT deployment through OM’s campaign workflow, with one owner approval before vendor dispatch. Do not call the private deployment entry point. Metrica conversions remain deferred. No approval workaround, automatic paging or retry. The existing ONE server policy governs every action.
 
 ## Marketing guidance
 

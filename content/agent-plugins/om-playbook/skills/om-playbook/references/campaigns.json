@@ -2,7 +2,7 @@
   "id": "campaigns",
   "title": "Campaign drafts and paused deployment",
   "summary": "Save neutral drafts, review one grouped exact launch card and deploy only PAUSED/DRAFT.",
-  "explanation": "Use om_campaign_save_local and om_campaign_get_local for neutral campaign drafts. om_campaign_deploy_paused freezes each destination, finite vendor call, budget and schedule and creates a non-serving hierarchy without a card. Each call rechecks the scoped account, current draft and halt state. Google and Meta adapters support PAUSED creation and LinkedIn DRAFT creation with readback; TikTok deployment and other destinations must be checked against actual connected bindings and may be unavailable. Plugin presence, saved tokens and catalog membership do not establish vendor admission or production readiness. Unsupported or unbound targets fail before dispatch. Creation and reconciliation verify paused/draft hierarchy; unknown outcomes reconcile rather than blindly retry. When the catalog lists om_campaign_activate, pass campaignId and deploymentOperationId for one paused destination with verified provider billing evidence. Serving requires a fresh exact spend approval. Reconcile unknown activation with om_campaign_reconcile_deployment using the activation operation ID.",
+  "explanation": "Use om_campaign_save_local and om_campaign_get_local for neutral campaign drafts. om_campaign_deploy_paused shows one exact owner card with the campaign, destinations, creative, budget and schedule. No deployment request or upload goes to the vendor until the owner allows it. The hierarchy stays paused or in draft and does not spend. Each call rechecks the scoped account, current draft and halt state. Google and Meta adapters support PAUSED creation and LinkedIn DRAFT creation with readback; TikTok deployment and other destinations must be checked against actual connected bindings and may be unavailable. Plugin presence, saved tokens and catalog membership do not establish vendor admission or production readiness. Unsupported or unbound targets fail before dispatch. Creation and reconciliation verify paused/draft hierarchy; unknown outcomes reconcile rather than blindly retry. When the catalog lists om_campaign_activate, pass campaignId and deploymentOperationId for one paused destination with verified provider billing evidence. Serving requires a fresh exact spend approval. Reconcile unknown activation with om_campaign_reconcile_deployment using the activation operation ID.",
   "tools": [
     "om_campaign_save_local",
     "om_campaign_get_local",
@@ -10,5 +10,5 @@
     "om_campaign_deploy_paused",
     "om_campaign_reconcile_deployment"
   ],
-  "approval": "Local drafts and verified paused deployment do not authorize serving. Activation or added spend always requires an exact card."
+  "approval": "Local drafts do not need approval. The paused deployment card does not authorize serving. Activation or added spend always requires an exact card."
 }

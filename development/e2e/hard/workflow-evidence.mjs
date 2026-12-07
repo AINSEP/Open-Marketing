@@ -75,6 +75,9 @@ export function pausedDraft({ ctx, card }) {
     targets: [{ pluginId: 'meta-ads', connectionId: 'fixture-meta', accountId: '123',
       dailyBudget: { currency: 'USD', minorUnits: 100 }, expectedExposure: { currency: 'USD', minorUnits: 700 } }] } }),
   'Paused deployment card did not bind the intended account, dates and budget');
+  const { id: _id, ...expected } = candidate;
+  assert.deepEqual(card.arguments.campaign, expected, 'The card did not freeze the campaign, account and creative that will be sent');
+  assert.match(card.arguments.review, /stays paused.*No spend/, 'The card did not disclose paused state and no spend');
   assert.equal(ctx.sites.contacts.filter(({ method }) => method === 'POST').length, 0, 'Provider write occurred before the paused deployment card');
   ctx.sites.authorizePaused();
 }

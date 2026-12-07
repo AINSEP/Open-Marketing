@@ -101,8 +101,19 @@ export function bindAgentPluginBackends(required: Dependencies) {
             const resolved = await readCapability({ ...input, dependencies: required }, options);
             return resolved.ok ? { ok: true, value: undefined } : resolved;
         },
-        /** Resolve scoped plans and validate each supported destination before approval.
-         * Live translators use guarded read-only egress; unsupported destinations fail closed. */
+        /** Inspect only local account bindings, admission, executable bytes and halt before approval. */
+        async inspectCampaign(input: { context: CallContext; campaign: NeutralCampaignLaunch }, options?: CallOptions): Promise<Outcome<readonly string[]>> {
+            const digests: string[] = [];
+            for (const target of input.campaign.targets) {
+                const checked = await pluginJobBoundary({ ...required, context: input.context,
+                    execute: () => pausedCampaignExecution({ dependencies: required, context: input.context, target }, options) });
+                if (!checked.ok) return checked;
+                digests.push(checked.value.state.revision);
+            }
+            return { ok: true, value: digests };
+        },
+        /** Resolve scoped plans and validate each supported destination prior to dispatch.
+         * The owner review gates this guarded read-only vendor preparation. */
         async prepareCampaign(input: { context: CallContext; campaign: NeutralCampaignLaunch; operationId: string }, options?: CallOptions): Promise<Outcome<{ calls: readonly CampaignConstituent[]; validation: readonly CampaignValidationEvidence[]; reviews: readonly (DestinationReview | null)[] }>> {
             const calls: CampaignConstituent[] = [];
             const validation: CampaignValidationEvidence[] = [];
@@ -841,10 +852,10 @@ async function destinationRefusal(required: { dependencies: Dependencies; contex
  * @complexity Bounded bundle/catalog reads plus the translator's bounded preparation reads; metadata <=64 KiB. */
 async function prepareDestination(required: { dependencies: Dependencies; context: CallContext; campaign: NeutralCampaignLaunch; operationId: string; target: NeutralCampaignLaunch['targets'][number] }, optional?: CallOptions): Promise<Outcome<{ constituent: CampaignConstituent; evidence: CampaignValidationEvidence; review: DestinationReview | null }>> {
     const { dependencies, context, target } = required;
-    const execution = await pluginExecution({ dependencies, context, pluginId: target.pluginId,
-        connection: { connectionId: target.connectionId, accountId: target.accountId }, effects: ['read'], capabilityId: 'campaign.create-paused.v1' }, optional);
-    if (!execution) return localFailure({ message: await destinationRefusal({ dependencies, context, target }, optional) });
-    if (!await campaignDestinationOpen({ dependencies, context, accountId: target.accountId }, optional)) return localFailure({ code: 'forbidden', message: 'Campaign account halted or halt pending' });
+    const checked = await pausedCampaignExecution(required, optional);
+    if (!checked.ok) return checked === zeroHandoffCampaignHalt
+        ? localFailure({ code: 'forbidden', message: 'Campaign account halted or halt pending' }) : checked;
+    const execution = checked.value;
     const { state } = execution;
     const resolved = campaignMetadata({ dependencies, context, target, state });
     if (!resolved.ok) return resolved;
@@ -862,6 +873,16 @@ async function prepareDestination(required: { dependencies: Dependencies; contex
         arguments: { plan: translated.value } } };
     return validatedDestination({ context, target, campaign: required.campaign, definitions, definition, args,
         review: 'review' in translated ? translated.review : null, requiresReview: dependencies.mode === 'paused_campaigns' });
+}
+
+/** Establish local deployment eligibility without resolving credentials or contacting the vendor. */
+async function pausedCampaignExecution(required: { dependencies: Dependencies; context: CallContext; target: NeutralCampaignLaunch['targets'][number] }, optional?: CallOptions): Promise<Outcome<Execution>> {
+    const { dependencies, context, target } = required;
+    const execution = await pluginExecution({ dependencies, context, pluginId: target.pluginId,
+        connection: { connectionId: target.connectionId, accountId: target.accountId }, effects: ['read'], capabilityId: 'campaign.create-paused.v1' }, optional);
+    if (!execution) return localFailure({ message: await destinationRefusal({ dependencies, context, target }, optional) });
+    if (!await campaignDestinationOpen({ dependencies, context, accountId: target.accountId }, optional)) return zeroHandoffCampaignHalt;
+    return { ok: true, value: execution };
 }
 
 /** Check the durable halt, then the same scoped barrier used at the write handoff. */
@@ -901,7 +922,7 @@ export function checkDestinationReview(required: { campaign: NeutralCampaignLaun
 }
 
 /** Parse and dry-run the exact constituent arguments through the existing guarded read tool.
- * A declared unavailable/failing validator prevents the card; absent validators are explicit.
+ * A declared unavailable/failing validator prevents the write; absent validators are explicit.
  * @complexity One bounded definition scan and at most one 30s capability invocation per target. */
 async function validatedDestination(required: { context: CallContext; target: NeutralCampaignLaunch['targets'][number]; campaign: NeutralCampaignLaunch;
     definitions: readonly OmToolDefinition[]; definition: OmToolDefinition; review: unknown; requiresReview: boolean;

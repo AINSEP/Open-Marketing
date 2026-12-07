@@ -72,6 +72,10 @@ async function fixture(required: { campaign?: NeutralCampaignLaunch } = {}) {
     const safety = createSafetyService({ repo: safetyRepo, confirmations, clock, ids, policy: createMemorySpendPolicy({}), accountLocks: createMemoryAccountDispatchLock({ ids }), platformLimits: createMemoryPlatformLimitEvidence({}), audit: createMemorySafetyAudit({}),
         effects: { async resolve({ request }) { const matched = calls.find(call => digest({ value: call }) === digest({ value: request })); return matched ? { ok: true, value: matched.envelope } : { ok: false, error: { code: 'forbidden', message: 'Not a verified fixture', retryable: false } }; }, async verifyGenerationQuote() { throw new Error('No generation'); }, async verifyHaltStop() { throw new Error('No halt stop'); } } });
     const ports = { unit: database.unit, repo, clock, ids, observer,
+        async inspect(): Promise<Outcome<readonly string[]>> {
+            if (unavailable) return { ok: false, error: { code: 'unavailable', message: 'Plugin unadmitted: fixture', retryable: false } };
+            return { ok: true, value: children.map(child => changedRevision ? 'c'.repeat(64) : child.revision) };
+        },
         async execute(input: Parameters<Parameters<typeof bindPausedCampaignDeployment>[0]['execute']>[0]) { const args = input.call.arguments as { tool: string; input: Record<string, unknown> }; const halt = await safetyRepo.snapshot({ context: input.context, accountId: input.call.envelope.accountId! }); if (halt.ok && halt.value.halted) return zeroHandoffCampaignHalt; return children.find(child => child.name === args.tool)!.invoke({ ...input, input: args.input }); },
         async prepare(): Promise<Outcome<{ calls: readonly CampaignConstituent[]; validation: readonly CampaignValidationEvidence[] }>> { return unavailable ? { ok: false, error: { code: 'unavailable', message: 'Plugin unadmitted: fixture', retryable: false } } : { ok: true, value: structuredClone({ calls, validation }) }; },
         async definitions(): Promise<Outcome<readonly OmToolDefinition[]>> { return { ok: true, value: children.map(child => changedRevision ? { ...child, revision: 'c'.repeat(64) } : child) }; },
@@ -81,8 +85,17 @@ async function fixture(required: { campaign?: NeutralCampaignLaunch } = {}) {
     const toolPorts = { definitions: async () => ({ ok: true as const, value: [definition] }), confirmations, clock, observer, store, authorize: () => ({ ok: true as const, value: undefined }) };
     const tools = createOmTools(toolPorts);
     const call: ToolCall = { name: definition.name, operationId: 'launch', input: { campaignId: saved.campaignId } };
-    async function dispatch() {
-        return tools.dispatch({ context, call });
+    async function dispatch(input: { beforeAllow?(): void } = {}) {
+        const result = value({ result: await tools.dispatch({ context, call }) });
+        expect(result).toMatchObject({ status: 'pending', cardId: expect.any(String) });
+        const card = value({ result: await tools.card({ context, operationId: call.operationId }) })!;
+        input.beforeAllow?.();
+        const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+        value({ result: await tools.answer({ context, approver, response: {
+            cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+        } }) });
+        await expect.poll(async () => value({ result: await tools.operation({ context, operationId: call.operationId }) }).status).not.toBe('pending');
+        return value({ result: await tools.operation({ context, operationId: call.operationId }) });
     }
     return { native, tools, toolPorts, definition, ports, safety, safetyRepo, confirmations, calls, validation, sends, campaign, saved, call, dispatch,
         setAfterFirst(input: { callback: () => Promise<void> }) { afterFirst = input.callback; },
@@ -228,7 +241,10 @@ it('one exact card reviews every destination and executes only non-serving const
         expect(intent.envelope.argumentsDigest).toBe(digest({ value: intent.arguments }));
         expect(intent.arguments.budgetSemantics).toContain('rounded-up elapsed days');
         expect(f.sends).toEqual([]);
-        await f.dispatch();
+        await f.dispatch({ beforeAllow() {
+            expect(f.sends).toEqual([]);
+            expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+        } });
         expect(value({ result: await f.tools.card({ context, operationId: 'launch' }) })).toBeNull();
         expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'completed', output: { status: 'submitted', operationId: 'launch' } });
         expect(f.sends).toEqual(['1', '2', '3']);
@@ -303,7 +319,7 @@ it('rejects changed plans, extra calls and cross-scope authority before enqueue'
             const original = value({ result: await prepare() });
             return { ok: true, value: { ...original, calls: [...original.calls, original.calls[0]] } };
         };
-        expect(await f.dispatch()).toMatchObject({ ok: false });
+        expect(await f.dispatch()).toMatchObject({ status: 'unknown', error: { code: 'invalid_input' } });
         expect(await f.definition.invoke({ context: { ...context, scope: { ...context.scope, workspaceId: 'other' } }, input: f.call.input, operationId: f.call.operationId })).toMatchObject({ ok: false });
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]); expect(f.sends).toEqual([]);
     } finally { await f.close(); }
@@ -319,11 +335,22 @@ it('requires complete exact hierarchy evidence and does not turn acknowledgement
     } finally { await f.close(); }
 });
 
-it('preparation failure prevents the entire card and enqueue', async () => {
+it('rejects an executable changed after review before vendor preparation', async () => {
+    const f = await fixture();
+    f.ports.prepare = async () => { throw new Error('A changed executable must not prepare'); };
+    try {
+        const operation = await f.dispatch({ beforeAllow: () => f.changeRevision() });
+        expect(operation).toMatchObject({ status: 'unknown', error: { code: 'conflict', message: expect.stringContaining('Request fresh approval') } });
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+        expect(f.sends).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('local destination refusal prevents the entire card and enqueue', async () => {
     const f = await fixture();
     try {
         f.setUnavailable();
-        expect(await f.tools.dispatch({ context, call: f.call })).toEqual({ ok: false, error: { code: 'unavailable', message: 'operationId: launch; Plugin unadmitted: fixture', retryable: false } });
+        expect(await f.tools.dispatch({ context, call: f.call })).toEqual({ ok: false, error: { code: 'unavailable', message: 'Plugin unadmitted: fixture', retryable: false } });
         expect(value({ result: await f.confirmations.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]); expect(f.sends).toEqual([]);
     } finally { await f.close(); }
@@ -364,7 +391,7 @@ it('denies invalid grouped authority and direct root dispatch without creating a
 it('restart recovery replays the completed operation without running callbacks', async () => {
     const f = await fixture();
     try {
-        value({ result: await f.tools.dispatch({ context, call: f.call }) });
+        await f.dispatch();
         const restored = createOmTools(f.toolPorts);
         try {
             value({ result: await restored.restore({ context }) });

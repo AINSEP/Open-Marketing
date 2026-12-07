@@ -427,7 +427,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
 }> {
     const campaignDeployment = bindPausedCampaignDeployment({ unit: f.database.unit, repo: f.services.campaigns,
         clock: f.clock, ids: f.ids, observer: f.observer,
-        prepare: unavailable, definitions: unavailable, execute: unavailable, read: unavailable });
+        inspect: unavailable, prepare: unavailable, definitions: unavailable, execute: unavailable, read: unavailable });
     const driver = createMemoryBrowserDriver({ pages: {} });
     const browser = { service: {} as never, capabilities: async () => ({ ok: true as const, value: driver.capabilities({}) }) };
     const reporting = { results: unavailable, enqueue: unavailable };

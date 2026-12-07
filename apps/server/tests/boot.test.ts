@@ -499,7 +499,10 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         const booted = await f.start({ io: { agentPlugins: { ...f.io.agentPlugins!, fetch: vendor,
             async loadModule() { return {
                 campaignDeploymentPlanSchema: z.strictObject({ label: z.literal(plan.label), mediaId: z.literal(plan.mediaId) }),
-                translateCampaign: () => ({ ok: true, value: plan, review }),
+                async translateCampaign(input: { dependencies: CampaignDeploymentRequired['dependencies'] }) {
+                    await input.dependencies.fetch('https://fixture.invalid/readiness', { method: 'GET' });
+                    return { ok: true, value: plan, review };
+                },
                 async deployCampaignPaused(input: CampaignDeploymentRequired) {
                     for (const step of ['media', 'campaign', 'ad-set', 'ad'])
                         await input.dependencies.fetch('https://fixture.invalid/' + step, { method: 'POST' });
@@ -551,10 +554,11 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         const cardUrl = origin + '/api/safety/approvals/' + cardId;
         const { value: card } = await (await fetch(cardUrl, { headers })).json();
         expect(card).toMatchObject({ cardId, operationId, classification: 'write', arguments: {
-            tool: 'om_campaign_deploy_paused', campaign: { name: 'Fixture campaign',
-                targets: [{ accountId: '123', connectionId: 'fixture-connection' }], ads: [{ creativeId: plan.mediaId }] },
-            destinationReviews: [{ state: 'paused' }],
-            calls: [{ arguments: { input: { arguments: { plan } } }, envelope: { moneyExposure: null } }],
+            tool: 'om_campaign_deploy_paused',
+            review: expect.stringMatching(/media upload.*stays paused.*No spend/),
+            campaign: { name: 'Fixture campaign',
+                targets: [{ accountId: '123', connectionId: 'fixture-connection' }], ads: [{ creativeId: plan.mediaId }],
+                creativeDigest: 'a'.repeat(64) },
         } });
         expect([...card.allowedChoices].sort()).toEqual(['allow', 'cancel']);
         expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual([{ card_id: cardId }]);
@@ -566,7 +570,7 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         await expect.poll(async () => (await fetch(origin + '/api/tools/operations/' + operationId, { headers })).json())
             .toMatchObject({ ok: true, value: expected });
         expect(vendor.mock.calls.map(([url]) => new URL(String(url)).pathname))
-            .toEqual(choice === 'allow' ? ['/media', '/campaign', '/ad-set', '/ad'] : []);
+            .toEqual(choice === 'allow' ? ['/readiness', '/media', '/campaign', '/ad-set', '/ad'] : []);
     } finally { await f.close(); }
 });
 

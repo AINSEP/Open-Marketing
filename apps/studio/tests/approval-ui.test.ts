@@ -77,6 +77,20 @@ it.each(['traffic', 'leads', 'sales'])('shows %s validation on one grouped exact
   expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
   expect(screen.getByRole<HTMLFieldSetElement>('group', { name: 'Approval choices' }).disabled).toBe(false);
 });
+it('shows the exact paused intent without vendor calls or validation in the existing card', () => {
+  const { runtime } = testRuntime();
+  const sample = groupedCard({ runtime });
+  const card: ConfirmationCard = { ...sample, classification: 'write', allowedChoices: ['allow', 'cancel'],
+    arguments: { tool: sample.arguments.tool, campaign: sample.arguments.campaign,
+      review: 'This campaign stays paused or in draft. No spend.' } };
+  render(createElement(ApprovalCard, { card, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getByText('Autumn traffic')).toBeDefined();
+  expect(screen.getByText('google-one / account-us')).toBeDefined();
+  expect(screen.getByText('Creatives: creative-one')).toBeDefined();
+  expect(screen.getByText('This campaign stays paused or in draft. No spend.')).toBeDefined();
+  expect(screen.queryByText(/Vendor validated/)).toBeNull();
+  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Allow', 'Cancel']);
+});
 it('rejects oversized or secret-bearing grouped arguments intact', () => {
   const { runtime } = testRuntime(); const card = groupedCard({ runtime });
   for (const argumentsValue of [{ ...card.arguments, extra: 'x'.repeat(131072) }, { ...card.arguments, clientSecret: 'private-fixture' }]) {

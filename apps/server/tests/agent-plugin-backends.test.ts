@@ -770,11 +770,19 @@ async function deploymentFixture(required: Parameters<typeof socialVendor>[0] = 
     const binding = bindAgentPluginBackends({ ...f.ports, confirmations, safety });
     const repo = createMemoryCampaignRepo({}); const draft = value({ result: await repo.saveNeutral({ context, campaign }) });
     const definition = bindPausedCampaignDeployment({ unit: f.unit, repo, clock, ids: f.ids, observer,
-        prepare: binding.prepareCampaign, definitions: binding.definitions, execute: binding.executeCampaign, read: binding.readCampaign });
+        inspect: binding.inspectCampaign, prepare: binding.prepareCampaign, definitions: binding.definitions, execute: binding.executeCampaign, read: binding.readCampaign });
     const tools = createOmTools({ clock, observer, confirmations, definitions: async () => ({ ok: true, value: [definition, ...value({ result: await binding.definitions({ context }) })] }), authorize: () => ({ ok: true, value: undefined }) });
     async function dispatchPaused() {
-        await tools.dispatch({ context, call: { name: definition.name, operationId: 'social-launch', input: { campaignId: draft.campaignId } } });
-        expect(value({ result: await tools.card({ context, operationId: 'social-launch' }) })).toBeNull();
+        const operationId = 'social-launch';
+        const before = f.calls.length;
+        const pending = value({ result: await tools.dispatch({ context, call: { name: definition.name, operationId, input: { campaignId: draft.campaignId } } }) });
+        expect(pending).toMatchObject({ status: 'pending', cardId: expect.any(String) });
+        expect(f.calls).toHaveLength(before);
+        const card = value({ result: await tools.card({ context, operationId }) })!;
+        const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+        value({ result: await tools.answer({ context, approver,
+            response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+        await expect.poll(async () => value({ result: await tools.operation({ context, operationId }) }).status).not.toBe('pending');
     }
     return { ...f, binding, tools, safety, confirmations, dispatchPaused, vendor, repo, draftId: draft.campaignId, async closeAll() { await tools.dispose({}); f.close(); } };
 }
