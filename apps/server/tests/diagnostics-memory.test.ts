@@ -4,14 +4,14 @@ import { createMemoryMonitor } from '../src/diagnostics-memory.js';
 
 const MB = 1_000_000;
 type Row = { pid: number; ppid: number; name: string; rssBytes: number; cpuSeconds: number };
-const proc = ([pid, ppid, name, rssBytes, cpuSeconds = 0]: [number, number, string, number, number?]): Row => ({ pid, ppid, name, rssBytes, cpuSeconds });
+const proc = ({ pid, ppid, name, rssBytes, cpuSeconds = 0 }: { pid: number; ppid: number; name: string; rssBytes: number; cpuSeconds?: number }): Row => ({ pid, ppid, name, rssBytes, cpuSeconds });
 
 /** Electron main 10 with renderer and GPU; server 20 under it; agent 30 with one CLI child; 99 belongs to somebody else. */
 function fleet(overrides: { serverRss?: number; cpu?: number } = {}): Row[] {
   const cpu = overrides.cpu ?? 0;
-  return [proc([10, 1, 'Electron', 300 * MB, cpu]), proc([11, 10, 'Electron Helper (Renderer)', 200 * MB]), proc([12, 10, 'Electron Helper (GPU)', 100 * MB]),
-    proc([20, 10, 'node', overrides.serverRss ?? 150 * MB, cpu]), proc([30, 20, 'node', 80 * MB]), proc([31, 30, 'codex', 120 * MB]),
-    proc([40, 20, 'ps', 1 * MB]), proc([99, 1, 'Slack', 900 * MB])];
+  return [proc({ pid: 10, ppid: 1, name: 'Electron', rssBytes: 300 * MB, cpuSeconds: cpu }), proc({ pid: 11, ppid: 10, name: 'Electron Helper (Renderer)', rssBytes: 200 * MB }), proc({ pid: 12, ppid: 10, name: 'Electron Helper (GPU)', rssBytes: 100 * MB }),
+    proc({ pid: 20, ppid: 10, name: 'node', rssBytes: overrides.serverRss ?? 150 * MB, cpuSeconds: cpu }), proc({ pid: 30, ppid: 20, name: 'node', rssBytes: 80 * MB }), proc({ pid: 31, ppid: 30, name: 'codex', rssBytes: 120 * MB }),
+    proc({ pid: 40, ppid: 20, name: 'ps', rssBytes: 1 * MB }), proc({ pid: 99, ppid: 1, name: 'Slack', rssBytes: 900 * MB })];
 }
 
 function monitor(required: { rows: () => Row[]; clock: { at: number }; agentPid?: number | null; fail?: boolean }) {
