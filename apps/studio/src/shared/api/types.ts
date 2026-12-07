@@ -73,6 +73,8 @@ export interface StudioApiPort {
   browserBackend?(required: { pluginId: string; signal?: AbortSignal }): Promise<Outcome<BrowserBackendForm>>;
   browserCommand?(required: { command: BrowserCommand; signal?: AbortSignal }): Promise<Outcome<null>>;
   recentEvents?(required: { signal?: AbortSignal }): Promise<Outcome<{ items: CaptureEvent[] }>>;
+  /** OM's own memory and CPU; absent when the connected server cannot report it. */
+  memory?(required: { panelOpen: boolean; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').MemorySnapshot>>;
   tool?(required: { call: ToolCall; signal?: AbortSignal; trace?: StudioTrace; runId?: string; frontendSessionId?: string; watchToken?: string }): Promise<Outcome<ToolResult>>;
   operation?(required: { operationId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<import("@open-marketing/contracts").ToolOperation>>;
   approvalCard?(required: { cardId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConfirmationCard>>;

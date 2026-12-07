@@ -112,6 +112,15 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .nav-link[data-soon]:hover,.nav-link[data-soon][aria-current=page] { opacity:.8 }
 .nav-soon { margin-inline-start:auto; padding:0 6px; border:1px solid currentColor; border-radius:var(--jini-radius-pill); font-size:10px; font-weight:600; line-height:16px; text-transform:uppercase; letter-spacing:.04em }
 .sidebar-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:auto; padding-top:12px; border-top:var(--jini-border-width) solid var(--jini-rail-border); font-size:11px; color:var(--jini-rail-muted) }
+.memory-chip { align-self:flex-start; margin:8px 0 0; padding:2px 8px; border:var(--jini-border-width) solid var(--jini-rail-border); border-radius:999px; background:transparent; color:var(--jini-rail-muted, inherit); font:inherit; font-size:11px; cursor:pointer }
+.memory-chip[data-warning=true] { border-color:var(--jini-warning); color:var(--jini-warning) }
+.memory-dialog { position:relative; width:min(640px,92vw); max-height:80vh; overflow:auto }
+.memory-dialog-note { margin:0 0 12px; font-size:12px; opacity:.75 }
+.memory-dialog-close { position:absolute; top:8px; right:8px; border:0; background:transparent; color:inherit; cursor:pointer }
+.memory-dialog .jini-resources-table { width:100%; border-collapse:collapse; font-size:12px }
+.memory-dialog .jini-resources-table th, .memory-dialog .jini-resources-table td { padding:4px 8px; text-align:left }
+.memory-dialog .jini-resources-table__num { text-align:right }
+.visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0 }
 .connection { display:flex; align-items:center; gap:6px; min-width:0 }
 .status-dot { width:6px; height:6px; flex-shrink:0; border-radius:var(--jini-radius-circle); background:var(--jini-success) }
 .connection[data-state=loading] .status-dot { background:var(--jini-warning) }
@@ -483,7 +492,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
   .shell[data-rail=true] { grid-template-columns:var(--jini-sidebar-rail-width) minmax(0,1fr) var(--jini-dock-width,0px) }
   [data-rail=true] .sidebar-inner { padding-inline:12px }
   [data-rail=true] .brand { justify-content:center }
-  [data-rail=true] .brand-label,[data-rail=true] .workspace-label,[data-rail=true] .group-toggle,[data-rail=true] .nav-label,[data-rail=true] .nav-soon,[data-rail=true] .connection { display:none }
+  [data-rail=true] .brand-label,[data-rail=true] .workspace-label,[data-rail=true] .group-toggle,[data-rail=true] .nav-label,[data-rail=true] .nav-soon,[data-rail=true] .connection,[data-rail=true] .memory-chip { display:none }
   [data-rail=true] .nav-group { margin-top:12px }
   [data-rail=true] .nav-link { justify-content:center; padding-inline:10px }
   [data-rail=true] .nav-links[hidden] { display:flex }

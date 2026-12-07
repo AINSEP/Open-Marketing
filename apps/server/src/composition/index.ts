@@ -69,6 +69,8 @@ import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from './subject-lane.js';
 import { bindPrivacy } from './privacy.js';
 import { bindAgentPluginHaltJobs, createFormWorkers } from './workers.js';
+import { listProcessUsage, sampleProcessPrivateMemory } from '@jini-ai/platform/process';
+import { createMemoryMonitor } from '../diagnostics-memory.js';
 import { createLocalAgent, createNodeAgentEffects, type AgentEffects } from './agent.js';
 import { createFrontendSessions, type FrontendSessions } from '../inbound/frontend.js';
 import { join } from 'node:path';
@@ -352,6 +354,9 @@ export async function bootServer(required: {
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),
             recentEvents: resources.recentEvents = createRecentEvents({}),
+            memory: createMemoryMonitor({ ports: { appPid: desktopPid({ env: required.env }), serverPid: process.pid, agentPid: () => resources.agent?.pid({}) ?? null,
+                platform: process.platform, now: () => Date.now(),
+                listUsage: () => listProcessUsage({}), samplePrivateMemory: input => sampleProcessPrivateMemory({ pids: input.pids, platform: process.platform }) } }),
             campaigns: createSqlCampaignRepo({ db: campaignDb }, { observer: required.observer }),
             campaignDeployments: bindAgentPluginJobs({ ...required, unit: database.unit }).campaignDeployments,
             safety: createSqlSafetyRepo({ db: safetyDb, clock: required.clock, ids: required.ids, ownerTimezone: config.value.timezone, observer: required.observer }),
@@ -834,4 +839,10 @@ async function bootExtraDefinitions(required: { sources: readonly ({ definitions
 async function enableConnectedPlugin(required: { context: CallContext; pluginId: string; addons?: NonNullable<ReturnType<typeof bindBootAddons>>['addons'] }): Promise<Outcome<unknown>> {
     if (!required.addons) return localFailure({ message: 'Add-ons unavailable' });
     return required.addons.setEnabled({ context: required.context, request: { kind: 'agent-plugin', id: required.pluginId, enabled: true } });
+}
+
+/** The Electron main pid the desktop host passes to the server it spawns; absent in web mode. */
+function desktopPid({ env }: { env: Readonly<Record<string, string | undefined>> }): number | null {
+    const pid = Number(env.OM_DESKTOP_PID);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
 }

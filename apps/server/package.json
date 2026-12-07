@@ -26,6 +26,7 @@
     "@jini-ai/cms": "0.7.7",
     "@jini-ai/core": "0.7.7",
     "@jini-ai/db": "0.7.7",
+    "@jini-ai/desktop-host": "0.7.7",
     "@jini-ai/diagnostics": "0.7.7",
     "@jini-ai/http-kit": "0.7.7",
     "@jini-ai/mcp": "0.7.7",

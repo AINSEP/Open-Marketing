@@ -11,6 +11,7 @@
     "om_workspace_language_get",
     "om_workspace_language_set",
     "om_dev_events_list",
+    "om_diagnostics_memory_get",
     "page.navigate",
     "page.find_elements",
     "page.select_option",

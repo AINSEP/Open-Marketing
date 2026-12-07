@@ -9,7 +9,7 @@ import type { Integrations } from '../integrations.js';
 import { z } from 'zod';
 import { guardUserText, redactUserText } from '@jini-ai/chat';
 import type { createRecentEvents } from '../recent-events.js';
-import { captureEventSchema, recentEventsSchema, redactKeepingSafeIds, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from '@open-marketing/contracts';
+import { captureEventSchema, memorySnapshotSchema, recentEventsSchema, redactKeepingSafeIds, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from '@open-marketing/contracts';
 import type { UiFrontendPort } from '../ui-tools.js';
 import type { FrontendSessions } from './frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
@@ -41,6 +41,8 @@ export interface OwnerServices {
     readonly approver?: ApproverRef;
     /** Local write mode, shown to the owner; the plugin backend enforces it separately. */
     recentEvents?: ReturnType<typeof createRecentEvents>;
+    /** OM's own memory and CPU; read-only. */
+    memory?: { get(input: { panelOpen: boolean }): Promise<import('@open-marketing/contracts').MemorySnapshot> };
     ui?: { runtime: { clock: ClockPort; ids: IdPort }; frontend?: UiFrontendPort; sessions?: FrontendSessions };
     readonly campaigns: CampaignRepoPort;
     campaignDeployments?: (required: { context: CallContext; drafts: readonly { campaignId: string; draftOperationId: string }[] }, optional?: CallOptions) => Promise<Outcome<CampaignDeploymentSummary[]>>;
@@ -345,6 +347,8 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'POST /api/dev/events': return captureEvent(required);
         case 'GET /api/dev/events': return respond({ outcome: required.services.recentEvents
             ? { ok: true, value: required.services.recentEvents.recent({}) } : localFailure({ message: 'Local events unavailable' }), schema: recentEventsSchema });
+        case 'GET /api/diagnostics/memory': return respond({ outcome: required.services.memory
+            ? { ok: true, value: await required.services.memory.get({ panelOpen: required.request.query?.panel === 'open' }) } : localFailure({ message: 'Memory view unavailable' }), schema: memorySnapshotSchema });
         case 'GET /api/status': return respond({ outcome: { ok: true, value: { ready: true, mode: 'local' as const } }, schema: routes.status.schema });
         case 'GET /api/studio/snapshot': return respond({ outcome: await readStudioSnapshot(required), schema: routes.snapshot.schema });
         case 'GET /api/campaigns': return campaigns(required);

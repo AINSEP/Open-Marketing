@@ -203,7 +203,7 @@ export function createServerSupervisor(required: ServerEffects & { nodeExecutabl
 
  async function startNow(): Promise<Outcome<ServerReady>> {
   try {
-   const child = required.spawn({ nodeExecutable: required.nodeExecutable, serverEntry: required.serverEntry, env: { OM_MODE: "local-sandbox", OM_STATE_ROOT: required.stateRoot, OM_HOST: "127.0.0.1", OM_PORT: "0" } });
+   const child = required.spawn({ nodeExecutable: required.nodeExecutable, serverEntry: required.serverEntry, env: { OM_MODE: "local-sandbox", OM_DESKTOP_PID: String(process.pid), OM_STATE_ROOT: required.stateRoot, OM_HOST: "127.0.0.1", OM_PORT: "0" } });
    owned = { child, watch: watchChild({ child, effects: required, bootTimeoutMs: options.bootTimeoutMs ?? 60_000 }) };
   } catch {
    return failure({ message: "Unable to spawn the configured OM server" });

@@ -31,6 +31,7 @@ const tools = {
     'GET /api/workspace/language': ['om_workspace_language_get', {}],
     'POST /api/workspace/language': ['om_workspace_language_set', { locale: 'en' }],
     'GET /api/dev/events': ['om_dev_events_list', {}],
+    'GET /api/diagnostics/memory': ['om_diagnostics_memory_get', {}],
     'GET /api/media': ['om_media_list', {}],
     'POST /api/media/:id/details': ['om_media_update_details', { assetId: 'fixture', details: { title: 'Fixture', alt: '', caption: '', credit: '' } }],
     'POST /api/media/:id/trash': ['om_media_trash', { assetId: 'fixture' }],

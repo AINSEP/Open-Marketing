@@ -406,6 +406,8 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         },
     };
     return { owner, grants, callbacks,
+        /** The running agent's OS pid, or null before start and after stop. */
+        pid(_input: Record<string, never>): number | null { return stopping ? null : child?.pid ?? null; },
         inventory(input: { refresh?: boolean }) {
             return client ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable', retryable: true }));
         },

@@ -1,4 +1,4 @@
-import { workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
+import { memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
 import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
@@ -201,6 +201,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         },
         recentEvents: input => request({ dependencies: required, origin, path: '/api/dev/events', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: recentEventsSchema, input: value.input }) }),
+        memory: input => request({ dependencies: required, origin, path: memoryPath + (input.panelOpen ? '?panel=open' : ''), method: 'GET', signal: input.signal,
+            parse: value => parseBoundary({ schema: memorySnapshotSchema, input: value.input }) }),
         async tool(input) {
             const call = parseBoundary({ schema: toolCallSchema, input: input.call });
             if (!call.ok) return call;

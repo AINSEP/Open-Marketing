@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { chartProviderCursorSchema, chartProviderPageSchema, idSchema, pageQuerySchema, parseBoundary, recentEventsSchema, workspaceLanguageSchema, type Locale, type Outcome, type CallContext, type ChartProviderList } from '@open-marketing/contracts';
+import { chartProviderCursorSchema, chartProviderPageSchema, idSchema, pageQuerySchema, memorySnapshotSchema, parseBoundary, recentEventsSchema, workspaceLanguageSchema, type Locale, type Outcome, type CallContext, type ChartProviderList } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { type OwnerServices, readStudioSnapshot } from '../inbound/owner.js';
 import { localFailure } from '../composition/local-auth.js';
@@ -26,6 +26,11 @@ export function workspaceSettingsDefinitions({ services }: { services: OwnerServ
             schema: workspaceLanguageSchema, outputSchema: workspaceLanguageSchema, invoke: async ({ context, value }) => languageReceipt({
                 result: await services.ownerLanguage?.write({ scope: context.scope, locale: value.locale }),
             }) }),
+        serviceDefinition({ name: 'om_diagnostics_memory_get', capability: 'Memory and CPU used by Open Marketing itself (app, server, agent), with warnings; unmeasured values are null', policy: 'read',
+            schema: z.strictObject({}), outputSchema: memorySnapshotSchema, invoke: async () => {
+                if (!services.memory) return localFailure({ message: 'Memory view unavailable' });
+                return parseBoundary({ schema: memorySnapshotSchema, input: await services.memory.get({ panelOpen: false }) });
+            } }),
         serviceDefinition({ name: 'om_dev_events_list', capability: 'Recent local Developer events (newest 25, oldest first)', policy: 'read', schema: z.strictObject({}),
             outputSchema: recentEventsSchema, invoke: async () => {
                 if (!services.recentEvents) return localFailure({ message: 'Local events unavailable' });
