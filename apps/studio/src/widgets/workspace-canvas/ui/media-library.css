@@ -55,3 +55,11 @@
 .media-library .jini-media-card-size { grid-area:2 / 1; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .media-library .jini-media-card-meta,.media-library .jini-editor-actions { display:flex; gap:var(--jini-space-2); align-items:center; justify-content:space-between }
 .media-library .jini-media-lightbox-media video { max-width:100%; max-height:75vh }
+.media-library .jini-media-lightbox[open] {
+  inset-inline-end:var(--jini-dock-width, 0px);
+  inline-size:calc(100% - var(--jini-dock-width, 0px));
+  z-index:3;
+}
+.media-library .jini-media-lightbox .jini-lightbox-stage {
+  --jini-lightbox-media-max-w:calc(100vw - var(--jini-dock-width, 0px) - var(--jini-lightbox-edge) * 2);
+}

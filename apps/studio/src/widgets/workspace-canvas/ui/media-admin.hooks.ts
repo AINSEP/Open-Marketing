@@ -12,6 +12,7 @@ import type { ModulePageProps } from '@jini-ai/core/contracts/admin-module';
 import type { ControllerStore } from '@jini-ai/core/admin-runtime';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
+import { MediaLightbox } from './media-lightbox.hooks.js';
 
 export const MediaQueryContext = createContext<{
   status?: MediaItem['status']; search?: string; rows?: ReadonlyMap<string, MediaItem>; sortTarget?: HTMLDivElement | null;
@@ -132,5 +133,5 @@ function MediaTextField(props: TextFieldProps) {
 }
 
 export const mediaAdminKit: AdminKit = { ...studioAdminKit, components: {
-  ...studioAdminKit.components, Badge: MediaBadge, Button: MediaButton, Menu: MediaMenu, Select: MediaSelect, TextField: MediaTextField,
+  ...studioAdminKit.components, Badge: MediaBadge, Button: MediaButton, Lightbox: MediaLightbox, Menu: MediaMenu, Select: MediaSelect, TextField: MediaTextField,
 } };
