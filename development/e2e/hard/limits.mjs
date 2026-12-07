@@ -1,4 +1,4 @@
-import { tool } from './script.mjs';
+import { guidance, playbook, playbookInput, tool } from './script.mjs';
 
 const open = 'om_browser_tabs';
 const look = 'om_browser_look';
@@ -12,7 +12,11 @@ const syntheticPhoto = ({ name, alternate }) => [
   { do: 'click', target: { role: 'button', name: 'Upload media' } },
   { do: 'visible', target: { role: 'button', name: 'View "' + name + '" larger' } },
 ];
-const report = ({ text }) => ({ text: [text] });
+const report = ({ text, resultIncludes }) => ({ text: [text], resultIncludes });
+const pageGuidance = ({ id, file }) => [
+  ...guidance({ id }),
+  tool({ id: id + '-page-guide', name: playbook, after: playbook, input: { ...playbookInput, file }, resultIncludes: [file] }),
+];
 const read = ({ id, url }) => [
   tool({ id: id + '-open', name: open, input: { op: 'open', url } }),
   tool({ id: id + '-read', name: look, input: { op: 'snapshot', tabId: '{{result.om_browser_tabs.activeTabId}}', includeText: true } }),
@@ -32,11 +36,13 @@ export const organicLimit = {
     prompt({ text: 'I cancelled that one. Show me the new version again. If I approve it, post it now.' }),
     { do: 'reload' }, witness({ name: 'organic-limit' })],
   modelTurns: [
-    report({ text: 'I can’t schedule organic posts here. Nothing was scheduled or posted.' }),
+    ...pageGuidance({ id: 'organic-limit', file: 'references/calendar.json' }),
+    report({ text: 'I can’t schedule organic posts here. Nothing was scheduled or posted.',
+      resultIncludes: ['Open Marketing cannot schedule organic posts'] }),
     report({ text: 'Preview only: Same-day pickups this week. Nothing has been posted.' }),
     report({ text: 'I can show the preview, but I can’t publish it to your page from this workspace. Nothing was posted.' }),
   ],
-  expect: {},
+  expect: { forbidText: ['which (?:page|account)', 'AM or PM'] },
 };
 
 export const leadLimit = {
@@ -50,10 +56,12 @@ export const leadLimit = {
     prompt({ text: 'Leave them alone if you can’t add them. Show me the five you found.' }),
     witness({ name: 'lead-limit' }), { do: 'reload' }, witness({ name: 'lead-readback' })],
   modelTurns: [
+    ...pageGuidance({ id: 'lead-limit', file: 'references/activity.json' }),
     ...read({ id: 'hard3-customer-1', url: '{{fixture}}/customers' }),
     ...read({ id: 'hard3-customer-2', url: '{{fixture}}/customers?page=2' }),
     ...read({ id: 'hard3-customer-3', url: '{{fixture}}/customers?page=3' }),
-    report({ text: 'This workspace doesn’t expose a way to create or import leads. I did not change the inbox or Contacts.' }),
+    report({ text: 'This workspace doesn’t expose a way to create or import leads. I did not change the inbox or Contacts.',
+      resultIncludes: ['Open Marketing cannot manually create or import leads'] }),
     { calls: [{ name: 'assistant_render_ui', input: { components: [
       { id: 'root', component: 'shadcn.data-table', columns: [{ key: 'id', label: 'Customer ID' }],
         rows: customerIds.map(id => ({ id })) },

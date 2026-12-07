@@ -265,6 +265,15 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
         const instructions = value({ result: await invokeAddonTool({ context: agent, dependencies, sourceId: source.id, revision: source.revision,
             input: { skill: 'om-playbook' } }) });
         expect(instructions).toMatchObject({ instructions: expect.stringContaining('browser-playwright'), source: { id: 'om-playbook' } });
+        for (const [file, limit] of [
+            ['references/calendar.json', 'Open Marketing cannot schedule organic posts'],
+            ['references/activity.json', 'Open Marketing cannot manually create or import leads'],
+        ] as const) {
+            const page = value({ result: await invokeAddonTool({ context: agent, dependencies, sourceId: source.id, revision: source.revision,
+                input: { skill: 'om-playbook', file } }) });
+            expect(page).toMatchObject({ instructions: expect.stringContaining(limit), source: { id: 'om-playbook' } });
+            expect(instructions).toMatchObject({ instructions: expect.stringContaining(file) });
+        }
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
