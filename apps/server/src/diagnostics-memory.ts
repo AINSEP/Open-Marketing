@@ -83,17 +83,17 @@ function cpuSince({ before, cpuSeconds, at }: { before: Seen | undefined; cpuSec
 
 /** Server tree minus the agent tree, app tree minus the server tree; the sampling probe is not OM's own load. */
 function groupReadings({ readings, ports }: { readings: readonly Reading[]; ports: MemoryPorts }): MemoryGroup[] {
-  const tree = (root: number | null) => root === null ? new Set<number>() : new Set(collectProcessTreePids({ processes: readings, rootPids: [root] }));
+  const tree = (root: number | null) => root === null ? new Set<number>() : new Set(collectProcessTreePids({ processes: [...readings], rootPids: [root] }));
   const agentPid = ports.agentPid();
   const agent = tree(agentPid);
   const server = tree(ports.serverPid);
   const app = tree(ports.appPid);
   const probes = new Set(readings.filter(row => probeNames.has(row.name.toLowerCase()) && server.has(row.ppid)).map(row => row.pid));
-  const pick = (members: Set<number>, exclude: Set<number>) => readings.filter(row => members.has(row.pid) && !exclude.has(row.pid) && !probes.has(row.pid));
+  const pick = ({ members, exclude }: { members: Set<number>; exclude: Set<number> }) => readings.filter(row => members.has(row.pid) && !exclude.has(row.pid) && !probes.has(row.pid));
   const groups: { id: GroupId; root: number | null; rows: Reading[] }[] = [
-    { id: 'app', root: ports.appPid, rows: ports.appPid === null ? [] : pick(app, server) },
-    { id: 'server', root: ports.serverPid, rows: pick(server, agent) },
-    { id: 'agent', root: agentPid, rows: agentPid === null ? [] : pick(agent, new Set()) },
+    { id: 'app', root: ports.appPid, rows: ports.appPid === null ? [] : pick({ members: app, exclude: server }) },
+    { id: 'server', root: ports.serverPid, rows: pick({ members: server, exclude: agent }) },
+    { id: 'agent', root: agentPid, rows: agentPid === null ? [] : pick({ members: agent, exclude: new Set() }) },
   ];
   return groups.filter(group => group.rows.length > 0).map(group => buildGroup({ id: group.id, root: group.root, rows: group.rows }));
 }
