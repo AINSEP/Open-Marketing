@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, watchPreferenceSchema } from '@open-marketing/contracts';
 import { createDomPageDriver, createPageEffects, type DomPageDriverRequired, type PageEffectsRequired } from '@jini-ai/agentic/dom';
 import { isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent-handles';
-import type { PageDriver } from '@jini-ai/agentic';
+import type { PageDriver, PageScrollInput } from '@jini-ai/agentic';
 import type { StudioRuntime } from '../../../shared/api/index.js';
 import type { ChatDisplay } from '../../../shared/ui/chat-display.js';
+import { WORKSPACE_CANVAS_HANDLE } from '../../../shared/navigation/index.js';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
 import { chatControl, chatControlField, chatControlState, fillChatControl, isChatControl } from './chat-page-controls.js';
 
@@ -24,6 +25,14 @@ function mediaClick({ element, handle }: { element: Element; handle: string }): 
     if (!element.closest('[data-jini-part="media.lightbox"]')) return false;
     return part === 'media.lightbox.previous' && handle === 'media-lightbox-prev'
         || part === 'media.lightbox.next' && handle === 'media-lightbox-next';
+}
+
+/** The desktop shell scrolls its canvas. Mobile uses the document viewport. */
+function studioScrollTarget({ root, input }: { root: DomPageDriverRequired['root']; input: PageScrollInput }): PageScrollInput {
+    if (input.handle) return input;
+    const canvas = root.querySelector(resolveHandleSelector({ handle: WORKSPACE_CANVAS_HANDLE }));
+    return canvas && canvas.clientHeight > 0 && canvas.scrollHeight > canvas.clientHeight
+        ? { ...input, handle: WORKSPACE_CANVAS_HANDLE } : input;
 }
 
 /** Only host-declared local controls may write through DOM. Business operations use the OM
@@ -170,7 +179,11 @@ export function createStudioPageDriver(required: {
         highlight(input) { return point({ handle: input.handle, effect: actions.applyHighlight }); },
         scrollTo(input) { return point({ handle: input.handle, effect: actions.scrollToElement }); },
         async navigate(input) { admitted({}); return driver.navigate(input); },
-        scroll(input, options) { admitted(input); return driver.scroll!(input, options); },
+        scroll(input, options) {
+            const target = studioScrollTarget({ root: required.dom.root, input });
+            admitted(target);
+            return driver.scroll!(target, options);
+        },
         goBack(input, options) { admitted({}); return driver.goBack!(input, options); },
         pressKey(input, options) {
             if (!input.handle) throw new Error('Choose a published local control for the key');
@@ -180,7 +193,8 @@ export function createStudioPageDriver(required: {
         async waitFor(input, options) {
             const run = admitted({});
             const canvas = required.dom.root.querySelector('[data-agent-page]');
-            const reader = canvas ? createDomPageDriver({ root: canvas, pages: {} }) : driver;
+            const isCanvas = 'handle' in input.target && input.target.handle === WORKSPACE_CANVAS_HANDLE;
+            const reader = canvas && !isCanvas ? createDomPageDriver({ root: canvas, pages: {} }) : driver;
             const result = await reader.waitFor!(input, options);
             if (admitted({}).runId !== run.runId) throw new Error('No live run is bound to this page');
             return result;

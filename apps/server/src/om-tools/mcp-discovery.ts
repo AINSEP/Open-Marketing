@@ -24,6 +24,9 @@ type Request = { tools: OmTools; context: CallContext; name: string; input: Reco
 const catalogOrigin = 'http://om-catalog.invalid';
 const searchSchema = z.object({ q: z.string().trim().min(1).max(1024), limit: z.coerce.number().int().min(1).max(25).default(10) });
 const catalogOutput = z.object({ value: boundedJsonSchema });
+const searchMiss = z.object({ structuredContent: z.strictObject({
+    matched: z.literal(false), nearest: z.array(z.strictObject({ id: idSchema })).max(3), hint: z.string().min(1).max(512),
+}) });
 
 /** Jini 0.7.7 calls fixed daemon routes. Bind only those routes in memory with the verified OM
  * caller. Replace this seam when Jini supports injected catalog callbacks and gateway text. */
@@ -47,6 +50,9 @@ async function catalogReply(input: Request & { url: URL }): Promise<Outcome<unkn
 }
 
 function withOmGateway({ name, value }: { name: string; value: unknown }): unknown {
+    // Jini sends the same no-match guidance in MCP text and structured content. OM's
+    // gateway owns its outcome envelope, so keep the validated signal without nesting MCP frames.
+    if (name === 'search_tools') return searchMiss.safeParse(value).data?.structuredContent ?? value;
     if (name !== 'describe_tool' || !value || typeof value !== 'object') return value;
     return { ...value, callAs: 'gateway', call: 'Use execute_tool with { name: id, operationId, input } matching inputSchema. The selected tool’s server policy applies.' };
 }

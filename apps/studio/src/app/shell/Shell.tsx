@@ -8,7 +8,7 @@ import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/in
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
-import { NAV_ICONS, SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
+import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, PageTabIcon } from "../../shared/ui/index.js";
 import { useOperationReview, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
@@ -33,7 +33,7 @@ export function Shell(props: ShellProps) {
     <TooltipLayer />
     <a className="skip-link" href="#workspace-canvas">{t('Skip to workspace canvas')}</a>
     <Sidebar shell={shell} api={props.api} />
-    <main id="workspace-canvas" className="workspace-main" tabIndex={-1} aria-label={t('Workspace canvas')} data-agent-page={shell.target}>
+    <main id={WORKSPACE_CANVAS_HANDLE} data-agent-element={WORKSPACE_CANVAS_HANDLE} data-agent-role="region" className="workspace-main" tabIndex={-1} aria-label={t('Workspace canvas')} data-agent-page={shell.target}>
       <div className="canvas-content"><header className="page-heading"><div>{shell.target !== 'workspaces' && <span className="eyebrow">{shell.sidebar.groupLabel}</span>}<h1 tabIndex={-1} ref={shell.headingRef}>{shell.page.label}</h1><p>{shell.page.description}</p></div><span className="mode-badge" role="status" data-state={shell.connection.state}>{shell.connection.badge}</span></header>
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('Operation {id} is unconfirmed.', { id: review.unconfirmedId })}</p>}

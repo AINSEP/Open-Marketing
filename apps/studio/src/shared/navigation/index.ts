@@ -166,6 +166,7 @@ export function navigationGroups({ contributions }: { contributions: readonly St
   return NAV_GROUPS.map(group => group.label === 'ADD-ONS' ? { ...group, targets: addOns } : group);
 }
 
+export const WORKSPACE_CANVAS_HANDLE = 'workspace-canvas';
 export const SIDEBAR_RAIL_HANDLE = 'sidebar-rail-toggle';
 export const HISTORY_BACK_HANDLE = 'history-back';
 export const HISTORY_FORWARD_HANDLE = 'history-forward';

@@ -18,7 +18,10 @@ async function inspectAndCall({ bridge }: { bridge: CliBridge }) {
   assert.match(remote?.name ?? '', /^mcp_[a-f0-9]{16}_echo$/, 'The admitted remote read must appear in the CLI search');
   assert.deepEqual(remote.effects, ['read']);
   assert.match((await search({ session, query: 'other_0' }))[0]?.name ?? '', /_other_0$/, 'Long tool descriptions remain searchable');
-  assert.deepEqual(await search({ session, query: 'invalid_schema' }), []);
+  const miss = await session.callTool({ name: 'search_tools', arguments: { query: 'invalid_schema', limit: 5 } });
+  assert.deepEqual(textOutput({ result: miss }), {
+   matched: false, nearest: [], hint: 'This capability is not available here. Tell the user instead of searching again.',
+  });
   const result = await session.callTool({ name: 'execute_tool', arguments: {
    name: remote.name, operationId: 'outer', input: { operationId: 'inner', arguments: { query: 'fixture' } },
   } });
