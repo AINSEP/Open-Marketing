@@ -20,7 +20,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
   const campaign = useCampaignSelection({ ...props, rows: canvas.rows });
   return <section className="workspace-canvas" data-view={props.target}>
     {props.snapshot.mode === "sample" && <div className="preview-notice"><span aria-hidden="true">◈</span><p>{t("Preview workspace. All content and approvals are samples; no external call or spend will run.")}</p></div>}
-    {campaign.selected && <article className="canvas-card" ref={campaign.ref} tabIndex={-1} data-selected-campaign="true">
+    {campaign.selected && <article className="canvas-card" ref={campaign.ref} tabIndex={-1} data-selected-campaign="true" data-agent-selection="row" data-agent-selection-id={campaign.selected.id}>
       <SnapshotRowBody row={campaign.selected} campaign={campaignActionProps(props)} />
     </article>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
@@ -83,7 +83,7 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
 function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?: Pick<WorkspaceCanvasProps, "api" | "runtime"> }) {
   const cards: ReactElement[] = [];
   for (const row of rows) {
-    cards.push(<article key={row.id} className="canvas-card"><SnapshotRowBody row={row} campaign={campaign} /></article>);
+    cards.push(<article key={row.id} className="canvas-card" data-agent-selection="row" data-agent-selection-id={row.id}><SnapshotRowBody row={row} campaign={campaign} /></article>);
   }
   return cards;
 }

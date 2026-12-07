@@ -16,6 +16,12 @@ export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSche
 
 export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground")]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
+/** Frontend effects OM binds. Jini owns these tools' schemas and implementations. */
+export const studioPageToolIds: readonly string[] = Object.freeze([
+ 'navigation.list', 'navigation.open', 'page.context', 'page.navigate', 'page.find_elements',
+ 'page.click', 'page.fill', 'page.select_option', 'page.highlight', 'page.scroll_to',
+ 'page.scroll', 'page.press_key', 'page.go_back', 'page.wait_for',
+]);
 export const navigationActionSchema = z.strictObject({ kind: z.literal("navigate"), actionId: idSchema, target: studioNavigationTargetSchema });
 export const navigationResultSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("requested"), actionId: idSchema }), z.strictObject({ status: z.literal("pending"), actionId: idSchema }),

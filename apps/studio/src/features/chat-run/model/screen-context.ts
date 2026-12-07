@@ -26,6 +26,8 @@ export function createScreenContext({ root }: { root: HTMLElement }) {
     const addons = Array.from(canvas.querySelectorAll('[data-agent-selection="addon"]')).filter(element => publicOnCanvas({ element, canvas }));
     if (addons.length === 1) return addons[0];
     if (addons.length > 1) return addons.find(addon => addon === retained);
+    const selected = canvas.querySelector('[data-selected-campaign][data-agent-selection-id]');
+    if (selected && publicOnCanvas({ element: selected, canvas })) return selected;
     if (retained?.matches('[data-agent-selection="row"], [data-jini-part="media.card"]')) return retained;
   }
   return {
@@ -40,6 +42,17 @@ export function createScreenContext({ root }: { root: HTMLElement }) {
       const element = selection({ canvas, page });
       const selected = element && publicOnCanvas({ element, canvas }) ? studioScreenSchema.shape.selection.safeParse(selectionValue({ element })).data : undefined;
       return studioScreenSchema.safeParse({ page, activeTab, tab: activeTab, selection: selected }).data;
+    },
+    visibleItems(): { id: string; position: number }[] {
+      const canvas = root.querySelector('[data-agent-page]');
+      if (!canvas || frontmostModal({ doc })) return [];
+      const items = new Set<string>();
+      for (const element of canvas.querySelectorAll('[data-agent-selection="row"], [data-jini-part="media.card"][data-media-id]')) {
+        if (items.size >= 100) break;
+        const candidate = studioScreenSchema.shape.selection.safeParse(selectionValue({ element }));
+        if (candidate.success && candidate.data && publicOnCanvas({ element, canvas })) items.add(candidate.data.id);
+      }
+      return [...items].map((id, position) => ({ id, position }));
     },
     dispose() { doc.removeEventListener('focusin', onFocus); focused = undefined; },
   };

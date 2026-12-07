@@ -62,8 +62,10 @@ export function createStudioApp(required: StudioAppDependencies) {
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
       const session = createChatSession({ api, runtime, observer: required.observer, navigate: input => navigation.apply({ input: input.action }),
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
-      const page = required.frontend ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay, watchMode: () => watch,
-        pages: studioPageDestinations({ api, navigation, runtime, currentRun: session.currentRun }) }) : undefined;
+      const destinations = required.frontend ? studioPageDestinations({ api, navigation, runtime, currentRun: session.currentRun,
+        readScreen: () => watch?.screen(), visibleItems: () => watch?.visibleItems() ?? [] }) : undefined;
+      const page = required.frontend && destinations ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay, watchMode: () => watch,
+        pages: destinations.pages }) : undefined;
       if (page && required.frontend) watch = createWatchMode({ root: required.frontend.root, runtime, page,
         currentRun: session.currentRun, bindToken: () => bridge?.bindToken(), storage: required.appearance?.storage ?? undefined });
       const unsubscribeWatch = session.subscribe({ listener: () => {
@@ -71,7 +73,7 @@ export function createStudioApp(required: StudioAppDependencies) {
         if (['cancelling', 'cancelled', 'expired', 'unavailable', 'complete'].includes(status)) watch?.end();
       } });
       if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
-        currentRun: session.currentRun, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
+        currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
         onError: () => { /* Individual requests report typed failures via the server relay. */ } });
       const controller = runtime.abort();
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;

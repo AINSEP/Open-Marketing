@@ -71,7 +71,7 @@ export function createWatchMode(required: {
     update({ status, card: null, destination: undefined });
   }
   const foreground = () => doc.visibilityState === 'visible' && doc.hasFocus();
-  const { read: screen, dispose: disposeScreen } = createScreenContext({ root });
+  const { read: screen, dispose: disposeScreen, visibleItems } = createScreenContext({ root });
   function onView({ call }: { call: ToolCall }): boolean {
     const binding = bindingFor(call);
     const current = screen();
@@ -256,7 +256,7 @@ export function createWatchMode(required: {
     }
   }
   return {
-    getSnapshot: () => snapshot,
+    getSnapshot: () => snapshot, screen, visibleItems,
     subscribe({ listener }: { listener: () => void }) { listeners.add(listener); return () => listeners.delete(listener); },
     register(surface: Surface) {
       surfaces.set(surface.name, surface);

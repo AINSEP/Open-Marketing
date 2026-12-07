@@ -15,4 +15,8 @@ const tabsByPage = {
   '/marketplace/freelancers': ['video-editors', 'designers', 'copywriters', 'voice-over', 'translators', 'social-media', 'media-buyers'],
 } as const;
 
+export function studioPageTabs({ page }: { page: string }): readonly string[] {
+  return Object.hasOwn(tabsByPage, page) ? tabsByPage[page as keyof typeof tabsByPage] : [];
+}
+
 export const pageTabWriteHandles: readonly string[] = Object.entries(tabsByPage).flatMap(([page, ids]) => ids.map(id => pageTabHandle({ page, kind: 'tab', id })));

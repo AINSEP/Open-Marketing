@@ -1,13 +1,13 @@
 /** Jini component/page tools; transport is injected by server composition, policy by om-tools. */
 import { z } from 'zod';
-import { PAGE_CAPABILITIES } from '@jini-ai/agentic';
+import { NAVIGATION_CAPABILITIES, PAGE_CAPABILITIES } from '@jini-ai/agentic';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
 import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, idSchema, parseBoundary, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, idSchema, parseBoundary, studioPageToolIds, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { localFailure } from './composition/local-auth.js';
@@ -25,6 +25,8 @@ const searchSchema = z.strictObject({ query: z.string().min(1).max(1024), limit:
 const describeSchema = z.strictObject({ id: idSchema });
 const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min(1).max(100) });
 const renderUiToolName = 'assistant_render_ui';
+const studioCapabilities = [...PAGE_CAPABILITIES, ...NAVIGATION_CAPABILITIES].filter(({ id }) => studioPageToolIds.includes(id));
+const localReadEffects = ['page.highlight', 'page.scroll_to', 'page.scroll', 'page.go_back'];
 export const assistantUiToolNames = [searchComponentsTool.name, describeComponentTool.name, renderUiToolName];
 
 /** The built-in drawing tools never require plugin or vendor discovery. */
@@ -130,9 +132,9 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 if (!result.ok) return result;
                 return checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId ?? '' });
             } }),
-        ...PAGE_CAPABILITIES.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
+        ...studioCapabilities.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
             description: capability.description + (capability.id === 'page.fill' ? ` In an open Studio chat, handle ${chatDisplayActionHandle} sets device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean). Handle ${chatWatchPreferenceHandle} saves the device-local assistant work mode for subsequent turns. Pass text as one of ${watchPreferenceSchema.options.join(', ')}. The returned field value confirms the saved preference.` : ''),
-            revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || capability.id === 'page.highlight' || capability.id === 'page.scroll_to' ? 'local' : 'none',
+            revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || localReadEffects.includes(capability.id) ? 'local' : 'none',
             inputSchema: toolDescriptorSchema.shape.inputSchema.parse(capability.inputSchema),
             unavailableReason: !required.frontend ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
             parse: (input: { input: unknown }) => checkedPageInput({ capability, input: input.input }),
@@ -145,7 +147,7 @@ function componentSummary(required: { id: string }) {
     const manifest = ALL_MANIFESTS.find(item => item.id === required.id);
     return { id: required.id, provider: manifest?.provider ?? 'a2ui.basic', capabilities: manifest?.capabilities ?? [required.id.toLowerCase()], description: manifest?.description ?? required.id };
 }
-function checkedPageInput(required: { capability: (typeof PAGE_CAPABILITIES)[number]; input: unknown }): Outcome<unknown> {
+function checkedPageInput(required: { capability: (typeof studioCapabilities)[number]; input: unknown }): Outcome<unknown> {
     const parsed = parseBoundary({ schema: z.record(z.string(), boundedJsonSchema), input: required.input });
     if (!parsed.ok) return parsed;
     const error = findCapabilityInputError({ capability: required.capability, input: parsed.value });

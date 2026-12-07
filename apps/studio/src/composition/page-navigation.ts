@@ -1,19 +1,32 @@
-import { resolvePageNavigation } from '@jini-ai/agentic/core';
+import { createNavigationTools, resolvePageNavigation, type NavigationPorts, type NavigationTarget, type PageContext } from '@jini-ai/agentic/core';
 import type { AgentNavigationScreen, PageEntityLookup, ResolvedPageEntity } from '@jini-ai/core/contracts/site/agentic';
-import { idSchema, type StudioNavigationTarget } from '@open-marketing/contracts';
+import type { AcknowledgePageSelection, PageNavigationInput } from '@jini-ai/core/contracts/site/agentic-dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
+import { idSchema, type StudioNavigationTarget, type StudioScreen } from '@open-marketing/contracts';
 import type { NavigationController } from '../features/navigate/index.js';
 import type { StudioApiPort, StudioRuntime } from '../shared/api/index.js';
-import { ROUTES } from '../shared/navigation/index.js';
+import { NAV_GROUPS, ROUTES, isAddonTarget } from '../shared/navigation/index.js';
+import { studioPageTabs } from '../shared/ui/page-tab-handles.js';
+
+type Host = {
+  api: StudioApiPort;
+  navigation: NavigationController;
+  runtime: Pick<StudioRuntime, 'ids' | 'clock'>;
+  currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
+  readScreen(): StudioScreen | undefined;
+  visibleItems(): PageContext['visibleItems'];
+};
+
+type SelectionEffect = NonNullable<ReturnType<Host['currentRun']>>;
 
 function publishedScreen({ page }: { page: StudioNavigationTarget }): AgentNavigationScreen {
   const path = page.startsWith('/') ? page : '/' + page;
-  const campaign = page === 'campaigns';
-  const media = page === 'media-library';
-  const allowedQueryParams: AgentNavigationScreen['allowedQueryParams'] = campaign ? { campaign: null } :
-    media ? { tab: ['library'], item: null } : {};
-  return { id: page, path, label: ROUTES[page].label, description: ROUTES[page].description, allowedQueryParams,
-    routeTemplates: [path], entityTargets: campaign || media ? [{ type: campaign ? 'campaign' : 'media', routeTemplate: path }] : [] };
+  const type = page === 'campaigns' ? 'campaign' : page === 'media-library' ? 'media' : undefined;
+  const tabs = studioPageTabs({ page });
+  const entityQuery: AgentNavigationScreen['allowedQueryParams'] = type === 'campaign' ? { campaign: null } : type === 'media' ? { item: null } : {};
+  return { id: page, path, label: ROUTES[page].label, description: ROUTES[page].description,
+    allowedQueryParams: { ...entityQuery, ...(tabs.length ? { tab: tabs } : {}) },
+    routeTemplates: [path], entityTargets: type ? [{ type, routeTemplate: path }] : [] };
 }
 
 async function mediaExists({ api, id }: { api: StudioApiPort; id: string }): Promise<boolean> {
@@ -40,25 +53,108 @@ function entityLookup({ api }: { api: StudioApiPort }): PageEntityLookup {
   };
 }
 
-/** Jini validates destinations, OM binds its existing hash routes and rendered-page receipt.
- * The deep link requests selection. It is not Jini's acknowledgement of a rendered item. */
-export function studioPageDestinations({ api, navigation, runtime, currentRun }: {
-  api: StudioApiPort; navigation: NavigationController; runtime: Pick<StudioRuntime, 'ids' | 'clock'>; currentRun(): { runId: string; expiresAt: number } | null;
-}): DomPageDriverRequired['pages'] {
-  const lookupEntity = entityLookup({ api });
-  return Object.fromEntries((Object.keys(ROUTES) as StudioNavigationTarget[]).map(page => {
-    const screen = publishedScreen({ page });
-    const destination: DomPageDriverRequired['pages'][string] = { label: screen.label, navigation: screen,
-      async navigate(input) {
-        const run = currentRun();
-        if (input.query) throw new Error('Use a published entity rather than passing route query parameters');
-        const resolved = await resolvePageNavigation({ screen, input }, { lookupEntity });
-        if (!run || currentRun()?.runId !== run.runId || run.expiresAt <= runtime.clock.now({})) throw new Error('No live run is bound to this page');
-        const query = resolved.path.split('?')[1];
-        const result = await navigation.apply({ input: { kind: 'navigate', actionId: runtime.ids.next({}), target: page }, query });
-        if (result.status !== 'completed') throw new Error(result.status === 'failed' ? result.error.message : 'Navigation did not complete');
-        return resolved;
-      } };
-    return [page, destination];
-  }));
+function liveRun(host: Host, before?: { run: SelectionEffect }): SelectionEffect {
+  const run = host.currentRun();
+  if (!run || run.expiresAt <= host.runtime.clock.now({}) || (before &&
+    (before.run.runId !== run.runId || before.run.frontendSessionId !== run.frontendSessionId))) {
+    throw new Error('No live run is bound to this page');
+  }
+  return run;
+}
+
+function selectionReceipt(host: Host): AcknowledgePageSelection {
+  return ({ page, entityId }) => {
+    const screen = host.readScreen();
+    if (screen?.page !== page || screen.selection?.id !== entityId) return 'unconfirmed';
+    return page !== 'media-library' || screen.selection.kind === 'lightbox' ? 'confirmed' : 'unconfirmed';
+  };
+}
+
+class UnknownItem extends Error {}
+
+/** Reuse the same Jini resolver for legacy page.navigate and published navigation.open. */
+function studioDestination({ host, page, lookup }: { host: Host; page: StudioNavigationTarget; lookup: PageEntityLookup }) {
+  const screen = publishedScreen({ page });
+  const acknowledgeSelection = selectionReceipt(host);
+  async function open(input: PageNavigationInput, options?: { signal?: AbortSignal }) {
+    const run = liveRun(host);
+    const resolved = await resolvePageNavigation({ screen, input }, { acknowledgeSelection, lookupEntity: async args => {
+      const entity = await lookup(args);
+      if (!entity) throw new UnknownItem('Entity is not available on this page');
+      return entity;
+    } });
+    options?.signal?.throwIfAborted();
+    liveRun(host, { run });
+    const result = await host.navigation.apply({ input: { kind: 'navigate', actionId: host.runtime.ids.next({}), target: page }, query: resolved.path.split('?')[1] });
+    liveRun(host, { run });
+    if (result.status !== 'completed') throw new Error(result.status === 'failed' ? result.error.message : 'Navigation did not complete');
+    return resolved;
+  }
+  const dom: DomPageDriverRequired['pages'][string] = { label: screen.label, navigation: screen,
+    navigate(input) {
+      if (input.query) throw new Error('Use a published entity rather than passing route query parameters');
+      return open(input);
+    } };
+  return { dom, open, screen };
+}
+
+function section({ page }: { page: StudioNavigationTarget }): string {
+  return isAddonTarget({ target: page }) ? 'ADD-ONS' : NAV_GROUPS.find(group => group.targets.includes(page))?.label ?? 'HOME';
+}
+
+/** Authenticated Studio reads and route writes. Jini owns admission, schemas and receipt projection. */
+export function studioPageDestinations(host: Host) {
+  const lookup = entityLookup({ api: host.api });
+  const destinations = new Map((Object.keys(ROUTES) as StudioNavigationTarget[]).map(page => [page, studioDestination({ host, page, lookup })]));
+  const pages = Object.fromEntries([...destinations].map(([id, target]) => [id, target.dom]));
+  const ports: NavigationPorts = {
+    listPages() {
+      liveRun(host);
+      return [...destinations].map(([id, { screen }]) => ({ id, label: screen.label, description: screen.description, section: section({ page: id }) }));
+    },
+    readContext() {
+      liveRun(host);
+      const screen = host.readScreen();
+      const selection = screen?.selection ?? null;
+      return { route: screen?.page ?? host.navigation.getSnapshot(), tab: screen?.tab ?? null, selection,
+        openRecord: screen?.page === 'campaigns' || selection?.kind === 'lightbox' || selection?.kind === 'dialog' ? selection : null,
+        visibleItems: host.visibleItems() };
+    },
+    openPage(target, options) {
+      return openPublishedPage({ target, destinations }, options);
+    },
+    acknowledgeSelection: selectionReceipt(host),
+  };
+  return { pages, tools: createNavigationTools({ ports }) };
+}
+
+function requestedTabs({ page, item }: NavigationTarget): readonly string[] {
+  return page === 'media-library' && item !== undefined ? ['library'] : studioPageTabs({ page });
+}
+
+async function openItem({ target, destination }: { target: NavigationTarget; destination: ReturnType<typeof studioDestination> }, options?: { signal?: AbortSignal }): Promise<Awaited<ReturnType<NavigationPorts['openPage']>>> {
+  const type = destination.screen.entityTargets[0]?.type;
+  const query = target.tab === undefined ? undefined : { tab: target.tab };
+  if (target.item === undefined) {
+    await destination.open({ query }, options);
+    return { ok: true };
+  }
+  if (!type) return { ok: false, code: 'unknown_item', validIds: [] };
+  try {
+    await destination.open({ entity: { type, id: target.item }, query }, options);
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof UnknownItem) return { ok: false, code: 'unknown_item', validIds: [] };
+    throw error;
+  }
+}
+
+async function openPublishedPage({ target, destinations }: { target: NavigationTarget;
+  destinations: ReadonlyMap<StudioNavigationTarget, ReturnType<typeof studioDestination>>;
+}, options?: { signal?: AbortSignal }): Promise<Awaited<ReturnType<NavigationPorts['openPage']>>> {
+  const destination = destinations.get(target.page as StudioNavigationTarget);
+  if (!destination) return { ok: false, code: 'unknown_page', validIds: [...destinations.keys()] };
+  const tabs = requestedTabs(target);
+  if (target.tab !== undefined && !tabs.includes(target.tab)) return { ok: false, code: 'invalid_tab', validIds: tabs };
+  return openItem({ target, destination }, options);
 }

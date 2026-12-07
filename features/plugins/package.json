@@ -22,7 +22,7 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/agent-plugins": "0.7.7",
+    "@jini-ai/agent-plugins": "0.7.8",
     "@open-marketing/contracts": "workspace:*",
     "semver": "7.8.5",
     "yaml": "2.8.4",

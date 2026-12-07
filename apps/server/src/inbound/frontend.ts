@@ -2,8 +2,7 @@ import { matchesRoute } from './route-match.js';
 /** Owner-authenticated browser relay. It executes no DOM or business operation itself. */
 import { z } from 'zod';
 import type { SurfaceEmission, SurfaceExchangeStore } from '@jini-ai/core';
-import { mcpUiSurfaceFrameSchema, watchCapability, watchMessageSchema, type WatchMessage } from '@open-marketing/contracts';
-import { PAGE_CAPABILITIES } from '@jini-ai/agentic';
+import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, watchMessageSchema, type WatchMessage } from '@open-marketing/contracts';
 import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { AssistantRunRequest, CallContext, ClockPort, IdPort, Outcome } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
@@ -149,7 +148,7 @@ export function createFrontendSessions(required: {
         const query = z.strictObject({ capabilities: z.string().max(2048) }).safeParse(input.request.query);
         if (!query.success) return response({ result: localFailure({ code: 'invalid_input', message: 'Invalid frontend capabilities' }) });
         const capabilities = query.data.capabilities.split(',');
-        if (capabilities.some(id => id !== watchCapability && !PAGE_CAPABILITIES.some(capability => capability.id === id)))
+        if (capabilities.some(id => id !== watchCapability && !studioPageToolIds.includes(id)))
             return response({ result: localFailure({ code: 'invalid_input', message: 'Unknown page capability' }) });
         if (disposed || sessions.size >= 32) return response({ result: localFailure({ code: 'limit_exceeded', message: 'Frontend session limit reached' }) });
         const session: Session = { id: required.ids.next({}), token: required.randomToken({}), context: input.context,
