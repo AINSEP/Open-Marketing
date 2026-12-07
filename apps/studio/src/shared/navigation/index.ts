@@ -20,6 +20,7 @@ import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarg
  * Planned pages: lucide-static-1.61.0/package/icons/link-2.svg (Connect), calendar-days.svg, contact.svg (Audience), inbox.svg, workflow.svg (Automations), file-chart-column.svg (Reports)
  * Rail toggle: lucide-static-1.61.0/package/icons/panel-left-close.svg
  * History: lucide-static-1.61.0/package/icons/arrow-left.svg, arrow-right.svg
+ * Top bar settings gear: lucide-static-1.61.0/package/icons/settings.svg
  * Assistant FAB: lucide-static-1.61.0/package/icons/bot.svg
  * Group chevron: lucide-static-1.61.0/package/icons/chevron-down.svg
  * These are authored constants, never plugin or server input.
@@ -96,6 +97,7 @@ export const NAV_ICONS = {
   "automations": "<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M7 11v4a2 2 0 0 0 2 2h4\" />\n  <rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\" />",
   "reports": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M8 18v-2\" />\n  <path d=\"M12 18v-4\" />\n  <path d=\"M16 18v-6\" />",
   "rail": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"m16 15-3-3 3-3\" />",
+  "gear": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />",
   "back": "<path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />",
   "forward": "<path d=\"M5 12h14\" />\n  <path d=\"m12 5 7 7-7 7\" />",
   "assistant": "<path d=\"M12 8V4H8\" />\n  <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" />\n  <path d=\"M2 14h2\" />\n  <path d=\"M20 14h2\" />\n  <path d=\"M15 13v2\" />\n  <path d=\"M9 13v2\" />",

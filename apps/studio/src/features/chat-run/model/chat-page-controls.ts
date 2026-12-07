@@ -77,7 +77,7 @@ export function chatControl({ root, handle }: { root: ParentNode; handle: string
   const dock = one({ root, selector: '#om-chat' });
   if (!dock) return;
   const target = handle === 'chat-dock-toggle'
-    ? one({ root, selector: '.shell > .chat-fab' + resolveHandleSelector({ handle }) })
+    ? one({ root, selector: '.shell .chat-fab' + resolveHandleSelector({ handle }) })
     : renderedOnPage({ element: dock }) ? dockControl({ dock, handle }) : undefined;
   if (!target || !renderedOnPage({ element: target }) || target.closest('[data-agent-private], [data-a2ui-surface-id], .approval-card')) return;
   const modal = frontmostModal({ doc: dock.ownerDocument });

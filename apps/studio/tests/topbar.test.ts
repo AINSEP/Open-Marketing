@@ -1,0 +1,30 @@
+/** @vitest-environment jsdom */
+import { createElement } from 'react';
+import { cleanup, screen, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { afterEach, expect, it } from 'vitest';
+import { Shell } from '../src/app/shell/Shell.js';
+import { renderWithStudioUi as render } from './support/render.js';
+import { testStudio } from './support/studio.js';
+
+afterEach(cleanup);
+
+it('holds history, status, assistant and settings in one top bar and drops the floating button', async () => {
+  const host = testStudio({ hashRoutes: true });
+  try {
+    const user = userEvent.setup();
+    const { container } = render(createElement(Shell, host.props));
+    const bar = screen.getByRole('group', { name: 'Top bar' });
+    expect(within(bar).getByRole('button', { name: 'Back' })).toBeDefined();
+    expect(within(bar).getByRole('button', { name: 'Forward' })).toBeDefined();
+    expect(within(screen.getByRole('navigation', { name: 'Features' })).queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(container.querySelector('.shell > .chat-fab')).toBeNull();
+    const chat = within(bar).getByRole('button', { name: 'Open assistant' });
+    expect(chat.getAttribute('aria-expanded')).toBe('false');
+    await user.click(chat);
+    expect(within(bar).getByRole('button', { name: 'Close assistant' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(bar).getByRole('link', { name: 'Open settings' }).getAttribute('href')).toBe('#settings');
+    expect(await within(bar).findByRole('status')).toBeDefined();
+    expect(bar.closest('.workspace-main')).not.toBeNull();
+  } finally { host.dispose(); }
+});
