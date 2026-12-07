@@ -23,7 +23,7 @@ const publicPage = '<section data-agent-page="preferences">'
   + '<button data-agent-element="counter" data-agent-role="button">Preview</button><output aria-label="Preview state">0</output>'
   + '</section>';
 
-function page(optional: { watchMode?(): WatchMode | undefined } = {}) {
+function page(optional: { reducedMotion?: boolean; watchMode?(): WatchMode | undefined } = {}) {
   const host = testRuntime();
   const moved: string[] = [];
   const scrolled: { id: string; options: ScrollIntoViewOptions }[] = [];
@@ -35,7 +35,7 @@ function page(optional: { watchMode?(): WatchMode | undefined } = {}) {
   const chatDisplay = createChatDisplay({ storage: null });
   const binding = createStudioPageDriver({
     dom: { root, pages: { preferences: { label: 'Preferences', navigate: () => { moved.push('preferences'); } } } },
-    browser: { reducedMotion: () => true, scroll: ({ element, options }) => { scrolled.push({ id: element.id, options }); },
+    browser: { reducedMotion: () => optional.reducedMotion ?? true, scroll: ({ element, options }) => { scrolled.push({ id: element.id, options }); },
       timers: host.runtime.timers, highlightClass: 'fixture-highlight', fadeAnimationName: 'fixture-fade', cleanupFallbackMs: 120 },
     runtime: host.runtime, currentRun: () => run, chatDisplay, watchMode: optional.watchMode,
     localWriteHandles: new Set(['draft', 'filter', 'counter', 'secret', 'shared', 'approval-card-one', 'approve', 'chat', 'surface']),
@@ -180,7 +180,7 @@ it('refuses business writes and preserves the original budget even on a repeat',
 });
 
 it('filters private, chat, approval and generated controls, including a duplicated public handle', async () => {
-  const f = page();
+  const f = page({ reducedMotion: false });
   try {
     f.root.insertAdjacentHTML('beforeend', '<button data-agent-element="shared">Public twin</button>'
       + '<div data-agent-private><button data-agent-element="shared">Private twin</button><input data-agent-element="secret" value="fixture only"></div>'
@@ -210,17 +210,32 @@ it('filters private, chat, approval and generated controls, including a duplicat
 });
 
 it('highlights and scrolls the exact public field, then clears its decoration at the fallback deadline', async () => {
-  const f = page();
+  const f = page({ reducedMotion: false });
   try {
     await f.driver.highlight({ handle: 'draft', durationMs: 50 });
     await f.driver.scrollTo({ handle: 'draft' });
     expect({ draft: f.draft.className, scroll: f.scrolled }).toEqual({
-      draft: 'fixture-highlight', scroll: [{ id: 'draft', options: { behavior: 'auto', block: 'center' } }],
+      draft: 'fixture-highlight', scroll: [{ id: 'draft', options: { behavior: 'smooth', block: 'center' } }],
     });
     f.host.advance({ ms: 119 });
     expect(f.draft.className).toBe('fixture-highlight');
     f.host.advance({ ms: 1 });
     expect(f.draft.className).toBe('');
+  } finally { f.dispose(); }
+});
+
+it('allows a local key, refuses a key on a business field, and waits only for the active canvas', async () => {
+  const f = page();
+  const observed: string[] = [];
+  f.draft.addEventListener('keydown', event => { observed.push(event.key); });
+  f.root.insertAdjacentHTML('beforeend', '<aside id="om-chat">Private test text</aside>');
+  const call = (request: { capabilityId: string; input: Record<string, unknown> }) => executePageCapability({ driver: f.driver, ...request });
+  try {
+    await expect(call({ capabilityId: 'page.press_key', input: { handle: 'draft', key: 'Escape' } })).resolves.toEqual({ pressed: true });
+    await expect(call({ capabilityId: 'page.press_key', input: { handle: 'business', key: 'Escape' } })).rejects.toThrow(catalog);
+    expect(observed).toEqual(['Escape']);
+    await expect(call({ capabilityId: 'page.wait_for', input: { handle: 'draft', state: 'visible', timeoutMs: 0 } })).resolves.toEqual({ status: 'found' });
+    await expect(call({ capabilityId: 'page.wait_for', input: { text: 'Private test text', state: 'visible', timeoutMs: 0 } })).resolves.toEqual({ status: 'timed_out' });
   } finally { f.dispose(); }
 });
 
@@ -358,7 +373,8 @@ it('normalizes the stream capability query and routes validated frames to their 
     expect([...url.searchParams.keys()]).toEqual(['capabilities']);
     const list = url.searchParams.get('capabilities')!.split(',');
     expect(list.filter(id => id.startsWith('page.')).sort()).toEqual([
-      'page.click', 'page.fill', 'page.find_elements', 'page.highlight', 'page.navigate', 'page.scroll_to', 'page.select_option',
+      'page.click', 'page.fill', 'page.find_elements', 'page.go_back', 'page.highlight', 'page.navigate',
+      'page.press_key', 'page.scroll', 'page.scroll_to', 'page.select_option', 'page.wait_for',
     ]);
     expect(list.filter(id => !id.startsWith('page.'))).toEqual([]);
     const source = f.sources[0];
