@@ -62,6 +62,39 @@ function consumerTypecheck(required: { root: string }) {
  const program = ts.createProgram([join(required.root,'apps/consumer/src/composition/index.ts')],{ strict: true, noEmit: true, skipLibCheck: true, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext });
  return ts.getPreEmitDiagnostics(program);
 }
+it('rejects shared packages importing features or apps while allowing shared imports', async () => {
+ const root = mkdtempSync(join(tmpdir(), 'om-shared-uphill-'));
+ const manifests = [
+  { path: 'packages/om-clock', name: 'om-clock', kind: 'shared' },
+  { path: 'packages/om-db', name: 'om-db', kind: 'shared' },
+  { path: 'features/sample', name: 'sample', kind: 'feature' },
+  { path: 'apps/consumer', name: 'consumer', kind: 'app', composition: 'src/composition/index.ts' },
+ ];
+ try {
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n  - features/*\n  - apps/*\n');
+  for (const { path, name, kind, composition } of manifests) {
+   mkdirSync(join(root, path), { recursive: true });
+   writeFileSync(join(root, path, 'package.json'), JSON.stringify({
+    name: '@open-marketing/' + name, om: { kind, composition }, exports: { '.': { types: './index.ts' } },
+   }));
+  }
+  mkdirSync(join(root, 'apps/consumer/src/composition'), { recursive: true });
+  writeFileSync(join(root, 'apps/consumer/src/composition/index.ts'), 'export {};');
+  writeFileSync(join(root, 'apps/consumer/index.ts'), 'export type App = string;');
+  writeFileSync(join(root, 'features/sample/index.ts'), 'export const sample = 1;');
+  writeFileSync(join(root, 'packages/om-clock/index.ts'), 'export { sample } from "@open-marketing/sample";');
+  writeFileSync(join(root, 'packages/om-db/index.ts'), [
+   'import type { App } from "../../apps/consumer/index.js";',
+   'export type Value = App;',
+   'export { sample } from "@open-marketing/om-clock";',
+  ].join('\n'));
+  const { failures } = await checkBoundaries({ root });
+  expect(failures.sort()).toEqual([
+   'packages/om-clock/index.ts -> @open-marketing/sample: shared-uphill',
+   'packages/om-db/index.ts -> ../../apps/consumer/index.js: shared-uphill',
+  ]);
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});
 /** Real temporary files prove full graph collection; unchanged/type-only source is not reduced to touched files. */
 it('dependency-cruiser and original-source graph reject a real type-only cycle', async () => {
  const root = mkdtempSync(join(tmpdir(),'om-cycle-'));
