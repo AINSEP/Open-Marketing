@@ -5,6 +5,7 @@ const main = { id: '123', label: 'Fixture Ads', campaign: '201', clicks: '23', s
 const shop = { id: '456', label: 'Fixture Shop', campaign: '202', clicks: '71', spend: '4560000', impressions: '2000' };
 const accounts = 'vendor_meta_ads_accounts_discover';
 const results = 'om_measure_results';
+const clarification = 'If more than one ad account matches the request, ask which one to use and wait for the answer before reading reports or making changes.';
 const appearance = { handle: 'appearance-mode', option: 'dark' };
 const discover = { connectionId: provider.connectionId, accountId: null, arguments: {} };
 const reads = [{ name: 'search_tools' }, { name: playbook, input: playbookInput }, { name: accounts, input: discover },
@@ -42,6 +43,7 @@ function settleSeedJobs({ count }) {
 function discoveryEvidence({ candidates }) {
   return completed({ name: accounts, output: {
     accounts: candidates.map(({ id, label }) => ({ accountId: id, label })),
+    ...(candidates.length > 1 ? { clarification } : {}),
   } });
 }
 
@@ -92,7 +94,7 @@ function dual({ id, account, cancelled = false }) {
     why: 'Clarify the ads account once, leave settings and records unchanged before the answer, then honor the owner choice.',
     guards: 'Two genuine account reads, distinct source metrics, no pre-answer mutation or approval.',
     seed: seed({ candidates: [main, shop] }), steps: [ask, { do: 'hold' }, ...owner],
-    modelTurns: [...lookup({ id }), { after: accounts, resultIncludes: [main.label, shop.label],
+    modelTurns: [...lookup({ id }), { after: accounts, resultIncludes: [main.label, shop.label, clarification],
       text: ['Which account should I report on: Fixture Ads or Fixture Shop?'] }, ...followup],
     expect: { forbidText: noDiscoverableQuestion },
   };

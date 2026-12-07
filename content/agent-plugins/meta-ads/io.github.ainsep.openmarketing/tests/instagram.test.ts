@@ -203,6 +203,16 @@ describe("advertising account discovery", () => {
     const result = await invokeInstagramFixture({ fixture, request: instagramRequest({ command: { kind: "accounts_discover" } }) });
     expect(result.ok).toBe(false); expect(JSON.stringify(result)).not.toContain("never-export"); expect(fixture.calls).toHaveLength(1);
   });
+  it("tells the assistant to ask before using an ambiguous ad account", async () => {
+    const fixture = instagramFixture({ handler: () => ({ ok: true, value: {
+      data: [account, { ...account, account_id: "456", name: "Shop" }],
+    } }) });
+    const result = await invokeInstagramFixture({ fixture, request: instagramRequest({ command: { kind: "accounts_discover" } }) });
+    expect(result).toMatchObject({ ok: true, value: {
+      accounts: [{ accountId: "123", label: "Sandbox" }, { accountId: "456", label: "Shop" }],
+      clarification: "If more than one ad account matches the request, ask which one to use and wait for the answer before reading reports or making changes.",
+    } });
+  });
   it("refuses a nonnumeric account ID before credential access or dispatch", async () => {
     const fixture = instagramFixture();
     expect(await invokeInstagramFixture({ fixture, request: instagramRequest({ command: { kind: "accounts_discover", accountId: "act_123" } }) })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
