@@ -72,14 +72,14 @@ function resultsDisplay({ report, ...copy }: Copy & { report: z.infer<typeof res
 export function useMeasure(required: MeasureProps) {
   const { t, locale } = useI18n();
   const { api, runtime, storage } = required;
-  const [connections, setConnections] = useState<IntegrationSummary[]>([]);
+  const [connections, setConnections] = useState<IntegrationSummary[] | null>(null);
   const [form, setForm] = useState({ connectionId: '', accountId: '', start: '', end: '' });
   const [report, setReport] = useState<z.infer<typeof resultsSchema> | null>(null);
   const [busy, setBusy] = useState(true), [error, setError] = useState(''), [status, setStatus] = useState('');
   const [followUp, setFollowUp] = useState<RefreshFollowUp | null>(null);
   const [card, setCard] = useState<ConfirmationCard | null>(null);
   const controller = useRef<AbortController | null>(null), pending = useRef(false);
-  const selected = connections.find(item => item.connectionId === form.connectionId);
+  const selected = connections?.find(item => item.connectionId === form.connectionId);
   const query = querySchema.safeParse({ pluginId: selected?.pluginId, connectionId: form.connectionId, accountId: form.accountId,
     days: { start: form.start, end: form.end } });
 
@@ -103,7 +103,7 @@ export function useMeasure(required: MeasureProps) {
   }
   useEffect(() => {
     const active = runtime.abort(); controller.current = active; pending.current = true; setBusy(true);
-    setConnections([]); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null);
+    setConnections(null); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null);
     void initialize({ signal: active.signal });
     return () => controller.current?.abort();
   }, [api, runtime, storage]);
@@ -206,8 +206,8 @@ export function useMeasure(required: MeasureProps) {
         setStatus(jobStatuses[job.state]);
       } });
   };
-  return { form, busy, error: error && t(error), status: status && t(status), emptyConnections: !busy && !error && connections.length === 0, reconnect: selected?.status === 'reconnect_required',
-    connectionOptions: [{ value: '', label: t('Choose a connection') }, ...connections.map(item => ({ value: item.connectionId, label: item.pluginId + ' / ' + item.connectionId }))],
+  return { form, busy, error: error && t(error), status: status && t(status), emptyConnections: !busy && connections?.length === 0, reconnect: selected?.status === 'reconnect_required',
+    connectionOptions: [{ value: '', label: t('Choose a connection') }, ...(connections ?? []).map(item => ({ value: item.connectionId, label: item.pluginId + ' / ' + item.connectionId }))],
     disconnected: selected?.status === 'disconnected', display: report ? resultsDisplay({ report, t, locale }) : null,
     onConnection, onAccount, onStart, onEnd, load, refresh, card, checkingAvailable: followUp !== null, awaitingOperation: followUp?.kind === 'operation', checkStatus };
 }
