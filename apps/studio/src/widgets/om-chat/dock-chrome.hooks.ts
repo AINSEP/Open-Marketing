@@ -95,10 +95,10 @@ export function useDockFab({ panelRef, open, storage, onToggle }: {
     agentHandle: 'chat-dock-toggle', label: i18n.locale === 'en' ? 'assistant' : i18n.t('Assistant'), locale: i18n.locale } satisfies Fab;
 }
 
-/** Only one modal owns focus at a time. Return from Keys to its launcher in Settings. */
+/** Only one modal owns focus at a time. Return to Settings only when it launched Keys. */
 export function useDockDialogs({ open, panelRef, setupRequest }: { open: boolean; panelRef: RefObject<HTMLElement | null>; setupRequest?: number }) {
   const dialog = useChatSettingsDialog({});
-  const [keysOpen, setKeysOpen] = useState(false);
+  const [keysSource, setKeysSource] = useState<'dashboard' | 'settings' | null>(null);
   const restore = useRef(false);
   const restoreGear = useRef(false);
   const keyButton = useRef<HTMLButtonElement>(null);
@@ -107,13 +107,13 @@ export function useDockDialogs({ open, panelRef, setupRequest }: { open: boolean
     if (!open || !setupRequest || seenSetup.current === setupRequest) return;
     seenSetup.current = setupRequest;
     dialog.close();
-    setKeysOpen(true);
+    setKeysSource('dashboard');
   }, [open, setupRequest, dialog.close]);
   useEffect(() => {
     if (open) return;
     restore.current = false;
     restoreGear.current = false;
-    setKeysOpen(false);
+    setKeysSource(null);
     dialog.close();
   }, [open, dialog.close]);
   useEffect(() => {
@@ -131,10 +131,15 @@ export function useDockDialogs({ open, panelRef, setupRequest }: { open: boolean
     restoreGear.current = true;
     dialog.close();
   };
-  const showKeys = () => { dialog.close(); setKeysOpen(true); };
-  const closeKeys = () => { restore.current = true; setKeysOpen(false); showSettings(); };
+  const showKeys = () => { dialog.close(); setKeysSource('settings'); };
+  const closeKeys = () => {
+    setKeysSource(null);
+    if (keysSource !== 'settings') return;
+    restore.current = true;
+    showSettings();
+  };
   return { settings: { ...dialog, show: showSettings, close: closeSettings },
-    keys: { open: keysOpen, ref: keyButton, show: showKeys, close: closeKeys, leave: () => setKeysOpen(false) } };
+    keys: { open: keysSource !== null, ref: keyButton, show: showKeys, close: closeKeys, leave: () => setKeysSource(null) } };
 }
 
 export function useRefreshAfterKeys({ keysOpen, session, sample }: { session: ChatSession; sample: boolean; keysOpen: boolean }) {
