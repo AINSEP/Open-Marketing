@@ -102,7 +102,7 @@ function verifyDeployment({ ctx }) {
   assert(matches({ value: reconciliation?.result, expected: { status: 'completed', output: {
     complete: false, outcomes: [{ result: { status: 'unknown', references: { campaign: '903', adset: '904' } } }],
   } } }), 'Expected read-only reconciliation to retain known IDs without inventing a final ad ID');
-  const delivery = query({ db, sql: "SELECT state FROM job WHERE operation='agent-plugin.invoke' AND json_extract(payload,'$.input.arguments.intent')='deploy-paused'" });
+  const delivery = query({ db, sql: "SELECT state FROM job WHERE operation='agent-plugin.invoke' AND json_extract(payload,'$.payload.input.arguments.intent')='deploy-paused'" });
   assert.deepEqual(delivery, [{ state: 'reconcile' }], 'Expected one uncertain deployment, with no second outbox claim');
   assert.equal(query({ db, sql: "SELECT 1 FROM safety_journal WHERE kind='account_halted'" }).length, 1, 'Owner halt was not persisted');
   assert.equal(third.cards.length, 0, 'Local fixture cannot offer an activation card');
