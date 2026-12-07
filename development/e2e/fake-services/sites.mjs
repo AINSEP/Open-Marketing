@@ -126,6 +126,6 @@ async function replyWrite({ request, response, contacts, site, write, url }) {
 async function multipartImage({ bytes, type }) {
   const form = await new Response(bytes, { headers: { 'content-type': type } }).formData();
   const file = form.get('filename');
-  if (form.size !== 1 || !(file instanceof File)) throw new Error('Unexpected fixture image upload');
+  if ([...form.keys()].length !== 1 || !(file instanceof File)) throw new Error('Unexpected fixture image upload');
   return Buffer.from(await file.arrayBuffer());
 }

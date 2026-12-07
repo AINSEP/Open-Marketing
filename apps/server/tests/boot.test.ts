@@ -567,7 +567,8 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         })).toMatchObject({ status: 200 });
         const expected = choice === 'allow'
             ? { status: 'completed', output: { status: 'submitted', operationId } } : { status: 'cancelled' };
-        await expect.poll(async () => (await fetch(origin + '/api/tools/operations/' + operationId, { headers })).json())
+        // The approval answers immediately while the real vendor lane paces the fixture requests.
+        await expect.poll(async () => (await fetch(origin + '/api/tools/operations/' + operationId, { headers })).json(), { timeout: 15_000 })
             .toMatchObject({ ok: true, value: expected });
         expect(vendor.mock.calls.map(([url]) => new URL(String(url)).pathname))
             .toEqual(choice === 'allow' ? ['/readiness', '/media', '/campaign', '/ad-set', '/ad'] : []);

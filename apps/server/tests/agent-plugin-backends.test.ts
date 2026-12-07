@@ -872,7 +872,7 @@ it('allows one closed handoff per deployment and reconciles a marked timeout usi
     } finally { await f.closeAll(); }
 });
 
-it('requires the composed proof, presents exact launch cards and writes once after an owner allows', async () => {
+it.each([false, true])('composes exact launch approval and checks halt again at dispatch (halted: %s)', async halted => {
     const f = await deploymentFixture({ activation: true });
     try {
         await f.dispatchPaused();
@@ -896,10 +896,27 @@ it('requires the composed proof, presents exact launch cards and writes once aft
             proof = true;
             expect(await invoke({ operationId: 'no-cap' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
             Object.assign(campaign, { spend_cap: '7500', can_use_spend_cap: true, is_adset_budget_sharing_enabled: false });
-            await expectActivationCards({ tools, invoke, before, calls: f.calls, native: f.native });
+            if (!halted) await expectActivationCards({ tools, invoke, before, calls: f.calls, native: f.native });
+            else await expectHaltedActivation({ tools, invoke, f, before });
         } finally { await tools.dispose({}); }
     } finally { await f.closeAll(); }
 });
+
+async function expectHaltedActivation({ tools, invoke, f, before }: {
+    tools: ReturnType<typeof createOmTools>; invoke(input: { operationId: string }): Promise<Outcome<unknown>>;
+    f: Awaited<ReturnType<typeof deploymentFixture>>; before: number;
+}) {
+    const operationId = 'halt-before-launch';
+    expect(value({ result: await invoke({ operationId }) })).toMatchObject({ status: 'pending' });
+    const card = value({ result: await tools.card({ context, operationId }) })!;
+    expect(card).toMatchObject({ classification: 'spend', allowedChoices: ['allow', 'cancel'] });
+    value({ result: await f.safety.haltAccount({ context, adAccountId: '123' }) });
+    const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+    value({ result: await tools.answer({ context, approver,
+        response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+    expect(value({ result: await tools.operation({ context, operationId }) })).toMatchObject({ status: 'failed', error: { code: 'forbidden' } });
+    expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(before);
+}
 
 async function expectActivationCards({ tools, invoke, before, calls, native }: {
     tools: ReturnType<typeof createOmTools>; invoke(input: { operationId: string }): Promise<Outcome<unknown>>;

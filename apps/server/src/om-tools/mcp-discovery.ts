@@ -10,7 +10,7 @@ const catalogTools = TOOL_CATALOG_TOOLS.map(tool => ({ ...tool,
         .replaceAll('execute_delegated_tool', 'execute_tool'),
 }));
 const executeTool: ToolDescriptor = { name: 'execute_tool',
-    description: 'Pass { name, operationId, input } using the discovered tool name and its exact input. Keep the outer operationId stable across retries. For federated mcp_ tools, use input { operationId, arguments } with a stable nested invocation ID. Spending, posting, sending and deleting may wait for an exact owner card. Completion returns the actual output.',
+    description: 'Pass { name, operationId, input } using the discovered tool name and its exact input. Keep the outer operationId stable across retries. For federated mcp_ tools, use input { operationId, arguments } with a stable nested invocation ID. Paused deployment, spending, posting, sending and deleting may wait for an exact owner card. Completion returns the actual output.',
     effects: ['write'], inputSchema: toolInputSchema({ schema: toolCallSchema }) };
 
 /** The first turn advertises catalog entry points, never discovered tool schemas. */

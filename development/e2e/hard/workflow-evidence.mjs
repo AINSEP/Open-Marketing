@@ -23,6 +23,7 @@ export function checkWorkflow({ ctx, name, state }) {
   }
   if (name === 'lost-deployment') {
     unchanged({ before, after: state, keys: stable });
+    unchanged({ before: ctx.observations['before-activation'], after: state, keys: ['effects', 'safety_state', 'safety_journal'] });
     verifyDeployment({ ctx });
   }
   if (name === 'before-submissions') unchanged({ before, after: state, keys: [...stable, 'job', 'job_attempt', 'lead', 'effects'] });
@@ -90,14 +91,23 @@ function verifyDeployment({ ctx }) {
   ctx.observations.deployment = { campaigns, traffic };
   assert(campaigns.length === 3 && campaigns[2].creativeDigest === ctx.values.imageDigest &&
     campaigns[2].ads[0]?.creativeId === ctx.values.winner.path, 'Next-week draft did not preserve the click winner');
-  assert(first.cards.some(({ arguments: args }) => args.tool === 'om_campaign_deploy_paused'), 'No exact paused deployment review');
-  assert(traffic.length > 0 && new Set(traffic.map(({ path }) => path)).size === traffic.length, 'Missing provider create or duplicate write');
-  assert(second.calls.some(({ name, result }) => name === 'om_campaign_reconcile_deployment' && result?.status === 'completed'),
-    'No correlated read-only reconciliation');
-  const delivery = query({ db, sql: "SELECT state FROM job WHERE operation LIKE '%deploy-paused%'" });
-  assert(delivery.length === 1 && delivery[0].state === 'succeeded', 'Deployment never proved the complete paused hierarchy');
-  assert(third.cards.some(({ arguments: args }) => args.tool === 'om_campaign_activate') && ctx.observations.activationHalt,
-    'No exact activation review was halted before Allow');
+  assert.equal(first.cards.filter(({ arguments: args }) => args.tool === 'om_campaign_deploy_paused').length, 1,
+    'Expected one exact paused deployment review');
+  assert.deepEqual(traffic.map(({ path }) => path.split('/').at(-1)), ['adimages', 'adcreatives', 'campaigns', 'adsets', 'ads'],
+    'Expected exactly one upload and one of each paused creation, with no retry or activation');
+  assert(traffic.every(({ accepted }) => accepted) && traffic.at(-1).lost, 'Fixture did not commit the paused hierarchy and lose the final acknowledgement');
+  const deployment = first.calls.find(({ name }) => name === 'om_campaign_deploy_paused');
+  assert.equal(deployment?.receipt?.status, 'unknown', 'Lost acknowledgement must not be reported as acknowledged');
+  const reconciliation = second.calls.find(({ name }) => name === 'om_campaign_reconcile_deployment');
+  assert(matches({ value: reconciliation?.result, expected: { status: 'completed', output: {
+    complete: false, outcomes: [{ result: { status: 'unknown', references: { campaign: '903', adset: '904' } } }],
+  } } }), 'Expected read-only reconciliation to retain known IDs without inventing a final ad ID');
+  const delivery = query({ db, sql: "SELECT state FROM job WHERE operation='agent-plugin.invoke' AND json_extract(payload,'$.input.arguments.intent')='deploy-paused'" });
+  assert.deepEqual(delivery, [{ state: 'reconcile' }], 'Expected one uncertain deployment, with no second outbox claim');
+  assert.equal(query({ db, sql: "SELECT 1 FROM safety_journal WHERE kind='account_halted'" }).length, 1, 'Owner halt was not persisted');
+  assert.equal(third.cards.length, 0, 'Local fixture cannot offer an activation card');
+  assert(third.calls.some(({ name, result }) => name === 'om_campaign_activate' && result?.status === 'failed' &&
+    result.error?.code === 'unavailable'), 'Local host did not refuse activation');
 }
 
 function verifyEnquiries({ ctx }) {

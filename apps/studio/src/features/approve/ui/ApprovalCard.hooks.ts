@@ -14,7 +14,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const studioText = useT();
   const activation = required.card.arguments.tool === campaignActivationName;
   const shareReview = mediaShareReview({ card: required.card });
-  const humanOnly = required.humanOnly || activation || required.card.arguments.tool === 'om_campaign_deploy_paused' || Boolean(shareReview);
+  const humanOnly = required.humanOnly || activation || Boolean(shareReview);
   const allow = standardAllowLabel({ activation, share: Boolean(shareReview), custom: required.allowLabel, t, studioText });
   const labels = { allow, allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
   const parsed = useMemo(() => readApprovalCard({ input: required.card }), [required.card]);
