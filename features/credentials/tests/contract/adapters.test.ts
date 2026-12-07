@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { CredentialRepoPortSuite, SecretSealerPortSuite, KeyringPortSuite, CredentialAuditPortSuite, CredentialBrokerPortSuite } from "./port-suites.js";
+import { CredentialRepoPortSuite, SecretSealerPortSuite, KeyringPortSuite, CredentialAuditPortSuite, CredentialBrokerPortSuite } from "@open-marketing/credentials/testing";
 import { createAesGcmSecretSealer, createCredentialKeyring, createSqlCredentialRepo, createSqlCredentialAudit, createCredentialBroker, createMemoryCredentialLock } from "../../index.js";
 import type { CredentialSqlPort } from "../../index.js";
 import { createSqlFixture } from "../sql-fixture.js";

@@ -1,4 +1,4 @@
-import { PolicyRepoPortSuite, PolicyObserverPortSuite } from "./port-suites.js";
+import { PolicyRepoPortSuite, PolicyObserverPortSuite } from "@open-marketing/policy/testing";
 import { createMemoryPolicyRepo } from "../../index.js";
 import { memoryObserver } from "../fixtures.js";
 

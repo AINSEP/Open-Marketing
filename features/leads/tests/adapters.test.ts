@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMemoryLeadsRepo, createSqlLeadsRepo } from "../index.js";
 import { context, record, sqliteFixture, stage, value } from "./fixtures.js";
-import { leadsRepoSuite } from "./port-suite.js";
+import { leadsRepoSuite } from "@open-marketing/leads/testing";
 
 leadsRepoSuite({ name: "memory", create: () => ({ repo: createMemoryLeadsRepo({}) }) });
 leadsRepoSuite({ name: "SQLite", create: () => { const fixture = sqliteFixture(); return { repo: createSqlLeadsRepo({ unitOfWork: fixture.database }), close: fixture.close }; } });

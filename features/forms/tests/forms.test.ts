@@ -4,7 +4,7 @@ import type { Outcome } from "@open-marketing/contracts";
 import type { FormPublication, PublicSubmissionResult, SubmissionReceipt } from "../index.js";
 import { FormDefinitionNotFoundError, FormRateLimitExceededError, FormSlugConflictError, FormSubmissionValidationError } from "@jini-ai/cms/forms";
 import { formsBoundary, renderPublication } from "../src/jini.js";
-import { formsStorageSuite } from "./port-suites.js";
+import { formsStorageSuite } from "@open-marketing/forms/testing";
 import { body, context, createFixture, otherContext, publication } from "./fixtures.js";
 import type { Fixture } from "./fixtures.js";
 

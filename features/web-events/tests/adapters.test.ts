@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import { createMemoryWebEventRepo, createSqlWebEventRepo } from "../index.js";
 import { clockFixture, context, destinationUrl, encodedCampaign, event, otherWorkspace, sqliteFixture, touch, visit } from "./fixtures.js";
-import { webEventRepoSuite } from "./port-suite.js";
+import { webEventRepoSuite } from "@open-marketing/web-events/testing";
 
 webEventRepoSuite({ name: "memory", create: ({ clock }) => ({ repo: createMemoryWebEventRepo({ clock }) }) });
 webEventRepoSuite({ name: "SQLite", create: ({ clock }) => { const fixture = sqliteFixture(); return { ...fixture, repo: createSqlWebEventRepo({ pool: fixture.pool, clock }) }; } });

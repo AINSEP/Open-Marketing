@@ -1,4 +1,4 @@
-import { WorkspaceRepoPortSuite, IdentityPortSuite, AccountBindingLookupPortSuite, WorkspaceObserverPortSuite } from "./port-suites.js";
+import { WorkspaceRepoPortSuite, IdentityPortSuite, AccountBindingLookupPortSuite, WorkspaceObserverPortSuite } from "@open-marketing/workspaces/testing";
 import { createMemoryWorkspaceRepo, createMemoryIdentity, createMemoryWorkspaceObserver } from "../../index.js";
 import { connections, sessions, workspaces } from "../fixtures.js";
 

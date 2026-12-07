@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { SqlSession } from "@open-marketing/contracts";
 import { createMemoryContactRepo, createSqlContactRepo } from "../../index.js";
 import { createSqlFixture } from "../sql-fixture.js";
-import { contactRepoSuite, context, identifier, subject } from "./port-suites.js";
+import { contactRepoSuite } from "@open-marketing/contacts/testing";
+import { context, identifier, subject } from "./port-suites.js";
 
 contactRepoSuite({ name: "memory contacts repository", create: () => ({ repo: createMemoryContactRepo({}), close: () => undefined }) });
 contactRepoSuite({ name: "SQLite contacts repository", create: () => {

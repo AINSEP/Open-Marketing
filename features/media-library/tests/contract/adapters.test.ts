@@ -5,7 +5,7 @@ import { LocalFsBlobStore } from '@jini-ai/cms/media/node';
 import { describe } from 'vitest';
 import { createJiniBlobStore, createJiniMediaAdapter, createJiniImageTransform, createSqlMediaRepo, createImageInspectionAdapter } from '../../index.js';
 import { sqlFixture } from '../sql-fixture.js';
-import { MediaRepoPortSuite, BlobStorePortSuite, JiniMediaPortSuite, ImageTransformPortSuite, GuardedAssetImportPortSuite, ImageInspectionPortSuite } from './port-suites.js';
+import { MediaRepoPortSuite, BlobStorePortSuite, JiniMediaPortSuite, ImageTransformPortSuite, GuardedAssetImportPortSuite, ImageInspectionPortSuite } from '@open-marketing/media-library/testing';
 import { context, dependencies } from '../fixtures.js';
 import { importFixture } from '../import-fixture.js';
 

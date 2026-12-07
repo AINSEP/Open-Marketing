@@ -1,4 +1,4 @@
-import { AuditRepoPortSuite, AuditSqlPortSuite } from "./port-suites.js";
+import { AuditRepoPortSuite, AuditSqlPortSuite } from "@open-marketing/audit/testing";
 import { createSqlAuditRepo, createMemoryAuditObserver } from "../../index.js";
 import { dependencies } from "../fixtures.js";
 import { sqliteHarness } from "../sqlite-fixture.js";

@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { sql } from 'kysely';
 import { describe, expect, it, vi } from 'vitest';
 import type { SqlSession } from '@open-marketing/contracts';
@@ -91,5 +91,17 @@ describe('shared checked SQLite fixture', () => {
             fixture = createSqliteFixture({ migrations: [] }, { filename });
             expect((await fixture.database.query({ text: 'SELECT * FROM items' })).rows).toEqual([{ value: 'durable' }]);
         } finally { fixture.close(); rmSync(directory, { recursive: true, force: true }); }
+    });
+    it('refuses non-temp paths and temp symlinks before opening SQLite', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'om-db-guard-'));
+        const link = join(directory, 'outside');
+        try {
+            // An existing directory is safe even on the unguarded baseline: SQLite cannot open it.
+            const outside = process.cwd();
+            symlinkSync(dirname(outside), link, 'dir');
+            for (const filename of [outside, link, join(link, basename(outside))]) {
+                expect(() => createSqliteFixture({ migrations: [] }, { filename })).toThrow('SQLite fixture must use a file inside the OS temp directory');
+            }
+        } finally { rmSync(directory, { recursive: true, force: true }); }
     });
 });

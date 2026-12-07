@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { CampaignBackendPort } from "../../index.js";
 import { createCampaignCapabilityAdapter, createMemoryCampaignCapability } from "../../index.js";
-import { CampaignCapabilityPortSuite } from "../contract/port-suites.js";
+import { CampaignCapabilityPortSuite } from "@open-marketing/campaigns/testing";
 import { context, draft, proposal, request, value } from "../fixtures.js";
 
 /** Local backend fixture delegates to a strict scoped provider, exercising adapter validation. */

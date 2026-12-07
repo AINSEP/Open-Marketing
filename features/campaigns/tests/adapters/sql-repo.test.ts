@@ -3,7 +3,7 @@ import { createSqliteFixture } from "@open-marketing/om-db/testing";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { createSqlCampaignRepo } from "../../index.js";
-import { CampaignRepoPortSuite } from "../contract/port-suites.js";
+import { CampaignRepoPortSuite } from "@open-marketing/campaigns/testing";
 import { context, draft, proposal, value } from "../fixtures.js";
 
 const handles: Database.Database[] = [];

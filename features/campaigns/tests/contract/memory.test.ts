@@ -1,4 +1,4 @@
-import { CampaignRepoPortSuite, CampaignCapabilityPortSuite, CampaignAssetPortSuite, CampaignSafetyPortSuite, CampaignJobPortSuite, CampaignAuditPortSuite, CampaignObserverPortSuite } from "./port-suites.js";
+import { CampaignRepoPortSuite, CampaignCapabilityPortSuite, CampaignAssetPortSuite, CampaignSafetyPortSuite, CampaignJobPortSuite, CampaignAuditPortSuite, CampaignObserverPortSuite } from "@open-marketing/campaigns/testing";
 import { createMemoryCampaignRepo, createMemoryCampaignCapability, createMemoryCampaignAsset, createMemoryCampaignSafety, createMemoryCampaignJob, createMemoryCampaignAudit, createMemoryCampaignObserver } from "../../index.js";
 import { context, draft } from "../fixtures.js";
 CampaignRepoPortSuite({ create: () => createMemoryCampaignRepo({}) });

@@ -1,5 +1,5 @@
 import { describe } from 'vitest';
-import { MediaRepoPortSuite, JiniMediaPortSuite, BlobStorePortSuite, GuardedAssetImportPortSuite, ImageTransformPortSuite, ImageInspectionPortSuite, MediaAuditPortSuite } from './port-suites.js';
+import { MediaRepoPortSuite, JiniMediaPortSuite, BlobStorePortSuite, GuardedAssetImportPortSuite, ImageTransformPortSuite, ImageInspectionPortSuite, MediaAuditPortSuite } from '@open-marketing/media-library/testing';
 import { createMemoryMediaRepo, createMemoryJiniMedia, createMemoryBlobStore, createMemoryGuardedAssetImport, createMemoryImageTransform, createMemoryImageInspection, createMemoryMediaAudit } from '../../index.js';
 import { bytes, context, dependencies } from '../fixtures.js';
 describe('Memory adapters', () => {

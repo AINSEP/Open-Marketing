@@ -1,4 +1,4 @@
-import { PolicyRepoPortSuite } from "./port-suites.js";
+import { PolicyRepoPortSuite } from "@open-marketing/policy/testing";
 import { createSqlPolicyRepo } from "../../index.js";
 import { sqliteFixture } from "../sql-fixture.js";
 

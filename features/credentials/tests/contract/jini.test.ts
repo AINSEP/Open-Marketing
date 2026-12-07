@@ -1,4 +1,4 @@
-import { OAuthClientPortSuite, CredentialRefreshPortSuite } from "./port-suites.js";
+import { OAuthClientPortSuite, CredentialRefreshPortSuite } from "@open-marketing/credentials/testing";
 import { createJiniFixture, createTokenRecord } from "../jini-fixture.js";
 
 OAuthClientPortSuite({ create: () => createJiniFixture({}).oauth });

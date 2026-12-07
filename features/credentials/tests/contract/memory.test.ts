@@ -1,4 +1,4 @@
-import { CredentialRepoPortSuite, SecretSealerPortSuite, KeyringPortSuite, OAuthClientPortSuite, CredentialLockPortSuite, CredentialAuditPortSuite, CredentialBrokerPortSuite, CredentialRefreshPortSuite, CredentialObserverPortSuite } from "./port-suites.js";
+import { CredentialRepoPortSuite, SecretSealerPortSuite, KeyringPortSuite, OAuthClientPortSuite, CredentialLockPortSuite, CredentialAuditPortSuite, CredentialBrokerPortSuite, CredentialRefreshPortSuite, CredentialObserverPortSuite } from "@open-marketing/credentials/testing";
 import { createMemoryCredentialRepo, createMemorySecretSealer, createMemoryKeyring, createMemoryOAuthClient, createMemoryCredentialLock, createMemoryCredentialAudit, createMemoryCredentialBroker, createMemoryCredentialRefresh, createMemoryCredentialObserver } from "../../index.js";
 import { context, reference, storedSecret, value } from "../fixtures.js";
 
