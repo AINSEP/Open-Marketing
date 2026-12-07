@@ -76,7 +76,7 @@
       "capabilityId": "accounts.discover.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "51f5af5ad283f782763b0cd8c484f6d541475f41e83873658cfce1e6630e4874",
+      "schemaFingerprint": "0e9600c918bd0708d9c0a238a0da916442d281e3be8852b46d3b0164c3b2b69d",
       "admitted": true,
       "effects": [
         "read"
