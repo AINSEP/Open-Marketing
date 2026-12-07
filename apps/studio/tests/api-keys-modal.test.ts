@@ -282,3 +282,16 @@ it('treats a paste receipt for another credential target as unconfirmed', { time
     expect(input.value).toBe('');
   } finally { host.dispose(); }
 });
+
+it('closes dashboard API setup without opening chat settings', async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  try {
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, setupRequest: 1, toggle: vi.fn() }));
+    const keys = await screen.findByRole('dialog', { name: 'API keys' });
+    expect(screen.queryByRole('dialog', { name: 'Chat settings' })).toBeNull();
+    fireEvent.click(within(keys).getByRole('button', { name: 'Close API keys' }));
+    expect(screen.queryByRole('dialog', { name: 'API keys' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Chat settings' })).toBeNull();
+  } finally { host.dispose(); }
+});
