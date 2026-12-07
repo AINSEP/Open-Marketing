@@ -414,3 +414,13 @@ it('requests Review launch through the catalog and protects the shared spend but
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
 });
+
+it('does not offer launch for an uncertain deployment with a saved operation ID', async () => {
+  const host = await domainHost();
+  const campaign = { id: 'draft', title: 'Uncertain campaign', status: 'partial', detail: 'Traffic', deploymentOperationId: 'needs-reconciliation' };
+  const snapshot: StudioSnapshot = { ...host.snapshot, mode: 'connected', pages: undefined, cards: [],
+    rows: { ...host.snapshot.rows, campaigns: [campaign] } };
+  render(createElement(WorkspaceCanvas, { ...host, snapshot, target: 'campaigns' }));
+  expect(screen.getByRole('heading', { name: 'Uncertain campaign' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Review launch' })).toBeNull();
+});

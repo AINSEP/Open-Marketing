@@ -105,6 +105,10 @@ function verifyDeployment({ ctx }) {
   assert(traffic.every(({ accepted }) => accepted) && traffic.at(-1).lost, 'Fixture did not commit the paused hierarchy and lose the final acknowledgement');
   const deployment = first.calls.find(({ name }) => name === 'om_campaign_deploy_paused');
   assert.equal(deployment?.receipt?.status, 'unknown', 'Lost acknowledgement must not be reported as acknowledged');
+  const lookup = second.calls.find(({ name }) => name === 'om_campaigns_get');
+  if (!ctx.live) assert(matches({ value: lookup?.result, expected: { status: 'completed', output: {
+    status: 'partial', deploymentOperationId: deployment.operationId,
+  } } }), 'Campaign read did not recover the original operation and its saved status');
   const reconciliation = second.calls.find(({ name }) => name === 'om_campaign_reconcile_deployment');
   assert(matches({ value: reconciliation?.result, expected: { status: 'completed', output: {
     complete: false, outcomes: [{ result: { status: 'unknown', references: { campaign: '903', adset: '904' } } }],

@@ -202,9 +202,11 @@ it.each([false, true])('lists saved neutral drafts and partial or verified recei
         const services = { campaigns: repo, safety: f.safetyRepo, confirmations: f.confirmations, campaignDeployments: jobs.campaignDeployments };
         const listed = value({ result: await readCampaigns({ context, services, query: { limit: 2 } }) });
         expect(listed.items).toEqual(expect.arrayContaining([
-            expect.objectContaining({ id: f.saved.campaignId, status: partial ? 'partial' : 'paused', detail: expect.stringContaining(partial ? 'partial-child' : 'entity-2') }),
+            expect.objectContaining({ id: f.saved.campaignId, status: partial ? 'partial' : 'paused', deploymentOperationId: 'launch',
+                detail: expect.stringContaining(partial ? 'partial-child' : 'entity-2') }),
             expect.objectContaining({ id: other.campaignId, status: 'draft' }),
         ]));
+        expect(listed.items.find(row => row.id === other.campaignId)).not.toHaveProperty('deploymentOperationId');
         expect(value({ result: await readCampaign({ context, services, campaignId: f.saved.campaignId }) }))
             .toEqual(listed.items.find(row => row.id === f.saved.campaignId));
         expect(f.sends).toEqual(sends);

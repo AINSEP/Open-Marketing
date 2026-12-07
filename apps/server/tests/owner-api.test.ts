@@ -183,7 +183,7 @@ it('projects only saved deployment evidence onto neutral campaign rows', async (
         const listed = await f.get({ path: '/api/campaigns' });
         expect(await listed.json()).toMatchObject({ ok: true, value: { items: expect.arrayContaining([
             expect.objectContaining({ id: draft.campaignId, status: 'draft', detail: 'leads' }),
-            expect.objectContaining({ id: partial.campaignId, status: 'partial', detail: expect.stringContaining('saved-partial-ref') }),
+            expect.objectContaining({ id: partial.campaignId, status: 'partial', deploymentOperationId: 'partial-launch', detail: expect.stringContaining('saved-partial-ref') }),
         ]) } });
         expect(deployments).toHaveBeenCalledOnce();
         expect(deployments.mock.calls[0][0]).toMatchObject({ context: f.context, drafts: expect.arrayContaining([
@@ -191,10 +191,13 @@ it('projects only saved deployment evidence onto neutral campaign rows', async (
             { campaignId: partial.campaignId, draftOperationId: 'partial-draft' },
         ]) });
         const detail = await f.get({ path: '/api/campaigns/' + partial.campaignId });
-        expect(await detail.json()).toMatchObject({ ok: true, value: { id: partial.campaignId, status: 'partial', detail: expect.stringContaining('saved-partial-ref') } });
+        expect(await detail.json()).toMatchObject({ ok: true, value: { id: partial.campaignId, status: 'partial', deploymentOperationId: 'partial-launch',
+            detail: expect.stringContaining('saved-partial-ref') } });
+        value({ result: await runOmCli({ argv: ['campaigns', 'show', partial.campaignId, '--json'], runtime: f.runtime }) });
+        expect(JSON.parse(f.output.join(''))).toMatchObject({ ok: true, value: { deploymentOperationId: 'partial-launch', status: 'partial' } });
         const snapshot = value({ result: await readStudioSnapshot({ context: f.context, services: f.services }) });
         expect(snapshot.rows.workspaces).toEqual([
-            { id: partial.campaignId, title: campaign.name, status: 'partial', detail: 'leads', channelIds: ['fixture-plugin'] },
+            { id: partial.campaignId, title: campaign.name, status: 'partial', detail: 'leads', channelIds: ['fixture-plugin'], deploymentOperationId: 'partial-launch' },
             { id: draft.campaignId, title: campaign.name, status: 'draft', detail: 'leads', channelIds: ['fixture-plugin'] },
         ]);
     } finally { await f.close(); }

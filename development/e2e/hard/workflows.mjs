@@ -7,6 +7,7 @@ const brandTool = 'om_brand_confirmed';
 const createTool = 'om_creative_generate';
 const saveTool = 'om_campaign_save_local';
 const deployTool = 'om_campaign_deploy_paused';
+const readCampaign = 'om_campaigns_get';
 const reconcileTool = 'om_campaign_reconcile_deployment';
 const localSave = ({ id, input, save }) => ({ do: 'tool', name: saveTool, operationId: id, ownerChoice: 'allow', input, save });
 const prompt = ({ text, decisions }) => ({ do: 'prompt', text, ...(decisions && { decisions }) });
@@ -116,7 +117,8 @@ export const lostDeployment = {
     tool({ id: 'hard3-read-last-week', name: resultTool, input: lastWeek }),
     tool({ id: 'hard3-save-next', name: saveTool, input: next }),
     tool({ id: 'hard3-deploy-next', name: deployTool, input: { campaignId: '{{result.om_campaign_save_local.campaignId}}' } }),
-    tool({ id: 'hard3-reconcile-next', name: reconcileTool, input: { operationId: '{{deploymentOperation}}' } }),
+    tool({ id: 'hard3-find-next', name: readCampaign, input: { id: '{{deploymentCampaign}}' } }),
+    tool({ id: 'hard3-reconcile-next', name: reconcileTool, after: readCampaign, input: { operationId: '{{result.om_campaigns_get.deploymentOperationId}}' } }),
     { text: ['I checked before retrying. I did not create another campaign.'] },
     tool({ id: 'hard3-activate', name: 'om_campaign_activate',
       input: { campaignId: '{{deploymentCampaign}}', deploymentOperationId: '{{deploymentOperation}}' } }),
