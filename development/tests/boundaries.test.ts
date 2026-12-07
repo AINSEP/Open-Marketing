@@ -26,6 +26,9 @@ describe('boundary conformance', () => {
   for (const name of ['createPolicyService','createMemoryPolicyRepo','*']) expect(edgeViolations({ from: 'features/safety/src/service.ts', to: 'features/policy/index.ts', specifier: '@open-marketing/policy', names: [name], packages })).toContain('policy-pure-gates-only');
  });
  it.each(['features/policy/index.ts','content/agent-plugins/plugin/index.ts','apps/server/src/index.ts'])('agent backend edge %s fails', to => expect(edgeViolations({ from: 'apps/agent/src/index.ts', to, specifier: '@open-marketing/policy', packages })).toContain('client-to-backend'));
+ it('Studio settings cannot import a backend feature contribution directly', () => {
+  expect(edgeViolations({ from: 'apps/studio/src/pages/sections/ui/SectionPages.tsx', to: 'features/safety/index.ts', specifier: '@open-marketing/safety', packages })).toContain('client-to-backend');
+ });
  it.each(['apps/studio/src/pages/other/ui.tsx','apps/studio/src/features/other/index.ts'])('FSD forbidden edge %s fails', to => expect(edgeViolations({ from: 'apps/studio/src/features/current/ui.tsx', to, specifier: '../other', packages })).toContain('fsd-edge'));
  it.each(['development/parked/render/src/index.ts','features/jobs/tests/helper.ts'])('production edge %s fails', to => expect(edgeViolations({ from: 'apps/server/src/index.ts', to, specifier: './helper', packages })).toContain('production-to-nonproduction'));
  it('sibling relative source fails', () => expect(edgeViolations({ from: 'apps/server/src/index.ts', to: '../Jini/src/index.ts', specifier: '../../../Jini/src/index.ts', packages })).toContain('sibling-source'));

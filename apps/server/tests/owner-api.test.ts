@@ -364,6 +364,12 @@ it('real boot serves studio HTTP configuration, keeps read-only allowance free o
         expect(html).toContain('<head><meta name="om-server-url" content="/">');
         const snapshot = await (await fetch(origin + '/api/studio/snapshot', { headers })).json();
         expect(snapshot.value.workspace).toBe(owner.workspaceId);
+        expect(snapshot.value.contributions).toEqual([
+            { kind: 'settings', id: 'allowance' },
+            { kind: 'admin', id: '/addons/plugins' },
+            { kind: 'admin', id: '/addons/agent-plugins' },
+            { kind: 'admin', id: '/addons/skills' },
+        ]);
         const localEvent = { kind: 'product', name: 'screen.viewed', at: 1000, screen: 'settings' };
         expect((await fetch(origin + '/api/dev/events', { method: 'POST', headers, body: JSON.stringify(localEvent) })).status).toBe(200);
         await fetch(origin + '/api/safety/approvals/missing/answer', { method: 'POST', headers, body: JSON.stringify({ cardId: 'missing', operationId: 'missing', argumentsDigest: 'a'.repeat(64), choice: 'allow' }) });

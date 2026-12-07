@@ -33,12 +33,17 @@ it('S1 moves by keyboard from tracking to its separate campaign panel and record
 
 it('S2 resolves the developer deep link and switches to the real allowance panel', async () => {
   window.history.replaceState(null, '', '#settings?tab=developer');
-  render(createElement(SettingsSections, { allowance: createElement("h2", null, "Daily generation limits"), developer: createElement("h2", null, "Developer controls") }));
+  const developer = createElement("h2", null, "Developer controls");
+  const contributions = [{ id: 'allowance', label: 'Allowance', content: createElement("h2", null, "Daily generation limits") }];
+  const view = render(createElement(SettingsSections, { contributions, developer }));
   activePanel({ name: 'Developer', content: 'Developer controls' });
   await userEvent.setup().click(screen.getByRole('tab', { name: 'Allowance' }));
   activePanel({ name: 'Allowance', content: 'Daily generation limits' });
   expect(window.location.hash).toBe('#settings?tab=allowance');
   expect(screen.queryByRole('tabpanel', { name: 'Developer' })).toBeNull();
+  view.rerender(createElement(SettingsSections, { contributions: [], developer }));
+  expect(screen.queryByRole('tab', { name: 'Allowance' })).toBeNull();
+  activePanel({ name: 'Developer', content: 'Developer controls' });
 });
 
 it('S3 keeps the leads, alerts and activity panels associated with their own deep links', async () => {

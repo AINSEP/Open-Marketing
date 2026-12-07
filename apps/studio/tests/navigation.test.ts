@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ChatFab } from "@jini-ai/admin/shell/components/ChatFab/ChatFab";
 import { createNavigationController } from "../src/features/navigate/index.js";
 import type { BrowserRoutePort } from "../src/features/navigate/index.js";
+import { parseStudioSnapshot } from "../src/shared/api/index.js";
+import { sampleSnapshot } from "../src/shared/api/sample-data.js";
+import { navigationGroups } from "../src/shared/navigation/index.js";
 import { testRuntime } from "./support/runtime.js";
 
 it("structured navigation completes after render and replay does not write twice", async () => {
@@ -42,10 +45,33 @@ it("a changed target with the same action ID is rejected and a superseded action
   route.rendered({ target: "creative" }); expect(await second).toEqual({ status: "completed", actionId: "second", target: "creative" }); route.dispose();
 });
 
+const addonEntries = [
+  { kind: 'admin', id: '/addons/plugins' },
+  { kind: 'admin', id: '/addons/agent-plugins' },
+  { kind: 'admin', id: '/addons/skills' },
+] as const;
+
+it("lists only the contributed admin links and keeps host navigation intact", () => {
+  const snapshot = sampleSnapshot({ clock: testRuntime().runtime.clock });
+  const contributions = addonEntries.filter(entry => entry.id !== '/addons/agent-plugins');
+  const parsed = parseStudioSnapshot({ input: { ...snapshot, contributions } });
+  expect(parsed).toMatchObject({ ok: true, value: { contributions } });
+  if (!parsed.ok) return;
+  const groups = navigationGroups({ contributions: parsed.value.contributions ?? [] });
+  expect(groups.find(group => group.label === 'ADD-ONS')?.targets).toEqual(['/addons/plugins', '/addons/skills']);
+  expect(groups.find(group => group.label === 'SYSTEM')?.targets).toEqual(['/connect', 'settings', 'appearance']);
+  const legacy = { ...snapshot, contributions: undefined };
+  expect(parseStudioSnapshot({ input: legacy })).toMatchObject({ ok: true, value: { contributions: [] } });
+  const explicitEmpty = parseStudioSnapshot({ input: { ...snapshot, contributions: [] } });
+  expect(explicitEmpty).toMatchObject({ ok: true, value: { contributions: [] } });
+  expect(navigationGroups({ contributions: [] }).find(group => group.label === 'ADD-ONS')?.targets).toEqual([]);
+  expect(parseStudioSnapshot({ input: { ...snapshot, contributions: [addonEntries[0], addonEntries[0]] } }).ok).toBe(false);
+});
+
 it("keeps Dashboard on top, literal grouped destinations and distinct icons", async () => {
   const { NAV_TOP, NAV_GROUPS, ROUTES, NAV_ICONS } = await import("../src/shared/navigation/index.js");
   expect(NAV_GROUPS.map(group => group.label)).toEqual(["WORKSPACE", "MARKETPLACE", "ADD-ONS", "SYSTEM"]);
-  const targets = [...NAV_TOP, ...NAV_GROUPS.flatMap(group => group.targets)];
+  const targets = [...NAV_TOP, ...navigationGroups({ contributions: addonEntries }).flatMap(group => group.targets)];
   expect(targets).toEqual(["workspaces", "playground", "creative", "media-library", "campaigns", "measure", "activity",
     "/calendar", "/audience", "/inbox", "/automations", "/reports", "browser",
     "/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins",
