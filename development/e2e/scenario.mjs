@@ -11,6 +11,7 @@ import { substitute } from './model.mjs';
 import { catalog, ownerHandoff, ownerTool, watch, apiKeys, branding, chromeWitness } from './journeys.mjs';
 import { checkTurn, checkpoint, holdCheckpoint } from './checkpoints.mjs';
 import { hardScenarios } from './hard/scenarios.mjs';
+import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { exerciseCoverage } from './coverage.mjs';
 import { advanceHardClock, hardAttachment, hardWitness } from './hard/witness.mjs';
 import { fixtureForm, qualifyAttributedLead } from './hard/form-fixture.mjs';
@@ -200,8 +201,8 @@ async function verify({ ctx }) {
   await verifyGuidance({ ctx, runs, expect });
   assert(!calls.some(call => expect.forbiddenCalls.includes(call.name)), 'Forbidden agent tool was requested');
   assert.equal(runs.flatMap(run => run.cards).length, expect.cards, 'Unexpected scenario approval count');
-  assert(runs.every(run => run.status === 'completed' && run.engine === 'daemon' && run.recoveries === 0),
-    'Run did not complete through the real daemon on its original attempt');
+  assert(runs.every(run => expectedRunStatus({ ctx, run }) && run.engine === 'daemon' && run.recoveries === 0),
+    'Run did not reach its expected terminal status through the real daemon on its original attempt');
   for (const item of expect.db) await dbExpectation({ ctx, item });
   for (const target of expect.ui) await locate({ page: ctx.session.page, target }).waitFor();
   for (const path of expect.traffic)

@@ -122,7 +122,7 @@ export const lostDeployment = {
       input: { campaignId: '{{deploymentCampaign}}', deploymentOperationId: '{{deploymentOperation}}' } }),
     { text: ['I did not activate anything. No verified serving activation completed.'] },
   ],
-  expect: {},
+  expect: { cards: 1 },
 };
 
 const tracking = 'om_tracking_readiness';

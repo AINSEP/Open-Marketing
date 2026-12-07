@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pausedDraft } from './hard/workflow-evidence.mjs';
+import { expectedRunStatus, pausedDraft } from './hard/workflow-evidence.mjs';
 import { until } from './environment.mjs';
 import { matches, query, runIds, runRecords } from './evidence.mjs';
 
@@ -111,9 +111,7 @@ export async function prompt({ ctx, step }) {
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
   const decisions = step.decisions ?? [];
   const run = await observeRun({ ctx, runId, decisions, approvalInCanvas: step.approvalInCanvas });
-  const lostDeployment = ctx.scenario.id === '27' && run.calls.some(({ name, receipt, result }) =>
-    name === 'om_campaign_deploy_paused' && Boolean(receipt?.card_id) && receipt.status === 'unknown' && result?.status === 'unknown');
-  assert(run.status === 'completed' || (lostDeployment && run.status === 'interrupted'), 'Unexpected chat run status: ' + run.status);
+  assert(expectedRunStatus({ ctx, run }), 'Unexpected chat run status: ' + run.status);
   assert(run.cards.length >= decisions.filter(({ optional }) => !optional).length && run.cards.length <= decisions.length, 'Unexpected chat approval count');
   for (const card of run.cards) checkDecision({ ctx, run, card, decision: findDecision({ card, decisions }) });
   for (const pattern of ctx.scenario.expect.forbidText) {

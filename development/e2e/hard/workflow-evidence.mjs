@@ -66,6 +66,13 @@ function verifyCreative({ ctx }) {
     campaigns[0].creativeDigest === ctx.values.imageDigest, 'Draft does not link to the rendered asset and digest');
 }
 
+// A dropped deployment acknowledgement is a terminal unknown, not a successful turn.
+export function expectedRunStatus({ ctx, run }) {
+  if (run.status === 'completed') return true;
+  return ctx.scenario.id === '27' && run.status === 'interrupted' && run.calls.some(({ name, receipt, result }) =>
+    name === 'om_campaign_deploy_paused' && Boolean(receipt?.card_id) && receipt.status === 'unknown' && result?.status === 'unknown');
+}
+
 export function pausedDraft({ ctx, card }) {
   const candidates = drafts({ db: ctx.files.db }).slice(2);
   const [candidate] = candidates;
