@@ -91,7 +91,7 @@ function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?:
 function SnapshotRowBody({ row, campaign }: { row: StudioRow; campaign?: Pick<WorkspaceCanvasProps, 'api' | 'runtime'> }) {
   return <div className="canvas-card-body"><span className="row-status">{row.status}</span>
     <h3>{row.title}</h3><p>{row.detail}</p>
-    {campaign && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} {...campaign} campaignId={row.id} deploymentOperationId={row.deploymentOperationId} />}
+    {campaign && row.status === 'paused' && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} {...campaign} campaignId={row.id} deploymentOperationId={row.deploymentOperationId} />}
   </div>;
 }
 

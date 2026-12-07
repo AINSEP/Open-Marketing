@@ -12,9 +12,9 @@ import { serviceDefinition, scopedReadContext } from './service-definition.js';
 export function campaignReadDefinitions({ services }: { services: OwnerServices }) {
     const id = z.strictObject({ id: resourceId });
     return [
-        serviceDefinition({ name: 'om_campaigns_list', capability: 'Campaign list', schema: pageQuerySchema, policy: 'read', ownerRoute: 'campaigns', outputSchema: routes.campaigns.schema,
+        serviceDefinition({ name: 'om_campaigns_list', capability: 'Campaign list with saved deployment operation IDs and statuses', schema: pageQuerySchema, policy: 'read', ownerRoute: 'campaigns', outputSchema: routes.campaigns.schema,
             invoke: ({ context, value: query, signal }) => readCampaigns({ context, services, query }, { signal }) }),
-        serviceDefinition({ name: 'om_campaigns_get', capability: 'Campaign read', schema: id, policy: 'read', ownerRoute: 'campaign', outputSchema: routes.campaign.schema,
+        serviceDefinition({ name: 'om_campaigns_get', capability: 'Campaign read with saved deployment operation ID and status', schema: id, policy: 'read', ownerRoute: 'campaign', outputSchema: routes.campaign.schema,
             invoke: async ({ context, value, signal }) => {
                 const found = await readCampaign({ context, services, campaignId: value.id }, { signal });
                 if (!found.ok) return found;

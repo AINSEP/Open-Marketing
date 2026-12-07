@@ -94,7 +94,7 @@ function campaignRow(required: { record: CampaignRecord | NeutralCampaignRecord;
     if ('campaign' in record) {
         const references = deployment?.references.slice(0, 3).join(', ');
         return { id: record.campaignId, title: record.campaign.name, detail: references ? record.campaign.objective + ' · References: ' + references : record.campaign.objective,
-            status: deployment?.status ?? 'draft', ...(deployment?.status === 'paused' ? { deploymentOperationId: deployment.operationId } : {}) };
+            status: deployment?.status ?? 'draft', ...(deployment ? { deploymentOperationId: deployment.operationId } : {}) };
     }
     return { id: record.receipt.campaignId, title: record.draft.name, detail: record.draft.objective,
         status: record.observation?.state ?? 'unknown' };

@@ -1026,7 +1026,8 @@ function campaignExecutionAuthority(required: CampaignExecution & { dependencies
 function campaignReconciliation(required: { dependencies: Dependencies; activationReadback?: ActivationReadback }): OmToolDefinition {
     const hint = 'Pass the operation ID returned by paused deployment or activation.';
     const schema = z.strictObject({ operationId: idSchema });
-    return { name: 'om_campaign_reconcile_deployment', capability: 'Campaign deployment read-only reconciliation', description: 'Read the saved campaign hierarchy and append observations. ' + hint,
+    return { name: 'om_campaign_reconcile_deployment', capability: 'Campaign deployment read-only reconciliation',
+        description: 'Read the saved campaign hierarchy and append observations. ' + hint + ' If the deployment reply was lost, find deploymentOperationId and status with om_campaigns_get or om_campaigns_list.',
         effects: ['read'], policy: 'read', revision: '1', inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(schema)), parse: input => parseBoundary({ schema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
             const key = schema.parse(input.input);
