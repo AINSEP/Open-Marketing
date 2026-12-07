@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { createAgentPluginLayout } from '@jini-ai/agent-plugins/lifecycle';
 import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/install';
-import type { AddonKind, AddonSummary, AddonUpload, AppError, CallContext, Outcome, ObserverPort } from '@open-marketing/contracts';
+import type { AddonKind, AddonUpload, AppError, CallContext, Outcome, ObserverPort } from '@open-marketing/contracts';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { readAddonYaml, loadAddonModule } from '../src/composition/serve.js';
@@ -824,23 +824,6 @@ AddonRepositorySuite({ create: () => {
     const sql = sqlFixture({});
     return { repo: createSqlAddonRepository({ db: sql.db }), dispose: sql.close };
 } });
-
-/** The same repository assertions target memory and real SQLite, including scope separation. */
-for (const adapter of ['memory', 'sqlite'] as const) {
-    it(adapter + ' catalog preserves revision/activation, isolates scope and removes rows', async () => {
-        const sql = sqlFixture({});
-        const repo = adapter === 'memory' ? createMemoryPluginRepo({}) : createSqlAddonRepository({ db: sql.db });
-        try {
-            const addon: AddonSummary = { id: 'fixture', kind: 'skill', name: 'Fixture', version: '1', description: '', enabled: false, revision: 'revision1' };
-            await repo.save({ context, addon });
-            await repo.save({ context, addon: { ...addon, enabled: true } });
-            expect(await repo.list({ context })).toEqual([{ ...addon, enabled: true }]);
-            expect(await repo.list({ context: { ...context, scope: { ...context.scope, ownerId: 'other' } } })).toEqual([]);
-            await repo.remove({ context, kind: addon.kind, id: addon.id });
-            expect(await repo.list({ context })).toEqual([]);
-        } finally { sql.native.close(); }
-    });
-}
 
 // Deterministic fixture ZIPs, generated with Python's standard zipfile; regular files only.
 const zipFixtures = {

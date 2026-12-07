@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type Database from 'better-sqlite3';
-import { afterAll, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { browserSettingsSuite, postingAccountSuite } from '@open-marketing/browser/testing';
 import { createSqliteFixture } from '@open-marketing/om-db/testing';
 import type { BrowserDriverDescriptor, CallContext } from '@open-marketing/contracts';
@@ -10,11 +9,11 @@ import { backendValues, bindBrowser, createOwnerBrowserSettings } from '../src/c
 import { browserToolDefinitions } from '../src/browser-tools.js';
 import { createOwnerPostingAccounts } from '../src/composition/browser-settings.js';
 
-const opened: Database.Database[] = [];
-afterAll(() => { for (const native of opened) native.close(); });
+const closeFixtures: (() => void)[] = [];
+afterEach(() => { for (const close of closeFixtures.splice(0)) close(); });
 function ownerSettingsDb() {
-    const { native } = createSqliteFixture({ migrations: [readFileSync(new URL('../migrations/0006_alerts.sql', import.meta.url), 'utf8')] });
-    opened.push(native);
+    const { native, close } = createSqliteFixture({ migrations: [readFileSync(new URL('../migrations/0006_alerts.sql', import.meta.url), 'utf8')] });
+    closeFixtures.push(close);
     onTestFinished(() => expect(native.open).toBe(false));
     const scope = { ownerId: 'owner', workspaceId: 'workspace' };
     return bindServerDatabase({ native, observer: { observe() {} },
