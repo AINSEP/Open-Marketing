@@ -1,4 +1,4 @@
-import { JobDispatchPortSuite } from "./port-suites.js";
+import { JobDispatchPortSuite } from "@open-marketing/jobs/testing";
 import { createJobHandlerRegistry } from "../../index.js";
 JobDispatchPortSuite({ name: "handler registry", create: required => {
     const registry = createJobHandlerRegistry({});

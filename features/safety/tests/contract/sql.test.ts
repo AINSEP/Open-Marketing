@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { SafetyRepoPortSuite, ConfirmationExchangePortSuite } from "./port-suites.js";
+import { SafetyRepoPortSuite, ConfirmationExchangePortSuite } from "@open-marketing/safety/testing";
 import { approver, context, createHarness, generationRequest, unwrap, sqliteFixture, timing, spendRequest } from "../fixtures.js";
 import { createSqlSafetyRepo, createSqlConfirmationExchange } from "../../index.js";
 SafetyRepoPortSuite({ create: () => createHarness({ backend: "sql" }) });

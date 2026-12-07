@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createFakeClock } from "@open-marketing/om-clock";
-import { ConversionVerificationPortSuite, MeasureRepoPortSuite, MeasurePrivacyPortSuite, MeasurementGrantPortSuite, ConversionDeliveryStatePortSuite, MeasureAuditPortSuite, TrackedLinkPortSuite, MeasureJobPortSuite } from "./port-suites.js";
+import { ConversionVerificationPortSuite, MeasureRepoPortSuite, MeasurePrivacyPortSuite, MeasurementGrantPortSuite, ConversionDeliveryStatePortSuite, MeasureAuditPortSuite, TrackedLinkPortSuite, MeasureJobPortSuite } from "@open-marketing/measure/testing";
 import { createSqlConversionVerification, createSqlMeasurementGrant, createSqlMeasureRepo, createSqlConversionDeliveryState, createSqlMeasureAudit, createSqlTrackedLink, createSqlMeasureJob } from "../../index.js";
 import { createSqlFixture } from "../sql-fixture.js";
 import { context, createIds, event, grant, resolvedEvent, serviceContext, source } from "../fixtures.js";

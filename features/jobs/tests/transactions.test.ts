@@ -1,4 +1,4 @@
-import { DomainIntentSuite } from "./contract/intent-suite.js";
+import { DomainIntentSuite } from "@open-marketing/jobs/testing";
 import { createDomainIntentTransaction, createMemoryTransactionalJobs, createSqlJobRepo, jobTenant } from "../index.js";
 import type { Outcome } from "@open-marketing/contracts";
 import { clockFixture, idsFixture, policy } from "./fixtures.js";

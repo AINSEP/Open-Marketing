@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect } from "vitest";
-import { CreativeRepoPortSuite, CreativeJobPortSuite } from "./port-suites.js";
+import { CreativeRepoPortSuite, CreativeJobPortSuite } from "@open-marketing/creative/testing";
 import { sqliteFixture } from "../support/sqlite.js";
 import { context, intentFor, value } from "../support/fixtures.js";
 import { costFor } from "../support/cost.js";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFakeClock } from "@open-marketing/om-clock";
 import type { Outcome } from "@open-marketing/contracts";
-import { ConversionDeliveryPortSuite, PlatformReportingPortSuite, ConversionSourceAuthenticationPortSuite, MeasurementShareabilityPortSuite } from "./port-suites.js";
+import { ConversionDeliveryPortSuite, PlatformReportingPortSuite, ConversionSourceAuthenticationPortSuite, MeasurementShareabilityPortSuite } from "@open-marketing/measure/testing";
 import { CONVERSION_EVENT_CAPABILITY, createConversionDeliveryAdapter, createPlatformReportingAdapter, createConversionSourceAuthenticationAdapter, createMeasurementShareabilityAdapter, createMemoryConversionDelivery, createMemoryPlatformReporting, createMemoryConversionSourceAuthentication } from "../../index.js";
 import { context, event, resolvedEvent, grant, query, serviceContext, snapshot, source } from "../fixtures.js";
 type EvidenceLoader = Parameters<typeof createMeasurementShareabilityAdapter>[0]["loadEvidence"];

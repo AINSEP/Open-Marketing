@@ -1,4 +1,4 @@
-import { JobServiceSuite } from "./contract/service-suite.js";
+import { JobServiceSuite } from "@open-marketing/jobs/testing";
 import { createMemoryJobRepo, createSqlJobRepo } from "../index.js";
 import { policy } from "./fixtures.js";
 import { sqliteFixture } from "./sql-fixture.js";

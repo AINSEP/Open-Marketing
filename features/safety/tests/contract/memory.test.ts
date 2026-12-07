@@ -1,4 +1,4 @@
-import { SafetyRepoPortSuite, SpendPolicyPortSuite, ConfirmationExchangePortSuite, VerifiedEffectResolverPortSuite, PlatformLimitEvidencePortSuite, AccountDispatchLockPortSuite, SafetyAuditPortSuite } from "./port-suites.js";
+import { SafetyRepoPortSuite, SpendPolicyPortSuite, ConfirmationExchangePortSuite, VerifiedEffectResolverPortSuite, PlatformLimitEvidencePortSuite, AccountDispatchLockPortSuite, SafetyAuditPortSuite } from "@open-marketing/safety/testing";
 import { createMemorySpendPolicy, createMemoryConfirmationExchange, createMemoryVerifiedEffectResolver, createMemoryPlatformLimitEvidence, createMemoryAccountDispatchLock, createMemorySafetyAudit } from "../../index.js";
 import { capEvidence, approver, context, createHarness, spendRequest, timing } from "../fixtures.js";
 import { expect, it } from 'vitest';

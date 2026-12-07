@@ -1,5 +1,5 @@
-import { JobRepoPortSuite } from "./port-suites.js";
-import { OutboxStoreSuite } from "./store-suite.js";
+import { JobRepoPortSuite } from "@open-marketing/jobs/testing";
+import { OutboxStoreSuite } from "@open-marketing/jobs/testing";
 import { createSqlJobRepo, createSqlOutboxStore } from "../../index.js";
 import { clockFixture, idsFixture, policy } from "../fixtures.js";
 import { sqliteFixture } from "../sql-fixture.js";

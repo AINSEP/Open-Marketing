@@ -1,4 +1,4 @@
-import { CreativeRepoPortSuite, GenerationCapabilityPortSuite, CreativeAssetPortSuite, CreativeJobPortSuite, CreativeSpendPortSuite, CreativeAuditPortSuite, CreativeObserverPortSuite } from "./port-suites.js";
+import { CreativeRepoPortSuite, GenerationCapabilityPortSuite, CreativeAssetPortSuite, CreativeJobPortSuite, CreativeSpendPortSuite, CreativeAuditPortSuite, CreativeObserverPortSuite } from "@open-marketing/creative/testing";
 import { createMemoryCreativeRepo, createMemoryGenerationCapability, createMemoryCreativeAsset, createMemoryCreativeJob, createMemoryCreativeSpend, createMemoryCreativeAudit, createMemoryCreativeObserver } from "../../index.js";
 import { completedStatus, context, intentFor, value } from "../support/fixtures.js";
 CreativeRepoPortSuite({ create: () => createMemoryCreativeRepo({}) });

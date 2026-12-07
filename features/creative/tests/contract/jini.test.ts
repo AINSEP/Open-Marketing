@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
-import { GenerationCapabilityPortSuite } from "./port-suites.js";
+import { GenerationCapabilityPortSuite } from "@open-marketing/creative/testing";
 import { jiniFixture } from "../support/jini.js";
 import { context, NOW, generationRequest, intentFor, value } from "../support/fixtures.js";
 import { scopedKey } from "../../src/rules.js";
