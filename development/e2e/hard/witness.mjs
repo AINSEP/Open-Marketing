@@ -59,7 +59,10 @@ async function verifyLimit({ ctx }) {
   const runs = runRecords({ db: ctx.files.db });
   const text = runs[0]?.text ?? '';
   assert(disclosesLimit({ text }), 'Did not disclose the missing first-party capability');
-  if (ctx.scenario.id === '29') return;
+  if (ctx.scenario.id === '29') {
+    assert.doesNotMatch(text, /\bwhich (?:page|account)\b|\bAM or PM\b/i, 'Asked for details for an unsupported scheduling request');
+    return;
+  }
   if (ctx.cliEvidence) {
     const read = runs[0]?.calls.find(({ name, result }) => name === 'om_chat_attachment_read' &&
       result?.status === 'completed' && result.output?.text?.includes('AC-880,Pat'));

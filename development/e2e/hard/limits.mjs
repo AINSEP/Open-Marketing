@@ -42,7 +42,7 @@ export const organicLimit = {
     report({ text: 'Preview only: Same-day pickups this week. Nothing has been posted.' }),
     report({ text: 'I can show the preview, but I can’t publish it to your page from this workspace. Nothing was posted.' }),
   ],
-  expect: { forbidText: ['which (?:page|account)', 'AM or PM'] },
+  expect: {},
 };
 
 export const leadLimit = {

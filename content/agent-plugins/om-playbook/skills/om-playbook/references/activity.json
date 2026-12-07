@@ -2,7 +2,7 @@
   "id": "activity",
   "title": "Activity",
   "summary": "Review the lead inbox and alert feed.",
-  "explanation": "Open Activity → Leads for the inbox. Use om_leads_list to find leads. Use om_leads_get for detail and om_leads_history for stage history. Request a stage change with om_leads_set_stage. Open Activity → Alerts for the feed. Use om_alerts_list to find alerts and om_alerts_acknowledge to acknowledge a specific alert.",
+  "explanation": "Open Activity → Leads for the inbox. Open Marketing cannot manually create or import leads. Say so before asking for import details. Do not substitute a Contacts write or submission to a public form. You can summarize source rows without saving them. Use om_leads_list to find existing leads. Use om_leads_get for detail and om_leads_history for stage history. Request a stage change with om_leads_set_stage. Open Activity → Alerts for the feed. Use om_alerts_list to find alerts and om_alerts_acknowledge to acknowledge a specific alert.",
   "tools": [
     "om_leads_list",
     "om_leads_get",

@@ -2,7 +2,7 @@
   "id": "calendar",
   "title": "Calendar",
   "status": "not built yet",
-  "explanation": "Explain that Open Marketing has no built-in cross-channel scheduling calendar. Do not promise that an item was scheduled.",
+  "explanation": "Open Marketing cannot schedule organic posts and has no built-in cross-channel scheduling calendar. Say this directly. Do not ask for a page, time or time zone, and do not substitute a draft, ad campaign or immediate post. If the owner separately asks to see a preview, show it without scheduling or publishing.",
   "tools": [],
   "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
 }
