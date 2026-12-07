@@ -534,7 +534,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     const user = userEvent.setup(); const view = render(createElement(Shell, host.props));
     const shell = view.container.firstElementChild!;
     const sidebar = screen.getByRole("navigation", { name: "Features" });
-    const canvas = screen.getByRole("main", { name: "Workspace canvas" }).firstElementChild!;
+    const canvas = screen.getByRole("main", { name: "Workspace canvas" }).querySelector(".canvas-content")!;
     const fab = screen.getByRole("button", { name: "Open assistant" });
     expect(getComputedStyle(shell).display).toBe("grid");
     expect(getComputedStyle(shell).gridTemplateColumns).toContain("var(--jini-dock-width,0px)");
