@@ -488,20 +488,21 @@ function statusWithHost(required: { url: string; host: string }): Promise<number
     });
 }
 
-it('deploys a closed paused plan without a card and still blocks direct vendor calls', async () => {
+it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card before vendor writes (owner chooses %s)', async choice => {
     const f = await createFixture({});
     const vendor = vi.fn<typeof fetch>(async () => Response.json({ id: 'fixture-campaign' }));
-    const plan = { label: 'fixture-plan' };
+    const plan = { label: 'fixture-plan', mediaId: 'fixture-creative' };
     const review = { state: 'paused', dailyBudget: { currency: 'USD', minorUnits: 100 },
         window: { start: 100000, end: 200000 }, geography: 'US' };
     const receipt = { status: 'acknowledged', state: 'paused', entityIds: ['fixture-campaign'], references: { campaign: 'fixture-campaign' } };
     try {
         const booted = await f.start({ io: { agentPlugins: { ...f.io.agentPlugins!, fetch: vendor,
             async loadModule() { return {
-                campaignDeploymentPlanSchema: z.strictObject({ label: z.literal(plan.label) }),
+                campaignDeploymentPlanSchema: z.strictObject({ label: z.literal(plan.label), mediaId: z.literal(plan.mediaId) }),
                 translateCampaign: () => ({ ok: true, value: plan, review }),
                 async deployCampaignPaused(input: CampaignDeploymentRequired) {
-                    await input.dependencies.fetch('https://fixture.invalid/campaign', { method: 'POST' });
+                    for (const step of ['media', 'campaign', 'ad-set', 'ad'])
+                        await input.dependencies.fetch('https://fixture.invalid/' + step, { method: 'POST' });
                     return { ok: true, value: receipt };
                 },
                 readCampaignDeployment: () => ({ ok: true, value: receipt }),
@@ -544,11 +545,28 @@ it('deploys a closed paused plan without a card and still blocks direct vendor c
         const deployed = await (await fetch(origin + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify({
             name: 'om_campaign_deploy_paused', operationId, input: { campaignId: saved.value.campaignId },
         }) })).json();
-        expect(deployed).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'submitted', operationId } } });
-        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual([]);
-        expect(await (await fetch(origin + '/api/tools/operations/' + operationId, { headers })).json())
-            .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'submitted' } } });
-        expect(vendor).toHaveBeenCalledOnce();
+        expect(vendor).not.toHaveBeenCalled();
+        expect(deployed).toMatchObject({ ok: true, value: { status: 'pending', operationId, cardId: expect.any(String) } });
+        const { cardId } = deployed.value;
+        const cardUrl = origin + '/api/safety/approvals/' + cardId;
+        const { value: card } = await (await fetch(cardUrl, { headers })).json();
+        expect(card).toMatchObject({ cardId, operationId, classification: 'write', arguments: {
+            tool: 'om_campaign_deploy_paused', campaign: { name: 'Fixture campaign',
+                targets: [{ accountId: '123', connectionId: 'fixture-connection' }], ads: [{ creativeId: plan.mediaId }] },
+            destinationReviews: [{ state: 'paused' }],
+            calls: [{ arguments: { input: { arguments: { plan } } }, envelope: { moneyExposure: null } }],
+        } });
+        expect([...card.allowedChoices].sort()).toEqual(['allow', 'cancel']);
+        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual([{ card_id: cardId }]);
+        expect(await fetch(cardUrl + '/answer', { method: 'POST', headers,
+            body: JSON.stringify({ cardId, operationId, argumentsDigest: card.argumentsDigest, choice }),
+        })).toMatchObject({ status: 200 });
+        const expected = choice === 'allow'
+            ? { status: 'completed', output: { status: 'submitted', operationId } } : { status: 'cancelled' };
+        await expect.poll(async () => (await fetch(origin + '/api/tools/operations/' + operationId, { headers })).json())
+            .toMatchObject({ ok: true, value: expected });
+        expect(vendor.mock.calls.map(([url]) => new URL(String(url)).pathname))
+            .toEqual(choice === 'allow' ? ['/media', '/campaign', '/ad-set', '/ad'] : []);
     } finally { await f.close(); }
 });
 
