@@ -1087,14 +1087,18 @@ it('package inspection rejects traversal and non-owner callers before directory 
     } finally { await f.dispose(); }
 });
 
-it('package inspection hides secrets and escaping symlinks and bounds text and binary content', async () => {
+it('package inspection lists ordinary files, flags secret-shaped content and hides escaping symlinks and junk', async () => {
     const f = await fixture({});
     try {
         const rootDir = join(f.root, 'inspection'); await fs.mkdir(rootDir);
         await fs.writeFile(join(rootDir, 'README.md'), 'Safe package text');
-        await fs.writeFile(join(rootDir, 'credentials.json'), '{"value":"private-sentinel"}');
-        await fs.writeFile(join(rootDir, '.env'), 'private-sentinel');
-        await fs.writeFile(join(rootDir, 'config.txt'), 'password=private-sentinel');
+        await fs.writeFile(join(rootDir, 'oauth.json'), '{"authorizationUrl":"https://example.test/authorize","scopes":["read"]}');
+        await fs.writeFile(join(rootDir, '.gitkeep'), '');
+        await fs.mkdir(join(rootDir, 'src')); await fs.mkdir(join(rootDir, 'node_modules')); await fs.mkdir(join(rootDir, '.git'));
+        await fs.writeFile(join(rootDir, 'src', 'token-access.ts'), 'export const readToken = (input: { token: string }) => input.token;');
+        await fs.writeFile(join(rootDir, 'node_modules', 'junk.js'), 'junk-sentinel');
+        await fs.writeFile(join(rootDir, '.git', 'HEAD'), 'junk-sentinel');
+        await fs.writeFile(join(rootDir, 'keys.txt'), '-----BEGIN RSA PRIVATE KEY-----\nprivate-sentinel\n-----END RSA PRIVATE KEY-----');
         await fs.writeFile(join(rootDir, 'image.bin'), Uint8Array.from([0, 255]));
         await fs.writeFile(join(rootDir, 'large.txt'), 'x'.repeat(262145));
         await fs.writeFile(join(f.root, 'outside.txt'), 'outside-sentinel');
@@ -1106,8 +1110,12 @@ it('package inspection hides secrets and escaping symlinks and bounds text and b
             { relativePath: 'README.md', sizeBytes: 17, content: 'Safe package text', omitted: null },
             { relativePath: 'image.bin', sizeBytes: 2, content: null, omitted: 'binary' },
             { relativePath: 'large.txt', sizeBytes: 262145, content: null, omitted: 'too-large' },
-        ]) } });
-        expect(JSON.stringify(result.body)).not.toMatch(/private-sentinel|outside-sentinel|credentials.json|escape.txt|config.txt|\.env/);
+            expect.objectContaining({ relativePath: 'oauth.json', omitted: null, content: expect.stringContaining('scopes') }),
+            expect.objectContaining({ relativePath: 'src/token-access.ts', omitted: null, content: expect.stringContaining('readToken') }),
+            expect.objectContaining({ relativePath: '.gitkeep' }),
+            expect.objectContaining({ relativePath: 'keys.txt', content: null, omitted: 'secret' }),
+        ]), secretFile: 'keys.txt' } });
+        expect(JSON.stringify(result.body)).not.toMatch(/private-sentinel|outside-sentinel|junk-sentinel|escape.txt|node_modules|\.git\/HEAD/);
         const escaped = { ...addons, packageFiles: createPackageInspection({ realpath: fs.realpath, readFiles: readPluginPackageFiles, async packageDirectory() { return { rootDir: f.root, containerDir: rootDir }; } }) };
         expect((await handleAddonRequest({ context, addons: escaped, request: { method: 'GET', path: '/api/addons/v1/package-files', query: { kind: 'plugin', id: 'fixture' } } })).status).toBe(503);
     } finally { await f.dispose(); }

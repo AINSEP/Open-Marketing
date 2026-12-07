@@ -25,22 +25,24 @@ async function inspectPackage(required: { directory: Awaited<ReturnType<PackageD
     const root = await required.realpath(directory.rootDir);
     const listing = await required.readFiles({ input: directory }, { limits: { maxFiles: 256, maxEntries: 1024, maxFileBytes: 262144, maxTotalBytes: 2097152 } });
     const files = [];
+    let secretFile: string | null = null;
     for (const file of listing.files) {
-        if (await visiblePackageFile({ root, file, realpath: required.realpath })) files.push(file);
+        if (!await visiblePackageFile({ root, file, realpath: required.realpath })) continue;
+        if (!secretContent({ content: file.content })) { files.push(file); continue; }
+        secretFile ??= file.relativePath;
+        files.push({ ...file, content: null, omitted: 'secret' as const });
     }
-    const value = addonPackageFilesSchema.parse({ files, truncated: listing.truncated });
+    const value = addonPackageFilesSchema.parse({ files, truncated: listing.truncated, secretFile });
     return { ok: true, value };
 }
 
-/** Never publish credential stores, private material, linked files, or secret-shaped content.
- * A second realpath check also rejects parent directories linked outside the package.
+/** Plugins never hold secrets, so every package file is listed. Only tool junk, linked files and paths that
+ * resolve outside the package are left out; a second realpath check also rejects linked parent directories.
  */
 async function visiblePackageFile(required: { root: string; realpath: typeof realpath; file: { relativePath: string; content: string | null; omitted: string | null } }): Promise<boolean> {
     const path = required.file.relativePath;
-    if (/(^|[/\\])(?:\.[^/\\]+|node_modules|data|memory|private|credentials?|secrets?|tokens?|auth|oauth)(?:[/\\.]|$)/i.test(path)) return false;
-    if (/(?:secret|credential|password|token|private[-_]?key|\.(?:pem|key|p12|pfx|sqlite3?|db|keystore|jks|kdbx)$)/i.test(path)) return false;
+    if (/(^|[/\\])(?:node_modules|\.git|\.cache|\.turbo|\.next|\.parcel-cache|__pycache__|\.DS_Store)(?:[/\\]|$)/.test(path)) return false;
     if (required.file.omitted === 'symlink') return false;
-    if (secretContent({ content: required.file.content })) return false;
     try {
         const real = await required.realpath(resolve(required.root, path));
         const local = relative(required.root, real);
@@ -48,9 +50,15 @@ async function visiblePackageFile(required: { root: string; realpath: typeof rea
     } catch { return false; }
 }
 
-function secretContent(required: { content: string | null }): boolean {
-    if (required.content === null) return false;
-    return /-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|password|authorization)["'\s]*[:=]\s*["']?[^\s"',}]{4,}|(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{12,}|AKIA[A-Z0-9]{16}|https?:\/\/[^\s/:]+:[^\s/@]+@/i.test(required.content);
+const placeholder = /^(?:\$\{|<|\{\{|process\.|import\.meta|os\.|env\b|config\.|this\.|input\.|args\.|your|example|placeholder|changeme|x{4}|\*{3})/i;
+const assignment = /(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|password|authorization)["'\s]*[:=]\s*["']?([^\s"',}]{8,})/gi;
+
+/** Secret-shaped values: private key blocks, vendor token literals, URL credentials and password-style assignments. */
+export function secretContent(required: { content: string | null }): boolean {
+    const text = required.content;
+    if (text === null) return false;
+    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{12,}|AKIA[A-Z0-9]{16}|https?:\/\/[^\s/:]+:[^\s/@]+@/i.test(text)) return true;
+    return [...text.matchAll(assignment)].some(match => !placeholder.test(match[1]));
 }
 
 const file = addonPackageFilesSchema.shape.files.element;

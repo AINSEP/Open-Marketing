@@ -153,6 +153,19 @@ it('P6 explains truncation, associates the file with its displayed path and togg
   expect(text.getAttribute('data-wrap')).toBe('false');
 });
 
+it('P6b lists every file with no hidden-files note and reports a secret-shaped file as an error', async () => {
+  const packageFiles: NonNullable<Addons['packageFiles']> = async ({ query }) => {
+    checkInspect(query);
+    return { ok: true, value: { files: [{ relativePath: 'oauth.json', sizeBytes: 2, content: '{}', omitted: null },
+      { relativePath: 'keys/dev.txt', sizeBytes: 40, content: null, omitted: 'secret' }], truncated: false, secretFile: 'keys/dev.txt' } };
+  };
+  render(createElement(PluginsPage, { ...fixture({ list: pluginList({ items: [addOn] }), packageFiles }) }));
+  const modal = await inspect(userEvent.setup());
+  expect((await modal.findByRole('alert')).textContent).toBe('This plugin contains what looks like a secret in keys/dev.txt. Secrets belong in the Secrets store.');
+  expect(modal.queryByText('Private files are hidden.')).toBeNull();
+  expect(modal.getByRole('button', { name: 'oauth.json' })).toBeDefined();
+});
+
 it('P7 stages the ZIP once per intent, preserves the selection on Cancel and installs on Allow', async () => {
   const sample = fixture();
   const studio = testStudio({ hashRoutes: true });

@@ -110,7 +110,7 @@ function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspe
     <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: files.addon!.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label: t('Package files'), custom:
       <div className="package-file-browser">
         <nav aria-label={t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}
-          <p className="muted">{t('Private files are hidden.')}</p>
+          {files.listing?.secretFile && <p role="alert" className="error-notice">{t('This plugin contains what looks like a secret in {file}. Secrets belong in the Secrets store.', { file: files.listing.secretFile })}</p>}
           {packageFileNodes({ nodes: files.tree, files })}
         </nav>
         <section aria-label={t('File content')}><header className="package-file-header"><h3>{files.file?.relativePath ?? t('File content')}</h3></header><div className="package-code-scroll">{files.file ? <>{files.file.content === null ? <p role="status">{t('Content unavailable: {reason}.', { reason: t(files.file.omitted ?? '') })}</p> : <pre data-wrap={files.wrap}>{files.file.content}</pre>}</> : <p role="status">{files.status}</p>}</div></section>
