@@ -217,3 +217,14 @@ it('rejects more than 31 days before calling a tool', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('1–31 days');
   expect(f.tool).not.toHaveBeenCalled();
 });
+
+it('keeps the connection setup link after Load validates an empty workspace', async () => {
+  const f = fixture();
+  f.integrations.mockResolvedValue({ ok: true, value: { items: [], cursor: null } });
+  render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
+  await screen.findByRole('link', { name: 'Open Agent Plugins' });
+  fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Choose a connection');
+  expect(screen.getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
+  expect(f.tool).not.toHaveBeenCalled();
+});
