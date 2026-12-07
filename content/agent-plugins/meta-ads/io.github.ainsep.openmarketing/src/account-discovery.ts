@@ -8,7 +8,11 @@ export const accountDiscoveryInput = z.strictObject({ accountId: vendorIdSchema.
 const accountSchema = z.object({ account_id: vendorIdSchema, name: z.string().min(1).max(256),
   currency: z.string().regex(/^[A-Z]{3}$/), timezone_name: z.string().min(1).max(128) });
 const listSchema = z.object({ data: z.array(accountSchema).max(100), paging: z.object({ next: z.string().max(8192).optional() }).optional() });
-const resultSchema = z.strictObject({ accounts: z.array(z.strictObject({ accountId: vendorIdSchema, label: z.string(), currency: z.string(), timezone: z.string() })).max(100), hasMore: z.boolean() });
+const clarification = "If more than one ad account matches the request, ask which one to use and wait for the answer before reading reports or making changes.";
+const resultSchema = z.strictObject({
+  accounts: z.array(z.strictObject({ accountId: vendorIdSchema, label: z.string(), currency: z.string(), timezone: z.string() })).max(100),
+  hasMore: z.boolean(), clarification: z.literal(clarification).optional(),
+});
 export type AccountDiscoveryResult = z.infer<typeof resultSchema>;
 
 /** Discover one explicit Ads account or the first <=100 accessible accounts; never follow paging URLs.
@@ -23,6 +27,8 @@ export async function discoverAccounts(required: { call: InstagramGraphCall; com
   const schema = accountId ? accountSchema.transform(account => ({ data: [account], paging: undefined })) : listSchema;
   const parsed = decodeInstagramResponse({ input: response.value, schema });
   if (!parsed.ok) return parsed;
-  return { ok: true, value: { accounts: parsed.value.data.map(account => ({ accountId: account.account_id, label: account.name,
-    currency: account.currency, timezone: account.timezone_name })), hasMore: parsed.value.paging?.next !== undefined } };
+  const accounts = parsed.value.data.map(account => ({ accountId: account.account_id, label: account.name,
+    currency: account.currency, timezone: account.timezone_name }));
+  return { ok: true, value: { accounts, hasMore: parsed.value.paging?.next !== undefined,
+    ...(accounts.length > 1 ? { clarification } : {}) } };
 }

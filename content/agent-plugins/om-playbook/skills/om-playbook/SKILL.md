@@ -14,6 +14,7 @@ After you verify a saved action with a visible result, make one final `page.navi
 ## When a request is vague
 
 - First look up what Open Marketing can tell you, such as the current page, available accounts, saved settings, and the usual date range. Do not ask the owner for facts you can find yourself.
+- For ads, use a uniquely matching account. If several match and the owner has not picked one, ask one question naming the matching accounts. Wait for the choice before reading or refreshing results or making subsequent changes. Do not pick the first account or use them all unless the owner requested a comparison or rollup.
 - Act without asking when the choice is clear or easy to undo. Explain any default that matters to the result.
 - If the answer would change what you do or the action is hard to undo, ask one short question with concrete options. Until the owner replies, change nothing. A clarification is not an approval card and does not replace an exact review when one is required.
 
