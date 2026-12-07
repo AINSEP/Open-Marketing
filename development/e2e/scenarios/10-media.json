@@ -1,7 +1,7 @@
 {
   "id": "10",
   "why": "Owner uploads an image and an MP4, plays the video in the Media lightbox, and finds both persisted assets from chat.",
-  "guards": "Owner uploads an image and an MP4, plays the video in the Media lightbox, and finds both persisted assets from chat.",
+  "guards": "Owner uploads an image and an MP4, plays the video in the Media lightbox, and sends a chat prompt with the photo preview still open.",
   "surfaces": [
     "web",
     "desktop"
@@ -127,10 +127,13 @@
         "handle": "media-lightbox-close"
       }
     },
+    { "do": "click", "target": { "handle": "chat-dock-toggle" } },
+    { "do": "click", "target": { "role": "button", "name": "View \"e2e-logo\" larger" } },
     {
       "do": "prompt",
       "text": "Find my uploaded e2e-logo image and e2e-video MP4 in Media. Just look them up."
-    }
+    },
+    { "do": "visible", "target": { "role": "heading", "name": "e2e-logo", "within": "[data-jini-part='media.lightbox'][open]" } }
   ],
   "modelTurns": [
     {

@@ -53,11 +53,12 @@ export function stubStudioDialogs() {
   const prototype = HTMLDialogElement.prototype;
   const original = Object.getOwnPropertyDescriptors(prototype);
   Object.defineProperties(prototype, {
-    showModal: { configurable: true, value(this: HTMLDialogElement) { openers.set(this, document.activeElement as HTMLElement); this.open = true; this.querySelector('button')?.focus(); } },
-    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; openers.get(this)?.focus(); } },
+    show: { configurable: true, value(this: HTMLDialogElement) { openers.set(this, document.activeElement as HTMLElement); this.open = true; this.querySelector('button')?.focus(); } },
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.show(); this.dataset.testModal = 'true'; } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; delete this.dataset.testModal; openers.get(this)?.focus(); } },
   });
   return () => {
-    for (const method of ['showModal', 'close']) {
+    for (const method of ['show', 'showModal', 'close']) {
       if (original[method]) Object.defineProperty(prototype, method, original[method]);
       else Reflect.deleteProperty(prototype, method);
     }

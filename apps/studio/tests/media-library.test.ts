@@ -81,6 +81,14 @@ it('shows pictures from the server and tells the owner when there are none', asy
   }
 });
 
+it('keeps the assistant outside the Media preview interactive', async () => {
+  const { props } = host({ items: [item({ id: 'photo' })] });
+  render(createElement(MediaLibrary, props));
+  fireEvent.click(await screen.findByRole('button', { name: 'View "photo" larger' }));
+  const preview = await screen.findByRole('dialog', { name: 'photo' });
+  expect(preview.hasAttribute('data-test-modal')).toBe(false);
+});
+
 it('opens Share from a gallery card and uses the current asset after lightbox navigation', async () => {
   const { props, tool } = host({ items: [
     item({ id: 'poster', createdAt: '2026-11-06T00:00:00.000Z' }),
