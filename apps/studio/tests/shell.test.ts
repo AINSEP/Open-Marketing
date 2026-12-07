@@ -337,6 +337,36 @@ async function composedAppearanceFixture() {
   };
 }
 
+it('lists Studio destinations and acknowledges the rendered campaign selected by navigation', async () => {
+  const f = await composedAppearanceFixture();
+  const call = async (request: { capabilityId: string; input: object }) =>
+    f.response({ invocationId: await f.invoke({ ...request, handle: '' }) });
+  try {
+    await f.startRun();
+    expect(await call({ capabilityId: 'navigation.list', input: {} })).toMatchObject({ ok: true,
+      output: expect.arrayContaining([expect.objectContaining({ id: 'campaigns' })]) });
+    expect(await call({ capabilityId: 'navigation.open', input: { page: 'campaigns', item: 'absent' } })).toMatchObject({ ok: true,
+      output: { ok: false, error: { code: 'unknown_item' } } });
+    expect(window.location.hash).toBe('#appearance');
+    expect(await call({ capabilityId: 'navigation.open', input: { page: 'campaigns', item: 'spring' } })).toMatchObject({ ok: true,
+      output: { ok: true, page: 'campaigns', item: 'spring', selection: 'confirmed' } });
+    expect(await call({ capabilityId: 'page.context', input: {} })).toMatchObject({ ok: true,
+      output: { route: 'campaigns', selection: { id: 'spring' } } });
+    expect(f.tool).not.toHaveBeenCalled();
+  } finally { await f.dispose(); }
+}, 20000);
+
+it('respects reduced motion when revealing a published Studio control', async () => {
+  const f = await composedAppearanceFixture();
+  try {
+    await f.startRun();
+    const handle = 'sidebar-rail-toggle';
+    const element = f.container.querySelector(`[data-agent-element="${handle}"]`);
+    expect(await f.response({ invocationId: await f.invoke({ capabilityId: 'page.highlight', handle }) })).toMatchObject({ ok: true });
+    expect(element?.classList.contains('agent-highlight')).toBe(false);
+  } finally { await f.dispose(); }
+}, 20000);
+
 it('uses frontend page calls to switch mounted tabs and operate the sidebar', async () => {
   const f = await composedAppearanceFixture();
   const call = async ({ handle = '', capabilityId, input }: { handle?: string; capabilityId?: string; input?: object }) => f.response({ invocationId: await f.invoke({ handle, capabilityId, input }) });

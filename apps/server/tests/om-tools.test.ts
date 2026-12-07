@@ -1446,6 +1446,15 @@ it('lists all Playground tools in the MCP catalog consumed by CLI runtimes', asy
         expect(JSON.parse(body.result.content[0].text)).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'rendered' } } });
     } finally { await f.tools.dispose({}); }
 });
+it('publishes the Studio navigation tools without advertising an unbound file upload', async () => {
+    const f = await uiFixture();
+    try {
+        for (const name of ['navigation.list', 'navigation.open', 'page.context', 'page.scroll', 'page.press_key', 'page.go_back', 'page.wait_for']) {
+            expect(await f.tools.describe({ context: agent, name })).toMatchObject({ ok: true, value: { name } });
+        }
+        expect(await f.tools.describe({ context: agent, name: 'page.upload_file' })).toMatchObject({ ok: false });
+    } finally { await f.tools.dispose({}); }
+});
 it('discovers charts and describes published Zod 3 props as plain JSON through the existing SDK', async () => {
     const f = await uiFixture();
     const search = await f.tools.dispatch({ context: agent, call: { name: 'search_components', input: { query: 'chart' }, operationId: 'search-chart' } });
