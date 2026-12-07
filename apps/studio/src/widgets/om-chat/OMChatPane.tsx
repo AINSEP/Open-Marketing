@@ -11,7 +11,7 @@ import '@jini-ai/chat/react/styles/chat-settings.css';
 import '@jini-ai/admin/themes/default/chat.css';
 import '@jini-ai/admin/shell/components/AssistantDock/dock.css';
 import './chat.css';
-import { useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
+import { fixedFabPosition, useOMChatPane, usePluginOMChatPane } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { StudioChatSurface } from './assistant-dock.js';
 
@@ -51,6 +51,5 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
 /** A host that supplies a top-bar slot gets the toggle there, fixed in place; without one the toggle floats and drags. */
 function AssistantToggle({ slot, fab }: { slot: HTMLElement | null | undefined; fab: OMChatPaneModel['fab'] }) {
   if (slot === undefined) return <ChatFab {...fab} />;
-  return slot ? createPortal(<ChatFab {...fab} useFab={barPosition} />, slot) : null;
+  return slot ? createPortal(<ChatFab {...fab} useFab={fixedFabPosition} />, slot) : null;
 }
-const barPosition = () => ({ style: { right: 0, bottom: 0 }, onPointerDown() {}, consumeDragFlag: () => false, isDragging: false });

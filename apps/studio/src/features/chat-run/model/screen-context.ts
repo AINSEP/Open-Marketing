@@ -14,7 +14,7 @@ export function createScreenContext({ root }: { root: HTMLElement }) {
   function onFocus(event: FocusEvent): void {
     const control = event.target as Element;
     const canvas = control.closest?.('[data-agent-page]');
-    if (!canvas || !root.contains(canvas)) return;
+    if (!canvas || !root.contains(canvas) || control.closest('.topbar')) return;
     const element = control.closest(marker);
     focused = element && publicOnCanvas({ element: control, canvas }) ? { element, control, page: canvas.getAttribute('data-agent-page') } : undefined;
   }

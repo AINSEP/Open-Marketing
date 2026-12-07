@@ -266,3 +266,6 @@ export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNul
   const snapshot = useStudioChartProviders(required.charts);
   return useOMChatPane({ ...required, providers: snapshot.providers });
 }
+
+/** The toggle in the top bar stays in normal flow, so it has no saved position and no drag. */
+export const fixedFabPosition = () => ({ style: { right: 0, bottom: 0 }, onPointerDown() {}, consumeDragFlag: () => false, isDragging: false });

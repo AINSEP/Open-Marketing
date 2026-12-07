@@ -1,8 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 
-/** The element the assistant toggle portals into; null until the top bar has mounted. */
+/** The element the assistant toggle portals into; null until the top bar has mounted. Its setter is the slot's ref. */
 export function useToggleSlot() {
-  const [element, setElement] = useState<HTMLElement | null>(null);
-  const ref = useCallback((node: HTMLElement | null) => setElement(node), []);
+  const [element, ref] = useState<HTMLElement | null>(null);
   return { element, ref };
 }

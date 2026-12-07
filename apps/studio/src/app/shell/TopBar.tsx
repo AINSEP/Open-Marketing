@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import type { RefCallback } from 'react';
 import { HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, NAV_ICONS } from '../../shared/navigation/index.js';
 import type { HistoryNav } from './history-nav.hooks.js';
 
@@ -7,7 +8,7 @@ export interface TopBarProps {
   readonly connection: { readonly state: string; readonly badge: string };
   readonly settingsActive: boolean;
   /** The assistant toggle mounts here, so the dock owns its own button, label and focus return. */
-  readonly toggleRef: (element: HTMLElement | null) => void;
+  readonly toggleRef: RefCallback<HTMLElement>;
 }
 
 /** Thin bar above the page: history on the left; status, assistant and settings on the right. It sits inside the main column, so the open dock never covers it. */

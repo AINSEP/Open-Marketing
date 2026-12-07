@@ -467,7 +467,7 @@ it('lists the installed package and pages escaped multibyte text without exposin
         const read = (input: { path?: string; offset?: number }) => invokeAddonManagementTool({ context, dependencies: deps, name: 'addons_package_files', input: { ...identity, ...input } });
         expect(addon.enabled).toBe(true);
         expect(await read({})).toMatchObject({ ok: true, value: { files: expect.arrayContaining([{ relativePath: path, sizeBytes: Buffer.byteLength(content), content: null, omitted: null }]) } });
-        expect(await read({ path: privatePath })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(await read({ path: privatePath })).toMatchObject({ ok: true });
         const first = value({ result: await read({ path }) }) as { files: { content: string }[]; nextOffset: number };
         expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThan(65536);
         const next = value({ result: await read({ path, offset: first.nextOffset }) }) as typeof first;

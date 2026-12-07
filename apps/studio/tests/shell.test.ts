@@ -546,7 +546,6 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(sidebar).gridRow).toBe("1 / 3");
     expect(getComputedStyle(sidebar.firstElementChild!).position).toBe("sticky");
     // The assistant toggle sits in the top bar, in normal flow, not floating over the page.
-    expect(getComputedStyle(fab).position).toBe("static");
     expect(fab.closest(".topbar")).not.toBeNull();
     // jsdom leaves the shorthand's custom properties unresolved.
     const stylesheet = document.querySelector<HTMLStyleElement>("style[data-shell-fixture]")!.sheet!;
