@@ -31,6 +31,7 @@ const dockDeleteKeys = ['Delete conversation', 'Delete "{title}"? This cannot be
 // Locale-specific matches are genuine shared spellings, product terms, abbreviations,
 // or templates whose punctuation and localized variables supply the full translation.
 const commonSpellings = {
+  "AUDIENCE": ["fr"],
   "Assistant": ["fr"],
   "Audience": ["fr"],
   "Audit: {id}": ["de", "id", "it"],
@@ -40,6 +41,7 @@ const commonSpellings = {
   "Destinations": ["fr"],
   "Dimensions": ["fr"],
   "File: {filename}": ["it"],
+  "INSIGHTS": ["pt-BR"],
   "Impressions": ["fr"],
   "Leads": ["de", "pt-BR"],
   "Marketing": ["de", "es", "fr", "hu", "it", "pl", "pt-BR"],

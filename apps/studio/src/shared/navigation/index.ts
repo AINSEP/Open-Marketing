@@ -156,7 +156,10 @@ export const NAV_TOP = ["workspaces", "playground"] as const;
 
 /** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
-  { label: "WORKSPACE", targets: ["creative", "media-library", "campaigns", "measure", "activity", "/calendar", "/audience", "/inbox", "/automations", "/reports", "browser"] },
+  { label: "CREATE", targets: ["creative", "media-library", "campaigns", "/calendar"] },
+  { label: "AUDIENCE", targets: ["/audience", "/inbox"] },
+  { label: "INSIGHTS", targets: ["measure", "/reports", "activity"] },
+  { label: "AUTOMATE", targets: ["/automations", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
   { label: "ADD-ONS", targets: [] },
   { label: "SYSTEM", targets: ["/connect", "settings", "appearance"] },

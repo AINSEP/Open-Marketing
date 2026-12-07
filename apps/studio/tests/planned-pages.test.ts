@@ -13,11 +13,11 @@ afterEach(cleanup);
 
 const pages = [
   { target: '/connect', label: 'Connections', group: 'SYSTEM', description: 'Link your ad accounts, social accounts, email and store.' },
-  { target: '/calendar', label: 'Calendar', group: 'WORKSPACE', description: 'See which posts and launches go out when, across channels.' },
-  { target: '/audience', label: 'Audience', group: 'WORKSPACE', description: 'Your contacts, leads and customers.' },
-  { target: '/inbox', label: 'Inbox', group: 'WORKSPACE', description: 'Comments, messages and replies in one place.' },
-  { target: '/automations', label: 'Automations', group: 'WORKSPACE', description: 'Saved routines, like a report of last week’s numbers sent to you every Monday.' },
-  { target: '/reports', label: 'Reports', group: 'WORKSPACE', description: 'Shareable summaries built from Measure.' },
+  { target: '/calendar', label: 'Calendar', group: 'CREATE', description: 'See which posts and launches go out when, across channels.' },
+  { target: '/audience', label: 'Audience', group: 'AUDIENCE', description: 'Your contacts, leads and customers.' },
+  { target: '/inbox', label: 'Inbox', group: 'AUDIENCE', description: 'Comments, messages and replies in one place.' },
+  { target: '/automations', label: 'Automations', group: 'AUTOMATE', description: 'Saved routines, like a report of last week’s numbers sent to you every Monday.' },
+  { target: '/reports', label: 'Reports', group: 'INSIGHTS', description: 'Shareable summaries built from Measure.' },
 ] as const;
 
 it('registers the six planned pages as navigation targets', () => {

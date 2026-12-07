@@ -88,10 +88,9 @@ function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort
   return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
     <div className="workspace-label"><strong>{props.shell.workspace}</strong><span>{t('Marketing workspace')}</span></div>
-    <div className="nav-groups"><ul className="nav-links nav-top"><li data-dashboard-navigation>
+    <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation><li>
       {renderNavLink(props.shell.sidebar.dashboard)}
-      <ul className="nav-links nav-children"><li>{renderNavLink(props.shell.sidebar.playground)}</li></ul>
-    </li></ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
+    </li><li>{renderNavLink(props.shell.sidebar.playground)}</li></ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <MemoryMonitor api={props.api} />
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} data-agent-element={SIDEBAR_RAIL_HANDLE} data-agent-label={props.shell.sidebar.toggleLabel} data-agent-role="button"><NavIcon markup={NAV_ICONS.rail} /></button>

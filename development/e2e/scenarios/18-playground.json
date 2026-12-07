@@ -1,6 +1,6 @@
 {
   "id": "18",
-  "why": "Playground is discoverable under Dashboard and opens with its canvas and assistant ready.",
+  "why": "Playground is discoverable beside Dashboard and opens with its canvas and assistant ready.",
   "guards": "The empty state and the dock are visible before the user takes any chat action.",
   "surfaces": ["web", "desktop"],
   "live": false,

@@ -570,7 +570,7 @@ it("collapses each group with the keyboard and keeps Creative navigable", async 
   const host = testStudio();
   try {
     const user = userEvent.setup(); render(createElement(Shell, host.props));
-    const group = screen.getByRole("button", { name: "WORKSPACE" });
+    const group = screen.getByRole("button", { name: "CREATE" });
     group.focus(); await user.keyboard("{Enter}");
     expect(group.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("link", { name: "Creative" })).toBeNull();
@@ -671,4 +671,14 @@ it("does not collapse while selecting sidebar text and tolerates absent host cap
     bindSidebarEmptyClickToggle({ doc: document, navId: "missing", matchMedia: () => ({ matches: true }), toggleRail })();
     bindSidebarEmptyClickToggle({ doc: document, navId: nav.id, toggleRail })();
   } finally { document.getSelection()?.removeAllRanges(); stop(); nav.remove(); }
+});
+
+it("shows Playground beside Dashboard, not under it", () => {
+  const host = testStudio();
+  try {
+    render(createElement(Shell, host.props));
+    const playground = screen.getByRole("link", { name: "Playground" });
+    expect(playground.closest(".nav-children")).toBeNull();
+    expect(playground.closest("[data-dashboard-navigation]")).toBe(screen.getByRole("link", { name: "Dashboard" }).closest("[data-dashboard-navigation]"));
+  } finally { host.dispose(); }
 });
