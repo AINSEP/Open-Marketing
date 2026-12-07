@@ -1,5 +1,4 @@
-import { JobRepoPortSuite, JobDispatchPortSuite, JobAuthorizationPortSuite, JobObserverPortSuite } from "@open-marketing/jobs/testing";
-import { OutboxStoreSuite } from "@open-marketing/jobs/testing";
+import { JobRepoPortSuite, JobDispatchPortSuite, JobAuthorizationPortSuite, JobObserverPortSuite, OutboxStoreSuite } from "@open-marketing/jobs/testing";
 import { createMemoryJobRepo, createMemoryJobDispatch, createMemoryJobAuthorization, createMemoryJobObserver, createMemoryOutboxStore } from "../../index.js";
 import { clockFixture, idsFixture, policy, job } from "../fixtures.js";
 import type { ProcessResult } from "../../index.js";
