@@ -58,7 +58,7 @@
 .media-library .jini-media-lightbox[open] {
   inset-inline-end:var(--jini-dock-width, 0px);
   inline-size:calc(100% - var(--jini-dock-width, 0px));
-  z-index:3;
+  z-index:5;
 }
 .media-library .jini-media-lightbox .jini-lightbox-stage {
   --jini-lightbox-media-max-w:calc(100vw - var(--jini-dock-width, 0px) - var(--jini-lightbox-edge) * 2);

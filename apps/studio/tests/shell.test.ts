@@ -393,7 +393,7 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
     expect(f.container.querySelector('.shell')?.getAttribute('data-rail')).toBe('true'); expect(f.values.get('om.sidebar-rail.v1')).toBe('true');
     expect(await call({ handle: 'nav-system-toggle' })).toMatchObject({ ok: false });
     expect(await call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true }); expect(f.values.get('om.sidebar-rail.v1')).toBe('false');
-    for (const group of ['workspace', 'marketplace', 'add-ons', 'system']) {
+    for (const group of ['create', 'audience', 'insights', 'automate', 'marketplace', 'add-ons', 'system']) {
       const toggle = `nav-${group}-toggle`; const links = f.container.querySelector<HTMLElement>(`#nav-${group}`)!;
       expect(await call({ handle: toggle })).toMatchObject({ ok: true }); expect(el({ handle: toggle }).getAttribute('aria-expanded')).toBe('false'); expect(links.hidden).toBe(true);
       expect(await call({ handle: toggle })).toMatchObject({ ok: true }); expect(links.hidden).toBe(false);
@@ -545,13 +545,13 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(sidebar).gridColumn).toBe("1");
     expect(getComputedStyle(sidebar).gridRow).toBe("1 / 3");
     expect(getComputedStyle(sidebar.firstElementChild!).position).toBe("sticky");
-    expect(getComputedStyle(fab).position).toBe("fixed");
-    expect(getComputedStyle(fab).right).toBe("20px");
-    expect(getComputedStyle(fab).bottom).toBe("20px");
+    // The assistant toggle sits in the top bar, in normal flow, not floating over the page.
+    expect(getComputedStyle(fab).position).toBe("static");
+    expect(fab.closest(".topbar")).not.toBeNull();
     // jsdom leaves the shorthand's custom properties unresolved.
     const stylesheet = document.querySelector<HTMLStyleElement>("style[data-shell-fixture]")!.sheet!;
     const canvasRule = Array.from(stylesheet.cssRules).find(rule => 'selectorText' in rule && rule.selectorText === ".canvas-content") as CSSStyleRule | undefined;
-    expect(canvasRule?.style.getPropertyValue("padding")).toBe("var(--jini-space-7) var(--jini-space-gutter) calc(var(--jini-space-8) * 3)");
+    expect(canvasRule?.style.getPropertyValue("padding")).toBe("var(--jini-space-2) var(--jini-space-gutter) calc(var(--jini-space-8) * 3)");
     expect(getComputedStyle(canvas).getPropertyValue("--jini-space-gutter")).toBe("40px");
     await user.click(screen.getByRole("link", { name: "Activity" }));
     const heading = screen.getByRole("heading", { name: "Activity", level: 1 });

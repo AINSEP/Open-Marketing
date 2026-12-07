@@ -121,7 +121,7 @@ it("uses only Jini tokens outside the one chart compatibility block", () => {
     if (value === 'none') {
       const opening = css.lastIndexOf('{', declaration.index);
       const selector = css.slice(css.lastIndexOf('}', opening) + 1, opening).trim();
-      expect(['.settings-card input[type=radio],.settings-card input[type=checkbox]', '.settings-card[data-page=addons-packages]', '.settings-card .package-actions button', '.settings-card .package-expand']).toContain(selector);
+      expect(['.settings-card input[type=radio],.settings-card input[type=checkbox]', '.settings-card[data-page=addons-packages]', '.settings-card .package-actions button', '.settings-card .package-expand', '.topbar-button, .topbar .chat-fab']).toContain(selector);
     } else expect(value).toMatch(/^var\(--jini-/);
   }
 });

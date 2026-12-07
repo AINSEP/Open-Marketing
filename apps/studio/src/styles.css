@@ -144,7 +144,7 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 }
 .mode-badge[data-state=loading] { color:var(--jini-warning); border-color:var(--jini-warning); background:var(--jini-warning-bg) }
 .mode-badge[data-state=unavailable] { color:var(--jini-danger); border-color:var(--jini-danger); background:var(--jini-danger-bg) }
-.canvas-content { --jini-space-gutter:40px; --jini-radius-sm:7px; max-width:1400px; margin:auto; padding:var(--jini-space-5) var(--jini-space-gutter) calc(var(--jini-space-8) * 3) }
+.canvas-content { --jini-space-gutter:40px; --jini-radius-sm:7px; max-width:1400px; margin:auto; padding:var(--jini-space-2) var(--jini-space-gutter) calc(var(--jini-space-8) * 3) }
 .page-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; margin-bottom:30px }
 .eyebrow { font-size:11px; letter-spacing:var(--jini-tracking-eyebrow); color:var(--jini-muted); font-weight:600; text-transform:uppercase }
 .page-heading h1 { font-size:var(--jini-font-size-xl); font-weight:var(--jini-font-weight-heading); line-height:normal; letter-spacing:var(--jini-tracking-heading); margin:2px 0 }

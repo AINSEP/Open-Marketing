@@ -53,4 +53,4 @@ function AssistantToggle({ slot, fab }: { slot: HTMLElement | null | undefined; 
   if (slot === undefined) return <ChatFab {...fab} />;
   return slot ? createPortal(<ChatFab {...fab} useFab={barPosition} />, slot) : null;
 }
-const barPosition = () => ({ style: undefined, onPointerDown() {}, consumeDragFlag: () => false, isDragging: false });
+const barPosition = () => ({ style: { right: 0, bottom: 0 }, onPointerDown() {}, consumeDragFlag: () => false, isDragging: false });
