@@ -894,7 +894,6 @@ input[type=date] { background:var(--jini-control-bg); color:var(--jini-text); bo
 .package-empty { gap:var(--jini-space-3); padding:var(--jini-space-6); max-width:60ch; margin-inline:auto }
 
 .package-file-header { display:flex; flex-shrink:0; align-items:center; justify-content:space-between; gap:var(--jini-space-3); padding-bottom:var(--jini-space-3); padding-right:calc(var(--jini-space-8) + var(--jini-space-2)) }
-.package-file-header button { white-space:nowrap }
 .package-code-scroll { flex:1; min-height:0; min-width:0; overflow:auto }
 .package-code-scroll pre { margin:0 }
 .package-code-scroll pre[data-wrap=false] { white-space:pre; overflow-wrap:normal; width:max-content; min-width:100% }

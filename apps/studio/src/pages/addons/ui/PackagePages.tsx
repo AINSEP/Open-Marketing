@@ -1,7 +1,7 @@
 import { useIntegrations, useMailProvider, useOAuthVendor } from '../model/integrations.hooks.js';
 import { AddonApproval, AdvancedIntegrations, PluginConnectionDetails } from './IntegrationsPage.js';
 import type { PackageFileNode } from '../model/package-tree.rules.js';
-import { RemixIcon, useT } from '@jini-ai/ui';
+import { CodeWrapToggle, RemixIcon, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
@@ -107,13 +107,13 @@ function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspe
   const files = props.inspection;
   const modal = usePackageModal();
   return <div ref={modal.ref} onKeyDown={modal.keyDown} data-agent-selection="dialog" data-agent-selection-id={files.addon?.id}>
-    <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: files.addon!.name })} onClose={files.close} views={[{ id: 'files', label: t('Package files'), custom:
+    <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: files.addon!.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label: t('Package files'), custom:
       <div className="package-file-browser">
         <nav aria-label={t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}
           <p className="muted">{t('Private files are hidden.')}</p>
           {packageFileNodes({ nodes: files.tree, files })}
         </nav>
-        <section aria-label={t('File content')}><header className="package-file-header"><h3>{files.file?.relativePath ?? t('File content')}</h3><button type="button" onClick={files.toggleWrap} aria-pressed={files.wrap} data-agent-element="addons-file-wrap">{files.wrap ? t('Wrap: on') : t('Wrap: off')}</button></header><div className="package-code-scroll">{files.file ? <>{files.file.content === null ? <p role="status">{t('Content unavailable: {reason}.', { reason: t(files.file.omitted ?? '') })}</p> : <pre data-wrap={files.wrap}>{files.file.content}</pre>}</> : <p role="status">{files.status}</p>}</div></section>
+        <section aria-label={t('File content')}><header className="package-file-header"><h3>{files.file?.relativePath ?? t('File content')}</h3></header><div className="package-code-scroll">{files.file ? <>{files.file.content === null ? <p role="status">{t('Content unavailable: {reason}.', { reason: t(files.file.omitted ?? '') })}</p> : <pre data-wrap={files.wrap}>{files.file.content}</pre>}</> : <p role="status">{files.status}</p>}</div></section>
       </div> }]} />
   </div>;
 }

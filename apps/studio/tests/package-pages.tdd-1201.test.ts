@@ -144,8 +144,12 @@ it('P6 explains truncation, associates the file with its displayed path and togg
   expect(viewer.getByRole('heading').textContent).toBe('docs/WELCOME.md');
   const text = viewer.getByText('# Greetings');
   expect(text.getAttribute('data-wrap')).toBe('true');
-  await user.click(viewer.getByRole('button', { name: 'Wrap: on', pressed: true }));
-  expect(viewer.getByRole('button', { name: 'Wrap: off', pressed: false }).textContent).toBe('Wrap: off');
+  expect(viewer.queryByRole('button', { name: /^Wrap/ })).toBeNull();
+  const actions = document.querySelector<HTMLElement>('[data-preview-modal-actions]')!;
+  const wrap = within(actions).getByRole('button', { name: 'Wrap: on', pressed: true });
+  expect(wrap.getAttribute('data-agent-element')).toBe('addons-file-wrap');
+  await user.click(wrap);
+  expect(within(actions).getByRole('button', { name: 'Wrap: off', pressed: false }).textContent).toBe('Wrap: off');
   expect(text.getAttribute('data-wrap')).toBe('false');
 });
 
