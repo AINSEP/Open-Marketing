@@ -1,4 +1,4 @@
-import { McpTransportPortSuite } from "./port-suites.js";
+import { McpTransportPortSuite } from "@open-marketing/federation/testing";
 import { httpFixture, stdioFixture } from "../fixtures/local-transports.js";
 import { scriptedHttpFixture, scriptedStdioFixture } from "../fixtures/jini-transports.js";
 McpTransportPortSuite({ name: "Jini scripted HTTP", create: scriptedHttpFixture });

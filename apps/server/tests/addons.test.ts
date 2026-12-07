@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
 import { join } from 'node:path';
-import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
 import { createAgentPluginLayout } from '@jini-ai/agent-plugins/lifecycle';
 import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/install';
@@ -17,6 +16,8 @@ import { bindServerDatabase } from '../src/composition/database.js';
 import { readAddonYaml, loadAddonModule } from '../src/composition/serve.js';
 import { createSqlAddonRepository } from '../src/addons.js';
 import { addonBoundary, createMemoryPluginRepo, createPluginService } from '@open-marketing/plugins';
+import { AddonRepositorySuite } from '@open-marketing/plugins/testing';
+import { createSqliteFixture } from '@open-marketing/om-db/testing';
 import type { AddonPackageAdapter } from '@open-marketing/plugins';
 import { decodeAddonUpload } from '../src/addon-upload.js';
 import { handleAddonRequest } from '../src/inbound/addons.js';
@@ -74,10 +75,9 @@ function filesUpload(required: { files: Record<string, string> }): AddonUpload {
 
 /** Native and memory adapters below run the same repository contract when the Coordinator runs tests. */
 export function sqlFixture(_required: Record<string, never>) {
-    const native = new Database(':memory:');
-    native.exec(readFileSync(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8'));
+    const { native, close } = createSqliteFixture({ migrations: [readFileSync(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8')] });
     const { workspace: db, unit } = bindServerDatabase({ native, context, observer: { observe() {} } });
-    return { native, db, unit };
+    return { native, db, unit, close };
 }
 
 export async function fixture(_required: Record<string, never>) {
@@ -819,6 +819,11 @@ it('failed enable removes partial contributions and leaves durable activation di
         expect(JSON.stringify(f.events)).not.toContain('fixture-secret');
     } finally { await f.dispose(); }
 });
+
+AddonRepositorySuite({ create: () => {
+    const sql = sqlFixture({});
+    return { repo: createSqlAddonRepository({ db: sql.db }), dispose: sql.close };
+} });
 
 /** The same repository assertions target memory and real SQLite, including scope separation. */
 for (const adapter of ['memory', 'sqlite'] as const) {

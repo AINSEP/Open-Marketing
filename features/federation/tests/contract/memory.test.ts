@@ -2,7 +2,7 @@ import {
   FederationConnectionRepoPortSuite, McpTransportPortSuite, FederationCredentialPortSuite,
   FederatedToolPermissionGateSuite, FederatedCallConfirmationSuite, ExternalMcpToolApprovalRepoPortSuite,
   FederatedDispatchGatePortSuite, FederationAuditPortSuite, ToolRegistryPortSuite, FederationObserverPortSuite,
-} from "./port-suites.js";
+} from "@open-marketing/federation/testing";
 import {
   createMemoryFederationConnectionRepo, createMemoryMcpTransport, createMemoryFederationCredential,
   createMemoryFederatedToolPermissionGate, createMemoryFederatedCallConfirmation,

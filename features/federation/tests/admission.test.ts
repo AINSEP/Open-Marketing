@@ -1,4 +1,4 @@
-import { FederationAdmissionSuite } from "./contract/admission-suites.js";
+import { FederationAdmissionSuite } from "@open-marketing/federation/testing";
 import { createMemoryMcpTransport } from "../index.js";
 import { respond } from "./fixtures/domain.js";
 import { httpFixture, stdioFixture } from "./fixtures/local-transports.js";
