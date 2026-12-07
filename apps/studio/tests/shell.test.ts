@@ -367,6 +367,18 @@ it('respects reduced motion when revealing a published Studio control', async ()
   } finally { await f.dispose(); }
 }, 20000);
 
+it('scrolls the actual Studio canvas when it is the desktop viewport', async () => {
+  const f = await composedAppearanceFixture();
+  try {
+    await f.startRun();
+    const canvas = f.container.querySelector<HTMLElement>('main')!;
+    Object.defineProperties(canvas, { scrollHeight: { value: 1000 }, clientHeight: { value: 100 } });
+    const invocationId = await f.invoke({ capabilityId: 'page.scroll', handle: '', input: { direction: 'down', amount: 'half' } });
+    expect(await f.response({ invocationId })).toMatchObject({ ok: true, output: { scrolled: true } });
+    expect(canvas.scrollTop).toBe(50);
+  } finally { await f.dispose(); }
+}, 20000);
+
 it('uses frontend page calls to switch mounted tabs and operate the sidebar', async () => {
   const f = await composedAppearanceFixture();
   const call = async ({ handle = '', capabilityId, input }: { handle?: string; capabilityId?: string; input?: object }) => f.response({ invocationId: await f.invoke({ handle, capabilityId, input }) });
