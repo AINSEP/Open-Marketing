@@ -1,3 +1,6 @@
+import { lstatSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import Database from 'better-sqlite3';
 import { sqliteKernel, type SqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import type { SqlSession } from '@open-marketing/contracts';
@@ -12,6 +15,17 @@ export interface SqliteFixture {
 }
 type BeforeQuery = (required: Parameters<SqlSession['query']>[0]) => void;
 
+/** Canonicalize the parent before opening the file and refuse symlinks at the final segment. */
+function disposableFilename({ filename = ':memory:' }: { filename?: string }): string {
+    if (filename === ':memory:') return filename;
+    const absolute = resolve(filename);
+    const file = join(realpathSync(dirname(absolute)), basename(absolute));
+    const fromTempRoot = relative(realpathSync(tmpdir()), file);
+    if (!fromTempRoot || isAbsolute(fromTempRoot) || fromTempRoot === '..' || fromTempRoot.startsWith('..' + sep) || lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink())
+        throw new Error('SQLite fixture must use a file inside the OS temp directory');
+    return file;
+}
+
 /** Open an isolated test database and apply caller-supplied trusted SQL; setup failure closes it.
  * Reopening an existing file requires migrations: []. The throwing hook observes queries without
  * replacing results. Root work serializes; borrowed sessions join directly and expire with the root.
@@ -24,7 +38,7 @@ export function createSqliteFixture(required: { migrations: readonly string[] },
     filename?: string;
     beforeQuery?: BeforeQuery;
 } = {}): SqliteFixture {
-    const native = new Database(optional.filename ?? ':memory:');
+    const native = new Database(disposableFilename(optional));
     try {
         native.pragma('foreign_keys = ON');
         for (const sql of required.migrations) native.exec(sql);
