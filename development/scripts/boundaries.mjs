@@ -65,6 +65,7 @@ const edgeRules = [
  ['policy-pure-gates-only', ({ source, target, names }) => /\/(safety|measure)$/.test(source?.name ?? '') && target?.name === '@open-marketing/policy' && Array.from(names).some(name => !purePolicyExports.has(name))],
  ['core-to-adapter', ({ source, from, to }) => source?.om?.kind === 'feature' && /\/src\//.test(from) && !/\/adapters\//.test(from) && /\/adapters\//.test(to)],
  ['feature-to-app', ({ source, target }) => source?.om?.kind === 'feature' && target?.om?.kind === 'app'],
+ ['shared-uphill', ({ source, target }) => source?.om?.kind === 'shared' && (target?.om?.kind === 'feature' || target?.om?.kind === 'app')],
  ['client-to-backend', ({ from, to, target }) => /^apps\/(studio|desktop|agent)\//.test(from) && (target?.om?.kind === 'feature' || /^apps\/server\/|^content\/agent-plugins\//.test(to))],
  ['server-to-agent', ({ from, to }) => /^apps\/server\//.test(from) && /^apps\/agent\//.test(to)],
  ['cli-shortcut', ({ from, to, target }) => /\/cli\//.test(from) && (target?.om?.kind === 'feature' || /\/composition\//.test(to))],
