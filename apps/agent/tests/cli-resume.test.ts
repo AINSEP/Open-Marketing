@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cliSessionSchema } from '@open-marketing/contracts';
 import { cliFixture } from './support/cli.js';
@@ -33,17 +33,20 @@ describe('native resume', () => {
   try {
    const source = join(first.home, '.codex');
    await writeFile(join(source, 'auth.json'), '{}');
-   await writeFile(join(source, 'state_5.sqlite'), 'operator index');
+   for (const name of ['state_5.sqlite', 'history.jsonl', 'session_index.jsonl', 'thread-writer-locks']) {
+    await writeFile(join(source, name), 'operator state');
+   }
    await first.runtime.startRun({ ...first.request, screen });
    await first.entered;
    const firstHome = first.launches[0].env.CODEX_HOME!;
-   const indexOverride = 'sqlite_home=' + JSON.stringify(first.store);
-   expect(first.launches[0].argv.slice(0, 2)).toEqual(['-c', indexOverride]);
+   const indexOverride = 'sqlite_home=' + JSON.stringify(join(first.store, 'sqlite'));
+   expect(first.launches[0].argv).toContain(indexOverride);
    for (const name of ['sessions', 'archived_sessions']) {
     expect(await realpath(join(firstHome, name))).toBe(await realpath(join(first.store, name)));
    }
    expect(await realpath(join(firstHome, 'auth.json'))).toBe(await realpath(join(source, 'auth.json')));
-   await expect(readFile(join(firstHome, 'state_5.sqlite'))).rejects.toMatchObject({ code: 'ENOENT' });
+   const stagedNames = await readdir(firstHome);
+   for (const name of ['state_5.sqlite', 'history.jsonl', 'session_index.jsonl', 'thread-writer-locks']) expect(stagedNames).not.toContain(name);
    const rollout = 'rollout-' + sessionRef + '.jsonl';
    await writeFile(join(firstHome, 'sessions', rollout), 'offline rollout');
    first.child.stdout.write(JSON.stringify({ type: 'thread.started', thread_id: sessionRef }) + '\n');
@@ -51,13 +54,14 @@ describe('native resume', () => {
    await first.finish(); await first.ended;
    const prior = receipt({ fixture: first });
    expect(prior.sessionRef).toBe(sessionRef);
-   await expect(realpath(firstHome)).rejects.toMatchObject({ code: 'ENOENT' });
+   await vi.waitFor(async () => expect((await readdir(firstHome)).sort()).toEqual(['archived_sessions', 'sessions']));
    expect(await readFile(join(first.store, 'sessions', rollout), 'utf8')).toBe('offline rollout');
    await expect(readFile(join(source, 'sessions', rollout))).rejects.toMatchObject({ code: 'ENOENT' });
    Object.assign(next.context, { cliSession: prior, messages: history });
    await next.runtime.startRun({ ...next.request, screen });
    await next.entered;
-   expect(next.launches[0].argv.slice(0, 4)).toEqual(['-c', indexOverride, 'exec', 'resume']);
+   expect(next.launches[0].argv.slice(0, 2)).toEqual(['exec', 'resume']);
+   expect(next.launches[0].argv).toContain(indexOverride);
    expect(next.launches[0].argv).toContain(sessionRef);
    const nextHome = next.launches[0].env.CODEX_HOME!;
    expect(nextHome).not.toBe(firstHome);

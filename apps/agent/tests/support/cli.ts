@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
@@ -13,7 +13,6 @@ import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from 
 import type { AssistantContext, CliLaunch, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
 import { createNodeCliExecutorPorts } from '../../src/composition/serve.js';
-import { bindCodexSessionStore } from '../../src/composition/codex-session-store.js';
 import { createCliRuntime } from '../../src/runtime/cli.js';
 import { createModelRuntime, type ModelClient } from '../../src/runtime/model.js';
 
@@ -48,7 +47,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const root = join(directory, 'run'); const home = required.home ?? join(directory, 'home');
  const store = required.store ?? join(directory, 'profile state', 'codex-state');
  await mkdir(root); await mkdir(join(home, '.codex'), { recursive: true });
- const nativeOwner = createNativeAgentRuntime({ env: { PATH: '/offline', HOME: home, USER: 'offline-user', CODEX_HOME: join(home, '.codex'), OM_AGENT_CONTROL_TOKEN: 'must-not-inherit', ANTHROPIC_API_KEY: 'server-only-key' } });
+ const nativeOwner = createNativeAgentRuntime({ env: { PATH: '/offline', HOME: home, USER: 'offline-user', CODEX_HOME: join(home, '.codex'), OM_AGENT_CONTROL_TOKEN: 'must-not-inherit', ANTHROPIC_API_KEY: 'server-only-key' } }, { codexSessionStoreDir: store });
  const runtimeId = required.runtimeId ?? 'codex';
  nativeOwner.state.capabilities.set(runtimeId, { effort: true, partialMessages: true, settingSources: true, chrome: true });
  const def = nativeOwner.getAgentDef({ id: runtimeId })!;
@@ -98,7 +97,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const bridge = { url: 'http://127.0.0.1:39999/mcp', token: 'offline-endpoint-only', async close() { bridgeClosed++; } };
  const catalog = { models: [{ id: model, label: model, identityKind: 'concrete' as const }], source: 'offline-fallback' as const,
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
- const bindings = bindCodexSessionStore({ bindings: createAgentRuntimeBindings({ runtime: native }), store, files: { mkdir, readdir, symlink } });
+ const bindings = createAgentRuntimeBindings({ runtime: native });
  const cli = createCliRuntime({ native, lifecycle, attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executorRuntime,
   stdioRegistration: stdio?.registration,
   agentRuntime: { ...bindings,

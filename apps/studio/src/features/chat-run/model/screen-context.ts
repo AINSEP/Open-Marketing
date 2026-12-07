@@ -47,7 +47,7 @@ export function createScreenContext({ root }: { root: HTMLElement }) {
       const canvas = root.querySelector('[data-agent-page]');
       if (!canvas || frontmostModal({ doc })) return [];
       const items = new Set<string>();
-      for (const element of canvas.querySelectorAll('[data-agent-selection="row"], [data-jini-part="media.card"][data-media-id]')) {
+      for (const element of Array.from(canvas.querySelectorAll('[data-agent-selection="row"], [data-jini-part="media.card"][data-media-id]'))) {
         if (items.size >= 100) break;
         const candidate = studioScreenSchema.shape.selection.safeParse(selectionValue({ element }));
         if (candidate.success && candidate.data && publicOnCanvas({ element, canvas })) items.add(candidate.data.id);

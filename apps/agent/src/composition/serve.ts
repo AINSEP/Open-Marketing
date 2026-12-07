@@ -25,7 +25,6 @@ import { z } from 'zod';
 import { cliHostEnvironmentSchema, parseBoundary } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
-import { bindCodexSessionStore } from './codex-session-store.js';
 import { createAgentHttpListener } from '../inbound/http.js';
 import { createSandboxRuntime, type SandboxContextClient } from '../runtime/sandbox.js';
 
@@ -94,7 +93,7 @@ async function main(): Promise<void> {
     const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ service: 'om-agent', ...event }) + '\n'); } };
     const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) });
     const hostEnv = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, process.env[key]])));
-    const native = createNativeAgentRuntime({ env: hostEnv });
+    const native = createNativeAgentRuntime({ env: hostEnv }, { codexSessionStoreDir: config.value.OM_AGENT_CODEX_STORE });
     native.state.discoveryDeps = { ...getRuntimeModelDiscoveryDeps({ state: native.state }), clock: { now: () => clock.now({}) } };
     const eventLog = createInMemoryEventLog({}, { now: () => clock.now({}), maxRuns: 32, maxEntriesPerRun: 8192, terminalRetentionMs: 1000 });
     const lifecycle = createRunLifecycle({ eventLog }, { maxTerminalRuns: 32, terminalRetentionMs: 1000, slowRunThresholdMs: null, dropEventsOnEviction: true, onInternalError() {} });
@@ -105,7 +104,7 @@ async function main(): Promise<void> {
     const executorRuntime = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
     const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system, createExecutor: createAgentExecutor,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
-        agentRuntime: bindCodexSessionStore({ bindings: createAgentRuntimeBindings({ runtime: native }), store: config.value.OM_AGENT_CODEX_STORE, files }),
+        agentRuntime: createAgentRuntimeBindings({ runtime: native }),
         executorRuntime,
         stdioRegistration: createCliStdioRegistration({ profileRoot: dirname(config.value.OM_AGENT_CODEX_STORE), home: homedir(), platform: process.platform,
             command: process.execPath, entry: fileURLToPath(new URL('./cli-stdio-entry.js', import.meta.url)), electron: Boolean(process.versions.electron),
