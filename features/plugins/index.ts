@@ -1,4 +1,5 @@
 export { createPluginService } from './src/service.js';
+export { pluginsAdminContributions } from './src/studio-contributions.js';
 export { addonBoundary, addonFailure } from './src/results.js';
 export type { PluginService, AddonDependencies, AddonRepository, AddonPackageAdapter, PreparedAddon, AddonDescription } from './src/types.js';
 export type { PluginAuditPort } from './src/ports.js';

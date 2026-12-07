@@ -8,7 +8,7 @@ export interface PageSection {
 }
 export interface PageTabsProps {
   readonly page: string;
-  readonly tabs: readonly [PageSection, ...PageSection[], PageSection];
+  readonly tabs: readonly [PageSection, ...PageSection[]];
   /** Translated tag for sections that are not open yet; the strip renders muted. */
   readonly soon?: string;
 }

@@ -16,7 +16,7 @@ import type { AssistantRunRequest } from '@open-marketing/contracts';
 import { surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { ClockPort, IdPort } from '@open-marketing/contracts';
 import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
-import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery } from '@open-marketing/contracts';
+import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery, StudioContribution } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
 import type { CampaignRecord, CampaignRepoPort, NeutralCampaignRecord } from '@open-marketing/campaigns';
@@ -36,6 +36,7 @@ import type { bindAlerts } from '../composition/alerts.js';
 
 /** Existing owning repositories/exchange; tests inject the same public memory adapters. */
 export interface OwnerServices {
+    readonly contributions?: readonly StudioContribution[];
     /** Trusted composition identity, never populated from HTTP bodies or agent credentials. */
     readonly approver?: ApproverRef;
     /** Local write mode, shown to the owner; the plugin backend enforces it separately. */
@@ -218,7 +219,7 @@ export async function readStudioSnapshot(required: { context: CallContext; servi
         metrics: [serverMetric({ connected: connectionRows.some(row => row.status === 'saved') })],
         rows: { workspaces: recent.value, creative: [], 'media-library': [], campaigns: rows,
             measure: [], connections: [], plugins: [], activity: activityRows, settings: [] },
-        messages: [], cards: approvals.value.items, allowance: allowance.value,
+        messages: [], cards: approvals.value.items, allowance: allowance.value, contributions: required.services.contributions ?? [],
     };
     if (JSON.stringify(value).length > 262144) return localFailure({ code: 'limit_exceeded', message: 'Studio snapshot exceeds display bound' });
     return { ok: true, value };

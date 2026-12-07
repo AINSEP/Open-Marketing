@@ -1,4 +1,5 @@
 import { matchesRoute } from '../inbound/route-match.js';
+import { composeStudioContributions } from './studio-contributions.js';
 import { browserToolDefinitions, isBrowserControl } from '../browser-tools.js';
 import { buildUiToolDefinitions, targetsAssistantUi } from '../ui-tools.js';
 import { browserCredentialTool } from '../browser-credential-tool.js';
@@ -349,6 +350,7 @@ export async function bootServer(required: {
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } });
         const tracker = optional.tracker ?? createNoopTracker({});
         const services: OwnerServices & OmFeatureServices = {
+            contributions: composeStudioContributions(),
             recentEvents: resources.recentEvents = createRecentEvents({}),
             campaigns: createSqlCampaignRepo({ db: campaignDb }, { observer: required.observer }),
             campaignDeployments: bindAgentPluginJobs({ ...required, unit: database.unit }).campaignDeployments,

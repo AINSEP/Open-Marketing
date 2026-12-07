@@ -4,7 +4,7 @@ import { z } from "zod";
 import { oauthStartResultSchema, oauthStatusSchema } from '../integration-oauth-contracts.js';
 import {
   cliLaunchAuditSchema, assistantUsageSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, localeSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
-  toolDescriptorSchema, toolOperationSchema, toolResultSchema,
+  toolDescriptorSchema, toolOperationSchema, toolResultSchema, studioContributionsSchema,
 } from "@open-marketing/contracts";
 import type { AppError, Locale, Outcome } from "@open-marketing/contracts";
 import { leadSchema } from '../lead-route-schema.js';
@@ -21,7 +21,7 @@ const studioSnapshot = z.strictObject({
   workspace: z.string().max(100), mode: z.literal("connected"),
   metrics: z.array(z.strictObject({ label: z.string().max(100), value: z.string().max(100), detail: z.string().max(200) })).max(12),
   rows: z.record(navigationTargetSchema, z.array(campaign).max(100)), messages: z.array(chatMessageSchema).max(200),
-  cards: z.array(confirmationCardSchema).max(50), allowance,
+  cards: z.array(confirmationCardSchema).max(50), allowance, contributions: studioContributionsSchema,
 });
 
 /** ONE owner route contract. Responses use the shared Outcome envelope, not raw DTOs.

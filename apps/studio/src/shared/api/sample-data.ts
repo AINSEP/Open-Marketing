@@ -96,6 +96,12 @@ export function sampleSnapshot(required: { clock: ClockPort }): StudioSnapshot {
     messages: [{ id: "welcome", role: "assistant", text: "A good campaign starts with a clear idea. I can help shape a brief, organize creative, and review the next step. This is a sample conversation; the agent runtime is not connected." }],
     cards: sampleCards(required),
     allowance: { daily: { minorUnits: 1000, currency: "USD" }, remaining: { minorUnits: 760, currency: "USD" }, timezone: "America/Los_Angeles" },
+    contributions: [
+      { kind: 'settings', id: 'allowance' },
+      { kind: 'admin', id: '/addons/plugins' },
+      { kind: 'admin', id: '/addons/agent-plugins' },
+      { kind: 'admin', id: '/addons/skills' },
+    ],
     pages: { creative: creativeMediaSamples, campaigns: campaignSettingsSamples, operations: operationsSamples },
   };
 }

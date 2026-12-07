@@ -1,4 +1,5 @@
 /** Pure OM protocol/value public API. */
+export { studioContributionsSchema, type StudioContribution } from './studio-contributions.js';
 export { captureEventSchema, recentEventsSchema } from './telemetry/index.js';
 export type { CaptureEvent, RecentEvents } from './telemetry/index.js';
 export { runGrantMetadataSchema, startRunSchema, cancelRunSchema, eventCursorSchema, runEventSchema, eventSubscriptionSchema, watchCapability, watchMessageSchema } from "./agent/index.js";

@@ -1,6 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import type { ReactNode } from 'react';
-import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
+import { PageTabs, PageTabIcon, type PageSection } from '../../../shared/ui/index.js';
 
 export function MeasureSections(props: { readonly tracking: ReactNode; readonly results: ReactNode }) {
   const t = useT();
@@ -10,10 +10,10 @@ export function MeasureSections(props: { readonly tracking: ReactNode; readonly 
   ]} />;
 }
 
-export function SettingsSections(props: { readonly allowance: ReactNode; readonly developer: ReactNode; readonly language?: ReactNode }) {
+export function SettingsSections(props: { readonly contributions: readonly PageSection[]; readonly developer: ReactNode; readonly language?: ReactNode }) {
   const t = useT();
   return <PageTabs page="settings" tabs={[
-    { id: 'allowance', label: t('Allowance'), icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" />, content: props.allowance },
+    ...props.contributions,
     ...(props.language ? [{ id: 'language', label: t('Language'), icon: <PageTabIcon path="M2 5h12 M8 2v3 M5 8c2 4 5 7 9 9 M11 5c-1 5-4 9-8 12 M13 22l5-11 5 11 M15 18h6" />, content: props.language }] : []),
     { id: 'developer', label: t('Developer'), icon: <PageTabIcon path="m8 7-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16" />, content: props.developer },
   ]} />;

@@ -1,5 +1,5 @@
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
-import type { Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAcknowledgement, StudioScreen, ToolCall, ToolResult, MailProviderSettings } from '@open-marketing/contracts';
+import type { Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAcknowledgement, StudioContribution, StudioScreen, ToolCall, ToolResult, MailProviderSettings } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
 import type { StudioPages } from "./snapshot-pages.js";
 import type { BrowserBackendForm, BrowserBackendList, BrowserOwnerState } from '@open-marketing/contracts';
@@ -20,6 +20,7 @@ export interface StudioSnapshot {
   readonly messages: readonly ChatMessage[];
   readonly cards: readonly ConfirmationCard[];
   readonly allowance: { readonly daily: Money; readonly remaining: Money; readonly timezone: string };
+  readonly contributions?: readonly StudioContribution[];
   /** Optional for shell-only adapters; absence never implies successful domain state. */
   readonly pages?: StudioPages;
 }

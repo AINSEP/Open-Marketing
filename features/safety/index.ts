@@ -1,4 +1,5 @@
 export { createSafetyService } from "./src/service.js";
+export { safetySettingsContribution } from "./src/studio-contribution.js";
 export type { CampaignConstituent, EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, SafetyService } from "./src/types.js";
 export type { SafetyRepoPort, SpendPolicyPort, ConfirmationExchangePort, VerifiedEffectResolverPort, PlatformLimitEvidencePort, AccountDispatchLockPort, SafetyAuditPort } from "./src/ports.js";
 export { createMemorySafetyRepo, createMemorySpendPolicy, createMemoryConfirmationExchange, createMemoryVerifiedEffectResolver, createMemoryPlatformLimitEvidence, createMemoryAccountDispatchLock, createMemorySafetyAudit } from "./src/memory.js";

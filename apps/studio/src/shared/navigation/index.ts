@@ -1,5 +1,5 @@
 import { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, navigationTargetSchema, plannedNavigationTargetSchema } from "@open-marketing/contracts";
-import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarget, PlannedNavigationTarget, StudioNavigationTarget } from "@open-marketing/contracts";
+import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarget, PlannedNavigationTarget, StudioContribution, StudioNavigationTarget } from "@open-marketing/contracts";
 /**
  * Icons: Lucide Static 1.61.0, ISC (Feather-derived icons retain MIT; notices below).
  * Sources relative to ADS-memory/.local-artifacts/codex-runs/2026-10-24-icons/sets/
@@ -156,9 +156,15 @@ export const NAV_TOP = ["workspaces", "playground"] as const;
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
   { label: "WORKSPACE", targets: ["creative", "media-library", "campaigns", "measure", "activity", "/calendar", "/audience", "/inbox", "/automations", "/reports", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
-  { label: "ADD-ONS", targets: ["/addons/plugins", "/addons/agent-plugins", "/addons/skills"] },
+  { label: "ADD-ONS", targets: [] },
   { label: "SYSTEM", targets: ["/connect", "settings", "appearance"] },
 ];
+
+/** Bind server-contributed add-on links without changing the permitted routes. */
+export function navigationGroups({ contributions }: { contributions: readonly StudioContribution[] }): typeof NAV_GROUPS {
+  const addOns = contributions.flatMap(entry => entry.kind === 'admin' ? [entry.id] : []);
+  return NAV_GROUPS.map(group => group.label === 'ADD-ONS' ? { ...group, targets: addOns } : group);
+}
 
 export const SIDEBAR_RAIL_HANDLE = 'sidebar-rail-toggle';
 export const HISTORY_BACK_HANDLE = 'history-back';

@@ -1,4 +1,4 @@
-import { agentPluginsPayloadSchema, cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema } from '@open-marketing/contracts';
+import { agentPluginsPayloadSchema, cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema, studioContributionsSchema } from '@open-marketing/contracts';
 import { z } from "zod";
 import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, chatMessageSchema, confirmationCardSchema, navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, moneySchema, runEventSchema, parseBoundary } from "@open-marketing/contracts";
 import type { Outcome, RunEvent } from "@open-marketing/contracts";
@@ -19,6 +19,7 @@ const snapshotSchema = z.strictObject({
   metrics: z.array(z.strictObject({ label: z.string().max(100), value: z.string().max(100), detail: z.string().max(200) })).max(12),
   rows: snapshotRows, messages: z.array(chatMessageSchema).max(200), cards: z.array(confirmationCardSchema).max(50),
   allowance: z.strictObject({ daily: moneySchema, remaining: moneySchema, timezone: z.string().max(100) }),
+  contributions: studioContributionsSchema,
   pages: snapshotPagesSchema.optional(),
 });
 const payloadSchema = z.discriminatedUnion("type", [

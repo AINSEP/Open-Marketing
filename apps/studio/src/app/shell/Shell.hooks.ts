@@ -7,7 +7,7 @@ import { publishAssistantDockState, subscribeToAssistantDockRequests } from "@ji
 import { useNativeDialog } from "@jini-ai/ui-kit/react/native";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dispatch, MouseEvent, SetStateAction } from "react";
-import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget, MarketplaceNavigationTarget, PlannedNavigationTarget } from "@open-marketing/contracts";
+import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget, MarketplaceNavigationTarget, PlannedNavigationTarget, StudioContribution } from "@open-marketing/contracts";
 import type { ChatSession, ChatState } from "../../features/chat-run/index.js";
 import type { NavigationController } from "../../features/navigate/index.js";
 import { parseStudioSnapshot } from "../../shared/api/index.js";
@@ -15,7 +15,7 @@ import { rememberChatHistory, restoreChatHistory } from './chat-history.js';
 import type { StudioApiPort, StudioSnapshot } from "../../shared/api/index.js";
 import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
-import { NAV_GROUPS, NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget, isPlannedTarget } from "../../shared/navigation/index.js";
+import { NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget, isPlannedTarget, navigationGroups } from "../../shared/navigation/index.js";
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
@@ -67,7 +67,9 @@ export function useShell(required: ShellProps) {
   useEffect(() => subscribeToAssistantDockRequests({ listener: setChatOpen }), []);
   useEffect(() => { publishAssistantDockState({ open: chatOpen }); }, [chatOpen]);
   const chatEntry = useChatEntry({ setChatOpen, available: snapshot !== null });
-  const sidebar = useSidebar({ ...required, target, chatOpen });
+  const contributions = snapshot?.contributions ?? [];
+  const allowanceTab = contributions.some(entry => entry.kind === 'settings' && entry.id === 'allowance');
+  const sidebar = useSidebar({ ...required, target, chatOpen, contributions });
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     headingRef.current?.focus();
@@ -86,7 +88,7 @@ export function useShell(required: ShellProps) {
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
   return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable",
-    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot };
+    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab };
 
 }
 
@@ -144,9 +146,9 @@ function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
 }
 
 /** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
- * Fixed navigation is linear in 12 links; there is no registry or routing ownership change.
+ * Snapshot contributions choose visible add-on links; all destinations remain host-owned.
  */
-function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean }) {
+function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean; contributions: readonly StudioContribution[] }) {
   const t = useT();
   const storage = required.appearance?.storage ?? null;
   const [rail, setRail] = useState(() => readRail({ storage }));
@@ -170,12 +172,13 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     title: effectiveRail ? t(ROUTES[route].label) : undefined,
     onClick: navigationClick({ target: route, navigation: required.navigation }),
   });
-  const groups: readonly NavGroup[] = NAV_GROUPS.map(group => ({
+  const navigation = navigationGroups({ contributions: required.contributions });
+  const groups: readonly NavGroup[] = navigation.map(group => ({
     label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
     links: group.targets.map(route => link({ route })),
   }));
-  const group = NAV_GROUPS.find(group => group.targets.includes(required.target));
+  const group = navigation.find(group => group.targets.includes(required.target));
   return { rail: effectiveRail, toggleRail, dashboard: link({ route: NAV_TOP[0] }), playground: link({ route: NAV_TOP[1] }), groups, groupLabel: group && t(group.label),
     toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
 }
