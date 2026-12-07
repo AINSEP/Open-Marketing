@@ -183,7 +183,7 @@ it('P7 stages the ZIP once per intent, preserves the selection on Cancel and ins
   const restoreDialogs = stubStudioDialogs();
   const mounted = render(createElement(Shell, { ...studio.props, api, runtime: sample.runtime }));
   try {
-    await user.click(within(screen.getByRole('region', { name: 'ADD-ONS' })).getByRole('link', { name: 'Plugins' }));
+    await user.click(await within(screen.getByRole('region', { name: 'ADD-ONS' })).findByRole('link', { name: 'Plugins' }));
     await user.click(await screen.findByRole('tab', { name: 'Add' }));
     const panel = within(screen.getByRole('tabpanel', { name: 'Add' }));
     await user.upload(panel.getByLabelText('Upload ZIP'), zip);

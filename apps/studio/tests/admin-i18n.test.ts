@@ -150,7 +150,7 @@ it('switches the shell, page heading, settings tabs and appearance names in plac
   render(localized({ locale: 'en', children: createElement(Fragment, null,
     createElement(LocaleSwitch), createElement(Shell, { ...studio.props, navigation })) }));
   expect(screen.getByRole('heading', { name: 'Settings', level: 1 })).toBeTruthy();
-  expect(screen.getByRole('tab', { name: 'Allowance' })).toBeTruthy();
+  expect(await screen.findByRole('tab', { name: 'Allowance' })).toBeTruthy();
   expect(screen.getByRole('tablist', { name: 'Page sections' })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Switch locale' }));
