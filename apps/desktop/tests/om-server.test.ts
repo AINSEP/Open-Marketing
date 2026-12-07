@@ -134,7 +134,7 @@ afterEach(() => { vi.useRealTimers(); });
 it("uses only explicit sandbox env and spawns once for split readiness", async () => {
  const adapter = fake();
  const starting = adapter.supervisor.start({ child: "server" });
- expect(adapter.spawnEffect).toHaveBeenCalledExactlyOnceWith({ nodeExecutable: "/node", serverEntry: "/server.mjs", env: { OM_MODE: "local-sandbox", OM_STATE_ROOT: "/state", OM_HOST: "127.0.0.1", OM_PORT: "0" } });
+ expect(adapter.spawnEffect).toHaveBeenCalledExactlyOnceWith({ nodeExecutable: "/node", serverEntry: "/server.mjs", env: { OM_MODE: "local-sandbox", OM_DESKTOP_PID: String(process.pid), OM_STATE_ROOT: "/state", OM_HOST: "127.0.0.1", OM_PORT: "0" } });
  adapter.child.stdout.write('noise\nOM_RE');
  adapter.child.stderr.write("not a readiness source\n");
  adapter.child.stdout.write('ADY {"studioUrl":"http://127.0.0.1:43210/studio"}\n');
