@@ -2,7 +2,7 @@
 /** Start OM in the desktop app (default) or the browser (--browser), rebuilding only when tracked or untracked source changed since the last build.
  * Downloads the cloud build of the current commit when it can.
  * Flags: --browser serves Studio in the default browser instead of Electron; --no-open prints the sign-in link without opening it in browser mode; --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports.
- * --dev (npm run desktop:dev): Studio comes from a Vite dev server, so UI edits show at once without a rebuild; the server and agent run their last build (add --build to rebuild them first). */
+ * --dev (npm run desktop:dev): Studio and the server use workspace source; the agent and plugins use their last build. */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -56,14 +56,17 @@ if (needsBuild) {
     writeFileSync(stampFile, state);
 }
 if (buildOnly) process.exit(0);
+const serverDevLoader = devMode ? new URL('./server-dev-source.mjs', import.meta.url).href : undefined;
 const env = { ...process.env,
     OM_NODE_EXECUTABLE: process.execPath,
-    OM_SERVER_ENTRY: join(root, 'apps/server/dist/composition/serve.js'),
+    OM_SERVER_ENTRY: join(root, devMode ? 'apps/server/src/composition/serve.ts' : 'apps/server/dist/composition/serve.js'),
+    OM_DEV_SERVER_LOADER: serverDevLoader,
     OM_STATE_ROOT: process.env.OM_STATE_ROOT ?? join(homedir(), '.open-marketing') };
 
 /** Run only the local server on the desktop app's port and open Studio in the default browser. Ctrl+C stops it. */
 function serveInBrowser() {
-    const server = spawn(process.execPath, [env.OM_SERVER_ENTRY], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'],
+    const serverArgs = serverDevLoader ? ['--import', serverDevLoader, env.OM_SERVER_ENTRY] : [env.OM_SERVER_ENTRY];
+    const server = spawn(process.execPath, serverArgs, { cwd: root, stdio: ['ignore', 'pipe', 'inherit'],
         env: { ...env, OM_MODE: 'local-sandbox', OM_HOST: '127.0.0.1', OM_PORT: process.env.OM_PORT ?? '43120' } });
     server.stdout.on('data', chunk => {
         const ready = String(chunk).match(/^OM_READY (.+)$/m);

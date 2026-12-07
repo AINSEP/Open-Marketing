@@ -11,6 +11,12 @@ export function workspacePackages({ root = process.cwd() } = {}) {
     return { ...pkg, path, absolute: realpathSync(resolve(root, path)) };
   });
 }
+/** Runtime-only development aliases use the same public source entries as the boundary checker. */
+export function workspaceSourceEntries({ root }) {
+  return workspacePackages({ root }).filter(({ name, om }) =>
+    name.startsWith('@open-marketing/') && ['feature', 'shared'].includes(om?.kind))
+    .map(({ name, absolute, exports }) => [name, resolve(absolute, exports['.'].types)]);
+}
 /** All first-party executable source, including parked work and tests. */
 export function sourceFiles({ root = process.cwd(), includeOutput = false } = {}) {
   const ignore = ['**/node_modules/**', 'AI-Dev-Shop/**', '.git/**', '.tmp/pnpm-store/**', 'ADS-memory/.local-artifacts/**'];
