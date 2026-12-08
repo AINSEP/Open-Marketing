@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { prompt } from './chat.mjs';
+import { query } from './evidence.mjs';
+import { showSettings } from './journeys.mjs';
+
+const highlighted = '[data-agent-element^="brand-voice-"].agent-highlight';
+const revisions = 'SELECT revision, json_extract(record_json, \'$.kit.voice.use[0]\') AS firstLine FROM brand_revision ORDER BY revision';
+
+export async function compareWatch({ ctx }) {
+  const { page } = ctx.session;
+  const settings = await showSettings({ page });
+  await settings.getByRole('radio', { name: 'Prefer watch', exact: true }).click();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await runWatched({ ctx, page });
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await runBackground({ ctx, page });
+  const evidence = query({ db: ctx.files.db, sql: revisions });
+  assert.deepEqual(evidence.slice(-2).map(({ firstLine }) => firstLine), ['Short sentences', 'Short sentences'],
+    'Watch and background did not save the same fixture voice');
+}
+
+async function runWatched({ ctx, page }) {
+  const existing = query({ db: ctx.files.db, sql: revisions });
+  const progress = checkStage({ ctx, page, existing });
+  const run = prompt({ ctx, step: { text: 'Watch me update the fixture brand voice to Short sentences.' } });
+  await Promise.all([progress, run]);
+}
+
+async function checkStage({ ctx, page, existing }) {
+  await page.locator(highlighted).first().waitFor();
+  await page.locator('#om-chat').getByText(/^Working on screen/).waitFor();
+  assert.deepEqual(query({ db: ctx.files.db, sql: revisions }), existing, 'The brand draft was saved before visible staging');
+}
+
+async function runBackground({ ctx, page }) {
+  const route = page.url();
+  await page.evaluate(({ selector }) => {
+    window.__omE2eBrandHighlights = 0;
+    const observer = new MutationObserver(() => {
+      if (document.querySelector(selector)) window.__omE2eBrandHighlights += 1;
+    });
+    observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  }, { selector: highlighted });
+  await prompt({ ctx, step: { text: 'Save the same fixture voice values. Do it in the background.' } });
+  assert.equal(await page.evaluate(() => window.__omE2eBrandHighlights), 0, 'Background work highlighted a brand field');
+  assert.equal(page.url(), route, 'Background work navigated the owner away');
+}

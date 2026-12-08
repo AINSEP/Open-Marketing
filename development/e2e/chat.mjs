@@ -60,8 +60,28 @@ async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
   }
   const page = ctx.session.page;
   const presentation = decision.labels && await cardPresentation({ page, card, labels: decision.labels }).catch(error => error);
+  if (decision.fixtureSubmit) await authorizeFixtureSubmit({ ctx, card, decision });
   await answerCard({ page, card, approvalInCanvas, choice: decision.choice });
   return presentation;
+}
+
+async function authorizeFixtureSubmit({ ctx, card, decision }) {
+  assert(ctx.scenario.id === '45' && !ctx.live && decision.choice === 'allow' &&
+    card.arguments.tool === 'om_browser_commit' && card.arguments.input.kind === 'submit', 'Unrecognized fixture submission authorization');
+  const path = '/api/safety/approvals/' + encodeURIComponent(card.cardId) + '/answer';
+  /** @type {import('playwright-core').Page} */
+  const page = ctx.session.page;
+  await page.route('**' + path, route => allowExactFixtureSubmit({ ctx, card, route }), { times: 1 });
+}
+
+async function allowExactFixtureSubmit({ ctx, card, route }) {
+  const request = route.request();
+  const exact = request.method() === 'POST' && matches({ value: request.postDataJSON(), expected: {
+    cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+  } });
+  if (!exact || ctx.sites.contacts.some(({ method }) => method === 'POST')) return route.abort();
+  ctx.sites.authorizeFixtureSubmit();
+  return route.continue();
 }
 
 // The agent assigns operation IDs at runtime. Match the declared review first,

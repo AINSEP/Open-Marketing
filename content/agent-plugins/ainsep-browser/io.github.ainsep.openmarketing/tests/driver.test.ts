@@ -98,7 +98,9 @@ it("launches the registered Node and entry lazily as separate arguments", async 
   const { companion, driver } = setup({ settings: {}, readDiscovery });
   try {
     expect(readDiscovery).not.toHaveBeenCalled();
-    await firstTab({ driver });
+    const tabs = value(await driver.tabs({ op: "list" }));
+    expect(tabs.tabs).toMatchObject([{ url }]);
+    expect(companion.calls.map(({ name }) => name)).toContain("browser_list_tabs");
     expect(readDiscovery).toHaveBeenCalledOnce();
     expect(companion.launches).toEqual([{ command: installed.node, args: [installed.entry, "mcp", "--browser", "chrome"] }]);
   } finally { await driver.dispose({}); }

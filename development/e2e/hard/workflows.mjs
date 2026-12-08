@@ -13,7 +13,7 @@ const localSave = ({ id, input, save }) => ({ do: 'tool', name: saveTool, operat
 const prompt = ({ text, decisions }) => ({ do: 'prompt', text, ...(decisions && { decisions }) });
 const remember = ({ name }) => ({ do: 'hardWitness', name });
 
-function brand({ fact }) {
+export function brand({ fact }) {
   return { business: { name: 'Fixture Bikes', facts: [fact] }, offers: [{ name: 'Tune-up', facts: [fact] }],
     audience: { pains: ['A bike out of service'], goals: ['Ride today'] }, voice: { use: ['Plainspoken'], avoid: ['Hype'] },
     colours: [{ hex: '#204060', role: 'brand' }], fonts: [], logoAssetIds: [], assetIds: [], prohibitedClaims: ['Guaranteed repairs'] };

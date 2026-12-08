@@ -6,6 +6,7 @@ import { pausedAds } from './paused-ads.mjs';
 import { publicFormProxy } from './public-form.mjs';
 import { hardPage } from './hard-sites.mjs';
 import { graph } from './ads.mjs';
+import { browserTrustSite } from './browser-trust.mjs';
 import { acmeReports, monthValues, northstarReports } from './analytics.mjs';
 
 export const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
@@ -44,6 +45,7 @@ export async function startSites({ dates, fixture, tls }) {
   const contacts = [];
   const ads = fixture === 'hard3-deployment' ? pausedAds({ creativeDigest: dates.imageDigest }) : undefined;
   const completed = new Set();
+  const browserTrust = trustSite({ fixture, contacts });
   let signedIn = false;
   const html = ({ value }) => value && ['text/html', '<!doctype html><meta charset="utf-8">' + value];
   const north = fixture === 'analytics' ? await listen({ site: 'Northstar', contacts, read: ({ url }) =>
@@ -52,7 +54,7 @@ export async function startSites({ dates, fixture, tls }) {
   const landing = tls ? await listen({ site: 'landing', contacts, tls, serve: form.serve, read: ({ url }) =>
     url.pathname === '/favicon.ico' ? ['image/png', png] : html({ value: hardPage({ url }) }) }) : undefined;
   try {
-    const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, write: ads && (({ ...input }) => ads.write({ ...input, path: graphPath(input) })), read({ url }) {
+    const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, serve: browserTrust?.serve, write: ads && (({ ...input }) => ads.write({ ...input, path: graphPath(input) })), read({ url }) {
       const path = url.pathname;
       const remote = ads?.read({ path: graphPath({ url }) });
       if (remote) return ['application/json', JSON.stringify(remote)];
@@ -62,12 +64,16 @@ export async function startSites({ dates, fixture, tls }) {
         payload({ path, dates, url, deployment: fixture === 'hard3-deployment', attribution: fixture === 'hard3-attribution', dual: fixture === 'dual', cleared: completed.has(path) });
     } });
     return { origin: primary.origin, contacts, authorizePaused: () => ads?.authorize(), landing: landing?.origin, northstar: north?.origin,
-      connectPublicForm: form?.connect, completeNorthstarSignIn() { signedIn = true; },
+      connectPublicForm: form?.connect, authorizeFixtureSubmit: browserTrust?.authorize, completeNorthstarSignIn() { signedIn = true; },
       async close() { await Promise.all([primary.close(), north?.close(), landing?.close()]); } };
   } catch (error) {
     await Promise.all([north?.close(), landing?.close()]);
     throw error;
   }
+}
+
+function trustSite({ fixture, contacts }) {
+  return fixture === 'browser-trust' ? browserTrustSite({ contacts }) : undefined;
 }
 
 const graphPath = ({ url }) => url.pathname.replace(/^\/graph\/v\d+\.\d+/, '');

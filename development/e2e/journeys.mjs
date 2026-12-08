@@ -32,7 +32,7 @@ async function gear({ page }) {
   await page.getByRole('button', { name: 'Chat settings' }).click();
 }
 
-async function showSettings({ page }) {
+export async function showSettings({ page }) {
   await gear({ page });
   await page.getByRole('menuitem', { name: 'More settings…', exact: true }).click();
   return page.getByRole('dialog', { name: 'Chat settings' });
