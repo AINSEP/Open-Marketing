@@ -27,7 +27,8 @@ function evidence({ directory }) {
   const catalogs = globSync('*/60-web/1/tool-catalog.json', { cwd: directory });
   assert.equal(catalogs.length, 1, 'Expected one catalog from the fresh live fixture');
   const tested = new Set(globSync('*/*/*/covered-tools.json', { cwd: directory }).flatMap(path => read({ path: join(directory, path) })));
-  return { catalog: read({ path: join(directory, catalogs[0]) }), tested };
+  const observed = globSync('*/*/*/studio-actions.json', { cwd: directory }).flatMap(path => read({ path: join(directory, path) }));
+  return { catalog: read({ path: join(directory, catalogs[0]) }), tested, observed };
 }
 
 /** @param {{ result: ReturnType<typeof toolCoverage>, allowlist: Record<string, string> }} required */
@@ -46,7 +47,8 @@ const [directory, basePath] = process.argv.slice(2);
 const allowlist = read({ path: join(here, 'allowlist.json') });
 const studio = read({ path: join(here, 'studio-actions.json') });
 const base = basePath ? read({ path: basePath }) : undefined;
-const result = toolCoverage({ ...evidence({ directory }), allowlist, base, capabilities: [...studio, ...playbookClaims()] });
+const { catalog, tested, observed } = evidence({ directory });
+const result = toolCoverage({ catalog, tested, allowlist, base, capabilities: [...studio, ...observed, ...playbookClaims()] });
 const markdown = summary({ result, allowlist });
 writeFileSync(join(directory, 'tool-coverage.json'), JSON.stringify(result, null, 2) + '\n');
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, markdown, { flag: 'a' });
