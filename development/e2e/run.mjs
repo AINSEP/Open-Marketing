@@ -169,7 +169,7 @@ async function exercise({ ctx }) {
     if (ctx.scenario.hardFixture && ctx.session.app)
       ctx.session.refusals = await restrictPages({ context: ctx.session.page.context(), origin: ctx.session.origin,
         fixtureOrigins: [ctx.sites.origin, ctx.sites.northstar].filter(Boolean) });
-    await studioLandmark(ctx.session);
+    if (!ctx.session.timing) await studioLandmark(ctx.session);
     const health = await fetch(ctx.session.origin + '/health', { redirect: 'error', signal: AbortSignal.timeout(5_000) });
     assert(health.ok && (await health.json()).value?.ready === true, 'Fixture health check failed');
     ctx.owner = await readJson({ path: ctx.files.owner });
