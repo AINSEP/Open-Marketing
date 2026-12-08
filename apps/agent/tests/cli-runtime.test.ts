@@ -450,3 +450,16 @@ for (const costUsd of [0.125, -1, 'bad', undefined]) it('projects bounded native
   expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3, ...(costUsd === 0.125 ? { costUsdMicros: '125000' } : {}) } });
  } finally { await f.close(); }
 });
+
+it('keeps a reported native cost when a later usage snapshot contains only tokens', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.emitNative({ event: 'agent', data: { type: 'usage', costUsd: 0.125 } });
+  await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 12, output_tokens: 3 } } });
+  await f.emitText({ text: 'Done' }); await f.finish();
+  await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'ended', payload: { usage: {
+   inputTokens: 12, outputTokens: 3, costUsdMicros: '125000',
+  } } }));
+ } finally { await f.close(); }
+});
