@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { openChat } from '../chat.mjs';
-import { checkpoint } from '../checkpoints.mjs';
+import { checkpoint, snapshotUserJobs } from '../checkpoints.mjs';
 import { query, runRecords } from '../evidence.mjs';
 import { checkWorkflow } from './workflow-evidence.mjs';
 import { leadTable } from './limits.mjs';
@@ -40,19 +40,6 @@ function attachmentAwareMedia({ ctx }) {
     CASE WHEN json_extract(payload,'$.originalFilename')='pat-customers.csv'
       THEN json_remove(payload,'$.chatBatch') ELSE payload END AS payload
     FROM server_media_record ORDER BY rowid` }) });
-}
-
-export function snapshotUserJobs({ ctx, state }) {
-  const db = ctx.files.db;
-  // These descendants inherit exactly the periodic worker's boot context.
-  // Owner/model refreshes have a different context and stay in the witness.
-  const ignore = ctx.scenario.id === '28' ? `
-    OR (j.operation IN ('alerts.weekly_report', 'measure.sync_metrics') AND EXISTS (
-      SELECT 1 FROM job tick WHERE tick.operation='alerts.evaluate' AND tick.context_json=j.context_json
-    ))` : '';
-  const included = `NOT (j.operation='alerts.evaluate' ${ignore})`;
-  state.job = hash({ value: query({ db, sql: 'SELECT j.* FROM job j WHERE ' + included + ' ORDER BY j.rowid' }) });
-  state.job_attempt = hash({ value: query({ db, sql: 'SELECT a.* FROM job_attempt a JOIN job j ON j.id=a.job_id WHERE ' + included + ' ORDER BY a.rowid' }) });
 }
 
 async function verifyLimit({ ctx }) {

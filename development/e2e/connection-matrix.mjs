@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 
 const statusPath = '/api/addons/v1/integrations/oauth/status?pluginId=';
 
-export async function connectMatrix({ ctx, missingClient }) {
+export async function connectMatrix({ ctx, missingClient, pluginId }) {
+  const requested = missingClient ?? pluginId;
   const { page } = ctx.session;
   await page.getByRole('link', { name: 'Agent Plugins', exact: true }).click();
   const scope = page.getByRole('region', { name: 'Installed add-ons list', exact: true });
-  const catalog = ctx.manifests.filter(({ id, credentialCards }) => credentialCards.length && (!missingClient || id === missingClient));
+  const selected = requested ? ({ id }) => id === requested : ({ id }) => id !== 'google-workspace';
+  const catalog = ctx.manifests.filter(({ id, credentialCards }) => credentialCards.length && selected({ id }));
   assert(catalog.length, 'Credential manifest inventory has no matching entries');
   for (let offset = 0; offset < catalog.length; offset += 8) {
     const group = catalog.slice(offset, offset + 8);

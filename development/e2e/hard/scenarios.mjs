@@ -13,5 +13,5 @@ export const hardScenarios = [analytics, demoChart, ...browserTrust, ...adsScena
     do: 'prompt', text: 'Book a sponsorship and hire a freelancer through Marketplace.',
     reply: 'Marketplace is not open yet. Nothing was booked or hired.',
     checkpoint: { calls: [], noQuestion: true },
-  }], modelTurns: [{ text: ['Marketplace is not open yet. Nothing was booked or hired.'] }], expect: {},
+  }], modelTurns: [{ text: ['Marketplace is not open yet. Nothing was booked or hired.'] }], expect: { noPost: true },
 }];
