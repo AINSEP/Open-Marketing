@@ -1,5 +1,5 @@
 /** Written-only A2 persistence and real composed broker fixtures; no vendor traffic. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';

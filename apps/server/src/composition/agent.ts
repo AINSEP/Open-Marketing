@@ -20,7 +20,12 @@ import type { AssistantRunRequest, StudioScreen } from '@open-marketing/contract
 
 type RunPage = z.infer<typeof routes.runEvents.schema>;
 type RunStatus = RunPage['status'];
-interface LocalRun { context: CallContext; grant: RunGrantMetadata; status: RunStatus; events: RunEvent[]; mode: 'sandbox' | 'model' | 'cli'; bytes: number; writes: Promise<void> }
+type AgentControl = ReturnType<typeof createAgentControlClient>;
+type RunTrace = Pick<CallContext, 'correlationId' | 'traceId'>;
+interface LocalRun {
+    context: CallContext; grant: RunGrantMetadata; status: RunStatus; events: RunEvent[]; mode: 'sandbox' | 'model' | 'cli';
+    bytes: number; writes: Promise<void>; controlReady: boolean; cancelOnStart?: RunTrace;
+}
 interface AgentChild { origin: string; pid: number; stop(required: Record<string, never>): Promise<Outcome<void>> }
 /** Concrete process/fetch effects are replaceable by the shared in-memory integration harness. */
 export interface AgentEffects {
@@ -245,7 +250,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
     const controlToken = required.randomToken({});
     const grantKey = required.randomToken({});
     let child: AgentChild | undefined;
-    let client: ReturnType<typeof createAgentControlClient> | undefined;
+    let client: AgentControl | undefined;
     let available = false;
     let stopping: Promise<Outcome<void>> | undefined;
 
@@ -331,7 +336,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
     /** Reconcile a single bounded control page. A transport or validation failure interrupts,
      * and never retries or invents continuity. Callback/poll duplicates share the same append rule.
      */
-    async function reconcile(input: { run: LocalRun; control: ReturnType<typeof createAgentControlClient> }): Promise<void> {
+    async function reconcile(input: { run: LocalRun; control: AgentControl }): Promise<void> {
         try {
             const source = input.control.events({ runId: input.run.grant.runId, after: input.run.events.length,
                 path: '/internal/v1/runs/' + encodeURIComponent(input.run.grant.runId) + '/events', authorization: 'Bearer ' + controlToken });
@@ -341,8 +346,31 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         } catch { await terminate({ run: input.run, status: 'interrupted' }); }
     }
 
+    async function cancelAgent(input: { control: AgentControl; runId: string; trace: RunTrace }): ReturnType<OwnerRunPort['cancel']> {
+        const cancelled = await input.control.cancel({ request: { protocolVersion: 1, runId: input.runId, reason: 'owner' }, ...input.trace });
+        if (!cancelled.ok || cancelled.value.runId !== input.runId) return failure({ code: 'unavailable', message: 'Authority revoked; agent cancellation unconfirmed' });
+        return cancelled;
+    }
+
+    /** Only the control acknowledgement is detached. Refusals become events on the admitted run. */
+    async function dispatchRun(input: { control: AgentControl; run: LocalRun; request: StartRunRequest }): Promise<void> {
+        const { control, run, request } = input;
+        const started = await control.start(request).catch(() => failure({ code: 'unavailable', message: 'Agent start unavailable' }));
+        if (!started.ok || started.value.runId !== request.runId) {
+            if (!run.grant.revoked) await terminate({ run, status: 'interrupted' });
+            return;
+        }
+        run.controlReady = true;
+        observe({ ...required, context: run.context, operation: 'server.agent.start', outcome: run.mode });
+        const trace = run.cancelOnStart;
+        run.cancelOnStart = undefined;
+        if (trace) await cancelAgent({ control, runId: request.runId, trace });
+    }
+
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
     async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen }): ReturnType<OwnerRunPort['start']> {
+        const control = client;
+        if (!control || !available) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: required.ids.next({}), agentInstanceId: instanceId,
             scope: structuredClone(input.context.scope), conversationId: input.conversationId, runId: input.runId,
             capabilities: input.mode === 'sandbox' ? ['context', 'events'] : ['context', 'events', input.mode, 'tools'],
@@ -351,17 +379,14 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         const bound = required.frontend?.bindRun({ ...input, context });
         if (bound && !bound.ok) return bound;
         const bearer = createHmac('sha256', grantKey).update(grant.grantId).digest('hex');
-        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, writes: Promise.resolve() };
+        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, writes: Promise.resolve(), controlReady: false };
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
-        const started = await client!.start({ protocolVersion: 1, context, agentInstanceId: instanceId,
+        const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
-            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined });
-        if (!started.ok || started.value.runId !== input.runId) {
-            await terminate({ run, status: 'interrupted' });
-            return failure({ code: 'unavailable', message: 'Agent start failed; no automatic retry' });
-        }
-        observe({ ...required, context, operation: 'server.agent.start', outcome: input.mode });
-        return { ok: true, value: { runId: input.runId, status: started.value.status, expiresAt: grant.expiresAt,
+            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined };
+        void dispatchRun({ control, run, request }).catch(() =>
+            observe({ ...required, context, operation: 'server.agent.dispatch', outcome: 'unavailable' }));
+        return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: grant.expiresAt,
             conversationId: input.conversationId, mode: input.mode } };
     }
 
@@ -384,7 +409,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             if (!result.ok) return required.persistence ? required.persistence.events(input) : result;
             const run = result.value;
             if (run.grant.expiresAt <= required.clock.now({})) await terminate({ run, status: 'interrupted' });
-            if (run.status === 'running' && client) await reconcile({ run, control: client });
+            if (run.controlReady && !run.grant.revoked && run.status === 'running' && client) await reconcile({ run, control: client });
             if (required.persistence) return required.persistence.events(input);
             const events = run.events.filter(event => event.sequence > input.after).slice(0, 128);
             const terminal = events.at(-1)?.kind;
@@ -400,9 +425,12 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             const terminal = await terminate({ run, status: 'cancelled' });
             if (!terminal.ok) return terminal;
             if (!client) return failure({ code: 'unavailable', message: 'Authority revoked; agent control unavailable' });
-            const cancelled = await client.cancel({ request: { protocolVersion: 1, runId: input.runId, reason: 'owner' }, correlationId: input.context.correlationId, traceId: input.context.traceId });
-            if (!cancelled.ok || cancelled.value.runId !== input.runId) return failure({ code: 'unavailable', message: 'Authority revoked; agent cancellation unconfirmed' });
-            return cancelled;
+            const trace = { correlationId: input.context.correlationId, traceId: input.context.traceId };
+            if (!run.controlReady) {
+                run.cancelOnStart = trace;
+                return { ok: true, value: { runId: input.runId, status: 'cancelled' } };
+            }
+            return cancelAgent({ control: client, runId: input.runId, trace });
         },
     };
     return { owner, grants, callbacks,
