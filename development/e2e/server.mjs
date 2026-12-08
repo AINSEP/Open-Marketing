@@ -189,6 +189,7 @@ async function main() {
   if (config.scenario === '59') await writeFile(join(env.OM_STATE_ROOT, 'picker-codex'), '', { mode: 0o600 });
   configureAgentEffects({ io, env, config });
   guardMediaSharePlugins({ io, config, fault });
+  if (config.scenario === '60') io.catalogEvidence = rows => writeFile(join(env.OM_STATE_ROOT, 'tool-catalog.json'), JSON.stringify(rows), { mode: 0o600 });
   io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault, fixture: config.fixture });
   io.addonFederation.exchange.send = async () => { throw fault({ message: 'External MCP request refused in the fixture lane' }); };
   io.addonFederation.openStdio = async () => { throw fault({ message: 'External MCP subprocess refused in the fixture lane' }); };
