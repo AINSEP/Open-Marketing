@@ -310,6 +310,39 @@
           }
         ]
       }
+    ],
+    "operationReceipts": [
+      {
+        "name": "om_email_drafts_list",
+        "state": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "draftId": "case-20-draft",
+                "revision": 2,
+                "state": "scheduled_for_review"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_email_review_cancel",
+        "input": {
+          "draftId": "case-20-draft",
+          "revision": 2
+        },
+        "state": {
+          "status": "completed",
+          "output": {
+            "draftId": "case-20-draft",
+            "revision": 3,
+            "state": "draft",
+            "delivery": "not_supported"
+          }
+        }
+      }
     ]
   }
 }

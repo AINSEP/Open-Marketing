@@ -124,7 +124,9 @@ coverage job compares the catalog with that evidence and prints capability
 gaps from Studio mappings and the Playbook's named tool claims.
 
 For a new tool, add an observable behavior assertion under `expect.calls`
-in its scenario. Once an existing exception is covered, remove its line in
-`tool-coverage/allowlist.json`. The CI job compares this file with the base
-revision so no exception can be added after bootstrap. Unavailable catalog
+in its scenario. For Studio actions outside assistant runs, use
+`expect.operationReceipts` to assert the recorded tool name and terminal
+state, including the output on completion. Once an existing exception is
+covered, remove its line in `tool-coverage/allowlist.json`. The CI job compares
+this file with the base revision so no exception can be added after bootstrap. Unavailable catalog
 entries are reported separately and do not count as executable.

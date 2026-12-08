@@ -328,6 +328,22 @@
       "om_contacts_upsert",
       "om_message_send",
       "om_browser_commit"
+    ],
+    "operationReceipts": [
+      {
+        "name": "om_measure_account_default",
+        "state": {
+          "status": "completed",
+          "output": {
+            "account": {
+              "pluginId": "meta-ads",
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "label": "Fixture Ads"
+            }
+          }
+        }
+      }
     ]
   },
   "hardFixture": "hard3-attribution"

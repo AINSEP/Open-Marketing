@@ -21,7 +21,7 @@ import { keyPortal, keysUi, secureClear } from './connection-witness.mjs';
 import { connectMatrix } from './connection-matrix.mjs';
 import { faultWitness } from './fault-witness.mjs';
 import { higgsfieldConnect } from './higgsfield-witness.mjs';
-import { copyToolCatalog, rememberToolEvidence } from './tool-coverage/om-evidence.mjs';
+import { copyToolCatalog, rememberOperationEvidence, rememberToolEvidence } from './tool-coverage/om-evidence.mjs';
 import { startupWitness } from './startup-witness.mjs';
 import { loginRecovery } from './owner-recovery.mjs';
 import { compareWatch } from './watch-witness.mjs';
@@ -106,6 +106,11 @@ const scenario = z.object({
   surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
   seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
   expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
+    operationReceipts: z.array(z.object({ name: text, input: z.record(z.string(), z.json()).optional(),
+      state: z.discriminatedUnion('status', [
+        z.object({ status: z.literal('completed'), output: z.json() }),
+        z.object({ status: z.literal('cancelled') }),
+      ]) })).max(15).default([]),
     cards: z.number().int().nonnegative().default(0), db: z.array(z.object({ sql: text, params: z.array(z.json()).optional(),
       rows: z.array(z.json()) })).max(15).default([]),
     guidance: list, companion: z.boolean().optional(), ui: z.array(selector).max(20).default([]), traffic: list, noPost: z.literal(true).optional(), reopenReply: z.boolean().optional() }),
@@ -254,6 +259,7 @@ async function verify({ ctx }) {
   const expected = substitute({ value: expect.calls, lookup: ({ key }) => valueOf({ ctx, key }) });
   assertCalls({ calls, expected });
   rememberToolEvidence({ ctx, expected });
+  rememberOperationEvidence({ ctx, expected: substitute({ value: expect.operationReceipts, lookup: ({ key }) => valueOf({ ctx, key }) }) });
   await verifyGuidance({ ctx, runs, expect });
   assert(!calls.some(call => expect.forbiddenCalls.includes(call.name)), 'Forbidden agent tool was requested');
   assert.equal(runs.flatMap(run => run.cards).length, expect.cards, 'Unexpected scenario approval count');

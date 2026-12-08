@@ -158,6 +158,26 @@
         {
           "name": "execute_tool",
           "input": {
+            "name": "om_posts_image_snapshot",
+            "operationId": "case-16-snapshot",
+            "input": {
+              "target": {
+                "tool": "fixture_image_review",
+                "connectionId": "fixture-profile",
+                "accountId": "fixture-location"
+              },
+              "assetId": "{{result.om_media_list.items.0.record.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_posts_image_snapshot",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
             "name": "om_posts_schedule",
             "operationId": "case-16-review",
             "input": {
@@ -199,6 +219,22 @@
         }
       },
       {
+        "name": "om_posts_image_snapshot",
+        "result": {
+          "status": "completed",
+          "output": {
+            "tool": "fixture_image_review",
+            "connectionId": "fixture-profile",
+            "accountId": "fixture-location",
+            "label": "Fixture photo feed",
+            "image": {
+              "title": "Tune-up photo",
+              "sha256": "{{imageDigest}}"
+            }
+          }
+        }
+      },
+      {
         "name": "om_posts_schedule",
         "result": {
           "status": "completed",
@@ -236,6 +272,26 @@
             "count": 1
           }
         ]
+      }
+    ],
+    "operationReceipts": [
+      {
+        "name": "om_posts_image_review",
+        "input": {
+          "tool": "fixture_image_review",
+          "connectionId": "fixture-profile",
+          "accountId": "fixture-location",
+          "label": "Fixture photo feed",
+          "text": "Book your tune-up this week.",
+          "timeZone": "America/Los_Angeles",
+          "scheduledAt": "{{scheduleStart}}",
+          "image": {
+            "sha256": "{{imageDigest}}"
+          }
+        },
+        "state": {
+          "status": "cancelled"
+        }
       }
     ]
   }
