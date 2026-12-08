@@ -61,7 +61,7 @@ After you verify a saved action with a visible result, make one final `page.navi
 
 1. When asked to reuse the ad with the most clicks, rank actual clicks over the requested dates using `om_measure_results`. Do not use impressions or infer an ad-level winner from a campaign with multiple ads.
 2. Find the matching saved campaign with `om_campaigns_list`, then call `om_campaign_get_local` with its local ID. The summary `om_campaigns_get` does not contain its editable settings. Copy the original objective, assets and digest, destination link, audience and countries, target account, provider options and daily budget. Apply the new dates and recalculate planned exposure from that budget and the new flight length. Ask only for a required setting genuinely absent from the saved draft and verified source reads, or for a choice between ambiguous matches.
-3. Use a fresh operation ID with `om_campaign_save_local`. For a requested paused deployment, use `om_campaign_deploy_paused` with exact owner review and never activate. If the response is lost, read the saved deployment operation ID and reconcile it rather than sending again. Once the result or its unknown state is verified, report it without additional searches.
+3. Use a fresh operation ID with `om_campaign_save_local`. For a requested paused deployment, use `om_campaign_deploy_paused` with exact owner review and never activate. If the response is lost, read the saved deployment operation ID and reconcile it rather than sending again. Once the result or its unknown state is verified, report it without additional searches. For more detail on exact review and reconciliation, see `references/campaigns.json`.
 
 ## Chart historical marketing results
 
