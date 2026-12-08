@@ -13,10 +13,7 @@ export async function startupWitness({ ctx }) {
     await timing.milestone({ name: 'first paint', budgetMs: ciBudget,
       ready: ({ timeout }) => firstPaint({ page, timeout }) });
     await timing.milestone({ name: 'chat ready', budgetMs: ciBudget, fromNavigation: true,
-      ready: async ({ timeout }) => {
-        await openChat({ page });
-        await page.getByText('Connected', { exact: true }).waitFor({ timeout });
-      } });
+      ready: ({ timeout }) => chatReady({ page, timeout }) });
     await timing.milestone({ name: 'settings loaded', budgetMs: ciBudget, ready: () => settingsLoaded({ page }) });
     await timing.milestone({ name: 'model catalog listed', budgetMs: ciBudget, ready: () => modelsListed({ page }) });
     await timing.milestone({ name: 'add-ons listed', budgetMs: ciBudget, ready: () => addonsListed({ page }) });
@@ -28,6 +25,15 @@ export async function startupWitness({ ctx }) {
       '  ' + ms + 'ms / ' + budgetMs + 'ms  ' + name).join('\n') + '\n');
     assertTimingBudget({ report });
   }
+}
+
+async function chatReady({ page, timeout }) {
+  await openChat({ page });
+  const draft = page.locator('[data-agent-label="Message draft"]');
+  await draft.fill('Startup readiness probe');
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await until({ label: 'composer can send a draft', timeout, check: () => send.isEnabled() });
+  await draft.clear();
 }
 
 async function settingsLoaded({ page }) {
