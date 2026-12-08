@@ -6,12 +6,12 @@ export async function copyToolCatalog({ ctx }) {
   await copyFile(join(ctx.state, 'tool-catalog.json'), join(ctx.destination, 'tool-catalog.json'));
 }
 
-export function rememberToolEvidence({ ctx }) {
-  ctx.coveredTools = (ctx.scenario.expect.calls ?? []).filter(behaviorAssertion).map(({ name }) => name);
+export function rememberToolEvidence({ ctx, expected }) {
+  ctx.coveredTools = expected.filter(behaviorAssertion).map(({ name }) => name);
 }
 
 function behaviorAssertion({ name, result, receipt }) {
-  return typeof name === 'string' && !name.includes('{{') && (result?.output !== undefined || receipt?.status !== undefined);
+  return typeof name === 'string' && !name.includes('{{') && (result?.output !== undefined || result?.error?.code !== undefined || receipt?.status !== undefined);
 }
 
 export async function writeToolEvidence({ ctx, result }) {

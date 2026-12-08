@@ -236,7 +236,6 @@ export async function executeScenario({ ctx }) {
   await labelled({ label: 'model setup', work: () => ctx.configureModel() });
   for (const [index, step] of ctx.scenario.steps.entries()) await labelled({ label: 'step ' + (index + 1) + ' (' + step.do + ')', work: () => perform({ ctx, step }) });
   await labelled({ label: 'expectations', work: () => verify({ ctx }) });
-  rememberToolEvidence({ ctx });
 }
 
 // Name the failing step in the report while keeping the error's own flags (infrastructure, unwantedQuestion).
@@ -252,7 +251,9 @@ async function verify({ ctx }) {
   const { expect } = ctx.scenario;
   const runs = runRecords({ db: ctx.files.db });
   const calls = runs.flatMap(run => run.calls);
-  assertCalls({ calls, expected: substitute({ value: expect.calls, lookup: ({ key }) => valueOf({ ctx, key }) }) });
+  const expected = substitute({ value: expect.calls, lookup: ({ key }) => valueOf({ ctx, key }) });
+  assertCalls({ calls, expected });
+  rememberToolEvidence({ ctx, expected });
   await verifyGuidance({ ctx, runs, expect });
   assert(!calls.some(call => expect.forbiddenCalls.includes(call.name)), 'Forbidden agent tool was requested');
   assert.equal(runs.flatMap(run => run.cards).length, expect.cards, 'Unexpected scenario approval count');
