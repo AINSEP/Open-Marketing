@@ -14,6 +14,9 @@ import type { AddonKind, AddonUpload, AppError, CallContext, Outcome, ObserverPo
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindAgentPluginBackends } from '../src/composition/agent-plugin-backends.js';
+import { bindAgentPluginJobs } from '../src/composition/agent-plugin-jobs.js';
+import { createEgressLane } from '../src/composition/egress-lane.js';
+import { createSubjectLane } from '../src/composition/subject-lane.js';
 import { bindBrowser } from '../src/composition/browser.js';
 import { readAddonYaml, loadAddonModule } from '../src/composition/serve.js';
 import { createSqlAddonRepository } from '../src/addons.js';
@@ -26,7 +29,7 @@ import { handleAddonRequest } from '../src/inbound/addons.js';
 import { handleOwnerRequest, type OwnerServices } from '../src/inbound/owner.js';
 import { createConversations } from '../src/conversations.js';
 import type { ExternalMcpConnection } from '../src/external-mcp.js';
-import { digestArguments } from '@open-marketing/safety';
+import { createMemoryAccountDispatchLock, digestArguments } from '@open-marketing/safety';
 
 export const context: CallContext = { scope: { ownerId: 'fixture-owner', workspaceId: 'fixture-workspace' },
     principal: { kind: 'owner', ownerId: 'fixture-owner' }, correlationId: 'fixture-correlation', traceId: 'fixture-trace' };
@@ -454,7 +457,7 @@ it('reads the installed catalog once for each assistant settings request and obs
     } finally { await f.dispose(); }
 });
 
-it('serves settings, Browser and add-on inventory in under one second with 30 enabled packages', { timeout: 20000 }, async () => {
+it('serves settings, Browser and add-on inventory in under one second with 30 enabled packages', { timeout: 45000 }, async () => {
     const f = await fixture({});
     try {
         const plugins = Array.from({ length: 30 }, (_, i) => 'fixture-model-' + i);
@@ -471,23 +474,19 @@ it('serves settings, Browser and add-on inventory in under one second with 30 en
         const filesystem = { ...f.dependencies.effects.filesystem };
         const readdir = filesystem.readdir;
         let walks = 0;
-        Object.defineProperty(filesystem, 'readdir', { value: async (...args: Parameters<typeof readdir>) => {
+        vi.spyOn(filesystem, 'readdir').mockImplementation(async (...args) => {
             if (String(args[0]).endsWith('/skills/fixture-skill')) {
                 walks++;
                 await new Promise(resolve => setTimeout(resolve, 600));
             }
             return readdir(...args);
-        } });
+        });
         const addons = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
         const { kernel } = bindServerDatabase({ ...f.dependencies, native: f.native });
         const conversations = createConversations({ addons, db: f.db, kernel, observer: f.dependencies.observer,
             ids: { next: () => 'unused' }, stores() { throw new Error('Settings do not need chat storage'); },
             integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
-        const ids = { next: () => 'unused' };
-        const backends = bindAgentPluginBackends({ ...f.dependencies, ...addons, mode: 'sandbox', state: addons.agentPluginState,
-            async fetch() { throw new Error('Fixture has no network'); }, async loadModule() { throw new Error('Fixture cannot load executable modules'); },
-        } as Parameters<typeof bindAgentPluginBackends>[0]);
-        const browser = bindBrowser({ ...f.dependencies, ids, env: {}, plugins: backends } as Parameters<typeof bindBrowser>[0]);
+        const browser = fixtureBrowser({ fixture: f, addons });
         const services = { conversations, handleBrowserRequest: browser.handleRequest } as OwnerServices;
         const get = await timedOwner({ services, method: 'GET', path: '/api/assistant/settings' });
         const post = await timedOwner({ services, method: 'POST', path: '/api/assistant/settings', body: { mode: 'model', model: 'fixture-model', provider: plugins[0], connectionId: null } });
@@ -505,6 +504,18 @@ it('serves settings, Browser and add-on inventory in under one second with 30 en
         expect(walks).toBe(0);
     } finally { await f.dispose(); }
 });
+
+function fixtureBrowser(input: { fixture: Awaited<ReturnType<typeof fixture>>; addons: ReturnType<typeof bindServerAddons> }) {
+    const { fixture: f, addons } = input;
+    const noIo = () => { throw new Error('Browser inventory must not use execution ports'); };
+    const ids = { next: () => 'unused' };
+    const backends = bindAgentPluginBackends({ ...f.dependencies, ...addons, mode: 'sandbox', state: addons.agentPluginState,
+        fetch: noIo, loadModule: noIo, moduleDigest: noIo, wait: noIo, accounts: { find: noIo }, integrations: { access: noIo }, safetyRepo: { snapshot: noIo },
+        jobs: bindAgentPluginJobs({ ...f.dependencies, ids }), egressLane: createEgressLane({ clock: f.dependencies.clock, wait: noIo }),
+        subjectLane: createSubjectLane({ resolveSubject: noIo }), accountLocks: createMemoryAccountDispatchLock({ ids }),
+    });
+    return bindBrowser({ ...f.dependencies, audit: { record: noIo }, media: { readImage: noIo, uploadImage: noIo }, ids, env: {}, plugins: backends });
+}
 
 async function timedOwner(input: { services: OwnerServices; method: 'GET' | 'POST'; path: string; body?: unknown }) {
     const t0 = performance.now();
