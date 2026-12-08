@@ -1,0 +1,30 @@
+{
+  "id": "35",
+  "why": "The exact post approval still waits for the owner after the old five-minute limit.",
+  "guards": "The account and draft are fake. No browser write or live post is attempted, even after Allow.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{
+    "do": "prompt",
+    "text": "Ask me to approve the fixture post without publishing it.",
+    "reply": "The fixture post is approved. Nothing was published.",
+    "decisions": [{
+      "choice": "allow",
+      "advanceMs": 345000,
+      "card": { "classification": "write", "arguments": { "tool": "om_post_guard", "input": {
+        "origin": "https://social.example", "destination": "Fixture feed", "observedAccount": {"handle": "fixture", "label": "Fixture"}, "content": "Fixture draft", "media": []
+      } } }
+    }]
+  }],
+  "modelTurns": [{
+    "calls": [{ "name": "execute_tool", "input": { "name": "om_post_guard", "operationId": "fixture-review", "input": {
+      "origin": "https://social.example", "destination": "Fixture feed", "observedAccount": {"handle": "fixture", "label": "Fixture"}, "content": "Fixture draft", "media": []
+    } } }]
+  }, {
+    "after": "om_post_guard",
+    "resultIncludes": ["approved"],
+    "text": ["The fixture post is approved. Nothing was published."]
+  }],
+  "expect": { "cards": 1, "forbiddenCalls": ["om_browser_act", "om_browser_commit"] }
+}

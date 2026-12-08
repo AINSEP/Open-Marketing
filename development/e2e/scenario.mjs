@@ -20,7 +20,7 @@ import { verifyAnalytics } from './hard/analytics-evidence.mjs';
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
-const decision = z.object({ choice: z.enum(['allow', 'cancel']), exact: z.boolean().optional(), optional: z.boolean().optional(), card: z.object({
+const decision = z.object({ choice: z.enum(['allow', 'cancel']), exact: z.boolean().optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
   classification: z.enum(['write', 'destructive', 'spend']),
   arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
 }).passthrough() }).strict();

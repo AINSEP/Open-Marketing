@@ -54,6 +54,10 @@ async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
     await ctx.session.page.locator('article.approval-card').filter({ hasText: card.operationId }).first().waitFor();
     await ctx.session.page.screenshot({ path: join(ctx.destination, 'pending-' + card.cardId + '.png') });
   }
+  if (decision.advanceMs) {
+    await writeFile(join(ctx.state, 'e2e-clock-offset'), String(decision.advanceMs), { mode: 0o600 });
+    await ctx.api({ path });
+  }
   await answerCard({ page: ctx.session.page, card, approvalInCanvas, choice: decision.choice });
 }
 

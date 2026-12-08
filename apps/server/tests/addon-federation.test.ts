@@ -688,3 +688,21 @@ it('package and leaf find the same hosted tool', async () => {
     expect(value({ result: await tools.list({ context: f.context, query: 'fixture-plugin', limit: 100 }) })).toEqual(leaf);
   } finally { tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 });
+
+it('makes newly verified connection tools callable in the existing chat without waiting for discovery backoff', async () => {
+  const f = federationFixture();
+  let connected = false;
+  const sessions = bindAddonFederationSessions({ ...f, observer: { observe() {} }, pluginState: admittedFixtureState,
+    integrations: { async access() { return connected ? { ok: true, value: { accessToken: 'fixture-token' } }
+      : { ok: false, error: { code: 'unauthenticated', message: 'Fixture is disconnected', retryable: false } }; } } });
+  const context: CallContext = { ...f.context, runId: 'existing-chat', principal: { kind: 'agent', agentInstanceId: 'agent', runId: 'existing-chat' } };
+  await sessions.reload({ context, connection: f.connection });
+  try {
+    expect(value({ result: await sessions.definitions({ context }) })[0].unavailableReason).toContain('retry discovery shortly');
+    connected = true;
+    expect(await sessions.verifyOAuth({ context, pluginId: f.connection.pluginId!, connectionId: f.connection.credentialConnectionId! })).toMatchObject({ ok: true });
+    const tools = value({ result: await sessions.definitions({ context }) });
+    expect(tools).toContainEqual(expect.objectContaining({ capability: 'Fixture echo' }));
+    expect(tools.every(tool => !tool.unavailableReason)).toBe(true);
+  } finally { await sessions.close({ context, connectionId: f.connection.connectionId }); }
+});

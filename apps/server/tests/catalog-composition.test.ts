@@ -792,11 +792,15 @@ it('real boot injects direct chart inventory into the catalog as providers enabl
         const studioRoot = join(directory, 'studio'); await mkdir(studioRoot);
         await writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Chart fixture</title>');
         const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot, ready() {} });
-        server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state'), OM_PORT: '0' }, io: { ...io, schedule: () => () => {} },
+        const boot = async () => value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state'), OM_PORT: '0' }, io: { ...io, schedule: () => () => {} },
             clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
-        const origin = new URL(server.studioUrl).origin;
-        const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
-        const headers = { cookie: bootstrap.headers.get('set-cookie')!.split(';')[0], origin, 'content-type': 'application/json' };
+        async function connect() {
+            server = await boot();
+            const origin = new URL(server.studioUrl).origin;
+            const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
+            return { origin, headers: { cookie: bootstrap.headers.get('set-cookie')!.split(';')[0], origin, 'content-type': 'application/json' } };
+        }
+        let { origin, headers } = await connect();
         let sequence = 0;
         const inventory = async () => {
             const response = await fetch(origin + '/api/tools/call', { method: 'POST', headers,
@@ -809,6 +813,7 @@ it('real boot injects direct chart inventory into the catalog as providers enabl
             body: JSON.stringify({ kind: 'plugin', id: 'charts-recharts', enabled: input.enabled }) });
         const initial = await http();
         expect(initial.providers).toHaveLength(3);
+        expect(initial.providers).toContainEqual(expect.objectContaining({ id: 'plugin.recharts' }));
         expect(await inventory()).toEqual(initial);
         expect((await setEnabled({ enabled: false })).status).toBe(200);
         const disabled = await http();
@@ -819,8 +824,28 @@ it('real boot injects direct chart inventory into the catalog as providers enabl
         const enabled = await http();
         expect(enabled.providers).toHaveLength(3);
         expect(await inventory()).toEqual(enabled);
+        expect((await setEnabled({ enabled: false })).status).toBe(200);
+        await server!.stop({});
+        seedLegacyChartDisable({ file: join(directory, 'state', 'om.sqlite') });
+        ({ origin, headers } = await connect());
+        const restored = await http();
+        expect(restored.providers).toContainEqual(expect.objectContaining({ id: 'plugin.echarts' }));
+        expect(restored.providers).not.toContainEqual(expect.objectContaining({ id: 'plugin.recharts' }));
     } finally { await server?.stop({}); await removeStateRoot({ path: directory }); }
 });
+
+/** Simulate an old seed and an existing installation beyond the general audit page cap. */
+function seedLegacyChartDisable({ file }: { file: string }) {
+    const db = new Database(file);
+    try {
+        db.exec(`UPDATE addon_package SET summary=json_set(summary, '$.enabled', json('false'))
+          WHERE kind='plugin' AND addon_id='charts-echarts';
+          INSERT INTO audit_entry (entry_id,owner_id,workspace_id,sequence,operation_id,kind,arguments_digest,recorded_at,payload,context_json)
+          WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<1001),
+          last AS (SELECT owner_id,workspace_id,MAX(sequence) AS latest FROM audit_entry GROUP BY owner_id,workspace_id)
+          SELECT 'unrelated-'||i,owner_id,workspace_id,latest+i,'unrelated-'||i,'intent','fixture',1000,'{}','{}' FROM n,last;`);
+    } finally { db.close(); }
+}
 
 it('privacy purges a lead through the registered participant and prevents later stage changes', async () => {
     const f = await fixture();

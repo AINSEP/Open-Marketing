@@ -173,7 +173,7 @@ async function main() {
   // A PID witness contains no bootstrap material and survives a clean exit for lifecycle assertions.
   await writeFile(files.witness, JSON.stringify({ pid: process.pid }), { mode: 0o600 });
   const clockFile = join(env.OM_STATE_ROOT, 'e2e-clock-offset');
-  const now = () => Date.now() + (config.fixture === 'hard3-organic' && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0);
+  const now = () => Date.now() + ((config.fixture === 'hard3-organic' || config.scenario === '35') && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0);
   const publicOrigin = config.landing;
   const result = await bootServer({ env: { ...env, OM_PUBLIC_ORIGIN: publicOrigin, OM_TIMEZONE: 'UTC' }, io,
     clock: { now }, ids: { next: () => randomUUID() }, observer: { observe() {} } },
