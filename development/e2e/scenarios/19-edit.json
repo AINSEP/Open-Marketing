@@ -44,6 +44,12 @@
       }
     },
     {
+      "do": "visible",
+      "target": {
+        "css": ".shell[data-chat-open=true] [data-agent-label=\"Message draft\"]"
+      }
+    },
+    {
       "do": "prompt",
       "text": "Show a Playground chart from the fixture campaign report. Tune-up had 23 clicks and Winter check had 7. Add a source and a note to compare again next month.",
       "reply": "The campaign clicks chart is on Playground."

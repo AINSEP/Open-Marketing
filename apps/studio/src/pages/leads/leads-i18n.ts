@@ -21,7 +21,11 @@ const leadInboxCopy = {
     "call": "llamada",
     "form": "formulario",
     "manual": "manual",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Filtrar por etiqueta",
+    "Filter": "Aplicar filtro",
+    "View all leads": "Ver todos los contactos",
+    "Campaign-attributed": "Atribuido a una campaña",
+    "Tags": "Etiquetas",
   },
   "id": {
     "Could not change the lead stage. Refresh before trying again.": "Tahap prospek tidak dapat diubah. Muat ulang sebelum mencoba lagi.",
@@ -43,7 +47,11 @@ const leadInboxCopy = {
     "call": "panggilan",
     "form": "formulir",
     "manual": "manual",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Saring menurut tag",
+    "Filter": "Terapkan saringan",
+    "View all leads": "Lihat semua prospek",
+    "Campaign-attributed": "Teratribusi ke kampanye",
+    "Tags": "Label",
   },
   "de": {
     "Could not change the lead stage. Refresh before trying again.": "Die Lead-Phase konnte nicht geändert werden. Aktualisieren Sie die Ansicht und versuchen Sie es erneut.",
@@ -65,7 +73,11 @@ const leadInboxCopy = {
     "call": "Anruf",
     "form": "Formular",
     "manual": "manuell",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Nach Schlagwort filtern",
+    "Filter": "Filtern",
+    "View all leads": "Alle Leads anzeigen",
+    "Campaign-attributed": "Einer Kampagne zugeordnet",
+    "Tags": "Schlagwörter",
   },
   "zh-CN": {
     "Could not change the lead stage. Refresh before trying again.": "无法更改潜在客户阶段。请刷新后重试。",
@@ -87,7 +99,11 @@ const leadInboxCopy = {
     "call": "通话",
     "form": "表单",
     "manual": "手动",
-    "{source}: {reference}": "{source}：{reference}"
+    "Filter by tag": "按标签筛选",
+    "Filter": "筛选",
+    "View all leads": "查看所有潜客",
+    "Campaign-attributed": "归因于营销活动",
+    "Tags": "标签",
   },
   "zh-TW": {
     "Could not change the lead stage. Refresh before trying again.": "無法變更潛在客戶階段。請重新整理後再試。",
@@ -109,7 +125,11 @@ const leadInboxCopy = {
     "call": "通話",
     "form": "表單",
     "manual": "手動",
-    "{source}: {reference}": "{source}：{reference}"
+    "Filter by tag": "依標籤篩選",
+    "Filter": "篩選",
+    "View all leads": "查看所有潛在客戶",
+    "Campaign-attributed": "歸因於行銷活動",
+    "Tags": "標籤",
   },
   "pt-BR": {
     "Could not change the lead stage. Refresh before trying again.": "Não foi possível alterar a etapa do lead. Atualize antes de tentar de novo.",
@@ -131,7 +151,11 @@ const leadInboxCopy = {
     "call": "ligação",
     "form": "formulário",
     "manual": "manual",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Filtrar por etiqueta",
+    "Filter": "Filtrar",
+    "View all leads": "Ver todos os leads",
+    "Campaign-attributed": "Atribuído à campanha",
+    "Tags": "Etiquetas",
   },
   "ru": {
     "Could not change the lead stage. Refresh before trying again.": "Не удалось изменить этап лида. Обновите страницу и попробуйте снова.",
@@ -153,7 +177,11 @@ const leadInboxCopy = {
     "call": "звонок",
     "form": "форма",
     "manual": "вручную",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Фильтровать по метке",
+    "Filter": "Фильтровать",
+    "View all leads": "Посмотреть все лиды",
+    "Campaign-attributed": "Отнесено к кампании",
+    "Tags": "Метки",
   },
   "fa": {
     "Could not change the lead stage. Refresh before trying again.": "تغییر مرحلهٔ سرنخ ممکن نشد. پیش از تلاش دوباره، صفحه را تازه کنید.",
@@ -175,7 +203,11 @@ const leadInboxCopy = {
     "call": "تماس",
     "form": "فرم",
     "manual": "دستی",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "فیلتر بر اساس برچسب",
+    "Filter": "اعمال فیلتر",
+    "View all leads": "مشاهدهٔ همهٔ سرنخ‌ها",
+    "Campaign-attributed": "منتسب به کمپین",
+    "Tags": "برچسب‌ها",
   },
   "ar": {
     "Could not change the lead stage. Refresh before trying again.": "تعذّر تغيير مرحلة العميل المحتمل. حدّث الصفحة قبل المحاولة مجددًا.",
@@ -197,7 +229,11 @@ const leadInboxCopy = {
     "call": "مكالمة",
     "form": "نموذج",
     "manual": "يدوي",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "التصفية حسب الوسم",
+    "Filter": "تصفية",
+    "View all leads": "عرض كل العملاء المحتملين",
+    "Campaign-attributed": "منسوب إلى حملة",
+    "Tags": "الوسوم",
   },
   "ja": {
     "Could not change the lead stage. Refresh before trying again.": "リードの段階を変更できませんでした。更新してから再試行してください。",
@@ -219,7 +255,11 @@ const leadInboxCopy = {
     "call": "通話",
     "form": "フォーム",
     "manual": "手動",
-    "{source}: {reference}": "{source}：{reference}"
+    "Filter by tag": "タグで絞り込む",
+    "Filter": "絞り込み",
+    "View all leads": "すべてのリードを表示",
+    "Campaign-attributed": "キャンペーンに帰属",
+    "Tags": "タグ",
   },
   "ko": {
     "Could not change the lead stage. Refresh before trying again.": "잠재 고객 단계를 변경하지 못했습니다. 새로고침한 후 다시 시도하세요.",
@@ -241,7 +281,11 @@ const leadInboxCopy = {
     "call": "통화",
     "form": "양식",
     "manual": "수동",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "태그로 필터링",
+    "Filter": "필터 적용",
+    "View all leads": "모든 잠재 고객 보기",
+    "Campaign-attributed": "캠페인에 기여",
+    "Tags": "태그",
   },
   "pl": {
     "Could not change the lead stage. Refresh before trying again.": "Nie udało się zmienić etapu leada. Odśwież widok i spróbuj ponownie.",
@@ -263,7 +307,11 @@ const leadInboxCopy = {
     "call": "połączenie",
     "form": "formularz",
     "manual": "ręcznie",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Filtruj według etykiety",
+    "Filter": "Filtruj",
+    "View all leads": "Zobacz wszystkie kontakty",
+    "Campaign-attributed": "Przypisano do kampanii",
+    "Tags": "Etykiety",
   },
   "hu": {
     "Could not change the lead stage. Refresh before trying again.": "Az érdeklődő szakasza nem módosítható. Újrapróbálkozás előtt frissíts.",
@@ -285,7 +333,11 @@ const leadInboxCopy = {
     "call": "hívás",
     "form": "űrlap",
     "manual": "kézi",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Szűrés címke szerint",
+    "Filter": "Szűrés",
+    "View all leads": "Az összes érdeklődő megtekintése",
+    "Campaign-attributed": "Kampányhoz rendelve",
+    "Tags": "Címkék",
   },
   "fr": {
     "Could not change the lead stage. Refresh before trying again.": "Impossible de modifier l’étape du prospect. Actualisez la page avant de réessayer.",
@@ -307,7 +359,11 @@ const leadInboxCopy = {
     "call": "appel",
     "form": "formulaire",
     "manual": "manuel",
-    "{source}: {reference}": "{source} : {reference}"
+    "Filter by tag": "Filtrer par étiquette",
+    "Filter": "Filtrer",
+    "View all leads": "Voir tous les contacts",
+    "Campaign-attributed": "Attribué à une campagne",
+    "Tags": "Étiquettes",
   },
   "uk": {
     "Could not change the lead stage. Refresh before trying again.": "Не вдалося змінити етап ліда. Оновіть сторінку й спробуйте знову.",
@@ -329,7 +385,11 @@ const leadInboxCopy = {
     "call": "дзвінок",
     "form": "форма",
     "manual": "вручну",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Фільтрувати за міткою",
+    "Filter": "Застосувати фільтр",
+    "View all leads": "Переглянути всіх лідів",
+    "Campaign-attributed": "Віднесено до кампанії",
+    "Tags": "Мітки",
   },
   "tr": {
     "Could not change the lead stage. Refresh before trying again.": "Potansiyel müşteri aşaması değiştirilemedi. Tekrar denemeden önce yenileyin.",
@@ -351,7 +411,11 @@ const leadInboxCopy = {
     "call": "arama",
     "form": "form",
     "manual": "elle",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Etikete göre filtrele",
+    "Filter": "Filtrele",
+    "View all leads": "Tüm potansiyel müşterileri gör",
+    "Campaign-attributed": "Kampanyaya ilişkilendirildi",
+    "Tags": "Etiketler",
   },
   "th": {
     "Could not change the lead stage. Refresh before trying again.": "เปลี่ยนขั้นตอนของผู้มุ่งหวังไม่ได้ โปรดรีเฟรชก่อนลองอีกครั้ง",
@@ -373,7 +437,11 @@ const leadInboxCopy = {
     "call": "การโทร",
     "form": "แบบฟอร์ม",
     "manual": "ป้อนเอง",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "กรองตามแท็ก",
+    "Filter": "กรอง",
+    "View all leads": "ดูผู้มุ่งหวังทั้งหมด",
+    "Campaign-attributed": "ระบุแหล่งที่มาเป็นแคมเปญ",
+    "Tags": "แท็ก",
   },
   "it": {
     "Could not change the lead stage. Refresh before trying again.": "Impossibile cambiare la fase del lead. Aggiorna prima di riprovare.",
@@ -395,7 +463,11 @@ const leadInboxCopy = {
     "call": "chiamata",
     "form": "modulo",
     "manual": "manuale",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "Filtra per etichetta",
+    "Filter": "Filtra",
+    "View all leads": "Mostra tutti i contatti",
+    "Campaign-attributed": "Attribuito a una campagna",
+    "Tags": "Etichette",
   },
   "hi": {
     "Could not change the lead stage. Refresh before trying again.": "लीड की स्थिति नहीं बदली जा सकी। फिर से कोशिश करने से पहले रीफ़्रेश करें।",
@@ -417,7 +489,11 @@ const leadInboxCopy = {
     "call": "कॉल",
     "form": "फ़ॉर्म",
     "manual": "मैन्युअल",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "टैग के अनुसार फ़िल्टर करें",
+    "Filter": "फ़िल्टर लगाएँ",
+    "View all leads": "सभी संभावित ग्राहक देखें",
+    "Campaign-attributed": "अभियान से संबद्ध",
+    "Tags": "टैग",
   },
   "ur": {
     "Could not change the lead stage. Refresh before trying again.": "لیڈ کا مرحلہ تبدیل نہیں ہو سکا۔ دوبارہ کوشش سے پہلے صفحہ ریفریش کریں۔",
@@ -439,7 +515,11 @@ const leadInboxCopy = {
     "call": "کال",
     "form": "فارم",
     "manual": "دستی",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "ٹیگ کے لحاظ سے چھانٹیں",
+    "Filter": "فلٹر لگائیں",
+    "View all leads": "تمام ممکنہ گاہک دیکھیں",
+    "Campaign-attributed": "مہم سے منسوب",
+    "Tags": "ٹیگز",
   },
   "bn": {
     "Could not change the lead stage. Refresh before trying again.": "লিডের ধাপ বদলানো যায়নি। আবার চেষ্টা করার আগে রিফ্রেশ করুন।",
@@ -461,7 +541,11 @@ const leadInboxCopy = {
     "call": "কল",
     "form": "ফর্ম",
     "manual": "ম্যানুয়াল",
-    "{source}: {reference}": "{source}: {reference}"
+    "Filter by tag": "ট্যাগ অনুযায়ী ফিল্টার করুন",
+    "Filter": "ফিল্টার প্রয়োগ করুন",
+    "View all leads": "সব সম্ভাব্য গ্রাহক দেখুন",
+    "Campaign-attributed": "ক্যাম্পেইনের সঙ্গে যুক্ত",
+    "Tags": "ট্যাগ",
   }
 } as const;
 

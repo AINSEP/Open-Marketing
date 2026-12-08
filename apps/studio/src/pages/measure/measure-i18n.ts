@@ -56,9 +56,10 @@ export const measureI18n = {
     "Start date": "Fecha de inicio",
     "Unavailable": "No disponible",
     "Unknown currency": "Moneda desconocida",
+    "View verified leads": "Ver contactos verificados",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Consultas sin atribuir del espacio de trabajo: {count}. Se cuentan en la zona horaria de esta cuenta. No sumes los valores de varias cuentas.",
     "cancelled": "cancelada",
-    "{period}; timezone: {timezone}": "{period}; zona horaria: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; zona horaria: {timezone}",
   },
   "id": {
     "(OM-verified)": "(diverifikasi OM)",
@@ -117,9 +118,10 @@ export const measureI18n = {
     "Start date": "Tanggal mulai",
     "Unavailable": "Tidak tersedia",
     "Unknown currency": "Mata uang tidak diketahui",
+    "View verified leads": "Lihat prospek terverifikasi",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Pertanyaan tanpa atribusi di ruang kerja: {count}. Penghitungan memakai zona waktu akun ini. Jangan jumlahkan hasil dari beberapa akun.",
     "cancelled": "dibatalkan",
-    "{period}; timezone: {timezone}": "{period}; zona waktu: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; zona waktu: {timezone}",
   },
   "de": {
     "(OM-verified)": "(von OM verifiziert)",
@@ -178,9 +180,10 @@ export const measureI18n = {
     "Start date": "Startdatum",
     "Unavailable": "Nicht verfügbar",
     "Unknown currency": "Unbekannte Währung",
+    "View verified leads": "Verifizierte Leads anzeigen",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Nicht zugeordnete Anfragen im Arbeitsbereich: {count}. Gezählt in der Zeitzone dieses Kontos. Werte mehrerer Konten nicht addieren.",
     "cancelled": "abgebrochen",
-    "{period}; timezone: {timezone}": "{period}; Zeitzone: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; Zeitzone: {timezone}",
   },
   "zh-CN": {
     "(OM-verified)": "（经 OM 验证）",
@@ -239,9 +242,10 @@ export const measureI18n = {
     "Start date": "开始日期",
     "Unavailable": "不可用",
     "Unknown currency": "未知币种",
+    "View verified leads": "查看已验证的潜客",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "工作区内未归因的咨询：{count}。按此账户的时区统计，请勿跨账户汇总。",
     "cancelled": "已取消",
-    "{period}; timezone: {timezone}": "{period}；时区：{timezone}"
+    "{period}; timezone: {timezone}": "{period}；时区：{timezone}",
   },
   "zh-TW": {
     "(OM-verified)": "（經 OM 驗證）",
@@ -300,9 +304,10 @@ export const measureI18n = {
     "Start date": "開始日期",
     "Unavailable": "無法使用",
     "Unknown currency": "未知幣別",
+    "View verified leads": "查看已驗證的潛在客戶",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "工作區內未歸因的詢問：{count}。以此帳戶的時區統計，請勿跨帳戶加總。",
     "cancelled": "已取消",
-    "{period}; timezone: {timezone}": "{period}；時區：{timezone}"
+    "{period}; timezone: {timezone}": "{period}；時區：{timezone}",
   },
   "pt-BR": {
     "(OM-verified)": "(verificados pelo OM)",
@@ -361,9 +366,10 @@ export const measureI18n = {
     "Start date": "Data inicial",
     "Unavailable": "Indisponível",
     "Unknown currency": "Moeda desconhecida",
+    "View verified leads": "Ver leads verificados",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Consultas sem atribuição no espaço de trabalho: {count}. A contagem usa o fuso horário desta conta. Não some os valores de contas diferentes.",
     "cancelled": "cancelada",
-    "{period}; timezone: {timezone}": "{period}; fuso horário: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; fuso horário: {timezone}",
   },
   "ru": {
     "(OM-verified)": "(проверено OM)",
@@ -422,9 +428,10 @@ export const measureI18n = {
     "Start date": "Дата начала",
     "Unavailable": "Недоступно",
     "Unknown currency": "Неизвестная валюта",
+    "View verified leads": "Посмотреть проверенные лиды",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Обращения без атрибуции в рабочем пространстве: {count}. Подсчёт ведётся в часовом поясе этого аккаунта. Не суммируйте значения разных аккаунтов.",
     "cancelled": "отменена",
-    "{period}; timezone: {timezone}": "{period}; часовой пояс: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; часовой пояс: {timezone}",
   },
   "fa": {
     "(OM-verified)": "(تأییدشده توسط OM)",
@@ -483,9 +490,10 @@ export const measureI18n = {
     "Start date": "تاریخ شروع",
     "Unavailable": "در دسترس نیست",
     "Unknown currency": "ارز نامشخص",
+    "View verified leads": "مشاهدهٔ سرنخ‌های تأییدشده",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "درخواست‌های بدون انتساب در فضای کاری: {count}. شمارش در منطقهٔ زمانی این حساب انجام می‌شود. مقادیر چند حساب را با هم جمع نکنید.",
     "cancelled": "لغوشده",
-    "{period}; timezone: {timezone}": "{period}؛ منطقهٔ زمانی: {timezone}"
+    "{period}; timezone: {timezone}": "{period}؛ منطقهٔ زمانی: {timezone}",
   },
   "ar": {
     "(OM-verified)": "(تحقّق منها OM)",
@@ -544,9 +552,10 @@ export const measureI18n = {
     "Start date": "تاريخ البدء",
     "Unavailable": "غير متاح",
     "Unknown currency": "عملة غير معروفة",
+    "View verified leads": "عرض العملاء المحتملين المتحقق منهم",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "الاستفسارات بلا إسناد في مساحة العمل: {count}. تُحتسب حسب المنطقة الزمنية لهذا الحساب. لا تجمع الأعداد من حسابات مختلفة.",
     "cancelled": "ملغاة",
-    "{period}; timezone: {timezone}": "{period}؛ المنطقة الزمنية: {timezone}"
+    "{period}; timezone: {timezone}": "{period}؛ المنطقة الزمنية: {timezone}",
   },
   "ja": {
     "(OM-verified)": "（OM 検証済み）",
@@ -605,9 +614,10 @@ export const measureI18n = {
     "Start date": "開始日",
     "Unavailable": "利用できません",
     "Unknown currency": "不明な通貨",
+    "View verified leads": "確認済みのリードを表示",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "ワークスペース内の紐づけなしの問い合わせ：{count}。このアカウントのタイムゾーンで集計します。アカウント間で合算しないでください。",
     "cancelled": "キャンセル済み",
-    "{period}; timezone: {timezone}": "{period}、タイムゾーン：{timezone}"
+    "{period}; timezone: {timezone}": "{period}、タイムゾーン：{timezone}",
   },
   "ko": {
     "(OM-verified)": "(OM 검증)",
@@ -666,9 +676,10 @@ export const measureI18n = {
     "Start date": "시작일",
     "Unavailable": "사용할 수 없음",
     "Unknown currency": "알 수 없는 통화",
+    "View verified leads": "검증된 잠재 고객 보기",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "워크스페이스의 기여도 미확인 문의: {count}. 이 계정의 시간대로 집계됩니다. 서로 다른 계정의 수치를 합산하지 마세요.",
     "cancelled": "취소됨",
-    "{period}; timezone: {timezone}": "{period}, 시간대: {timezone}"
+    "{period}; timezone: {timezone}": "{period}, 시간대: {timezone}",
   },
   "pl": {
     "(OM-verified)": "(zweryfikowane przez OM)",
@@ -727,9 +738,10 @@ export const measureI18n = {
     "Start date": "Data początkowa",
     "Unavailable": "Niedostępne",
     "Unknown currency": "Nieznana waluta",
+    "View verified leads": "Zobacz zweryfikowane kontakty",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Zapytania bez atrybucji w obszarze roboczym: {count}. Liczone w strefie czasowej tego konta. Nie sumuj wartości z różnych kont.",
     "cancelled": "anulowano",
-    "{period}; timezone: {timezone}": "{period}; strefa czasowa: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; strefa czasowa: {timezone}",
   },
   "hu": {
     "(OM-verified)": "(OM által ellenőrzött)",
@@ -788,9 +800,10 @@ export const measureI18n = {
     "Start date": "Kezdődátum",
     "Unavailable": "Nem érhető el",
     "Unknown currency": "Ismeretlen pénznem",
+    "View verified leads": "Ellenőrzött érdeklődők megtekintése",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Hozzá nem rendelt megkeresések a munkaterületen: {count}. A számlálás a fiók időzónáját követi. Több fiók számát ne add össze.",
     "cancelled": "megszakítva",
-    "{period}; timezone: {timezone}": "{period}; időzóna: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; időzóna: {timezone}",
   },
   "fr": {
     "(OM-verified)": "(vérifiés par OM)",
@@ -849,9 +862,10 @@ export const measureI18n = {
     "Start date": "Date de début",
     "Unavailable": "Indisponible",
     "Unknown currency": "Devise inconnue",
+    "View verified leads": "Voir les contacts vérifiés",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Demandes sans attribution dans l’espace de travail : {count}. Le calcul suit le fuseau horaire de ce compte. Ne cumulez pas les valeurs de plusieurs comptes.",
     "cancelled": "annulée",
-    "{period}; timezone: {timezone}": "{period} ; fuseau horaire : {timezone}"
+    "{period}; timezone: {timezone}": "{period} ; fuseau horaire : {timezone}",
   },
   "uk": {
     "(OM-verified)": "(перевірено OM)",
@@ -910,9 +924,10 @@ export const measureI18n = {
     "Start date": "Дата початку",
     "Unavailable": "Недоступно",
     "Unknown currency": "Невідома валюта",
+    "View verified leads": "Переглянути перевірених лідів",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Звернення без атрибуції в робочій області: {count}. Підрахунок ведеться в часовому поясі цього облікового запису. Не підсумовуйте значення різних облікових записів.",
     "cancelled": "скасовано",
-    "{period}; timezone: {timezone}": "{period}; часовий пояс: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; часовий пояс: {timezone}",
   },
   "tr": {
     "(OM-verified)": "(OM doğrulamalı)",
@@ -971,9 +986,10 @@ export const measureI18n = {
     "Start date": "Başlangıç tarihi",
     "Unavailable": "Kullanılamıyor",
     "Unknown currency": "Bilinmeyen para birimi",
+    "View verified leads": "Doğrulanmış potansiyel müşterileri gör",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Çalışma alanında ilişkilendirilmemiş talepler: {count}. Sayım bu hesabın saat dilimine göre yapılır. Farklı hesapların değerlerini toplamayın.",
     "cancelled": "iptal edildi",
-    "{period}; timezone: {timezone}": "{period}; saat dilimi: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; saat dilimi: {timezone}",
   },
   "th": {
     "(OM-verified)": "(OM ตรวจสอบแล้ว)",
@@ -1032,9 +1048,10 @@ export const measureI18n = {
     "Start date": "วันที่เริ่มต้น",
     "Unavailable": "ไม่พร้อมใช้งาน",
     "Unknown currency": "ไม่ทราบสกุลเงิน",
+    "View verified leads": "ดูผู้มุ่งหวังที่ยืนยันแล้ว",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "คำถามที่ไม่ระบุที่มาในพื้นที่ทำงาน: {count} นับในเขตเวลาของบัญชีนี้ ห้ามรวมยอดจากหลายบัญชี",
     "cancelled": "ยกเลิกแล้ว",
-    "{period}; timezone: {timezone}": "{period} · เขตเวลา: {timezone}"
+    "{period}; timezone: {timezone}": "{period} · เขตเวลา: {timezone}",
   },
   "it": {
     "(OM-verified)": "(verificati da OM)",
@@ -1093,9 +1110,10 @@ export const measureI18n = {
     "Start date": "Data iniziale",
     "Unavailable": "Non disponibile",
     "Unknown currency": "Valuta sconosciuta",
+    "View verified leads": "Mostra i contatti verificati",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Richieste senza attribuzione nell’area di lavoro: {count}. Il conteggio usa il fuso orario di questo account. Non sommare dati di account diversi.",
     "cancelled": "annullata",
-    "{period}; timezone: {timezone}": "{period}; fuso orario: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; fuso orario: {timezone}",
   },
   "hi": {
     "(OM-verified)": "(OM से सत्यापित)",
@@ -1154,9 +1172,10 @@ export const measureI18n = {
     "Start date": "शुरू होने की तारीख",
     "Unavailable": "उपलब्ध नहीं",
     "Unknown currency": "अज्ञात मुद्रा",
+    "View verified leads": "सत्यापित संभावित ग्राहक देखें",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "वर्कस्पेस में बिना श्रेय की पूछताछ: {count}। गिनती इस खाते के समय क्षेत्र में है। अलग-अलग खातों के आँकड़े न जोड़ें।",
     "cancelled": "रद्द",
-    "{period}; timezone: {timezone}": "{period}; समय क्षेत्र: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; समय क्षेत्र: {timezone}",
   },
   "ur": {
     "(OM-verified)": "(OM سے تصدیق شدہ)",
@@ -1215,9 +1234,10 @@ export const measureI18n = {
     "Start date": "آغاز کی تاریخ",
     "Unavailable": "دستیاب نہیں",
     "Unknown currency": "نامعلوم کرنسی",
+    "View verified leads": "تصدیق شدہ ممکنہ گاہک دیکھیں",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "ورک اسپیس میں بلا انتساب پوچھ گچھ: {count}۔ گنتی اس اکاؤنٹ کے ٹائم زون میں ہے۔ مختلف اکاؤنٹس کے اعداد نہ جوڑیں۔",
     "cancelled": "منسوخ",
-    "{period}; timezone: {timezone}": "{period}؛ ٹائم زون: {timezone}"
+    "{period}; timezone: {timezone}": "{period}؛ ٹائم زون: {timezone}",
   },
   "bn": {
     "(OM-verified)": "(OM-যাচাইকৃত)",
@@ -1276,8 +1296,9 @@ export const measureI18n = {
     "Start date": "শুরুর তারিখ",
     "Unavailable": "অনুপলব্ধ",
     "Unknown currency": "অজানা মুদ্রা",
+    "View verified leads": "যাচাইকৃত সম্ভাব্য গ্রাহক দেখুন",
     "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "ওয়ার্কস্পেসে কৃতিত্ব নির্ধারণ না হওয়া জিজ্ঞাসা: {count}। এই অ্যাকাউন্টের সময় অঞ্চল অনুযায়ী গণনা করা হয়েছে। আলাদা অ্যাকাউন্টের সংখ্যা যোগ করবেন না।",
     "cancelled": "বাতিল",
-    "{period}; timezone: {timezone}": "{period}; সময় অঞ্চল: {timezone}"
+    "{period}; timezone: {timezone}": "{period}; সময় অঞ্চল: {timezone}",
   }
 } as const;

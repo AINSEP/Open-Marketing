@@ -525,7 +525,8 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
         const native = f.handles[0];
         const descriptor = await (await fetch(origin + '/api/tools/describe/om_campaign_deploy_paused', { headers })).json();
-        expect(descriptor).toMatchObject({ ok: true, value: { description: expect.stringMatching(/traffic, leads and sales.*depends on the objective and each destination/) } });
+        expect(descriptor).toMatchObject({ ok: true, value: { name: 'om_campaign_deploy_paused', effects: ['write'],
+            description: expect.stringMatching(/explicitly asks.*“Save it paused” means save locally, not send.*cannot start ads or spend.*separate exact approval/) } });
         expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
             body: JSON.stringify({ kind: 'agent-plugin', id: 'meta-ads', enabled: true }) })).status).toBe(200);
         const direct = await fetch(origin + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify({
@@ -560,7 +561,7 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         const { value: card } = await (await fetch(cardUrl, { headers })).json();
         expect(card).toMatchObject({ cardId, operationId, classification: 'write', arguments: {
             tool: 'om_campaign_deploy_paused',
-            review: expect.stringMatching(/media upload.*stays paused.*No spend/),
+            review: expect.stringMatching(/campaign and its images to the listed ad accounts.*stays paused or in draft.*No spend.*separate approval/),
             campaign: { name: 'Fixture campaign',
                 targets: [{ accountId: '123', connectionId: 'fixture-connection' }], ads: [{ creativeId: plan.mediaId }],
                 creativeDigest: 'a'.repeat(64) },
@@ -577,6 +578,10 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
             .toMatchObject({ ok: true, value: expected });
         expect(vendor.mock.calls.map(([url]) => new URL(String(url)).pathname))
             .toEqual(choice === 'allow' ? ['/readiness', '/media', '/campaign', '/ad-set', '/ad'] : []);
+        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual(choice === 'allow' ? [{ card_id: cardId }] : []);
+        if (choice === 'cancel')
+            expect(native.prepare("SELECT json_extract(record_json,'$.cancelledDeployment') AS operationId FROM campaign WHERE campaign_id=?").get(saved.value.campaignId))
+                .toEqual({ operationId });
     } finally { await f.close(); }
 });
 

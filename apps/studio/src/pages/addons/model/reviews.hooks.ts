@@ -22,9 +22,11 @@ const postPage = z.object({ items: postReview.array().max(20) });
 export type EmailDraft = z.infer<typeof mailDraft>;
 export type PostReview = z.infer<typeof postReview>;
 type Props = IntegrationsPageProps & { mail: ReturnType<typeof useMailProvider> };
+type DraftWriteTool = 'om_email_draft_save' | 'om_email_review_cancel';
+type ReviewTool = DraftWriteTool | 'om_email_drafts_list' | 'om_posts_list';
 
 async function call<T>({ api, runtime, name, input, schema, signal }: Props & {
-  name: string; input: ToolCall['input']; schema: z.ZodType<T>; signal?: AbortSignal;
+  name: ReviewTool; input: ToolCall['input']; schema: z.ZodType<T>; signal?: AbortSignal;
 }) {
   const result = await api.tool?.({ call: { name, input, operationId: runtime.ids.next({}) }, signal }).catch(() => undefined);
   const value = schema.safeParse(result?.ok && result.value.status === 'completed' ? result.value.output : null);
@@ -78,7 +80,7 @@ export function useDraftsAndReviews(props: Props) {
     return () => props.runtime.timers.cancel({ handle: timer });
   }, [posts, queued, props.runtime]);
 
-  async function write({ name, input, notice }: { name: string; input: ToolCall['input']; notice: string }) {
+  async function write({ name, input, notice }: { name: DraftWriteTool; input: ToolCall['input']; notice: string }) {
     if (writing.current) return;
     writing.current = true; setBusy(true); setStatus('');
     const signal = lifecycle.current?.signal;

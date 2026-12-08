@@ -60,14 +60,17 @@ function cardContaining(required: { element: HTMLElement }) {
 describe('Campaigns canvas', () => {
   it('shows connected server rows with their recorded statuses and details', async () => {
     const autumnFlight = { id: 'northwind-autumn', title: 'Northwind autumn flight', detail: 'Display account · reference NW-217', status: 'draft' };
-    const snapshot = await connectedSnapshot({ metrics: [], rows: { campaigns: [springFlight, autumnFlight] } });
+    const sentFlight = { ...springFlight, id: 'northwind-sent', title: 'Northwind sent flight', deploymentOperationId: 'sent-flight' };
+    const snapshot = await connectedSnapshot({ metrics: [], rows: { campaigns: [springFlight, autumnFlight, sentFlight] } });
     await showCanvas({ snapshot, target: 'campaigns' });
 
     const spring = cardContaining({ element: screen.getByRole('heading', { name: springFlight.title }) });
     const autumn = cardContaining({ element: screen.getByRole('heading', { name: autumnFlight.title }) });
-    expect(spring.getByText('paused')).toBeTruthy();
+    const sent = cardContaining({ element: screen.getByRole('heading', { name: sentFlight.title }) });
+    expect(spring.getByText('Paused · saved here only')).toBeTruthy();
     expect(spring.getByText(springFlight.detail)).toBeTruthy();
-    expect(autumn.getByText('draft')).toBeTruthy();
+    expect(autumn.getByText('Draft')).toBeTruthy();
+    expect(sent.getByText('Paused · at ad platform')).toBeTruthy();
     expect(autumn.getByText(autumnFlight.detail)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /ask the assistant to draft one|^allow$/i })).toBeNull();
   });
@@ -109,8 +112,16 @@ async function showConnectedMeasure(required: { tool: NonNullable<StudioApiPort[
     const saved = await addons.connect({ request: { pluginId, connectionId: id, plaintext: 'fixture-token' } });
     if (!saved.ok) throw new Error(saved.error.message);
   }
-  render(createElement(MeasurePage, { api: { ...api, tool: required.tool }, runtime }));
+  const discoverAccount = vi.fn<NonNullable<StudioApiPort['tool']>>().mockResolvedValue({
+    ok: true, value: { status: 'completed', output: { account: null } },
+  });
+  const tool: NonNullable<StudioApiPort['tool']> = request => request.call.name === 'om_measure_account_default'
+    ? discoverAccount(request) : required.tool(request);
+  render(createElement(MeasurePage, { api: { ...api, tool }, runtime }));
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Connection' }).textContent).toBe(`${pluginId} / ${connectionId}`));
+  expect(discoverAccount).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    call: expect.objectContaining({ name: 'om_measure_account_default', input: {} }),
+  }));
   fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: reportQuery.accountId } });
   fireEvent.change(screen.getByLabelText('Start date'), { target: { value: reportQuery.days.start } });
   fireEvent.change(screen.getByLabelText('End date (exclusive)'), { target: { value: reportQuery.days.end } });

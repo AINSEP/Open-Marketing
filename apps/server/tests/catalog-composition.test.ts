@@ -452,7 +452,8 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         alerts: { list: unavailable, acknowledge: unavailable }, browser, campaignDeployment };
     const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
     const addons = catalogAddonFixture();
-    const backends = bindAgentPluginBackends({ addons: addons.addons, mode: 'read_only' } as unknown as Parameters<typeof bindAgentPluginBackends>[0]);
+    const backends = bindAgentPluginBackends({ addons: addons.addons, mode: 'read_only', unit: f.database.unit,
+        clock: f.clock, state: async () => null, integrations: { list: unavailable } } as unknown as Parameters<typeof bindAgentPluginBackends>[0]);
     const base = value({ result: await buildOmToolDefinitions({ context: f.owner, services, providerSettings, addons,
         siteGuide: siteGuideDefinition({ invoke: unavailable }) }) });
     expect(base.some(tool => tool.name === 'om_account_bind')).toBe(false);

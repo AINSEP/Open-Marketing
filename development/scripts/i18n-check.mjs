@@ -76,8 +76,7 @@ const commonSpellings = {
   "total {amount}": ["id"],
   "{count} segment": ["fr", "pl"],
   "{count} segments": ["fr"],
-  "{name} ({status})": ["ar", "bn", "de", "es", "fa", "fr", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"],
-  "{source}: {reference}": ["ar", "bn", "de", "es", "fa", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"]
+  "{name} ({status})": ["ar", "bn", "de", "es", "fa", "fr", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"]
 };
 const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =>
   locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));

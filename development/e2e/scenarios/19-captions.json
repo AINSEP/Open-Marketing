@@ -44,6 +44,12 @@
       }
     },
     {
+      "do": "visible",
+      "target": {
+        "css": ".shell[data-chat-open=true] [data-agent-label=\"Message draft\"]"
+      }
+    },
+    {
       "do": "prompt",
       "text": "Draw the fixture clicks and put the date and source next to one another below the chart.",
       "reply": "Both captions are on Playground."

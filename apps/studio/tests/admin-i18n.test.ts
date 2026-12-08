@@ -206,10 +206,12 @@ it.each([
   { locale: 'fr', message: 'Studio n’a pas pu afficher cet écran. Rechargez la page pour rouvrir l’espace de travail.' },
 ])('renders the safe error boundary in $locale', async ({ locale, message }) => {
   const track = vi.fn();
+  const onCaughtError = vi.fn();
   await act(async () => {
     const boundary = createElement(StudioErrorBoundary, { track, screen: () => 'settings' as const }, createElement(Crash));
-    render(localized({ locale, children: boundary }));
+    render(localized({ locale, children: boundary }), { onCaughtError });
   });
+  expect(onCaughtError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Fixture crash' }), expect.anything());
   expect(screen.getByRole('alert').textContent).toBe(message);
   expect(track).toHaveBeenCalledWith({ name: 'studio.render_crash' }, { properties: { screen: 'settings', errorCode: 'render_crash' } });
 });

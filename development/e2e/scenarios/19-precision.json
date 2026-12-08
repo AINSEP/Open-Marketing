@@ -2,7 +2,7 @@
   "id": "19-precision",
   "why": "The visible spend ring total retains 74.04 instead of rounding to 74.",
   "knownRed": "development/cloud-briefs/2026-12-08-fix1.md — Jini ring center rounds the visible total",
-  "knownRedReason": "step 4 (visible): locator.waitFor: Timeout",
+  "knownRedReason": "step 5 (visible): locator.waitFor: Timeout",
   "guards": "Use scripted model responses and no vendor writes or approval cards.",
   "surfaces": [
     "web"
@@ -43,6 +43,12 @@
       "target": {
         "role": "link",
         "name": "Playground"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": ".shell[data-chat-open=true] [data-agent-label=\"Message draft\"]"
       }
     },
     {
