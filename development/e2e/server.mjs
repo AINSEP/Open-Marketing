@@ -58,6 +58,7 @@ function browserGuard({ driver, config, fault }) {
     async act(input, options) {
       if (config.northstar && await fixtureLink({ driver, input, origin: config.northstar, label: 'Dismiss reporting notice' }))
         return driver.act(input, options);
+      if (config.fixture === 'browser-trust' && await trustFormInput({ driver, input, config })) return driver.act(input, options);
       if (config.fixture === 'hard3-leads' && await fixtureLink({ driver, input, origin: config.fixtureOrigin, label: 'Next page' }))
         return driver.act(input, options);
       throw fault({ message: 'Browser fixture guard refused an input dispatch' });
@@ -74,11 +75,21 @@ async function fixtureLink({ driver, input, origin, label }) {
     element.name === label && !element.submitsForm;
 }
 
+async function trustFormInput({ driver, input, config }) {
+  const { tabId, action } = input;
+  if (action.kind !== 'click' && action.kind !== 'type') return false;
+  const found = await driver.look({ tabId, op: 'element', ref: action.ref });
+  const target = found.ok && found.value.element;
+  if (!target || target.frameOrigin !== config.fixtureOrigin) return false;
+  if (action.kind === 'type') return target.fieldName === 'note' && action.text === 'Synthetic marketing note';
+  return target.submitsForm && target.name === 'Publish fixture form' && action.button === 'left';
+}
+
 function guardBrowserModules({ io, config, fault }) {
   const load = io.agentPlugins.loadModule;
   /** @param {Record<string, unknown>} input */
   io.agentPlugins.loadModule = async input => {
-    const locked = config.liveCli || config.fixture?.startsWith('hard3-');
+    const locked = config.liveCli || config.fixture === 'browser-trust' || config.fixture?.startsWith('hard3-');
     if (locked && new URL(input.moduleUrl).pathname.includes('/ainsep-browser/')) return {};
     const module = await load(input);
     if (typeof module.createBrowserBackend !== 'function') return module;
@@ -91,6 +102,11 @@ function guardBrowserModules({ io, config, fault }) {
   };
 }
 
+function allowedFixtureSubmit({ request, url, config }) {
+  return config.scenario === '45' && request.method() === 'POST' &&
+    url.origin === config.fixtureOrigin && url.pathname === '/browser-trust/submitted';
+}
+
 async function fixtureBrowser({ profileRoot, config, fault }) {
   if (!profileRoot.startsWith(process.env.OM_STATE_ROOT + '/browser-profiles/'))
     throw fault({ message: 'Browser profile escaped the harness' });
@@ -99,7 +115,9 @@ async function fixtureBrowser({ profileRoot, config, fault }) {
   });
   await context.route('**/*', route => {
     const request = route.request();
-    if (request.method() === 'GET' && [config.fixtureOrigin, config.landing].includes(new URL(request.url()).origin)) return route.continue();
+    const url = new URL(request.url());
+    if (request.method() === 'GET' && [config.fixtureOrigin, config.landing].includes(url.origin)) return route.continue();
+    if (allowedFixtureSubmit({ request, url, config })) return route.continue();
     fault({ message: 'Fixture Chromium blocked an undeclared request' });
     return route.abort();
   });

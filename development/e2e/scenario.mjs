@@ -16,6 +16,8 @@ import { exerciseCoverage } from './coverage.mjs';
 import { chartMarks, screenshotFreeDock, terminalComposition } from './demo-witness.mjs';
 import { visualSweep } from './visual-sweep.mjs';
 import { pickerWitness } from './picker-fixture.mjs';
+import { backendFallback, fixtureSubmission, handoffRun, newChat } from './browser-trust-witness.mjs';
+import { compareWatch } from './watch-witness.mjs';
 import { advanceHardClock, hardAttachment, hardWitness } from './hard/witness.mjs';
 import { fixtureForm, qualifyAttributedLead } from './hard/form-fixture.mjs';
 import { verifyAnalytics } from './hard/analytics-evidence.mjs';
@@ -23,7 +25,7 @@ import { verifyAnalytics } from './hard/analytics-evidence.mjs';
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
-const decision = z.object({ choice: z.enum(['allow', 'cancel']), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
+const decision = z.object({ choice: z.enum(['allow', 'cancel']), fixtureSubmit: z.literal(true).optional(), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
   classification: z.enum(['write', 'destructive', 'spend']),
   arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
 }).passthrough() }).strict();
@@ -61,6 +63,11 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('chartMarks'), chart: text, labels: z.array(z.object({ label: text, value: z.number() })).max(8) }),
   z.object({ do: z.literal('dockLayout') }),
   z.object({ do: z.literal('pickerWitness') }),
+  z.object({ do: z.literal('backendFallback') }),
+  z.object({ do: z.literal('newChat') }),
+  z.object({ do: z.literal('handoffRun') }),
+  z.object({ do: z.literal('compareWatch') }),
+  z.object({ do: z.literal('fixtureSubmission'), path: z.literal('/browser-trust/submitted') }),
   z.object({ do: z.literal('watchSurfaces') }),
   z.object({ do: z.literal('terminalComposition') }),
   z.object({ do: z.literal('verifyAnalytics') }),
@@ -78,7 +85,7 @@ const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })
   promptIncludes: text.optional(), resultIncludes: z.array(text).optional() });
 const list = z.array(text).max(40).default([]);
 const scenario = z.object({
-  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), knownRedReason: text.optional(), hardFixture: z.enum(['analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
+  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), knownRedReason: text.optional(), hardFixture: z.enum(['browser-trust', 'analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
   surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
   seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
   expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
@@ -149,6 +156,11 @@ export async function perform({ ctx, step: raw }) {
     case 'chartMarks': return chartMarks({ page, target: step.chart, labels: step.labels });
     case 'dockLayout': return screenshotFreeDock({ page });
     case 'pickerWitness': return pickerWitness({ ctx });
+    case 'backendFallback': return backendFallback({ ctx });
+    case 'newChat': return newChat({ page });
+    case 'handoffRun': return handoffRun({ ctx });
+    case 'compareWatch': return compareWatch({ ctx });
+    case 'fixtureSubmission': return fixtureSubmission({ ctx, path: step.path });
     case 'watchSurfaces': return watchSurfaces({ page });
     case 'terminalComposition': return terminalComposition({ page });
     case 'verifyAnalytics': return verifyAnalytics({ ctx });

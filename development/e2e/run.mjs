@@ -111,7 +111,7 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
   const files = paths(isolated);
   const values = { ...dates, fixture: sites.origin, fixtureHttps: sites.landing ?? sites.origin.replace('http:', 'https:'), northstar: sites.northstar ?? sites.origin };
   const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!(options.live || options.liveCli), manifests: plugins };
-  if (!options.liveCli && !pair.scenario.hardFixture?.startsWith('hard3-')) await stageCompanion({ ctx });
+  if (allowsCompanion({ pair, options })) await stageCompanion({ ctx });
   await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin, northstar: sites.northstar,
     landing: sites.landing, fixture: pair.scenario.hardFixture, scenario: pair.scenario.id, turns: options.liveCli ? [] : pair.scenario.modelTurns, replay: options.replay,
     live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
@@ -119,6 +119,11 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
   ctx.api = ownerApi({ ctx });
   ctx.configureModel = () => options.liveCli ? configureCli({ ctx, runtime: options.runtime }) : configureModel({ ctx, config, options });
   return ctx;
+}
+
+function allowsCompanion({ pair, options }) {
+  const fixture = pair.scenario.hardFixture;
+  return !options.liveCli && fixture !== 'browser-trust' && !fixture?.startsWith('hard3-');
 }
 
 async function stageCompanion({ ctx }) {
