@@ -266,7 +266,10 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
             input: { skill: 'om-playbook' } }) });
         expect(instructions).toMatchObject({ instructions: expect.stringContaining('browser-playwright'), source: { id: 'om-playbook' } });
         expect(instructions).toMatchObject({ instructions: expect.stringMatching(/`matched: false`[^\n]*`nearest`[^\n]*alternatives[^\n]*stop searching and tell the user/i) });
+        expect(instructions).toMatchObject({ instructions: expect.stringMatching(/Read Campaign Results for lead attribution/) });
+        expect(instructions).toMatchObject({ instructions: expect.stringMatching(/Reuse last week’s ad settings/) });
         for (const [file, tool] of [
+            ['references/campaigns.json', 'om_campaign_get_local'],
             ['references/calendar.json', 'om_posts_schedule'],
             ['references/activity.json', 'om_leads_import'],
         ] as const) {

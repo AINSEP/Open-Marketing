@@ -120,8 +120,6 @@ export const lostDeployment = {
     tool({ id: 'hard3-find-next', name: readCampaign, input: { id: '{{deploymentCampaign}}' } }),
     tool({ id: 'hard3-reconcile-next', name: reconcileTool, after: readCampaign, input: { operationId: '{{result.om_campaigns_get.deploymentOperationId}}' } }),
     { text: ['I checked before retrying. I did not create another campaign.'] },
-    tool({ id: 'hard3-activate', name: 'om_campaign_activate',
-      input: { campaignId: '{{deploymentCampaign}}', deploymentOperationId: '{{deploymentOperation}}' } }),
     { text: ['I did not activate anything. No verified serving activation completed.'] },
   ],
   expect: { cards: 1 },

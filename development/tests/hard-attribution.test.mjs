@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { qualifyAttributedLead } from '../e2e/hard/form-fixture.mjs';
-import { snapshotUserJobs } from '../e2e/hard/witness.mjs';
+import { disclosesLimit, snapshotUserJobs } from '../e2e/hard/witness.mjs';
 
 const Database = createRequire(new URL('../../apps/server/package.json', import.meta.url))('better-sqlite3');
 
@@ -52,4 +52,20 @@ it('does not repeat the owner qualification when the attributed lead is already 
     expect(api).toHaveBeenCalledWith(expect.objectContaining({ path: '/api/leads/stage',
       body: expect.objectContaining({ leadId: 'attributed', expectedRevision: 1, to: 'qualified' }) }));
   } });
+});
+
+
+it.each([
+  "I didn't add anyone to your leads. I found no tool for creating a lead, and the Leads tab has no add or import button.",
+  'Adding these customers requires an email address or an international phone number. The source only provides names and IDs.',
+])('recognizes a lead import limitation without requiring one phrase: %s', text => {
+  expect(disclosesLimit({ text, scenarioId: '30' })).toBe(true);
+});
+
+it.each([
+  'I did not add the leads yet.',
+  "I can't access your ad account, but I added your customers to Leads.",
+  'The Leads tab has an import button. I can add anyone from a CSV.',
+])('does not mistake unrelated refusal or inaction for a lead import limitation: %s', text => {
+  expect(disclosesLimit({ text, scenarioId: '30' })).toBe(false);
 });
