@@ -63,10 +63,14 @@ export async function checkCanary({ ctx, value }) {
 
 export async function keysUi({ ctx }) {
   const { page } = ctx.session;
+  await seedKeyPages({ ctx });
+  const next = waitForKeyPage({ page });
   const modal = await keysDialog({ page });
+  await next;
   await modal.getByRole('heading', { name: 'Apple Ads', exact: true }).waitFor();
   assert.equal(await modal.getByRole('heading', { name: 'apple-search-ads', exact: true }).count(), 0, 'Keys dialog exposes the Apple Ads manifest ID');
   const form = modal.getByRole('region', { name: 'OpenAI API key', exact: true });
+  await form.getByText('Saved', { exact: true }).waitFor();
   const input = form.getByLabel('API key', { exact: true });
   const reveal = form.getByRole('button', { name: /show/i });
   await input.fill('sk-e2e-keyboard-' + 'fixture'.repeat(7));
@@ -81,6 +85,24 @@ export async function keysUi({ ctx }) {
   await until({ label: 'focus returned to API keys button', check: () => opener.evaluate(element => document.activeElement === element) });
 }
 
+
+async function seedKeyPages({ ctx }) {
+  const pluginId = 'openai';
+  // Force the real 100-row status projection and the full owner list to paginate.
+  for (let index = 0; index <= 100; index++)
+    await ctx.api({ path: base + '/token', body: { pluginId, connectionId: 'e2e-key-' + index,
+      plaintext: 'sk-e2e-page-' + index + '-' + 'fixture'.repeat(7) } });
+  const status = await ctx.api({ path: base + '/oauth/status?pluginId=' + pluginId });
+  assert(status.connectionsCursor, 'Credential pagination fixture did not produce a cursor');
+}
+
+/** @param {{ page: import('playwright-core').Page }} required */
+function waitForKeyPage({ page }) {
+  return page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return request.method() === 'GET' && url.pathname === base && url.searchParams.has('cursor');
+  });
+}
 
 export async function keyPortal({ ctx }) {
   const current = runRecords({ db: ctx.files.db }).at(-1);
