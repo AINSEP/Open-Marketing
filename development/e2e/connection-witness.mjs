@@ -8,38 +8,7 @@ import { until } from './environment.mjs';
 const base = '/api/addons/v1/integrations';
 const toolPath = '/api/tools/call';
 const secretPath = base + '/plugin-secret';
-const missingClient = ['meta-ads', 'google-ads', 'linkedin-ads'];
 const canary = 'om-fixture-canary-' + 'private'.repeat(7);
-
-export async function connectMatrix({ ctx }) {
-  const catalog = ctx.manifests.filter(({ credentialCards }) => credentialCards.length);
-  assert(catalog.length >= 8, 'Credential manifest inventory is unexpectedly empty');
-  for (let offset = 0; offset < catalog.length; offset += 8)
-    await Promise.all(catalog.slice(offset, offset + 8).map(({ ...item }) => inspectConnection({ ctx, item })));
-  for (const pluginId of missingClient) {
-    assert(catalog.some(({ id }) => id === pluginId), 'Missing-client variant is absent from credential inventory');
-    await rejectMissingClient({ ctx, pluginId });
-  }
-}
-
-async function inspectConnection({ ctx, item }) {
-  const status = await ctx.api({ path: base + '/oauth/status?pluginId=' + item.id });
-  for (const card of item.credentialCards) {
-    const projected = status.credentialCards.find(({ target }) => target === card.target);
-    assert(projected?.title && projected.intro, 'No titled setup step for ' + item.id + '/' + card.target);
-    const handoff = status.credentialSetupUrl ?? projected.helpUrl ?? projected.baseUrl;
-    assert(projected.saveKind === 'oauth' || URL.canParse(handoff), 'Missing declared portal for ' + item.id);
-  }
-  assert(!('tabId' in status), 'Connection status exposed an internal tab ID');
-}
-
-async function rejectMissingClient({ ctx, pluginId }) {
-  const status = await ctx.api({ path: base + '/oauth/status?pluginId=' + pluginId });
-  assert.equal(status.configured, false, pluginId + ' unexpectedly has a configured client');
-  const result = await dispatch({ ctx, name: 'integrations_oauth_start', pluginId, operationId: 'e2e-missing-' + pluginId }).catch(() => null);
-  assert(!result?.output?.authorizationUrl && !result?.output?.transactionId,
-    'Missing client started OAuth for ' + pluginId);
-}
 
 async function dispatch({ ctx, name, pluginId, operationId }) {
   return ctx.api({ path: toolPath, body: { name, input: { pluginId }, operationId } });

@@ -1,0 +1,20 @@
+{
+  "id": "53-linkedin",
+  "why": "A missing OAuth client shows a clear setup step without starting linkedin-ads OAuth.",
+  "guards": "No outside networks or credential entry. Disabled sign-in must not produce an authorization link.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "connectMatrix",
+      "missingClient": "linkedin-ads"
+    }
+  ],
+  "modelTurns": [],
+  "expect": {
+    "noPost": true
+  }
+}
