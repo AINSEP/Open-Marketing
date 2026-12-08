@@ -1,0 +1,55 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { until } from './environment.mjs';
+import { openChat } from './chat.mjs';
+import { showSettings } from './journeys.mjs';
+import { assertTimingBudget, firstPaint } from './startup-timing.mjs';
+
+const ciBudget = 30_000;
+
+export async function startupWitness({ ctx }) {
+  const { page, timing } = ctx.session;
+  try {
+    await timing.milestone({ name: 'first paint', budgetMs: ciBudget,
+      ready: ({ timeout }) => firstPaint({ page, timeout }) });
+    await timing.milestone({ name: 'chat ready', budgetMs: ciBudget, fromNavigation: true,
+      ready: async ({ timeout }) => {
+        await openChat({ page });
+        await page.getByText('Connected', { exact: true }).waitFor({ timeout });
+      } });
+    await timing.milestone({ name: 'settings loaded', budgetMs: ciBudget, ready: () => settingsLoaded({ page }) });
+    await timing.milestone({ name: 'model catalog listed', budgetMs: ciBudget, ready: () => modelsListed({ page }) });
+    await timing.milestone({ name: 'add-ons listed', budgetMs: ciBudget, ready: () => addonsListed({ page }) });
+    await until({ label: 'measured startup requests complete', timeout: ciBudget, check: () => timing.pending() === 0 });
+  } finally {
+    const report = timing.report();
+    await writeFile(join(ctx.destination, 'startup-timing.json'), JSON.stringify(report, null, 2) + '\n');
+    process.stdout.write('Startup slowest 10\n' + report.slowest.map(({ name, ms, budgetMs }) =>
+      '  ' + ms + 'ms / ' + budgetMs + 'ms  ' + name).join('\n') + '\n');
+    assertTimingBudget({ report });
+  }
+}
+
+async function settingsLoaded({ page }) {
+  const settings = await showSettings({ page });
+  await settings.getByRole('radio', { name: 'Auto', exact: true }).waitFor();
+  await settings.getByRole('button', { name: 'API keys', exact: true }).waitFor();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+}
+
+async function modelsListed({ page }) {
+  const runtime = page.getByRole('button', { name: 'Choose AI runtime', exact: true });
+  await runtime.click();
+  await page.getByRole('radio', { name: /^Codex CLI/ }).waitFor();
+  await runtime.click();
+  const model = page.getByRole('button', { name: 'Choose model', exact: true });
+  await model.click();
+  await page.getByRole('radio', { name: /gpt-6\.2-sol/i }).waitFor();
+  await model.click();
+}
+
+async function addonsListed({ page }) {
+  await page.getByRole('link', { name: 'Agent Plugins', exact: true }).click();
+  const entries = page.getByRole('region', { name: 'Installed add-ons list', exact: true });
+  await entries.getByRole('switch').first().waitFor();
+}
