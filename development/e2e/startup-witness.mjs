@@ -1,5 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { runtimeMenuOption } from './cli-menu.mjs';
+import { cliSelection } from './cli-runtimes.mjs';
 import { until } from './environment.mjs';
 import { openChat } from './chat.mjs';
 import { showSettings } from './journeys.mjs';
@@ -48,10 +50,10 @@ async function modelsListed({ page }) {
   await runtime.click();
   await page.getByRole('radio', { name: /^Codex CLI/ }).waitFor();
   await runtime.click();
-  const model = page.getByRole('button', { name: 'Choose model', exact: true });
-  await model.click();
-  await page.getByRole('radio', { name: /gpt-6\.2-sol/i }).waitFor();
-  await model.click();
+  const choice = cliSelection({ runtime: 'codex' }).model;
+  const option = await runtimeMenuOption({ page, label: 'Model', choice, timeout: ciBudget });
+  await option.waitFor();
+  await page.getByRole('button', { name: /^Model:/ }).click();
 }
 
 async function addonsListed({ page }) {
