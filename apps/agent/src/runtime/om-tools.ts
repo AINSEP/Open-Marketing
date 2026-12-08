@@ -94,7 +94,7 @@ function targetCall(required: { call: ToolCall }): Outcome<ToolCall> {
  * Pending cards are authoritative server values; an approved result is fed to the active Jini loop.
  * @complexity At most one poll/sec until the run deadline; constant polling storage.
  */
-async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }>; postReview: boolean }): Promise<Extract<ToolResult, { status: 'completed' }> | { status: 'cancelled' | 'interrupted' }> {
+async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }>; postReview: boolean }): Promise<Extract<ToolResult, { status: 'completed' }> | { status: 'cancelled' } | { status: 'interrupted' }> {
     const { state, deps, pending } = required;
     const poll = operationPollSchema.parse({ operationId: pending.operationId, intervalMs: 1000,
         deadlineAt: Math.min(state.request.deadlineAt ?? state.request.grant.expiresAt, state.request.grant.expiresAt) });

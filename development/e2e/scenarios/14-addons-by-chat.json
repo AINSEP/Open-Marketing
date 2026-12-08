@@ -46,6 +46,7 @@
       },
       "value": true
     },
+    { "do": "prompt", "text": "Read the re-enabled Browser Playwright add-on’s in-app browser guidance in this chat.", "reply": "I read the browser add-on’s guidance." },
     { "do": "fill", "target": { "css": "[data-agent-label='Message draft']" }, "value": "Keep my unfinished draft" },
     { "do": "click", "target": { "handle": "addons-toggle-browser-playwright" } },
     { "do": "checked", "target": { "handle": "addons-toggle-browser-playwright" }, "value": false },
@@ -137,6 +138,16 @@
       "text": [
         "I have finished the browser configuration request."
       ]
+    },
+    {
+      "calls": [{ "name": "execute_tool", "input": {
+        "name": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309", "operationId": "e2e-14-guidance", "input": { "skill": "inapp-browser" }
+      } }]
+    },
+    {
+      "after": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+      "resultIncludes": ["Tabs:", "Where it runs"],
+      "text": ["I read the browser add-on’s guidance."]
     }
   ],
   "expect": {
@@ -187,11 +198,12 @@
       }
     ],
     "db": [
+      { "sql": "SELECT COUNT(DISTINCT conversation_id) AS chats FROM om_assistant_runs", "rows": [{ "chats": 1 }] },
       {
         "sql": "SELECT json_extract(summary,'$.enabled') AS enabled FROM addon_package WHERE kind='agent-plugin' AND addon_id='browser-playwright'",
         "rows": [
           {
-            "enabled": 1
+            "enabled": 0
           }
         ]
       },
