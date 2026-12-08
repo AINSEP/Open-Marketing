@@ -13,6 +13,7 @@ import { infra, logTail, loopback, paths, root, scratch } from './environment.mj
 import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
 import { fixtureTls } from './fake-services/tls.mjs';
 import { fixtureValues, startSites } from './fake-services/sites.mjs';
+import { writeToolEvidence } from './tool-coverage/om-evidence.mjs';
 import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
 import { openWeb, restrictPages } from './web.mjs';
 import { verifyCoverageList } from './coverage.mjs';
@@ -242,7 +243,9 @@ async function attempt({ pair, options, config, plugins, destination }) {
     try { await ctx.session?.close(); }
     catch (error) { failure ??= infra({ message: 'Owned browser or desktop did not close cleanly', cause: error }); }
     await keepServerLog({ isolated, config, destination });
-    return await inspect({ ctx, pair, options, config, destination, failure });
+    const result = await inspect({ ctx, pair, options, destination, config, failure });
+    await writeToolEvidence({ ctx, result });
+    return result;
   } finally {
     try { await sites?.close(); } finally { await isolated.remove(); }
   }
