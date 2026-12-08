@@ -811,7 +811,7 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  * @complexity O(1) construction; start/dispose remain owned by bootResources.
  */
 function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth; changed(input: { context: CallContext }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
+    observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
     const federation = required.io.addonFederation

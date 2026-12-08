@@ -98,7 +98,7 @@ export function nativeAttemptEvidence() {
 
 /** Later token snapshots can omit cost. Preserve only evidence from the same attempt/session. */
 function mergeNativeUsage({ previous, next }: { previous?: NativeUsage; next: NativeUsage }): NativeUsage {
- if (!previous || (next.costSessionId && previous.costSessionId !== next.costSessionId)) return next;
+ if (!previous || (next.costSessionId && previous.costSessionId && previous.costSessionId !== next.costSessionId)) return next;
  const cost = next.costUsd !== undefined || next.cumulativeCostUsd !== undefined ? next : previous;
  return { ...next, usage: next.usage ?? previous.usage,
   costSessionId: cost.costSessionId, costUsd: cost.costUsd, cumulativeCostUsd: cost.cumulativeCostUsd };

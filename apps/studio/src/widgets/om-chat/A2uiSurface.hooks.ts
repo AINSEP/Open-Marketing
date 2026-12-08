@@ -138,7 +138,7 @@ type ChartReceipt = { renderer: string };
 /** Jini hides its table only after the active provider is ready. Read charts in surface order. */
 function readChartReceipts({ root, settled }: { root: HTMLElement | null; settled: boolean }): ChartReceipt[] | undefined {
     const charts: ChartReceipt[] = [];
-    for (const host of root?.querySelectorAll('.jini-chart-host') ?? []) {
+    for (const host of Array.from(root?.querySelectorAll('.jini-chart-host') ?? [])) {
         const fallback = host.querySelector<HTMLElement>('[data-chart-fallback]');
         const id = host.querySelector<HTMLElement>('[data-om-chart-provider]')?.dataset.omChartProvider;
         if (!fallback) return;

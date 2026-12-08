@@ -34,10 +34,14 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     checkPendingIdentity({ result: parsed.value, operationId: target.value.operationId });
     const completed = parsed.value.status === 'pending'
         ? await awaitOperation({ ...required, pending: parsed.value, postReview: target.value.name === postGuardName }) : parsed.value;
-    if (completed.status === 'interrupted') return { isError: true, content: postReviewInterrupted };
-    if (completed.status === 'cancelled') return target.value.name === postGuardName ? { content: JSON.stringify({ status: 'declined' }) }
-        : { isError: true, content: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' };
+    if (completed.status !== 'completed') return notApproved({ status: completed.status, name: target.value.name });
     return deliverResult({ ...required, target: target.value, completed, direct: parsed.value.status === 'completed' });
+}
+
+function notApproved({ status, name }: { status: 'interrupted' | 'cancelled'; name: string }): ProviderToolResult {
+    if (status === 'interrupted') return { isError: true, content: postReviewInterrupted };
+    if (name === postGuardName) return { content: JSON.stringify({ status: 'declined' }) };
+    return { isError: true, content: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' };
 }
 
 const guidanceSourceSchema = z.object({

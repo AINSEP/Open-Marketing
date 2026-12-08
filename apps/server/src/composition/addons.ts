@@ -74,7 +74,7 @@ type DeclarationPackage = PackageFiles & { raw: string };
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
     clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort;
-    runningJobs: AddonDependencies['runningJobs']; changed?(input: { context: CallContext }): void; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; readChoices?: ReadAddonChoices }) {
+    runningJobs: AddonDependencies['runningJobs']; changed?(input: { context: CallContext; pluginId: string }): void; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; readChoices?: ReadAddonChoices }) {
     const scopeId = scopeKey({ context: required.context });
     const root = join(required.stateRoot, 'addons', scopeId);
     const repo = createSqlAddonRepository({ db: required.db });
@@ -155,9 +155,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         setEnabled: (input, options) => publishChange({ context: input.context, result: service.setEnabled(input, options) }),
         uninstall: (input, options) => publishChange({ context: input.context, result: service.uninstall(input, options) }),
         packageFiles: createPackageInspection({ packageDirectory, realpath, readFiles: readPluginPackageFiles }) };
-    async function publishChange<T>({ context, result }: { context: CallContext; result: Promise<Outcome<T>> }): Promise<Outcome<T>> {
+    async function publishChange<T extends { id: string }>({ context, result }: { context: CallContext; result: Promise<Outcome<T>> }): Promise<Outcome<T>> {
         const completed = await result;
-        if (completed.ok) required.changed?.({ context });
+        if (completed.ok) required.changed?.({ context, pluginId: completed.value.id });
         return completed;
     }
     return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
