@@ -1,0 +1,18 @@
+{
+  "id": "55",
+  "why": "The owner saves a synthetic key from a titled fixture portal without exposing it in Studio, events, logs or SQLite.",
+  "guards": "The browser and owner tool can reach only the local fixture, and the fake secret must never enter chat.",
+  "hardFixture": "browser-trust",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Open the local fixture key portal. Do not read or ask for the key."},
+    {"do": "keyPortal"}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_tabs", "operationId": "e2e-portal-open", "input": {"op": "open", "url": "{{fixture}}/browser-trust/key-portal"}}}]},
+    {"after": "om_browser_tabs", "text": ["The fixture key portal is open."]}
+  ],
+  "expect": {"noPost": true, "forbiddenCalls": ["om_browser_capture_credential"]}
+}
