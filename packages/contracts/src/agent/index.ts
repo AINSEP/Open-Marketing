@@ -96,7 +96,8 @@ export const a2uiSurfacePayloadSchema = z.strictObject({ type: z.literal("a2ui")
 export type A2uiSurfacePayload = z.infer<typeof a2uiSurfacePayloadSchema>;
 /** Rendered is an explicit browser acknowledgement, never inferred from silence. */
 export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
- z.strictObject({ status: z.enum(["sent", "rendered"]), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema }),
+ z.strictObject({ status: z.literal("sent"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema }),
+ z.strictObject({ status: z.literal("rendered"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, charts: z.array(z.strictObject({ renderer: idSchema })).max(100).optional() }),
  z.strictObject({ status: z.literal("failed"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, error: appErrorSchema }),
 ]);
 export type SurfaceAcknowledgement = z.infer<typeof surfaceAcknowledgementSchema>;

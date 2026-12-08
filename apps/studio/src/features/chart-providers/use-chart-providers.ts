@@ -14,13 +14,12 @@ import type { StudioChartHost } from './browser.js';
  * @complexity O(providers), <=100 per snapshot; late responses never replace current state.
  */
 export function useStudioChartProviders(required: { host: StudioChartHost; revision: string | number }): {
-    providers: ChartProviderRegistry; error: AppError | null;
+    providers: ChartProviderRegistry; error: AppError | null; loading: boolean;
 } {
-    const [snapshot, setSnapshot] = useState<{ providers: ChartProviderRegistry; error: AppError | null }>(
+    const [snapshot, setSnapshot] = useState<{ providers: ChartProviderRegistry; error: AppError | null; revision?: string | number }>(
         () => ({ providers: createChartProviderRegistry({ providers: [] }), error: null }));
     useEffect(() => {
         const controller = required.host.runtime.abort();
-        setSnapshot({ providers: createChartProviderRegistry({ providers: [] }), error: null });
         const load = async () => {
             const inventory = await required.host.readInventory({ signal: controller.signal });
             if (controller.signal.aborted) return;
@@ -30,15 +29,15 @@ export function useStudioChartProviders(required: { host: StudioChartHost; revis
                 dependencies: { signal: controller.signal, loadStylesheet: required.host.loadStylesheet } });
             else result = inventory;
             if (controller.signal.aborted) return;
-            setSnapshot(result.ok ? { providers: result.value, error: null }
-                : { providers: createChartProviderRegistry({ providers: [] }), error: result.error });
+            setSnapshot(result.ok ? { providers: result.value, error: null, revision: required.revision }
+                : { providers: createChartProviderRegistry({ providers: [] }), error: result.error, revision: required.revision });
         };
         void load().catch(() => {
             if (controller.signal.aborted) return;
             setSnapshot({ providers: createChartProviderRegistry({ providers: [] }),
-                error: { code: 'unavailable', message: 'Chart providers unavailable', retryable: false } });
+                revision: required.revision, error: { code: 'unavailable', message: 'Chart providers unavailable', retryable: false } });
         });
         return () => controller.abort();
     }, [required.host, required.revision]);
-    return snapshot;
+    return { ...snapshot, loading: snapshot.revision !== required.revision };
 }

@@ -28,6 +28,7 @@ export interface A2uiSurfaceProps {
     streaming: boolean; succeeded: boolean;
     /** Chat owns one provider snapshot shared by all mounted surfaces. */
     providers?: ChartProviderRegistry;
+    chartsLoading?: boolean;
     onPendingApproval?(required: { runId: string; card: ConfirmationCard }): void;
 }
 
@@ -93,15 +94,16 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
     const acknowledgedInvocation = useRef<string | null>(null);
     const cardKey = useMemo(() => ++revision.current, [registry]);
     const surface = required.props.surface;
+    const chartsLoading = required.props.chartsLoading;
     useEffect(() => {
-        if (acknowledgedInvocation.current === surface.invocationId) return;
+        if (chartsLoading || acknowledgedInvocation.current === surface.invocationId) return;
         const controller = required.props.runtime.abort();
-        const report = async ({ status }: { status: SurfaceAcknowledgement['status'] }) => {
+        const report = async ({ status, charts }: { status: SurfaceAcknowledgement['status']; charts?: ChartReceipt[] }) => {
             if (!required.props.api.acknowledgeSurface || controller.signal.aborted) return;
             const identity = { surfaceId: surface.surfaceId, invocationId: surface.invocationId, runId: surface.runId, frontendSessionId: surface.frontendSessionId };
             const result: SurfaceAcknowledgement = status === 'failed'
                 ? { ...identity, status, error: { code: 'invalid_input', message: 'Browser renderer refused or did not mount the surface', retryable: false } }
-                : { ...identity, status };
+                : status === 'rendered' ? { ...identity, status, charts } : { ...identity, status };
             const acknowledged = await required.props.api.acknowledgeSurface({ result });
             if (acknowledged.ok && status !== 'sent') acknowledgedInvocation.current = surface.invocationId;
             if (!acknowledged.ok && !controller.signal.aborted) setNotice('Browser acknowledgement could not reach the server.');
@@ -112,17 +114,37 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
             const deadline = required.props.runtime.clock.now({}) + 5000;
             while (!controller.signal.aborted && required.props.runtime.clock.now({}) < deadline) {
                 const status = surfaceRenderStatus({ root: root.current, surfaceId: surface.surfaceId });
-                if (status !== 'waiting') { await report({ status }); return; }
+                const charts = readChartReceipts({ root: root.current, settled: !required.providers?.list().length });
+                if (status === 'failed' || (status === 'rendered' && charts)) { await report({ status, charts }); return; }
                 await required.props.runtime.timers.wait({ delayMs: 50, signal: controller.signal });
             }
-            if (!controller.signal.aborted) await report({ status: 'failed' });
+            if (controller.signal.aborted) return;
+            const status = surfaceRenderStatus({ root: root.current, surfaceId: surface.surfaceId });
+            const charts = readChartReceipts({ root: root.current, settled: true });
+            await report({ status: status === 'rendered' && charts ? 'rendered' : 'failed', charts });
         };
         void observe().catch(() => { if (!controller.signal.aborted) setNotice('Surface observation interrupted.'); });
         return () => controller.abort();
-    }, [surface, required.props.api, required.props.runtime, registry]);
+    }, [surface, required.props.api, required.props.runtime, required.providers, registry, chartsLoading]);
     const onAgentAction = useMemo<NonNullable<A2uiSurfaceCardProps['onAgentAction']>>(() => (runId, message) =>
         dispatchSurfaceAction({ props: required.props, runId, message, t }), [required.props.api, required.props.runtime, required.props.streaming, required.props.succeeded, required.props.onPendingApproval, surface, t]);
     const sourceClock = required.props.runtime.clock;
     const clock = useMemo(() => ({ nowMs: () => sourceClock.now({}) }), [sourceClock]);
     return { root, registry, onAgentAction, notice, cardKey, clock };
+}
+
+type ChartReceipt = { renderer: string };
+
+/** Jini hides its table only after the active provider is ready. Read charts in surface order. */
+function readChartReceipts({ root, settled }: { root: HTMLElement | null; settled: boolean }): ChartReceipt[] | undefined {
+    const charts: ChartReceipt[] = [];
+    for (const host of root?.querySelectorAll('.jini-chart-host') ?? []) {
+        const fallback = host.querySelector<HTMLElement>('[data-chart-fallback]');
+        const id = host.querySelector<HTMLElement>('[data-om-chart-provider]')?.dataset.omChartProvider;
+        if (!fallback) return;
+        if (fallback.hidden && id) charts.push({ renderer: id });
+        else if (!fallback.hidden && (settled || fallback.querySelector('[data-chart-failure]'))) charts.push({ renderer: 'table fallback' });
+        else return;
+    }
+    return charts;
 }

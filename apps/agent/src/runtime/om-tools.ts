@@ -33,7 +33,8 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     if (!parsed.ok) throw new Error('Model tool result unavailable');
     checkPendingIdentity({ result: parsed.value, operationId: target.value.operationId });
     const completed = parsed.value.status === 'pending'
-        ? await awaitOperation({ ...required, pending: parsed.value }) : parsed.value;
+        ? await awaitOperation({ ...required, pending: parsed.value, postReview: target.value.name === postGuardName }) : parsed.value;
+    if (completed.status === 'interrupted') return { isError: true, content: postReviewInterrupted };
     if (completed.status === 'cancelled') return target.value.name === postGuardName ? { content: JSON.stringify({ status: 'declined' }) }
         : { isError: true, content: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' };
     return deliverResult({ ...required, target: target.value, completed, direct: parsed.value.status === 'completed' });
@@ -93,7 +94,7 @@ function targetCall(required: { call: ToolCall }): Outcome<ToolCall> {
  * Pending cards are authoritative server values; an approved result is fed to the active Jini loop.
  * @complexity At most one poll/sec until the run deadline; constant polling storage.
  */
-async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }> }): Promise<Extract<ToolResult, { status: 'completed' }> | { status: 'cancelled' }> {
+async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }>; postReview: boolean }): Promise<Extract<ToolResult, { status: 'completed' }> | { status: 'cancelled' | 'interrupted' }> {
     const { state, deps, pending } = required;
     const poll = operationPollSchema.parse({ operationId: pending.operationId, intervalMs: 1000,
         deadlineAt: Math.min(state.request.deadlineAt ?? state.request.grant.expiresAt, state.request.grant.expiresAt) });
@@ -112,11 +113,19 @@ async function awaitOperation(required: ToolExecution & { pending: Extract<ToolR
             case 'failed': case 'unknown':
                 publishToolFailure({ emit: required.emit, operationId: poll.operationId, status: operation.status, code: operation.error.code });
                 throw new Error(operation.error.message);
-            case 'interrupted': throw new Error('Approval operation interrupted');
+            case 'interrupted': return interruptedApproval(required);
         }
     }
     throw new Error('Approval wait interrupted');
 }
+const postReviewInterrupted = 'The approval was interrupted. Nothing was posted. Ask to try again for a new approval card.';
+
+function interruptedApproval(required: ToolExecution & { postReview: boolean }): { status: 'interrupted' } {
+    if (!required.postReview) throw new Error('Approval operation interrupted');
+    required.emit({ kind: 'delta', payload: { text: '\n\n' + postReviewInterrupted } });
+    return { status: 'interrupted' };
+}
+
 function pollActive(required: ToolExecution & { deadlineAt: number }): boolean {
     return required.isActive({}) && required.deps.clock.now({}) < required.deadlineAt;
 }

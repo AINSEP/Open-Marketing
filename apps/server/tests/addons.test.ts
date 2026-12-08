@@ -336,9 +336,7 @@ it('enables legacy seeded charts while honoring their recorded owner disables', 
     const f = await fixture({});
     const pluginId = 'charts-chartjs';
     const argumentsDigest = value({ result: digestArguments({ arguments: { operation: 'disable.requested', pluginId } }) });
-    const restarted = bindServerAddons({ ...f.dependencies, choiceAudit: { async list() {
-        return { ok: true, value: { items: [{ kind: 'intent' as const, operationId: 'owner-choice', argumentsDigest, references: [pluginId] }], cursor: null } };
-    } } });
+    const restarted = bindServerAddons({ ...f.dependencies, async readChoices() { return [argumentsDigest]; } });
     try {
         const paths = ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE'];
         for (const id of ['charts-recharts', pluginId]) {
@@ -387,10 +385,7 @@ it.each([false, true])('upgrades the old false default and honors a recorded dis
         activations.plugins[pluginId].updatedBy = context.scope.ownerId;
         await fs.writeFile(path, JSON.stringify(activations));
         const argumentsDigest = value({ result: digestArguments({ arguments: { operation: 'disable.requested', pluginId } }) });
-        const restarted = bindServerAddons({ ...f.dependencies, choiceAudit: { async list() {
-            const items = explicitlyDisabled ? [{ kind: 'intent' as const, operationId: 'owner-choice', argumentsDigest, references: [pluginId] }] : [];
-            return { ok: true, value: { items, cursor: null } };
-        } } });
+        const restarted = bindServerAddons({ ...f.dependencies, async readChoices() { return explicitlyDisabled ? [argumentsDigest] : []; } });
         Object.assign(manifest.extensions[metadata], { enabled: true, admitted: true });
         declarations.admitted = true;
         await write();

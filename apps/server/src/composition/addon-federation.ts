@@ -27,7 +27,7 @@ type Dependencies = { context: CallContext; effects: AddonFederationEffects; int
   pluginState?(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
   jobs?: Pick<ReturnType<typeof bindAgentPluginJobs>, 'dispatch' | 'checkpoint' | 'history'> };
 type VerifyOAuth = (required: Parameters<Integrations['access']>[0], optional?: CallOptions) => Promise<Outcome<void>>;
-type Sessions = ExternalMcpSessions & { transport: McpTransportPort; verifyOAuth: VerifyOAuth;
+type Sessions = ExternalMcpSessions & { invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
   definitions(required: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> };
 
 /** Own <=100 scoped bindings and dispose active sessions on disable, reload and uninstall.
@@ -51,6 +51,14 @@ export function bindAddonFederationSessions(required: Dependencies): Sessions {
   };
   const sessions: Sessions = {
     close,
+    invalidateCatalog({ pluginId }) {
+      for (const binding of bindings.values()) {
+        if (binding.connection.pluginId !== pluginId) continue;
+        binding.catalog = undefined;
+        binding.retryAfter = undefined;
+        binding.failures = 0;
+      }
+    },
     definitions: input => federationDefinitions({ dependencies: required, context: input.context, bindings }),
     verifyOAuth: (input, options) => verifyPluginOAuth({ ...input, dependencies: required, bindings }, options),
     async reload(input) {
@@ -140,6 +148,9 @@ async function probeOAuthBinding(required: DiscoveryInput & { signal: AbortSigna
     .then(tools => discoveredDefinitions({ ...required, tools })).catch(() => []);
   if (authRefused) return { ok: false, error: { code: 'unauthenticated', message: 'MCP authorization refused', retryable: false } };
   if (!ready.some(tool => !tool.unavailableReason)) return { ok: false, error: { code: 'unavailable', message: 'MCP tools could not be verified', retryable: true } };
+  required.binding.catalog = Promise.resolve(ready);
+  required.binding.retryAfter = undefined;
+  required.binding.failures = 0;
   return { ok: true, value: undefined };
 }
 

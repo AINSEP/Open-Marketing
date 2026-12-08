@@ -20,6 +20,7 @@ const responseSchema = z.discriminatedUnion('ok', [
 /** One instance per server boot; session tokens never enter URLs, run events/history or telemetry. */
 export interface FrontendSessions {
     readonly frontend: UiFrontendPort;
+    addonsChanged(required: { context: CallContext }): void;
     surface(required: { context: CallContext; emission: SurfaceEmission }): Promise<void>;
     handle(required: { request: HttpRequest; context: CallContext }): Promise<HttpResponse>;
     bindRun(required: { context: CallContext; runId: string; expiresAt: number } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken' | 'watch'>): Outcome<void>;
@@ -192,6 +193,12 @@ export function createFrontendSessions(required: {
         },
     };
     return { frontend,
+        addonsChanged({ context }) {
+            for (const session of sessions.values()) {
+                if (sameOwner({ left: session.context, right: context }))
+                    enqueue({ session, value: { type: 'addons-changed', frontendSessionId: session.id } });
+            }
+        },
         async watch(input) {
             const binding = bindings.get(input.message.runId);
             if (!binding?.watch || !binding.session.capabilities.has(watchCapability)) return { ok: true, value: 'background' };

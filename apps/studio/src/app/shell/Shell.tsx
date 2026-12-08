@@ -51,7 +51,7 @@ export function Shell(props: ShellProps) {
         <WorkspacePage shell={shell} host={props} />
       </div>
     </main>
-    <OMChatPane toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
+    <OMChatPane toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} addonRevision={props.addonRevision} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
     <dialog {...review.dialog.props}>
       {review.card && <ApprovalCard key={review.card.cardId} titleId={review.dialog.titleId} card={review.card} api={props.api} runtime={props.runtime} sample={false} />}
       {review.browser && <BrowserStopButton stop={review.stop} disabled={review.stopping} />}
@@ -75,7 +75,7 @@ function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; ho
 
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
-  if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} reconnectVersion={host.reconnectVersion} />;
+  if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
   if (shell.marketplaceTarget || shell.plannedTarget || ['measure', 'settings', 'activity', 'appearance', 'browser', 'playground'].includes(shell.target)) return null;
   if (!shell.snapshot || !shell.canvasTarget) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;
   if (shell.canvasTarget === 'workspaces') return <Overview snapshot={shell.snapshot} api={host.api} runtime={host.runtime} storage={host.appearance?.storage}

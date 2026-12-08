@@ -22,7 +22,6 @@ import type { DefinedPlugin } from '@jini-ai/core/contracts/plugin-sdk';
 import { sitePluginRoot, snapshotPluginModuleGraph, snapshotSitePluginPackage } from '@jini-ai/plugins/host/node';
 import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import type { CredentialSqlPort } from '@open-marketing/credentials';
-import type { AuditService } from '@open-marketing/audit';
 import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, capabilityEnvelopeSchema, digestSchema, idSchema } from '@open-marketing/contracts';
 import { createSqlAddonRepository } from '../addons.js';
 import { withConversionSettings } from '../integrations.js';
@@ -42,7 +41,7 @@ import { memoizePluginStates, type AgentPluginDiscovery } from '../agent-plugin-
 import { credentialIcon, parseCredentialCardManifest } from '../integration-credential-cards.js';
 import type { CredentialCardReader } from '../integration-credential-cards.js';
 import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.js';
-import { addonOperatorPrefix, legacyDisabledAddons } from './bundled-addon-choices.js';
+import { addonOperatorPrefix, legacyDisabledAddons, type ReadAddonChoices } from './bundled-addon-choices.js';
 
 /** Native effects are created ONLY here; tests inject temporary roots/readers/clock/ids.
  * YAML and executable module loading are supplied by composition; no new dependency is installed.
@@ -75,7 +74,7 @@ type DeclarationPackage = PackageFiles & { raw: string };
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
     clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort;
-    runningJobs: AddonDependencies['runningJobs']; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; choiceAudit?: Pick<AuditService, 'list'> }) {
+    runningJobs: AddonDependencies['runningJobs']; changed?(input: { context: CallContext }): void; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; readChoices?: ReadAddonChoices }) {
     const scopeId = scopeKey({ context: required.context });
     const root = join(required.stateRoot, 'addons', scopeId);
     const repo = createSqlAddonRepository({ db: required.db });
@@ -151,7 +150,16 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const service = createPluginService({ repo: scopedRepo, packages, ids: { next: () => required.effects.ids.newId() }, observer: required.observer, audit: required.audit, runningJobs: required.runningJobs,
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
     const builtInCharts = new Set<string>();
-    const addons: InspectableAddons = { ...service, list: listWithOrigin, packageFiles: createPackageInspection({ packageDirectory, realpath, readFiles: readPluginPackageFiles }) };
+    const addons: InspectableAddons = { ...service, list: listWithOrigin,
+        install: (input, options) => publishChange({ context: input.context, result: service.install(input, options) }),
+        setEnabled: (input, options) => publishChange({ context: input.context, result: service.setEnabled(input, options) }),
+        uninstall: (input, options) => publishChange({ context: input.context, result: service.uninstall(input, options) }),
+        packageFiles: createPackageInspection({ packageDirectory, realpath, readFiles: readPluginPackageFiles }) };
+    async function publishChange<T>({ context, result }: { context: CallContext; result: Promise<Outcome<T>> }): Promise<Outcome<T>> {
+        const completed = await result;
+        if (completed.ok) required.changed?.({ context });
+        return completed;
+    }
     return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
         /** Optional installed OAuth metadata, including disabled packages; bounded to 16 KiB. */
         readOAuthMetadata: (input: { context: CallContext; pluginId: string }): Promise<Outcome<string | null>> => addonBoundary({ ...input, dependencies: required, operation: 'addons.oauth-metadata', run: async () => {
@@ -295,13 +303,13 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     async function seedCharts(): Promise<void> {
-        const { context, effects, projectRoot, choiceAudit } = required;
+        const { context, effects, projectRoot, readChoices } = required;
         const chartIds = (await bundledSourceEntries({ effects, path: join(projectRoot, 'content', 'plugins') }))
             .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
         if (!chartIds.length) return;
         const installed = new Map((await repo.list({ context })).filter(row => row.kind === 'plugin').map(row => [row.id, row]));
         const disabledIds = chartIds.filter(id => installed.get(id)?.enabled === false);
-        const ownerDisabled = await legacyDisabledAddons({ context, pluginIds: disabledIds, audit: choiceAudit });
+        const ownerDisabled = await legacyDisabledAddons({ context, pluginIds: disabledIds, readChoices });
         for (const id of chartIds) {
             builtInCharts.add(id);
             const previous = installed.get(id);
@@ -707,7 +715,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return bundled.enabled && record?.enabled === false && !record.updatedBy.startsWith(addonOperatorPrefix)
                 && !record.updatedBy.startsWith('system:') ? [pluginId] : [];
         });
-        const legacyDisabled = await legacyDisabledAddons({ context, pluginIds: legacy, audit: required.choiceAudit }) ?? new Set<string>();
+        const legacyDisabled = await legacyDisabledAddons({ context, pluginIds: legacy, readChoices: required.readChoices }) ?? new Set<string>();
         for (const plugin of installed) await restoreBundledSummary({ plugin, bundled: input.bundled.get(plugin.pluginId),
             record: activation.plugins[plugin.pluginId], catalog, legacyDisabled });
         for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }) });

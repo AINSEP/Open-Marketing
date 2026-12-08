@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
-import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, REPLY_LENGTH_OPTIONS, type ReplyLength } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
+import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, readAssistantRuntimePreferences, REPLY_LENGTH_KEY, type ReplyLength } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import type { AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import type { ChatPaneProps, ChatPaneRunContextInput } from '@jini-ai/chat/react/chat-pane';
 import type { ChatDisplayStorage } from '../../shared/ui/chat-display.js';
@@ -12,7 +12,7 @@ export function useDockReplyPreferences({ storage }: { storage?: ChatDisplayStor
   const [replyLength, setReplyLength] = useState(() => orFallbackSync({
     work: () => {
       const saved = storage?.getItem(replyLengthKey);
-      return REPLY_LENGTH_OPTIONS.find(option => option.value === saved)?.value ?? DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.replyLength;
+      return readAssistantRuntimePreferences({ values: new Map([[REPLY_LENGTH_KEY, saved]]) }).replyLength;
     },
     fallback: DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.replyLength, step: 'Read chat reply length',
   }));

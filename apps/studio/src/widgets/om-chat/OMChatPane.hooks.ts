@@ -26,7 +26,7 @@ import { useOMChatHistory } from './dock-history.hooks.js';
 import { savedMessages, useDockRegistry, type StudioChatBinding } from './dock-transcript.hooks.js';
 
 export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
-export interface OMChatPaneProps { readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null }
+export interface OMChatPaneProps { readonly addonRevision?: number; readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null }
 
 export interface OMChatPaneModel {
   readonly mountPane: boolean;
@@ -60,7 +60,7 @@ const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.xlsx', '.txt', '.md',
  * Effects use the existing owner API and cancel stale reads on unmount.
  * @complexity O(messages + add-ons), bounded by the session and one <=100 add-on page.
  */
-export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartProviderRegistry }): OMChatPaneModel {
+export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartProviderRegistry; chartsLoading?: boolean }): OMChatPaneModel {
   const t = useT();
   const currentText = useRef(t);
   useLayoutEffect(() => { currentText.current = t; }, [t]);
@@ -264,7 +264,7 @@ function validateAttachmentFiles(required: { files: File[]; t: I18nContextValue[
 /** Share the existing chart host, including its table fallback, across every surface. */
 export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNullable<OMChatPaneProps['charts']> }): OMChatPaneModel {
   const snapshot = useStudioChartProviders(required.charts);
-  return useOMChatPane({ ...required, providers: snapshot.providers });
+  return useOMChatPane({ ...required, providers: snapshot.providers, chartsLoading: snapshot.loading });
 }
 
 /** The toggle in the top bar stays in normal flow, so it has no saved position and no drag. */

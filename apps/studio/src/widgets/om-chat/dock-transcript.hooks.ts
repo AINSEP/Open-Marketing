@@ -1,7 +1,7 @@
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
 import { type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, useT as useChatT, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
-import { useT } from '@jini-ai/ui';
+import { useI18n, useT } from '@jini-ai/ui';
 import { AgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard';
 import { hasAgentFailureNotice, useAgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard.hooks';
 import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/shell/components/AssistantDock/agent-failure';
@@ -68,6 +68,7 @@ interface TranscriptHost {
   sample: boolean;
   session: ChatSession;
   watch?: WatchMode;
+  chartsLoading?: boolean;
 }
 
 /** Renderers are scoped to one dock and unregister on teardown and provider changes. */
@@ -76,8 +77,8 @@ export function useDockRegistry(required: TranscriptHost & { providers?: ChartPr
     const owned = createExtEventRendererRegistry({});
     registerRenderers({ registry: owned, host: required, providers: required.providers });
     return owned;
-  }, [required.api, required.runtime, required.sample, required.session, required.providers]);
-  useLayoutEffect(() => registerRenderers({ registry, host: required, providers: required.providers }), [registry, required.api, required.runtime, required.sample, required.session, required.providers]);
+  }, [required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading]);
+  useLayoutEffect(() => registerRenderers({ registry, host: required, providers: required.providers }), [registry, required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading]);
   return registry;
 }
 
@@ -122,7 +123,7 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHo
   const state = usePortSnapshot(required.host.session);
   const id = slotIdentity({ data: required.render.events.at(-1) });
   const surface = state.surfaces.find(item => a2uiSlotId(item) === id);
-  return surface ? createElement(A2uiSurface, { surface, api: required.host.api, runtime: required.host.runtime, providers: required.providers,
+  return surface ? createElement(A2uiSurface, { surface, api: required.host.api, runtime: required.host.runtime, providers: required.providers, chartsLoading: required.host.chartsLoading,
     streaming: required.render.runStreaming, succeeded: required.render.runSucceeded, onPendingApproval: required.host.session.addSurfaceApproval }) : null;
 }
 
@@ -137,6 +138,7 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
   }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
     required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement(UsageEvidence, { data: render.events.at(-1) }) }),
+    required.registry.register({ name: 'om.usage-tokens', renderer: render => createElement(TokenEvidence, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),
     required.registry.register({ name: a2uiSlotName, renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];
   return () => { dispose.forEach(unregister => unregister()); };
@@ -159,4 +161,11 @@ function UsageEvidence(required: { data: unknown }) {
   const parsed = assistantUsageSchema.pick({ costBasis: true, complete: true, totalCostUsdMicros: true }).safeParse(required.data);
   const keys = usageEvidenceKeys({ data: parsed.success ? parsed.data : undefined });
   return keys ? createElement('small', { className: 'om-usage-evidence' }, [keys.text && t(keys.text), keys.partial && t('Partial total')].filter(Boolean).join(' · ')) : null;
+}
+
+function TokenEvidence({ data }: { data: unknown }) {
+  const { locale, t } = useI18n();
+  const count = (data as { count?: unknown } | null)?.count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return null;
+  return createElement('small', { className: 'om-usage-evidence' }, t('{n} tokens', { n: count.toLocaleString(locale) }));
 }

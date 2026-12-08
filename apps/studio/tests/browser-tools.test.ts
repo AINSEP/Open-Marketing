@@ -120,7 +120,7 @@ it('renders neutral charts as a table without a chart plugin', async () => {
     expect(screen.getByText('Alpha')).toBeTruthy(); expect(screen.getByText('7')).toBeTruthy();
     f.host.advance({ ms: 50 });
     await waitFor(() => expect(f.acknowledgements).toContainEqual(expect.objectContaining({
-        status: 'rendered', charts: [{ componentId: 'root', renderer: 'table fallback' }],
+        status: 'rendered', charts: [{ renderer: 'table fallback' }],
     })));
 });
 it('does not acknowledge renderer refusals as rendered', async () => {

@@ -47,7 +47,7 @@ async function loadProvider(required: ProviderInput): Promise<ChartProvider<HTML
         assertActive({ signal });
         const provider = await loadChartProvider({ url: required.descriptor.javascript }, { importModule: required.importModule });
         assertActive({ signal });
-        return revocableProvider({ provider, signal });
+        return revocableProvider({ provider, signal, id: required.descriptor.id });
     } catch {
         signal.removeEventListener('abort', cleanup);
         cleanup();
@@ -58,9 +58,10 @@ async function loadProvider(required: ProviderInput): Promise<ChartProvider<HTML
 /** Foreign mount/update/destroy ABI is wrapped once. Revocation reports through Jini's onError
  * so mounted charts reveal the table immediately; a disabled snapshot cannot mount again.
  */
-function revocableProvider(required: { provider: ChartProvider<HTMLElement>; signal: AbortSignal }): ChartProvider<HTMLElement> {
+function revocableProvider(required: { provider: ChartProvider<HTMLElement>; signal: AbortSignal; id: string }): ChartProvider<HTMLElement> {
     return { mount(input, options) {
         assertActive(required);
+        input.element.dataset.omChartProvider = required.id;
         const instance = required.provider.mount(input, options);
         let destroyed = false;
         const destroy = () => {

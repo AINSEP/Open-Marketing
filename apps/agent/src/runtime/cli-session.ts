@@ -87,8 +87,20 @@ export function nativeAttemptEvidence() {
   observeTool() { activity = true; },
   observeText(required: { text: string }) { activity ||= required.text.length > 0; output ||= required.text.trim().length > 0; },
   observeToolResult() { output = true; },
-  observeUsage(required: { payload: unknown }) { snapshot = nativeUsageSchema.safeParse(required.payload).data ?? snapshot; },
+  observeUsage(required: { payload: unknown }) {
+   const next = nativeUsageSchema.safeParse(required.payload).data;
+   if (next) snapshot = mergeNativeUsage({ previous: snapshot, next });
+  },
   observeEnd(required: { payload: unknown }) { sessionRef = z.object({ sessionRef: cliSessionRefSchema }).safeParse(required.payload).data?.sessionRef; },
   read() { return { activity, output, sessionRef, snapshot }; },
  };
+}
+
+/** Later token snapshots can omit cost. Preserve only evidence from the same attempt/session. */
+function mergeNativeUsage({ previous, next }: { previous?: NativeUsage; next: NativeUsage }): NativeUsage {
+ if (!previous || (next.costSessionId && previous.costSessionId !== next.costSessionId)) return next;
+ const cost = next.costUsd !== undefined || next.cumulativeCostUsd !== undefined ? next : previous;
+ return { ...next, usage: next.usage ?? previous.usage,
+  costSessionId: cost.costSessionId, costUsd: cost.costUsd, cumulativeCostUsd: cost.cumulativeCostUsd };
+
 }

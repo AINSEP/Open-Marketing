@@ -1,3 +1,4 @@
+import { readSqlAddonChoices } from './bundled-addon-choices.js';
 import { matchesRoute } from '../inbound/route-match.js';
 import { composeStudioContributions } from './studio-contributions.js';
 import { browserToolDefinitions, isBrowserControl } from '../browser-tools.js';
@@ -344,11 +345,15 @@ export async function bootServer(required: {
             } });
         const campaignDb: CampaignSqlPort = database.workspace;
         const providers: OAuthProviderRegistry = Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
+        const addonsChanged = (input: { context: CallContext; pluginId?: string }) => {
+            if (input.pluginId) resources.addons?.federation?.invalidateCatalog({ pluginId: input.pluginId });
+            resources.frontend?.addonsChanged(input);
+        };
         const syncProvider: SyncAddonOAuth = input => syncOAuthProvider({ ...input, providers, addons: resources.addons, observer: required.observer });
         const integrations = bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
             observer: required.observer, io: required.io, stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY,
             providers,
-            connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }),
+            connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }), connectionChanged: addonsChanged,
             agentPluginState: async input => resources.addons?.agentPluginState(input) ?? null,
             readCredentialCards: async (input, options) => resources.addons?.readCredentialCards(input, options) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
@@ -366,7 +371,7 @@ export async function bootServer(required: {
             confirmations: resources.confirmations, integrations, approver: localApprover({ credentials: credentials.value }),
         };
         const sharePlugins = await required.io.mediaSharePlugins?.({ env: required.env });
-        resources.addons = bindBootAddons({ ...required, oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider });
+        resources.addons = bindBootAddons({ ...required, oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
         services.addons = resources.addons?.addons;
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const visits = createVisitTokens({ key: localKey({ ownerToken: credentials.value.token, domain: 'visits' }), clock: required.clock, ids: required.ids });
@@ -599,6 +604,7 @@ async function failedBoot(required: { resources: BootResources; context?: CallCo
 export function bindServerIntegrations(required: {
     db: CampaignSqlPort; clock: ClockPort; ids: IdPort; observer: ObserverPort; io: ServerBootIo; stateRoot: string; masterHex?: string;
     connected?: IntegrationDependencies['connected'];
+    connectionChanged?: IntegrationDependencies['connectionChanged'];
     providers?: ReadonlyMap<string, IntegrationOAuthProvider> & Partial<Pick<OAuthProviderRegistry, 'generation' | 'syncing'>>; redirectUri?: () => string | null;
     agentPluginState?: NonNullable<ReturnType<typeof bindBootAddons>>['agentPluginState'];
     readCredentialCards?: IntegrationDependencies['readCredentialCards']; readCredentialAsset?: IntegrationDependencies['readCredentialAsset'];
@@ -642,7 +648,7 @@ export function bindServerIntegrations(required: {
             },
             async complete(input, options) { return oauth ? oauth.client.complete(input, options) : localFailure({ code: 'expired', message: 'Sign-in expired' }); },
         } });
-    return createIntegrations({ connected: required.connected, repo, sealer, locks, audit, broker, service, db: required.db, observer: required.observer, redirectUri: required.redirectUri, oauthProviders: providers,
+    return createIntegrations({ connected: required.connected, connectionChanged: required.connectionChanged, repo, sealer, locks, audit, broker, service, db: required.db, observer: required.observer, redirectUri: required.redirectUri, oauthProviders: providers,
         readCredentialCards: required.readCredentialCards, readCredentialAsset: required.readCredentialAsset });
 
     function buildClient(input: { dependencies: NonNullable<typeof dependencies>; redirect: string }): OAuthClientPort {
@@ -805,7 +811,7 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  * @complexity O(1) construction; start/dispose remain owned by bootResources.
  */
 function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
+    observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth; changed(input: { context: CallContext }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
     const federation = required.io.addonFederation
@@ -814,7 +820,7 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
-        choiceAudit: audit,
+        readChoices: readSqlAddonChoices(required),
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
         sessions: federation ?? unavailableAddonSessions(),
         audit: { async record(input) {

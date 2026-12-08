@@ -1,7 +1,6 @@
-import type { AuditService } from '@open-marketing/audit';
+import type { CredentialSqlPort } from '@open-marketing/credentials';
 import type { CallContext } from '@open-marketing/contracts';
 import { digestArguments } from '@open-marketing/safety';
-import { readBoundedPages } from '../addon-tools.js';
 
 export const addonOperatorPrefix = 'operator:';
 
@@ -17,18 +16,32 @@ function choiceDigests(required: { pluginIds: readonly string[] }) {
     return choices;
 }
 
-/** Recover operator disables from scoped intent audit. Undefined means the history is unavailable or incomplete. */
-export async function legacyDisabledAddons(required: { context: CallContext; pluginIds: readonly string[];
-    audit?: Pick<AuditService, 'list'> }): Promise<ReadonlySet<string> | undefined> {
-    if (!required.pluginIds.length) return new Set();
-    if (!required.audit) return undefined;
-    const audit = required.audit;
-    const history = await readBoundedPages({ readPage: ({ query }) => audit.list({ context: required.context, query }) });
-    if (!history.ok) return undefined;
-    const choices = choiceDigests(required);
+export type ReadAddonChoices = (input: { context: CallContext; digests: readonly string[] }) => Promise<readonly string[]>;
+
+/** Choose only the latest intent of each possible value. General audit pagination can exhaust
+ * its limit on unrelated activity before reaching a single add-on toggle. */
+export function readSqlAddonChoices({ db }: { db: CredentialSqlPort }): ReadAddonChoices {
+    return async ({ context, digests }) => {
+        const rows = await db.query({ text: `SELECT arguments_digest FROM audit_entry
+            WHERE owner_id=$1 AND workspace_id=$2 AND kind='intent'
+            AND arguments_digest IN (SELECT value FROM json_each($3))
+            GROUP BY arguments_digest ORDER BY MAX(sequence)`,
+            values: [context.scope.ownerId, context.scope.workspaceId, JSON.stringify(digests)] });
+        return rows.rows.flatMap(row => typeof row.arguments_digest === 'string' ? [row.arguments_digest] : []);
+    };
+}
+
+/** Recover explicit disables; an unavailable audit must not silently undo one. */
+export async function legacyDisabledAddons({ context, pluginIds, readChoices }: { context: CallContext;
+    pluginIds: readonly string[]; readChoices?: ReadAddonChoices }): Promise<ReadonlySet<string> | undefined> {
+    if (!pluginIds.length) return new Set();
+    if (!readChoices) return undefined;
+    const choices = choiceDigests({ pluginIds });
+    const history = await readChoices({ context, digests: [...choices.keys()] }).catch(() => undefined);
+    if (!history) return undefined;
     const disabled = new Set<string>();
-    for (const entry of history.value) {
-        const choice = entry.kind === 'intent' && choices.get(entry.argumentsDigest);
+    for (const digest of history) {
+        const choice = choices.get(digest);
         if (!choice) continue;
         if (choice.enabled) disabled.delete(choice.pluginId);
         else disabled.add(choice.pluginId);

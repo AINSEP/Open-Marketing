@@ -842,8 +842,10 @@ function seedLegacyChartDisable({ file }: { file: string }) {
           WHERE kind='plugin' AND addon_id='charts-echarts';
           INSERT INTO audit_entry (entry_id,owner_id,workspace_id,sequence,operation_id,kind,arguments_digest,recorded_at,payload,context_json)
           WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<1001),
-          last AS (SELECT owner_id,workspace_id,MAX(sequence) AS latest FROM audit_entry GROUP BY owner_id,workspace_id)
-          SELECT 'unrelated-'||i,owner_id,workspace_id,latest+i,'unrelated-'||i,'intent','fixture',1000,'{}','{}' FROM n,last;`);
+          last AS (SELECT owner_id,workspace_id,context_json,MAX(sequence) AS latest FROM audit_entry GROUP BY owner_id,workspace_id)
+          SELECT 'unrelated-'||i,owner_id,workspace_id,latest+i,'unrelated-'||i,'intent',printf('%064x',0),1000,
+            json_object('operationId','unrelated-'||i,'kind','intent','argumentsDigest',printf('%064x',0),'references',json_array()),
+            context_json FROM n,last;`);
     } finally { db.close(); }
 }
 

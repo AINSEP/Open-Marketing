@@ -19,6 +19,7 @@ type CredentialAccess = { accessToken: string; expiresAt?: number; secrets?: Rea
 
 /** Concrete ports are supplied once by server composition; no vendor parsing or I/O construction here. */
 export interface IntegrationDependencies {
+    readonly connectionChanged?: (input: { context: CallContext; pluginId: string }) => void;
     readonly connected?: (required: { context: CallContext; pluginId: string }) => Promise<Outcome<unknown>>;
     readonly repo: CredentialRepoPort;
     readonly sealer: SecretSealerPort;
@@ -139,7 +140,9 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
                 : applicable.some(card => !card.tokenPattern || credentialTokenPattern({ pattern: card.tokenPattern }).test(plaintext));
             if (!valid) return integrationFailure({ code: 'invalid_input' });
             const stored = await connectCredentialToken({ ...required, context, ...parsed.value }, options);
-            return stored.ok ? publicSummary({ summary: stored.value }) : stored;
+            if (!stored.ok) return stored;
+            required.connectionChanged?.({ context, pluginId });
+            return publicSummary({ summary: stored.value });
         } }, options),
         list: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.list', run: async () => {
             const page = await listCredentialConnections({ db: required.db, ...input }, options);
@@ -350,6 +353,7 @@ async function disconnect(required: { dependencies: IntegrationDependencies; con
     const summary = await required.dependencies.repo.get({ context: required.context, connectionId: required.connectionId }, optional);
     if (!summary.ok) return summary;
     if (!summary.value || summary.value.status !== 'revoked') return integrationFailure({ code: 'protocol_mismatch' });
+    required.dependencies.connectionChanged?.({ context: required.context, pluginId: summary.value.pluginId });
     return publicSummary({ summary: summary.value });
 }
 

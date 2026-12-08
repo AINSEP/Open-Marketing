@@ -702,7 +702,7 @@ it('makes newly verified connection tools callable in the existing chat without 
     connected = true;
     expect(await sessions.verifyOAuth({ context, pluginId: f.connection.pluginId!, connectionId: f.connection.credentialConnectionId! })).toMatchObject({ ok: true });
     const tools = value({ result: await sessions.definitions({ context }) });
-    expect(tools).toContainEqual(expect.objectContaining({ capability: 'Fixture echo' }));
+    expect(tools).toContainEqual(expect.objectContaining({ capability: 'External MCP echo' }));
     expect(tools.every(tool => !tool.unavailableReason)).toBe(true);
   } finally { await sessions.close({ context, connectionId: f.connection.connectionId }); }
 });

@@ -44,18 +44,18 @@ export function createStudioApp(required: StudioAppDependencies) {
       if (required.appearance) applyAppearance(required.appearance);
       const doc = required.doc ?? required.frontend?.root.ownerDocument;
       let mounted = true;
-      let chartRevision = 0;
+      let addonRevision = 0;
       let online: boolean | undefined;
       let reconnectVersion = 0;
-      const refreshCharts = () => { if (!mounted) return; chartRevision++; paint(); };
+      const addonsChanged = () => { if (!mounted) return; addonRevision++; paint(); };
       const frontendConnection = (input: { online: boolean }): void => {
         if (!mounted || online === input.online) return;
-        if (online === false && input.online) reconnectVersion++;
+        if (online === false && input.online) { reconnectVersion++; addonRevision++; }
         online = input.online; paint();
       };
       const source = required.api ?? createSampleStudioApi({ runtime: required.runtime });
       const toolOperations = source.toolOperations ?? createStudioToolOperations();
-      const { api, runtime } = instrumentStudioApi({ api: chartAwareApi({ api: { ...source, toolOperations }, changed: refreshCharts }), runtime: required.runtime, observability: createNoopObservabilityPort({}) });
+      const { api, runtime } = instrumentStudioApi({ api: { ...source, toolOperations }, runtime: required.runtime, observability: createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
       let watch: ReturnType<typeof createWatchMode> | undefined;
@@ -73,14 +73,14 @@ export function createStudioApp(required: StudioAppDependencies) {
         if (['cancelling', 'cancelled', 'expired', 'unavailable', 'complete'].includes(status)) watch?.end();
       } });
       if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
-        currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
+        currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
         onError: () => { /* Individual requests report typed failures via the server relay. */ } });
       const controller = runtime.abort();
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion,
-          charts: required.charts ? { host: required.charts, revision: chartRevision } : undefined });
+        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision,
+          charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
           children: createElement(UiKitProvider, { kit: studioUiKit,
             children: createElement(AdminKitProvider, { kit: studioAdminKit, children: shell }) }) });
@@ -114,28 +114,4 @@ function studioPageBinding(required: { frontend: NonNullable<StudioAppDependenci
     runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, watchMode: required.watchMode, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE,
       ...navGroupToggleHandles, ...pageTabWriteHandles,
       ...THEMES.map(theme => 'appearance-theme-' + theme.id), ...Object.keys(ACCENTS).map(accent => 'appearance-accent-' + accent)]) });
-}
-/** Plugin mutations refresh one chat-owned inventory; other API effects remain with their owner. */
-function chartAwareApi(required: { api: StudioApiPort; changed(): void }): StudioApiPort {
-  const { api } = required;
-  if (!api.tool || !api.operation) return api;
-  const pending = new Set<string>();
-  return { ...api,
-    async tool(input) {
-      const { name, operationId } = input.call;
-      if (['addons_install', 'addons_set_enabled', 'addons_uninstall'].includes(name)) {
-        if (pending.size >= 100) pending.delete(pending.values().next().value!);
-        pending.add(operationId);
-      }
-      const result = await api.tool!(input);
-      if (result.ok && result.value.status === 'completed' && pending.delete(operationId)) required.changed();
-      return result;
-    },
-    async operation(input) {
-      const result = await api.operation!(input);
-      if (result.ok && result.value.operationId === input.operationId && result.value.status !== 'pending' && pending.delete(input.operationId)
-        && result.value.status === 'completed') required.changed();
-      return result;
-    },
-  };
 }

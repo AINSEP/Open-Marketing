@@ -45,7 +45,8 @@ export function makeCard(required: { context: CallContext; request: EffectReques
  const classification = required.classification ?? classify({ envelope: required.request.envelope });
  const now = required.clock.now({});
  const endsAt = required.request.activation ? required.request.envelope.moneyExposure?.window.end ?? now : Infinity;
- const expiresAt = Math.min(now + (required.ttlMs ?? 300_000), endsAt);
+ const lifetime = required.request.envelope.effects.includes('post') ? 3_600_000 : 300_000;
+ const expiresAt = Math.min(now + (required.ttlMs ?? lifetime), endsAt);
  if (expiresAt <= now) return failure({ code: "expired", message: "Approval window has ended" });
  const card: ConfirmationCard = { cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, request: required.request }), expiresAt, classification };
  return success({ value: { context: structuredClone(required.context), request: structuredClone(required.request), card, revision: required.policyRevision ?? 0, answer: null } });

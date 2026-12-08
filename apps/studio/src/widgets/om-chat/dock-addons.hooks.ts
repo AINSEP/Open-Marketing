@@ -6,7 +6,7 @@ import { isSafeUiValue, type StudioApiPort, type StudioRuntime } from '../../sha
 
 export const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account', insertText: '' };
 
-export function useDockAddons({ api, runtime, available }: { api: StudioApiPort; runtime: StudioRuntime; available: boolean }) {
+export function useDockAddons({ api, runtime, available, addonRevision }: { api: StudioApiPort; runtime: StudioRuntime; available: boolean; addonRevision?: number }) {
   const t = useT();
   const [addons, setAddons] = useState<readonly AddonSummary[]>([]);
   const [revision, setRevision] = useState(0);
@@ -20,7 +20,7 @@ export function useDockAddons({ api, runtime, available }: { api: StudioApiPort;
       if (parsed.success && isSafeUiValue({ value: parsed.data, maxCharacters: 262144 })) setAddons(parsed.data.items.filter(addon => addon.enabled));
     }, () => {});
     return () => controller.abort();
-  }, [api, runtime, available, revision]);
+  }, [api, runtime, available, addonRevision, revision]);
   const composerCapabilities = useMemo((): ComposerCapabilityProjection => {
     const groupLabel = t('Enabled add-ons');
     const rows = addons.map(addon => addonCapability({ addon, groupLabel }));
