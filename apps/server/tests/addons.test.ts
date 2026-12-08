@@ -13,8 +13,7 @@ import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/in
 import type { AddonKind, AddonUpload, AppError, CallContext, Outcome, ObserverPort } from '@open-marketing/contracts';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
-import { bindAgentPluginBackends } from '../src/composition/agent-plugin-backends.js';
-import { bindAgentPluginJobs } from '../src/composition/agent-plugin-jobs.js';
+import { bindAgentPluginBackends, bindAgentPluginJobs } from '../src/composition/agent-plugin-backends.js';
 import { createEgressLane } from '../src/composition/egress-lane.js';
 import { createSubjectLane } from '../src/composition/subject-lane.js';
 import { bindBrowser } from '../src/composition/browser.js';
