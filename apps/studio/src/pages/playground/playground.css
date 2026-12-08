@@ -1,10 +1,5 @@
-.playground-canvas {
-  min-width: 0;
-  padding: var(--jini-space-5);
-  background: var(--jini-panel-bg);
-  border: var(--jini-border-width) solid var(--jini-panel-border);
-  border-radius: var(--jini-radius-lg);
-}
+/* The canvas is the page itself: no outer frame, so cards keep one border. */
+.playground-canvas { min-width: 0 }
 
 .playground-empty-state {
   display: none;
@@ -22,18 +17,36 @@
   gap: var(--jini-space-4);
 }
 
-.playground-drawn-surface {
-  display: grid;
-  min-width: 0;
-}
+.playground-drawn-surface { position: relative; display: grid; min-width: 0 }
 
+/* Jini draws a text "x"; show it as a quiet icon inside the card corner instead of a boxed button above it. */
 .playground-drawn-surface-dismiss {
-  justify-self: end;
-  padding-inline: var(--jini-space-2);
-  background: var(--jini-panel-bg);
-  color: var(--jini-text);
-  border: var(--jini-border-width) solid var(--jini-panel-border);
+  position: absolute;
+  inset-block-start: var(--jini-space-2);
+  inset-inline-end: var(--jini-space-2);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--jini-space-6);
+  height: var(--jini-space-6);
+  padding: 0;
+  font-size: 0;
+  color: var(--jini-text-muted);
+  background: transparent;
+  border: 0;
   border-radius: var(--jini-radius-sm);
-  font-size: var(--jini-font-size-lg);
+  box-shadow: none;
   cursor: pointer;
 }
+.playground-drawn-surface-dismiss::before {
+  content: "";
+  width: var(--jini-space-4);
+  height: var(--jini-space-4);
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.playground-drawn-surface-dismiss:hover { color: var(--jini-text); background: var(--jini-surface-hover, var(--jini-surface)) }
+
+/* Table fallback of a chart: left-aligned caption with room, and a gap between stacked tables. */
+.playground-drawn-surface caption { padding-block: var(--jini-space-2); text-align: start }
+.playground-drawn-surface table + table { margin-block-start: var(--jini-space-4) }

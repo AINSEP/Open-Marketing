@@ -33,7 +33,8 @@ it('shows a memory chip and opens a breakdown by App, Server and Agent with warn
   const { host, calls, props } = hostWith(snapshot);
   try {
     render(createElement(Shell, props));
-    const chip = await screen.findByRole('button', { name: /Memory/ });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
+    const chip = await screen.findByRole('menuitem', { name: /Memory/ });
     expect(chip.textContent).toContain('~0.7 GB');
     await userEvent.setup().click(chip);
     const dialog = await screen.findByRole('dialog');
@@ -52,7 +53,8 @@ it('says unavailable, never zero, when the server cannot read memory', async () 
     total: { rssBytes: null, memoryMetric: 'rss', cpuPercent: null, memoryWarning: false, cpuWarning: false } });
   try {
     render(createElement(Shell, props));
-    const chip = await screen.findByRole('button', { name: /Memory/ });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
+    const chip = await screen.findByRole('menuitem', { name: /Memory/ });
     expect(chip.textContent).toContain('unavailable');
     expect(chip.textContent).not.toContain('0 MB');
   } finally { host.dispose(); }
@@ -62,6 +64,6 @@ it('has no chip when the connected API cannot report memory', () => {
   const host = testStudio({ hashRoutes: true });
   try {
     render(createElement(Shell, host.props));
-    expect(screen.queryByRole('button', { name: /Memory/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Memory/, hidden: true })).toBeNull();
   } finally { host.dispose(); }
 });
