@@ -7,6 +7,7 @@
   ],
   "live": false,
   "seed": [
+    {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-recharts", "enabled": false}},
     {
       "do": "api",
       "path": "/api/addons/v1/integrations/token",
@@ -41,7 +42,7 @@
       "reply": "The chart is on the Playground canvas."
     },
     {"do": "visible", "target": {"text": "Campaign clicks on Playground", "within": ".playground-render-target"}},
-    {"do": "visible", "target": {"css": ".a2ui-surface-card:has-text(\"Campaign clicks on Playground\") .jini-chart-host", "within": ".playground-render-target"}},
+    {"do": "visible", "target": {"css": ".a2ui-surface-card:has-text(\"Campaign clicks on Playground\") [data-chart-provider=\"plugin.recharts\"]", "within": ".playground-render-target"}},
     {"do": "visible", "target": {"role": "cell", "name": "23", "within": ".playground-render-target .a2ui-surface-card:has-text(\"Campaign clicks on Playground\") [data-table-provider=shadcn]"}},
     {"do": "hidden", "target": {"text": "Campaign clicks on Playground", "within": "#om-chat"}},
     {"do": "click", "target": {"role": "link", "name": "Dashboard"}},
@@ -78,6 +79,10 @@
     },
     {
       "after": "om_measure_results",
+      "calls": [{"name": "execute_tool", "input": {"name": "addons_set_enabled", "operationId": "e2e-19-enable", "input": {"kind": "plugin", "id": "charts-recharts", "enabled": true}}}]
+    },
+    {
+      "after": "addons_set_enabled",
       "calls": [
         {
           "name": "assistant_render_ui",
@@ -94,6 +99,7 @@
     },
     {
       "after": "assistant_render_ui",
+      "resultIncludes": ["plugin.recharts"],
       "text": [
         "The chart is on the Playground canvas."
       ]

@@ -510,11 +510,13 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
 
 it.each([
   { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
+  { name: 'reported cost', cancelled: false, durationMs: 31000, costBasis: 'reported', costUsdMicros: '190000', complete: true, line: 'Done · 31s · $0.19 · total $0.19' },
+  { name: 'unavailable cost with tokens', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, outputTokens: 120, line: 'Done · 21s · 120 tokens' },
   { name: 'unavailable cost', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, line: 'Done · 21s' },
   { name: 'partial cancellation', cancelled: true, durationMs: 23000, costBasis: 'estimated', costUsdMicros: '110000', complete: false, line: 'Stopped · 23s · $0.11 · total $0.11' },
 ] as const)('renders server usage through Jini for $name without sample prices or false success', async scenario => {
   const usage: AssistantUsage = { kind: 'usage', durationMs: scenario.durationMs, costBasis: scenario.costBasis,
-    complete: scenario.complete, ...('costUsdMicros' in scenario ? { costUsdMicros: scenario.costUsdMicros } : {}) };
+    complete: scenario.complete, ...('outputTokens' in scenario ? { outputTokens: scenario.outputTokens } : {}), ...('costUsdMicros' in scenario ? { costUsdMicros: scenario.costUsdMicros } : {}) };
   const host = serverUsageFixture({ usage, cancelled: scenario.cancelled });
   try {
     await host.props.session.refresh();
@@ -531,7 +533,7 @@ it.each([
     expect(line.textContent?.replace('●', '').trim()).toBe(scenario.line);
     expect(within(finishedReply).getByRole('button', { name: 'Copy message' })).toBeDefined();
     if (scenario.costBasis === 'unavailable') expect(within(finishedReply).queryByText(/Cost unknown|Partial total/)).toBeNull();
-    else expect(within(finishedReply).getByText('Estimated cost / incomplete usage; totals include reported amounts only.')).toBeDefined();
+    else if (scenario.costBasis === 'estimated') expect(within(finishedReply).getByText('Estimated cost / incomplete usage; totals include reported amounts only.')).toBeDefined();
     expect(host.usageRequests).toEqual(['server-run']);
     expect(host.props.session.getSnapshot().mode).toBe('model');
     expect(host.props.session.getSnapshot().status).toBe(scenario.cancelled ? 'cancelled' : 'complete');

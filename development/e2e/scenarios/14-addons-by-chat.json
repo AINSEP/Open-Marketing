@@ -40,19 +40,17 @@
       "text": "Turn browser-playwright back on and configure AINSEP to use Firefox. Do it in the background."
     },
     {
-      "do": "click",
-      "target": { "role": "button", "name": "Refresh", "within": "[data-page=addons-packages]" }
-    },
-    {
       "do": "checked",
       "target": {
         "handle": "addons-toggle-browser-playwright"
       },
       "value": true
     },
-    {
-      "do": "restart"
-    },
+    { "do": "fill", "target": { "css": "[data-agent-label='Message draft']" }, "value": "Keep my unfinished draft" },
+    { "do": "click", "target": { "handle": "addons-toggle-browser-playwright" } },
+    { "do": "checked", "target": { "handle": "addons-toggle-browser-playwright" }, "value": false },
+    { "do": "value", "target": { "css": "[data-agent-label='Message draft']" }, "value": "Keep my unfinished draft" },
+    { "do": "visible", "target": { "text": "Browser Playwright is disabled.", "within": "#om-chat" } },
     {
       "do": "api",
       "path": "/api/browser/backend?pluginId=ainsep-browser",

@@ -1,3 +1,4 @@
+import { composerPrompt } from '../src/features/chat-run/model/composer-context.js';
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
@@ -155,4 +156,8 @@ it('opens the Studio dock on a prompt bus request and leaves a draft unsent', as
     await waitFor(() => expect(screen.getByPlaceholderText('Ask the assistant to do something…')).toHaveProperty('value', 'Summarize this workspace.'));
     expect(start).not.toHaveBeenCalled();
   } finally { cleanup(); host.dispose(); }
+});
+
+it('does not add an Open Marketing reply-length instruction to the Jini prompt', () => {
+  expect(composerPrompt({ text: 'Show my results.', context: { replyLength: 'short' } })).toBe('Show my results.');
 });

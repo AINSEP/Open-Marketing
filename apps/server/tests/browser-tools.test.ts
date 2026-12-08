@@ -124,7 +124,8 @@ it('pages large browser state and returns an acknowledged compact settings recei
 
 function dispatcher(required: { chooseBackend?: BrowserToolBinding['chooseBackend'] } = {}) {
     const f = fixture(required);
-    const clock = { now: () => 1000 };
+    let now = 1000;
+    const clock = { now: () => now };
     const ids = { next: () => crypto.randomUUID() };
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
     const capabilities = vi.fn(async () => ({ ok: true as const, value: f.driver.capabilities({}) }));
@@ -132,7 +133,7 @@ function dispatcher(required: { chooseBackend?: BrowserToolBinding['chooseBacken
     const tools = createOmTools({ clock, confirmations, observer: { observe() {} },
         authorize: ({ context }) => context.scope.workspaceId === scope.workspaceId ? { ok: true, value: undefined } : unavailable,
         definitions: async input => ({ ok: true, value: await define(input) }) });
-    return { ...f, tools, capabilities };
+    return { ...f, tools, capabilities, advance({ ms }: { ms: number }) { now += ms; } };
 }
 
 it('selects an installed browser and saves declared choices without a card', async () => {
@@ -262,4 +263,18 @@ it('raises no card on a mismatch and stops when the owner declines the matching 
     await answerPost({ tools, operationId: 'decline', choice: 'cancel' });
     expect(await tools.operation({ context: owner, operationId: 'decline' })).toMatchObject({ value: { status: 'cancelled' } });
     expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'recheck', input: { ...draft, recheck: true } }) })).toMatchObject({ ok: false });
+});
+
+it('keeps a post review pending past five minutes without posting', async () => {
+    const f = dispatcher();
+    const operationId = 'slow-post-approval';
+    try {
+        expect(await f.tools.dispatch({ context: agent, call: guardCall({ operationId }) })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        f.advance({ ms: 345_000 });
+        expect(await f.tools.operation({ context: agent, operationId })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(await f.postingAccounts.get({ context: owner, origin: draft.origin })).toMatchObject({ value: null });
+        await answerPost({ tools: f.tools, operationId, choice: 'allow' });
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: agent, operationId }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'approved' } } }));
+    } finally { await f.tools.dispose({}); }
 });
