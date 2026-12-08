@@ -4,13 +4,17 @@ import { performance } from 'node:perf_hooks';
 const rounded = ({ ms }) => Math.round(ms);
 const elapsed = ({ since }) => rounded({ ms: performance.now() - since });
 
-/** Attach to a fresh Playwright page before navigation. Paths omit queries and credentials. */
+/** Attach to a fresh Playwright page before navigation. Paths omit queries and credentials.
+ * @param {{ page: import('playwright-core').Page, origin: string,
+ * requestBudget: (input: { request: import('playwright-core').Request, url: URL }) => number,
+ * ignoreRequest?: (input: { request: import('playwright-core').Request, url: URL }) => boolean }} required */
 export function recordStartup({ page, origin, requestBudget, ignoreRequest = () => false }) {
   const started = performance.now();
   const active = new Map();
   const timings = [];
   const events = { request: begin, requestfinished: finish, requestfailed: finish };
 
+  /** @param {import('playwright-core').Request} request */
   function begin(request) {
     const url = new URL(request.url());
     if (url.origin !== origin || ignoreRequest({ request, url })) return;
@@ -18,6 +22,7 @@ export function recordStartup({ page, origin, requestBudget, ignoreRequest = () 
     active.set(request, { name, budgetMs: requestBudget({ request, url }), since: performance.now() });
   }
 
+  /** @param {import('playwright-core').Request} request */
   function finish(request) {
     const item = active.get(request);
     if (!item) return;
