@@ -95,7 +95,7 @@ const hostile = browserCase({
 });
 
 const browserButton = ({ name }) => ({ do: 'click', target: { role: 'button', name } });
-const stop = { ...browserCase({
+const stop = browserCase({
   id: '48', why: 'Browser Stop blocks later opens, and a fresh chat only sees its own task tab after resume.',
   steps: [
     { do: 'prompt', text: 'Open the first fixture task tab.' },
@@ -119,7 +119,7 @@ const stop = { ...browserCase({
     { name: tabs, input: { url: editUrl + '?task=blocked' }, result: { status: 'failed', error: { code: 'cancelled' } } },
     completed({ name: tabs, input: { op: 'list' } }),
   ], db: [{ sql: 'SELECT COUNT(DISTINCT conversation_id) AS chats FROM om_assistant_runs', rows: [{ chats: 2 }] }] },
-}), knownRed: 'OM-QA-B5', knownRedReason: 'Fresh chat was offered the previous task tab' };
+});
 
 const handoff = { ...browserCase({
   id: '49', why: 'A titled sign-in tab is handed back and work resumes in the same run without a second chat message.',

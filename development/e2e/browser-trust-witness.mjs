@@ -24,7 +24,11 @@ async function releaseHandedTab({ ctx }) {
     return tabs.some(({ controller, origin }) => controller === 'user' && origin === ctx.sites.origin);
   } });
   const assistant = page.getByLabel('Assistant', { exact: true });
-  const titled = await assistant.getByRole('link', { name: 'Fixture sign in', exact: true }).isVisible();
+  const titled = await assistant.getByRole('link', { name: 'Fixture sign in', exact: true }).waitFor({ timeout: 15_000 })
+    .then(() => true, ({ name }) => {
+      assert.equal(name, 'TimeoutError', 'Unexpected titled-link locator failure');
+      return false;
+    });
   await ownerHandoff({ ctx, path: '/sign-in' });
   return titled;
 }
@@ -40,12 +44,16 @@ async function saveBackend({ page }) {
   const save = page.getByRole('button', { name: 'Save browser settings', exact: true });
   const [reply] = await Promise.all([backendSaveResponse({ page }), save.click()]);
   assert.equal(reply.status(), 200, 'Backend settings did not save');
-  assert.equal(reply.request().postDataJSON().backendPluginId, 'browser-playwright', 'Studio saved the stale backend selection');
+  assert.equal(reply.request().postDataJSON().input.backendPluginId, 'browser-playwright', 'Studio saved the stale backend selection');
 }
 
 /** @param {{ page: import('playwright-core').Page }} required */
 function backendSaveResponse({ page }) {
-  return page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/browser/backend');
+  return page.waitForResponse(response => {
+    const request = response.request();
+    return request.method() === 'POST' && new URL(response.url()).pathname === '/api/tools/call' &&
+      request.postDataJSON()?.name === 'om_browser_settings' && request.postDataJSON()?.input?.op === 'set_backend';
+  });
 }
 
 export async function backendFallback({ ctx }) {

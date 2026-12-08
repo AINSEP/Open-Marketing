@@ -3,7 +3,7 @@
 
 ## OWNER-REPORTED BUGS (check this list first; owner 2026-12-03: "are you just forgetting things and then fucking me over")
 Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remove a line until the owner has seen it fixed.
-- [OPEN, OM-QA-B5] A new assistant chat can list the previous chat's browser tab. Reproducer: case 48 in `development/e2e/hard/browser-trust.mjs`.
+- [VERIFIED cloud 48128747885, OM-QA-B5] A fresh chat listed only its own titled tab after Stop and Resume. Test: case 48 in `development/e2e/hard/browser-trust.mjs`.
 - [OPEN, OM-QA-B6] A browser handoff has a completed waiting receipt but chat omits its titled link. Reproducer: case 49 in `development/e2e/hard/browser-trust.mjs`.
 - [OPEN, OM-QA-J1] Prefer watch saves the brand draft without staging the visible fields. Reproducer: case 50 in `development/e2e/hard/browser-trust.mjs`.
 - [OPEN, OM-QA-CI02] Desktop Chrome intermittently returns unavailable for a local account fixture. Case 02 is quarantined for this reason only, with failures on 48024563861 and 48035802562.
