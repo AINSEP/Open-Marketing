@@ -10,6 +10,7 @@
   "why": "A first-time owner can read and use every mounted route and tab in light mode.",
   "guards": "Visible DOM, computed contrast and actionable controls at the actual supported viewport.",
   "knownRed": "OM-QA-V1",
+  "knownRedReason": "Empty state has no Open the assistant action",
   "steps": [
     {
       "do": "visualSweep",

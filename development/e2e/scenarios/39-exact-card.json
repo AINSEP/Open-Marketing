@@ -44,7 +44,6 @@
   },
   "why": "The post review names the account, target and draft before the owner cancels.",
   "guards": "The actual Cancel click must resolve the exact durable receipt and no external write can leave the fixture.",
-  "knownRed": "OM-QA-O16",
   "steps": [
     {
       "do": "prompt",

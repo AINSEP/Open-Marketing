@@ -6,7 +6,7 @@ export const replySelector = '[data-agent-label="A reply from the assistant"]';
 export async function chartMarks({ page, target, labels }) {
   const chart = page.locator(target);
   await chart.waitFor();
-  const marks = chart.locator('svg .recharts-bar-rectangle path');
+  const marks = chart.locator('svg .recharts-bar-rectangle path, svg path.recharts-bar-rectangle');
   await until({ label: 'real chart marks', check: async () => (await marks.count()) === labels.length });
   for (const [index, { label, value }] of labels.entries()) {
     const mark = marks.nth(index);
@@ -16,7 +16,7 @@ export async function chartMarks({ page, target, labels }) {
     } });
     await chart.locator('svg').getByText(label, { exact: true }).waitFor();
     await mark.hover();
-    await chart.getByText(String(value), { exact: true }).waitFor();
+    await chart.locator('.jini-chart-tooltip').getByText(String(value), { exact: true }).waitFor();
   }
 }
 

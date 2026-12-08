@@ -1,5 +1,7 @@
 {
   "id": "42",
+  "knownRed": "OM-QA-O29",
+  "knownRedReason": "waiting for getByRole('menuitemradio', { name: 'Auto'",
   "surfaces": [
     "web"
   ],

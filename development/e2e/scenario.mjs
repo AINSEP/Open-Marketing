@@ -78,7 +78,7 @@ const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })
   promptIncludes: text.optional(), resultIncludes: z.array(text).optional() });
 const list = z.array(text).max(40).default([]);
 const scenario = z.object({
-  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), hardFixture: z.enum(['analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
+  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), knownRedReason: text.optional(), hardFixture: z.enum(['analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
   surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
   seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
   expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,

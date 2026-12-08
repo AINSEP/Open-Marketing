@@ -18,7 +18,6 @@
   "expect": {},
   "why": "A held stream displays app status separately from reply content, and terminal receipt clears it.",
   "guards": "The fixture releases on an observed DOM condition, with no matching on assistant wording.",
-  "knownRed": "OM-QA-O6",
   "steps": [
     {
       "do": "prompt",

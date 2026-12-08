@@ -46,13 +46,12 @@ async function watchChoice({ page, name, select }) {
 }
 
 export async function watchSurfaces({ page }) {
+  const names = ['Auto', 'Prefer watch', 'Prefer background'];
+  const dialog = await showSettings({ page });
+  for (const name of names) await dialog.getByRole('radio', { name, exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await gear({ page });
-  for (const name of ['Auto', 'Prefer watch', 'Prefer background'])
-    await page.getByRole('menuitemradio', { name, exact: true }).waitFor();
-  await page.getByRole('menuitem', { name: 'More settings…', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Chat settings', exact: true });
-  for (const name of ['Auto', 'Prefer watch', 'Prefer background'])
-    await dialog.getByRole('radio', { name, exact: true }).waitFor();
+  for (const name of names) await page.getByRole('menuitemradio', { name, exact: true }).waitFor();
 }
 
 export async function watch({ page }) {

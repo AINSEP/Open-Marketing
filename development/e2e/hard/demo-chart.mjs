@@ -18,6 +18,7 @@ export const demoChart = {
     lead({ name: 'Riley Finch', email: 'riley@example.test', source: 'Trade show' }),
     lead({ name: 'Taylor Moss', email: 'taylor@example.test', source: 'Trade show' }),
     lead({ name: 'Rowan Moss', email: 'rowan@example.test', source: 'Referral' }),
+    { do: 'click', target: { role: 'button', name: 'Open assistant' } },
     { do: 'click', target: { role: 'link', name: 'Playground' } },
     { do: 'prompt', text: 'Turn on Recharts and draw a bar chart of the Leads by source on Playground.' },
     { do: 'chartMarks', chart: '.playground-render-target [data-chart-provider="plugin.recharts"]', labels },

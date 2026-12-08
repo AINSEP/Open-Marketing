@@ -351,7 +351,8 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
   const results = await repetitions({ pair, options, plugins, config, evidence }).catch(error => [
     { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
   ]);
-  const result = verdict({ results, knownRed: scenario.knownRed, options });
+  const knownRed = matchesTrackedFailure({ scenario, results }) ? scenario.knownRed : undefined;
+  const result = verdict({ results, knownRed, options });
   const details = [...new Set(results.map(({ detail }) => detail).filter(Boolean))].join(' · ');
   const summary = result.label + ' (' + result.passes + '/' + results.length + ')';
   report.push('- **' + scenario.id + ' ' + surface + '** — ' + summary + ' — ' + scenario.why + (details ? ' — ' + details : '') + ' · [evidence](' + scenario.id + '-' + surface + '/)');
@@ -361,6 +362,11 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
     assert(!result.fail, details || summary);
   });
   return result.stop;
+}
+
+function matchesTrackedFailure({ scenario, results }) {
+  const reason = scenario.knownRedReason;
+  return !reason || results.every(({ pass, detail }) => pass || detail?.includes(reason));
 }
 
 const evidence = join(root, 'test-results/e2e', process.env.GITHUB_RUN_ID ? 'ci' : new Date().toISOString().replaceAll(':', '-') + '-' + process.pid);

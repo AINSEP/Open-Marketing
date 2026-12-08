@@ -41,6 +41,7 @@ export function installPickerInventory({ effects, state }) {
 export async function pickerWitness({ ctx }) {
   const { page } = ctx.session;
   const receipts = [];
+  ctx.observations = { ...ctx.observations, pickerWrites: receipts };
   /** @type {import('playwright-core').Page} */
   const browser = page;
   browser.on('response', response => subscribe({ response, receipts }));
@@ -58,7 +59,7 @@ export async function pickerWitness({ ctx }) {
   const option = page.getByRole('radio', { name: /^Claude Code/ });
   await option.click();
   await saved({ ctx, runtime: 'claude' });
-  assert.deepEqual(receipts, [{ runtimeId: 'codex', status: 200 }, { runtimeId: 'claude', status: 200 }],
+  assert.deepEqual(receipts.map(({ runtimeId, status }) => ({ runtimeId, status })), [{ runtimeId: 'codex', status: 200 }, { runtimeId: 'claude', status: 200 }],
     'Expected one automatic selection then one successful manual save');
   assert.equal(await page.locator('article.approval-card').filter({ visible: true }).count(), 0, 'Runtime selection showed a card');
   await page.reload();
@@ -85,5 +86,5 @@ function subscribe({ response, receipts }) {
   const request = response.request();
   if (request.method() !== 'POST' || new URL(request.url()).pathname !== '/api/tools/call') return;
   const call = request.postDataJSON();
-  if (call?.name === 'om_assistant_settings_set') receipts.push({ runtimeId: call.input.runtimeId, status: response.status() });
+  if (call?.name === 'om_assistant_settings_set') receipts.push({ runtimeId: call.input.runtimeId, model: call.input.model, effort: call.input.effort, status: response.status() });
 }

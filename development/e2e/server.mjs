@@ -128,6 +128,16 @@ function fixtureCreativeRenderer() {
   };
 }
 
+function configureAgentEffects({ io, env, config }) {
+  const fixturePicker = config.scenario === '41';
+  if (!fixturePicker && !(config.liveCli && env.OM_E2E_CODEX_HOME)) return;
+  io.agentEffects = createNodeAgentEffects({
+    projectRoot: root, stateRoot: env.OM_STATE_ROOT, ids: { next: () => randomUUID() },
+    hostEnvironment: env.OM_E2E_CODEX_HOME ? { ...env, CODEX_HOME: env.OM_E2E_CODEX_HOME } : env,
+  });
+  if (fixturePicker) installPickerInventory({ effects: io.agentEffects, state: env.OM_STATE_ROOT });
+}
+
 async function main() {
   const env = process.env;
   const files = paths({ state: env.OM_STATE_ROOT });
@@ -157,12 +167,7 @@ async function main() {
   };
   const io = { ...createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready }),
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
-  const fixturePicker = config.scenario === '41';
-  if (fixturePicker || (config.liveCli && env.OM_E2E_CODEX_HOME)) io.agentEffects = createNodeAgentEffects({
-    projectRoot: root, stateRoot: env.OM_STATE_ROOT, ids: { next: () => randomUUID() },
-    hostEnvironment: env.OM_E2E_CODEX_HOME ? { ...env, CODEX_HOME: env.OM_E2E_CODEX_HOME } : env,
-  });
-  if (fixturePicker) installPickerInventory({ effects: io.agentEffects, state: env.OM_STATE_ROOT });
+  configureAgentEffects({ io, env, config });
   guardMediaSharePlugins({ io, config, fault });
   io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault, fixture: config.fixture });
   io.addonFederation.exchange.send = async () => { throw fault({ message: 'External MCP request refused in the fixture lane' }); };
