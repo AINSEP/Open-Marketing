@@ -3,6 +3,7 @@
 
 ## OWNER-REPORTED BUGS (check this list first; owner 2026-12-03: "are you just forgetting things and then fucking me over")
 Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remove a line until the owner has seen it fixed.
+- [OPEN, OM-QA-TOOL-COVERAGE] Add passing behavior evidence for each exact tool in `development/e2e/tool-coverage/allowlist.json`. Remove its exception in the same change. The baseline comes from the live catalog in cloud case 60 and passing scenario assertions, not tool mentions.
 - [OPEN, OM-QA-O47] Reload after a lost start acknowledgment reattaches the running chat but drops its unsent draft. Reproducer: case 52, cloud e2e 48128747885.
 - [OPEN, OM-QA-O35] Keyboard activation of Show API key in the nested dialog leaves the input masked. Reproducer: case 56, cloud e2e 48128747885.
 - [VERIFIED cloud 48128747885, OM-QA-B5] A fresh chat listed only its own titled tab after Stop and Resume. Test: case 48 in `development/e2e/hard/browser-trust.mjs`.
