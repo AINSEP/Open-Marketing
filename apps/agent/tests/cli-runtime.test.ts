@@ -270,6 +270,23 @@ it('cold discovery returns pending facts immediately and a failed rescan cannot 
   await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [expect.objectContaining({ discoveryPending: false })] } }));
  } finally { detection.resolve([f.detection]); await f.close(); }
 });
+it('honors Rescan requested during a passive cold discovery', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ const first = Promise.withResolvers<typeof f.detection[]>();
+ const forced = Promise.withResolvers<typeof f.detection[]>();
+ const detect = vi.fn<typeof f.native.detectAgents>().mockReturnValueOnce(first.promise).mockReturnValue(forced.promise);
+ f.native.detectAgents = detect;
+ try {
+  await f.cli.inventory({});
+  await f.cli.inventory({ refresh: true });
+  first.resolve([]);
+  await vi.waitFor(() => expect(detect).toHaveBeenCalledWith({}, { force: true }));
+  expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: expect.arrayContaining([expect.objectContaining({ discoveryPending: true })]) } });
+  forced.resolve([f.detection]);
+  await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [expect.objectContaining({ discoveryPending: false, installed: true })] } }));
+ } finally { first.resolve([]); forced.resolve([f.detection]); await f.close(); }
+});
+
 it('retains the registry Default effort alongside a model’s advertised reasoning levels', async () => {
  const f = await cliFixture({ adapter: 'structural' });
  f.detection.reasoningOptions = [{ id: 'default', label: 'Default' }, { id: 'high', label: 'High' }];

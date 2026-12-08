@@ -13,6 +13,8 @@ import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/in
 import type { AddonKind, AddonUpload, AppError, CallContext, Outcome, ObserverPort } from '@open-marketing/contracts';
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
+import { bindAgentPluginBackends } from '../src/composition/agent-plugin-backends.js';
+import { bindBrowser } from '../src/composition/browser.js';
 import { readAddonYaml, loadAddonModule } from '../src/composition/serve.js';
 import { createSqlAddonRepository } from '../src/addons.js';
 import { addonBoundary, createMemoryPluginRepo, createPluginService } from '@open-marketing/plugins';
@@ -452,46 +454,62 @@ it('reads the installed catalog once for each assistant settings request and obs
     } finally { await f.dispose(); }
 });
 
-it('serves GET and POST assistant settings in under one second with 30 enabled packages', { timeout: 20000 }, async () => {
+it('serves settings, Browser and add-on inventory in under one second with 30 enabled packages', { timeout: 20000 }, async () => {
     const f = await fixture({});
     try {
         const plugins = Array.from({ length: 30 }, (_, i) => 'fixture-model-' + i);
         for (const pluginId of plugins) {
             const manifest = { ...bundledModelManifest({ admitted: true }), name: pluginId };
-            await writeBundledFixture({ root: f.root, pluginId, files: { 'plugin.json': JSON.stringify(manifest), 'docs/details/notes.txt': 'Fixture asset' } });
+            if (pluginId === plugins[0]) Object.assign(manifest.extensions['io.github.ainsep.openmarketing'], {
+                browserDrivers: [{ id: 'fixture_browser', label: 'Fixture browser', module: 'io.github.ainsep.openmarketing/dist/index.mjs',
+                    export: 'createBrowserBackend', contract: 1, hostPorts: [], settings: { fields: [] } }],
+            });
+            await writeBundledFixture({ root: f.root, pluginId, files: { 'plugin.json': JSON.stringify(manifest), 'skills/fixture-skill/SKILL.md': markdown } });
         }
         value({ result: await f.binding.start() });
         f.native.exec(readFileSync(new URL('../migrations/0001_assistant.sql', import.meta.url), 'utf8'));
         const filesystem = { ...f.dependencies.effects.filesystem };
         const readdir = filesystem.readdir;
         let walks = 0;
-        filesystem.readdir = async (path, options) => {
-            if (path.endsWith('/docs/details')) {
+        Object.defineProperty(filesystem, 'readdir', { value: async (...args: Parameters<typeof readdir>) => {
+            if (String(args[0]).endsWith('/skills/fixture-skill')) {
                 walks++;
                 await new Promise(resolve => setTimeout(resolve, 600));
             }
-            return readdir(path, options);
-        };
+            return readdir(...args);
+        } });
         const addons = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
         const { kernel } = bindServerDatabase({ ...f.dependencies, native: f.native });
         const conversations = createConversations({ addons, db: f.db, kernel, observer: f.dependencies.observer,
             ids: { next: () => 'unused' }, stores() { throw new Error('Settings do not need chat storage'); },
             integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
-        const services = { conversations } as OwnerServices;
-        const get = await timedSettings({ services, method: 'GET' });
-        const post = await timedSettings({ services, method: 'POST', body: { mode: 'model', model: 'fixture-model', provider: plugins[0], connectionId: null } });
-        console.info('speed-1208 settings GET %d ms, POST %d ms, package walks %d', get.ms, post.ms, walks);
+        const ids = { next: () => 'unused' };
+        const backends = bindAgentPluginBackends({ ...f.dependencies, ...addons, mode: 'sandbox', state: addons.agentPluginState,
+            async fetch() { throw new Error('Fixture has no network'); }, async loadModule() { throw new Error('Fixture cannot load executable modules'); },
+        } as Parameters<typeof bindAgentPluginBackends>[0]);
+        const browser = bindBrowser({ ...f.dependencies, ids, env: {}, plugins: backends } as Parameters<typeof bindBrowser>[0]);
+        const services = { conversations, handleBrowserRequest: browser.handleRequest } as OwnerServices;
+        const get = await timedOwner({ services, method: 'GET', path: '/api/assistant/settings' });
+        const post = await timedOwner({ services, method: 'POST', path: '/api/assistant/settings', body: { mode: 'model', model: 'fixture-model', provider: plugins[0], connectionId: null } });
+        const browserList = await timedOwner({ services, method: 'GET', path: '/api/browser/backends' });
+        const listedAt = performance.now();
+        const addonList = value({ result: await addons.addons.list({ context, query: { limit: 100, kind: 'agent-plugin' } }) });
+        const listMs = Math.round(performance.now() - listedAt);
+        console.info('speed-1208 settings GET %d ms, POST %d ms, Browser %d ms, add-ons %d ms, package walks %d',
+            get.ms, post.ms, browserList.ms, listMs, walks);
         expect(get.response).toMatchObject({ status: 200, body: { value: { runtimes: expect.arrayContaining(plugins.map(id => expect.objectContaining({ id }))) } } });
         expect(post.response).toMatchObject({ status: 200, body: { value: { settings: { provider: plugins[0] } } } });
-        expect(Math.max(get.ms, post.ms)).toBeLessThan(1000);
+        expect(browserList.response).toMatchObject({ status: 200, body: { value: { items: [{ pluginId: plugins[0], label: 'Fixture browser' }] } } });
+        expect(addonList.items).toHaveLength(30);
+        expect(Math.max(get.ms, post.ms, browserList.ms, listMs)).toBeLessThan(1000);
         expect(walks).toBe(0);
     } finally { await f.dispose(); }
 });
 
-async function timedSettings(input: { services: OwnerServices; method: 'GET' | 'POST'; body?: unknown }) {
+async function timedOwner(input: { services: OwnerServices; method: 'GET' | 'POST'; path: string; body?: unknown }) {
     const t0 = performance.now();
     const response = await handleOwnerRequest({ context, services: input.services,
-        request: { method: input.method, body: input.body, path: '/api/assistant/settings' } });
+        request: { method: input.method, body: input.body, path: input.path } });
     return { response, ms: Math.round(performance.now() - t0) };
 }
 
