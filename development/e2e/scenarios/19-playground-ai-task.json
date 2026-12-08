@@ -138,6 +138,10 @@
     {
       "after": "assistant_render_ui",
       "resultIncludes": ["table fallback"],
+      "calls": [{"name": "execute_tool", "input": {"name": "assistant_chart_surface", "operationId": "e2e-19-fallback-read", "input": {"action": "read"}}}]
+    },
+    {
+      "after": "assistant_chart_surface",
       "text": [
         "The data is shown in a table in chat."
       ]
@@ -225,6 +229,14 @@
           "output": {
             "status": "rendered"
           }
+        }
+      },
+      {
+        "name": "assistant_chart_surface",
+        "input": {"action": "read"},
+        "result": {
+          "status": "completed",
+          "output": {"placement": "chat", "revision": 1, "charts": [{"renderer": "table fallback"}]}
         }
       }
     ]

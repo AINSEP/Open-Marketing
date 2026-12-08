@@ -319,7 +319,8 @@
           "output": {
             "items": [
               {
-                "draftId": "case-20-draft",
+              "subject": "A tune-up follow-up",
+              "recipient": "pat@example.test",
                 "revision": 2,
                 "state": "scheduled_for_review"
               }
@@ -330,13 +331,13 @@
       {
         "name": "om_email_review_cancel",
         "input": {
-          "draftId": "case-20-draft",
           "revision": 2
         },
         "state": {
           "status": "completed",
           "output": {
-            "draftId": "case-20-draft",
+            "subject": "A tune-up follow-up",
+            "recipient": "pat@example.test",
             "revision": 3,
             "state": "draft",
             "delivery": "not_supported"
