@@ -314,6 +314,9 @@ it('a killed real child interrupts active runs, never restarts, and stop reaps i
         expect(f.pid).not.toBe(process.pid); expect(f.pid).toBeGreaterThan(0);
         const receipt = value({ result: await f.agent.owner.start({ context: f.context, prompt: 'fixture prompt' }) }); await f.entered;
         process.kill(f.pid, 'SIGKILL');
+        // The run receipt now acknowledges admission before the child RPC. Wait for the
+        // observed process exit before asserting a new admission is refused.
+        await vi.waitFor(() => expect(() => process.kill(f.pid, 0)).toThrow());
         const page = value({ result: await f.agent.owner.events({ context: f.context, runId: receipt.runId, after: 0 }) });
         expect(page.status).toBe('interrupted'); expect(page.events.some(event => event.kind === 'ended')).toBe(false);
         expect((await f.agent.owner.start({ context: f.context, prompt: 'again' })).ok).toBe(false);
