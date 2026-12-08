@@ -7,6 +7,7 @@ import { createSubjectLane } from '../src/composition/subject-lane.js';
 import Database from 'better-sqlite3';
 import sharp from 'sharp';
 import ExcelJS from 'exceljs';
+import { z } from 'zod';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -962,7 +963,7 @@ it('reschedules and cancels organic work, and the one due post waits for its exa
             expect.objectContaining({ scheduleId: 'organic-cancel', state: 'cancelled' }),
             expect.objectContaining({ scheduleId: 'organic-first', revision: 2, state: 'awaiting_approval' }),
         ] } });
-        const operationId = (changed as { output: { reviewOperationId: string } }).output.reviewOperationId;
+        const { reviewOperationId: operationId } = z.object({ reviewOperationId: z.string() }).parse(changed.status === 'completed' ? changed.output : null);
         const card = value({ result: await f.tools.card({ context: f.owner, operationId }) });
         expect(card?.arguments).toMatchObject({ tool, input: { connectionId: publisher.connectionId, accountId: publisher.accountId, arguments: publisher.arguments } });
         expect(card?.allowedChoices).not.toContain('always_allow');

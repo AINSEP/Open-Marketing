@@ -108,7 +108,7 @@ it('L5 displays all 50 ordered leads and rejects a page of 51', async () => {
   view.unmount();
   render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: rows }) }) }, runtime: host.runtime }));
   expect((await screen.findByRole('alert')).textContent).toBe('Lead inbox unavailable.');
-  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(within(screen.getByRole('list', { name: 'Leads' })).queryByRole('combobox')).toBeNull();
 });
 
 it('L6 disables every stage control while a write awaits its receipt', async () => {
@@ -141,6 +141,7 @@ it('L8 keyboard skips the erased lead and reaches the editable stage with labele
   const { host, api } = fixture();
   render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [{ ...unattributed, erased: true }, otherLead] }) }) }, runtime: host.runtime }));
   const editable = await screen.findByRole('combobox', { name: 'Stage for desk' });
+  screen.getByRole('button', { name: 'Add lead' }).focus();
   await userEvent.setup().tab();
   expect(document.activeElement).toBe(editable);
   expect(within(editable).getAllByRole<HTMLOptionElement>('option').map(option => [option.value, option.label])).toEqual([

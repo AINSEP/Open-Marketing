@@ -467,4 +467,9 @@ const leadInboxCopy = {
 
 type Locale = keyof typeof leadInboxCopy;
 export const leadsI18n = Object.fromEntries((Object.keys(leadInboxCopy) as Locale[]).map(locale =>
-  [locale, { ...leadInboxCopy[locale], ...leadEntryCopy({ locale }) }]));
+  [locale, orderedLeadCopy({ locale })]));
+
+function orderedLeadCopy({ locale }: { locale: Locale }) {
+  const copy = { ...leadInboxCopy[locale], ...leadEntryCopy({ locale }) };
+  return Object.fromEntries(Object.keys(copy).sort().map(key => [key, copy[key]]));
+}
