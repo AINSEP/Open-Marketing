@@ -794,13 +794,13 @@ function textPdf(required: { marker: string }): Uint8Array<ArrayBuffer> {
     return new TextEncoder().encode(pdf + 'xref\n0 6\n0000000000 65535 f \n' + entries.join('') + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n');
 }
 
-it('lets a restricted CLI read only the CSV selected for its active run through the OM catalog', async () => {
+it('returns a redacted Jini CSV table only for the attachment selected for this active CLI run', async () => {
     const f = await documentFixture();
     f.cli();
     const tools = createOmTools({ ...f, authorize: () => ({ ok: true, value: undefined }),
         definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media }, readRunAttachmentText: f.runs.readAttachmentText }) });
     try {
-        const bytes = new TextEncoder().encode('id,name\nAC-880,Pat\n');
+        const bytes = new TextEncoder().encode('id,name,email\nAC-880,Pat,pat@example.com\n');
         const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });
         const hidden = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'hidden.csv', bytes, batch: 'unselected' })).json() });
         const receipt = value({ result: await f.runs.start({ context: f.context, prompt: 'Read Pat’s CSV', attachments: [attached], launch: f.launch }) });
@@ -813,11 +813,16 @@ it('lets a restricted CLI read only the CSV selected for its active run through 
             const body = response.body as { result: { content: { text: string }[] } };
             return JSON.parse(body.result.content[0].text);
         };
-        const name = 'om_chat_attachment_read';
-        const call = ({ assetId, operationId }: { assetId: string; operationId: string }) => rpc({ name: 'execute_tool', input: { name, operationId, input: { assetId } }, id: operationId });
-        expect(await rpc({ name: 'search_tools', input: { query: 'om_chat_attachment_read', limit: 5 }, id: 'discover' }))
+        const name = 'read_file';
+        const call = ({ assetId, operationId }: { assetId: string; operationId: string }) => rpc({ name: 'execute_tool', input: { name, operationId, input: { attachmentId: assetId } }, id: operationId });
+        expect(await rpc({ name: 'search_tools', input: { query: name, limit: 5 }, id: 'discover' }))
             .toMatchObject({ ok: true, value: [expect.objectContaining({ name, effects: ['read'] })] });
-        expect(await call({ assetId: attached.path, operationId: 'selected' })).toMatchObject({ ok: true, value: { status: 'completed', output: { name: 'pat.csv', text: 'id,name\nAC-880,Pat\n', nextOffset: null } } });
+        const selected = await call({ assetId: attached.path, operationId: 'selected' });
+        expect(selected).toMatchObject({ ok: true, value: { status: 'completed', output: { name: 'pat.csv', untrusted: true,
+            content: { kind: 'csv', header: ['id', 'name', 'email'], rows: [['AC-880', 'Pat', expect.any(String)]] } } } });
+        expect(JSON.stringify(selected)).not.toContain('pat@example.com');
+        expect(await rpc({ name: 'execute_tool', input: { name, operationId: 'root', input: { root: 'project', path: 'private.csv' } }, id: 'root' }))
+            .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(await call({ assetId: hidden.path, operationId: 'hidden' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(receipt.runId);
         expect(await call({ assetId: attached.path, operationId: 'cancelled' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
