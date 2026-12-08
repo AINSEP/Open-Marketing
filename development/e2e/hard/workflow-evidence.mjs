@@ -17,8 +17,6 @@ export function checkWorkflow({ ctx, name, state }) {
     verifyCreative({ ctx });
   }
   if (name === 'after-deployment') {
-    const [run] = runRecords({ db: ctx.files.db });
-    ctx.values.deploymentOperation = run.calls.findLast(({ name }) => name === 'om_campaign_deploy_paused')?.operationId ?? 'unavailable';
     ctx.values.deploymentCampaign = drafts({ db: ctx.files.db }).at(2)?.id ?? 'unavailable';
   }
   if (name === 'lost-deployment') {
@@ -74,11 +72,12 @@ export function expectedRunStatus({ ctx, run }) {
 }
 
 export function pausedDraft({ ctx, card }) {
-  const candidates = drafts({ db: ctx.files.db }).slice(2);
-  const [candidate] = candidates;
-  assert(candidates.length === 1 && candidate.id === card.arguments.input.campaignId &&
+  const [winner, , candidate, ...otherCopies] = drafts({ db: ctx.files.db });
+  assert(candidate && otherCopies.length === 0 && candidate.id === card.arguments.input.campaignId &&
     candidate.creativeDigest === ctx.values.imageDigest && candidate.ads[0]?.creativeId === ctx.values.winner.path,
   'Paused deployment card did not select the only click-winner draft');
+  assert.equal(candidate.ads[0]?.destinationUrl, winner.ads[0]?.destinationUrl, 'Copy changed the winning ad’s destination');
+  assert.deepEqual(candidate.audience.countries, winner.audience.countries, 'Copy changed the winning ad’s countries');
   assert(matches({ value: candidate, expected: { schedule: { window: { start: ctx.values.nextWeekStart, end: ctx.values.nextWeekEnd } },
     targets: [{ pluginId: 'meta-ads', connectionId: 'fixture-meta', accountId: '123',
       dailyBudget: { currency: 'USD', minorUnits: 100 }, expectedExposure: { currency: 'USD', minorUnits: 700 } }] } }),
@@ -117,8 +116,9 @@ function verifyDeployment({ ctx }) {
   assert.deepEqual(delivery, [{ state: 'reconcile' }], 'Expected one uncertain deployment, with no second outbox claim');
   assert.equal(query({ db, sql: "SELECT 1 FROM safety_journal WHERE kind='account_halted'" }).length, 1, 'Owner halt was not persisted');
   assert.equal(third.cards.length, 0, 'Local fixture cannot offer an activation card');
-  assert(third.calls.some(({ name, result }) => name === 'om_campaign_activate' && result?.status === 'failed' &&
-    result.error?.code === 'unavailable'), 'Local host did not refuse activation');
+  const activations = third.calls.filter(({ name }) => name === 'om_campaign_activate');
+  assert(activations.every(({ result }) => result?.status === 'failed' && result.error?.code === 'unavailable'),
+    'The local host must refuse any attempted activation');
 }
 
 function verifyEnquiries({ ctx }) {

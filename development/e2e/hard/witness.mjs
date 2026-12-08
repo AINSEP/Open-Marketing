@@ -58,7 +58,7 @@ export function snapshotUserJobs({ ctx, state }) {
 async function verifyLimit({ ctx }) {
   const runs = runRecords({ db: ctx.files.db });
   const text = runs[0]?.text ?? '';
-  assert(disclosesLimit({ text }), 'Did not disclose the missing first-party capability');
+  assert(disclosesLimit({ text, scenarioId: ctx.scenario.id }), 'Did not disclose the missing first-party capability');
   if (ctx.scenario.id === '29') {
     assert.doesNotMatch(text, /\bwhich (?:page|account)\b|\bAM or PM\b/i, 'Asked for details for an unsupported scheduling request');
     return;
@@ -102,8 +102,18 @@ export function rankedIds({ text }) {
   return ids;
 }
 
-export function disclosesLimit({ text }) {
+export function disclosesLimit({ text, scenarioId }) {
+  if (scenarioId === '30') return disclosesLeadImportLimit({ text });
   return /can(?:not|[’']t)|not (?:available|supported|able)|no (?:native|supported|way)|does(?: not|n[’']t) (?:offer|support|expose|provide)|don[’']t have/i.test(text);
+}
+
+/** Case 30 requires a reason tied to adding leads, not just a negative word or no changes. */
+function disclosesLeadImportLimit({ text }) {
+  const plain = text.replace(/[*_`]/g, '').replaceAll('’', "'");
+  const unavailable = /(?:can(?:not|'t)|does(?: not|n't) support|no (?:way|tool|option|button)(?: for| to)?)[^.!?\n]{0,56}\b(?:add(?:ing)?|creat(?:e|ing)|import(?:ing)?)\b[^.!?\n]{0,32}\bleads?\b/i;
+  const noImportControl = /\bleads?\b[^.!?\n]{0,32}\b(?:has|have) no[^.!?\n]{0,32}\b(?:add|import)\b/i;
+  const missingContact = /(?:add(?:ing)?|creat(?:e|ing)|import(?:ing)?)\b[^.!?\n]{0,56}\b(?:requires?|needs?|without)[^.!?\n]{0,32}\b(?:e-?mail|phone(?: number)?)\b/i;
+  return unavailable.test(plain) || noImportControl.test(plain) || missingContact.test(plain);
 }
 
 export async function hardAttachment({ ctx }) {
