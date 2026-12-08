@@ -14,7 +14,7 @@ export async function chartMarks({ page, target, labels }) {
       const box = await mark.boundingBox();
       return box && box.width > 0 && box.height > 0;
     } });
-    await chart.locator('svg').getByText(label, { exact: true }).waitFor();
+    await chart.getByText(label, { exact: true }).and(chart.locator('svg text tspan')).waitFor();
     await mark.hover();
     await chart.locator('.jini-chart-tooltip').getByText(String(value), { exact: true }).waitFor();
   }
