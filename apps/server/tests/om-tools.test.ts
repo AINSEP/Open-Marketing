@@ -841,6 +841,24 @@ it('uses Jini MCP search defaults, bounds and argument aliases', async () => {
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
+it('keeps Jini’s nearest alternatives separate from actionable catalog matches', async () => {
+    const f = fixture({});
+    const ids = ['fixture_one', 'fixture_two', 'fixture_three', 'fixture_four'];
+    const tools: OmTools = { ...f.tools, async search(input) {
+        expect(input.context).toMatchObject({ scope: agent.scope, runId: agent.runId });
+        expect(input.limit).toBe(10);
+        return { ok: true, value: ids.map(id => ({ id, description: 'Save a fixture value.', source: 'fixture',
+            score: 0, effects: ['read'] })) };
+    } };
+    try {
+        const response = await handleOmRequest({ ...f, tools, request: { method: 'POST', path: '/api/agent/v1/mcp',
+            body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call', params: { name: 'search_tools', arguments: { query: 'delete a campaign' } } } } });
+        const { result } = response.body as { result: { content: { text: string }[] } };
+        expect(JSON.parse(result.content[0].text)).toEqual({ ok: true, value: { matched: false,
+            nearest: ids.slice(0, 3).map(id => ({ id })), hint: expect.stringContaining('Tell the user instead of searching again') } });
+    } finally { await f.tools.dispose({}); }
+});
+
 it('bounds pending operation retention and revokes every retained card on disposal', async () => {
     const f = fixture({}); const results: Outcome<ToolResult>[] = [];
     for (let index = 0; index < 257; index++) results.push(await f.tools.dispatch({ context: agent, call: { ...f.call, operationId: 'bounded-' + index } }));
