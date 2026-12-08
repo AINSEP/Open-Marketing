@@ -17,8 +17,8 @@ export async function connectMatrix({ ctx, missingClient, pluginId }) {
 }
 
 async function inspectConnection({ ctx, scope, id, credentialCards, missingClient }) {
-  const status = await ctx.api({ path: statusPath + id }).catch(error => {
-    throw new Error('Connection status for ' + id + ': ' + error.message, { cause: error });
+  const status = await ctx.api({ path: statusPath + id }).catch(({ message }) => {
+    throw new Error('Connection status for ' + id + ': ' + message);
   });
   // Search the real package list by stable identity; owner-visible assertions use the manifest copy.
   await scope.getByRole('searchbox').fill(id);
