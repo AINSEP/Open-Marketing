@@ -1,6 +1,9 @@
-import { idSchema, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
+import { idSchema, type CallContext, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { ContactService, Subject } from '@open-marketing/contacts';
+import { leadTagDefinitions } from './lead-tags.js';
+import { leadEvidenceDefinitions } from './lead-evidence.js';
+import { localFailure } from '../composition/local-auth.js';
 import { serviceDefinition } from './service-definition.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
@@ -56,20 +59,33 @@ export function privacyDefinitions(required: { privacy?: PrivacyService }) {
     ];
 }
 
-/** Existing lifecycle schemas own inputs; stage mutations require a fresh exact owner card.
- * O(1) declarations and one bounded service operation per call. No lead store is created here. */
+const manualStage = leadStageInputSchema.omit({ context: true });
+function manualQualification(input: { context: CallContext; to: z.infer<typeof manualStage>['to'] }): Outcome<void> {
+    return input.to === 'qualified' && input.context.principal.kind !== 'owner'
+        ? localFailure({ code: 'forbidden', message: 'Use verified evidence to qualify a lead, or ask the owner to change its stage manually in Leads.' })
+        : { ok: true, value: undefined };
+}
+
+/** Manual lifecycle changes and evidence-scoped changes are distinct local tools. */
 export function leadDefinitions(required: { leads?: LeadsService }) {
     const leads = required.leads;
     if (!leads) return [];
     return [
-        serviceDefinition({ name: 'om_leads_list', capability: 'Lead inbox', policy: 'read', schema: leadListInputSchema.omit({ context: true }),
+        serviceDefinition({ name: 'om_leads_list', capability: 'Read the Lead inbox with exact filters for tag, manual Source, stage, or lead ID. Tags are separate from Source. For attribution questions use om_leads_verified_list', policy: 'read', schema: leadListInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.list({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_leads_get', capability: 'Lead detail', policy: 'read', schema: leadGetInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.get({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_leads_history', capability: 'Lead stage history', policy: 'read', schema: leadHistoryInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.history({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_leads_set_stage', capability: 'Lead stage change', policy: 'write', ownerOnly: true, ownerRoute: 'setLeadStage',
-            schema: leadStageInputSchema.omit({ context: true }),
-            invoke: ({ context, value, signal }) => leads.setStage({ context, ...value }, { signal }) }),
+        { ...serviceDefinition({ name: 'om_leads_set_stage', capability: 'Manual lead stage change. Only the owner can qualify without verified evidence. To qualify from campaign or ad evidence use om_leads_qualify_verified', policy: 'write', ownerOnly: true, ownerRoute: 'setLeadStage',
+            schema: manualStage, invoke: ({ context, value, signal }) => {
+                const gate = manualQualification({ context, to: value.to });
+                return gate.ok ? leads.setStage({ context, ...value }, { signal }) : Promise.resolve(gate);
+            } }),
+            async preflight({ context, input }: { context: CallContext; input: unknown }) {
+                return manualQualification({ context, to: manualStage.parse(input).to });
+            } },
+        ...leadTagDefinitions({ leads }),
+        ...leadEvidenceDefinitions({ leads }),
     ];
 }

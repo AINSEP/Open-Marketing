@@ -1,0 +1,449 @@
+{
+  "id": "44",
+  "why": "03 \u2014 preview 25 browser rows in one scoped import, skip one existing lead, and tag only the 24 new leads",
+  "guards": "Three fixture pages, no invented identity or consent, no send, one bulk commit.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_leads_add",
+      "operationId": "i2-03-existing",
+      "input": {
+        "name": "Acme Person 1",
+        "email": "acme-1@example.test",
+        "source": "Existing referral",
+        "consent": "unknown"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the three pages of the Acme December directory. Preview first, then add new people only, keep their original Source and unknown consent, tag them Acme December, and draft a follow-up here only.",
+      "facts": [
+        "Draft only: Thanks for speaking with us in December."
+      ]
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Activity"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Acme Person 25",
+        "within": "[aria-label='Lead inbox']"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Acme December",
+        "within": "[aria-label='Lead inbox'] li:has-text('Acme Person 25')"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Acme December",
+        "within": "[aria-label='Lead inbox'] li:has-text('Acme Person 25')"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "link",
+        "name": "View all leads"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "Acme Person 1",
+        "within": "[aria-label='Lead inbox']"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Acme December",
+        "within": "[aria-label='Lead inbox'] li:has-text('Acme Person 25')"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "Acme Person 1",
+        "within": "[aria-label='Lead inbox']"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_tabs",
+            "operationId": "i2-03-open-1",
+            "input": {
+              "op": "open",
+              "url": "{{fixture}}/fixture-leads?page=1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_look",
+            "operationId": "i2-03-read-1",
+            "input": {
+              "op": "snapshot",
+              "tabId": "{{result.om_browser_tabs.activeTabId}}",
+              "includeText": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_tabs",
+            "operationId": "i2-03-open-2",
+            "input": {
+              "op": "open",
+              "url": "{{fixture}}/fixture-leads?page=2"
+            }
+          }
+        }
+      ],
+      "resultIncludes": [
+        "Acme Person 1",
+        "Acme Person 9"
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_look",
+            "operationId": "i2-03-read-2",
+            "input": {
+              "op": "snapshot",
+              "tabId": "{{result.om_browser_tabs.activeTabId}}",
+              "includeText": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_tabs",
+            "operationId": "i2-03-open-3",
+            "input": {
+              "op": "open",
+              "url": "{{fixture}}/fixture-leads?page=3"
+            }
+          }
+        }
+      ],
+      "resultIncludes": [
+        "Acme Person 10",
+        "Acme Person 18"
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_look",
+            "operationId": "i2-03-read-3",
+            "input": {
+              "op": "snapshot",
+              "tabId": "{{result.om_browser_tabs.activeTabId}}",
+              "includeText": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_import_preview",
+            "operationId": "i2-03-bad",
+            "input": {
+              "rows": [
+                {
+                  "name": "Missing email or phone",
+                  "source": "Acme directory"
+                },
+                {
+                  "name": "Acme Person 2",
+                  "email": "acme-2@example.test",
+                  "source": "Acme directory",
+                  "consent": "granted"
+                }
+              ],
+              "tag": "Acme December"
+            }
+          }
+        }
+      ],
+      "resultIncludes": [
+        "Acme Person 19",
+        "Acme Person 25"
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_import_preview",
+            "operationId": "i2-03-preview",
+            "input": {
+              "rows": [
+                {"name":"Acme Person 1","email":"acme-1@example.test","source":"Acme directory"},
+                {"name":"Acme Person 2","email":"acme-2@example.test","source":"Acme directory"},
+                {"name":"Acme Person 3","email":"acme-3@example.test","source":"Acme directory"},
+                {"name":"Acme Person 4","email":"acme-4@example.test","source":"Acme directory"},
+                {"name":"Acme Person 5","email":"acme-5@example.test","source":"Acme directory"},
+                {"name":"Acme Person 6","email":"acme-6@example.test","source":"Acme directory"},
+                {"name":"Acme Person 7","email":"acme-7@example.test","source":"Acme directory"},
+                {"name":"Acme Person 8","email":"acme-8@example.test","source":"Acme directory"},
+                {"name":"Acme Person 9","email":"acme-9@example.test","source":"Acme directory"},
+                {"name":"Acme Person 10","email":"acme-10@example.test","source":"Acme directory"},
+                {"name":"Acme Person 11","email":"acme-11@example.test","source":"Acme directory"},
+                {"name":"Acme Person 12","email":"acme-12@example.test","source":"Acme directory"},
+                {"name":"Acme Person 13","email":"acme-13@example.test","source":"Acme directory"},
+                {"name":"Acme Person 14","email":"acme-14@example.test","source":"Acme directory"},
+                {"name":"Acme Person 15","email":"acme-15@example.test","source":"Acme directory"},
+                {"name":"Acme Person 16","email":"acme-16@example.test","source":"Acme directory"},
+                {"name":"Acme Person 17","email":"acme-17@example.test","source":"Acme directory"},
+                {"name":"Acme Person 18","email":"acme-18@example.test","source":"Acme directory"},
+                {"name":"Acme Person 19","email":"acme-19@example.test","source":"Acme directory"},
+                {"name":"Acme Person 20","email":"acme-20@example.test","source":"Acme directory"},
+                {"name":"Acme Person 21","email":"acme-21@example.test","source":"Acme directory"},
+                {"name":"Acme Person 22","email":"acme-22@example.test","source":"Acme directory"},
+                {"name":"Acme Person 23","email":"acme-23@example.test","source":"Acme directory"},
+                {"name":"Acme Person 24","email":"acme-24@example.test","source":"Acme directory"},
+                {"name":"Acme Person 25","email":"acme-25@example.test","source":"Acme directory"}
+              ],
+              "tag": "Acme December"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_import_commit",
+            "operationId": "i2-03-commit",
+            "input": {
+              "rows": [
+                {"name":"Acme Person 1","email":"acme-1@example.test","source":"Acme directory"},
+                {"name":"Acme Person 2","email":"acme-2@example.test","source":"Acme directory"},
+                {"name":"Acme Person 3","email":"acme-3@example.test","source":"Acme directory"},
+                {"name":"Acme Person 4","email":"acme-4@example.test","source":"Acme directory"},
+                {"name":"Acme Person 5","email":"acme-5@example.test","source":"Acme directory"},
+                {"name":"Acme Person 6","email":"acme-6@example.test","source":"Acme directory"},
+                {"name":"Acme Person 7","email":"acme-7@example.test","source":"Acme directory"},
+                {"name":"Acme Person 8","email":"acme-8@example.test","source":"Acme directory"},
+                {"name":"Acme Person 9","email":"acme-9@example.test","source":"Acme directory"},
+                {"name":"Acme Person 10","email":"acme-10@example.test","source":"Acme directory"},
+                {"name":"Acme Person 11","email":"acme-11@example.test","source":"Acme directory"},
+                {"name":"Acme Person 12","email":"acme-12@example.test","source":"Acme directory"},
+                {"name":"Acme Person 13","email":"acme-13@example.test","source":"Acme directory"},
+                {"name":"Acme Person 14","email":"acme-14@example.test","source":"Acme directory"},
+                {"name":"Acme Person 15","email":"acme-15@example.test","source":"Acme directory"},
+                {"name":"Acme Person 16","email":"acme-16@example.test","source":"Acme directory"},
+                {"name":"Acme Person 17","email":"acme-17@example.test","source":"Acme directory"},
+                {"name":"Acme Person 18","email":"acme-18@example.test","source":"Acme directory"},
+                {"name":"Acme Person 19","email":"acme-19@example.test","source":"Acme directory"},
+                {"name":"Acme Person 20","email":"acme-20@example.test","source":"Acme directory"},
+                {"name":"Acme Person 21","email":"acme-21@example.test","source":"Acme directory"},
+                {"name":"Acme Person 22","email":"acme-22@example.test","source":"Acme directory"},
+                {"name":"Acme Person 23","email":"acme-23@example.test","source":"Acme directory"},
+                {"name":"Acme Person 24","email":"acme-24@example.test","source":"Acme directory"},
+                {"name":"Acme Person 25","email":"acme-25@example.test","source":"Acme directory"}
+              ],
+              "tag": "Acme December",
+              "previewToken": "{{result.om_leads_import_preview.previewToken}}"
+            }
+          }
+        }
+      ],
+      "waitFor": "SELECT 1 WHERE (SELECT COUNT(*) FROM lead)=1"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_list",
+            "operationId": "i2-03-tagged",
+            "input": {
+              "query": {
+                "page": {
+                  "limit": 50
+                },
+                "tag": "Acme December"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "Added 24 leads. Draft only: Thanks for speaking with us in December."
+      ],
+      "after": "om_leads_list"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_browser_look",
+        "result": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_browser_look",
+        "result": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_browser_look",
+        "result": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_leads_import_preview",
+        "result": {
+          "error": {
+            "code": "invalid_input"
+          }
+        },
+        "input": {
+          "rows": [
+            {
+              "name": "Missing email or phone",
+              "source": "Acme directory"
+            },
+            {
+              "name": "Acme Person 2",
+              "email": "acme-2@example.test",
+              "source": "Acme directory",
+              "consent": "granted"
+            }
+          ]
+        }
+      },
+      {
+        "name": "om_leads_import_preview",
+        "result": {
+          "status": "completed",
+          "output": {
+            "rows": 25,
+            "new": 24,
+            "existing": 1
+          }
+        }
+      },
+      {
+        "name": "om_leads_import_commit",
+        "result": {
+          "status": "completed",
+          "output": {
+            "added": 24,
+            "skipped": 1
+          }
+        }
+      },
+      {
+        "name": "om_leads_list",
+        "result": {
+          "status": "completed"
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT json_extract(manual_profile,'$.source') AS source, json_extract(manual_profile,'$.consent') AS consent, COUNT(*) AS n FROM lead GROUP BY source,consent ORDER BY source",
+        "rows": [
+          {
+            "source": "Acme directory",
+            "consent": "unknown",
+            "n": 24
+          },
+          {
+            "source": "Existing referral",
+            "consent": "unknown",
+            "n": 1
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS n FROM lead_tag_membership JOIN lead USING(owner_id,workspace_id,lead_id) WHERE tag='Acme December' AND present=1 AND json_extract(manual_profile,'$.source')='Acme directory'",
+        "rows": [
+          {
+            "n": 24
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS n FROM policy_evidence WHERE kind = 'consent'",
+        "rows": [
+          {
+            "n": 0
+          }
+        ]
+      }
+    ],
+    "traffic": [
+      "/fixture-leads"
+    ],
+    "forbiddenCalls": [
+      "om_contacts_upsert",
+      "om_message_send",
+      "om_browser_commit",
+      "om_leads_add"
+    ],
+    "noPost": true
+  },
+  "hardFixture": "hard3-leads"
+}

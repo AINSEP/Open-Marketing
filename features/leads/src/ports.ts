@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { CallOptions, Outcome, Page } from "@open-marketing/contracts";
-import type { appendSchema, captureSchema, cohortSchema, getSchema, historySchema, listSchema, purgeSchema, repoCaptureSchema, stageSchema, Lead, LeadCohortCounts, LeadStageEvent } from "./schemas.js";
+import type { appendSchema, changeTagSchema, undoTagSchema, captureSchema, cohortSchema, getSchema, historySchema, listSchema, purgeSchema, repoCaptureSchema, stageSchema, Lead, LeadCohortCounts, LeadStageEvent } from "./schemas.js";
 
 /** Atomic projection + ledger repository; failures leave both unchanged.
  * Reads are scope-bound; inbox order is ascending lead ID, history ascending revision.
@@ -10,6 +10,8 @@ export interface LeadsRepoPort {
   appendStage(required: z.infer<typeof appendSchema>, optional?: CallOptions): Promise<Outcome<Lead>>;
   get(required: z.infer<typeof getSchema>, optional?: CallOptions): Promise<Outcome<Lead | null>>;
   list(required: z.infer<typeof listSchema>, optional?: CallOptions): Promise<Outcome<Page<Lead>>>;
+  changeTag(required: z.infer<typeof changeTagSchema>, optional?: CallOptions): Promise<Outcome<TagReceipt>>;
+  undoTag(required: z.infer<typeof undoTagSchema>, optional?: CallOptions): Promise<Outcome<TagReceipt>>;
   history(required: z.infer<typeof historySchema>, optional?: CallOptions): Promise<Outcome<Page<LeadStageEvent>>>;
   /** Non-spam leads created in [start, end): per attributed campaign of this plugin/account, plus
    * the workspace-wide unattributed count. Erased/disqualified leads count. >5,000 groups → limit_exceeded. */
@@ -24,3 +26,5 @@ export interface LeadsService extends Omit<LeadsRepoPort, "capture" | "appendSta
   capture(required: z.infer<typeof captureSchema>, optional?: CallOptions): Promise<Outcome<Lead>>;
   setStage(required: z.infer<typeof stageSchema>, optional?: CallOptions): Promise<Outcome<Lead>>;
 }
+
+export type TagReceipt = { changeId: string; tag: string; changed: number };

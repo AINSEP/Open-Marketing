@@ -14,12 +14,14 @@ function expectQualified(required: { select: HTMLSelectElement }): void {
 
 const malformedTool: NonNullable<StudioApiPort['tool']> = async () => ({ ok: true, value: { status: 'completed', output: { items: [{}], cursor: null } } });
 
-it('renders scoped source references, attribution and all five stages', async () => {
+it('labels form submissions without exposing references, plus attribution and all five stages', async () => {
   const f = fixture();
   const { container } = render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
-  expect(await screen.findByText('form: submission-1')).toBeTruthy();
+  expect(await screen.findByText('Form submission')).toBeTruthy();
   expect(screen.getByText('Unattributed')).toBeTruthy();
-  expect(screen.getByText('fixture-ads / fixture-account / paid-campaign')).toBeTruthy();
+  expect(screen.getByText('Campaign-attributed')).toBeTruthy();
+  expect(container.textContent).not.toContain('submission-1');
+  expect(container.textContent).not.toContain('paid-campaign');
   const rows = within(screen.getByRole('list', { name: 'Leads' }));
   expect(rows.getAllByRole('combobox')).toHaveLength(2);
   expect(rows.getAllByRole('option')).toHaveLength(10);
@@ -32,7 +34,7 @@ it('renders scoped source references, attribution and all five stages', async ()
 it('changes a stage through the owner API with the displayed expected revision', async () => {
   const f = fixture();
   render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
-  const select = await screen.findByLabelText('Stage for submission-1') as HTMLSelectElement;
+  const select = await screen.findByLabelText('Stage for Form submission') as HTMLSelectElement;
   fireEvent.change(select, { target: { value: 'qualified' } });
   await waitFor(expectQualified.bind(null, { select }));
   expect(f.setLeadStage).toHaveBeenCalledOnce();
@@ -42,10 +44,10 @@ it('changes a stage through the owner API with the displayed expected revision',
 it('refetches on a conflict and keeps the authoritative stage', async () => {
   const f = fixture({ conflict: true });
   render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
-  fireEvent.change(await screen.findByLabelText('Stage for submission-1'), { target: { value: 'qualified' } });
+  fireEvent.change(await screen.findByLabelText('Stage for Form submission'), { target: { value: 'qualified' } });
   await screen.findByText('This lead changed. The inbox has been refreshed.');
   expect(f.tool).toHaveBeenCalledTimes(2);
-  expect((screen.getByLabelText('Stage for submission-1') as HTMLSelectElement).value).toBe('won');
+  expect((screen.getByLabelText('Stage for Form submission') as HTMLSelectElement).value).toBe('won');
   expect(f.setLeadStage).toHaveBeenCalledOnce();
 });
 
@@ -56,7 +58,7 @@ it('shows an empty inbox, disables erased rows, and rejects malformed tool outpu
   mounted.unmount();
   const erased = fixture({ items: [{ ...unattributed, leadId: 'Lead:1', erased: true }] });
   const row = render(<LeadsPage api={erased.api} runtime={erased.host.runtime} />);
-  const stage = await screen.findByLabelText<HTMLSelectElement>('Stage for submission-1');
+  const stage = await screen.findByLabelText<HTMLSelectElement>('Stage for Form submission');
   expect(stage.disabled).toBe(true);
   expect(stage.classList.contains('jini-input')).toBe(true);
   expect(stage.getAttribute('data-agent-element')).toBe('lead-stage-Lead:1');

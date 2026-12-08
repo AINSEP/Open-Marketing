@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { z } from 'zod';
-import { appErrorSchema, campaignKeySchema, epochSchema, idSchema, integrationListSchema, reportMetricsInputSchema, metricValuesSchema } from '@open-marketing/contracts';
+import { appErrorSchema, campaignKeySchema, epochSchema, idSchema, integrationListSchema, reportMetricsInputSchema, metricValuesSchema, timeWindowSchema } from '@open-marketing/contracts';
+import { readDefaultAccount, type MeasureAccount } from './measure-account.js';
 import type { ConfirmationCard, IntegrationSummary, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { leadCountText, metricText, observationText, reportingPeriod, scaledMetricText } from '../../../widgets/workspace-canvas/index.js';
@@ -16,7 +17,7 @@ const leadSchema = z.discriminatedUnion('status', [z.object({ status: z.literal(
   z.object({ status: z.literal('unavailable'), reason: appErrorSchema.shape.code })]);
 const resultsSchema = z.object({ query: querySchema, currency: z.string().length(3).nullable(), timezone: z.string().max(100).nullable(),
   attributionModel: z.literal('last_paid_touch_30d.v1'), workspaceUnattributed: leadSchema,
-  complete: z.boolean(), missingDays: z.array(z.iso.date()).max(31),
+  leadWindow: timeWindowSchema.optional(), complete: z.boolean(), missingDays: z.array(z.iso.date()).max(31),
   campaigns: z.array(z.object({ campaign: campaignKeySchema, metrics: metricValuesSchema, verifiedLeads: leadSchema })).max(5000),
   observations: z.array(z.object({ day: z.iso.date(), retrievedAt: epochSchema, dataThrough: epochSchema,
     freshness: z.enum(['fresh', 'stale']), finality: z.enum(['provisional', 'final']), restated: z.boolean() })).max(31) });
@@ -52,12 +53,16 @@ function detailedLeadCount({ value }: { value: z.infer<typeof leadSchema> }) {
 }
 
 /** Localized display of persisted evidence, bounded by the results schema. */
+function verifiedLeadHref({ row, report }: { row: z.infer<typeof resultsSchema>['campaigns'][number]; report: z.infer<typeof resultsSchema> }) {
+  if (!report.leadWindow || row.verifiedLeads.status !== 'available' || row.verifiedLeads.count === 0) return;
+  return '#activity?' + new URLSearchParams({ tab: 'leads', campaign: JSON.stringify(row.campaign), createdAt: JSON.stringify(report.leadWindow) }).toString();
+}
 function resultsDisplay({ report, ...copy }: Copy & { report: z.infer<typeof resultsSchema> }) {
   const { t } = copy;
   return { ...reportingPeriod({ days: report.query.days, missingDays: report.missingDays, ...copy }), timezone: report.timezone ?? t('Unavailable'),
     coverage: report.complete ? t('Complete') : t('Incomplete'),
     unattributed: leadCountText({ value: detailedLeadCount({ value: report.workspaceUnattributed }), ...copy }),
-    rows: report.campaigns.map(row => ({ id: row.campaign.vendorCampaignId,
+    rows: report.campaigns.map(row => ({ id: row.campaign.vendorCampaignId, leadHref: verifiedLeadHref({ row, report }),
       spend: scaledMetricText({ value: row.metrics.spend, ...copy }) + (typeof row.metrics.spend === 'string' ? ` ${report.currency ?? t('Unknown currency')}` : ''),
       impressions: metricText({ value: row.metrics.impressions, ...copy }), clicks: metricText({ value: row.metrics.clicks, ...copy }),
       conversions: scaledMetricText({ value: row.metrics.vendorConversions, ...copy }), leads: leadCountText({ value: detailedLeadCount({ value: row.verifiedLeads }), ...copy }) })),
@@ -72,6 +77,7 @@ function resultsDisplay({ report, ...copy }: Copy & { report: z.infer<typeof res
 export function useMeasure(required: MeasureProps) {
   const { t, locale } = useI18n();
   const { api, runtime, storage } = required;
+  const [defaultAccount, setDefaultAccount] = useState<MeasureAccount | null>(null);
   const [connections, setConnections] = useState<IntegrationSummary[] | null>(null);
   const [form, setForm] = useState({ connectionId: '', accountId: '', start: '', end: '' });
   const [report, setReport] = useState<z.infer<typeof resultsSchema> | null>(null);
@@ -91,19 +97,18 @@ export function useMeasure(required: MeasureProps) {
       const page = integrationListSchema.parse(response.value);
       if (input.signal.aborted) return;
       setConnections(page.items);
-      setForm(current => ({ ...current, connectionId: page.items[0]?.connectionId ?? '' }));
       const saved = readReceipt({ storage, connections: page.items });
-      if (!saved) return;
-      const { connectionId, accountId, days } = saved.query;
-      setForm({ connectionId, accountId, ...days });
-      const { jobId, operationId } = saved.receipt;
-      setFollowUp({ kind: 'job', jobId, operationId });
+      const account = await readDefaultAccount({ api, runtime, connections: page.items, signal: input.signal });
+      if (input.signal.aborted) return;
+      setDefaultAccount(account);
+      setForm(initializeForm({ account, saved, connections: page.items }));
+      if (saved) setFollowUp({ kind: 'job', jobId: saved.receipt.jobId, operationId: saved.receipt.operationId });
     } catch { if (!input.signal.aborted) setError('Connections unavailable. Open Agent Plugins to check your setup.'); }
     finally { if (!input.signal.aborted) { pending.current = false; setBusy(false); } }
   }
   useEffect(() => {
     const active = runtime.abort(); controller.current = active; pending.current = true; setBusy(true);
-    setConnections(null); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null);
+    setConnections(null); setDefaultAccount(null); setReport(null); setError(''); setStatus(''); setFollowUp(null); setCard(null);
     void initialize({ signal: active.signal });
     return () => controller.current?.abort();
   }, [api, runtime, storage]);
@@ -175,7 +180,7 @@ export function useMeasure(required: MeasureProps) {
     setForm(current => ({ ...current, ...input })); setReport(null); setStatus(''); setError(''); setFollowUp(null); setCard(null);
   }
   // React change/click callback ABIs; all derived state and handlers stay outside TSX.
-  const onConnection = ({ value }: { value: string }) => { if (!busy) update({ connectionId: value }); };
+  const onConnection = ({ value }: { value: string }) => { if (!busy) update({ connectionId: value, accountId: defaultAccount?.connectionId === value ? defaultAccount.accountId : '' }); };
   const onAccount = (event: ChangeEvent<HTMLInputElement>) => update({ accountId: event.target.value });
   const onStart = (event: ChangeEvent<HTMLInputElement>) => update({ start: event.target.value });
   const onEnd = (event: ChangeEvent<HTMLInputElement>) => update({ end: event.target.value });
@@ -206,7 +211,7 @@ export function useMeasure(required: MeasureProps) {
         setStatus(jobStatuses[job.state]);
       } });
   };
-  return { form, busy, error: error && t(error), status: status && t(status), emptyConnections: !busy && connections?.length === 0, reconnect: selected?.status === 'reconnect_required',
+  return { form, accountName: matchingAccountLabel({ form, account: defaultAccount }), busy, error: error && t(error), status: status && t(status), emptyConnections: !busy && connections?.length === 0, reconnect: selected?.status === 'reconnect_required',
     connectionOptions: [{ value: '', label: t('Choose a connection') }, ...(connections ?? []).map(item => ({ value: item.connectionId, label: item.pluginId + ' / ' + item.connectionId }))],
     disconnected: selected?.status === 'disconnected', display: report ? resultsDisplay({ report, t, locale }) : null,
     onConnection, onAccount, onStart, onEnd, load, refresh, card, checkingAvailable: followUp !== null, awaitingOperation: followUp?.kind === 'operation', checkStatus };
@@ -221,6 +226,18 @@ function readReceipt(required: { storage: MeasureProps['storage']; connections: 
     const { pluginId, connectionId } = parsed.data.query;
     return required.connections.some(item => item.connectionId === connectionId && item.pluginId === pluginId) ? parsed.data : null;
   } catch { return null; }
+}
+
+function initializeForm(input: { account: MeasureAccount | null; saved: ReturnType<typeof readReceipt>; connections: IntegrationSummary[] }) {
+  if (input.saved) {
+    const { connectionId, accountId, days } = input.saved.query;
+    return { connectionId, accountId, ...days };
+  }
+  return { connectionId: input.account?.connectionId ?? input.connections[0]?.connectionId ?? '',
+    accountId: input.account?.accountId ?? '', start: '', end: '' };
+}
+function matchingAccountLabel({ form, account }: { form: { connectionId: string; accountId: string }; account: MeasureAccount | null }) {
+  return account?.connectionId === form.connectionId && account.accountId === form.accountId ? account.label : '';
 }
 
 export type MeasureDisplay = NonNullable<ReturnType<typeof useMeasure>['display']>;

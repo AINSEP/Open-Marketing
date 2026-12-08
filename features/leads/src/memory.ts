@@ -1,7 +1,9 @@
 import type { CallContext, Outcome, Page } from "@open-marketing/contracts";
 import type { LeadsRepoPort } from "./ports.js";
-import { appendSchema, checkAppend, checkCapture, cohortSchema, failure, getSchema, historySchema, listSchema, parseInput, purgeSchema, repoCaptureSchema } from "./schemas.js";
+import { appendSchema, changeTagSchema, undoTagSchema, checkAppend, checkCapture, cohortSchema, failure, getSchema, historySchema, listSchema, parseInput, purgeSchema, repoCaptureSchema } from "./schemas.js";
 import type { Lead, LeadCohortCounts, LeadCohortInput, LeadStageEvent } from "./schemas.js";
+import { planTagChange, planTagUndo, type TagEvent } from "./tag-rules.js";
+import { matchesCampaign, matchesInbox } from "./lead-filters.js";
 
 /** Instance-owned reference adapter; synchronous mutation is atomic before the promise yields.
  * Reads/capture/purge scan O(n) stored rows; inbox sorting O(n log n), responses <=100.
@@ -10,6 +12,30 @@ import type { Lead, LeadCohortCounts, LeadCohortInput, LeadStageEvent } from "./
 export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRepoPort {
   const leads = new Map<string, Lead>();
   const events = new Map<string, LeadStageEvent>();
+  const tagChanges = new Map<string, TagEvent[]>();
+  const memberships = new Map<string, Map<string, TagEvent>>();
+  function target({ context, leadId, tag }: { context: CallContext; leadId: string; tag: string }) {
+    const id = key({ context, id: leadId });
+    const all = memberships.get(id);
+    return { leadId, enabled: leads.get(id)?.erased === false, current: all?.get(tag),
+      tagCount: all ? [...all.values()].filter(event => event.present).length : 0 };
+  }
+  function appendTags({ context, changeId, tag, plan }: { context: CallContext; changeId: string; tag: string; plan: Outcome<TagEvent[]> }) {
+    if (!plan.ok) return plan;
+    if (plan.value.length) tagChanges.set(key({ context, id: changeId }), plan.value);
+    for (const event of plan.value) {
+      const id = key({ context, id: event.leadId });
+      const all = memberships.get(id) ?? new Map<string, TagEvent>();
+      all.set(tag, event); memberships.set(id, all);
+    }
+    return { ok: true as const, value: { changeId, tag, changed: plan.value.length } };
+  }
+  function withTags({ context, lead }: { context: CallContext; lead: Lead }): Lead {
+    const all = memberships.get(key({ context, id: lead.leadId }));
+    if (!all || lead.erased) return lead;
+    const tags = [...all.values()].filter(event => event.present).map(event => event.tag).sort();
+    return tags.length ? { ...lead, tags } : lead;
+  }
   return {
     async capture(input, options) {
       const parsed = parseInput({ schema: repoCaptureSchema, input }, options);
@@ -18,7 +44,7 @@ export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRe
       const existing = [...leads.values()].find(item => sameScope({ context, value: item }) && item.source.kind === lead.source.kind && item.source.ref === lead.source.ref) ?? null;
       const checked = checkCapture({ input: parsed.value, existing });
       if (!checked.ok) return checked;
-      if (existing) return { ok: true, value: structuredClone(existing) };
+      if (existing) return { ok: true, value: structuredClone(withTags({ context, lead: existing })) };
       if (leads.has(key({ context, id: lead.leadId })) || events.has(key({ context, id: event.eventId }))) return failure({ code: "conflict" });
       leads.set(key({ context, id: lead.leadId }), lead);
       events.set(key({ context, id: event.eventId }), event);
@@ -36,20 +62,42 @@ export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRe
         leads.set(key({ context: value.context, id: value.leadId }), checked.value);
         events.set(key({ context: value.context, id: value.event.eventId }), value.event);
       }
-      return { ok: true, value: structuredClone(checked.value) };
+      return { ok: true, value: structuredClone(withTags({ context: value.context, lead: checked.value })) };
     },
     async get(input, options) {
       const parsed = parseInput({ schema: getSchema, input }, options);
       if (!parsed.ok) return parsed;
-      return { ok: true, value: structuredClone(leads.get(key({ context: parsed.value.context, id: parsed.value.leadId })) ?? null) };
+      const { context, leadId } = parsed.value;
+      const lead = leads.get(key({ context, id: leadId }));
+      return { ok: true, value: lead ? structuredClone(withTags({ context, lead })) : null };
     },
     async list(input, options) {
       const parsed = parseInput({ schema: listSchema, input }, options);
       if (!parsed.ok) return parsed;
       const { context, query } = parsed.value;
-      const rows = [...leads.values()].filter(lead => sameScope({ context, value: lead }) && (!query.stage || lead.stage === query.stage) && lead.leadId > (query.page.cursor ?? ""));
+      const rows = [...leads.values()].filter(lead => sameScope({ context, value: lead }))
+        .map(lead => withTags({ context, lead })).filter(lead => matchesInbox({ lead, query }) && matchesCampaign({ lead, campaign: query.campaign }));
       rows.sort((left, right) => left.leadId < right.leadId ? -1 : 1);
       return { ok: true, value: page({ rows, limit: query.page.limit, cursors: rows.map(lead => lead.leadId) }) };
+    },
+    async changeTag(input, options) {
+      const parsed = parseInput({ schema: changeTagSchema, input }, options);
+      if (!parsed.ok) return parsed;
+      const value = parsed.value;
+      if (tagChanges.has(key({ context: value.context, id: value.changeId }))) return failure({ code: "conflict" });
+      const plan = planTagChange({ ...value, targets: value.leadIds.map(leadId => target({ ...value, leadId })) });
+      return appendTags({ ...value, plan });
+    },
+    async undoTag(input, options) {
+      const parsed = parseInput({ schema: undoTagSchema, input }, options);
+      if (!parsed.ok) return parsed;
+      const { context, changeId, undoes } = parsed.value;
+      const original = tagChanges.get(key({ context, id: undoes })) ?? [];
+      if (!original.length) return failure({ code: "unavailable" });
+      if (tagChanges.has(key({ context, id: changeId }))) return failure({ code: "conflict" });
+      const tag = original[0].tag;
+      const targets = original.map(({ leadId }) => target({ context, leadId, tag }));
+      return appendTags({ context, changeId, tag, plan: planTagUndo({ original, targets, changeId }) });
     },
     async history(input, options) {
       const parsed = parseInput({ schema: historySchema, input }, options);

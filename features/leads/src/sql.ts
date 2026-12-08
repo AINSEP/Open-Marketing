@@ -1,8 +1,10 @@
 import { z } from "zod";
 import type { CallContext, CallOptions, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { LeadsRepoPort } from "./ports.js";
-import { appendSchema, checkAppend, checkCapture, cohortSchema, failure, getSchema, historySchema, leadCohortCountsSchema, leadSchema, leadStageEventSchema, listSchema, parseInput, purgeSchema, repoCaptureSchema } from "./schemas.js";
+import { appendSchema, changeTagSchema, undoTagSchema, leadTagsSchema, checkAppend, checkCapture, cohortSchema, failure, getSchema, historySchema, leadCohortCountsSchema, leadSchema, leadStageEventSchema, listSchema, parseInput, purgeSchema, repoCaptureSchema } from "./schemas.js";
 import type { Lead, LeadCohortCounts, LeadStageEvent } from "./schemas.js";
+
+import { changeTag, undoTag } from "./sql-tags.js";
 
 const leadColumns = "lead_id,subject_id,source_kind,source_ref,occurred_at,created_at,attribution,stage,revision,last_event_id,erased,manual_profile";
 const eventColumns = "event_id,lead_id,revision,payload";
@@ -32,12 +34,9 @@ export function createSqlLeadsRepo(required: { unitOfWork: UnitOfWork }): LeadsR
     capture: (input, options) => run({ schema: repoCaptureSchema, value: input, work: capture }, options),
     appendStage: (input, options) => run({ schema: appendSchema, value: input, work: appendStage }, options),
     get: (input, options) => run({ schema: getSchema, value: input, work: async ({ session, input: value }) => ({ ok: true, value: await loadLead({ session, context: value.context, where: "lead_id=$3", values: [value.leadId] }) }) }, options),
-    list: (input, options) => run({ schema: listSchema, value: input, work: async ({ session, input: value }) => {
-      const { query, context } = value;
-      const result = await session.query({ text: `SELECT ${leadColumns} FROM lead WHERE owner_id=$1 AND workspace_id=$2 AND lead_id>$3 AND ($4 IS NULL OR stage=$4) ORDER BY lead_id LIMIT $5`, values: [...scope({ context }), query.page.cursor ?? "", query.stage ?? null, query.page.limit + 1] });
-      const rows = result.rows.map(row => decodeLead({ context, row }));
-      return { ok: true, value: { items: rows.slice(0, query.page.limit), cursor: rows.length > query.page.limit ? rows[query.page.limit - 1].leadId : null } };
-    } }, options),
+    list: (input, options) => run({ schema: listSchema, value: input, work: listLeads }, options),
+    changeTag: (input, options) => run({ schema: changeTagSchema, value: input, work: changeTag }, options),
+    undoTag: (input, options) => run({ schema: undoTagSchema, value: input, work: undoTag }, options),
     history: (input, options) => run({ schema: historySchema, value: input, work: async ({ session, input: value }) => {
       const result = await session.query({ text: `SELECT ${eventColumns} FROM lead_stage_event WHERE owner_id=$1 AND workspace_id=$2 AND lead_id=$3 AND revision>$4 ORDER BY revision LIMIT $5`, values: [...scope(value), value.leadId, Number(value.page.cursor ?? 0), value.page.limit + 1] });
       const rows = result.rows.map(row => decodeEvent({ context: value.context, row }));
@@ -49,6 +48,27 @@ export function createSqlLeadsRepo(required: { unitOfWork: UnitOfWork }): LeadsR
     } }, options),
     readCohort: (input, options) => run({ schema: cohortSchema, value: input, work: readCohort }, options),
   };
+}
+
+const membership = "t.owner_id=lead.owner_id AND t.workspace_id=lead.workspace_id AND t.lead_id=lead.lead_id AND t.present=1 AND lead.erased=0";
+const tagsColumn = `(SELECT json_group_array(tag) FROM
+  (SELECT t.tag FROM lead_tag_membership t WHERE ${membership} ORDER BY t.tag)) AS tags`;
+const campaignFilter = `lead.erased=0 AND lead.stage<>'spam' AND json_extract(attribution,'$.campaign.pluginId')=$8
+  AND json_extract(attribution,'$.campaign.accountId')=$9 AND json_extract(attribution,'$.campaign.vendorCampaignId')=$10`;
+
+async function listLeads({ session, input }: { session: SqlSession; input: z.infer<typeof listSchema> }) {
+  const { context, query } = input;
+  const { stage, page, tag, leadId, campaign, createdAt, source } = query;
+  const result = await session.query({ text: `SELECT ${leadColumns},${tagsColumn} FROM lead
+    WHERE owner_id=$1 AND workspace_id=$2 AND lead_id>$3 AND ($4 IS NULL OR stage=$4)
+    AND ($5 IS NULL OR EXISTS(SELECT 1 FROM lead_tag_membership t WHERE ${membership} AND t.tag=$5))
+    AND ($6 IS NULL OR lead_id=$6) AND ($7 IS NULL OR json_extract(manual_profile,'$.source')=$7)
+    AND ($8 IS NULL OR (${campaignFilter})) AND ($11 IS NULL OR (created_at >= $11 AND created_at < $12))
+    ORDER BY lead_id LIMIT $13`,
+    values: [...scope(input), page.cursor ?? "", stage ?? null, tag ?? null, leadId ?? null, source ?? null,
+      campaign?.pluginId ?? null, campaign?.accountId ?? null, campaign?.vendorCampaignId ?? null, createdAt?.start ?? null, createdAt?.end ?? null, page.limit + 1] });
+  const rows = result.rows.map(row => decodeLead({ context, row }));
+  return { ok: true as const, value: { items: rows.slice(0, page.limit), cursor: rows.length > page.limit ? rows[page.limit - 1].leadId : null } };
 }
 
 const cohortWindow = "owner_id=$1 AND workspace_id=$2 AND created_at>=$3 AND created_at<$4 AND stage<>'spam'";
@@ -93,14 +113,15 @@ async function appendStage(required: { session: SqlSession; input: z.infer<typeo
 }
 /** SQL identifiers/predicates are private constants; all caller data is parameterized. */
 async function loadLead(required: { session: SqlSession; context: CallContext; where: string; values: unknown[] }): Promise<Lead | null> {
-  const result = await required.session.query({ text: `SELECT ${leadColumns} FROM lead WHERE owner_id=$1 AND workspace_id=$2 AND ${required.where} LIMIT 1`, values: [...scope(required), ...required.values] });
+  const result = await required.session.query({ text: `SELECT ${leadColumns},${tagsColumn} FROM lead WHERE owner_id=$1 AND workspace_id=$2 AND ${required.where} LIMIT 1`, values: [...scope(required), ...required.values] });
   return result.rows.length ? decodeLead({ context: required.context, row: result.rows[0] }) : null;
 }
 /** Parse stored scalars and attribution before exposing a projection; faults are caught by run. */
 function decodeLead(required: { context: CallContext; row: Record<string, unknown> }): Lead {
   const row = required.row;
   const erased = z.union([z.literal(0), z.literal(1)]).parse(row.erased);
-  return leadSchema.parse({ scope: required.context.scope, leadId: row.lead_id, subjectId: row.subject_id, source: { kind: row.source_kind, ref: row.source_ref }, occurredAt: row.occurred_at, createdAt: row.created_at, attribution: JSON.parse(storedJsonSchema.parse(row.attribution)), stage: row.stage, revision: row.revision, lastEventId: row.last_event_id, erased: erased === 1, ...(row.manual_profile === null ? {} : { manual: JSON.parse(storedJsonSchema.parse(row.manual_profile)) }) });
+  const tags = JSON.parse(storedJsonSchema.parse(row.tags));
+  return leadSchema.parse({ ...(Array.isArray(tags) && tags.length === 0 ? {} : { tags: leadTagsSchema.parse(tags) }), scope: required.context.scope, leadId: row.lead_id, subjectId: row.subject_id, source: { kind: row.source_kind, ref: row.source_ref }, occurredAt: row.occurred_at, createdAt: row.created_at, attribution: JSON.parse(storedJsonSchema.parse(row.attribution)), stage: row.stage, revision: row.revision, lastEventId: row.last_event_id, erased: erased === 1, ...(row.manual_profile === null ? {} : { manual: JSON.parse(storedJsonSchema.parse(row.manual_profile)) }) });
 }
 /** Validate event JSON and its indexed identity together; drift fails the storage boundary. */
 function decodeEvent(required: { context: CallContext; row: Record<string, unknown> }): LeadStageEvent {
@@ -124,4 +145,12 @@ function isConstraint({ error }: { error: unknown }): boolean {
     if (error instanceof Error && "code" in error && error.code === code) error = error.cause;
   }
   return typeof error === "object" && error !== null && "code" in error && (String(error.code).startsWith("SQLITE_CONSTRAINT") || error.code === "23505");
+}
+
+/** Scoped, indexed import dedupe across the canonical contact root and retained lineage. */
+export async function hasLeadForSubjects(input: { session: SqlSession; context: CallContext; subjectIds: readonly string[] }) {
+  if (!input.subjectIds.length) return false;
+  const result = await input.session.query({ text: "SELECT 1 FROM lead WHERE owner_id=$1 AND workspace_id=$2 AND erased=0 AND subject_id IN (SELECT value FROM json_each($3)) LIMIT 1",
+    values: [...scope(input), JSON.stringify(input.subjectIds)] });
+  return result.rows.length === 1;
 }

@@ -32,8 +32,12 @@ function fixture(required: { reconnect?: boolean; malformed?: boolean } = {}) {
     status: 'completed', output: boundedJsonSchema.parse(required.malformed ? { campaigns: [{ metrics: { spend: '1.5' } }] }
       : input.call.name === 'om_measure_refresh' ? { jobId: 'job', operationId: 'job-operation', status: 'enqueued' } : output),
   } }));
-  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, integrations }, tool };
-  return { ...host, api, tool, integrations };
+  const defaultAccount = vi.fn<NonNullable<StudioApiPort['tool']>>().mockResolvedValue({ ok: true, value: {
+    status: 'completed', output: { account: null },
+  } });
+  const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, integrations },
+    tool: input => input.call.name === 'om_measure_account_default' ? defaultAccount(input) : tool(input) };
+  return { ...host, api, tool, integrations, defaultAccount };
 }
 async function choosePeriod(required: { panel?: HTMLElement } = {}) {
   const fields = required.panel ? within(required.panel) : screen;
@@ -227,4 +231,15 @@ it('keeps the connection setup link after Load validates an empty workspace', as
   expect((await screen.findByRole('alert')).textContent).toContain('Choose a connection');
   expect(screen.getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
   expect(f.tool).not.toHaveBeenCalled();
+});
+
+it('prefills a named account only for the visible saved connection', async () => {
+  const f = fixture();
+  f.defaultAccount.mockResolvedValueOnce({ ok: true, value: { status: 'completed',
+    output: { account: { pluginId: query.pluginId, connectionId: query.connectionId, accountId: query.accountId, label: 'Fixture Ads' } } } });
+  render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
+  await screen.findByText('Fixture Ads');
+  expect(screen.getByLabelText<HTMLInputElement>('Account ID').value).toBe(query.accountId);
+  fireEvent.change(screen.getByLabelText('Account ID'), { target: { value: 'other-account' } });
+  expect(screen.queryByText('Fixture Ads')).toBeNull();
 });

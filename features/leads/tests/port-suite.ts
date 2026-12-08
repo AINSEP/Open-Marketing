@@ -46,6 +46,38 @@ export function leadsRepoSuite(required: { name: string; create: () => { repo: L
       expect(value(await fixture.repo.list({ context, query: { page: { limit: 100 } } })).items).toHaveLength(1);
       expect(value(await fixture.repo.history({ context, leadId: "lead-1", page: { limit: 100 } })).items).toHaveLength(1);
     });
+    it("undoes only tag members actually changed, retaining other tags and the lead revision", async () => {
+      const { repo } = fixture;
+      const lead = value(await repo.capture(record()));
+      const second = value(await repo.capture(record({ lead: { leadId: "lead-2", lastEventId: "initial-2", source: { kind: "form", ref: "submission-2" } } })));
+      const first = { context, tag: "Acme", present: true, leadIds: [lead.leadId], changeId: "first-tag" };
+      expect(value(await repo.changeTag(first)).changed).toBe(1);
+      expect(value(await repo.changeTag({ ...first, changeId: "bulk", leadIds: [lead.leadId, second.leadId] })).changed).toBe(1);
+      expect(value(await repo.changeTag({ ...first, changeId: "second-tag", tag: "Referral" })).changed).toBe(1);
+      const query = { tag: "Acme", page: { limit: 10 } };
+      expect(value(await repo.list({ context: otherWorkspace, query })).items).toEqual([]);
+      expect(await repo.undoTag({ context: otherWorkspace, changeId: "foreign", undoes: "bulk" })).toMatchObject({ ok: false });
+      expect(value(await repo.undoTag({ context, changeId: "undo-bulk", undoes: "bulk" })).changed).toBe(1);
+      expect(value(await repo.list({ context, query })).items).toEqual([{ ...lead, tags: ["Acme", "Referral"] }]);
+      expect(value(await repo.get({ context, leadId: second.leadId }))).toEqual(second);
+      expect(value(await repo.history({ context, leadId: lead.leadId, page: { limit: 10 } })).items).toHaveLength(1);
+    });
+    it("refuses stale exact undo atomically and keeps erased leads out of tag and evidence reads", async () => {
+      const { repo } = fixture;
+      const lead = value(await repo.capture(record()));
+      const second = value(await repo.capture(record({ lead: { leadId: "lead-2", subjectId: "subject-2", lastEventId: "initial-2",
+        source: { kind: "form", ref: "submission-2" }, createdAt: 2000 } })));
+      const base = { context, tag: "Acme", changeId: "batch", present: true, leadIds: [lead.leadId, second.leadId] };
+      value(await repo.changeTag(base));
+      value(await repo.changeTag({ ...base, changeId: "remove", leadIds: [second.leadId], present: false }));
+      expect(await repo.undoTag({ context, changeId: "stale", undoes: "batch" })).toMatchObject({ ok: false, error: { code: "conflict" } });
+      expect(value(await repo.get({ context, leadId: lead.leadId }))?.tags).toEqual(["Acme"]);
+      const query = { campaign: attribution.campaign!, createdAt: { start: 500, end: 1500 }, page: { limit: 10 } };
+      expect(value(await repo.list({ context, query })).items.map(item => item.leadId)).toEqual([lead.leadId]);
+      value(await repo.purgeSubject({ context, subjectId: lead.subjectId! }));
+      expect(value(await repo.list({ context, query: { ...query, tag: "Acme" } })).items).toEqual([]);
+      expect(value(await repo.get({ context, leadId: lead.leadId }))?.tags).toBeUndefined();
+    });
     it("links spam to its predecessor and appends a correction without changing history", async () => {
       const lead = value(await fixture.repo.capture(record()));
       const spam = value(await fixture.repo.appendStage(stage({ lead, to: "spam", changeId: "spam" })));

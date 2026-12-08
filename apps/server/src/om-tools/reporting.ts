@@ -1,7 +1,8 @@
-import { parseBoundary } from '@open-marketing/contracts';
+import { parseBoundary, timeWindowSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
+import { localDayStart } from '../composition/reporting.js';
 import { localFailure } from '../composition/local-auth.js';
-import { campaignResultsQuerySchema, campaignResultsSchema } from '@open-marketing/measure';
+import { campaignResultsQuerySchema, campaignResultsSchema, type CampaignResults } from '@open-marketing/measure';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import type { OmFeatureServices } from './feature-services.js';
 import { serviceDefinition } from './service-definition.js';
@@ -13,10 +14,22 @@ import { serviceDefinition } from './service-definition.js';
 export const savedResultsToolName = 'om_measure_results';
 const reportingQuerySchema = z.strictObject({ query: campaignResultsQuerySchema });
 
+const resultsOutput = campaignResultsSchema.extend({ leadWindow: timeWindowSchema.optional() });
+function leadWindow({ value }: { value: CampaignResults }) {
+    if (!value.timezone) return undefined;
+    const start = localDayStart({ day: value.query.days.start, timezone: value.timezone });
+    const end = localDayStart({ day: value.query.days.end, timezone: value.timezone });
+    return start === null || end === null ? undefined : { start, end };
+}
 export function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
-    return serviceDefinition({ name: savedResultsToolName, capability: 'Campaign Results for lead attribution and ad performance. Read attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend', policy: 'read',
-        schema: reportingQuerySchema, outputSchema: campaignResultsSchema,
-        invoke: ({ context, value, signal }) => required.reporting.results({ context, query: value.query }, { signal }) });
+    return serviceDefinition({ name: savedResultsToolName, capability: 'Campaign Results for lead attribution and ad performance. Read attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend. Campaign attribution is not individual ad evidence', policy: 'read',
+        schema: reportingQuerySchema, outputSchema: resultsOutput,
+        async invoke({ context, value, signal }) {
+            const result = await required.reporting.results({ context, query: value.query }, { signal });
+            if (!result.ok) return result;
+            const window = leadWindow(result);
+            return window ? { ok: true, value: { ...result.value, leadWindow: window } } : result;
+        } });
 }
 
 export function reportingDefinitions(required: { reporting?: OmFeatureServices['reporting'] }): OmToolDefinition[] {
@@ -24,6 +37,9 @@ export function reportingDefinitions(required: { reporting?: OmFeatureServices['
     if (!service) return [];
     return [
         savedResultsDefinition({ reporting: service }),
+        ...(service.defaultAccount ? [serviceDefinition({ name: 'om_measure_account_default', schema: z.strictObject({}), policy: 'read',
+            capability: 'Find the single connected reporting account by name. Returns no default if there is more than one bound account',
+            invoke: ({ context, signal }) => service.defaultAccount!({ context }, { signal }) })] : []),
         { ...serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results', policy: 'write', sideEffects: 'local-record', schema: reportingQuerySchema,
             invoke: ({ context, value: { query }, signal }) => service.enqueue({ context, request: {
                 pluginId: query.pluginId, connectionId: query.connectionId, accountId: query.accountId,

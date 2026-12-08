@@ -37,7 +37,7 @@ export interface OmFeatureServices {
     tracking?: ReturnType<typeof bindTracking>;
     privacy?: PrivacyService;
     measure?: MeasureService;
-    reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'> & Partial<Pick<ReturnType<typeof bindReporting>, 'preflight'>>;
+    reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'> & Partial<Pick<ReturnType<typeof bindReporting>, 'preflight' | 'defaultAccount'>>;
     campaignWorkflow?: CampaignService;
     campaignDeployment?: OmToolDefinition;
     accountBindings?: AccountBindingLookupPort;

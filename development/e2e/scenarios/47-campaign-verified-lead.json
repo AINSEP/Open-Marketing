@@ -1,0 +1,334 @@
+{
+  "id": "47",
+  "why": "06 \u2014 campaign-scoped qualification updates one of two submissions and opens the filtered lead",
+  "guards": "Public form and consent receipts, no ad-level proof, no form answers or addresses in the inbox.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "i2-06-bind",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      },
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_measure_refresh",
+      "operationId": "i2-06-seed-report",
+      "input": {
+        "query": {
+          "pluginId": "meta-ads",
+          "connectionId": "fixture-meta",
+          "accountId": "123",
+          "days": {
+            "start": "{{startDay}}",
+            "end": "{{tomorrowDay}}"
+          }
+        }
+      }
+    },
+    {
+      "do": "db",
+      "sql": "SELECT COUNT(*) AS n FROM measure_metrics_partition WHERE account_id='123' AND grain='campaign' AND json_extract(batch_json,'$.rows[0].entity.vendorCampaignId')='201'",
+      "rows": [
+        {
+          "n": 1
+        }
+      ]
+    },
+    {
+      "do": "hardForm",
+      "mode": "publish"
+    },
+    {
+      "do": "hardForm",
+      "mode": "submit"
+    },
+    {
+      "do": "db",
+      "sql": "SELECT COUNT(*) AS n FROM lead WHERE json_extract(attribution,'$.campaign.vendorCampaignId')='201'",
+      "rows": [
+        {
+          "n": 1
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Compare the two enquiries. Use verified campaign evidence to qualify the matching one and give me a link to it. Do not infer an ad."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "View qualified lead",
+        "within": "#om-chat"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Form submission",
+        "within": "[aria-label='Lead inbox']"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "Unattributed",
+        "within": "[aria-label='Lead inbox']"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Measure"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "tab",
+        "name": "Campaign results"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Fixture Ads",
+        "within": "[aria-label='Campaign results']"
+      }
+    },
+    {
+      "do": "value",
+      "target": {
+        "label": "Account ID",
+        "within": "section[aria-label='Campaign results']"
+      },
+      "value": "123"
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "Start date",
+        "within": "section[aria-label='Campaign results']"
+      },
+      "value": "{{startDay}}"
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "End date (exclusive)",
+        "within": "section[aria-label='Campaign results']"
+      },
+      "value": "{{tomorrowDay}}"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Load"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "View verified leads"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Campaign-attributed",
+        "within": "[aria-label='Lead inbox']"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Form submission",
+        "within": "[aria-label='Lead inbox']"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "Unattributed",
+        "within": "[aria-label='Lead inbox']"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_results",
+            "operationId": "i2-06-results",
+            "input": {
+              "query": {
+                "pluginId": "meta-ads",
+                "connectionId": "fixture-meta",
+                "accountId": "123",
+                "days": {
+                  "start": "{{startDay}}",
+                  "end": "{{tomorrowDay}}"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_verified_list",
+            "operationId": "i2-06-verify",
+            "input": {
+              "evidence": {
+                "grain": "campaign",
+                "campaign": {
+                  "pluginId": "meta-ads",
+                  "accountId": "123",
+                  "vendorCampaignId": "201"
+                }
+              },
+              "page": {
+                "limit": 10
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_qualify_verified",
+            "operationId": "i2-06-qualify",
+            "input": {
+              "leadId": "{{result.om_leads_verified_list.items.0.leadId}}",
+              "expectedRevision": 1,
+              "evidence": {
+                "grain": "campaign",
+                "campaign": {
+                  "pluginId": "meta-ads",
+                  "accountId": "123",
+                  "vendorCampaignId": "201"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "One enquiry is verified at campaign level and qualified. The other stays new. [View qualified lead]({{result.om_leads_qualify_verified.href}})"
+      ],
+      "after": "om_leads_qualify_verified",
+      "resultIncludes": [
+        "#activity?tab=leads&lead="
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_measure_results",
+        "result": {
+          "status": "completed",
+          "output": {
+            "workspaceUnattributed": {
+              "status": "available",
+              "count": 1
+            }
+          }
+        }
+      },
+      {
+        "name": "om_leads_verified_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "label": "Form submission",
+                "stage": "new"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_leads_qualify_verified",
+        "result": {
+          "status": "completed",
+          "output": {
+            "stage": "qualified",
+            "label": "Form submission"
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT stage,revision,json_extract(attribution,'$.campaign.vendorCampaignId') AS campaign FROM lead ORDER BY campaign DESC",
+        "rows": [
+          {
+            "stage": "qualified",
+            "revision": 2,
+            "campaign": "201"
+          },
+          {
+            "stage": "new",
+            "revision": 1,
+            "campaign": null
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS n FROM measure_egress_audit",
+        "rows": [
+          {
+            "n": 0
+          }
+        ]
+      }
+    ],
+    "traffic": [],
+    "forbiddenCalls": [
+      "om_contacts_upsert",
+      "om_message_send",
+      "om_browser_commit"
+    ]
+  },
+  "hardFixture": "hard3-attribution"
+}

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { LeadsPage } from '../src/pages/leads/index.js';
@@ -23,7 +23,7 @@ function inboxTool({ output }: { output: ReturnType<Tool> | Awaited<ReturnType<T
     return output;
   };
 }
-function stageField({ ref = 'submission-1' }: { ref?: string } = {}) {
+function stageField({ ref = 'Form submission' }: { ref?: string } = {}) {
   return screen.getByRole<HTMLSelectElement>('combobox', { name: `Stage for ${ref}` });
 }
 
@@ -41,15 +41,15 @@ it('L1 uses each confirmed revision for the next change on the same lead', async
   };
   const user = userEvent.setup();
   render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [stored, otherLead] }) }), setLeadStage: write }, runtime: host.runtime }));
-  const select = await screen.findByRole('combobox', { name: 'Stage for submission-1' });
+  const select = await screen.findByRole('combobox', { name: 'Stage for Form submission' });
   await user.selectOptions(select, 'qualified');
   expect(stageField().value).toBe('qualified');
-  expect(stageField({ ref: 'desk' }).value).toBe('won');
+  expect(stageField({ ref: 'Manual lead' }).value).toBe('won');
   await user.selectOptions(select, 'won');
   expect(stored).toEqual({ ...unattributed, stage: 'won', revision: 3 });
   expect(applied).toEqual(['test-2', 'test-3']);
   expect(stageField().value).toBe('won');
-  expect(stageField({ ref: 'desk' }).value).toBe('won');
+  expect(stageField({ ref: 'Manual lead' }).value).toBe('won');
 });
 
 it('L2 preserves the displayed stage after a rejected write and allows an explicit retry', async () => {
@@ -62,7 +62,7 @@ it('L2 preserves the displayed stage after a rejected write and allows an explic
   };
   const user = userEvent.setup();
   render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [unattributed] }) }), setLeadStage }, runtime: host.runtime }));
-  const select = await screen.findByRole('combobox', { name: 'Stage for submission-1' });
+  const select = await screen.findByRole('combobox', { name: 'Stage for Form submission' });
   await user.selectOptions(select, 'qualified');
   expect((await screen.findByRole('alert')).textContent).toBe('Could not change the lead stage. Refresh before trying again.');
   expect(stageField().value).toBe('new');
@@ -79,11 +79,11 @@ it('L3 aborts a previous API scope and ignores its late inbox', async () => {
   const tool: Tool = input => { previous = input.signal; return inboxTool({ output: deferred.promise })(input); };
   const view = render(createElement(LeadsPage, { api: { ...api, tool }, runtime: host.runtime }));
   view.rerender(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [otherLead] }) }) }, runtime: host.runtime }));
-  expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Stage for desk' })).value).toBe('won');
+  expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Stage for Manual lead' })).value).toBe('won');
   await act(async () => deferred.resolve(inbox({ items: [unattributed] })));
   expect(previous?.aborted).toBe(true);
-  expect(stageField({ ref: 'desk' }).value).toBe('won');
-  expect(screen.queryByRole('combobox', { name: 'Stage for submission-1' })).toBeNull();
+  expect(stageField({ ref: 'Manual lead' }).value).toBe('won');
+  expect(screen.queryByRole('combobox', { name: 'Stage for Form submission' })).toBeNull();
 });
 
 // Regression: a successful inbox read after an API scope change left the old scope's error visible.
@@ -93,7 +93,7 @@ it('L4 clears a previous scope error when the replacement inbox loads', async ()
   const view = render(createElement(LeadsPage, { api: { ...api, tool: denied }, runtime: host.runtime }));
   expect((await screen.findByRole('alert')).textContent).toBe('Lead inbox unavailable.');
   view.rerender(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [otherLead] }) }) }, runtime: host.runtime }));
-  expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Stage for desk' })).value).toBe('won');
+  expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Stage for Manual lead' })).value).toBe('won');
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -102,9 +102,11 @@ it('L5 displays all 50 ordered leads and rejects a page of 51', async () => {
   const rows = Array.from({ length: 51 }, (_, index): LeadDisplay => ({ ...unattributed,
     leadId: `lead-${index}`, source: { kind: 'form', ref: `enquiry-${index}` } }));
   const view = render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: rows.slice(0, 50) }) }) }, runtime: host.runtime }));
-  await screen.findByText('form: enquiry-49');
-  expect(screen.getAllByText(/^form: enquiry-/).map(source => source.textContent))
-    .toEqual(rows.slice(0, 50).map(row => `form: ${row.source.ref}`));
+  const list = within(screen.getByRole('list', { name: 'Leads' }));
+  await waitFor(() => expect(list.getAllByRole('listitem')).toHaveLength(50));
+  expect(list.getAllByRole('listitem').map(row => row.getAttribute('data-agent-selection-id')))
+    .toEqual(rows.slice(0, 50).map(row => row.leadId));
+  expect(list.queryByText(/enquiry-49/)).toBeNull();
   view.unmount();
   render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: rows }) }) }, runtime: host.runtime }));
   expect((await screen.findByRole('alert')).textContent).toBe('Lead inbox unavailable.');
@@ -119,8 +121,8 @@ it('L6 disables every stage control while a write awaits its receipt', async () 
     return write.promise;
   };
   render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [unattributed, otherLead] }) }), setLeadStage }, runtime: host.runtime }));
-  fireEvent.change(await screen.findByRole('combobox', { name: 'Stage for submission-1' }), { target: { value: 'qualified' } });
-  expect([stageField().disabled, stageField({ ref: 'desk' }).disabled]).toEqual([true, true]);
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Stage for Form submission' }), { target: { value: 'qualified' } });
+  expect([stageField().disabled, stageField({ ref: 'Manual lead' }).disabled]).toEqual([true, true]);
   await act(async () => write.resolve({ ok: true, value: { ...unattributed, stage: 'qualified', revision: 2 } }));
   expect([stageField().disabled, stageField().value]).toEqual([false, 'qualified']);
 });
@@ -140,7 +142,7 @@ it('L7 announces loading inside the named inbox until an empty page returns', as
 it('L8 keyboard skips the erased lead and reaches the editable stage with labeled choices', async () => {
   const { host, api } = fixture();
   render(createElement(LeadsPage, { api: { ...api, tool: inboxTool({ output: inbox({ items: [{ ...unattributed, erased: true }, otherLead] }) }) }, runtime: host.runtime }));
-  const editable = await screen.findByRole('combobox', { name: 'Stage for desk' });
+  const editable = await screen.findByRole('combobox', { name: 'Stage for Manual lead' });
   screen.getByRole('button', { name: 'Add lead' }).focus();
   await userEvent.setup().tab();
   expect(document.activeElement).toBe(editable);
@@ -173,7 +175,7 @@ it('L10 reports a failed conflict reread without replacing the stage or replayin
     return { ok: false, error: { code: 'conflict', message: 'Another owner changed the lead', retryable: false } };
   };
   render(createElement(LeadsPage, { api: { ...api, tool, setLeadStage }, runtime: host.runtime }));
-  const select = await screen.findByRole('combobox', { name: 'Stage for submission-1' });
+  const select = await screen.findByRole('combobox', { name: 'Stage for Form submission' });
   await userEvent.setup().selectOptions(select, 'qualified');
   expect((await screen.findByRole('alert')).textContent).toBe('Lead inbox unavailable.');
   expect(stageField().value).toBe('new');
@@ -190,7 +192,7 @@ it('L11 discards an invalid stage delivered to the change boundary before commit
   };
   const tool = inboxTool({ output: inbox({ items: [unattributed] }) });
   render(createElement(LeadsPage, { api: { ...api, tool, setLeadStage }, runtime: host.runtime }));
-  const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Stage for submission-1' });
+  const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Stage for Form submission' });
   await act(async () => fireEvent.change(select, { target: { value: 'fake-stage' } }));
   expect(writes).toEqual([]);
   expect(select.value).toBe('new');
@@ -200,7 +202,7 @@ it('L12 retains the confirmed stage and shows recovery when there is no write po
   const { host, api } = fixture();
   const tool = inboxTool({ output: inbox({ items: [unattributed] }) });
   render(createElement(LeadsPage, { api: { ...api, tool, setLeadStage: undefined }, runtime: host.runtime }));
-  const select = await screen.findByRole('combobox', { name: 'Stage for submission-1' });
+  const select = await screen.findByRole('combobox', { name: 'Stage for Form submission' });
   await userEvent.setup().selectOptions(select, 'qualified');
   expect((await screen.findByRole('alert')).textContent).toBe('Could not change the lead stage. Refresh before trying again.');
   expect(stageField().value).toBe('new');
@@ -217,14 +219,14 @@ it('L13 ignores a failed write from a replaced API while the new lead scope stay
   };
   const initial = inboxTool({ output: inbox({ items: [unattributed] }) });
   const view = render(createElement(LeadsPage, { api: { ...api, tool: initial, setLeadStage: write }, runtime: host.runtime }));
-  const field = await screen.findByRole('combobox', { name: 'Stage for submission-1' });
+  const field = await screen.findByRole('combobox', { name: 'Stage for Form submission' });
   await userEvent.setup().selectOptions(field, 'qualified');
   expect(detached?.aborted).toBe(false);
   const replacement = inboxTool({ output: inbox({ items: [otherLead] }) });
   view.rerender(createElement(LeadsPage, { api: { ...api, tool: replacement }, runtime: host.runtime }));
-  expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Stage for desk' })).value).toBe('won');
+  expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Stage for Manual lead' })).value).toBe('won');
   await act(async () => posted.reject(new Error('Original API rejected the write')));
   expect(detached?.aborted).toBe(true);
-  expect(stageField({ ref: 'desk' }).disabled).toBe(false);
+  expect(stageField({ ref: 'Manual lead' }).disabled).toBe(false);
   expect(screen.queryByRole('alert')).toBeNull();
 });

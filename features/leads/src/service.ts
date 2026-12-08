@@ -35,6 +35,8 @@ export function createLeadsService(required: { repo: LeadsRepoPort; clock: Clock
     },
     get: (input, options) => repo.get(input, options),
     list: (input, options) => repo.list(input, options),
+    changeTag: (input, options) => repo.changeTag(input, options),
+    undoTag: (input, options) => repo.undoTag(input, options),
     history: (input, options) => repo.history(input, options),
     purgeSubject: (input, options) => repo.purgeSubject(input, options),
     readCohort: (input, options) => repo.readCohort(input, options),

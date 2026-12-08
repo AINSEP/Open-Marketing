@@ -41,7 +41,9 @@ const unexpectedTool: Tool = async ({ call }) => { throw new Error('Unexpected r
 function fixture({ tool = unexpectedTool, storage }: { tool?: Tool; storage?: MeasureProps['storage'] } = {}) {
   const host = testRuntime();
   const sample = createSampleStudioApi({ runtime: host.runtime });
-  const props: MeasureProps = { api: { ...sample, addons: { ...sample.addons!, integrations }, tool }, runtime: host.runtime, storage };
+  const defaultAccount: Tool = input => input.call.name === 'om_measure_account_default'
+    ? Promise.resolve(completed({ output: { account: null } })) : tool(input);
+  const props: MeasureProps = { api: { ...sample, addons: { ...sample.addons!, integrations }, tool: defaultAccount }, runtime: host.runtime, storage };
   return props;
 }
 function mount(props: MeasureProps) {
@@ -221,11 +223,11 @@ it('M8 keeps the uncertain refresh identity and reconciles each operation outcom
   for (const scenario of operationCases) {
     const base = fixture({ tool: async ({ call }) => {
       checkCall(call, { name: 'om_measure_refresh', input: { query } });
-      expect(call.operationId).toBe('test-1');
+      expect(call.operationId).toBe('test-2');
       throw new Error('Refresh receipt lost');
     } });
     const operation: NonNullable<StudioApiPort['operation']> = async ({ operationId }) => {
-      expect(operationId).toBe('test-1');
+      expect(operationId).toBe('test-2');
       return { ok: true, value: scenario.make({ operationId }) };
     };
     const { result, unmount } = mount({ ...base, api: { ...base.api, operation } });
@@ -294,10 +296,10 @@ it('M11 keeps a queued job available when saving the receipt to browser storage 
 it('M12 rejects a mismatched approval card and recovers the exact pending card on status check', async () => {
   const base = fixture({ tool: async ({ call }) => {
     checkCall(call, { name: 'om_measure_refresh', input: { query } });
-    expect(call.operationId).toBe('test-1');
+    expect(call.operationId).toBe('test-2');
     return { ok: true, value: { status: 'pending', operationId: call.operationId, cardId: 'approval-1' } };
   } });
-  const card = { cardId: 'approval-1', operationId: 'test-1', argumentsDigest: 'a'.repeat(64), arguments: { tool: 'om_measure_refresh', input: { query } },
+  const card = { cardId: 'approval-1', operationId: 'test-2', argumentsDigest: 'a'.repeat(64), arguments: { tool: 'om_measure_refresh', input: { query } },
     classification: 'write', allowedChoices: ['allow', 'cancel'], expiresAt: 2000 } satisfies NonNullable<ReturnType<typeof useMeasure>['card']>;
   let correct = false;
   const api: StudioApiPort = { ...base.api, async approvalCard({ cardId }) {
@@ -327,7 +329,7 @@ it('M13 keeps a refresh pending and refuses status evidence bound to a different
     return { ok: true, value: { status: 'pending', operationId: call.operationId } };
   } });
   const api: StudioApiPort = { ...base.api, async operation({ operationId }) {
-    expect(operationId).toBe('test-1');
+    expect(operationId).toBe('test-2');
     return { ok: true, value: { status: 'cancelled', operationId: 'wrong-operation' } };
   } };
   const { result } = mount({ ...base, api });
@@ -335,7 +337,7 @@ it('M13 keeps a refresh pending and refuses status evidence bound to a different
   setPeriod(result);
   await act(async () => result.current.refresh());
   await act(async () => result.current.refresh());
-  expect(submitted).toEqual(['test-1']);
+  expect(submitted).toEqual(['test-2']);
   await act(async () => result.current.checkStatus());
   expect(result.current.error).toBe(statusError);
   expect(result.current.awaitingOperation).toBe(true);
