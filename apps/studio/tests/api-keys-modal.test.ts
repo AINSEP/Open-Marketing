@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AddonSummary, CredentialCard, IntegrationSummary } from '@open-marketing/contracts';
@@ -38,6 +38,35 @@ function stubNativeDialog() {
     } },
   });
 }
+
+it('shows a ready API key card without waiting for other plugins', async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const slow = Promise.withResolvers<void>();
+  const addons = host.props.api.addons!;
+  const api: StudioApiPort = { ...host.props.api, addons: { ...addons,
+    async list() {
+      return { ok: true, value: { cursor: null, items: [plugin({ id: 'fast-key', name: 'Ready account' }), plugin({ id: 'slow-key', name: 'Later account' })] } };
+    },
+    async oauthStatus({ query }) {
+      const id = 'pluginId' in query ? query.pluginId : 'fast-key';
+      if (id === 'slow-key') await slow.promise;
+      return { ok: true, value: { configured: false, connectionsCursor: null, connections: [], credentialCards: [card({ id, kind: 'api-key' })] } };
+    },
+  } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    openChatSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'API keys' }));
+    const began = performance.now();
+    await dialog.findByRole('heading', { name: 'Ready account' });
+    console.info('speed-1208 first key card %d ms while second status was blocked', Math.round(performance.now() - began));
+    expect(dialog.queryByRole('heading', { name: 'Later account' })).toBeNull();
+    await act(async () => slow.resolve());
+    expect(await dialog.findByRole('heading', { name: 'Later account' })).toBeTruthy();
+  } finally { slow.resolve(); host.dispose(); }
+});
 
 it('opens from chat, lists enabled credentials, validates and saves through tokenPaste, and never renders the secret', { timeout: 15_000 }, async () => {
   const host = testStudio();

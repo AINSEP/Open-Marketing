@@ -151,6 +151,34 @@ it('recovers a lost receipt by message ID on a later page of the selected chat',
   } finally { host.dispose(); }
 });
 
+it('reattaches after the start deadline even if the accepted chat already entered the sidebar list', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const start = vi.fn<typeof api.start>(() => new Promise(() => {}));
+  api.start = start;
+  api.conversations = async () => ({ ok: true, value: { items: [conversation], cursor: null } });
+  api.conversation = async () => ({ ok: true, value: { conversation, cursor: null, messages: [
+    { role: 'user', id: 'om-chat-send-' + start.mock.calls[0][0].message.id + ':' + runId, text: draft },
+  ] } });
+  api.events = async function* () {
+    yield { ok: true, value: runEvent({ sequence: 1, text: 'Accepted reply.' }) };
+    yield { ok: true, value: runEvent({ sequence: 2 }) };
+  };
+  try {
+    await session.refreshHistory();
+    const started = session.transport.startRun(turn({ text: draft }), display.handlers);
+    void started.catch(() => undefined);
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    host.timer.advance({ ms: 15000 });
+    await vi.waitFor(() => expect(session.getSnapshot().conversationId).toBe(conversation.conversationId));
+    expect(await started).toEqual({ runId });
+    await vi.waitFor(() => expect(display.onDone).toHaveBeenCalledTimes(1));
+    console.info('speed-1208 Studio recovered at the simulated 15000 ms POST deadline');
+    expect(session.getSnapshot().messages.map(message => message.text)).toEqual([draft, 'Accepted reply.']);
+  } finally { host.dispose(); }
+});
+
 it('reports an unconfirmed start when history matches the text and an assistant ID only', async () => {
   const host = testStudio();
   const { api, session } = host.props;

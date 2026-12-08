@@ -34,6 +34,52 @@ import type { ModelUpstream } from '../src/inbound/model.js';
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
 
+it('returns the owner run ID before the agent acknowledges dispatch', async () => {
+ const f = await fixture({});
+ const launchStarted = Promise.withResolvers<void>();
+ const release = Promise.withResolvers<void>();
+ const timestamp = performance.now();
+ const request = handleOwnerRequest({ context, services: { runs: {
+  start: input => f.runs.start({ ...input, async launch() {
+   launchStarted.resolve();
+   await release.promise;
+   return { ok: false, error: { code: 'unavailable', message: 'Fixture dispatch failed', retryable: false } };
+  } }),
+ } } as OwnerServices, request: { method: 'POST', path: '/api/runs', body: { prompt: 'Fixture run' } } });
+ const fallback = setTimeout(release.resolve, 1200);
+ try {
+  await launchStarted.promise;
+  const response = await request;
+  const ms = Math.round(performance.now() - timestamp);
+  console.info('speed-1208 POST /api/runs %d ms', ms);
+  expect(response).toMatchObject({ status: 200, body: { value: { runId: expect.any(String), status: 'pending' } } });
+  expect(ms).toBeLessThan(1000);
+  const runId = (response.body as { value: { runId: string } }).value.runId;
+  expect(await f.runs.events({ context, runId, after: 0 })).toMatchObject({ ok: true, value: { status: 'running' } });
+  release.resolve();
+  await vi.waitFor(async () => expect(await f.runs.events({ context, runId, after: 0 }))
+   .toMatchObject({ ok: true, value: { status: 'interrupted', events: [expect.objectContaining({ kind: 'error' })] } }));
+ } finally { clearTimeout(fallback); release.resolve(); await request; f.close(); }
+});
+
+it('reports a lost inventory response as pending, and forwards Rescan to discovery', async () => {
+ const calls: (boolean | undefined)[] = [];
+ const f = await fixture({ addons: cliAddons(), async cliInventory({ refresh }) {
+  calls.push(refresh);
+  if (!refresh && calls.length === 1) throw new Error('Fixture transport disconnected during discovery');
+  return { ok: true, value: cliInventoryFixture() };
+ } });
+ try {
+  const services = { conversations: f.conversations } as OwnerServices;
+  const read = (query: Record<string, string>) => handleOwnerRequest({ context, services, request: { method: 'GET', path: '/api/assistant/settings', query } });
+  const cold = await read({});
+  const rescan = await read({ refresh: 'true' });
+  expect(calls).toEqual([false, true]);
+  expect(cold.body).toMatchObject({ value: { runtimes: expect.arrayContaining([expect.objectContaining({ id: 'cli:codex', discoveryPending: true })]) } });
+  expect(rescan.body).toMatchObject({ value: { runtimes: expect.arrayContaining([expect.objectContaining({ id: 'cli:codex', available: true })]) } });
+ } finally { f.close(); }
+});
+
 it('keeps launch evidence scoped, redacted and within the catalog envelope', async () => {
  const launches = ['first', 'second', 'third'].map(runId => ({ runId, runtimeId: 'fixture', executable: 'fixture', argv: Array<string>(15).fill('x'.repeat(2000)) }));
  const f = await fixture({ cliInventory: async () => ({ ok: true, value: { runtimes: [], launches } }) });

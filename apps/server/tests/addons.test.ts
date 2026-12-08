@@ -353,8 +353,8 @@ it('enables legacy seeded charts while honoring their recorded owner disables', 
 });
 
 /** Write only temporary package fixtures; referenced paths remain literal manifest data. */
-async function writeBundledFixture(required: { root: string; files: Record<string, string | Uint8Array> }): Promise<string> {
-    const source = join(required.root, 'content/agent-plugins/fixture-agent');
+async function writeBundledFixture(required: { root: string; pluginId?: string; files: Record<string, string | Uint8Array> }): Promise<string> {
+    const source = join(required.root, 'content/agent-plugins', required.pluginId ?? 'fixture-agent');
     for (const [path, content] of Object.entries(required.files)) {
         await fs.mkdir(join(source, path, '..'), { recursive: true });
         await fs.writeFile(join(source, path), content);
@@ -451,6 +451,49 @@ it('reads the installed catalog once for each assistant settings request and obs
         expect(reads).toBe(3);
     } finally { await f.dispose(); }
 });
+
+it('serves GET and POST assistant settings in under one second with 30 enabled packages', { timeout: 20000 }, async () => {
+    const f = await fixture({});
+    try {
+        const plugins = Array.from({ length: 30 }, (_, i) => 'fixture-model-' + i);
+        for (const pluginId of plugins) {
+            const manifest = { ...bundledModelManifest({ admitted: true }), name: pluginId };
+            await writeBundledFixture({ root: f.root, pluginId, files: { 'plugin.json': JSON.stringify(manifest), 'docs/details/notes.txt': 'Fixture asset' } });
+        }
+        value({ result: await f.binding.start() });
+        f.native.exec(readFileSync(new URL('../migrations/0001_assistant.sql', import.meta.url), 'utf8'));
+        const filesystem = { ...f.dependencies.effects.filesystem };
+        const readdir = filesystem.readdir;
+        let walks = 0;
+        filesystem.readdir = async (path, options) => {
+            if (path.endsWith('/docs/details')) {
+                walks++;
+                await new Promise(resolve => setTimeout(resolve, 600));
+            }
+            return readdir(path, options);
+        };
+        const addons = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
+        const { kernel } = bindServerDatabase({ ...f.dependencies, native: f.native });
+        const conversations = createConversations({ addons, db: f.db, kernel, observer: f.dependencies.observer,
+            ids: { next: () => 'unused' }, stores() { throw new Error('Settings do not need chat storage'); },
+            integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
+        const services = { conversations } as OwnerServices;
+        const get = await timedSettings({ services, method: 'GET' });
+        const post = await timedSettings({ services, method: 'POST', body: { mode: 'model', model: 'fixture-model', provider: plugins[0], connectionId: null } });
+        console.info('speed-1208 settings GET %d ms, POST %d ms, package walks %d', get.ms, post.ms, walks);
+        expect(get.response).toMatchObject({ status: 200, body: { value: { runtimes: expect.arrayContaining(plugins.map(id => expect.objectContaining({ id }))) } } });
+        expect(post.response).toMatchObject({ status: 200, body: { value: { settings: { provider: plugins[0] } } } });
+        expect(Math.max(get.ms, post.ms)).toBeLessThan(1000);
+        expect(walks).toBe(0);
+    } finally { await f.dispose(); }
+});
+
+async function timedSettings(input: { services: OwnerServices; method: 'GET' | 'POST'; body?: unknown }) {
+    const t0 = performance.now();
+    const response = await handleOwnerRequest({ context, services: input.services,
+        request: { method: input.method, body: input.body, path: '/api/assistant/settings' } });
+    return { response, ms: Math.round(performance.now() - t0) };
+}
 
 it.each([['skill'], ['site-guide'], ['tools']] as const)('omits missing capability metadata without granting executable authority for %s', async provides => {
     const f = await fixture({});
