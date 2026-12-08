@@ -63,7 +63,9 @@ export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRe
       const parsed = parseInput({ schema: purgeSchema, input }, options);
       if (!parsed.ok) return parsed;
       for (const [id, lead] of leads) {
-        if (sameScope({ context: parsed.value.context, value: lead }) && lead.subjectId === parsed.value.subjectId) leads.set(id, { ...lead, subjectId: null, erased: true });
+        if (!sameScope({ context: parsed.value.context, value: lead }) || lead.subjectId !== parsed.value.subjectId) continue;
+        const { manual: _manual, ...erased } = lead;
+        leads.set(id, { ...erased, subjectId: null, erased: true });
       }
       return { ok: true, value: undefined };
     },

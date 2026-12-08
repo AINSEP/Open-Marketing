@@ -60,6 +60,9 @@ import { handleIntegrationRequest, handleOAuthBrowserCallback } from '../inbound
 import { handleProviderSettingsRequest } from '../inbound/provider-settings.js';
 import { resolveAlertSender } from '../alerts/index.js';
 import type { AlertMailPort, ProviderReaders } from '../alerts/index.js';
+import { bindManualLeads } from './manual-leads.js';
+import { bindOrganicSchedules } from './organic-schedules.js';
+import { bindLeadImport } from './lead-import.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
 import { bindAlerts } from './alerts.js';
@@ -400,6 +403,8 @@ export async function bootServer(required: {
         const persistence = createAssistantRuns({ kernel: chatKernel, conversations, media, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
+        const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
+        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readAttachment, canRead: persistence.hasLeadAttachment }) };
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
@@ -446,7 +451,11 @@ export async function bootServer(required: {
         const alerts = bindAlerts({ unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer });
         services.alerts = alerts;
-        resources.workers = createFormWorkers({ alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
+        const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
+            definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
+            dispatch: input => resources.tools!.dispatch(input) });
+        services.organicSchedules = organicSchedules;
+        resources.workers = createFormWorkers({ organicSchedules, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
                 ? scopedOwnerAuthority({ context: input.context, expected: context! })

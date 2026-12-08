@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createTimeoutScheduler } from '@jini-ai/daemon/scheduler';
 import { parseDocument } from 'yaml';
 import { loadMediaSharePlugins } from './media-sharing.js';
 import { createNodeAddonEffects } from './addons.js';
@@ -51,7 +52,7 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
             catch { return localFailure({ code: 'cancelled', message: 'Plugin wait cancelled' }); }
         } },
         loadCredentialMaster: input => loadCredentialMaster({ ...input, fs, randomToken: () => randomBytes(32).toString('hex') }),
-        schedule: ({ callback, delayMs }) => { const timer = setTimeout(callback, delayMs); return () => clearTimeout(timer); } };
+        schedule: createTimeoutScheduler({}).schedule };
 }
 
 /** Reuse Jini's DNS-pinned transport; cap full DNS/body work at 15s/64 KiB, no redirects/retries.

@@ -4,7 +4,7 @@ import type { LeadsRepoPort } from "./ports.js";
 import { appendSchema, checkAppend, checkCapture, cohortSchema, failure, getSchema, historySchema, leadCohortCountsSchema, leadSchema, leadStageEventSchema, listSchema, parseInput, purgeSchema, repoCaptureSchema } from "./schemas.js";
 import type { Lead, LeadCohortCounts, LeadStageEvent } from "./schemas.js";
 
-const leadColumns = "lead_id,subject_id,source_kind,source_ref,occurred_at,created_at,attribution,stage,revision,last_event_id,erased";
+const leadColumns = "lead_id,subject_id,source_kind,source_ref,occurred_at,created_at,attribution,stage,revision,last_event_id,erased,manual_profile";
 const eventColumns = "event_id,lead_id,revision,payload";
 const storedJsonSchema = z.string().max(8192);
 
@@ -44,7 +44,7 @@ export function createSqlLeadsRepo(required: { unitOfWork: UnitOfWork }): LeadsR
       return { ok: true, value: { items: rows.slice(0, value.page.limit), cursor: rows.length > value.page.limit ? String(rows[value.page.limit - 1].revision) : null } };
     } }, options),
     purgeSubject: (input, options) => run({ schema: purgeSchema, value: input, work: async ({ session, input: value }) => {
-      await session.query({ text: "UPDATE lead SET subject_id=NULL,erased=1 WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3", values: [...scope(value), value.subjectId] });
+      await session.query({ text: "UPDATE lead SET subject_id=NULL,erased=1,manual_profile=NULL WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3", values: [...scope(value), value.subjectId] });
       return { ok: true, value: undefined };
     } }, options),
     readCohort: (input, options) => run({ schema: cohortSchema, value: input, work: readCohort }, options),
@@ -72,7 +72,7 @@ async function capture(required: { session: SqlSession; input: z.infer<typeof re
   const checked = checkCapture({ input, existing });
   if (!checked.ok || existing) return checked;
   const lead = checked.value;
-  await session.query({ text: `INSERT INTO lead(owner_id,workspace_id,${leadColumns}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, values: [...scope(input), lead.leadId, lead.subjectId, lead.source.kind, lead.source.ref, lead.occurredAt, lead.createdAt, JSON.stringify(lead.attribution), lead.stage, lead.revision, lead.lastEventId, 0] });
+  await session.query({ text: `INSERT INTO lead(owner_id,workspace_id,${leadColumns}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, values: [...scope(input), lead.leadId, lead.subjectId, lead.source.kind, lead.source.ref, lead.occurredAt, lead.createdAt, JSON.stringify(lead.attribution), lead.stage, lead.revision, lead.lastEventId, 0, lead.manual ? JSON.stringify(lead.manual) : null] });
   await insertEvent({ session, context: input.context, event: input.event });
   return checked;
 }
@@ -100,7 +100,7 @@ async function loadLead(required: { session: SqlSession; context: CallContext; w
 function decodeLead(required: { context: CallContext; row: Record<string, unknown> }): Lead {
   const row = required.row;
   const erased = z.union([z.literal(0), z.literal(1)]).parse(row.erased);
-  return leadSchema.parse({ scope: required.context.scope, leadId: row.lead_id, subjectId: row.subject_id, source: { kind: row.source_kind, ref: row.source_ref }, occurredAt: row.occurred_at, createdAt: row.created_at, attribution: JSON.parse(storedJsonSchema.parse(row.attribution)), stage: row.stage, revision: row.revision, lastEventId: row.last_event_id, erased: erased === 1 });
+  return leadSchema.parse({ scope: required.context.scope, leadId: row.lead_id, subjectId: row.subject_id, source: { kind: row.source_kind, ref: row.source_ref }, occurredAt: row.occurred_at, createdAt: row.created_at, attribution: JSON.parse(storedJsonSchema.parse(row.attribution)), stage: row.stage, revision: row.revision, lastEventId: row.last_event_id, erased: erased === 1, ...(row.manual_profile === null ? {} : { manual: JSON.parse(storedJsonSchema.parse(row.manual_profile)) }) });
 }
 /** Validate event JSON and its indexed identity together; drift fails the storage boundary. */
 function decodeEvent(required: { context: CallContext; row: Record<string, unknown> }): LeadStageEvent {

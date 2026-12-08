@@ -1,3 +1,5 @@
+import { createDocumentArchiveReader } from '@jini-ai/cms/media/site/document-archive';
+import { createYauzlAgentPluginArchiveReader, type YauzlPort } from '@jini-ai/agent-plugins/lifecycle/yauzl';
 import type { Sharp } from 'sharp';
 /** Feature instances for the one catalog. All persistence shares the boot-owned kernel. */
 import type { CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, Scope, UnitOfWork } from '@open-marketing/contracts';
@@ -27,7 +29,7 @@ import { canonicalMediaRecordSchema as mediaRecord, createMediaLibrary, createSq
 import type { JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 
-type MediaEffects = ReturnType<typeof createCatalogMediaFiles> & Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash'>
+type MediaEffects = ReturnType<typeof createCatalogMediaFiles> & Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash' | 'documentArchiveReader'>
     & Pick<JiniAssetImportDependencies, 'httpClient' | 'outboundGuard'>
     & Pick<Parameters<typeof createImageInspectionAdapter>[0], 'decode'>;
 
@@ -305,7 +307,9 @@ export function createCatalogMediaEffects(required: { stateRoot: string; clock: 
     const httpClient = createHttpClient({ ...ports, clock: { ...ports.clock, nowMs: () => required.clock.now({}) }, userAgent: 'Open-Marketing',
         policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 3,
             connectTimeoutMs: 10000, maxResponseBytes: 10000000, maxDecompressedBytes: 10000000 } });
-    return { createHash, ...createCatalogMediaFiles({ root: join(required.stateRoot, 'media') }), httpClient,
+    const yauzl = createRequire(import.meta.url)('yauzl') as YauzlPort;
+    const documentArchiveReader = createDocumentArchiveReader({ yauzl, createArchiveReader: createYauzlAgentPluginArchiveReader });
+    return { createHash, documentArchiveReader, ...createCatalogMediaFiles({ root: join(required.stateRoot, 'media') }), httpClient,
         outboundGuard: { send: ({ request }) => httpClient.send({ request }) }, decode: inspectCatalogImage,
         imageTransformer: { async transform({ bytes, params }) {
             const pipeline = catalogImagePipeline({ bytes, maxPixels: 40000000 });

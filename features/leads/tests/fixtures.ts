@@ -28,5 +28,5 @@ export function runtime() {
 }
 /** Reopen with migrations:false; fixture-only SQLite, never a product migration. */
 export function sqliteFixture(required: { filename?: string; migrations?: boolean; beforeQuery?: (input: { text: string; values?: unknown[] }) => void } = {}) {
-  return createSqliteFixture({ migrations: required.migrations === false ? [] : [readFileSync(new URL("../migrations/0001_leads.sql", import.meta.url), "utf8")] }, { filename: required.filename, beforeQuery: required.beforeQuery });
+  return createSqliteFixture({ migrations: required.migrations === false ? [] : ["0001_leads.sql", "0002_manual_lead_profile.sql"].map(name => readFileSync(new URL("../migrations/" + name, import.meta.url), "utf8")) }, { filename: required.filename, beforeQuery: required.beforeQuery });
 }

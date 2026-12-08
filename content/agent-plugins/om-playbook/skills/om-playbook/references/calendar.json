@@ -1,8 +1,13 @@
 {
   "id": "calendar",
   "title": "Calendar",
-  "status": "not built yet",
-  "explanation": "Open Marketing cannot schedule organic posts and has no built-in cross-channel scheduling calendar. Say this directly. Do not ask for a page, time or time zone, and do not substitute a draft, ad campaign or immediate post. If the owner separately asks to see a preview, show it without scheduling or publishing.",
-  "tools": [],
-  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+  "status": "Assistant scheduling available, calendar page not built yet",
+  "explanation": "Use om_posts_schedule with an admitted organic publishing tool and its exact connected destination and content. Send scheduledAt as a UTC epoch millisecond instant and timeZone as the user’s IANA zone, for example America/Los_Angeles. Clarify ambiguous local times only after confirming that the destination and post format are supported. Use om_posts_list to see schedules, and om_posts_reschedule or om_posts_cancel with the current schedule ID and revision while queued. Explain when the requested destination or format has no admitted publisher. Do not substitute an ad, immediate post or browser click.",
+  "tools": [
+    "om_posts_schedule",
+    "om_posts_list",
+    "om_posts_reschedule",
+    "om_posts_cancel"
+  ],
+  "approval": "The due job opens the normal exact post approval card. It never publishes before owner approval. Awaiting approval is not published. If review is already open, decline its card to stop it."
 }

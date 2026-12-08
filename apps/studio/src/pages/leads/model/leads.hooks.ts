@@ -1,10 +1,11 @@
 import { useT } from '@jini-ai/ui';
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import { z } from 'zod';
 import { idSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { leadDisplaySchema, leadStageRequestSchema } from '../../../shared/api/validation.js';
+import { readLeadEntry } from './lead-entry.js';
 import type { LeadDisplay } from '../../../shared/api/validation.js';
 
 export type LeadsProps = { api: StudioApiPort; runtime: StudioRuntime };
@@ -70,8 +71,25 @@ export function useLeads(required: LeadsProps) {
     }
     setError('Could not change the lead stage. Refresh before trying again.');
   }
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const controller = active.current;
+    if (busy || !controller || controller.signal.aborted) return;
+    const form = event.currentTarget;
+    const parsed = readLeadEntry({ form });
+    const failure = 'Could not add lead. Check the details and try again.';
+    if (!parsed.success) { setError(failure); return; }
+    setBusy(true); setError('');
+    const result = await api.tool?.({ call: { name: 'om_leads_add', operationId: runtime.ids.next({}), input: parsed.data },
+      signal: controller.signal }).catch(() => null);
+    if (controller.signal.aborted) return;
+    if (!result?.ok || result.value.status !== 'completed') { setError(failure); setBusy(false); return; }
+    form.reset();
+    await load({ signal: controller.signal });
+  }
+
   const rows = items.map(lead => ({ lead, disabled: busy || lead.erased,
     onChange: (event: ChangeEvent<HTMLSelectElement>) => { void change({ lead, to: event.target.value }); } }));
-  return { rows, busy, error: error && t(error) };
+  return { rows, add, busy, error: error && t(error) };
 }
 export type LeadRowProps = ReturnType<typeof useLeads>['rows'][number];

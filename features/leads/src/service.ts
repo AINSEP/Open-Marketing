@@ -18,7 +18,7 @@ export function createLeadsService(required: { repo: LeadsRepoPort; clock: Clock
       const eventId = ids.next({});
       const at = clock.now({});
       const attribution = validAttribution(value) ? value.attribution : { campaign: null, touchId: null, touchedAt: null, modelVersion: "last_paid_touch_30d.v1" as const };
-      const lead = { scope: value.context.scope, leadId, subjectId: value.subjectId, source: value.source, occurredAt: value.occurredAt, createdAt: at, attribution, stage: "new" as const, revision: 1, lastEventId: eventId, erased: false };
+      const lead = { scope: value.context.scope, leadId, subjectId: value.subjectId, source: value.source, occurredAt: value.occurredAt, createdAt: at, attribution, stage: "new" as const, revision: 1, lastEventId: eventId, erased: false, ...(value.manual ? { manual: value.manual } : {}) };
       const event: LeadStageEvent = { ...evidence({ context: value.context }), leadId, eventId, revision: 1, from: null, to: "new", retractsEventId: null, at };
       return repo.capture({ context: value.context, lead, event }, options);
     },

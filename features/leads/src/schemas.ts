@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { callContextSchema, campaignKeySchema, epochSchema, idSchema, pageQuerySchema, parseBoundary, principalSchema, scopeSchema } from "@open-marketing/contracts";
+import { callContextSchema, campaignKeySchema, epochSchema, idSchema, manualLeadProfileSchema, pageQuerySchema, parseBoundary, principalSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 
 const opaqueId = idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/);
@@ -7,8 +7,9 @@ export const leadStageSchema = z.enum(["new", "qualified", "won", "disqualified"
 export const leadSourceSchema = z.strictObject({ kind: z.enum(["form", "call", "booking", "manual"]), ref: opaqueId });
 export const leadAttributionSchema = z.strictObject({ campaign: campaignKeySchema.nullable(), touchId: opaqueId.nullable(), touchedAt: epochSchema.nullable(), modelVersion: z.literal("last_paid_touch_30d.v1") })
   .refine(value => value.campaign === null ? value.touchId === null && value.touchedAt === null : value.touchId !== null && value.touchedAt !== null);
-export const leadSchema = z.strictObject({ scope: scopeSchema, leadId: opaqueId, subjectId: opaqueId.nullable(), source: leadSourceSchema, occurredAt: epochSchema, createdAt: epochSchema, attribution: leadAttributionSchema, stage: leadStageSchema, revision: epochSchema.min(1), lastEventId: opaqueId, erased: z.boolean() })
+export const leadSchema = z.strictObject({ scope: scopeSchema, leadId: opaqueId, subjectId: opaqueId.nullable(), source: leadSourceSchema, occurredAt: epochSchema, createdAt: epochSchema, attribution: leadAttributionSchema, stage: leadStageSchema, revision: epochSchema.min(1), lastEventId: opaqueId, erased: z.boolean(), manual: manualLeadProfileSchema.optional() })
   .refine(value => value.erased === (value.subjectId === null))
+  .refine(value => !value.manual || (!value.erased && value.source.kind === "manual"))
   .refine(value => validAttribution({ attribution: value.attribution, occurredAt: value.occurredAt }));
 /** ID-only append evidence; no addresses, notes, form answers or provider payloads. */
 export const leadStageEventSchema = z.strictObject({ scope: scopeSchema, eventId: opaqueId, leadId: opaqueId, revision: epochSchema.min(1), from: leadStageSchema.nullable(), to: leadStageSchema, retractsEventId: opaqueId.nullable(), at: epochSchema, actor: principalSchema, correlationId: idSchema, traceId: idSchema, runId: idSchema.optional() });
@@ -17,7 +18,7 @@ export type LeadSource = z.infer<typeof leadSourceSchema>;
 export type LeadAttribution = z.infer<typeof leadAttributionSchema>;
 export type Lead = z.infer<typeof leadSchema>;
 export type LeadStageEvent = z.infer<typeof leadStageEventSchema>;
-export const captureSchema = z.strictObject({ context: callContextSchema, subjectId: opaqueId, source: leadSourceSchema, occurredAt: epochSchema, attribution: leadAttributionSchema });
+export const captureSchema = z.strictObject({ context: callContextSchema, subjectId: opaqueId, source: leadSourceSchema, occurredAt: epochSchema, attribution: leadAttributionSchema, manual: manualLeadProfileSchema.optional() });
 export const stageSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId, to: leadStageSchema, expectedRevision: epochSchema.min(1).max(Number.MAX_SAFE_INTEGER - 1), changeId: opaqueId });
 export const getSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId });
 export const listSchema = z.strictObject({ context: callContextSchema, query: z.strictObject({ stage: leadStageSchema.optional(), page: pageQuerySchema.safeExtend({ cursor: opaqueId.optional() }) }) });
@@ -70,8 +71,13 @@ export function checkCapture(required: { input: z.infer<typeof repoCaptureSchema
   const existing = required.existing;
   if (!existing) return { ok: true, value: lead };
   if (existing.erased) return failure({ code: "forbidden" });
-  if (existing.subjectId !== lead.subjectId || existing.occurredAt !== lead.occurredAt) return failure({ code: "conflict" });
+  if (existing.subjectId !== lead.subjectId || !sameCapture({ existing, lead })) return failure({ code: "conflict" });
   return { ok: true, value: existing };
+}
+/** Manual capture retries preserve the first capture time and require an unchanged profile. */
+function sameCapture(required: { existing: Lead; lead: Lead }): boolean {
+  if (required.lead.manual) return JSON.stringify(required.existing.manual) === JSON.stringify(required.lead.manual);
+  return !required.existing.manual && required.existing.occurredAt === required.lead.occurredAt;
 }
 /** CAS and stable change IDs protect retries; replay never reapplies an old stage.
  * O(1), pure; returns the current projection or the next projection, or typed failure. */

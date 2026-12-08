@@ -6,6 +6,7 @@ import { createSubjectLane } from '../src/composition/subject-lane.js';
 /** Written-only A4b regressions: real in-memory SQLite and public feature services, no vendor I/O. */
 import Database from 'better-sqlite3';
 import sharp from 'sharp';
+import ExcelJS from 'exceljs';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,6 +24,9 @@ import type { GenerationPollRequest, GenerationStatus } from '@open-marketing/cr
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { bindIdentity, createVisitTokens } from '../src/composition/identity.js';
+import { bindManualLeads } from '../src/composition/manual-leads.js';
+import { bindOrganicSchedules } from '../src/composition/organic-schedules.js';
+import { bindLeadImport } from '../src/composition/lead-import.js';
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
 import { bindCatalogAudit, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from '../src/composition/catalog.js';
@@ -73,7 +77,7 @@ function answerAudit() {
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error('Fixture precondition: ' + required.result.error.message); return required.result.value; }
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
 const imageUrl = 'https://fixture.invalid/generated.png';
-async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer } = {}) {
+async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer; publisher?: OmToolDefinition } = {}) {
     const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
     const clock: ClockPort = { now: () => 1792000000123 }; const ids: IdPort = { next: () => randomUUID() }; const observer = { observe() {} };
@@ -109,14 +113,23 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         } }, decode: required.decodeWithSharp ? nativeMediaEffects.decode : async () => ({ width: 1, height: 1, frames: 1 }) };
     const media = bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects });
     const creative = bindSandboxCreative({ unit: database.unit, media, safetyRepo: safety, confirmations, clock, ids, observer, audit, render: required.render });
-    const services: OwnerServices & OmFeatureServices = { campaigns, safety, confirmations, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents,
+    const manual = bindManualLeads({ unit: database.unit, reads: database.reads, clock, ids, observer, digestKey: new Uint8Array([1, 2, 3]), tokens: visits.tokens, subjectLane });
+    const leadEntry = { ...manual, ...bindLeadImport({ manual, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
+    const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner,
+        definitions: async () => ({ ok: true, value: required.publisher ? [required.publisher] : [] }),
+        dispatch: input => tools.dispatch(input) });
+    const services: OwnerServices & OmFeatureServices = { organicSchedules, campaigns, safety, confirmations, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit }),
         measure: bindCatalogMeasure({ repo: measureRepo, links, reports: sandboxPlatformReports({ clock, ids }), clock, observer }) };
-    const tools = createOmTools({ clock, observer, confirmations, authorize: () => ({ ok: true, value: undefined }), definitions: input => buildOmToolDefinitions({ ...input, services }) });
+    const tools: ReturnType<typeof createOmTools> = createOmTools({ clock, observer, confirmations, authorize: () => ({ ok: true, value: undefined }),
+        definitions: async input => {
+            const base = await buildOmToolDefinitions({ ...input, services });
+            return base.ok && required.publisher ? { ok: true, value: [...base.value, required.publisher] } : base;
+        } });
     let scheduled: (() => void) | undefined;
     let settled: (() => void) | undefined;
-    const workers = createFormWorkers({ unit: database.unit, forms, creative, clock, ids, observer, context: owner,
+    const workers = createFormWorkers({ organicSchedules, unit: database.unit, forms, creative, clock, ids, observer, context: owner,
         schedule(input) { scheduled = input.callback; settled?.(); settled = undefined; return () => { scheduled = undefined; }; } });
     async function call(input: { name: string; input: unknown; operationId?: string; choice?: 'allow' | 'always_allow' }): Promise<ToolResult> {
         const call: ToolCall = { name: input.name, input: input.input as ToolCall['input'], operationId: input.operationId ?? ids.next({}) };
@@ -915,5 +928,72 @@ it('imports a scoped CSV attachment into Leads without treating reported consent
         const subject = value({ result: await f.identity.contacts.resolve({ context: f.owner, identifier: { kind: 'phone', raw: '+14155550123' } }) });
         const policy = value({ result: await f.identity.policy.snapshot({ context: f.owner, subjectId: subject.subjectId }) });
         expect(policy.consents).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('reschedules and cancels organic work, and the one due post waits for its exact owner card', async () => {
+    const publish = vi.fn(async () => ({ ok: true as const, value: { status: 'published', postId: 'fake-post' } }));
+    const tool = 'vendor_fixture_organic_publish_v1';
+    const f = await fixture({ publisher: {
+        name: tool, description: 'Fixture organic publisher', capability: 'Organic publish', typedCapability: 'organic.publish.v1',
+        effects: ['publish'], policy: 'write', revision: 'fixture-a', ownerOnly: true, inputSchema: { type: 'object' },
+        parse: ({ input }) => ({ ok: true, value: input }), invoke: publish,
+    } });
+    try {
+        const initial = f.clock.now({});
+        const publisher = { tool, connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } };
+        const input = { publisher, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' };
+        const first = await f.call({ name: 'om_posts_schedule', operationId: 'organic-first', input });
+        expect(first).toMatchObject({ status: 'completed', output: { scheduleId: 'organic-first', revision: 1, ...input } });
+        const second = await f.call({ name: 'om_posts_schedule', operationId: 'organic-cancel', input });
+        expect(second).toMatchObject({ status: 'completed', output: { state: 'scheduled' } });
+        const changed = await f.call({ name: 'om_posts_reschedule', input: { scheduleId: 'organic-first', revision: 1,
+            scheduledAt: initial + 120_000, timeZone: 'America/Los_Angeles' } });
+        expect(changed).toMatchObject({ status: 'completed', output: { revision: 2, scheduledAt: initial + 120_000 } });
+        const cancelled = await f.call({ name: 'om_posts_cancel', input: { scheduleId: 'organic-cancel', revision: 1 } });
+        expect(cancelled).toMatchObject({ status: 'completed', output: { state: 'cancelled' } });
+        f.clock.now = () => initial + 60_000;
+        await f.workers.processOne();
+        expect(publish).not.toHaveBeenCalled();
+        f.clock.now = () => initial + 120_000;
+        await f.workers.processOne();
+        const pending = await f.call({ name: 'om_posts_list', input: {} });
+        expect(pending).toMatchObject({ status: 'completed', output: { items: [
+            expect.objectContaining({ scheduleId: 'organic-cancel', state: 'cancelled' }),
+            expect.objectContaining({ scheduleId: 'organic-first', revision: 2, state: 'awaiting_approval' }),
+        ] } });
+        const operationId = (changed as { output: { reviewOperationId: string } }).output.reviewOperationId;
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId }) });
+        expect(card?.arguments).toMatchObject({ tool, input: { connectionId: publisher.connectionId, accountId: publisher.accountId, arguments: publisher.arguments } });
+        expect(card?.allowedChoices).not.toContain('always_allow');
+        expect(publish).not.toHaveBeenCalled();
+        value({ result: await f.tools.answer({ context: f.owner, approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+            response: { cardId: card!.cardId, operationId, argumentsDigest: card!.argumentsDigest, choice: 'allow' } }) });
+        await f.workers.processOne();
+        expect(publish).toHaveBeenCalledTimes(1);
+    } finally { await f.close(); }
+});
+
+it('imports a verified XLSX worksheet and erases the local profile with its contact', async () => {
+    const f = await fixture();
+    try {
+        const workbook = new ExcelJS.Workbook();
+        workbook.addWorksheet('Previous').addRow(['name', 'email', 'source']);
+        const sheet = workbook.addWorksheet('Leads');
+        sheet.addRow(['name', 'email', 'source', 'consent']);
+        sheet.addRow(['Cameron Doe', 'cameron@example.test', 'Expo', 'reported_granted']);
+        const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes, filename: 'leads.xlsx',
+            kind: 'document', contentTypes: ['image/png'] }) });
+        const result = await f.tools.dispatch({ context: f.owner, call: { name: 'om_leads_import',
+            operationId: 'xlsx-leads', input: { attachmentId: staged.record.id, sheet: 1 } } });
+        expect(result).toMatchObject({ ok: true, value: { status: 'completed', output: { added: 1, rejected: [] } } });
+        const subject = value({ result: await f.identity.contacts.resolve({ context: f.owner, identifier: { kind: 'email', raw: 'cameron@example.test' } }) });
+        expect(value({ result: await f.identity.policy.snapshot({ context: f.owner, subjectId: subject.subjectId }) }).consents).toEqual([]);
+        const erased = await f.forms.leads.purgeSubject({ context: f.owner, subjectId: subject.subjectId });
+        expect(erased.ok).toBe(true);
+        const list = await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } });
+        expect(list).toMatchObject({ output: { items: [{ erased: true, subjectId: null }] } });
+        expect(JSON.stringify(list)).not.toContain('Cameron Doe');
     } finally { await f.close(); }
 });

@@ -95,3 +95,4 @@ export type { PostGuardRequest, PostingAccount } from "./browser/index.js";
 export type { BrowserCapabilities, BrowserTab, BrowserTabsRequest, BrowserTabsResult, BrowserCondition, BrowserLookRequest, BrowserElement, BrowserSnapshot, BrowserLookResult, BrowserAction, BrowserCommit, BrowserActReceipt, BrowserHandoffRequest, BrowserHandoffState, BrowserDriver, BrowserRefusal, BrowserDriverSettingField, BrowserDriverDescriptor, BrowserManifestExtension, BrowserOwnerState, BrowserBackendList, BrowserBackendForm, BrowserCompanionInstallation } from "./browser/index.js";
 export { mediaShareExpirySchema, mediaShareInputSchema, mediaShareUrlSchema, mediaShareLinkSchema,
   mediaShareRecordSchema, mediaShareStatusSchema, mediaShareRevokeSchema } from './api/media-share.js';
+export { declaredLeadConsentSchema, manualLeadAddSchema, manualLeadProfileSchema, type ManualLeadAdd } from "./api/manual-lead.js";

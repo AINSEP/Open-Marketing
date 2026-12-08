@@ -58,7 +58,7 @@ export const chatMaxImages = 4;
 export const chatMaxAttachments = 10;
 export const chatMaxAttachmentBytes = chatMaxImages * chatImageMaxBytes + (chatMaxAttachments - chatMaxImages) * chatDocumentMaxBytes;
 export const modelBrokerMaxBytes = 8 * 1024 * 1024;
-export const chatDocumentExtension = /\.(pdf|csv|txt|md|markdown|json)$/i;
+export const chatDocumentExtension = /\.(pdf|csv|xlsx|txt|md|markdown|json)$/i;
 export function chatUploadKind(required: { name: string; kind?: string }): 'media' | 'document' | 'zip' {
  if (addonZipExtension.test(required.name)) return 'zip';
  return required.kind === 'document' || chatDocumentExtension.test(required.name) ? 'document' : 'media';

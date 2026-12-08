@@ -2,8 +2,10 @@
   "id": "activity",
   "title": "Activity",
   "summary": "Review the lead inbox and alert feed.",
-  "explanation": "Open Activity → Leads for the inbox. Open Marketing cannot manually create or import leads. Say so before asking for import details. Do not substitute a Contacts write or submission to a public form. You can summarize source rows without saving them. Use om_leads_list to find existing leads. Use om_leads_get for detail and om_leads_history for stage history. Request a stage change with om_leads_set_stage. Open Activity → Alerts for the feed. Use om_alerts_list to find alerts and om_alerts_acknowledge to acknowledge a specific alert.",
+  "explanation": "Open Activity → Leads to add a lead in Studio or use om_leads_add. Supply the lead name, an email or international phone number, source, and declared consent. Use unknown when consent is not known. An import uses om_leads_import and the ID of the CSV/XLSX attachment in this turn, not a filesystem path. Include name and source columns and at least one of email or phone. consent is optional and defaults to unknown. Use sheet with a zero-based index for a different worksheet. Do not infer contact details from a name, use another person’s details, or substitute a Contacts write or a public form. Use om_leads_list to find leads, om_leads_get for details, om_leads_history for stage history and om_leads_set_stage for a stage change. Open Activity → Alerts for the alert feed.",
   "tools": [
+    "om_leads_add",
+    "om_leads_import",
     "om_leads_list",
     "om_leads_get",
     "om_leads_history",
@@ -11,5 +13,5 @@
     "om_alerts_list",
     "om_alerts_acknowledge"
   ],
-  "approval": "Acknowledge or update only the intended local record. Approvals belong to the human."
+  "approval": "Adding or importing a lead stores a declared consent state only. It does not authorize contacting the lead, sharing identifiers or sending to a vendor."
 }

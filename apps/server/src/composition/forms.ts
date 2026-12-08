@@ -9,9 +9,10 @@ import { createSqlJobRepo } from '@open-marketing/jobs';
 import { createLeadsService, createSqlLeadsRepo, type LeadAttribution } from '@open-marketing/leads';
 import { createSqlMetricsRepo } from '@open-marketing/measure';
 import type { AttributionTouch } from '@open-marketing/web-events';
-import { createSqlContactRepo, identifierDigest, normalizeEmail, normalizePhoneE164, type IdentifierInput } from '@open-marketing/contacts';
+import { normalizeEmail, normalizePhoneE164, type IdentifierInput } from '@open-marketing/contacts';
 import { bindIdentity, processingAllowed } from './identity.js';
 import type { bindServerDatabase } from './database.js';
+import { findLeadSubjects } from './lead-identities.js';
 import { localFailure } from './local-auth.js';
 import type { createSubjectLane } from './subject-lane.js';
 
@@ -109,16 +110,8 @@ export function bindForms(required: {
         const phone = normalizePhoneE164({ raw: rawPhone });
         const identifiers: IdentifierInput[] = [{ kind: 'email', raw: email.value }];
         if (phone.ok) identifiers.push({ kind: 'phone', raw: phone.value });
-        const repo = createSqlContactRepo({ uow: input.unit });
-        const subjectIds = new Set<string>();
-        for (const { kind, raw } of identifiers) {
-            const digest = identifierDigest({ kind, normalizedValue: raw, key: required.digestKey, keyVersion: 'local-v1' });
-            if (!digest.ok) return digest;
-            const found = await repo.findByDigest({ context: input.context, kind, identifierDigest: digest.value });
-            if (!found.ok) return found;
-            if (found.value) subjectIds.add(found.value.subjectId);
-        }
-        return { ok: true as const, value: { identifiers, subjectIds: [...subjectIds] } };
+        const subjects = await findLeadSubjects({ ...input, identifiers, digestKey: required.digestKey });
+        return subjects.ok ? { ok: true as const, value: { identifiers, subjectIds: subjects.value } } : subjects;
     }
     async function acceptNew(input: { input: Parameters<FormAcceptancePort['accept']>[0] & { session: SqlSession }; joined: ReturnType<typeof createSqlFormsStorage>; subjectIds: readonly string[]; phoneFieldId?: string }): Promise<Outcome<{ subjectId: string }>> {
         const request = input.input;

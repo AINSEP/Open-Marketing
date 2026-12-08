@@ -3,7 +3,7 @@ import { createRunAcceptance } from '@jini-ai/chat/server/durable-runs';
 import type { DurableRunStore } from '@jini-ai/chat/server/durable-runs';
 import type { ChatRunLedger, ChatDatabase as JiniDatabase } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
-import { decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
+import { DOCUMENT_CONTENT_TYPES, decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
 import type { MediaLibrary } from '@open-marketing/media-library';
@@ -72,7 +72,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  * @example const runs = createAssistantRuns({ kernel, durable, ledger, conversations, media, clock, ids, observer });
  * @complexity <=8,192 events/2 MiB per run; indexed reads and one locked transaction per accepted event.
  */
-export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentText: ReadRunAttachmentText; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean> } {
+export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentText: ReadRunAttachmentText; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  const cliSessions = conversationCliSessions(required);
  return {
@@ -101,13 +101,11 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    return boundary({ context, operation: 'assistant.document.read', work: () => runDocument({ deps: required, context, ...input }) });
   },
   readAttachmentText: input => boundary({ ...input, operation: 'assistant.document.tool', work: () => attachmentText({ ...input, deps: required }) }),
-  async hasRunZip(input) {
-   const runId = input.context.runId ?? (input.context.principal.kind === 'agent' ? input.context.principal.runId : undefined);
-   if (!runId) return input.context.principal.kind === 'owner';
-   const row = await ownedRun({ ...input, deps: required, runId });
-   if (!row || row.status !== 'running' || row.expires_at <= required.clock.now({})) return false;
-   const frozen = assistantContextSchema.parse(JSON.parse(row.settings_json));
-   return frozen.attachments?.some(ref => ref.kind === 'file' && addonZipExtension.test(ref.name) && ref.path === input.id && ref.name === input.name) ?? false;
+  hasRunZip(input) {
+   return acceptsRunFile({ ...input, deps: required, id: input.id, matches: ref => addonZipExtension.test(ref.name) && ref.name === input.name });
+  },
+  hasLeadAttachment(input) {
+   return acceptsRunFile({ ...input, deps: required, id: input.attachmentId, matches: ref => /\.(csv|xlsx)$/i.test(ref.name) });
   },
   initialize: input => boundary({ ...input, operation: 'assistant.runs.interrupt', work: async () => {
    // Bounded boot batches interrupt, never reissue a model request or restore a token.
@@ -122,6 +120,16 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    return { ok: true, value: undefined };
   } }),
  };
+}
+
+/** Match only file receipts frozen into the authenticated current turn. Owners use scoped storage. */
+async function acceptsRunFile(input: { context: CallContext; id: string; deps: Dependencies; matches(ref: ChatAttachmentRef): boolean }): Promise<boolean> {
+ const runId = input.context.runId ?? (input.context.principal.kind === 'agent' ? input.context.principal.runId : undefined);
+ if (!runId) return input.context.principal.kind === 'owner';
+ const row = await ownedRun({ ...input, runId });
+ if (!row || !activeRun({ ...input, row })) return false;
+ const frozen = assistantContextSchema.parse(JSON.parse(row.settings_json));
+ return frozen.attachments?.some(ref => ref.kind === 'file' && ref.path === input.id && input.matches(ref)) ?? false;
 }
 
 function grantContext(required: { grant: RunGrantMetadata }): CallContext {
@@ -352,6 +360,7 @@ function lowSurrogate({ text, index }: { text: string; index: number }) {
 
 /** Jini's installed extractor supports embedded PDF text, with published page and character bounds. */
 async function documentText(required: { bytes: Uint8Array; contentType: string }): Promise<{ bytes: Buffer; contentType: string }> {
+ if (required.contentType === DOCUMENT_CONTENT_TYPES.xlsx) return { bytes: Buffer.from('[Excel attachment. Use om_leads_import with its attachment ID to import lead rows.]'), contentType: 'text/plain; charset=utf-8' };
  const pdf = required.contentType === 'application/pdf';
  const extracted = pdf ? await createUnpdfDocumentTextExtractor({}).extract({ bytes: required.bytes, limits: DOCUMENT_EXTRACTION_LIMITS })
   : { text: decodeDocumentUtf8(required), truncated: false };

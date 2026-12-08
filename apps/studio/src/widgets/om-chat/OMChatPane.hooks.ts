@@ -55,7 +55,7 @@ export interface OMChatPaneModel {
 }
 
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
-const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.txt', '.md', '.markdown', '.json', '.zip'].join(',');
+const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.xlsx', '.txt', '.md', '.markdown', '.json', '.zip'].join(',');
 /** Keep the composer mounted after first use so closing the dock preserves draft and queue state.
  * Effects use the existing owner API and cancel stale reads on unmount.
  * @complexity O(messages + add-ons), bounded by the session and one <=100 add-on page.

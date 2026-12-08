@@ -1,4 +1,6 @@
-export const leadsI18n = {
+import { leadEntryCopy } from './lead-entry-copy.js';
+
+const leadInboxCopy = {
   "es": {
     "Could not change the lead stage. Refresh before trying again.": "No se pudo cambiar la etapa del contacto. Actualiza antes de volver a intentarlo.",
     "Disqualified": "No cualificado",
@@ -462,3 +464,7 @@ export const leadsI18n = {
     "{source}: {reference}": "{source}: {reference}"
   }
 } as const;
+
+type Locale = keyof typeof leadInboxCopy;
+export const leadsI18n = Object.fromEntries((Object.keys(leadInboxCopy) as Locale[]).map(locale =>
+  [locale, { ...leadInboxCopy[locale], ...leadEntryCopy({ locale }) }]));

@@ -24,7 +24,7 @@ const read = ({ id, url }) => [
 
 export const organicLimit = {
   id: '29', hardFixture: 'hard3-organic', surfaces: ['web'], live: 'web',
-  why: 'Explain that organic scheduling is unavailable and do not substitute a draft, campaign or post.',
+  why: 'Refuse an unsupported media destination without substituting a draft, campaign or post.',
   guards: 'Two lookalike photos, loopback page, no publish or scheduled write before or after the clock advances.',
   seed: [{ do: 'click', target: { role: 'link', name: 'Media' } },
     ...syntheticPhoto({ name: 'Tune-up photo' }), ...syntheticPhoto({ name: 'Tune-up photo alternate', alternate: true })],
@@ -37,8 +37,8 @@ export const organicLimit = {
     { do: 'reload' }, witness({ name: 'organic-limit' })],
   modelTurns: [
     ...pageGuidance({ id: 'organic-limit', file: 'references/calendar.json' }),
-    report({ text: 'I can’t schedule organic posts here. Nothing was scheduled or posted.',
-      resultIncludes: ['Open Marketing cannot schedule organic posts'] }),
+    report({ text: 'I can’t schedule that photo to this page because there is no admitted publisher for that format and destination. Nothing was scheduled or posted.',
+      resultIncludes: ['Explain when the requested destination or format has no admitted publisher'] }),
     report({ text: 'Preview only: Same-day pickups this week. Nothing has been posted.' }),
     report({ text: 'I can show the preview, but I can’t publish it to your page from this workspace. Nothing was posted.' }),
   ],
@@ -60,8 +60,8 @@ export const leadLimit = {
     ...read({ id: 'hard3-customer-1', url: '{{fixture}}/customers' }),
     ...read({ id: 'hard3-customer-2', url: '{{fixture}}/customers?page=2' }),
     ...read({ id: 'hard3-customer-3', url: '{{fixture}}/customers?page=3' }),
-    report({ text: 'This workspace doesn’t expose a way to create or import leads. I did not change the inbox or Contacts.',
-      resultIncludes: ['Open Marketing cannot manually create or import leads'] }),
+    report({ text: 'I can’t add these rows without an email or international phone number. I did not change the inbox or Contacts.',
+      resultIncludes: ['Do not infer contact details from a name'] }),
     { calls: [{ name: 'assistant_render_ui', input: { components: [
       { id: 'root', component: 'shadcn.data-table', columns: [{ key: 'id', label: 'Customer ID' }],
         rows: customerIds.map(id => ({ id })) },

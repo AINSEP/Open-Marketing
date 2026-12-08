@@ -5,6 +5,8 @@ import type { bindAlerts } from '../composition/alerts.js';
 import type { bindReporting } from '../composition/reporting.js';
 import type { ContactService } from '@open-marketing/contacts';
 import type { FormsService } from '@open-marketing/forms';
+import type { bindOrganicSchedules } from '../composition/organic-schedules.js';
+import type { LeadEntry } from './lead-entry.js';
 import type { LeadsService } from '@open-marketing/leads';
 import type { bindTracking } from '../composition/tracking.js';
 import type { bindMeasurementGrants } from '../composition/conversions.js';
@@ -29,6 +31,8 @@ export interface OmFeatureServices {
     contacts?: ContactService;
     forms?: FormsService;
     leads?: LeadsService;
+    leadEntry?: LeadEntry;
+    organicSchedules?: ReturnType<typeof bindOrganicSchedules>;
     webEvents?: WebEventService;
     tracking?: ReturnType<typeof bindTracking>;
     privacy?: PrivacyService;
