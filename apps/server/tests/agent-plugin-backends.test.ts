@@ -926,14 +926,22 @@ async function expectActivationCards({ tools, invoke, before, calls, native }: {
     for (const operationId of ['cancelled-launch', 'approved-launch', 'competing-launch']) {
         expect(value({ result: await invoke({ operationId }) })).toMatchObject({ status: 'pending' });
         const card = value({ result: await tools.card({ context, operationId }) })!;
-        expect(card).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { activation: {
-            configuredBudget: { minorUnits: 4321 }, dailyCeiling: { minorUnits: 7500 }, flightCeiling: { minorUnits: 7500 } } } });
+        expect(card).toMatchObject({ classification: 'spend', operationId, allowedChoices: ['allow', 'cancel'], arguments: { activation: {
+            configuredBudget: { currency: 'USD', minorUnits: 4321 }, dailyCeiling: { minorUnits: 7500 }, flightCeiling: { minorUnits: 7500 } } } });
         cards.push(card);
     }
     expect(calls.filter(call => call.options?.method === 'POST')).toHaveLength(before);
     const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
-    await Promise.all(cards.map(card => tools.answer({ context, approver, response: { cardId: card.cardId, operationId: card.operationId,
-        argumentsDigest: card.argumentsDigest, choice: card.operationId === 'cancelled-launch' ? 'cancel' : 'allow' } })));
+    expect(new Set(cards.map(card => card.cardId)).size).toBe(3);
+    const [declined, ...approved] = cards;
+    expect(declined).toBeDefined();
+    value({ result: await tools.answer({ context, approver, response: { cardId: declined!.cardId, operationId: declined!.operationId,
+        argumentsDigest: declined!.argumentsDigest, choice: 'cancel' } }) });
+    expect(value({ result: await tools.operation({ context, operationId: declined!.operationId }) })).toMatchObject({ status: 'cancelled' });
+    expect(calls.filter(call => call.options?.method === 'POST')).toHaveLength(before);
+    expect(native.prepare("SELECT event_type FROM job_attempt WHERE event_type='inline_handoff'").all()).toEqual([]);
+    await Promise.all(approved.map(card => tools.answer({ context, approver, response: { cardId: card.cardId, operationId: card.operationId,
+        argumentsDigest: card.argumentsDigest, choice: 'allow' } })));
     expect(calls.filter(call => call.options?.method === 'POST')).toHaveLength(before + 3);
     expect(native.prepare("SELECT event_type FROM job_attempt WHERE event_type='inline_handoff'").all()).toHaveLength(1);
     const outcomes = await Promise.all(cards.slice(1).map(card => tools.operation({ context, operationId: card.operationId })));

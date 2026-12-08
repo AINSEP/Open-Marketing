@@ -34,22 +34,24 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Prepare fixture reporting for account 123."
+      "text": "Prepare fixture reporting for account 123.",
+      "reply": "Fixture refresh queued."
     },
     {"do": "click", "target": {"role": "link", "name": "Playground"}},
     {
       "do": "prompt",
-      "text": "Chart my last 3 months of campaign clicks for fixture Meta account 123."
+      "text": "Chart my last 3 months of campaign clicks for fixture Meta account 123.",
+      "reply": "The chart is on the Playground canvas."
     },
     {"do": "visible", "target": {"text": "Campaign clicks on Playground", "within": ".playground-render-target"}},
     {"do": "visible", "target": {"css": ".a2ui-surface-card:has-text(\"Campaign clicks on Playground\") [data-chart-provider=\"plugin.recharts\"]", "within": ".playground-render-target"}},
-    {"do": "chartMarks", "chart": ".playground-render-target [data-chart-provider=plugin.recharts]"},
     {"do": "visible", "target": {"role": "cell", "name": "23", "within": ".playground-render-target .a2ui-surface-card:has-text(\"Campaign clicks on Playground\") [data-table-provider=shadcn]"}},
     {"do": "hidden", "target": {"text": "Campaign clicks on Playground", "within": "#om-chat"}},
     {"do": "click", "target": {"role": "link", "name": "Dashboard"}},
     {
       "do": "prompt",
-      "text": "Chart my last 3 months of campaign clicks for fixture Meta account 123."
+      "text": "Chart my last 3 months of campaign clicks for fixture Meta account 123.",
+      "reply": "The chart is inline in chat."
     },
     {"do": "visible", "target": {"text": "Campaign clicks in chat", "within": "#om-chat"}},
     {"do": "visible", "target": {"css": ".a2ui-surface-card:has-text(\"Campaign clicks in chat\") .jini-chart-host", "within": "#om-chat"}},

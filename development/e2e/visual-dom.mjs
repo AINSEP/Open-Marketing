@@ -60,7 +60,9 @@ export function inspectDom({ dark }) {
       if (layer[3] === 1) break;
     }
     if (layers[0]?.[3] !== 1) return undefined;
-    return layers.reduce((back, front) => composite({ front, back }));
+    let back = layers.shift();
+    for (const front of layers) back = composite({ front, back });
+    return back;
   }
 
   function rgb({ value }) {
@@ -69,14 +71,18 @@ export function inspectDom({ dark }) {
   }
 
   function composite({ front, back }) {
-    return back.slice(0, 3).map((channel, index) => channel * (1 - front[3]) + front[index] * front[3]);
+    return [mix({ index: 0, front, back }), mix({ index: 1, front, back }), mix({ index: 2, front, back })];
+  }
+  function mix({ index, front, back }) {
+    return back[index] * (1 - front[3]) + front[index] * front[3];
   }
 
   function luminance({ values }) {
-    const weights = [0.2126, 0.7152, 0.0722];
-    return values.slice(0, 3).reduce((sum, channel, index) => {
-      const unit = channel / 255;
-      return sum + weights[index] * (unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4);
-    }, 0);
+    return 0.2126 * linear({ channel: values[0] }) + 0.7152 * linear({ channel: values[1] }) + 0.0722 * linear({ channel: values[2] });
+  }
+
+  function linear({ channel }) {
+    const unit = channel / 255;
+    return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
   }
 }

@@ -3,31 +3,37 @@ import { until } from './environment.mjs';
 
 export const replySelector = '[data-agent-label="A reply from the assistant"]';
 
-export async function chartMarks({ page, target }) {
+export async function chartMarks({ page, target, labels }) {
   const chart = page.locator(target);
   await chart.waitFor();
-  await until({ label: 'real chart mark', check: async () => {
-    const box = await chart.locator('svg .recharts-bar-rectangle path').first().boundingBox({ timeout: 400 });
-    return box && box.width > 0 && box.height > 0;
-  } });
-  await chart.locator('svg').getByText('201', { exact: true }).waitFor();
-  await chart.locator('svg .recharts-bar-rectangle path').first().hover();
-  await chart.getByText('23', { exact: true }).waitFor();
+  const marks = chart.locator('svg .recharts-bar-rectangle path');
+  await until({ label: 'real chart marks', check: async () => (await marks.count()) === labels.length });
+  for (const [index, { label, value }] of labels.entries()) {
+    const mark = marks.nth(index);
+    await until({ label: 'positive bar for ' + label, check: async () => {
+      const box = await mark.boundingBox();
+      return box && box.width > 0 && box.height > 0;
+    } });
+    await chart.locator('svg').getByText(label, { exact: true }).waitFor();
+    await mark.hover();
+    await chart.getByText(String(value), { exact: true }).waitFor();
+  }
 }
 
 export async function screenshotFreeDock({ page }) {
   const dock = page.locator('#om-chat');
-  const copy = dock.getByRole('button', { name: 'Copy', exact: true }).last();
+  const reply = dock.locator(replySelector).last();
+  const copy = reply.getByRole('button', { name: 'Copy message', exact: true });
   await copy.waitFor();
-  const footer = dock.locator('.jini-chat-pane__status').last();
-  const message = dock.locator(replySelector).last();
+  const footer = reply.locator('.jini-message-usage').last();
+  await footer.waitFor();
+  const message = reply.locator('.jini-message-content').last();
   const chip = dock.locator('[data-chat-addons]');
   const title = dock.getByRole('heading', { level: 2 }).first();
-  const boxes = await Promise.all([copy, message, chip, title].map(el => el.boundingBox()));
-  assert(boxes.every(Boolean), 'Dock controls, context and reply need visible bounds');
-  const footerBox = await footer.isVisible() && await footer.boundingBox();
-  if (footerBox) assert(boxes[0].y + boxes[0].height <= footerBox.y + 2, 'Copy follows the status or usage footer');
-  for (const [first, second] of [[1, 2], [1, 3], [2, 3]]) {
+  const boxes = await Promise.all([copy, message, chip, title, footer].map(el => el.boundingBox()));
+  assert(boxes.every(Boolean), 'Dock controls, context, reply and usage need visible bounds');
+  assert(boxes[0].y + boxes[0].height <= boxes[4].y + 2, 'Copy follows the status or usage footer');
+  for (const [first, second] of [[1, 2], [1, 3], [2, 3], [1, 4], [2, 4], [3, 4]]) {
     assert(!overlaps({ a: boxes[first], b: boxes[second] }), 'Dock chip, title or reply overlap');
   }
 }
@@ -40,7 +46,7 @@ function overlaps({ a, b }) {
 export async function streamingComposition({ page }) {
   const writing = page.locator('#om-chat').getByText(/^Writing(?:…|\.{3})?$/);
   await writing.waitFor();
-  assert.equal(await page.locator(replySelector).last().getByText(/^Writing(?:…|\.{3})?$/).count(), 0,
+  assert.equal(await page.locator(replySelector).last().locator('.jini-message-content').getByText(/^Writing(?:…|\.{3})?$/).count(), 0,
     'Writing was rendered in the assistant reply');
 }
 
@@ -54,12 +60,14 @@ export async function cardPresentation({ page, card, labels }) {
   const matching = page.getByLabel('Assistant', { exact: true }).locator('article.approval-card')
     .filter({ has: page.getByText(card.operationId, { exact: true }) });
   for (const label of labels) await matching.getByText(label, { exact: false }).first().waitFor();
-  for (const name of ['Allow', 'Cancel']) await matching.getByRole('button', { name, exact: true }).waitFor();
-  const leaked = await matching.evaluate((element, values) => {
+  await matching.getByRole('button', { name: /^Allow(?: once)?$/ }).waitFor();
+  await matching.getByRole('button', { name: 'Cancel', exact: true }).waitFor();
+  const leaked = await matching.evaluate((/** @type {Element} */ element, { ids }) => {
     const copy = element.cloneNode(true);
     for (const details of copy.querySelectorAll('details')) details.remove();
-    return values.some(value => copy.textContent.includes(value));
-  }, [card.operationId, card.argumentsDigest]);
+    const visibleText = copy.textContent;
+    return visibleText.includes(ids.operation) || visibleText.includes(ids.digest);
+  }, { ids: { operation: card.operationId, digest: card.argumentsDigest } });
   assert(!leaked, 'Review showed internal operation ID or digest outside Details');
   await matching.locator('details').getByText('Details', { exact: true }).waitFor();
 }

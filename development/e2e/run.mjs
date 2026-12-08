@@ -227,7 +227,8 @@ async function attempt({ pair, options, config, plugins, destination }) {
     const ctx = await setup({ pair, options, config, plugins, isolated, sites, dates });
     ctx.destination = destination;
     let failure = await exerciseAndVerify({ ctx, options });
-    if (!failure && ctx.session?.page) await ctx.session.page.screenshot({ path: join(destination, 'final.png') });
+    const isVisualSweep = ctx.scenario.steps.some(({ do: action }) => action === 'visualSweep');
+    if (!failure && ctx.session?.page && !isVisualSweep) await ctx.session.page.screenshot({ path: join(destination, 'final.png') });
     if (failure) await failureSnapshot({ page: ctx.session?.page, destination });
     if (ctx.session?.headed) await wait(3500);
     try { await ctx.session?.close(); }

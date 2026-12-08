@@ -48,18 +48,19 @@ async function dialogReachability({ page }) {
   assert(box && box.y + box.height <= 770 && box.x + box.width <= 1026, 'Save is outside the narrow viewport');
   await keys.getByRole('button', { name: 'Close API keys' }).click();
   const settings = page.getByRole('dialog', { name: 'Chat settings' });
-  assert(await settings.getByRole('button', { name: 'API keys', exact: true }).evaluate(el => el === document.activeElement),
-    'Closing API keys did not restore focus');
+  const focused = page.locator(':focus');
+  await settings.getByRole('button', { name: 'API keys', exact: true }).and(focused).waitFor();
   await page.keyboard.press('Escape');
-  assert(await page.getByRole('button', { name: 'Chat settings', exact: true }).evaluate(el => el === document.activeElement),
-    'Closing settings did not restore focus');
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).and(focused).waitFor();
 }
 
 export async function visualSweep({ ctx, dark }) {
-  const { page } = ctx.session;
+  const { page, origin } = ctx.session;
   const findings = [];
   await page.setViewportSize(dark ? { width: 1024, height: 768 } : { width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
+  await page.goto(origin + '/#appearance');
+  await page.locator('[data-agent-element="appearance-mode"]').selectOption(dark ? 'dark' : 'light');
   await page.locator('html[data-color-scheme=' + (dark ? 'dark' : 'light') + ']').waitFor();
   await page.evaluate(async () => { await document.fonts.ready; });
   await visitCoverage({ ctx, audit: async ({ scope, label }) => {

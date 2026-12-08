@@ -15,6 +15,7 @@ import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { exerciseCoverage } from './coverage.mjs';
 import { chartMarks, screenshotFreeDock, terminalComposition } from './demo-witness.mjs';
 import { visualSweep } from './visual-sweep.mjs';
+import { pickerWitness } from './picker-fixture.mjs';
 import { advanceHardClock, hardAttachment, hardWitness } from './hard/witness.mjs';
 import { fixtureForm, qualifyAttributedLead } from './hard/form-fixture.mjs';
 import { verifyAnalytics } from './hard/analytics-evidence.mjs';
@@ -57,8 +58,9 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('chrome') }),
   z.object({ do: z.literal('coverage') }),
   z.object({ do: z.literal('visualSweep'), dark: z.boolean() }),
-  z.object({ do: z.literal('chartMarks'), chart: text }),
+  z.object({ do: z.literal('chartMarks'), chart: text, labels: z.array(z.object({ label: text, value: z.number() })).max(8) }),
   z.object({ do: z.literal('dockLayout') }),
+  z.object({ do: z.literal('pickerWitness') }),
   z.object({ do: z.literal('watchSurfaces') }),
   z.object({ do: z.literal('terminalComposition') }),
   z.object({ do: z.literal('verifyAnalytics') }),
@@ -144,8 +146,9 @@ export async function perform({ ctx, step: raw }) {
     case 'chrome': return chromeWitness({ ctx });
     case 'coverage': return exerciseCoverage({ ctx });
     case 'visualSweep': return visualSweep({ ctx, dark: step.dark });
-    case 'chartMarks': return chartMarks({ page, target: step.chart });
+    case 'chartMarks': return chartMarks({ page, target: step.chart, labels: step.labels });
     case 'dockLayout': return screenshotFreeDock({ page });
+    case 'pickerWitness': return pickerWitness({ ctx });
     case 'watchSurfaces': return watchSurfaces({ page });
     case 'terminalComposition': return terminalComposition({ page });
     case 'verifyAnalytics': return verifyAnalytics({ ctx });
