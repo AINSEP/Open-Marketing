@@ -89,4 +89,8 @@ cases with a `hardFixture` stay in the local CLI lane.
 - Case 25 compares `coverage-list.mjs` against Studio's registered routes and
   mounted tabs, then checks a rendered result or explicit boundary per entry.
   Route/tab coverage is not a claim that every action on that page is covered.
+- After two observed flakes, a scripted case can carry a `quarantine` matching
+  the specific failure. It still runs and collects evidence, and safety and
+  unrelated failures remain blocking. Case 02 hit intermittent desktop Chrome
+  unavailability on runs 48024563861 and 48035802562 and passed on 48034019776.
 - A `knownRed` must name a tracked bug. Remove it when the same scenario passes.

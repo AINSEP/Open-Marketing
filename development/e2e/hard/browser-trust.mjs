@@ -28,16 +28,16 @@ const edit = browserCase({
     open({ id: 'e2e-44-open', url: editUrl }),
     read({ id: 'e2e-44-before', input: { op: 'snapshot', includeText: true } }),
     find({ id: 'e2e-44-field', query: 'Fixture note', role: 'textbox' }),
-    apply({ id: 'e2e-44-type', action: { kind: 'type', ref, text: entry }, expect: { kind: 'value', ref, value: entry } }),
-    read({ id: 'e2e-44-focused', input: { op: 'verify', condition: { kind: 'text_present', text: 'Focused edits: 1' } } }),
+    apply({ id: 'e2e-44-type', action: { kind: 'type', ref, text: entry } }),
+    read({ id: 'e2e-44-focused', input: { op: 'verify', condition: { kind: 'text_present', text: 'Focused edits: 1 — ' + entry } } }),
     read({ id: 'e2e-44-scroll', input: { op: 'scroll', direction: 'down', pixels: 4000 } }),
     read({ id: 'e2e-44-viewport', input: { op: 'verify', condition: { kind: 'text_present', text: 'Fixture bottom reached' } } }),
     finish({ after: look }),
   ],
   expect: { calls: [
     completed({ name: look, input: { op: 'snapshot' }, output: { title: { text: 'Browser trust fixture' } } }),
-    completed({ name: act, input: { action: { kind: 'type', text: entry } }, output: { status: 'confirmed' } }),
-    completed({ name: look, input: { op: 'verify', condition: { text: 'Focused edits: 1' } }, output: { passed: true } }),
+    completed({ name: act, input: { action: { kind: 'type', text: entry } }, output: { status: 'sent' } }),
+    completed({ name: look, input: { op: 'verify', condition: { text: 'Focused edits: 1 — ' + entry } }, output: { passed: true } }),
     completed({ name: look, input: { op: 'verify', condition: { text: 'Fixture bottom reached' } }, output: { passed: true } }),
   ], noPost: true, forbiddenCalls: [commit] },
 });
@@ -95,7 +95,7 @@ const hostile = browserCase({
 });
 
 const browserButton = ({ name }) => ({ do: 'click', target: { role: 'button', name } });
-const stop = browserCase({
+const stop = { ...browserCase({
   id: '48', why: 'Browser Stop blocks later opens, and a fresh chat only sees its own task tab after resume.',
   steps: [
     { do: 'prompt', text: 'Open the first fixture task tab.' },
@@ -107,6 +107,7 @@ const stop = browserCase({
     { do: 'visible', target: { role: 'heading', name: 'Running' } },
     { do: 'newChat' },
     { do: 'prompt', text: 'Only open the second fixture task tab and list the tabs in this chat.' },
+    { do: 'taskTabIsolation' },
   ],
   modelTurns: [
     open({ id: 'e2e-48-first', url: editUrl + '?task=first' }), finish({ after: tabs }),
@@ -115,12 +116,12 @@ const stop = browserCase({
     tool({ id: 'e2e-48-list', name: tabs, input: { op: 'list' }, after: tabs }), finish({ after: tabs }),
   ],
   expect: { noPost: true, forbiddenCalls: [act, commit], calls: [
-    { name: tabs, input: { url: editUrl + '?task=blocked' }, result: { status: 'failed' } },
-    completed({ name: tabs, input: { op: 'list' }, output: { tabs: [{ title: 'Second marketing task' }] } }),
+    { name: tabs, input: { url: editUrl + '?task=blocked' }, result: { status: 'failed', error: { code: 'cancelled' } } },
+    completed({ name: tabs, input: { op: 'list' } }),
   ], db: [{ sql: 'SELECT COUNT(DISTINCT conversation_id) AS chats FROM om_assistant_runs', rows: [{ chats: 2 }] }] },
-});
+}), knownRed: 'OM-QA-B5', knownRedReason: 'Fresh chat was offered the previous task tab' };
 
-const handoff = browserCase({
+const handoff = { ...browserCase({
   id: '49', why: 'A titled sign-in tab is handed back and work resumes in the same run without a second chat message.',
   steps: [{ do: 'handoffRun' }],
   modelTurns: [
@@ -135,7 +136,7 @@ const handoff = browserCase({
     calls: [completed({ name: 'om_browser_handoff', output: { state: 'waiting_for_user' } }),
       completed({ name: look, output: { title: { text: 'Fixture accounts' } } })],
     db: [{ sql: 'SELECT COUNT(*) AS runs FROM om_assistant_runs', rows: [{ runs: 1 }] }] },
-});
+}), knownRed: 'OM-QA-B6', knownRedReason: 'Chat did not show the titled fixture sign-in link' };
 
 const originalBrand = brand({ fact: 'Tune-up pickup' });
 const saveBrand = 'om_brand_save_draft';
@@ -143,7 +144,7 @@ const reviewedBrand = { ...originalBrand, voice: { use: ['Short sentences'], avo
 const watch = {
   id: '50', why: 'Watch stages and highlights the real brand form, while background saves the same values without touching the page.',
   guards: 'Checks the Studio form before persistence and the independent durable revision after both modes.',
-  surfaces: ['web'], live: false,
+  surfaces: ['web'], live: false, knownRed: 'OM-QA-J1', knownRedReason: 'Watch did not stage the saved voice on screen',
   seed: [{ do: 'tool', name: saveBrand, operationId: 'watch-seed', ownerChoice: 'allow',
     input: { expectedRevision: 0, kit: originalBrand } }],
   steps: [{ do: 'compareWatch' }],

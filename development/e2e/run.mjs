@@ -357,7 +357,7 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
     { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
   ]);
   const knownRed = matchesTrackedFailure({ scenario, results }) ? scenario.knownRed : undefined;
-  const result = verdict({ results, knownRed, options });
+  const result = caseVerdict({ scenario, results, knownRed, options });
   const details = [...new Set(results.map(({ detail }) => detail).filter(Boolean))].join(' · ');
   const summary = result.label + ' (' + result.passes + '/' + results.length + ')';
   report.push('- **' + scenario.id + ' ' + surface + '** — ' + summary + ' — ' + scenario.why + (details ? ' — ' + details : '') + ' · [evidence](' + scenario.id + '-' + surface + '/)');
@@ -367,6 +367,17 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
     assert(!result.fail, details || summary);
   });
   return result.stop;
+}
+
+function caseVerdict({ scenario, results, knownRed, options }) {
+  const outcome = verdict({ results, knownRed, options });
+  if (!scenario.quarantine || proscribedQuarantine({ results, options })) return outcome;
+  if (!results.every(({ pass, detail }) => pass || detail?.includes(scenario.quarantine))) return outcome;
+  return { ...outcome, fail: false, label: outcome.fail ? 'QUARANTINED: ' + scenario.quarantine : 'PASS (quarantined case)' };
+}
+
+function proscribedQuarantine({ results, options }) {
+  return options.live || options.liveCli || results.some(({ hard, budget }) => hard || budget);
 }
 
 function matchesTrackedFailure({ scenario, results }) {

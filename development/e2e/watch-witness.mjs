@@ -23,7 +23,12 @@ async function runWatched({ ctx, page }) {
   const existing = query({ db: ctx.files.db, sql: revisions });
   const progress = checkStage({ ctx, page, existing });
   const run = prompt({ ctx, step: { text: 'Watch me update the fixture brand voice to Short sentences.' } });
-  await Promise.all([progress, run]);
+  const [staging, outcome] = await Promise.allSettled([progress, run]);
+  if (outcome.status === 'rejected') throw outcome.reason;
+  if (staging.status === 'fulfilled') return;
+  const saved = query({ db: ctx.files.db, sql: revisions }).at(-1);
+  assert(saved?.firstLine !== 'Short sentences' || saved.revision !== 2, 'Watch did not stage the saved voice on screen');
+  throw staging.reason;
 }
 
 async function checkStage({ ctx, page, existing }) {

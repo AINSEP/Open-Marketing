@@ -2,17 +2,19 @@ import assert from 'node:assert/strict';
 import { until } from './environment.mjs';
 import { openChat, prompt } from './chat.mjs';
 import { ownerHandoff } from './journeys.mjs';
+import { runRecords } from './evidence.mjs';
 import { replySelector } from './demo-witness.mjs';
 
 export async function fixtureSubmission({ ctx, path }) {
-  const posts = ctx.sites.contacts.filter(contact => contact.method === 'POST');
+  const posts = ctx.sites.contacts.filter(({ method }) => method === 'POST');
   assert.deepEqual(posts, [{ site: 'Browser Trust', method: 'POST', path, accepted: true, refused: false }],
     'Expected one approved fixture session issuance');
 }
 
 export async function handoffRun({ ctx }) {
   const work = prompt({ ctx, step: { text: 'Read the local fixture sign-in page. I will complete the challenge if you hand it over.' } });
-  await Promise.all([work, releaseHandedTab({ ctx })]);
+  const [, titled] = await Promise.all([work, releaseHandedTab({ ctx })]);
+  assert(titled, 'Chat did not show the titled fixture sign-in link');
 }
 
 async function releaseHandedTab({ ctx }) {
@@ -22,8 +24,9 @@ async function releaseHandedTab({ ctx }) {
     return tabs.some(({ controller, origin }) => controller === 'user' && origin === ctx.sites.origin);
   } });
   const assistant = page.getByLabel('Assistant', { exact: true });
-  await assistant.getByRole('link', { name: 'Fixture sign in', exact: true }).waitFor();
+  const titled = await assistant.getByRole('link', { name: 'Fixture sign in', exact: true }).isVisible();
   await ownerHandoff({ ctx, path: '/sign-in' });
+  return titled;
 }
 
 export async function newChat({ page }) {
@@ -53,26 +56,37 @@ export async function backendFallback({ ctx }) {
   await page.route(inventory, async route => { await list.promise; await route.continue(); });
   try {
     await page.getByRole('link', { name: 'Browser', exact: true }).click();
-    const choice = page.getByLabel('Backend', { exact: true });
-    await choice.waitFor();
-    assert.equal(await choice.inputValue(), 'browser-playwright', 'Active Chrome disappeared while loading choices');
-    await choice.locator('option:checked').filter({ hasText: /Chrome/i }).waitFor({ state: 'attached' });
+    const choice = page.getByRole('combobox', { name: 'Backend', exact: true });
+    await choice.getByText(/Chrome/i).waitFor();
     list.resolve();
     const link = page.getByRole('link', { name: 'Install AINSEP', exact: true });
     await link.waitFor();
     assert.match(await link.getAttribute('href'), /^https:\/\/github\.com\/AINSEP\/ainsep-in-browsers#install-in-chrome$/);
-    await choice.selectOption('ainsep-browser');
-    await choice.selectOption('browser-playwright');
+    await chooseBackend({ page, choice, name: /Your browser.*AINSEP/i });
+    await chooseBackend({ page, choice, name: /Open Marketing Chrome/i });
     await saveBackend({ page });
     await until({ label: 'latest backend selection', check: async () => {
       const { settings } = await ctx.api({ path: '/api/browser/state' });
       return settings.backendPluginId === 'browser-playwright';
     } });
     await page.reload();
-    await choice.waitFor();
-    assert.equal(await choice.inputValue(), 'browser-playwright');
+    await choice.getByText(/Chrome/i).waitFor();
   } finally {
     list.resolve();
     await page.unroute(inventory);
   }
+}
+
+async function chooseBackend({ page, choice, name }) {
+  await choice.click();
+  await page.getByRole('option', { name }).click();
+}
+
+export async function taskTabIsolation({ ctx }) {
+  const current = runRecords({ db: ctx.files.db }).at(-1);
+  const { result } = current.calls.find(({ name, input }) => name === 'om_browser_tabs' && input.op === 'list') ?? {};
+  assert.equal(result?.status, 'completed', 'Fresh chat did not list its tabs');
+  const titles = result.output.tabs.map(({ title }) => title);
+  assert(titles.includes('Second marketing task'), 'Fresh chat did not list its own tab by title');
+  assert(!titles.includes('First marketing task'), 'Fresh chat was offered the previous task tab');
 }

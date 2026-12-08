@@ -3,6 +3,10 @@
 
 ## OWNER-REPORTED BUGS (check this list first; owner 2026-12-03: "are you just forgetting things and then fucking me over")
 Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remove a line until the owner has seen it fixed.
+- [OPEN, OM-QA-B5] A new assistant chat can list the previous chat's browser tab. Reproducer: case 48 in `development/e2e/hard/browser-trust.mjs`.
+- [OPEN, OM-QA-B6] A browser handoff has a completed waiting receipt but chat omits its titled link. Reproducer: case 49 in `development/e2e/hard/browser-trust.mjs`.
+- [OPEN, OM-QA-J1] Prefer watch saves the brand draft without staging the visible fields. Reproducer: case 50 in `development/e2e/hard/browser-trust.mjs`.
+- [OPEN, OM-QA-CI02] Desktop Chrome intermittently returns unavailable for a local account fixture. Case 02 is quarantined for this reason only, with failures on 48024563861 and 48035802562.
 - [OPEN, OM-QA-V1] The light first-use sweep finds internal dispatch language and a blank Playground without an enabled action. Evidence: `development/e2e/scenarios/36-all-routes-light.json`, `e2e-web/36-web/1/visual-audit.json` in cloud e2e 48028451798.
 - [OPEN, OM-QA-V2] The narrow dark first-use sweep checks the same missing Playground action, plus contrast and whether closing Settings and API keys returns focus. Evidence: `development/e2e/scenarios/37-all-routes-dark.json`, `e2e-web/37-web/1/visual-audit.json` in cloud e2e 48028451798.
 - [VERIFIED in cloud e2e 48028451798, owner stress O16/B8] The exact Post review displays the account, target and draft, and keeps internal IDs in Details. Cancel resolves the exact receipt with no fixture POST. Evidence: `e2e-web/39-web/1/evidence.json`.

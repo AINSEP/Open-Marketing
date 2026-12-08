@@ -132,6 +132,11 @@ async function observeRun({ ctx, runId, decisions, approvalInCanvas }) {
   } });
 }
 
+function terminalToolFailure({ run }) {
+  const last = run.calls.at(-1);
+  return last?.result?.status === 'failed' ? ' after ' + last.name + ' (' + last.result.error?.code + ')' : '';
+}
+
 export async function prompt({ ctx, step }) {
   const { page } = ctx.session;
   const previous = await page.locator(reply).count();
@@ -141,7 +146,7 @@ export async function prompt({ ctx, step }) {
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
   const decisions = step.decisions ?? [];
   const run = await observeRun({ ctx, runId, decisions, approvalInCanvas: step.approvalInCanvas });
-  assert(expectedRunStatus({ ctx, run }), 'Unexpected chat run status: ' + run.status);
+  assert(expectedRunStatus({ ctx, run }), 'Unexpected chat run status: ' + run.status + terminalToolFailure({ run }));
   assert(run.cards.length >= decisions.filter(({ optional }) => !optional).length && run.cards.length <= decisions.length, 'Unexpected chat approval count');
   for (const card of run.cards) checkDecision({ ctx, run, card, decision: findDecision({ card, decisions }) });
   for (const pattern of ctx.scenario.expect.forbidText) {

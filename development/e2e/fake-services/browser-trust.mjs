@@ -15,7 +15,7 @@ let edits = 0;
 input.addEventListener('input', () => {
   if (document.activeElement === input) {
     edits++;
-    document.getElementById('edits').textContent = 'Focused edits: ' + edits;
+    document.getElementById('edits').textContent = 'Focused edits: ' + edits + ' — ' + input.value;
   }
 });
 addEventListener('scroll', () => {
