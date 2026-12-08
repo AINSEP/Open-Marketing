@@ -818,6 +818,8 @@ it('advertises only meta tools and stages catalog signatures before the executio
         expect(descriptor).toMatchObject({ name: f.definition.name, inputSchema: { required: ['value'] },
             call: expect.stringContaining('execute_tool') });
         const execute = await rpc({ params: { name: 'execute_tool', arguments: f.call } });
+        expect(execute).toMatchObject({ structuredContent: { status: 'pending', operationId: f.call.operationId, started: false } });
+        expect(execute).not.toMatchObject({ structuredContent: { cardId: expect.any(String) } });
         expect(JSON.parse(execute.content[0].text)).toMatchObject({ ok: true, value: { status: 'pending' } });
         expect(f.effects).toEqual([]);
     } finally { await f.tools.dispose({}); }

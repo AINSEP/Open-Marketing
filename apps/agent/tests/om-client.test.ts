@@ -56,6 +56,23 @@ it.each([
     expect(result).toMatchObject(scenario.accepted ? { ok: true } : { ok: false, error: { code: 'unavailable' } });
 });
 
+it('recovers a lost delegated reply by reading the same operation once without resubmitting it', async () => {
+    const calls: string[] = [];
+    const completed = { status: 'completed', output: { saved: true } };
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }),
+        async fetch(url, options) {
+            const request = `${options?.method} ${new URL(String(url)).pathname}`;
+            calls.push(request);
+            if (request === 'POST /api/agent/v1/mcp') throw new Error('Reply dropped after dispatch');
+            return Response.json({ ok: true, value: { ...completed, operationId: 'deployment' } });
+        } });
+    const result = await client.executeTool({ run, signal: new AbortController().signal,
+        call: { name: 'execute_tool', operationId: 'attempt', input: { name: 'om_campaign_deploy_paused', operationId: 'deployment', input: {} } } });
+    expect(result).toEqual({ ok: true, value: completed });
+    expect(calls).toEqual(['POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/run/operations/deployment']);
+});
+
 const contextCap = chatMaxImages * 4 * Math.ceil(chatImageMaxBytes / 3) + 256 * 1024;
 it.each([
     { name: 'large image context', byteLength: 200000, accepted: true },
