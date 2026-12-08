@@ -76,7 +76,8 @@ it('sends a wire-safe email-only lead and refreshes the list', async () => {
   fireEvent.change(screen.getByLabelText('Lead email'), { target: { value: 'taylor@example.test' } });
   fireEvent.change(screen.getByLabelText('Lead source'), { target: { value: 'Manual referral' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add lead' }));
-  await waitFor(() => expect(tool).toHaveBeenCalledTimes(3));
+  await screen.findByText('No leads yet.');
+  expect(tool).toHaveBeenCalledTimes(3);
   const call = tool.mock.calls[1][0].call;
   expect(call.name).toBe('om_leads_add');
   expect(call.input).toStrictEqual({ name: 'Taylor Moss', email: 'taylor@example.test', source: 'Manual referral', consent: 'unknown' });
