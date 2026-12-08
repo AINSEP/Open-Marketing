@@ -1,5 +1,5 @@
 {
-  "id": "45",
+  "id": "45-campaign",
   "why": "07C/G: Generate an actual sandbox image and save it as paused locally, with no ad account.",
   "guards": "Fake model and vendors, no provider POST, approval policy unchanged.",
   "surfaces": [

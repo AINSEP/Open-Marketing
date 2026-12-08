@@ -1,5 +1,5 @@
 {
-  "id": "47",
+  "id": "47-leads",
   "why": "06 \u2014 campaign-scoped qualification updates one of two submissions and opens the filtered lead",
   "guards": "Public form and consent receipts, no ad-level proof, no form answers or addresses in the inbox.",
   "surfaces": [

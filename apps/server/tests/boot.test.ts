@@ -162,7 +162,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 37, feature: 'server', local: 11, path: 'apps/server/migrations/0011_email_drafts.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
-        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag', 'server_email_draft']) {
+        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft']) {
             expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
         }
         expect((await fetch(origin + '/health')).status).toBe(200);

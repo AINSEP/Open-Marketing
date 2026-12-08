@@ -1,5 +1,5 @@
 {
-  "id": "47",
+  "id": "47-campaign",
   "why": "Explicit deployment: Review a zero-spend send, cancel in Studio, and see the outcome in Campaigns.",
   "guards": "Fake model and vendors, no provider POST, approval policy unchanged.",
   "surfaces": [

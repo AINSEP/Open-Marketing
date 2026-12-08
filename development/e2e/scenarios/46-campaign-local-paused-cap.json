@@ -1,5 +1,5 @@
 {
-  "id": "46",
+  "id": "46-campaign",
   "why": "14C: Existing Draft becomes local Paused with its exact dates and requested $5 daily ceiling.",
   "guards": "Fake model and vendors, no provider POST, approval policy unchanged.",
   "surfaces": [

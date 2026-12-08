@@ -1,5 +1,5 @@
 {
-  "id": "44",
+  "id": "44-campaign",
   "why": "02C/G: Copy a saved campaign with its actual owned image and save it paused without sending it.",
   "guards": "Fake model and vendors, no provider POST, approval policy unchanged.",
   "surfaces": [
