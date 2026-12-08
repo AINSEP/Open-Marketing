@@ -118,7 +118,7 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
     landing: sites.landing, fixture: pair.scenario.hardFixture, scenario: pair.scenario.id, turns: options.liveCli ? [] : pair.scenario.modelTurns, replay: options.replay,
     live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
   ctx.launch = ({ deferBootstrap = false } = {}) => pair.surface === 'desktop' ? openDesktop(isolated)
-    : openWeb({ ...isolated, headed: options.liveCli || options.headed, deferBootstrap });
+    : openWeb({ ...isolated, headed: options.liveCli || options.headed, deferBootstrap, timeStartup: pair.scenario.id === '59' });
   ctx.api = ownerApi({ ctx });
   ctx.configureModel = () => options.liveCli ? configureCli({ ctx, runtime: options.runtime }) : configureModel({ ctx, config, options });
   return ctx;
