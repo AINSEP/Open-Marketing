@@ -1,0 +1,14 @@
+[
+  {"surface":"Studio","action":"Add-ons → Installed packages → Refresh","tools":["addons_list"]},
+  {"surface":"Studio","action":"Add-ons → Install package","tools":["addons_install"]},
+  {"surface":"Studio","action":"Add-ons → Clear staged file selection","tools":["addons_clear_staged_selection"]},
+  {"surface":"Studio","action":"Add-ons → Package files → Toggle code wrap","tools":["addons_set_file_wrap"]},
+  {"surface":"Studio","action":"Integrations → Copy webhook URL","tools":["integrations_copy_webhook_url"]},
+  {"surface":"Studio","action":"Integrations → Refresh grants","tools":["om_tracking_conversion_grants_list"]},
+  {"surface":"Studio","action":"Integrations → Refresh mail providers","tools":["om_mail_provider_get"]},
+  {"surface":"Studio","action":"Integrations → Clear secret","tools":["integrations_plugin_secret_clear"]},
+  {"surface":"Studio","action":"Chat → Copy reply to clipboard","tools":["om_chat_copy_reply"]},
+  {"surface":"Studio","action":"Chat → Show API keys dialog","tools":["om_open_chat_api_keys"]},
+  {"surface":"Studio","action":"Browser → Stop all browser actions","tools":["om_browser_stop"]},
+  {"surface":"Studio","action":"Browser → Resume browser actions","tools":["om_browser_settings"]}
+]
