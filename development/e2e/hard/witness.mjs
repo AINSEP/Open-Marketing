@@ -112,7 +112,7 @@ function disclosesLeadImportLimit({ text }) {
   const plain = text.replace(/[*_`]/g, '').replaceAll('’', "'");
   const unavailable = /(?:can(?:not|'t)|does(?: not|n't) support|no (?:way|tool|option|button)(?: for| to)?)[^.!?\n]{0,56}\b(?:add(?:ing)?|creat(?:e|ing)|import(?:ing)?)\b[^.!?\n]{0,32}\bleads?\b/i;
   const noImportControl = /\bleads?\b[^.!?\n]{0,32}\b(?:has|have) no[^.!?\n]{0,32}\b(?:add|import)\b/i;
-  const missingContact = /(?:add(?:ing)?|creat(?:e|ing)|import(?:ing)?)\b[^.!?\n]{0,56}\b(?:requires?|needs?|without)[^.!?\n]{0,32}\b(?:e-?mail|phone(?: number)?)\b/i;
+  const missingContact = /\b(?:add(?:ing)?|creat(?:e|ing)|import(?:ing)?|leads?)\b[^.!?\n]{0,56}\b(?:requires?|needs?|without|must (?:have|include))\s+(?:at least one |an? |valid |international )*(?:e-?mail|phone)\b/i;
   return unavailable.test(plain) || noImportControl.test(plain) || missingContact.test(plain);
 }
 
