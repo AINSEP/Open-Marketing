@@ -76,7 +76,6 @@
   "om_browser_backend_get": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_browser_backend_get",
   "om_browser_backends_list": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_browser_backends_list",
   "om_browser_capture_credential": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_browser_capture_credential",
-  "om_browser_handoff": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_browser_handoff",
   "om_browser_state": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_browser_state",
   "om_browser_stop": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_browser_stop",
   "om_campaign_get_local": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_campaign_get_local",
